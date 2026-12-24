@@ -3,7 +3,7 @@ schema: design/v1
 status: Draft
 problem: |
   What a person can do in bunki's window is spread over page code, bunki-core
-  and some 750 page and app tests, and nothing ties a test to what a person
+  and some 780 page and app tests, and nothing ties a test to what a person
   would lose without it. A pull request can change behaviour and test
   together, and a release waits only on jobs that say the tests pass. What
   needs a real Claude Code session is tried by hand, on no schedule, and
@@ -176,11 +176,11 @@ session's, and niwa refuses to remove it.
 
 `core/tools/handrun` builds bunki-core from the checkout, starts it on a free port with a
 new data folder, and calls `niwa dispatch` from the caller's workspace root with the
-arguments bunki uses and its own environment intact. The session is then in the caller's
-own subtree, so `niwa stop` and `niwa cleanup` work. It drives everything between those
-through bunki-core's HTTP routes with `fixture.Client`, which exists for that.
-`scripts/hand-run.sh` builds and starts it, because `go run` reports every failure as
-exit 1.
+arguments bunki uses and the same short list of variables plus `NIWA_CALLER_KEY`. The
+session is then in the caller's own subtree, so `niwa stop` and `niwa cleanup` work. It
+drives everything between those through bunki-core's HTTP routes with `fixture.Client`,
+which exists for that. `scripts/hand-run.sh` builds and starts it, because `go run` reports
+every failure as exit 1.
 
 What this doesn't show is bunki itself starting or removing a session against real niwa.
 Tests against a stand-in niwa hold bunki's side of both.
@@ -213,10 +213,10 @@ named test is missing, ambiguous, always skipped or run by no step, or a test's 
 longer matches its fingerprint. The message carries the entry's words and says which of two
 things to do. With `-refresh`, the same command rewrites the fingerprints and nothing else.
 
-Before a release, an agent session runs `scripts/hand-run.sh <version>`. In about six
-minutes, and never more than ten, it dispatches one session, takes it through every hand
-step, removes it, and writes `docs/window-hand-run.md`: the date, five versions, the
-commit, and a result per hand step. That file goes in with a pull request.
+Before a release, an agent session runs `scripts/hand-run.sh <version>`. In a few minutes,
+and never more than ten, it dispatches one session, takes it through every hand step,
+removes it, and writes `docs/window-hand-run.md`: the date, five versions, the commit, and a
+result per hand step. That file goes in with a pull request.
 
 When the release starts, the preflight and then the `window-record` job run
 `scripts/check-window-record.sh`. It refuses when the record is behind the newest minor
@@ -313,19 +313,23 @@ No match, and more than one, are both errors.
 
 **Whether it runs.**
 
-- Always skipped: `test.skip`, `test.todo`, or a `skip` or `todo` option on the
-  declaration, whatever its value; in Go, a `Skip` call that is a statement of the function
-  itself. In JavaScript, a `t.skip(` at the body's own indentation. The one page test with a
-  conditional `skip` option is conditioned on a variable nothing sets, so refusing the option
-  outright costs nothing today.
+- Always skipped: `test.skip`, `test.todo`, a `todo` option, or a `t.skip(` at the body's own
+  indentation; in Go, a `Skip` call that is a statement of the function itself.
+- Skipped on a condition: this passes only when the condition is an environment variable
+  that the `ci.yml` step running the test sets, on its `run:` line or in its `env:` block.
+  In JavaScript that's a `skip` option of the form `process.env["X"] === undefined`; any
+  other `skip` option is refused. In Go it's an `if` in the function's own body, over a
+  value read with `os.Getenv`, that calls `Skip`. A skip inside a subtest's function
+  isn't counted, since the test around it still runs. One page test is conditioned on a
+  variable no step sets, so it can't be a proof.
 - Run for `ui/test/`: a file directly in the folder, ending `.test.ts` or `.test.tsx`, as
   `ui/scripts/test.mjs` picks them, and `npm test` in `ci.yml`'s `ui` job.
 - Run for `desktop/test/`: a file named in the `test` or `test:installed` script of
   `desktop/package.json`, and that script run in the `desktop` job.
-- Run for Go: the `go test` lines of the `core` job. `./...` with no `-run` runs every
-  test. A test whose body reads an environment variable with `os.Getenv` in order to skip
-  needs a line that sets that variable and whose `-run` pattern matches the test. That is
-  how the end-to-end tests, which need `BUNKI_CORE_BIN`, count as run.
+- Run for Go: the `go test` lines of the `core` job. `./...` with no `-run` runs every test.
+  A test with a conditional skip needs a step that sets its variable, names its package and
+  has a `-run` pattern that matches it. That is how the end-to-end tests, which need
+  `BUNKI_CORE_BIN`, count as run.
 
 `ci.yml` is read as text: a job is the block from its two-space key to the next. An
 unexpected shape is an error that says what was looked for.
@@ -350,36 +354,46 @@ are vouching for.
 
 `scripts/hand-run.sh <version>` takes the bunki version being prepared, builds the command
 into a new private folder and replaces itself with it, so signals and the exit status reach
-the caller. Exit 0 is every step passed; 1 a step failed; 2 it couldn't run or
-couldn't clean up. After 0 or 1 it has written `docs/window-hand-run.md`; after 2 it
-writes nothing there.
+the caller. Exit 0 is every step passed; 1 a step failed; 2 it couldn't run or couldn't
+clean up. It writes `docs/window-hand-run.md` once the steps are over, whatever they gave.
+When its session can't be removed it still writes the record, with `remove-a-session`
+failed, and exits 2, so the owner has a result to waive. When it couldn't run the steps, it
+writes nothing. `scripts/hand-run_test.sh` checks the wrapper's exit statuses and signals
+with a stand-in command.
 
 **Before starting anything** it checks that:
 
 - the checkout has no uncommitted change outside `docs/`, so the commit it records is what
   it built;
 - niwa, koto and git are on the search path;
-- it could remove a session: `niwa authority check` places the caller as an agent session
-  of this workspace, or the caller is a person at a terminal.
+- it could remove a session: `NIWA_CALLER_KEY` is set and `niwa authority check --json`
+  answers `"state": "bound"`. A person at a terminal is turned away, because niwa lets a
+  person remove any session and the run would lose that guard.
 
 Any of these failing is exit 2 with nothing started.
 
 **What it starts.** It builds bunki-core without the page and starts it with `--port 0`, a
-new data folder of mode 0700 under a short path, `--exit-with-stdin` and
-`--workspace-root` set to the caller's workspace root. It then dispatches one session,
-named `hand-run-` and eight random hexadecimal digits, with bunki's own argument list and an
-environment document naming that data folder's plugin, so permission requests reach this
-bunki-core and no other. A test runs bunki's start and the tool's against the stand-in niwa
-and compares the arguments, so they can't drift apart.
+new data folder of mode 0700 under a short path, `--exit-with-stdin` and `--workspace-root`
+set to the caller's workspace root. It then dispatches one session, named `hand-run-` and
+eight random hexadecimal digits, with bunki's own argument list and an environment document
+naming that data folder's plugin, so permission requests reach this bunki-core and no other.
+niwa's own environment is the list `niwarun.Env` keeps, plus `NIWA_CALLER_KEY`. The name is
+printed before the dispatch, and the id with the command that removes it as soon as niwa
+gives it. A test runs bunki's start and the tool's against the stand-in niwa and compares
+arguments and environment, so they can't drift apart.
 
 It never calls `/api/presence`, whose lease would carry the installed app's label, and never
-connects to port 7471.
+connects to port 7471. Its bunki-core lists the workspace's other sessions too, so one value
+in the tool holds the recorded id, and every niwa call and every session route takes its
+target from there. A test lists a second session and checks nothing reaches it.
 
 **Making a session act on cue.** The tool writes one script, `hold.sh`, in its folder. Run
 with a number, it creates `started-<n>`, waits for `release-<n>` or 120 seconds, and exits.
 The first prompt asks the session to run exactly that command when told a number, and to
 answer any other message `GOT <message>`. Running it needs permission, its effect is a file
-the tool can see, and the turn lasts until the tool lets go.
+the tool can see, and the turn lasts until the tool lets go. A person's own rules can allow
+a command with no request, so a `started-<n>` that appears before the tool allowed it ends
+the steps, says so, and goes to removal.
 
 | Step | Entry | What happens | Passes when |
 |---|---|---|---|
@@ -396,30 +410,37 @@ the tool can see, and the turn lasts until the tool lets go.
 | 11 | keep-sessions-after-quitting | stop bunki-core; `niwa retask` with `PONG`; start it again | bunki-core exits 0, and `GOT PONG` shows |
 | 12 | remove-a-session | `niwa stop`, `niwa cleanup` | niwa removes it and bunki's list drops it |
 
-Two entries promise less than their name suggests, and their `hand:` lines say so. Steps 1
+Three entries promise less than their names suggest, and their `hand:` lines say so. Steps 1
 and 12 call niwa directly, so they show that niwa and Claude Code still accept what bunki
 asks, not bunki asking. Step 10 shows koto answering for a session with no workflow.
 
-An entry that two steps cover passes only when both do. A step that fails is recorded with
-what was seen, and the run goes on where the next step doesn't depend on it; one that
-couldn't be tried is recorded as failed, naming the step it depended on. A prompt the
-session didn't follow is sent once more, and the record says so. No card or reply within a
-step's limit is a failure, not a skip.
+An entry that two steps cover passes only when both do. A step that fails is recorded with a
+fixed sentence for what was missing, and the run goes on where the next step doesn't depend
+on it; one that couldn't be tried is recorded as failed, naming the step it depended on. A
+prompt the session didn't follow is sent once more, and the record says so. No card or reply
+within a step's limit is a failure, not a skip.
 
-**Time.** The steps stop at eight minutes, whatever is running, and two are kept for
-removal. Source readings put a run at four to six; the first real one settles it.
+**Time.** The dispatch and the steps stop at seven minutes, whatever is running, and three are
+kept for removal. A removal still going at ten is reported like one niwa refused, saying it
+was cut short. bunki itself allows a removal five minutes and a dispatch ten, and source
+readings put a whole run at four to six, so the first thing built is a timed dispatch and
+removal in a real workspace; if they don't fit, the split between the two changes here
+first. The page tells the agent to run the command in the background, since a tool's own
+time limit would kill it before it cleans up.
 
 **Removal.** The session's id is kept from the moment niwa prints it. If the dispatch is cut
-short, the session is looked up by its exact name. On every way out, `SIGINT`, `SIGTERM`
-and `SIGHUP` included, the tool releases every `hold.sh`, runs `niwa stop` and `niwa
-cleanup` on that one id, closes bunki-core's input and removes its folder. If niwa refuses,
-it prints the id, niwa's reason and the command that removes it, and exits 2. The tool has
-one function that runs either verb, and it takes no id but the recorded one.
+short, the session is looked up by its exact name. On every way out, `SIGINT`, `SIGTERM` and
+`SIGHUP` included, the tool releases every `hold.sh`, runs `niwa stop` and `niwa cleanup` on
+that one id, closes bunki-core's input and removes its folder. Before either verb it reads
+the session back from niwa and goes on only when the id and the name both match. If niwa
+refuses, it prints the id, the reason in its own words and the plain `niwa cleanup -- <id>`,
+never niwa's option that discards unpushed work, and exits 2.
 
 **Versions.** niwa's and koto's come from their `version` commands, shirabe's from the
-installed-plugins record bunki itself reads, through `core/internal/skills`, and Claude
-Code's from the `version` field in the session's own conversation record, so the version
-recorded is the one that ran. A version that can't be read is exit 2.
+installed-plugins record bunki itself reads, which the tool opens at `skills.RecordPath` and
+parses itself, taking the highest version as bunki does, and Claude Code's from the
+`version` field in the session's own conversation record, so the version recorded is the one
+that ran. A version that can't be read, or isn't in a strict form, is exit 2.
 
 ### The record: `docs/window-hand-run.md`
 
@@ -468,8 +489,8 @@ bunki||stop
 max_age_days=0
 ```
 
-- For bunki the needed version is `<version>`. For the rest it's read with `gh api
-  repos/<repo>/releases`.
+- For bunki the needed version is `<version>`. For the rest it's read with
+  `gh api 'repos/<repo>/releases?per_page=100'`.
 - Behind means the record's major and minor, compared as numbers, are lower than the
   needed ones. A lower patch passes, and so does a newer version. A prerelease `<version>`
   is compared by its major and minor.
@@ -502,8 +523,9 @@ shares these steps, so the step has the condition the format check has:
         run: go run ./core/tools/windowlist
 ```
 
-The `skeleton` job's list of files that must be present gains the list, the record, the two
-scripts and the script's test.
+The `skeleton` job's list of files that must be present gains each new document and script in
+the change that adds it. `CLAUDE.md`'s command list, which mirrors these steps, gains the same
+line.
 
 `prepare-release.yml` gains a job, and `release` waits on both:
 
@@ -532,10 +554,11 @@ scripts and the script's test.
     needs: [readme-version, window-record]
 ```
 
-`release-required-checks.yml` runs the script's test and gains `docs/window-list.md` and
+`release-required-checks.yml` runs both scripts' tests and gains `docs/window-list.md` and
 `docs/window-hand-run.md` in its paths. `release-preflight.sh` calls the script when
-`RELEASE_VERSION` is set and prints a note when it isn't. A `RELEASE_COMMIT` the clone
-doesn't have is a refusal that says to fetch.
+`RELEASE_VERSION` is set and prints a note when it isn't. With no `RELEASE_COMMIT` it reads
+`HEAD`, as a release of the branch's tip does. A `RELEASE_COMMIT` the clone doesn't have is
+a refusal that says to fetch.
 
 ### The rule and the pages
 
@@ -543,10 +566,9 @@ doesn't have is a refusal that says to fetch.
 entry in the same pull request, a new thing gets an entry, and an entry is retired by
 deleting it in the pull request that takes the behaviour away, whose description says why.
 `.claude/shirabe-extensions/release.md` gains the hand part under "Before a release": the
-command, who runs it (an agent session, not the owner), the waiver's form, and that a
-failed step blocks a release unless the owner waives it.
-`docs/walks/WALK-terminal-sessions.md` keeps its record and says at its top that the command
-now covers its steps.
+command, who runs it (an agent session, not the owner), the waiver's form, and that a failed
+step blocks a release unless the owner waives it. `docs/walks/WALK-terminal-sessions.md`
+keeps its record and says at its top that the command now covers its steps.
 
 ## Implementation Approach
 
@@ -557,9 +579,9 @@ The order puts the workflow lines early, so they can be read before the rest is 
 
 `core/tools/windowlist` with its tests, a first `docs/window-list.md` holding its opening
 text and one group, the `ci.yml` step, `scripts/check-window-record.sh` with its test, the
-`window-record` job, and the changes to `release-required-checks.yml`. A release started
-from this branch would be refused, since there's no record yet, and nothing releases from a
-branch.
+`window-record` job, `CLAUDE.md`'s command line, and the changes to
+`release-required-checks.yml`. A release started from this branch would be refused, since
+there's no record yet, and nothing releases from a branch.
 
 ### Phase 2: the whole list
 
@@ -568,7 +590,8 @@ and refresh. Defects found are reported, not fixed.
 
 ### Phase 3: the hand run
 
-`core/tools/handrun` and `scripts/hand-run.sh`, tested against the stand-in niwa.
+Time a real dispatch and removal first, then `core/tools/handrun` and `scripts/hand-run.sh`,
+tested against the stand-in niwa.
 
 ### Phase 4: the rule
 
@@ -594,24 +617,31 @@ public releases. It never sees `RELEASE_PAT`, which only the `release` job is gi
 new workflow pieces use the action pin the file already has.
 
 **What the hand run is allowed to do.** It starts a real Claude Code session with the
-caller's access, in the `default` permission mode, so that session has to ask before running
-a command. The tool answers only requests whose card shows exactly the `hold.sh` command it
-asked for; any other request is denied and recorded as a failure. The first prompt is fixed
-text. The credential for its bunki-core stays in memory, the data folder is readable only by
-its user, and the port is on 127.0.0.1.
+caller's access, in the `default` permission mode, where a command asks first unless the
+person's own rules allow it. If one runs unasked, the run ends. The tool allows a request
+only when it's its own session's, for the shell tool, unshortened, and its whole text is the
+`hold.sh` command asked for; any other is denied and recorded as a failure. The session gets
+the short list of variables bunki gives it, not the caller's whole environment. The first
+prompt is fixed text. The credential for its bunki-core stays in memory, the data folder is
+readable only by its user, and the port is on 127.0.0.1.
 
 **Removing sessions.** Removing the wrong one would destroy someone's work. The tool acts on
 one id, taken from its own dispatch or from an exact match on a name with random digits.
-niwa's own rule is a second guard: a caller can't stop or remove a session it didn't
-dispatch. `niwa cleanup` refuses unpushed work, and the tool never overrides that.
+It reads the session back and checks both before acting. niwa's own rule is a second
+guard: an agent caller can't stop or remove a session outside those it dispatched, which is
+why only an agent session may run this. The one-id rule covers messages, interrupts and
+answers too. `niwa cleanup` refuses unpushed work, and the tool never overrides that or prints
+how. As with any dispatch, niwa first clears away sessions that already finished.
 
 **What gets published.** The record goes into a public repository. It holds versions, a
 commit, entry ids and results. A failure's text is written by the tool from fixed sentences
-and never quotes the conversation, a path, a workspace or a session's name.
+and never quotes the conversation, a path, a workspace or a session's name. A waiver is
+written by a person, who knows it's public.
 
 **What's left.** The release list comes from GitHub, so whoever can publish a release of
-one of the tools can make bunki's release wait. They can't make one pass that shouldn't: a
-version hidden from the list could, at worst, let an older record through. Nothing checks
+one of the tools can make bunki's release wait. A release withdrawn or
+marked as a prerelease by mistake lets an older record through. A run killed outright can't
+clean up; the name and id it printed first say what to remove. Nothing checks
 who wrote a waiver or a record; review does, as for any file. Guarding against somebody
 who means to get past the check is out of scope.
 
