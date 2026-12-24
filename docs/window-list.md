@@ -239,6 +239,161 @@ everything it could read stays listed.
 - test: `ui/test/page.test.tsx` "a list with only problems names them and doesn't say there are no tasks" 2ed002180d4b
 - test: `ui/test/rail.test.tsx` "a workspace whose tree can't be read shows its sessions at the top level with a line saying so" 0a488394da8e
 
+## What waits on the person
+
+### see-what-waits-on-me
+
+See everything in the workspace that waits on a person in one place, with how many things there
+are and which session each comes from, and go straight to that session. Top-level sessions that
+finished their turn are listed apart and aren't counted.
+
+- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsRoute" b4d4837b6b85
+- test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 50b6bfe40396
+- test: `ui/test/band.test.tsx` "Turn ended lists top sessions at their turn, uncounted and selectable; a heading selects its top and an item its raiser, or the top when the raiser isn't listed" 7f3ab4a50b24
+- test: `ui/test/band.test.tsx` "a tree whose needs can't be read says so under its items, and the count and the home view's line end with some can't be read" b69175786c13
+
+### read-a-need-in-full
+
+Read what a session asks of a person: the whole question, however long, the choices it offers
+and what each one means.
+
+- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 10fe913205d0
+- test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 50b6bfe40396
+- test: `ui/test/band.test.tsx` "a long text shows its first part with (shortened) and Show all; escapes, Markdown and HTML show as text; no control inside the choices" f114c7b4b619
+
+### see-which-need-blocks
+
+Tell the questions that hold a session up from the ones it works on without, and read the ones
+that hold it up first. When bunki can't tell which it is, it says so.
+
+- test: `core/cmd/bunki-core/raisers_test.go` "TestRaiserRoute" b5838ac8e901
+- test: `ui/test/needstop.test.ts` "needStop: holding, not holding, or none, as the raiser's answer and mark say" 7d0f5c9384f0
+- test: `ui/test/band.test.tsx` "a tree's needs come after its harness waits, holding up first, then not holding up, each oldest first, with their marks" 4dcd0e277ef6
+- test: `ui/test/home.test.tsx` "the home view draws each need as a labelled group Tab reaches, with its stop mark, or saying it can't tell" d0e266349545
+
+### get-notified
+
+While another app has the focus, get a desktop notification when a session raises a question
+through its workflow and stops on it. When the system refuses notifications, the window says
+they're off.
+
+- test: `ui/test/notifybatch.test.ts` "notifyBatch gives the contract's batches, which the desktop app's rule takes" 918e028a0662
+- test: `desktop/test/notify.test.mjs` "the contract's batches, taken in order, show the one notification it names" 53e32e5d8c2a
+- test: `desktop/test/notify.test.mjs` "a need that becomes stopped-on raises one notification, a second after" 182be09dc44c
+- test: `desktop/test/notify.test.mjs` "while a bunki window has the focus the group counts as notified and nothing shows" d0d9d3f21542
+- test: `ui/test/bridge.test.tsx` "the band's last line says notifications are off once a refusal turns them off, and a page opened later asks" 2a94ee6193a0
+- eye: Only a person sees the desktop show the notification. The tests stop where bunki hands it
+  over, and the hand run opens no window. This never holds up a release.
+
+### open-from-notification
+
+Click a notification, and the window it came from comes forward with the session it's about open.
+
+- test: `desktop/test/notify.test.mjs` "a click goes to the window that sent it while it still shows that workspace, else the one on it, else a new one" eac0bae7eb50
+- test: `ui/test/bridge.test.tsx` "a click on a notification selects the session it names" a07640127d58
+- eye: Only a person can click a notification on a real desktop and see the window come forward.
+  The tests start from the click as bunki gets it, and the hand run opens no window. This never
+  holds up a release.
+
+### sessions-know-i-am-here
+
+While a person has a session open in the focused window and is at the keyboard, its workflow
+knows it can wait for them. It stops counting on them once they leave. The window says so when it
+couldn't tell the workflow.
+
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndPresenceLease" 5d8a6e3b2bd8
+- test: `ui/test/presence.test.tsx` "the page says present for the conversation the rail opens, left when another opens or it goes home" b3574fc203f6
+- test: `ui/test/presence.test.tsx` "with no counted input for 300 seconds the page says away at the mark, and input says present again" 7a1945488a45
+- test: `ui/test/presence.test.tsx` "a blur says away at once and stops the beat" d1b76a7a515e
+- test: `ui/test/presence.test.tsx` "the conversation shows the notice while the open session's lease failed" d639ce8faa0f
+
+## Reading a conversation
+
+### read-a-conversation
+
+Open a session and read what it was asked and what it wrote back, with the time of each, latest
+first.
+
+- test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" f3994e423505
+- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, newest first" b96e576c1a5f
+- test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" f8294fe077e8
+- hand: Give the session a prompt and let it reply, then open its conversation. Passes when the
+  prompt and the reply are both there, in order. Hosted tests can't show it: they write the
+  record a conversation is read from, and Claude Code may change it.
+
+### read-back-to-the-start
+
+However long a conversation is, go back through it to the first message, with nothing missing or
+shown twice.
+
+- test: `ui/test/earlier.test.tsx` "a long conversation opens on its latest window, and Earlier messages walks back to its start with no gap or repeat" e259b370ec23
+- test: `desktop/test/installed.test.mjs` "a 500-item conversation scrolls from its first item to its last with every item drawn" 9dd3e1e15163
+
+### read-formatted-messages
+
+Read what the agent wrote with its headings, lists, tables, code and emphasis drawn as such. What
+a person wrote stays as they typed it.
+
+- test: `ui/test/markdown.test.tsx` "the closing message renders as Markdown and a person's prompt stays plain" 76f36eab73be
+- test: `ui/test/markdown.test.tsx` "a message the agent writes mid-turn renders as Markdown, as the closing message does" 748432241b4f
+- test: `ui/test/markdown.test.tsx` "strong, emphasis and strikethrough render as those elements" 19eff3de6e97
+- test: `ui/test/markdown.test.tsx` "a fenced code block keeps its lines as written" d086f54452f0
+- test: `ui/test/markdown.test.tsx` "lists render as lists, nested and ordered" 0b60730b6d3a
+- test: `ui/test/markdown.test.tsx` "headings, quotes and rules render as those elements" 1e367ad47bc9
+- test: `ui/test/markdown.test.tsx` "a table renders as a table, with its alignment as a class (bunki#67)" e48104469506
+
+### show-tool-calls
+
+See which tools a session used and where in the conversation, or hide them again, from the window
+or with Ctrl+O. A conversation opens with them hidden.
+
+- test: `ui/test/tools.test.tsx` "tool calls open hidden and Ctrl+O shows and hides them, with ${what} in view throughout" c57478840b05
+- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, newest first" b96e576c1a5f
+
+### follow-workflow-steps
+
+For a session running a workflow, read which step it's at and every step it went through, with
+the time it entered each.
+
+- test: `core/cmd/bunki-core/steps_test.go` "TestStepsRoute" 3bf82bd2d8d7
+- test: `core/cmd/bunki-core/stepsfixtures_test.go` "TestStepsFixtures" 5b05159ac563
+- test: `ui/test/steps.test.tsx` "selecting a task shows its running workflow's line between the header and the items" 02751c74cd15
+- test: `ui/test/steps.test.tsx` "a run's step history lists every state it entered with koto's time, oldest first, repeats kept" 810267ac985e
+- test: `ui/test/steps.test.tsx` "an unreadable answer says the step can't be read" 088361d6a974
+- hand: Read the steps, the needs, the wait and the mode of a session that runs no workflow.
+  Passes when koto answers each in the shape bunki reads. It doesn't show a running workflow's
+  steps, since this session has none. Hosted tests can't show it: their koto is a stand-in, so
+  they can't notice a real one changing its answers.
+
+### told-why-nothing-shows
+
+When a conversation has nothing to show, read why: nothing is recorded yet, the record can't be
+read, another agent wrote it, or the session was started with a command its workspace doesn't
+have.
+
+- test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" f3994e423505
+- test: `ui/test/page.test.tsx` "conversation statuses each get a message" f24eac7a2768
+- test: `ui/test/runas.test.tsx` "a session that stopped on an unknown command says so instead of showing nothing" 9ece452012af
+
+### stay-up-to-date
+
+Leave the window open and new sessions, messages and states show by themselves within seconds,
+without moving what's being read. Refresh reads them at once.
+
+- test: `ui/test/refresh.test.tsx` "every 5 seconds, with no action, new tasks and new conversation items appear" c4283edc9c4b
+- test: `ui/test/refresh.test.tsx` "the Refresh control fetches the list and the selected conversation at once" 7388036e2ada
+- test: `ui/test/refresh.test.tsx` "scrolled down into older items, the view stays put as new items arrive above" 336357d1a880
+- test: `ui/test/changes.test.tsx` "a session that isn't open reads Waiting on you in its row and the band soon after it asks" 613d96c40417
+- test: `core/cmd/bunki-core/promptness_test.go` "TestPromptness" 8c10b1361f54
+
+### told-when-out-of-date
+
+When the window can't get fresh answers, read that it can't. What it last showed stays, no
+session is shown in a state bunki can't vouch for, and nothing can be sent until it answers again.
+
+- test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers" 934d0cfaa91a
+- test: `ui/test/refresh.test.tsx` "a failed refresh keeps what the page shows and says bunki isn't responding once, until both answer" 5aed9dd9cfea
+
 ## Acting on a session
 
 ### send-a-message
@@ -334,6 +489,17 @@ what it would do. A long request can't be allowed until all of it has been shown
 - test: `ui/test/permission.test.tsx` "the conversation shows the card's tool and command, escaped, with Allow once and Deny" 2a5fe4b740aa
 - test: `ui/test/permission.test.tsx` "a shortened card keeps Allow once off until Show all, and Deny on throughout" 89608e56fcf7
 - test: `ui/test/permission.test.tsx` "Allow once on a shortened card sends the digest of the whole text it showed" d4a883076e15
+
+### answer-only-on-purpose
+
+A click or a key press meant for something else never allows or denies a permission request, even
+when the request turns up or moves under the pointer just then. A person can still answer it a
+moment later.
+
+- test: `ui/test/misclick.test.tsx` "a card arriving with the pointer on ${place.name}: ${name} ${MEANT}" 3e7f3fb073e0
+- test: `ui/test/misclick.test.tsx` "a key press as a card arrives in the ${view}: ${name} ${MEANT}, and answers a press made later" e36eea20ddb4
+- test: `ui/test/misclick.test.tsx` "a click or a key press 650 milliseconds after a card arrives: ${name} ${MEANT}" fb3121294006
+- test: `desktop/test/installed.test.mjs` "a second click where Show all was reaches neither Allow once nor Deny, however wide the window" 7c413d5dc70f
 
 ### decline-with-a-message
 
