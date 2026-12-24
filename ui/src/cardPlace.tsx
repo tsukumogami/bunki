@@ -11,7 +11,8 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, type Rea
 // was drawn at most 17 ms after the change that brought it, tall or short.
 export const SETTLE_MS = 700;
 
-// WHEEL_MS is how long after a turn of the wheel a scroll is still its doing.
+// WHEEL_MS is how long after a turn of the wheel a scroll is still its doing,
+// and how long after a key press a scroll may be the key's instead.
 const WHEEL_MS = 500;
 
 // CLEAR is the room kept between a resting pointer and the buttons, in
@@ -161,9 +162,19 @@ export function CardPlace({ className, children }: { className?: string; childre
     const wheel = (e: Event) => {
       wheeled = e.timeStamp;
     };
+    // Tab scrolls the next button into view and PageDown scrolls by a page,
+    // wherever the focus is. A trackpad goes on sending wheel events once the
+    // fingers are off it, so one that comes after the key doesn't make the
+    // scroll the wheel's.
+    let keyed = -Infinity;
+    const key = (e: Event) => {
+      keyed = e.timeStamp;
+    };
     const scroll = () => {
-      if (performance.now() - wheeled >= WHEEL_MS && moved(spots(place), last)) {
-        since = performance.now();
+      const now = performance.now();
+      const byWheel = now - wheeled < WHEEL_MS && now - keyed >= WHEEL_MS;
+      if (!byWheel && moved(spots(place), last)) {
+        since = now;
       }
       note();
     };
@@ -201,6 +212,7 @@ export function CardPlace({ className, children }: { className?: string; childre
     const fonts = document.fonts as FontFaceSet | undefined;
     fonts?.addEventListener("loadingdone", check);
     document.addEventListener("wheel", wheel, { capture: true, passive: true });
+    document.addEventListener("keydown", key, true);
     document.addEventListener("scroll", scroll, true);
     window.addEventListener("resize", note);
     place.addEventListener("pointerdown", press, true);
@@ -212,6 +224,7 @@ export function CardPlace({ className, children }: { className?: string; childre
       watcher.disconnect();
       fonts?.removeEventListener("loadingdone", check);
       document.removeEventListener("wheel", wheel, true);
+      document.removeEventListener("keydown", key, true);
       document.removeEventListener("scroll", scroll, true);
       window.removeEventListener("resize", note);
       place.removeEventListener("pointerdown", press, true);
