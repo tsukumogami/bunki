@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Accepted
+status: Planned
 problem: |
   bunki's window learns everything by asking. The page runs its own timers for the session list, the open conversation, needs, waits, modes, steps and who started whom, each answer arrives apart from the others and redraws the whole page, and every open window asks again. So a session that stops shows its mark in one refresh and what it waits for in a later one, a sent message shows about ten seconds after it's sent, one slow niwa listing reads as a lost connection, and an untouched window keeps starting niwa and koto processes.
 decision: |
@@ -15,7 +15,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Accepted
+Planned
 
 ## Context and Problem Statement
 
@@ -1190,8 +1190,9 @@ loop here, with their limits kept. This shortens a send for the page as it is.
 ### Phase 3: Stops, waits, modes, needs and steps
 
 The hold in `stops.go`, and `koto.go`, with the shared cases for tops and
-raisers. The timing of the turn-end line has to be settled before it starts,
-and the comment in `marks.go` that gives one is put right. Two tests in
+raisers. The timing of the turn-end line has to be settled before the hold is
+built, and the comment in `marks.go` that gives one is put right then. The rest
+of the phase doesn't wait for it. Two tests in
 `core/internal/watch` hold what the row shows whatever that timing is:
 `TestLateTurnEndLineShowsMarkAndWaitTogether` and
 `TestMissingTurnEndLineSettlesAfterThreeSeconds`. koto is asked only

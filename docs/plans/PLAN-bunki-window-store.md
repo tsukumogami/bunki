@@ -1,0 +1,751 @@
+---
+schema: plan/v1
+status: Active
+execution_mode: coordinated
+split_mode_source: intent
+split_rationale: |
+  Hard Constraint. Four merge gates stand between the steps: bunki#255 has to
+  merge before the step that tells the holder of a terminal session's question
+  which conversations are open; the timing of the turn-end line has to be
+  settled before a stop is held; the list of what the window does today has to
+  be merged with its checks before a page file changes; and bunki-core has to
+  open the session manager before its sessions can be read. One pull request
+  can't sit on both sides of a gate. Each step also ships alone and leaves the
+  window working.
+tracking_level: none
+upstream: docs/designs/DESIGN-bunki-window-store.md
+milestone: "bunki window store"
+issue_count: 22
+---
+
+# PLAN: bunki window store
+
+## Status
+
+Active
+
+## Scope Summary
+
+bunki-core keeps one record of what the window shows about sessions, notices changes to it by itself, and tells every window over one kept-open stream; the page draws from a store and stops asking on timers. This plan covers all nine phases of the design, from the empty store to sessions bunki runs itself, in 22 pull requests: the core first, the page after it, and the removal of what nothing uses near the end.
+
+No step changes `desktop/src/main/core.ts`, `desktop/src/main/toolkit.ts`, `desktop/src/main/setup.ts`, `core/internal/child` or `core/internal/sessions`, and none splits the held-request table in `core/internal/permreq`: the one addition there is the method on `permreq.Hosted` that the design names. No step adds a Go module to bunki-core.
+
+## Decomposition Strategy
+
+Horizontal, by layer, because the design's layers have narrow interfaces and the page can't use any of them until the feed exists. The store comes first, then the loop that fills it one source at a time, then the feed, then the page's side of the feed, then the page's parts. While both ways exist, the routes the page reads today answer as they do now, so every core step can merge without the page knowing.
+
+Each step is one pull request and one group. A step that changes behaviour updates its own part of the documentation: `docs/bunki-core.md`, and `CLAUDE.md`, or the note under `docs/notes/` that holds this text by then. The last page step finishes both.
+
+**What can start now.** Steps 1, 2, 3 and 4 wait for nothing, share no file, and can be worked on at the same time. Step 5 follows once they're merged. Steps 5 to 11 wait for no gate, so the feed can land before the turn-end timing is settled. Step 12 is the first that waits for one. No core step waits for the page's gate.
+
+**Reading the file lists.** Every file a step touches is listed as new, changed or removed. The lists are what the tree and the design show today. Before starting a step, read the live list of open pull requests for ones that touch the same files, and settle the order with whoever has them. Files marked in "Needs review from" belong to other areas of work: the window's cards and requests work, the sessions work and the starting and making work each review the changes to theirs.
+
+**The bar for every step.** Every job of CI passes at the step's final commit. The checks on what the window does today pass with their words, order and limits unchanged, except where a step names a behaviour the PRD changes. `core/tools/readonlycheck`, the sentinel and `core/tools/wordcheck` pass, and the core's build lists no module but its own and those already in `core/tools/readonlycheck/modules.txt`, which no step changes.
+
+## Issue Outlines
+
+### Issue 1: feat(core): keep the window's record in one store
+
+**Goal**: Add `core/internal/store`: entries by key, commits, readers with an interest, and the table that names each fact's one origin. Nothing uses it yet.
+
+**Acceptance Criteria**:
+- [ ] A test walks every field of every entry type against the origins table and fails when a field has no origin, has two, or the table names a field that no longer exists.
+- [ ] A reader waiting in `Next` during a commit of three entries gets all three in one line. A test that runs commits and readers at once under the race detector never sees part of a commit.
+- [ ] Committing values whose encoded bytes equal the ones held reports no change, spends no sequence number and wakes no reader.
+- [ ] A reader that misses 100 commits to one key gets the latest value once, and what it holds grows with the number of keys, not of commits.
+- [ ] For a conversation, a reader is sent only the items after the longest unchanged start of what it last got. The cases are an item gained, a middle item changed, an earlier start asked for, a start that names another record, and an entry dropped and made again.
+- [ ] `Interest` carries, per window, the workspace, the open session, the start as a pointer so that place 0 differs from none, the record that start is in, and `Silent`. Changing the interest sends the entries it newly covers as a whole commit.
+- [ ] The package opens no file, starts no process and reads no clock, and it calls nothing of its callers' while its lock is held.
+
+**Dependencies**: None
+
+**Type**: code
+
+**Files**: `core/internal/store/store.go` (new), `core/internal/store/reader.go` (new), `core/internal/store/values.go` (new), `core/internal/store/origins.go` (new), `core/internal/store/store_test.go` (new), `core/internal/store/reader_test.go` (new), `core/internal/store/origins_test.go` (new)
+
+**Repo**: tsukumogami/bunki
+
+**Group**: store
+
+### Issue 2: feat(core): let the marker work from records already read
+
+**Goal**: Give `marks.Marker` a second way in, which takes records the caller has read and says, for an idle session, since when, whether its turn-end line is there and whether work is still running.
+
+**Acceptance Criteria**:
+- [ ] For every case the package's tests hold today, the new way in gives the same mark as the old one from the same records.
+- [ ] An idle session with a turn-end line, one without, and one idle with background work still running are three different answers.
+- [ ] A test with a folder that fails every read shows the new way in opens nothing itself.
+- [ ] The marks route's answers and their timing are unchanged.
+
+**Dependencies**: None
+
+**Type**: code
+
+**Files**: `core/internal/marks/marks.go` (changed), `core/internal/marks/records_test.go` (new)
+
+**Repo**: tsukumogami/bunki
+
+**Group**: marks-from-records
+
+### Issue 3: test(core): let the fixture write the signs of niwa, koto and the harness
+
+**Goal**: The fixture writes the files the loop will watch, so later steps can change one and time what follows: niwa's workspace state, koto's store laid out as koto writes it, and the harness's status and conversation records.
+
+**Acceptance Criteria**:
+- [ ] A test compares the fixture's koto store with a recorded one that koto wrote, by path and file shape, and fails when either drifts.
+- [ ] The fixture can stop a session at a koto question, at a harness question, at a permission request and at an ordinary turn's end, and can leave the turn-end line out or write it late by a time the test gives.
+- [ ] The fixture can make its niwa and its koto hang, fail, answer something unreadable or answer late, each on its own, and count runs by kind.
+- [ ] The recorded files hold no real session's text, name or path.
+- [ ] The existing suites that use the fixture pass unchanged.
+
+**Dependencies**: None
+
+**Type**: code
+
+**Files**: `core/tools/fixture/signs.go` (new), `core/tools/fixture/signs_test.go` (new), `core/tools/fixture/fixture.go` (changed), `core/tools/fixture/lineage.go` (changed), `testdata/koto/store/README.txt` (new), `testdata/koto/store/` (new)
+
+**Repo**: tsukumogami/bunki
+
+**Group**: fixture-signs
+
+### Issue 4: feat(core): keep a handed-back message beside a held one
+
+**Goal**: Each held message has an id, a message bunki hands back stays beside one that's held, and the route that takes a held message out can say which one.
+
+**Acceptance Criteria**:
+- [ ] With one message handed back and another then held for the same session, both are in the answer, each with its own id, and both are there after bunki-core restarts.
+- [ ] A second message handed back while one is still there joins it under a new id, with both texts in it, and taking out the first id then changes nothing. A new message too long to join what's already handed back is refused in today's words for one that's too long, and nothing already kept is lost.
+- [ ] `DELETE /api/tasks/{id}/held` with an id takes out that message and leaves the other. An id that names neither changes nothing and says so.
+- [ ] The same route without an id takes out the message today's page shows, so the page in use keeps working.
+- [ ] A held file written before this step is read, its message kept and given an id.
+- [ ] The message is sent once: the existing deliverer tests pass, and a handed-back message is never sent by itself.
+
+**Dependencies**: None
+
+**Type**: code
+
+**Files**: `core/internal/held/held.go` (changed), `core/internal/held/deliver.go` (changed), `core/internal/held/held_test.go` (changed), `core/internal/api/held.go` (changed), `core/internal/api/held_test.go` (changed), `core/internal/pagedata/pagedata.go` (changed), `schema/bunki.task-list.v1.json` (changed), `core/cmd/bunki-core/held_test.go` (changed)
+
+**Needs review from**: the window's cards and requests work, for `core/internal/pagedata/pagedata.go`.
+
+**Repo**: tsukumogami/bunki
+
+**Group**: held-ids
+
+### Issue 5: feat(core): notice listing and lineage changes in one loop
+
+**Goal**: Add `core/internal/watch` with its tick, its lookers, the listing and the lineage, started from `main.go`. bunki-core's own lookups of a session read the store and stop waiting on niwa.
+
+**Acceptance Criteria**:
+- [ ] With niwa's listing hanging, a send to a listed session reaches niwa's message command within 1 second, and a permission answer, a removal and a held message's withdrawal each go through without waiting. A session that can't be messaged is refused in today's words.
+- [ ] A lookup tells "not listed", "not listed yet" and "the listing failed" apart. An act that misses sets off one listing and waits for it, and ten at once set off one.
+- [ ] The held-message loop, which looks every second, sets off one listing when it first misses a session and then waits for the ones that run anyway. A test runs it for 30 seconds against a missing session and counts one.
+- [ ] A page's word that a person is there runs no niwa: its workspace is checked against the last listing's names. A workspace niwa doesn't name is still refused as today, and so is one when no listing has answered.
+- [ ] A listing that fails, or runs 10 seconds, sets the `list` entry to out of date with the reason and keeps the sessions. It's tried again 5 seconds later as a new niwa run, and its answer is committed when it arrives. Before the first answer, the entry says it's waiting for niwa.
+- [ ] A listing begun before a start, a removal or a send answered is thrown away and run again, so a removed session never comes back.
+- [ ] Over ten idle minutes on the fake clock, listing and lineage each run at most ten times per workspace. A changed sign sets off one run, two unasked runs are at least 2 seconds apart, and one listing runs at a time.
+- [ ] A lineage read that fails marks only `lineage/<root>`, and who started whom stays.
+- [ ] A look that hangs holds up no other looker and no commit; after 10 seconds, the workspace it names is out of date.
+- [ ] Each list request from the page still has a listing run for it by the loop's one runner, with marks worked out afresh. The tests that count a listing per lookup now count the loop's, with the same limits.
+- [ ] Filling a store from two workspaces' files with a scope of one finds nothing of the other's in it.
+- [ ] Looking at 50 unchanged sessions for five minutes takes under 1% of one processor core on average, measured by a benchmark kept with the package.
+- [ ] Ending bunki-core ends the loop's niwa runs inside the limit it has to stop.
+
+**Dependencies**: Blocked by <<ISSUE:1>>, <<ISSUE:3>>, <<ISSUE:4>>
+
+**Type**: code
+
+**Files**: `core/internal/watch/watch.go` (new), `core/internal/watch/looks.go` (new), `core/internal/watch/listing.go` (new), `core/internal/watch/lineage.go` (new), `core/internal/watch/watch_test.go` (new), `core/internal/watch/looks_test.go` (new), `core/internal/watch/listing_test.go` (new), `core/internal/watch/lineage_test.go` (new), `core/internal/watch/cost_test.go` (new), `core/cmd/bunki-core/main.go` (changed), `core/internal/api/api.go` (changed), `core/internal/api/changes.go` (changed), `core/internal/api/held.go` (changed), `core/internal/api/remove.go` (changed), `core/internal/api/lineage.go` (changed), `core/internal/api/needs.go` (changed), `core/internal/api/steps.go` (changed), `core/internal/api/waits.go` (changed), `core/internal/api/mode.go` (changed), `core/internal/api/niwareads.go` (changed), `core/internal/api/requests.go` (changed), `core/internal/api/presence.go` (changed), `core/internal/api/start.go` (changed), `core/internal/api/makes.go` (changed), `core/internal/tasks/tasks.go` (changed), `core/internal/tasks/listing/listing.go` (changed), `core/internal/tasks/listing/listing_test.go` (changed), `core/internal/api/api_test.go` (changed), `core/internal/api/pace_test.go` (changed), `core/internal/api/changes_test.go` (changed), `core/internal/api/needs_test.go` (changed), `core/internal/api/dropreads_test.go` (changed), `core/internal/api/niwareads_test.go` (changed), `core/internal/api/lineage_test.go` (changed), `core/internal/api/presence_test.go` (changed), `core/internal/api/remove_test.go` (changed), `core/internal/api/requests_test.go` (changed), `core/cmd/bunki-core/listingexit_test.go` (changed), `core/cmd/bunki-core/lineage_test.go` (changed), `core/cmd/bunki-core/send_test.go` (changed), `docs/bunki-core.md` (changed), `CLAUDE.md` (changed)
+
+**Needs review from**: the window's cards and requests work, for `core/internal/api/requests.go` and `core/internal/api/presence.go`; the starting and making work, for `core/internal/api/start.go` and `core/internal/api/makes.go`.
+
+**Repo**: tsukumogami/bunki
+
+**Group**: watch-listing
+
+### Issue 6: feat(core): work out marks in the loop
+
+**Goal**: Add `status.go`: the loop reads the harness's records on their own signs, marks each session through the one shared marker, gives the request table its readings, and puts what bunki-core itself knows of a session (its request, its notice, its held messages, whether it can be messaged) into the entries.
+
+**Acceptance Criteria**:
+- [ ] A changed status record changes that session's entry in the store and no other's.
+- [ ] A held permission request, a hand-off notice, a held message, a handed-back one, and niwa's word that a session can't be messaged each appear in that session's entry at the next look and go at the next look after they end, in one commit each. A test does this for each through the code that makes it, not by writing the entry.
+- [ ] A held message whose session isn't listed is in `list`, moves to its session's entry when niwa lists it, and is never in both. `list` also says when requests can only be answered in the terminal, as the list route does today.
+- [ ] The entries and the list route give the same request, notice, held messages and can-message answer for the same state.
+- [ ] A session nothing changed about keeps the same mark at every sample over five minutes while twenty others change.
+- [ ] A held permission request that's answered in its own terminal is closed after the readings the request table asks for today, with no window open and none ever opened. The readings come about once a second and start at the first look that finds the request held.
+- [ ] With niwa's listing hanging, the marks of listed sessions go on changing.
+- [ ] The list route's marks keep the times they have today, held by a test.
+- [ ] The harness's folder not answering marks every workspace's list out of date and keeps the entries; the mark goes when the folder answers.
+
+**Dependencies**: Blocked by <<ISSUE:2>>, <<ISSUE:5>>
+
+**Type**: code
+
+**Files**: `core/internal/watch/status.go` (new), `core/internal/watch/status_test.go` (new), `core/internal/watch/watch.go` (changed), `core/internal/watch/looks.go` (changed), `core/cmd/bunki-core/main.go` (changed), `core/internal/api/api.go` (changed), `core/internal/api/held.go` (changed), `core/internal/api/requests.go` (changed), `core/internal/api/held_test.go` (changed), `core/internal/api/requests_test.go` (changed), `core/cmd/bunki-core/marks_test.go` (changed), `core/cmd/bunki-core/held_test.go` (changed), `docs/bunki-core.md` (changed), `CLAUDE.md` (changed)
+
+**Needs review from**: the window's cards and requests work, for `core/internal/api/requests.go` and `core/internal/api/requests_test.go`.
+
+**Repo**: tsukumogami/bunki
+
+**Group**: watch-marks
+
+### Issue 7: feat(core): read waits and modes on a sign
+
+**Goal**: Add `koto.go` with the waits and the modes: each read is set off by a sign that its answer may have changed, and the loop and the old routes take koto's slots from one place.
+
+**Acceptance Criteria**:
+- [ ] Over ten idle minutes with every session covered by an interest, no koto process runs for a wait or a mode.
+- [ ] A table test has one row for each sign that a stopped session's wait may have changed, and each row sets off exactly one read of that wait, whose answer changes one entry. The rows are: the session's status record changing; its job state changing; bunki-core's cold start; a window coming to show the workspace; a listing that first names a session already stopped; a session the wait names stopping; one starting; one ending; a clock time in the wait falling due; the wait pointer moving; the log of the koto session last named moving; and a person opening the session when the answer is over a minute old. Opening it when the answer is younger sets off none. The rows for the tree's needs, a message, Refresh and a held stop come with steps 8, 10, 11 and 12.
+- [ ] A read whose sign moved while it ran is run again, and its first answer isn't kept.
+- [ ] A mode that turns because a person last used the session 15 minutes ago turns at that moment on the fake clock, with no koto and no niwa run. The person using the session again moves the moment.
+- [ ] bunki's own renewal of its lease on a session, which changes only the lease in the mode file, starts no mode read, checked over ten minutes of renewals while a person is there. The lease's first take, its release, and a renewal that finds anything else in the file changed each start one.
+- [ ] A new anchor in the session's family starts a mode read, and a move of an older anchor's mode doesn't.
+- [ ] A failed read marks the entry as unreadable at the first failure, is tried again after 5, 10 and 30 seconds, and then waits for a sign. When koto answers again after failing, it's tried once more.
+- [ ] With the old routes and the loop both asking, at most four waits and two modes run at once in total, held by a test that counts koto's processes.
+- [ ] A session no interest covers has nothing asked of koto. With no feed yet, nothing here runs outside tests.
+- [ ] The wait and mode routes answer as they do today.
+
+**Dependencies**: Blocked by <<ISSUE:6>>
+
+**Type**: code
+
+**Files**: `core/internal/watch/koto.go` (new), `core/internal/watch/koto_test.go` (new), `core/internal/watch/looks.go` (changed), `core/internal/waits/waits.go` (changed), `core/internal/waits/waits_test.go` (changed), `core/internal/waits/mode.go` (changed), `core/internal/waits/mode_test.go` (changed), `core/internal/presence/presence.go` (changed), `core/internal/presence/presence_test.go` (changed), `core/internal/api/shared.go` (changed), `core/internal/api/waits.go` (changed), `core/internal/api/mode.go` (changed), `core/cmd/bunki-core/main.go` (changed), `docs/bunki-core.md` (changed), `CLAUDE.md` (changed)
+
+**Needs review from**: the window's cards and requests work, for `core/internal/presence/presence.go` and its test.
+
+**Repo**: tsukumogami/bunki
+
+**Group**: watch-waits
+
+### Issue 8: feat(core): read needs, raisers and steps in the loop
+
+**Goal**: Move the needs cycle, the raisers' waits and the workflow steps into the loop, with one set of cases that both languages read for which tree a session is in and which name raised a need.
+
+**Acceptance Criteria**:
+- [ ] A need koto lists is in `needs/<top>` within 10 seconds, in one commit that touches no session's entry.
+- [ ] Two needs answers that differ only in a need's age make one commit. The entry keeps the time the need was raised, worked out once when bunki-core first saw it, and holds no age. The needs route goes on answering with the age, as today.
+- [ ] A change in the needs of a tree sets off exactly one wait read for each stopped session of that tree, and an answer that didn't change sets off none. A move of a raiser's koto log, or a change in the needs that name it, sets off one read of that raiser.
+- [ ] A raiser is read by today's rule and by no other: not one that's stopped in the same tree and whose own wait names the same koto session, and not a listed one that's Not running, Unknown or gone.
+- [ ] Needs and steps are read no more often than the page reads them today, and only for trees an interest covers.
+- [ ] A failed needs read keeps the needs and marks them as not read; a failed steps read says so until the next cycle. Neither touches any other entry, and both clear at the next answer.
+- [ ] The shared cases run in a Go test and in a page test over the page's present code. Changing the expected answer of one case fails both.
+- [ ] A raiser's name as koto wrote it is in no entry, held by the test that walks the entry types, and `core/tools/readonlycheck` still finds that only the needs read makes that type.
+
+**Dependencies**: Blocked by <<ISSUE:7>>
+
+**Type**: code
+
+**Files**: `core/internal/watch/koto.go` (changed), `core/internal/watch/needs_test.go` (new), `core/internal/watch/lineage.go` (changed), `core/internal/api/needs.go` (changed), `core/internal/api/raisers.go` (changed), `core/internal/api/steps.go` (changed), `core/internal/needs/needs.go` (changed), `core/internal/needs/needs_test.go` (changed), `core/internal/pagedata/pagedata.go` (changed), `core/internal/store/values.go` (changed), `core/internal/store/origins.go` (changed), `core/cmd/bunki-core/main.go` (changed), `testdata/lineage/tops.json` (new), `ui/test/tops.test.ts` (new), `docs/bunki-core.md` (changed), `CLAUDE.md` (changed)
+
+**Needs review from**: the window's cards and requests work, for `core/internal/pagedata/pagedata.go`.
+
+**Repo**: tsukumogami/bunki
+
+**Group**: watch-needs
+
+### Issue 9: feat(core): keep open conversations in the store
+
+**Goal**: Add `talk.go`: an open conversation is read when its record changes and put together by the code the route uses, which moves out of `api` into its own package. Closing messages for the home view are read once per stop.
+
+**Acceptance Criteria**:
+- [ ] An item appended to an open conversation's record is committed within 2 seconds, and the commit touches only that conversation's entry.
+- [ ] The conversation route and the store give the same items in the same places for every case the route's tests hold, permission lines included.
+- [ ] A conversation whose record is missing has its status in its entry and is read once in a minute. When the record appears, it's read with nobody asking.
+- [ ] Two conversations at most are read at a time, counted over the loop and the route; closing messages wait behind open conversations; one session's conversation is read once however many interests name it.
+- [ ] The closing message of a session that stopped is read once for that stop, however many interests cover it and however long it stays stopped, and again only at its next stop. It's in the session's entry, and no open conversation is needed for it.
+- [ ] A session that leaves the list while an interest has it open keeps its conversation, marked as no longer listed, until no interest does.
+- [ ] A record replaced by another under the same name gets another record id, and a start from the old one gets the latest window.
+- [ ] `api` holds no copy of the assembly code after the move.
+
+**Dependencies**: Blocked by <<ISSUE:6>>
+
+**Type**: code
+
+**Files**: `core/internal/watch/talk.go` (new), `core/internal/watch/talk_test.go` (new), `core/internal/watch/looks.go` (changed), `core/internal/conversation/conversation.go` (new), `core/internal/conversation/conversation_test.go` (new), `core/internal/api/api.go` (changed), `core/internal/api/requests.go` (changed), `core/internal/api/placelines_test.go` (changed), `core/internal/api/requests_test.go` (changed), `core/internal/api/window_test.go` (changed), `core/internal/api/export_test.go` (changed), `core/internal/transcript/transcript.go` (changed), `core/internal/transcript/poll.go` (changed), `core/internal/transcript/window_test.go` (changed), `core/internal/pagedata/pagedata.go` (changed), `core/cmd/bunki-core/main.go` (changed), `core/cmd/bunki-core/conversation_test.go` (changed), `docs/bunki-core.md` (changed), `CLAUDE.md` (changed)
+
+**Needs review from**: the window's cards and requests work, for `core/internal/api/requests.go`, `core/internal/transcript/transcript.go`, `core/internal/transcript/poll.go` and `core/internal/pagedata/pagedata.go`.
+
+**Repo**: tsukumogami/bunki
+
+**Group**: watch-conversations
+
+### Issue 10: feat(core): keep a sent message until its session's record holds it
+
+**Goal**: A message sent with the page's id is kept with its state in the conversation's entry and matched against the record, so it's never shown twice. A refused or unknown one can be taken out.
+
+**Acceptance Criteria**:
+- [ ] The message is in the conversation's entry with the state "on its way" before niwa answers, checked with niwa slowed to 5 seconds.
+- [ ] Each of the five states is reached by a test: on its way, taken by niwa and not yet in the record, held because niwa said the session is busy, refused, and bunki can't tell. An unreadable answer from niwa is the last. A message that's held moves to the held messages in the same commit.
+- [ ] A message sent to a stopped session sets off exactly one read of its wait.
+- [ ] When the record holds the message, one commit takes the kept one out and puts the record's item in. No commit has both or neither. Two messages with the same text match two items.
+- [ ] The same id sent twice reaches niwa once, for an hour after the message settles, and the second request waits for the first's outcome and gets the same answer.
+- [ ] `DELETE /api/tasks/{id}/sent/{message}` takes out a refused message or one bunki can't tell about, and refuses for one on its way or taken.
+- [ ] An id that isn't 32 hexadecimal digits is refused. A send with no id is answered as today.
+- [ ] A session keeps at most 50 messages on their way or taken, and 1 MiB of text over all it keeps. One more is refused before niwa is asked. A message niwa took goes after an hour if the record never holds it.
+- [ ] A held message becomes a sent one, already taken, only when niwa takes it, and then shows once. While niwa calls the session busy, it stays a held message.
+
+**Dependencies**: Blocked by <<ISSUE:4>>, <<ISSUE:7>>, <<ISSUE:9>>
+
+**Type**: code
+
+**Files**: `core/internal/watch/talk.go` (changed), `core/internal/watch/sent_test.go` (new), `core/internal/watch/koto.go` (changed), `core/internal/watch/koto_test.go` (changed), `core/internal/api/api.go` (changed), `core/internal/api/api_test.go` (changed), `core/internal/api/held.go` (changed), `core/internal/api/held_test.go` (changed), `core/tools/schemagen/main.go` (changed), `core/internal/held/held.go` (changed), `core/internal/held/deliver.go` (changed), `core/internal/held/held_test.go` (changed), `core/internal/pagedata/pagedata.go` (changed), `schema/bunki.conversation.v1.json` (changed), `core/cmd/bunki-core/main.go` (changed), `core/cmd/bunki-core/send_test.go` (changed), `docs/bunki-core.md` (changed), `CLAUDE.md` (changed)
+
+**Needs review from**: the window's cards and requests work, for `core/internal/pagedata/pagedata.go`.
+
+**Repo**: tsukumogami/bunki
+
+**Group**: sent-messages
+
+### Issue 11: feat(core): tell windows of changes over one stream
+
+**Goal**: Serve the store: `POST /api/feed`, the interest route, `POST /api/refresh` and the feed's schema. `open.go` works out which conversations are open over all feeds, and `permreq.Hosted` gains the one method that lets a crashed window's new requests go.
+
+**Acceptance Criteria**:
+- [ ] End to end on the stream, a sent message arrives within 1 second and a reply within 2. The same limits hold with six readers on six workspaces, and with 20 windows named, each gets every change. The limits for a stop come with step 12.
+- [ ] While six readers are receiving changes, a send, a selection and an answered request each reach bunki-core within 1 second.
+- [ ] The benchmark from step 5, run again with every look in place on 50 unchanged sessions, stays under 1% of one processor core.
+- [ ] Over ten idle minutes, with a feed open and every session covered, no niwa or koto process runs for state or turns, and listing and lineage run at most ten times each per workspace.
+- [ ] With three windows on one workspace, the count of niwa and koto processes over five minutes is within one per question of the count with one window.
+- [ ] A feed or an interest without the credential, or from another origin, is refused. A 33rd feed is answered 503. An interest over 20 windows or 64 KiB is refused. A 33rd open conversation reads as busy and is read with no click when a place is free.
+- [ ] The stream's tests cover a conversation that gains an item, one whose middle changes, a new whole commit, a second window with an earlier start, an entry dropped and made again, a start that names another record, and a reader that fell behind.
+- [ ] A beat arrives every 5 seconds. A feed stays open past the server's limits on reading and writing. A reader that stops reading is dropped after 5 seconds and holds up no other reader.
+- [ ] bunki-core stops inside its limit with six readers being told of changes, with a stalled one, and with a look that hangs.
+- [ ] `TestCrashedWindowLetsItsRequestsGo` in `core/internal/watch` has a window stop answering and a request come in at second 10, and finds it let go by second 30. A request from before keeps its time, and one whose conversation another window has open stays.
+- [ ] The new method on `permreq.Hosted` refuses, as left, only the open requests of one session that came since the time given. No other behaviour of the held-request table changes and its tests pass unchanged.
+- [ ] When a feed ends, what its windows had open counts as open for 15 seconds more. A new feed inside them that names the same conversation leaves its requests alone. When none follows, a request that came in during those seconds is let go at their end.
+- [ ] A closed window's place is given up at once, and needs, steps and conversations no window covers stop being read 30 seconds later.
+- [ ] Every kind of line the feed writes is checked against `schema/bunki.feed.v1.json`.
+- [ ] `POST /api/refresh` runs a listing and a lineage read of the workspace and reads the open session's wait again.
+
+**Dependencies**: Blocked by <<ISSUE:8>>, <<ISSUE:10>>
+
+**Type**: code
+
+**Files**: `core/internal/api/feed.go` (new), `core/internal/api/feed_test.go` (new), `core/internal/watch/open.go` (new), `core/internal/watch/open_test.go` (new), `core/internal/watch/watch.go` (changed), `core/internal/watch/koto.go` (changed), `core/internal/watch/koto_test.go` (changed), `core/internal/watch/talk.go` (changed), `core/internal/watch/talk_test.go` (changed), `core/internal/watch/cost_test.go` (changed), `core/internal/api/api.go` (changed), `core/internal/api/runs.go` (changed), `core/cmd/bunki-core/main.go` (changed), `core/internal/permreq/hosted.go` (changed), `core/internal/permreq/hosted_test.go` (changed), `core/tools/schemagen/main.go` (changed), `schema/bunki.feed.v1.json` (new), `core/tools/fixture/script.go` (changed), `core/tools/sentinel/main.go` (changed), `core/cmd/bunki-core/feed_test.go` (new), `core/cmd/bunki-core/shutdown_test.go` (changed), `.github/workflows/ci.yml` (changed), `docs/bunki-core.md` (changed), `CLAUDE.md` (changed)
+
+**Needs review from**: the window's cards and requests work, for `core/internal/permreq/hosted.go` and `core/internal/permreq/hosted_test.go`.
+
+**Repo**: tsukumogami/bunki
+
+**Group**: feed
+
+### Gate: turn-end-timing
+
+**Before**: Issue 12
+
+**Condition**: a timed run on real sessions has settled when the harness writes the turn-end line relative to the status record turning idle, and its result is written down where step 12 can use it. Steps 1 to 11 don't wait for it, and neither do 13, 14 and 15.
+
+### Issue 12: feat(core): show a stop's mark and wait line in one commit
+
+**Goal**: Add `stops.go`: a stop is held while its wait line is read and then committed whole, with a limit on how long the mark can be kept back. The comment in `marks.go` that gives the turn-end line's timing is put right.
+
+**Acceptance Criteria**:
+- [ ] For a stop on a koto question, a harness question, a permission request and an ordinary turn's end, the mark and the wait line are in one commit within 2 seconds of the stop, and that commit touches one session's entry.
+- [ ] End to end on the stream, a stop of each kind arrives within 2 seconds and an interrupted turn within 5, mark and wait line together. The same limits hold with six readers on six workspaces.
+- [ ] `TestLateTurnEndLineShowsMarkAndWaitTogether` in `core/internal/watch` writes the turn-end line after the status record and finds one commit with both.
+- [ ] `TestMissingTurnEndLineSettlesAfterThreeSeconds` in `core/internal/watch` never writes the line and finds the mark and the wait line together within 5 seconds, and not before the 3 seconds are up.
+- [ ] With koto, and in a second run niwa, slowed to 2.5 seconds, the mark is committed within 2 seconds of the stop and the wait line in exactly one commit after it.
+- [ ] A stop whose mode turns on niwa's facts uses the last listing when that began after both the newest prompt and the last time the session left a request, a question or a dialog, and starts no other. When none did, it runs one. The start of a turn sets off a listing for a session whose mode koto didn't know, so an ordinary stop finds a recent one.
+- [ ] A session whose background work ends while it's already idle opens a stop. A session found idle at bunki-core's first look doesn't.
+- [ ] A session that starts working again while its stop is held never shows the stop.
+- [ ] A stop sets off exactly one wait read, which goes before every other read waiting for a slot. Its tree's needs are read next, so the need is there in one further commit.
+- [ ] A stop in a workspace no interest covers asks koto nothing. When the last window leaves during a hold, the mark is committed as soon as the stop is settled.
+- [ ] The held-message loop and a send work out the mark afresh and don't wait for a held stop.
+- [ ] The list route's marks keep the times they have today.
+
+**Dependencies**: Blocked by <<ISSUE:7>>, <<ISSUE:8>>, <<ISSUE:9>>, <<ISSUE:11>>
+
+**Type**: code
+
+**Files**: `core/internal/watch/stops.go` (new), `core/internal/watch/stops_test.go` (new), `core/internal/watch/status.go` (changed), `core/internal/watch/listing.go` (changed), `core/internal/watch/listing_test.go` (changed), `core/internal/watch/koto.go` (changed), `core/internal/watch/koto_test.go` (changed), `core/internal/watch/talk.go` (changed), `core/internal/watch/watch.go` (changed), `core/internal/marks/marks.go` (changed), `core/internal/api/feed_test.go` (changed), `core/cmd/bunki-core/feed_test.go` (changed), `docs/bunki-core.md` (changed), `CLAUDE.md` (changed)
+
+**Repo**: tsukumogami/bunki
+
+**Group**: hold-stops
+
+### Gate: terminal-question-holder
+
+**Before**: Issue 13
+
+**Condition**: bunki#255 is merged, so bunki-core holds a terminal session's question and has a way to be told that a window has its conversation open.
+
+### Issue 13: feat(core): tell the question's holder which conversations are open
+
+**Goal**: From `open.go`, tell the holder of a terminal session's question, each second while an answering window has that conversation open, and put the held question in the session's entry.
+
+**Acceptance Criteria**:
+- [ ] While a window on the feed has the conversation open, a question from that terminal session is held for the page and is in its entry within 1 second.
+- [ ] When the last window with it open closes, or stops answering, the holder is no longer told, and the question goes back to the terminal in the time the holder's own limit gives.
+- [ ] `TestCrashedWindowLetsItsRequestsGo` covers a question as well as a permission request.
+- [ ] The conversation route's own signal goes on working for the page in use.
+- [ ] The loop's own looks and a closing message read for the home view never count as showing a conversation. A question in a session no window has open is let go as soon as it is today.
+
+**Dependencies**: Blocked by <<ISSUE:11>>
+
+**Type**: code
+
+**Files**: `core/internal/watch/open.go` (changed), `core/internal/watch/open_test.go` (changed), `core/internal/watch/status.go` (changed), `core/internal/watch/status_test.go` (changed), `core/cmd/bunki-core/main.go` (changed), `core/cmd/bunki-core/question_test.go` (changed, once bunki#255 adds it), `docs/bunki-core.md` (changed), `CLAUDE.md` (changed)
+
+**Needs review from**: the window's cards and requests work, whose holder this calls.
+
+**Repo**: tsukumogami/bunki
+
+**Group**: question-holder
+
+### Gate: window-list-and-page-work
+
+**Before**: Issue 14, Issue 15, Issue 16, Issue 17, Issue 18, Issue 19, Issue 20, Issue 21
+
+**Condition**: the list of what the window does today is merged with its checks, and the window's page work and cards now in open pull requests have landed, the card for a terminal session's question among them. The design has every page step wait for this, the new unused files included. No core step does.
+
+### Issue 14: feat(ui): read the feed once for all windows in a shared worker
+
+**Goal**: Add the page's side of the stream: the hub that reads it, the worker that runs the hub for every window, and the client each window uses. The worker is a second entry point of the build. The page doesn't use them yet.
+
+**Acceptance Criteria**:
+- [ ] With three clients on one hub, one feed is open. Each client gets the entries its interest covers and none of the others'.
+- [ ] A client that joins late gets the current entries at once, with no new request for them.
+- [ ] A broken feed is opened again within 5 seconds and brings a whole commit. The clients are told the connection is lost 10 to 15 seconds after it went, and never when it's back before that.
+- [ ] A client that stops answering is reported with its seconds of silence; one that says goodbye is gone at once.
+- [ ] A conversation's tail put together by the client equals the whole conversation, for every case the feed's Go tests hold.
+- [ ] A refused credential is told apart from a lost connection.
+- [ ] The build writes the worker under a name with its content's hash that the HTML carries. `core/cmd/bunki-core/e2e_test.go` finds bunki-core serving it under that name, with the script type and the page's own headers.
+- [ ] In the packaged app, a window under the page's own content policy starts the worker, two windows get the same one, and the policy refuses nothing.
+
+**Dependencies**: Blocked by <<ISSUE:11>>
+
+**Type**: code
+
+**Files**: `ui/src/feed/hub.ts` (new), `ui/src/feed/worker.ts` (new), `ui/src/feed/client.ts` (new), `ui/test/hub.test.ts` (new), `ui/test/feedclient.test.ts` (new), `ui/scripts/build.mjs` (changed), `ui/tsconfig.json` (changed), `core/cmd/bunki-core/e2e_test.go` (changed), `desktop/test/installed.test.mjs` (changed)
+
+**Repo**: tsukumogami/bunki
+
+**Group**: page-feed
+
+### Issue 15: feat(ui): add the page's store, what it keeps, and the redraw count
+
+**Goal**: Add `store.ts`, `kept.ts` and `redraws.ts` with their tests, unused by the page.
+
+**Acceptance Criteria**:
+- [ ] A part subscribed to one key is told of a commit to that key and not of one to another. A commit of three keys tells a part that reads all three once.
+- [ ] A derived value equal to the last one is the same object, so a part that reads it doesn't redraw.
+- [ ] Kept conversations number at least the ten most recently opened, and the oldest goes first.
+- [ ] A draft is kept per session. A handed-back message is kept on the page before bunki-core is asked to take it out, and stays in bunki-core when the page goes away before that.
+- [ ] A sent message shown at the press is matched by its id with the one the feed brings, and is there once at every step.
+- [ ] With the redraw count off, as it is by default, nothing is counted or kept. It can be switched on in a release build and read from the page.
+
+**Dependencies**: Blocked by <<ISSUE:14>>
+
+**Type**: code
+
+**Files**: `ui/src/store.ts` (new), `ui/src/kept.ts` (new), `ui/src/redraws.ts` (new), `ui/test/store.test.tsx` (new), `ui/test/kept.test.ts` (new), `ui/test/redraws.test.tsx` (new)
+
+**Repo**: tsukumogami/bunki
+
+**Group**: page-store
+
+### Issue 16: feat(ui): draw the list, the band and the home view from the store
+
+**Goal**: The session list, lineage, needs, waits, raisers, modes, "Waiting on you", the home view, notifications and the connection line read the store together. They stop asking on timers.
+
+**Acceptance Criteria**:
+- [ ] A stop changes its row's mark and wait line in one redraw, and no other row's words or place. The need joins "Waiting on you" in one further change, with the list's scroll position where it was.
+- [ ] With niwa's listing hanging, failing or answering something unreadable, the list says it's out of date within 11 seconds of the listing's start, in words that name the list and niwa; the rows stay; "Lost connection to bunki." never shows; and the list is current within 5 seconds of niwa's answer with no click.
+- [ ] With the listing hanging from the first load for two minutes, the list says it's waiting for niwa, and the sessions show within 5 seconds of the answer.
+- [ ] With the connection cut and restored, the lost-connection line shows within 15 seconds, and the current state shows within 7 seconds of its return, a change made in between included. A restarted bunki-core gets today's words for a refused credential.
+- [ ] The home view asks for no conversation. A test fails if it requests one.
+- [ ] With koto failing, only wait lines, needs and the step line say so; with the lineage read failing, sessions keep their places.
+- [ ] In the packaged app, seven windows open one feed between them, counted at bunki-core, and a send from the seventh reaches bunki-core within 1 second.
+- [ ] A raiser's answer stands for as long as its entry says so. With nothing changing for five minutes, no need leaves its raiser's group, and the rule that drops an answer after 10 seconds is gone from `ui/src/waits.ts`.
+- [ ] Notifications fire in the same cases, with the same words and grouping, by the shared cases in `testdata/notify`.
+- [ ] Snapshots for notifications go out at least 1.25 seconds apart, the last one always goes, none goes before main has the list of sessions, and a page waits 1.25 seconds after it loads before its first. A test sends snapshots through `NotifyState` with uneven delays and a reload in between, and no notification is lost or shown twice.
+- [ ] A session whose mark becomes Not running moves to its place by the list's order, as today.
+- [ ] The timer tests for these parts now feed commits, and what they say about words, order and behaviour is unchanged. The open conversation still works as before this step.
+- [ ] After this step, `ui/src/poller.ts` and `ui/src/needsPoll.ts` are imported by nothing in the page but each other, and by `ui/test/needs.test.ts` alone among the tests. No test imports `ui/test/needsfake.ts`.
+
+**Dependencies**: Blocked by <<ISSUE:8>>, <<ISSUE:12>>, <<ISSUE:15>>
+
+**Type**: code
+
+**Files**: `ui/src/App.tsx` (changed), `ui/src/Start.tsx` (changed), `ui/src/main.tsx` (changed), `ui/src/TaskList.tsx` (changed), `ui/src/SessionTree.tsx` (changed), `ui/src/Band.tsx` (changed), `ui/src/Home.tsx` (changed), `ui/src/NeedItem.tsx` (changed), `ui/src/lineage.ts` (changed), `ui/src/waits.ts` (changed), `ui/src/notify.ts` (changed), `ui/src/railView.ts` (changed), `ui/src/types.ts` (changed), `ui/src/styles.css` (changed), `ui/test/feedfake.ts` (new), `ui/test/railfor.ts` (changed), `ui/test/band.test.tsx` (changed), `ui/test/bridge.test.tsx` (changed), `ui/test/cannotmessage.test.tsx` (changed), `ui/test/changes.test.tsx` (changed), `ui/test/earlier.test.tsx` (changed), `ui/test/github.test.tsx` (changed), `ui/test/held.test.tsx` (changed), `ui/test/home.test.tsx` (changed), `ui/test/lineage.test.tsx` (changed), `ui/test/listrest.test.tsx` (changed), `ui/test/lost.test.tsx` (changed), `ui/test/mark.test.tsx` (changed), `ui/test/marks.test.tsx` (changed), `ui/test/modepoll.test.tsx` (changed), `ui/test/modewait.test.ts` (changed), `ui/test/needs.test.ts` (changed), `ui/test/needstop.test.ts` (changed), `ui/test/newtask.test.tsx` (changed), `ui/test/notifybatch.test.ts` (changed), `ui/test/page.test.tsx` (changed), `ui/test/presence.test.tsx` (changed), `ui/test/rail.test.tsx` (changed), `ui/test/raisers.test.tsx` (changed), `ui/test/readmesteps.test.ts` (changed), `ui/test/refresh.test.tsx` (changed), `ui/test/refusal.test.tsx` (changed), `ui/test/remove.test.tsx` (changed), `ui/test/reopen.test.tsx` (changed), `ui/test/scrollend.test.tsx` (changed), `ui/test/sessionwait.test.ts` (changed), `ui/test/setup.test.tsx` (changed), `ui/test/steps.test.tsx` (changed), `ui/test/tops.test.ts` (changed), `ui/test/unarmed.test.tsx` (changed), `ui/test/waiting.test.tsx` (changed), `ui/test/waitlines.test.tsx` (changed), `ui/test/waitmark.test.tsx` (changed), `ui/test/waits.test.ts` (changed), `ui/test/window.test.tsx` (changed), `ui/test/words.test.tsx` (changed), `desktop/test/notify.test.mjs` (changed), `desktop/test/installed.test.mjs` (changed), `CLAUDE.md` (changed)
+
+**Repo**: tsukumogami/bunki
+
+**Group**: page-list
+
+### Issue 17: feat(ui): draw the open conversation from the store
+
+**Goal**: The conversation, its header, the permission request and question cards and the hand-off notice read the store. The page asks for a conversation only for earlier messages.
+
+**Acceptance Criteria**:
+- [ ] An item written to the open conversation's record shows within 2 seconds, and with niwa's listing hanging too.
+- [ ] Opening a conversation bunki can't find or read says so, and over one minute it's asked for once. When its record appears, the conversation shows with no click.
+- [ ] A selected session that leaves the list keeps its conversation and says it's no longer listed.
+- [ ] A conversation scrolled part way stays there while three items arrive, and one at its end follows them.
+- [ ] A permission request and a question show, are answered and go in the same cases, words and order as today, with every existing card test's checks kept.
+- [ ] A terminal session's question is still held for a window that has its conversation open, now by the feed's signal alone.
+- [ ] Earlier messages still load, and the place in the conversation is kept when they do.
+
+**Dependencies**: Blocked by <<ISSUE:13>>, <<ISSUE:16>>
+
+**Type**: code
+
+**Files**: `ui/src/App.tsx` (changed), `ui/src/Conversation.tsx` (changed), `ui/src/HandOffNotice.tsx` (changed), `ui/src/PermissionCard.tsx` (changed), the question card's file (changed, once it has landed), `ui/src/conversationOrder.ts` (changed), `ui/src/api.ts` (changed), `ui/src/types.ts` (changed), `ui/test/answered.ts` (changed), `ui/test/api.test.ts` (changed), `ui/test/band.test.tsx` (changed), `ui/test/bridge.test.tsx` (changed), `ui/test/cannotmessage.test.tsx` (changed), `ui/test/cardband.test.ts` (changed), `ui/test/changes.test.tsx` (changed), `ui/test/earlier.test.tsx` (changed), `ui/test/github.test.tsx` (changed), `ui/test/held.test.tsx` (changed), `ui/test/home.test.tsx` (changed), `ui/test/lost.test.tsx` (changed), `ui/test/mark.test.tsx` (changed), `ui/test/markdown.test.tsx` (changed), `ui/test/marks.test.tsx` (changed), `ui/test/order.test.tsx` (changed), `ui/test/page.test.tsx` (changed), `ui/test/permission.test.tsx` (changed), `ui/test/presence.test.tsx` (changed), `ui/test/refresh.test.tsx` (changed), `ui/test/refusal.test.tsx` (changed), `ui/test/remove.test.tsx` (changed), `ui/test/runas.test.tsx` (changed), `ui/test/scrollend.test.tsx` (changed), `ui/test/session.test.tsx` (changed), `ui/test/setup.test.tsx` (changed), `ui/test/steps.test.tsx` (changed), `ui/test/tools.test.tsx` (changed), `ui/test/unarmed.test.tsx` (changed), `ui/test/waiting.test.tsx` (changed), `ui/test/waitlines.test.tsx` (changed), `ui/test/waitmark.test.tsx` (changed), `ui/test/window.test.tsx` (changed), `ui/test/words.test.tsx` (changed), `CLAUDE.md` (changed)
+
+**Needs review from**: the window's cards and requests work, for `ui/src/PermissionCard.tsx` and the question card.
+
+**Repo**: tsukumogami/bunki
+
+**Group**: page-conversation
+
+### Issue 18: feat(ui): keep drafts and opened conversations, and show a message at the press
+
+**Goal**: A draft stays with its session, the ten most recently opened conversations draw at once when selected again, and a sent message shows when Send is pressed.
+
+**Acceptance Criteria**:
+- [ ] With niwa taking 5 seconds to answer a send, the message is in the conversation within 1 second of the press with its state, and shows once after the record holds it, at every redraw in between.
+- [ ] A refused message, and one bunki can't tell about, say so where the message stands, and their text can be put back in the box.
+- [ ] A send whose request breaks is sent again with the same id once bunki-core can be reached, for up to 15 seconds, and niwa gets it once. With no answer by then, or when a restarted bunki-core refuses the credential, the message says bunki can't tell what happened to it and the page sends nothing more by itself.
+- [ ] A refused message, or one bunki can't tell about, can be dismissed. It goes from the conversation in every window, stays gone after a reload, and leaves the draft as it was.
+- [ ] With two windows on a session that has a handed-back message, both may put its text in the box. The one bunki-core tells that it's gone already takes it out again, unless the person has changed it, so the text is left in one box.
+- [ ] A half-typed message, a conversation scrolled part way, a list scrolled part way and the selection are all unchanged after three other sessions each change and three items arrive in the open conversation. One test holds them together.
+- [ ] Clicking between ten opened sessions, twice round, never draws an empty or loading conversation. One that grew meanwhile shows its new items within 1 second.
+- [ ] Text typed for one session is in its box after selecting two others and after going to the home view, and stays while three other sessions change.
+- [ ] A handed-back message survives the window closing before it was shown, and stands beside a held one without either replacing the other.
+- [ ] The test that says typed text is gone after going home is changed to say it's kept, as the PRD asks. No other check changes its meaning.
+
+**Dependencies**: Blocked by <<ISSUE:10>>, <<ISSUE:17>>
+
+**Type**: code
+
+**Files**: `ui/src/App.tsx` (changed), `ui/src/MessageBox.tsx` (changed), `ui/src/Conversation.tsx` (changed), `ui/src/TaskList.tsx` (changed), `ui/src/kept.ts` (changed), `ui/src/api.ts` (changed), `ui/src/types.ts` (changed), `ui/src/styles.css` (changed), `ui/test/drafts.test.tsx` (new), `ui/test/sent.test.tsx` (new), `ui/test/kept.test.ts` (changed), `ui/test/home.test.tsx` (changed), `ui/test/held.test.tsx` (changed), `ui/test/refresh.test.tsx` (changed), `ui/test/cannotmessage.test.tsx` (changed), `ui/test/waiting.test.tsx` (changed), `ui/test/words.test.tsx` (changed), `CLAUDE.md` (changed)
+
+**Repo**: tsukumogami/bunki
+
+**Group**: page-messages
+
+### Issue 19: feat(ui): draw the workflow step line from the store
+
+**Goal**: The step line of the open session reads its entry in place of asking for it.
+
+**Acceptance Criteria**:
+- [ ] The step line shows today's words for every case its tests hold, fed by commits.
+- [ ] A failed steps read shows today's words for it on the step line and nowhere else, and clears at the next answer.
+- [ ] A change to another session's steps doesn't touch the open one's line.
+- [ ] Over one minute with nothing changing, the page sends no request for session content but its one open feed, and a change made after that minute still shows.
+
+**Dependencies**: Blocked by <<ISSUE:17>>
+
+**Type**: code
+
+**Files**: `ui/src/StepLine.tsx` (changed), `ui/src/App.tsx` (changed), `ui/test/steps.test.tsx` (changed), `ui/test/scrollend.test.tsx` (changed), `ui/test/refresh.test.tsx` (changed)
+
+**Repo**: tsukumogami/bunki
+
+**Group**: page-steps
+
+### Issue 20: perf(ui): redraw only the parts whose content changed
+
+**Goal**: Each part redraws by itself, and the redraw count holds it to that in the tests and in the packaged app.
+
+**Acceptance Criteria**:
+- [ ] On twenty sessions with another one open, a changed mark on one counts a redraw for its row, and for "Waiting on you" only when what that lists changed. Every other row, the conversation, its items, the message box and the step line count zero.
+- [ ] With the changed session open, its header counts too, and its message box only when what the box offers changed. With the home view showing, the home view counts too.
+- [ ] An item that arrives in the open conversation redraws no earlier item and no row.
+- [ ] A session whose mark becomes Not running moves to its place, and only its own row counts a redraw.
+- [ ] A session nobody touches shows the same mark, word and wait line at every sample over five minutes while others change, its age aside.
+- [ ] In the packaged app, the page holds no count with it off, and counts once it's switched on, with no special build.
+
+**Dependencies**: Blocked by <<ISSUE:18>>, <<ISSUE:19>>
+
+**Type**: code
+
+**Files**: `ui/src/App.tsx` (changed), `ui/src/Band.tsx` (changed), `ui/src/SessionTree.tsx` (changed), `ui/src/TaskList.tsx` (changed), `ui/src/Home.tsx` (changed), `ui/src/Conversation.tsx` (changed), `ui/src/MessageBox.tsx` (changed), `ui/src/StepLine.tsx` (changed), `ui/src/redraws.ts` (changed), `ui/test/redrawcount.test.tsx` (new), `desktop/test/installed.test.mjs` (changed), `docs/bunki-core.md` (changed)
+
+**Repo**: tsukumogami/bunki
+
+**Group**: page-redraws
+
+### Issue 21: refactor: remove the page's pollers and the routes only they used
+
+**Goal**: Delete what nothing uses any more and move the tests that read it to the feed with their limits kept, so one way of learning a session's state is left.
+
+**Acceptance Criteria**:
+- [ ] `ui/src/poller.ts` and `ui/src/needsPoll.ts` are gone, and a test finds no timer in the page that asks for session content.
+- [ ] The routes that read the list, changes, lineage, needs, waits, modes, steps and raisers are gone, with their handlers and limits. A read of each is refused as an address or a method bunki-core doesn't serve. Starting a session still answers at `POST /api/tasks`.
+- [ ] A session started with niwa in a terminal while bunki wasn't running is listed on the feed and takes a message sent from the window, in `core/cmd/bunki-core/terminal_test.go`.
+- [ ] The conversation route answers only for earlier messages, and still shares the limit of two reads at a time with the loop.
+- [ ] The promptness and load runs read the feed, with every limit they hold today kept or made tighter to the PRD's.
+- [ ] No behaviour check is deleted without its replacement on the feed named in the pull request.
+- [ ] `core/tools/wordcheck` finds no name left over from a removed route, and `core/tools/schemagen` writes every schema that's left with no difference.
+- [ ] `docs/bunki-core.md`, and `CLAUDE.md` or the note under `docs/notes/` that holds this text by then, describe the store, the loop and the feed, and no longer describe a poll that's gone.
+
+**Dependencies**: Blocked by <<ISSUE:20>>
+
+**Type**: code
+
+**Files**: `ui/src/poller.ts` (removed), `ui/src/needsPoll.ts` (removed), `ui/src/App.tsx` (changed), `ui/src/api.ts` (changed), `ui/src/types.ts` (changed), `ui/test/needsfake.ts` (removed), `ui/test/needs.test.ts` (changed), `ui/test/api.test.ts` (changed), `core/internal/api/api.go` (changed), `core/internal/api/changes.go` (removed), `core/internal/api/raisers.go` (removed), `core/internal/api/lineage.go` (changed), `core/internal/api/needs.go` (changed), `core/internal/api/steps.go` (changed), `core/internal/api/waits.go` (changed), `core/internal/api/mode.go` (changed), `core/internal/api/shared.go` (changed), `core/internal/api/niwareads.go` (changed), `core/internal/api/api_test.go` (changed), `core/internal/api/changes_test.go` (removed), `core/internal/api/raisers_test.go` (removed), `core/internal/api/lineage_test.go` (changed), `core/internal/api/needs_test.go` (changed), `core/internal/api/steps_test.go` (changed), `core/internal/api/pace_test.go` (changed), `core/internal/api/dropreads_test.go` (changed), `core/internal/api/niwareads_test.go` (changed), `core/internal/api/remove_test.go` (changed), `core/internal/api/requests_test.go` (changed), `core/internal/api/window_test.go` (changed), `core/internal/pagedata/pagedata.go` (changed), `core/cmd/bunki-core/main.go` (changed), `core/cmd/bunki-core/e2e_test.go` (changed), `core/cmd/bunki-core/held_test.go` (changed), `core/cmd/bunki-core/listingexit_test.go` (changed), `core/cmd/bunki-core/make_test.go` (changed), `core/cmd/bunki-core/refusal_test.go` (changed), `core/cmd/bunki-core/send_test.go` (changed), `core/cmd/bunki-core/start_test.go` (changed), `core/cmd/bunki-core/promptness_test.go` (changed), `core/cmd/bunki-core/load_test.go` (changed), `core/cmd/bunki-core/tasklist_test.go` (changed), `core/cmd/bunki-core/conversation_test.go` (changed), `core/cmd/bunki-core/marks_test.go` (changed), `core/cmd/bunki-core/modes_test.go` (changed), `core/cmd/bunki-core/needs_test.go` (changed), `core/cmd/bunki-core/steps_test.go` (changed), `core/cmd/bunki-core/stepsfixtures_test.go` (changed), `core/cmd/bunki-core/waits_test.go` (changed), `core/cmd/bunki-core/raisers_test.go` (changed), `core/cmd/bunki-core/lineage_test.go` (changed), `core/cmd/bunki-core/permissionlines_test.go` (changed), `core/cmd/bunki-core/terminal_test.go` (changed), `core/cmd/bunki-core/shutdown_test.go` (changed), `core/tools/fixture/script.go` (changed), `core/tools/fixture/permission.go` (changed), `core/tools/sentinel/main.go` (changed), `core/tools/schemagen/main.go` (changed), `core/tools/wordcheck/check.go` (changed), `schema/bunki.lineage.v1.json` (removed), `schema/bunki.mode.v1.json` (removed), `schema/bunki.needs.v1.json` (removed), `schema/bunki.steps.v1.json` (removed), `schema/bunki.task-list.v1.json` (removed), `schema/bunki.wait.v1.json` (removed), `.github/workflows/ci.yml` (changed), `docs/bunki-core.md` (changed), `CLAUDE.md` (changed)
+
+**Needs review from**: the window's cards and requests work, for `core/internal/pagedata/pagedata.go` and `core/internal/api/requests_test.go`.
+
+**Repo**: tsukumogami/bunki
+
+**Group**: remove-pollers
+
+### Gate: session-manager-open
+
+**Before**: Issue 22
+
+**Condition**: bunki-core opens the session manager when it starts, and the manager's list gives each session's workspace and name.
+
+### Issue 22: feat(core): show the sessions bunki runs itself from their own manager
+
+**Goal**: Add `hosted.go`: a session whose process bunki holds gets its state from the manager's reports and its requests' counters, and never from the harness's files.
+
+**Acceptance Criteria**:
+- [ ] With a stand-in process, a session the manager holds changes on the feed from the manager's report alone. The stand-in's harness files say something else, and a test finds none of them read for its state.
+- [ ] Its stop has the mark and the wait line in one commit within 2 seconds, as any other session's does.
+- [ ] A session listed by niwa and held by the manager has one entry, and its state comes from the manager.
+- [ ] With two windows on one workspace and a request in each one's conversation, closing one window lets only its own request run out. In a crashed window, a request that came in since is let go by 30 seconds.
+- [ ] `Viewed` is called with the conversation's own id, held by a test in which the task's id and the conversation's differ.
+- [ ] Nothing in the entry says which kind of session it is, beyond what the page shows today.
+
+**Dependencies**: Blocked by <<ISSUE:11>>, <<ISSUE:12>>
+
+**Type**: code
+
+**Files**: `core/internal/watch/hosted.go` (new), `core/internal/watch/hosted_test.go` (new), `core/internal/watch/watch.go` (changed), `core/internal/watch/open.go` (changed), `core/internal/watch/open_test.go` (changed), `core/cmd/bunki-core/main.go` (changed), `core/cmd/bunki-core/hosted_test.go` (new), `docs/bunki-core.md` (changed), `CLAUDE.md` (changed)
+
+**Needs review from**: the sessions work, whose manager this reads. A change found necessary in `core/internal/sessions` or `core/internal/child` is theirs to make first.
+
+**Repo**: tsukumogami/bunki
+
+**Group**: hosted-sessions
+
+## Dependency Graph
+
+```mermaid
+graph TD
+    I1["#1: the store"]
+    I2["#2: marks from records already read"]
+    I3["#3: the fixture's sign files"]
+    I4["#4: held messages with ids"]
+    I5["#5: the loop, listing and lineage"]
+    I6["#6: marks in the loop"]
+    I7["#7: waits and modes on a sign"]
+    I8["#8: needs, raisers and steps"]
+    I9["#9: conversations in the store"]
+    I10["#10: sent messages"]
+    I11["#11: the feed"]
+    I12["#12: a stop held and shown whole"]
+    I13["#13: telling the question's holder"]
+    I14["#14: the shared worker"]
+    I15["#15: the page's store"]
+    I16["#16: list, band and home view"]
+    I17["#17: the open conversation"]
+    I18["#18: drafts and sent messages"]
+    I19["#19: the step line"]
+    I20["#20: redraws per part"]
+    I21["#21: pollers and routes removed"]
+    I22["#22: sessions bunki runs itself"]
+
+    I1 --> I5
+    I3 --> I5
+    I4 --> I5
+    I2 --> I6
+    I5 --> I6
+    I6 --> I7
+    I7 --> I8
+    I6 --> I9
+    I4 --> I10
+    I7 --> I10
+    I9 --> I10
+    I8 --> I11
+    I10 --> I11
+    I7 --> I12
+    I8 --> I12
+    I9 --> I12
+    I11 --> I12
+    I11 --> I13
+    I11 --> I14
+    I14 --> I15
+    I8 --> I16
+    I12 --> I16
+    I15 --> I16
+    I13 --> I17
+    I16 --> I17
+    I10 --> I18
+    I17 --> I18
+    I17 --> I19
+    I18 --> I20
+    I19 --> I20
+    I20 --> I21
+    I11 --> I22
+    I12 --> I22
+
+    classDef done fill:#c8e6c9
+    classDef ready fill:#bbdefb
+    classDef blocked fill:#fff9c4
+
+    class I1,I2,I3,I4 ready
+    class I5,I6,I7,I8,I9,I10,I11,I12,I13,I14,I15,I16,I17,I18,I19,I20,I21,I22 blocked
+```
+
+**Legend**: Green = done, Blue = ready, Yellow = blocked
+
+The gates aren't drawn: `turn-end-timing` stands before 12, `terminal-question-holder` before 13, `window-list-and-page-work` before 14 to 21, and `session-manager-open` before 22.
+
+## Implementation Sequence
+
+**Start now, side by side**: 1, 2, 3 and 4. They share no file.
+
+**The core**: 5, then 6. After 6, two lines run side by side: 7 then 8, and 9 then 10. They meet at 11, the feed. The two lines share `core/internal/watch/looks.go`, `core/internal/watch/koto.go`, `core/internal/pagedata/pagedata.go`, `core/cmd/bunki-core/main.go`, `docs/bunki-core.md` and `CLAUDE.md`, so the second to merge takes the first's changes in. Step 10 also waits for 7, since a message sent to a stopped session is a sign for its wait.
+
+**After the feed**: 12, 13 and 14 can go side by side, each once its gate is met. 12 and 13 both change `core/internal/watch/status.go`, and the second to merge takes the first's changes in. 22 follows 12; 13 and 22 both change `core/cmd/bunki-core/main.go` and `core/internal/watch/open.go`, on the same terms. The turn-end timing holds up 12, and through it 16 and 22, so the timed run is worth doing while the first steps are under way.
+
+**The page**: 14, 15, 16, 17, then 18 and 19 side by side with `ui/src/App.tsx` and `ui/test/refresh.test.tsx` in common, then 20 and 21. Step 16 waits for 12, since its rows show a stop whole. Step 17 waits for 13 as well, since moving the conversation off its route would otherwise end the signal that has a terminal session's question held.
+
+The longest line is 1, 5, 6, 7, 8, 11, 14, 15, 16, 17, 18, 20, 21.
+
+### Where each requirement lands
+
+| Requirement | Step |
+|-------------|------|
+| One origin for each fact (R1) | 1; no timer left in the page: 19, 21 |
+| The window is told (R2) | 11, 14, 19 |
+| A stop whole within 2 seconds (R3) | 12 in the store and on the stream, 16 on the page |
+| An interrupted turn within 5 seconds; a slow koto or niwa (R4) | 12, 16 |
+| The need follows once (R5) | 8, 12, 16 |
+| Other sessions stay put (R6) | 6, 16, 20 |
+| What the person was doing survives (R7) | 16, 17, 18 |
+| Drafts and handed-back messages (R8) | 4, 15, 18 |
+| Opened conversations at once (R9) | 15, 18 |
+| A sent message within 1 second, once (R10) | 10, 11, 18 |
+| Sending doesn't wait on a listing (R11) | 5 |
+| A reply within 2 seconds (R12) | 9, 11, 17 |
+| A slow listing marks only the list out of date (R13) | 5, 6, 16 |
+| Each source marks its own part (R14) | 5, 7, 8, 16, 19 |
+| An unreadable conversation asked for once (R15) | 9, 17 |
+| A lost connection is only that (R16) | 14, 16 |
+| No niwa or koto process for state or turns in ten idle minutes (R17) | 5, 7, 11 |
+| Asked once for all windows (R18) | 9, 11, 14 |
+| Six and twenty windows (R19) | 11, 12, 14, 16 |
+| Sending needs no import (R20) | 5, and the terminal-session run moved to the feed at 21 |
+| Sessions bunki runs itself (R21) | 22 |
+| Redraws counted per part (R22) | 15, 20 |
+| Nothing else changes (R23) | every step |
+| Standard library only, small core (R24) | every core step |
+| The same guard and a stop in time (R25) | 5, 11 |
+| Checking is cheap (R26) | 5, and measured again at 11 with every look in place |
+| Room for one workspace (R27) | 5 |
+| Delivered in steps (R28) | every step |
+| Earlier choices amended (R29) | the pull request that brings the design |
+
+### Open issues and the step that settles them
+
+| Issue | Step |
+|-------|------|
+| bunki#66, a conversation answered 404 is asked for forever | 17 settles it. |
+| bunki#103, the home view reads every waiting session's conversation | 16 settles it. |
+| bunki#69, on macOS the list stays on niwa's timeout after the system's prompt is allowed | 5 brings the 5-second retry and 16 the words. The issue stays open until someone walks it on a Mac with the workspace folder on a removable volume, since why the old retries kept failing isn't known. |
