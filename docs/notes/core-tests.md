@@ -31,12 +31,21 @@ and `TestEveryTestPackageUsesRun` fails without it:
 func TestMain(m *testing.M) { os.Exit(offreal.Run(m.Run)) }
 ```
 
+A test that starts its own test binary again to run a test in it leaves `HOME` and
+`PATH` as they are, and the decoys then hold for both. With either changed, the
+second process makes decoys of its own, which hide a fake the test put on `PATH`.
+
 Only `_test.go` files may import the helper; `TestOnlyTestsImportThis` holds that.
 
 What the check can't see:
 
 - a program started by its full path, or found through a search path the test
   passes directly rather than through `PATH`;
+- a real program in a folder a test's own `PATH` names, such as `/usr/bin`: that
+  `PATH` replaces the one with the decoys, so a test sets it only when it brings
+  a fake of every one of the three it starts;
+- a look in the XDG folders, which are temporary but not watched, since Go's own
+  tools use them;
 - a home folder reached by a written-out path or from the account database
   rather than `HOME`;
 - any other program or folder of the machine's;

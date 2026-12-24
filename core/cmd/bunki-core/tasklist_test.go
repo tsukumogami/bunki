@@ -319,8 +319,8 @@ func TestTaskListRejectsInvalidSessions(t *testing.T) {
 }
 
 // TestTaskListSpeed times 100 sessions through each source, 50 of them with a
-// session file of about 4 KB in the Claude folder as on a busy machine, and
-// prints the median of five runs. A session with a file reads as working, so
+// session file in the Claude folder, and prints the median of five runs. A busy
+// machine has about that many files, most of them smaller than these 4 KB. A session with a file reads as working, so
 // the marks say how many files were read.
 func TestTaskListSpeed(t *testing.T) {
 	const sessions, live, fileSize = 100, 50, 4 << 10
