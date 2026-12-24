@@ -130,7 +130,7 @@ type hostedRequest struct {
 	tool    string
 	text    shown.Text
 	touches bool
-	asks    []question // what a question asks; nil for a permission request
+	asks    []question // what a question asks; nil for a permission request, and for a question refused before it's held
 	raised  time.Time
 	seen    bool // its conversation has been open since it came, so it is shown
 

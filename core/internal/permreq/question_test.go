@@ -276,6 +276,8 @@ func TestReadQuestions(t *testing.T) {
 		{"a multiSelect that isn't a boolean", one(`{"question":"Q?","multiSelect":"yes",` + ab + `}`), false},
 		{"the same text twice", one(`{"question":"Q?",` + ab + `},{"question":"Q?",` + ab + `}`), false},
 		{"the same label twice", one(`{"question":"Q?","options":[{"label":"a","description":"1"},{"label":"a","description":"2"}]}`), false},
+		{"labels that differ in the space inside", one(`{"question":"Q?","options":[{"label":"a b"},{"label":"a \n b"}]}`), false},
+		{"labels that share their letters", one(`{"question":"Q?","options":[{"label":"a b"},{"label":"ab"}]}`), true},
 		{"labels a space apart", one(`{"question":"Q?","options":[{"label":"a"},{"label":"a "}]}`), false},
 		{"a label that spells out another's escape", one(`{"question":"Q?","options":[{"label":"a\u200b"},{"label":"a\\u200b"}]}`), false},
 		{"two spellings of a key", `{"questions":[{"question":"Q?",` + ab + `}],"Questions":[]}`, false},

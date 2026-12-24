@@ -36,8 +36,8 @@ type option struct{ label, description, preview string }
 // readQuestions reads what a question's input asks. It reports false for one
 // whose answer the agent might read as another than the person gave: one that
 // isn't in the documented shape, is too large, has two keys that differ only in
-// case, or has two questions, or two options of one, that look the same on the
-// page. Labels that hold ", " are taken, though several of them joined can read as another
+// case, or has two questions, or two options of one, whose texts look the same (look
+// says when). Labels that hold ", " are taken, though several of them joined can read as another
 // choice: the agent wrote them, and the joined string is all the protocol has.
 func readQuestions(input json.RawMessage) ([]question, bool) {
 	if len(input) > maxQuestionInput || !keysDiffer(json.NewDecoder(bytes.NewReader(input))) {
@@ -89,7 +89,8 @@ func readName(fields map[string]json.RawMessage, name string, into *string) bool
 }
 
 // keysDiffer reads one JSON value and reports whether no object in it has two
-// keys that differ only in case.
+// keys that differ only in case. canShow checks only the outermost one, which
+// is enough for a card; what a question asks is in the objects inside it.
 func keysDiffer(d *json.Decoder) bool {
 	t, err := d.Token()
 	if err != nil {
@@ -186,8 +187,11 @@ func shownQuestion(id string, qs []question, raised time.Time) *pagedata.Questio
 	return out
 }
 
-// look is what a person can tell s from another text by.
-func look(s string) string { return strings.TrimSpace(whole(s)) }
+// look is the same for two texts that differ only in their white space, or in
+// a character the page shows as an escape and that escape spelled out. It
+// doesn't catch letters that only resemble each other, or an accented letter
+// written in one character and in two.
+func look(s string) string { return strings.Join(strings.Fields(whole(s)), " ") }
 
 // whole is s escaped as a card's text is, and never cut.
 func whole(s string) string {
