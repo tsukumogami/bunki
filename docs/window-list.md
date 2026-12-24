@@ -57,9 +57,9 @@ sessions its workspace already has. With none, it says so.
 ### told-what-to-install
 
 When a tool bunki needs, or the shirabe plugin, is missing or too old, read which one it is and the
-command, or the page, that puts it right, as bunki starts or later in an open window. As bunki
-starts it also says what it found, and once that's fixed, checking again opens bunki without
-starting it anew.
+command, or the page, that puts it right, as bunki starts, or in an open window once a later check
+finds it. As bunki starts it also says what it found, and once that's fixed, checking again opens
+bunki without starting it anew.
 
 - test: `desktop/test/installed.test.mjs` "with niwa missing and koto too old, the installed app shows the tool check and starts nothing" 6577f941ce4f
 - test: `desktop/test/installed.test.mjs` "with every tool fine but no shirabe plugin, the installed app names the plugin and starts nothing" 7b77a22b135e
@@ -95,8 +95,9 @@ minimized too. No second copy starts.
 
 ### choose-workspace
 
-Pick which workspace a window shows. bunki opens on that one the next time, and asks again when
-niwa no longer has it.
+Pick which workspace a window shows. The next start opens on the workspaces whose windows were open
+when bunki quit, or on the last one picked when none was, and asks again when niwa no longer has
+one.
 
 - test: `desktop/test/installed.test.mjs` "the first start asks which workspace the window shows, and the next start opens on it without asking" d9c80f04a078
 - test: `desktop/test/installed.test.mjs` "a window whose workspace niwa no longer lists opens on the chooser, saying so, and the record waits for a pick" 8c6bb3fc6dd4
@@ -105,7 +106,7 @@ niwa no longer has it.
 ### several-windows
 
 Open more windows, each on a workspace of its own and naming it. After quitting with several
-open, all of them come back at the next start.
+open, the ones showing a workspace come back at the next start, up to 20.
 
 - test: `desktop/test/installed.test.mjs` "two windows on two workspaces each list their own sessions, a quit reopens both, and only bunki-core's page opens a window" 1721fac1c5b5
 - test: `ui/test/window.test.tsx` "New window asks for another window on the chooser" 99f892e7a774
@@ -127,8 +128,9 @@ Switch the system between light and dark, and bunki follows, with nothing to set
 ### get-around-by-keyboard
 
 Reach every control with Tab, always seeing which one has the focus, and use it with Enter or
-Space; Escape goes back to the summary of every session, except while typing in a field. On
-macOS the menu bar and its usual shortcuts copy, paste, quit, and close or minimize a window.
+Space. Escape goes back to the summary of every session, except while typing in a field, or, with a
+confirmation open, closes that. On macOS the menu bar and its usual shortcuts copy, paste, quit and
+minimize a window.
 
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" a12678a103c9
 - test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area" f5dd756e2d83
@@ -161,8 +163,8 @@ terminal.
 
 ### see-who-started-whom
 
-See which session started which, to any depth, with the sessions that direct others ahead of the
-ones that only work.
+See which session started which, to any depth, with the running sessions that direct others ahead of
+the ones that only work.
 
 - test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" 4c993442021e
 - test: `ui/test/rail.test.tsx` "the tree groups sessions by workspace and nests each under the session that dispatched it" 40851fdc9616
@@ -207,6 +209,7 @@ that is, in short in the list and in full on opening it.
 - test: `ui/test/waitlines.test.tsx` "a rail row draws its wait line inside the button, with the wait's mark" ed4bcb15bc70
 - test: `ui/test/waitlines.test.tsx` "the header is named by the session's name, its mark word and its line, and lists the whole wait" e6056f605071
 - test: `ui/test/sessionwait.test.ts` "each lead kind has its words" 27c4b652e01a
+- test: `ui/test/sessionwait.test.ts` "a time reads HH:MM today and D Mon HH:MM on another day, in the viewer's zone" fbaf7591333b
 
 ### spot-a-stuck-session
 
@@ -228,8 +231,8 @@ Know a session by its name, the new one if it was renamed, and by how long ago i
 ### see-home-summary
 
 Open a window on a summary of its sessions, and go back to it from any of them: how many are
-working, how many things wait on a person, what those are, and the last line each session that
-finished its turn wrote.
+working, how many things wait on a person, what those are, and the last line each top-level session
+that finished its turn, with nothing else waiting under it, wrote.
 
 - test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" cb03781289da
 - test: `ui/test/home.test.tsx` "the home view shows each session at its turn with its closing message's last line, read again on each tick" b5a7e907e70c
@@ -280,8 +283,9 @@ that hold it up first. When bunki can't tell which it is, it says so.
 ### get-notified
 
 While another app has the focus, get a desktop notification when a session raises a question
-through its workflow and stops on it. When the system refuses notifications, the window says
-they're off.
+through its workflow and stops on it. A session already listed when bunki started gets none for the
+first question bunki sees from it. When the system refuses notifications, the window says they're
+off.
 
 - test: `ui/test/notifybatch.test.ts` "notifyBatch gives the contract's batches, which the desktop app's rule takes" 918e028a0662
 - test: `desktop/test/notify.test.mjs` "the contract's batches, taken in order, show the one notification it names" 53e32e5d8c2a
@@ -318,7 +322,8 @@ couldn't tell the workflow.
 ### read-a-conversation
 
 Open a session and read what it was asked and what it wrote back, with the time of each, latest
-first. A permission request that ended since bunki was started says there how it ended.
+first. When a permission request the window shows is allowed, denied, declined, or ended in the
+session, a line there says which, until bunki is quit.
 
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" f3994e423505
 - test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, newest first" b96e576c1a5f
@@ -395,9 +400,10 @@ without moving what's being read. Refresh reads them at once.
 
 ### told-when-out-of-date
 
-When the window can't get fresh answers, read that it can't, while what it last showed stays. When
-it's the list of sessions it can't get, no session is shown in a state bunki can't vouch for, and
-no message or new session goes out until the list is back.
+When the window can't get fresh answers, read that it can't, while what it last showed stays. Once
+it says the list of sessions is lost, no session is shown in a state bunki can't vouch for, and
+nothing new can be sent or started from the window until the list is back. A message already held
+may still go out.
 
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers" 934d0cfaa91a
 - test: `ui/test/lost.test.tsx` "while the connection is lost Start is disabled and a start is refused before it's asked for" 745b05ef68e1
@@ -414,6 +420,7 @@ that text, and the window says it was sent.
 - test: `ui/test/session.test.tsx` "sendMessage posts the text now to the task's own path" 19ee0200515e
 - test: `ui/test/session.test.tsx` "a delivery clears the box and shows the text as sent; other answers keep it" b224467b367c
 - test: `ui/test/session.test.tsx` "notices show the sentence and niwa's detail as text" 394e4665f010
+- test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers" 934d0cfaa91a
 - hand: Send a message once the session's turn has ended. Passes when the send answers
   delivered and the session replies to that text. Hosted tests can't show it: their niwa is a
   stand-in, and no session answers.
@@ -426,6 +433,7 @@ or take it back before then.
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldMessages" b94d7570a2c3
 - test: `core/cmd/bunki-core/held_test.go` "TestSendModes" fd66931dea37
 - test: `ui/test/held.test.tsx` "while the task works the box offers holding, the default, and interrupting" 05a532ad9269
+- test: `ui/test/held.test.tsx` "once an interrupting send is ${answer.result}, the next one goes back to waiting for the turn's end" 379ba086e055
 - test: `ui/test/held.test.tsx` "the held strip shows a waiting message with a withdraw control, and a sending one without" 9d42ccfec04b
 - test: `ui/test/held.test.tsx` "withdrawing puts the held text back in the box" bda3b954e8f1
 - test: `ui/test/waiting.test.tsx` "for a Waiting task the box warns that sending now declines the wait, holding by default" c819738aac5f
@@ -447,8 +455,8 @@ Stop what a working session is doing and give it a message to act on instead.
 
 ### told-why-not-sent
 
-When a message can't be delivered, read why in the window and keep the text. A session that's
-gone says so where the message would be written.
+When a message can't be delivered, read why in the window and keep the text, unless the session is
+gone: then the window says so where the message would be written.
 
 - test: `core/cmd/bunki-core/send_test.go` "TestSendMessageRefused" 27ff392ebe4f
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldMessageReturned" e4e2c1408ab0
@@ -558,8 +566,8 @@ what it did meanwhile shows when bunki is opened again.
 
 ### start-a-session
 
-Choose a workspace, say what is wanted, optionally give a name, and start a session. It opens
-right away and shows in the list.
+Choose a workspace, say what is wanted, optionally give a name, and start a session. It opens once
+niwa has started it, and shows in the list.
 
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTask" 868672b205ea
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskShapes" a7dc890e46e7
@@ -572,8 +580,8 @@ right away and shows in the list.
 ### choose-how-it-runs
 
 Start a session as a plain request or, in a workspace set up for shirabe, as one of its skills.
-For a skill that ends in a pull request, learn before starting if GitHub isn't signed in; that
-never stops the start.
+For a skill that ends in a pull request, learn before starting if GitHub isn't signed in. The notice
+doesn't stop the start: once it shows, pressing Start starts the session.
 
 - test: `core/internal/api/start_test.go` "TestRunAsSaysWhichKindsOpenAPullRequest" 5eb71f13ef2e
 - test: `ui/test/runas.test.tsx` "Run as offers skills only in a workspace whose sessions load shirabe" e282aa00535d
@@ -593,8 +601,8 @@ new one. A refusal says why.
 
 ### read-start-warnings
 
-When niwa warns while it starts a session, read the warnings with that session until they're
-dismissed, and how many bunki left out.
+When niwa warns while it starts a session, read the warnings with that session, and how many bunki
+left out. They stay until they're dismissed, for the newest 20 starts that had any.
 
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskWarnings" 38fab01bcc6b
 - test: `ui/test/home.test.tsx` "niwa's warnings about a start show as text over its session, across a reload, until dismissed" 790f1db8fd25
