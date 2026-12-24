@@ -146,9 +146,25 @@ with macOS 26 picked as the version, has its names):
    Security. Enter them and click **OK**. Touch ID may be offered instead
    when it's set up.
 
-bunki then opens and shows your session list. macOS keeps it as an exception to
-your security settings, so from then on it opens like any other app, with no
-prompt.
+bunki then opens. macOS keeps it as an exception to your security settings, so
+from then on it opens like any other app, with no prompt.
+
+The first time, bunki's window asks "Which workspace should this window show?".
+
+- If niwa already has workspaces, each one is a button. Press the one you want.
+- On a computer where niwa has none yet, the window says
+  "niwa lists no workspaces yet." The install worked; there's just nothing to
+  list. Press **Make a workspace**. The README's
+  [Start your first task](../../README.md#start-your-first-task) goes through
+  the form that opens.
+
+If the window says "Claude Code isn't signed in.", it has no
+**Make a workspace** button yet. Run `claude auth login` in a terminal, then
+press **Check again**.
+
+Once you've chosen a workspace, the window shows its session list. Starting the
+first session in a workspace you've just made opens a window on that workspace,
+with the session listed.
 
 bunki itself asks for no camera, microphone, notification or location
 permission.

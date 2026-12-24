@@ -363,10 +363,12 @@ release's `checksums.txt` (on macOS, tsuku against a checksum taken from
 repository's signature. No procedure asks the person to turn a check off.
 
 **R16. Checked before the tag.** The CI criteria below run on the files CI
-builds, on every pull request and push to main, before any tag. A person runs the
-checks CI can't (a desktop session on Ubuntu 24.04 with the namespace restriction
-on, and a Mac) from CI-built files before the first tag, and records each result,
-pass, fail or not run, in the pull request that lands that route's procedure.
+builds, on every pull request that's ready for review and every push to main,
+before any tag. A draft pull request runs the Linux jobs only (#240). A person
+runs the checks CI can't (a desktop session on Ubuntu 24.04 with the namespace
+restriction on, and a Mac) from CI-built files before the first tag, and records
+each result, pass, fail or not run, in the pull request that lands that route's
+procedure.
 The first tag waits on the manual Ubuntu check of the .deb, which the install
 script also installs, and a failure there blocks it. It doesn't wait on a tsuku release: the
 manual tsuku checks are recorded as "not run: tsuku release absent" until that
