@@ -268,6 +268,13 @@ class Page {
 
   async scrollTo(top: number): Promise<void> {
     this.layout.region.scrollTop = top;
+    await this.send(this.layout.region, ["wheel", "scroll"], {});
+  }
+
+  // shifted is a scroll the browser makes by itself, to make up for something
+  // that changed above.
+  async shifted(by: number): Promise<void> {
+    this.layout.region.scrollTop += by;
     await this.send(this.layout.region, ["scroll"], {});
   }
 
@@ -501,6 +508,19 @@ for (const name of BUTTONS) {
     }
   });
 
+  test(`a click or a key press 650 milliseconds after a card arrives: ${name} ${MEANT}`, async (t) => {
+    const core = homeCore();
+    await withPage(t, core, async (page) => {
+      await page.select("asks");
+      core.cards.set("asks", card("r1", 3));
+      await page.refresh();
+      page.now += 650;
+      await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+      await page.enter(page.button(name));
+      assert.deepEqual(core.answers, [], `the card ${MEANT}`);
+    });
+  });
+
   test(`the person can still answer ${name} with the pointer, in the conversation and in the home view`, async (t) => {
     for (const view of ["conversation", "home view"]) {
       const core = homeCore();
@@ -516,6 +536,76 @@ for (const name of BUTTONS) {
         assert.ok(core.answers[0]?.includes(name === "Deny" ? "deny" : "allow"), core.answers[0]);
       });
     }
+  });
+}
+
+for (const name of BUTTONS) {
+  for (const view of ["conversation", "home view"]) {
+    test(`a second click as the next request replaces the one just answered in the ${view}: ${name} ${MEANT}`, async (t) => {
+      for (const lines of range(1, 8, 1)) {
+        const core = homeCore();
+        core.cards.set("asks", card("r1", 2));
+        await withPage(t, core, async (page) => {
+          if (view === "conversation") {
+            await page.select("asks");
+          }
+          page.now += LATER;
+          const at = page.middle(page.button(name), ACROSS[name]);
+          core.cards.set("asks", card("r2", lines));
+          await page.clickAt(at);
+          await page.refresh();
+          page.now += AT_ONCE;
+          await page.clickAt(at);
+          page.now += LATER;
+          await page.clickAt(at);
+          assert.deepEqual(core.answers.map((a) => a.split(" ")[0]), ["r1"], `the next card, of ${lines} lines, ${MEANT}`);
+        });
+      }
+    });
+  }
+
+  test(`a card arriving above one already open in the home view: ${name} of either ${MEANT}`, async (t) => {
+    for (const lines of range(1, 8, 1)) {
+      const core = homeCore();
+      core.tasks = [task("asks", 9), task("other", 1, PERMISSION)];
+      core.cards.set("other", card("r1", 6));
+      await withPage(t, core, async (page) => {
+        page.now += LATER;
+        const at = page.middle(page.all((e) => e.localName === "pre", "text of the open card"), ACROSS[name]);
+        await page.point(at);
+        core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
+        core.cards.set("asks", card("r2", lines));
+        await page.refresh();
+        assert.equal(page.find((e) => e.hasClass("permission-card")).length, 2, "both cards show");
+        page.now += AT_ONCE;
+        await page.clickAt(at);
+        page.now += LATER;
+        await page.clickAt(at);
+        assert.deepEqual(core.answers, [], `a card of ${lines} lines above it: neither ${MEANT}`);
+      });
+    }
+  });
+
+  test(`a scroll the browser makes by itself: ${name} ${MEANT}`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, PERMISSION)];
+    core.items.set("alpha", messages(40));
+    core.cards.set("alpha", card("r1", 3));
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      await page.scrollTo(100);
+      // Just beside the button, then under it.
+      for (const beside of [5, 40]) {
+        page.now += LATER;
+        const r = page.layout.rect(page.button(name));
+        const at = { x: ACROSS[name], y: r.top - beside };
+        await page.point(at);
+        await page.shifted(beside + 10);
+        page.now += LATER;
+        await page.clickAt(at);
+        assert.deepEqual(core.answers, [], `moved ${beside + 10} pixels, the card ${MEANT}`);
+      }
+    });
   });
 }
 

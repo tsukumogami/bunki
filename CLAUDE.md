@@ -1378,7 +1378,8 @@ under the controls and the view stays at the top, and scrolled down into
 older items, the first item reaching below the region's top stays where it
 was as items arrive above it. When a card or a notice arrives, changes or
 leaves while the message box is in view, the box stays where it was instead,
-since only one of the two can. An Earlier messages load
+since only one of the two can; at the very top nothing can make up for the
+line the header gains when a session stops, so the box moves by it. An Earlier messages load
 puts the older window under the items, below that item, so it moves nothing.
 A newly shown view starts from the top, and a move the page didn't make on a
 refresh (the window resized, or the page's own reset to the top) is taken as
@@ -1388,10 +1389,11 @@ it is, never undone by the next refresh. `ui/test/order.test.tsx`,
 A permission card never takes a click or a key press meant for what was there
 before (`CardPlace` in `ui/src/cardPlace.tsx`, around the card in the
 conversation and the home view alike). When the card appears, or anything but
-the person's own scroll or a resize moves it, so that Allow once or Deny
-would sit under the resting pointer, it leaves room above the card before the
-page is drawn, and for 700 milliseconds (`SETTLE_MS`) it drops every click
-and key press on the card, judged by the time the press was made. The
+the person's wheel or a resize moves it, so that Allow once or Deny would sit
+under the resting pointer, it leaves room above the card before the page is
+drawn, which stays, and for 700 milliseconds (`SETTLE_MS`) it drops every
+click on the card, one a key makes included, judged by the time the press was
+made. The
 conversation then notes its reading position again, so a refresh doesn't undo
 the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
 covers it with a small layout of its own, since the tests' DOM has none.
