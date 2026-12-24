@@ -19,6 +19,9 @@ const WHEEL_MS = 500;
 // pixels.
 const CLEAR = 8;
 
+// ENDS are the events that end a press, wherever on the page they come.
+const ENDS = ["pointerup", "pointercancel", "keyup"] as const;
+
 interface Point {
   x: number;
   y: number;
@@ -135,6 +138,31 @@ export function CardPlace({ className, children }: { className?: string; childre
     // the click that ends it is dropped however long it was held. So is one
     // from a key that repeats: it was held since before focus got here.
     let early = false;
+    // pressing says a press on the card has begun and not ended. from is what
+    // had the focus before a pointer's press, which moves it; a key's doesn't.
+    let pressing = false;
+    let from: Element | null = null;
+    // settle starts the wait again: the card moved. A press that's under way
+    // began on what was there before the move, so the click that ends it is
+    // dropped. The focus it brought to the card goes back to the text field it
+    // was in, or else to nothing, so the next key pressed answers nothing.
+    const settle = () => {
+      since = performance.now();
+      if (!pressing) {
+        return;
+      }
+      early = true;
+      const on = document.activeElement;
+      if (from === null || on === from || !(on instanceof HTMLElement) || !place.contains(on)) {
+        return;
+      }
+      if (from.matches("textarea, input")) {
+        (from as HTMLElement).focus({ preventScroll: true });
+      }
+      if (document.activeElement === on) {
+        on.blur();
+      }
+    };
 
     // What stands above the card or holds it moves it by changing size. Each is
     // watched from when it's first seen.
@@ -165,7 +193,7 @@ export function CardPlace({ className, children }: { className?: string; childre
       if (!moved(now, last)) {
         return;
       }
-      since = performance.now();
+      settle();
       const on = under(now, CLEAR);
       if (on !== -1 && on !== under(last, 0)) {
         const p = pointer;
@@ -208,7 +236,7 @@ export function CardPlace({ className, children }: { className?: string; childre
         const now = performance.now();
         const byWheel = now - wheeled < WHEEL_MS && now - keyed >= WHEEL_MS;
         if (!byWheel && moved(at, last)) {
-          since = now;
+          settle();
         }
         const expected = last.map((s) => ({ ...s, top: s.top - by, bottom: s.bottom - by }));
         last = moved(at, expected) ? expected : at;
@@ -219,6 +247,11 @@ export function CardPlace({ className, children }: { className?: string; childre
     const press = (e: Event) => {
       look();
       early = settling(e) || (e as KeyboardEvent).repeat === true;
+      pressing = true;
+      from = e.type === "pointerdown" ? document.activeElement : null;
+    };
+    const ended = () => {
+      pressing = false;
     };
     // A mouse press moves the focus before its click comes, and a tap does so
     // as it ends. One made too early leaves the focus where it was, or the
@@ -253,6 +286,9 @@ export function CardPlace({ className, children }: { className?: string; childre
     document.addEventListener("keydown", key, true);
     document.addEventListener("scroll", look, true);
     window.addEventListener("resize", check);
+    for (const end of ENDS) {
+      document.addEventListener(end, ended, true);
+    }
     place.addEventListener("pointerdown", press, true);
     place.addEventListener("keydown", press, true);
     place.addEventListener("mousedown", hold, true);
@@ -266,6 +302,9 @@ export function CardPlace({ className, children }: { className?: string; childre
       document.removeEventListener("keydown", key, true);
       document.removeEventListener("scroll", look, true);
       window.removeEventListener("resize", check);
+      for (const end of ENDS) {
+        document.removeEventListener(end, ended, true);
+      }
       place.removeEventListener("pointerdown", press, true);
       place.removeEventListener("keydown", press, true);
       place.removeEventListener("mousedown", hold, true);
