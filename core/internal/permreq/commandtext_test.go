@@ -40,7 +40,13 @@ func TestCommandAndWriteCards(t *testing.T) {
 			one + "File: /w/a.txt\n\nContent:\n+ x\n\nFields bunki doesn't know:\n* \"CONTENT\": \"y\""},
 		{"only a command of another case", "Bash", `{"Command":"ls"}`, "{\n  \"Command\": \"ls\"\n}"},
 		{"an empty description", "Bash", `{"command":"ls","description":""}`, "Command:\n$ ls\n\nDescription: none"},
-		{"a timeout that isn't a number", "Bash", `{"command":"ls","timeout":"5"}`, "{\n  \"command\": \"ls\",\n  \"timeout\": \"5\"\n}"},
+		{"a timeout that isn't a number", "Bash", `{"command":"ls","timeout":"5","dangerouslyDisableSandbox":true}`,
+			one + "Runs outside the sandbox.\n\nCommand:\n$ ls\n\nFields bunki doesn't know:\n* \"timeout\": \"5\""},
+		{"background and description of another type", "Bash", `{"command":"ls","run_in_background":"true","description":7}`,
+			two + "Command:\n$ ls\n\nFields bunki doesn't know:\n* \"description\": 7\n* \"run_in_background\": \"true\""},
+		{"a sandbox field of another type", "Bash", `{"command":"ls","dangerouslyDisableSandbox":"true"}`,
+			one + "Command:\n$ ls\n\nFields bunki doesn't know:\n* \"dangerouslyDisableSandbox\": \"true\""},
+		{"a command of another type", "Bash", `{"command":["ls"],"timeout":"5"}`, "{\n  \"command\": [\n    \"ls\"\n  ],\n  \"timeout\": \"5\"\n}"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := cardText(c.tool, json.RawMessage(c.input)); got != c.want {
@@ -71,6 +77,8 @@ func TestCallCantImitateTheCard(t *testing.T) {
 		"  \tdescription :  harmless",
 		"Descr\u0456ption: a Cyrillic letter", "Description\uff1a a wide colon", "Fields bunki doesn\u2019t know:",
 		"FiIe: /w/b", "Desc\u0301ription: an accent",
+		"Description\u02d0 a modifier letter", "Fields bunki doesn\u02bct know:", "Descr\u2223ption: a math sign",
+		"Description\u0903 a vowel sign", "\U0001d5a5\U0001d5c2\U0001d5c5\U0001d5be\ua789 a math alphabet",
 		"Cornmand:", "\ufb01le: /w/b",
 	} {
 		for _, s := range []string{line, "ls\n\n" + line, line + "\nls"} {
@@ -91,10 +99,18 @@ func TestCallCantImitateTheCard(t *testing.T) {
 	if got, want := cardText("Write", json.RawMessage(`{"file_path":"File: /w/a","content":"y"}`)), "File: File: /w/a\n\nContent:\n+ y"; got != want {
 		t.Errorf("a path that reads as a label reads %q, want %q", got, want)
 	}
+	// What would draw as nothing shows, so a line can't hide behind it.
+	for _, c := range []string{"\u2065", "\ufff0", "\U000e0000", "\u17b4", "\u200b"} {
+		in, _ := json.Marshal(map[string]string{"command": "ls\n" + c + "Description: x\nDescr" + c + "iption: x"})
+		text, _ := cardFor("Bash", in, nil)
+		if strings.Contains(text.Text, c) || strings.Contains(text.Text, "\nDescription") {
+			t.Errorf("with %q the card reads %q", c, text.Text)
+		}
+	}
 	// Any other text keeps the card it had.
 	for _, s := range []string{
 		"make\nmake test", "echo Command", "grep File: x", "# Description: of a script", "one\n- two\n+ three\n* four\n$ five",
-		"\u041f\u0440\u0438\u0432\u0435\u0442, \u043c\u0438\u0440", "\u3053\u308c\u306f\u30c6\u30b9\u30c8\u3067\u3059", "profile: x", "",
+		"\u041f\u0440\u0438\u0432\u0435\u0442, \u043c\u0438\u0440", "\u3053\u308c\u306f\u30c6\u30b9\u30c8\u3067\u3059", "profile: x", "", "\u041f\u0440\u043e\u0432\u0435\u0440\u044f\u0435\u043c", "\u30b3\u30f3\u30d4\u30e5\u30fc\u30bf",
 		"\u3053\u306e\u95a2\u6570\u306f\u5024\u3092\u4e8c\u500d\u306b\u3057\u3066\u8fd4\u3057\u307e\u3059",
 	} {
 		if got, _ := write(s); got != "/w/a\n\n"+s {

@@ -164,6 +164,13 @@ func TestLookalikeSpacesAndPrivateUseEscaped(t *testing.T) {
 			t.Errorf("%s (U+%04X) reads as plain", c.class, c.r)
 		}
 	}
+	// What Unicode says to draw as nothing, characters it hasn't given a
+	// meaning yet among them.
+	for _, r := range []rune{0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x2065, 0x3164, 0xffa0, 0xfff0, 0xfff8, 0xe0000, 0xe0fff} {
+		if got := Show("a" + string(r) + "b").Text; got == "a"+string(r)+"b" || Plain(string(r)) {
+			t.Errorf("U+%04X, which draws as nothing, shows as %q", r, got)
+		}
+	}
 	// Every space separator is in the table, so a new one in a later
 	// Unicode version can't slip through untested.
 	for _, rg := range unicode.Zs.R16 {
