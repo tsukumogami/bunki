@@ -200,7 +200,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       const key = e.type === "keydown";
       byArrow = arrows && key && (e as KeyboardEvent).key.startsWith("Arrow") && (e.target as HTMLInputElement).type === "radio";
       early = settling(e) || (e as KeyboardEvent).repeat === true;
-      if (arrows && key && !early) {
+      if (arrows && key) {
         // A scroll from here on is the key's, not that of a wheel turned before.
         wheeled = -Infinity;
       }

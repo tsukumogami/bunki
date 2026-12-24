@@ -1242,24 +1242,29 @@ for (const key of ["Enter", " "] as const) {
   });
 }
 
-test("a click or a key press soon after Tab scrolled a question does nothing, though the wheel turned just before the Tab", async (t) => {
-  for (const press of ["click", "Enter", " "] as const) {
-    await asked(t, async (page, core) => {
-      page.now += LATER;
-      await page.scrollTo(20);
-      page.now += 100;
-      const to = page.button("Dismiss");
-      await page.move("Tab", page.button("Send answer"), to, 40);
-      const answer = () => (press === "click" ? page.clickAt(page.middle(to, ACROSS.Deny)) : page.strike(press, to));
-      page.now += 300;
-      await answer();
-      assert.deepEqual(core.answers, [], `${press}, 300 milliseconds after the scroll`);
-      page.now += LATER;
-      await answer();
-      assert.equal(core.answers.length, 1, `${press}, later`);
-    });
-  }
-});
+for (const [when, wait] of [
+  ["a settled question", LATER],
+  ["a question that has just come", 400],
+] as const) {
+  test(`a click or a key press soon after Tab scrolled ${when} does nothing, though the wheel turned just before the Tab`, async (t) => {
+    for (const press of ["click", "Enter", " "] as const) {
+      await asked(t, async (page, core) => {
+        page.now += wait;
+        await page.scrollTo(20);
+        page.now += 100;
+        const to = page.button("Dismiss");
+        await page.move("Tab", page.button("Send answer"), to, 40);
+        const answer = () => (press === "click" ? page.clickAt(page.middle(to, ACROSS.Deny)) : page.strike(press, to));
+        page.now += 300;
+        await answer();
+        assert.deepEqual(core.answers, [], `${press}, 300 milliseconds after the scroll`);
+        page.now += LATER;
+        await answer();
+        assert.equal(core.answers.length, 1, `${press}, later`);
+      });
+    }
+  });
+}
 
 // A key that scrolls the page makes a permission card settle again, wherever
 // the focus is, so a Space meant to scroll on allows nothing.
