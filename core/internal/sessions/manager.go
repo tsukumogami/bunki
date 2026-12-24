@@ -78,6 +78,9 @@ type manager struct {
 	// after is called as each step of a start or a resume is done. Tests end
 	// a manager there.
 	after func(step string)
+	// late starts a quit's quitRefuses and gives what says it's over. Tests
+	// decide when that is.
+	late func() <-chan time.Time
 
 	// ctx ends when Quit is called, and with it whatever a start or a resume
 	// is waiting for.
@@ -163,6 +166,7 @@ func open(ctx context.Context, c Config, every time.Duration, after func(string)
 		return nil, err
 	}
 	m := &manager{Config: c, copyID: copyID, every: every, after: after, sessions: map[hostlib.SessionID]*session{}}
+	m.late = func() <-chan time.Time { return time.After(quitRefuses) }
 	if err := m.load(ctx); err != nil {
 		return nil, err
 	}
@@ -877,7 +881,7 @@ func (m *manager) end(ctx context.Context, s *session, p Process, why reason, ho
 	}()
 	var late <-chan time.Time // why, not standing: a quit has little time even behind a stop
 	if why.refuse == permreq.WhyBunkiClosed {
-		late = time.After(quitRefuses)
+		late = m.late()
 	}
 	select {
 	case <-refused:

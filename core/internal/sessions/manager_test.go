@@ -195,6 +195,7 @@ type world struct {
 	tools error
 	every time.Duration
 	after func(string)
+	late  func() <-chan time.Time
 
 	dir      *appdata.Dir
 	requests *permreq.Hosted
@@ -209,6 +210,8 @@ func newWorld(t *testing.T) *world {
 		env:   []string{"PATH=/usr/bin", "SECRET=hunter2"},
 		every: time.Hour,
 		after: func(string) {},
+		// A quit waits for its refusals however slow the machine is.
+		late: func() <-chan time.Time { return nil },
 	}
 }
 
@@ -229,6 +232,7 @@ func (w *world) open() *manager {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	m.late = w.late
 	w.dir, w.m = dir, m
 	w.t.Cleanup(func() { m.cancel(); dir.Close() })
 	return m

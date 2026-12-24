@@ -170,27 +170,38 @@ func TestAnActRefusesOpenRequests(t *testing.T) {
 
 // A question the agent asked is refused as a permission request is, and what it
 // asked stays out of the log.
-func TestAStopRefusesAnOpenQuestion(t *testing.T) {
-	w := newWorld(t)
-	m := w.open()
-	s := w.start()
-	task := string(s.DispatchID)
-	w.requests.Viewed("w", task, true)
-	q := w.procs.latest().raise(child.Request{ID: "theirs", Tool: "AskUserQuestion", Question: true,
-		Input: json.RawMessage(`{"questions":[{"question":"hunter2?","header":"h","options":[{"label":"yes"},{"label":"no"}]}]}`)}, nil)
-	eventually(t, "the question", func() bool { return w.requests.Question(task) != nil })
-	if err := m.Stop(t.Context(), s.ID); err != nil {
-		t.Fatal(err)
-	}
-	if got := q.get(t); got.Allow || got.ByPerson {
-		t.Errorf("the session was told %+v", got)
-	}
-	w.wantEnded(s, "refused stopped")
-	w.restart()
-	w.wantEnded(s, "refused stopped")
-	data, err := os.ReadFile(filepath.Join(w.path, logPath(s.ID)))
-	if err != nil || strings.Contains(string(data), "hunter2") {
-		t.Errorf("the log holds what was asked, or can't be read: %v", err)
+func TestAnActRefusesAnOpenQuestion(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		act  func(*manager, context.Context, hostlib.SessionID) error
+		want string
+	}{
+		{"interrupt", (*manager).Interrupt, "refused interrupted"},
+		{"stop", (*manager).Stop, "refused stopped"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			m := w.open()
+			s := w.start()
+			task := string(s.DispatchID)
+			w.requests.Viewed("w", task, true)
+			q := w.procs.latest().raise(child.Request{ID: "theirs", Tool: "AskUserQuestion", Question: true,
+				Input: json.RawMessage(`{"questions":[{"question":"hunter2?","header":"h","options":[{"label":"yes"},{"label":"no"}]}]}`)}, nil)
+			eventually(t, "the question", func() bool { return w.requests.Question(task) != nil })
+			if err := c.act(m, t.Context(), s.ID); err != nil {
+				t.Fatal(err)
+			}
+			if got := q.get(t); got.Allow || got.ByPerson || got.Answers != nil {
+				t.Errorf("the session was told %+v", got)
+			}
+			w.wantEnded(s, c.want)
+			w.restart()
+			w.wantEnded(s, c.want)
+			data, err := os.ReadFile(filepath.Join(w.path, logPath(s.ID)))
+			if err != nil || strings.Contains(string(data), "hunter2") {
+				t.Errorf("the log holds what was asked, or can't be read: %v", err)
+			}
+		})
 	}
 }
 
@@ -341,13 +352,26 @@ func TestAnAnswerBeforeOrAfterAStop(t *testing.T) {
 // ending the process.
 func TestAQuitDoesntWaitForASlowReply(t *testing.T) {
 	w := newWorld(t)
+	late := make(chan time.Time)
+	w.late = func() <-chan time.Time { return late }
 	m := w.open()
 	s := w.start()
 	p := w.procs.latest()
 	w.requests.Viewed("w", string(s.DispatchID), true)
 	p.ask(ls, p.quit)
 	eventually(t, "the card", func() bool { return w.requests.Card(string(s.DispatchID)) != nil })
-	if err := m.Quit(t.Context()); err != nil {
+	quit := make(chan error, 1)
+	go func() { quit <- m.Quit(context.Background()) }()
+	eventually(t, "the refusal", func() bool { return w.requests.Card(string(s.DispatchID)) == nil })
+	if got := p.endings(); len(got) != 0 {
+		t.Errorf("the process was ended by %q while there was time for the reply", got)
+	}
+	select {
+	case late <- time.Time{}:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the quit isn't waiting for its limit")
+	}
+	if err := <-quit; err != nil {
 		t.Fatal(err)
 	}
 	if got := p.endings(); !slices.Equal(got, []string{"EndNow"}) {
