@@ -567,12 +567,13 @@ was raised. When none or several fit, when an open call can't be compared (a
 relative `file_path` or `notebook_path`, say), or when two requests fit one
 call, the line goes after the item it follows. A call from before the window
 that may still wait counts too, and a line that is its, or could be, goes
-beside no call. Only a window that starts at a text line, in the middle of a
+ahead of the window's first item, beside none of its calls. Only a window that starts at a text line, in the middle of a
 turn, has such calls: `earlierCalls` in `core/internal/transcript/earlier.go`
 reads back from there to the start of the agent message that text is part of
-(the harness records all of a message's results before the next message), at
+(the model API takes all of a message's results together, right after it, and
+the harness was seen to record them before the next message), at
 most 4 MB, once per read that opens a window and not again on its polls. When
-the 4 MB end first, that turn's lines all go after the item they follow. A
+the 4 MB end first, that turn's lines all go ahead of the first item. A
 request that isn't the main conversation's own, a subagent's, or whose call
 isn't in the record yet, could still be put beside an equal call that is
 running at that moment. The lines are

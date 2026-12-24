@@ -7,7 +7,8 @@ import (
 )
 
 // earlierCaps bound the read back from a window's start for the calls that
-// may still wait there: 4 MB in all.
+// may still wait there: 4 MB in all, far more than the calls of one message
+// usually take, and little enough to read when a window opens.
 var earlierCaps = fsread.Caps{MaxBytes: 4 << 20, MaxLine: 4 << 20}
 
 // earlierCalls returns the calls of the open turn made before the text cut
@@ -16,11 +17,14 @@ var earlierCaps = fsread.Caps{MaxBytes: 4 << 20, MaxLine: 4 << 20}
 // in no item of the window.
 //
 // It reads backward, no further than the start of the agent message the cut
-// is part of: the harness records every result of a message before the next
-// message, so a call of an older message has its result. A turn's opening
+// is part of, since a call of an older message has its result: the model API
+// takes a message's results all together, right after it, and the harness was
+// seen to record them all before the next message. A turn's opening
 // line ends the read too. A record whose lines name no message is read back
 // to that opening line. When earlierCaps end the read first, the calls it
-// didn't reach stand as one that could be any: Unsure, with no Tool.
+// didn't reach stand as one that could be any: Unsure, with no Tool. It stays
+// so until the turn ends, though a later message would end it too: the lines
+// it holds back are only placed less closely, never wrongly.
 func earlierCalls(path string, start int64) ([]Call, error) {
 	message := ""
 	textual := false

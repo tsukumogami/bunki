@@ -67,8 +67,10 @@ func (s *Server) handOff() func(sessionID string) string {
 }
 
 // placeLines puts each permission line right after the call its request was
-// for, splitting the call's burst there, and the lines whose call can't be
-// told among items as mergeLines does. calls are the calls the items' bursts
+// for, splitting the call's burst there. A line whose call is from before the
+// items, or could be, goes ahead of them all: there no call of theirs is
+// beside it, and with the window before in view it follows the group its call
+// is in. The other lines go among items as mergeLines does. calls are the calls the items' bursts
 // count, in order, after the ones from before the items that may still have
 // waited where they start, and asked what each line's request asked, by the
 // line's id.
@@ -79,12 +81,18 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 	// after holds, by the call's place in calls, the lines that claim it.
 	// A call claimed twice is dropped below, so in the end each has one.
 	after := map[int][]pagedata.Item{}
+	placed := map[string]bool{}
+	var ahead []pagedata.Item
 	for _, l := range lines {
-		if i, ok := callFor(l, calls, asked[l.ID]); ok {
+		i, before := callFor(l, calls, asked[l.ID])
+		switch {
+		case before:
+			ahead = append(ahead, l)
+			placed[l.ID] = true
+		case i >= 0:
 			after[i] = append(after[i], l)
 		}
 	}
-	placed := map[string]bool{}
 	for i, ls := range after {
 		// A call asks once, so with two lines at least one is another
 		// call's, a subagent's perhaps, and nothing says which.
@@ -100,7 +108,7 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 			rest = append(rest, l)
 		}
 	}
-	merged := mergeLines(items, rest)
+	merged := append(ahead, mergeLines(items, rest)...)
 	if len(after) == 0 {
 		return merged
 	}
@@ -139,36 +147,38 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 
 // callFor finds the call line l's request was for: the one call of its tool,
 // with the same input, that had been made and had no result yet when the
-// request was raised. It finds none when several calls fit, or when one that
-// was open then can't be compared: a line after its burst is better than one
-// beside the wrong call. A call from before the window fits like any other,
-// and a line that's its alone, or that could be its, gets no place in the
-// window. It can't tell a request whose own call isn't among calls, a
-// subagent's or one not recorded yet, from an equal call open then.
-func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (int, bool) {
-	if asked.Input == "" {
-		return 0, false
-	}
+// request was raised. It gives that call's place in calls, or -1 when none or
+// several fit, or when one that was open then can't be compared: a line after
+// its burst is better than one beside the wrong call. before says that a call
+// from before the window fits, alone or with others, so the line is or could
+// be that call's; the place is then -1. It can't tell a request whose own call
+// isn't among calls, a subagent's or one not recorded yet, from an equal call
+// open then.
+func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (place int, before bool) {
 	// The record's times are cut to milliseconds, so this one is too.
 	at := asked.At.Truncate(time.Millisecond)
-	found := -1
+	place = -1
+	unsure := asked.Input == ""
+	fits := 0
 	for i, c := range calls {
 		// A call with no tool stands for ones that weren't read.
 		if (c.Tool != "" && c.Tool != l.Tool) || c.At.After(at) || (!c.Done.IsZero() && c.Done.Before(at)) {
 			continue
 		}
-		if !c.Unsure && c.Input != asked.Input {
+		if !c.Unsure && asked.Input != "" && c.Input != asked.Input {
 			continue
 		}
-		if c.Unsure || found >= 0 {
-			return 0, false
+		if c.Burst == "" {
+			return -1, true
 		}
-		found = i
+		unsure = unsure || c.Unsure
+		place = i
+		fits++
 	}
-	if found < 0 || calls[found].Burst == "" {
-		return 0, false
+	if unsure || fits != 1 {
+		return -1, false
 	}
-	return found, true
+	return place, false
 }
 
 // mergeLines puts each permission line among items after the item it

@@ -125,7 +125,8 @@ func TestPlaceLinesWithNone(t *testing.T) {
 }
 
 // A call from before the window fits a request like any other, and a line
-// that is its, or could be, stands beside no call of the window.
+// that is its, or could be, stands ahead of the window's items, beside no call
+// of theirs.
 func TestPlaceLinesWithCallsBeforeTheWindow(t *testing.T) {
 	at := func(s int) time.Time { return time.Date(2026, 11, 30, 10, 0, s, 0, time.UTC) }
 	call := func(burst, id, tool, input string, made, done int) transcript.Call {
@@ -150,20 +151,22 @@ func TestPlaceLinesWithCallsBeforeTheWindow(t *testing.T) {
 		input   string
 		want    string
 	}{
-		"an equal one waiting":         {call("", "", "Bash", "x", 1, 0), "x", "a l"},
-		"an equal one that was done":   {call("", "", "Bash", "x", 1, 3), "x", "a l b"},
-		"an equal one done since":      {call("", "", "Bash", "x", 1, 6), "x", "a l"},
-		"the only one that fits":       {call("", "", "Bash", "z", 1, 0), "z", "a l"},
-		"another input":                {call("", "", "Bash", "z", 1, 0), "x", "a l b"},
-		"another tool":                 {call("", "", "Read", "x", 1, 0), "x", "a l b"},
-		"one that can't be told":       {unsure, "x", "a l"},
-		"ones that weren't read":       {unread(0), "x", "a l"},
-		"ones not read, over by then":  {unread(3), "x", "a l b"},
-		"ones not read, over since it": {unread(6), "x", "a l"},
+		"an equal one waiting":         {call("", "", "Bash", "x", 1, 0), "x", "l t a"},
+		"an equal one that was done":   {call("", "", "Bash", "x", 1, 3), "x", "t a l b"},
+		"an equal one done since":      {call("", "", "Bash", "x", 1, 6), "x", "l t a"},
+		"the only one that fits":       {call("", "", "Bash", "z", 1, 0), "z", "l t a"},
+		"another input":                {call("", "", "Bash", "z", 1, 0), "x", "t a l b"},
+		"an input that can't be told":  {call("", "", "Bash", "x", 1, 0), "", "l t a"},
+		"no input, and it was done":    {call("", "", "Bash", "x", 1, 3), "", "t a l"},
+		"another tool":                 {call("", "", "Read", "x", 1, 0), "x", "t a l b"},
+		"one that can't be told":       {unsure, "x", "l t a"},
+		"ones that weren't read":       {unread(0), "x", "l t a"},
+		"ones not read, over by then":  {unread(3), "x", "t a l b"},
+		"ones not read, over since it": {unread(6), "x", "l t a"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			calls := []transcript.Call{c.earlier, call("a", "a", "Bash", "x", 2, 0), call("a", "b", "Bash", "y", 2, 0)}
-			items := []pagedata.Item{{ID: "a", Kind: pagedata.KindBurst, Calls: 2, Tools: []string{"Bash"}}}
+			items := []pagedata.Item{{ID: "t", Kind: pagedata.KindMessage, Time: at(2).Format(time.RFC3339Nano)}, {ID: "a", Kind: pagedata.KindBurst, Calls: 2, Tools: []string{"Bash"}}}
 			lines := []pagedata.Item{{ID: "l", Kind: pagedata.KindPermission, Tool: "Bash", Time: at(50).Format(time.RFC3339Nano)}}
 			got, n := "", 0
 			for _, it := range placeLines(items, lines, calls, map[string]permreq.Asked{"l": {At: at(5), Input: c.input}}) {
