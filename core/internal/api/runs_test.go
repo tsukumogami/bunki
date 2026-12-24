@@ -41,8 +41,8 @@ func (h *hanging) Workspaces(context.Context) ([]niwarun.Workspace, error) {
 	return []niwarun.Workspace{{Name: "w", Root: "/w"}}, nil
 }
 
-func (h *hanging) Dispatch(ctx context.Context, _ string, _ niwarun.DispatchRequest) niwarun.Answer {
-	return h.wait(ctx)
+func (h *hanging) Dispatch(ctx context.Context, _ string, _ niwarun.DispatchRequest) niwarun.StartAnswer {
+	return niwarun.StartAnswer{Answer: h.wait(ctx)}
 }
 
 func (h *hanging) Retask(ctx context.Context, _ string, _ niwarun.Target, _ niwarun.Prompt) niwarun.Answer {

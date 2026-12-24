@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
 import { readStylesheet, readTokens, type CssNode } from "../scripts/css.mjs";
-import { MAKE_POLL_MS, type Fetch } from "../src/api";
+import { keepWarnings, keptWarnings, MAKE_POLL_MS, MAX_KEPT_STARTS, START_WARNINGS_KEY, type Fetch } from "../src/api";
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "../src/Band";
@@ -90,6 +90,8 @@ class FakeCore {
   onStart: (() => void) | null = null;
   // startId is the id a start's answer names; undefined leaves it out.
   startId: string | undefined = "started-1";
+  // startWarned is what a start's answer carries of niwa's warnings.
+  startWarned: { warnings?: unknown; warnings_left_out?: unknown } = {};
   // slots is how many conversation reads are answered at once; a read that
   // finds them all taken gets 503 at once, as bunki-core's ConversationSlots
   // answers. refused counts those.
@@ -103,7 +105,7 @@ class FakeCore {
     if (method === "POST" && input === "/api/tasks") {
       this.bodies.push(String(init?.body));
       this.onStart?.();
-      return reply(200, { result: "started", id: this.startId });
+      return reply(200, { result: "started", id: this.startId, ...this.startWarned });
     }
     if (method === "POST" && input === "/api/makes") {
       return reply(200, { result: "started", id: RECORD_ID });
@@ -969,6 +971,142 @@ test("a start whose answer names no session still closes the form, and shows the
     assert.deepEqual(current(root), []);
     assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
   });
+});
+
+// startOne starts a plain session from the form.
+async function startOne(root: FakeElement): Promise<void> {
+  await click(button(rail(root), NEW_SESSION));
+  await type(byId(root, "new-task-text"), "Tidy the notes.");
+  const formEl = one(
+    elements(form(root)).filter((e) => e.localName === "form"),
+    "form",
+  );
+  await dispatch(formEl, new FakeEvent("submit"));
+}
+
+// startWarnings are the notices of niwa's warnings the main area shows.
+function startWarnings(root: FakeElement): FakeElement[] {
+  return elements(main(root)).filter((e) => e.getAttribute("aria-label") === "Warnings from the start");
+}
+
+// withStorage gives the page's window a localStorage for one test.
+function withStorage(t: TestContext, items: Map<string, string>): void {
+  Reflect.set(globalThis.window, "localStorage", {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+  });
+  t.after(() => Reflect.deleteProperty(globalThis.window, "localStorage"));
+}
+
+function warnedCore(): FakeCore {
+  const core = new FakeCore();
+  core.tasks = [task("busy", { name: "busy" })];
+  core.onStart = () => {
+    core.tasks = [...core.tasks, task("started-1", { name: "fresh", created: new Date().toISOString() })];
+  };
+  return core;
+}
+
+test("niwa's warnings about a start show as text over its session, across a reload, until dismissed", async (t) => {
+  const line = "niwa dispatch: warning: <a href='x'>the dispatch</a> holds no authority";
+  const items = new Map<string, string>();
+  withStorage(t, items);
+  const core = warnedCore();
+  core.startWarned = { warnings: [line, "niwa: warning: a second one"], warnings_left_out: 2 };
+  await withPage(t, core, async (root) => {
+    await startOne(root);
+    assert.equal(title(root), "fresh");
+    const notice = one(startWarnings(root), "warnings notice");
+    assert.deepEqual(
+      byClass(notice, "detail").map((e) => e.textContent),
+      [line, "niwa: warning: a second one"],
+    );
+    assert.deepEqual([...new Set(elements(notice).map((e) => e.localName))].sort(), ["button", "p", "section"], "nothing in a line is markup");
+    assert.match(notice.textContent, /niwa printed 2 more warnings, or parts of them\. bunki doesn't show them, because/);
+    // Another session doesn't show them.
+    await click(row(root, "busy"));
+    assert.equal(title(root), "busy");
+    assert.equal(startWarnings(root).length, 0);
+  });
+
+  // The page loaded again.
+  await withPage(t, core, async (root) => {
+    assert.equal(startWarnings(root).length, 0, "the home view shows none");
+    await click(row(root, "fresh"));
+    const notice = one(startWarnings(root), "warnings notice after a reload");
+    await click(button(notice, "Dismiss"));
+    assert.equal(startWarnings(root).length, 0);
+  });
+
+  await withPage(t, core, async (root) => {
+    await click(row(root, "fresh"));
+    assert.equal(startWarnings(root).length, 0, "dismissed for good");
+  });
+});
+
+test("a start with no warnings shows and keeps nothing, and one with only a count says so", async (t) => {
+  const items = new Map<string, string>();
+  withStorage(t, items);
+  await withPage(t, warnedCore(), async (root) => {
+    await startOne(root);
+    assert.equal(title(root), "fresh");
+    assert.equal(startWarnings(root).length, 0);
+    assert.equal(items.size, 0);
+  });
+  const core = warnedCore();
+  core.startWarned = { warnings_left_out: 1 };
+  await withPage(t, core, async (root) => {
+    await startOne(root);
+    assert.match(one(startWarnings(root), "warnings notice").textContent, /niwa printed 1 more warning, or part of one\. bunki doesn't show it, because/);
+  });
+});
+
+test("with no storage, or no session named, a start's warnings still show in this load", async (t) => {
+  const core = warnedCore();
+  core.startWarned = { warnings: ["niwa: warning: x"] };
+  await withPage(t, core, async (root) => {
+    await startOne(root);
+    assert.equal(title(root), "fresh");
+    one(startWarnings(root), "warnings notice with no storage");
+  });
+  const unnamed = new FakeCore();
+  unnamed.startId = undefined;
+  unnamed.startWarned = core.startWarned;
+  await withPage(t, unnamed, async (root) => {
+    await startOne(root);
+    assert.equal(view(root), "home");
+    await click(button(one(startWarnings(root), "warnings notice over the home view"), "Dismiss"));
+    assert.equal(startWarnings(root).length, 0);
+  });
+});
+
+test("a start that names no session clears the notice of the one before it, though it has no warnings", async (t) => {
+  const core = new FakeCore();
+  core.startId = undefined;
+  core.startWarned = { warnings: ["niwa: warning: x"] };
+  await withPage(t, core, async (root) => {
+    await startOne(root);
+    one(startWarnings(root), "warnings notice over the home view");
+    core.startWarned = {};
+    await startOne(root);
+    assert.equal(startWarnings(root).length, 0);
+  });
+});
+
+test("the browser keeps the last 20 starts' warnings, and reads anything malformed as none", (t) => {
+  const items = new Map<string, string>();
+  withStorage(t, items);
+  for (let i = 0; i <= MAX_KEPT_STARTS; i++) {
+    keepWarnings(`s${i}`, { lines: [`niwa: warning: ${i}`], leftOut: 0 });
+  }
+  const kept = keptWarnings().map((k) => k.id);
+  assert.equal(kept.length, MAX_KEPT_STARTS);
+  assert.equal(kept[0], `s${MAX_KEPT_STARTS}`);
+  assert.ok(!kept.includes("s0"));
+  for (const bad of ["{", "{}", "null", '[null, 1, {"id":""}, {"id":"a"}, {"id":"a","lines":[1],"leftOut":-1}]']) {
+    items.set(START_WARNINGS_KEY, bad);
+    assert.deepEqual(keptWarnings(), [], bad);
+  }
 });
 
 // The bundled files hold Latin and the wordmark's two characters. A name

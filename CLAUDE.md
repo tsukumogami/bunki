@@ -1305,7 +1305,31 @@ with the form's "Started. The session shows in the list in a moment." over
 it (`startedNotice` in `App.tsx`), until a read of that session holds more
 items than the first read after the start, or the person goes elsewhere;
 with no session named it stays until the person moves, and a start in
-another workspace shows in that workspace's window only, with the same notice. The home view takes its count of working sessions and
+another workspace shows in that workspace's window only, with the same notice.
+What niwa warned of on standard error as it started the session shows there
+too, above the conversation, until the person presses Dismiss
+(`StartWarningsView` in `ui/src/NewTask.tsx`). The start's answer carries it as
+`warnings` and `warnings_left_out`, each left out when empty. The filter in
+`core/internal/niwarun/dispatch.go` (`warningLines`) reads every line as it
+comes, so niwa never waits on a full pipe, and keeps the first 20 that start
+with `niwa dispatch: warning:` or `niwa: warning:`, each cut at 1,000 bytes;
+`shown.Show` then escapes them. That's a match on the prefix with two
+exclusions, a line holding `://` and one about an on-reap command, not a list
+of known warnings, so a line shown can carry another program's error text. The
+two exclusions and any other line with `warning:` at its start or after one
+`name: ` are only counted, since an address, that command's output and git's
+messages can hold a credential. So is a warning with a terminal escape, such as
+a colour code, in it, and, once, a shown warning that goes on past its first
+line. The line after a shown warning is taken for the rest of it unless it's
+blank or starts with `niwa`, so an ordinary line there is counted too. What's
+counted is kept nowhere, and the notice says how many were left out. Any other
+line is dropped, a warning niwa words without `warning:` included, and so are
+the warnings of a start that was refused or whose answer can't be read, which
+has no session to show them by.
+The browser keeps the warnings of the last 20 starts under
+`bunki.start.warnings` in `localStorage` (`keepWarnings` in `ui/src/api.ts`),
+by session, so they survive a reload; a start that names no session shows its
+warnings over the home view, in that load only, until the next such start. The home view takes its count of working sessions and
 its trees, items, lines and Turn ended from the `Rail` the band draws, so
 it draws exactly what the band does; its counts line reads "N working · M waiting on
 you", with the band's ending while some needs can't be read, and only "N

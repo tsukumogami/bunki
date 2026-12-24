@@ -544,9 +544,65 @@ export interface StartRequest {
   name: string;
 }
 
-// StartTaskResult is what came of a start, read like a send's result.
+// StartWarnings is what niwa warned of as it started a session: its own
+// lines, already escaped by the core, and how many more it printed, or parts
+// of them, that the core only counted.
+export interface StartWarnings {
+  lines: string[];
+  leftOut: number;
+}
+
+// startWarnings reads a start's warnings, or null when there are none.
+function startWarnings(lines: unknown, leftOut: unknown): StartWarnings | null {
+  const w = {
+    lines: Array.isArray(lines) ? lines.filter((l): l is string => typeof l === "string") : [],
+    leftOut: typeof leftOut === "number" && Number.isInteger(leftOut) && leftOut > 0 ? leftOut : 0,
+  };
+  return w.lines.length === 0 && w.leftOut === 0 ? null : w;
+}
+
+export const START_WARNINGS_KEY = "bunki.start.warnings";
+
+// MAX_KEPT_STARTS is how many starts' warnings the browser keeps, the newest.
+export const MAX_KEPT_STARTS = 20;
+
+// KeptWarnings is one start's warnings, under the id of its session.
+export interface KeptWarnings extends StartWarnings {
+  id: string;
+}
+
+// keptWarnings reads the starts' warnings the browser keeps, newest first.
+// Storage that throws and anything malformed read as none.
+export function keptWarnings(): KeptWarnings[] {
+  try {
+    const doc: unknown = JSON.parse(window.localStorage.getItem(START_WARNINGS_KEY) ?? "[]");
+    return (Array.isArray(doc) ? doc : []).flatMap((e: unknown) => {
+      const { id, lines, leftOut } = (typeof e === "object" && e !== null ? e : {}) as Record<string, unknown>;
+      const w = startWarnings(lines, leftOut);
+      return typeof id === "string" && id !== "" && w !== null ? [{ id, ...w }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+// keepWarnings puts one session's warnings in the browser's storage, or with
+// null takes them out. Every bunki window shares that storage, so it's read
+// again first. A write that throws is dropped.
+export function keepWarnings(id: string, warnings: StartWarnings | null): void {
+  const others = keptWarnings().filter((k) => k.id !== id);
+  const kept = warnings === null ? others : [{ id, ...warnings }, ...others].slice(0, MAX_KEPT_STARTS);
+  try {
+    window.localStorage.setItem(START_WARNINGS_KEY, JSON.stringify(kept));
+  } catch {
+    // The page still shows them until it's loaded again.
+  }
+}
+
+// StartTaskResult is what came of a start, read like a send's result. A start
+// carries warnings only when niwa printed some.
 export type StartTaskResult =
-  | { result: "started"; id: string }
+  | { result: "started"; id: string; warnings?: StartWarnings }
   | { result: "refused"; reason: string; sentence: string; detail: string }
   | { result: "unreadable"; sentence: string }
   | { result: "credential" }
@@ -580,8 +636,10 @@ export async function startTask(fetchFn: Fetch, req: StartRequest): Promise<Star
     const d = (typeof doc === "object" && doc !== null ? doc : {}) as Record<string, unknown>;
     const str = (v: unknown) => (typeof v === "string" ? v : "");
     switch (d.result) {
-      case "started":
-        return { result: "started", id: str(d.id) };
+      case "started": {
+        const warnings = startWarnings(d.warnings, d.warnings_left_out);
+        return { result: "started", id: str(d.id), ...(warnings !== null && { warnings }) };
+      }
       case "refused":
         return { result: "refused", reason: str(d.reason), sentence: str(d.sentence), detail: str(d.detail) };
     }

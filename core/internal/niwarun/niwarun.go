@@ -94,6 +94,8 @@ type invocation struct {
 	stdin   []byte
 	timeout time.Duration
 	max     int
+	// warnings takes what niwa prints on standard error; nil discards it.
+	warnings *warningLines
 	// grace is, for a streaming run, the time between the SIGTERM sent to
 	// niwa's process group when ctx ends and the SIGKILL that follows.
 	grace time.Duration
@@ -136,6 +138,9 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 	out := &cappedBuffer{max: inv.max}
 	cmd.Stdout = out
 	cmd.Stderr = io.Discard
+	if inv.warnings != nil {
+		cmd.Stderr = inv.warnings
+	}
 	if inv.stdin != nil {
 		cmd.Stdin = bytes.NewReader(inv.stdin)
 	}
