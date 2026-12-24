@@ -90,9 +90,9 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
       <pre className="text">{text}</pre>
       {/* The line stays once all is shown, unseen but taking the room it
           took, with SHOWN_ALL over it: without it the buttons would move up
-          to where Show all stood, and a second click there would answer the
-          request. CardPlace, in cardPlace.tsx, is for a card that arrives or
-          moves as a whole. */}
+          to where Show all stood. CardPlace (cardPlace.tsx) keeps them clear
+          of the pointer and drops early clicks when they do move; this line
+          keeps them from moving up at all. */}
       {card.shortened && (
         <p className="shortened">
           <span className={shownAll ? "offer spent" : "offer"} aria-hidden={shownAll}>

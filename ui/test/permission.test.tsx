@@ -203,9 +203,10 @@ test("a shortened card keeps Allow once off until Show all, and Deny on througho
 test("Show all leaves its line in place at its height, so neither button comes up under the pointer", async () => {
   // A narrow window with one character left: the line under the text wraps,
   // and Show all stands on its last row. Were the line to go, or to get
-  // shorter, Allow once or Deny would come up to where Show all was, and take
-  // the second click of a double click. The page here lays nothing out; the
-  // installed app's test clicks twice in a real window.
+  // shorter, Allow once and Deny would move up to where Show all was, and only
+  // CardPlace would stand between them and the second click of a double click.
+  // The page here lays nothing out; the installed app's test clicks twice in a
+  // real window and measures where the buttons stand.
   const asked: string[] = [];
   const fetchFn: Fetch = async (input, init) => {
     asked.push(`${init?.method} ${input}`);
@@ -219,7 +220,7 @@ test("Show all leaves its line in place at its height, so neither button comes u
   const words = before?.textContent;
   assert.ok(before && words?.includes("(shortened)"), words);
   await clickButton(container, "Show all");
-  assert.ok(offer() === before, "the line is gone or drawn anew, so a second click where Show all was lands on Allow once or Deny");
+  assert.ok(offer() === before, "the line is gone or drawn anew, so Allow once and Deny move up to where Show all was");
   assert.equal(before.textContent, words, "the line holds other words, which may take fewer rows");
   assert.ok(before.hasClass("spent"));
   assert.equal(before.getAttribute("aria-hidden"), "true");

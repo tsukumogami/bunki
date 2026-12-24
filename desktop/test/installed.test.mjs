@@ -1886,23 +1886,29 @@ const CARD_SHOWS = 2_000;
 
 /**
  * Presses the pointer twice on the card's Show all, without moving it, in a
- * window width pixels wide, and says what the second press could reach: the
- * card's buttons under any point of Show all's old place.
+ * window width pixels wide. Says which of the card's buttons stand under any
+ * point of Show all's old place, which moved up from where they stood, and how
+ * many presses the page got.
  */
 async function showAllTwice(win, card, width) {
   const cdp = await win.context().newCDPSession(win);
   await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
   assert.equal(await win.evaluate(() => window.innerWidth), width, "the window didn't take the width");
-  // Where the button stood is read as it's pressed, since pressOnCard scrolls.
+  // Where the buttons stood is read at the first press, since pressOnCard scrolls.
   await card.getByRole("button", { name: "Show all" }).evaluate((button) => {
-    const pressed = () => {
-      const { x, y, width, height } = button.getBoundingClientRect();
-      window.showAllAt = { x, y, width, height };
-    };
-    button.addEventListener("pointerdown", pressed, { once: true });
+    const seen = { presses: 0 };
+    window.showAllSeen = seen;
+    window.addEventListener("pointerdown", () => {
+      seen.presses += 1;
+      if (seen.presses === 1) {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        seen.at = { x, y, width, height };
+        seen.tops = [...document.querySelectorAll(".permission-card .actions button")].map((b) => b.getBoundingClientRect().top);
+      }
+    }, true);
   });
   await pressOnCard(card, "Show all");
-  const at = await win.evaluate(() => window.showAllAt);
+  const at = await win.evaluate(() => window.showAllSeen.at);
   const x = at.x + at.width / 2;
   const y = at.y + at.height / 2;
   await win.locator(".permission-allow:not([disabled])").waitFor({ state: "visible", timeout: 5_000 });
@@ -1918,9 +1924,14 @@ async function showAllTwice(win, card, width) {
     }
     return [...found].sort();
   }, at);
+  const rose = await win.evaluate(() => {
+    const buttons = [...document.querySelectorAll(".permission-card .actions button")];
+    return buttons.filter((b, i) => b.getBoundingClientRect().top < window.showAllSeen.tops[i] - 1).map((b) => b.textContent);
+  });
   await win.mouse.click(x, y);
+  const presses = await win.evaluate(() => window.showAllSeen.presses);
   await cdp.detach();
-  return under;
+  return { under, rose, presses };
 }
 
 test("a second click where Show all was reaches neither Allow once nor Deny, however wide the window", async (t) => {
@@ -1935,8 +1946,9 @@ test("a second click where Show all was reaches neither Allow once nor Deny, how
 
   // One character past what the card shows, on a line short enough that it
   // adds no row: the buttons then have only the "(shortened)" line's room to
-  // move up into. Without that room kept, Deny comes up under the pointer at
-  // the wider sizes and Allow once at 480.
+  // move up into. Without that room kept, both would move up to where Show all
+  // was. The card's own guard then only pushes them just clear of the pointer,
+  // so the second click alone wouldn't show it: where they stand does.
   const command = `${"echo line\n".repeat(199)}echo ok\npwd`;
   assert.equal(command.length, CARD_SHOWS + 1);
   const card = win.locator(".permission-card");
@@ -1944,7 +1956,8 @@ test("a second click where Show all was reaches neither Allow once nor Deny, how
     processRecord(layout, "waiting", "permission prompt");
     const hook = raiseRequest(t, dataDir, work, layout.SessionID, command);
     await card.waitFor({ state: "visible", timeout: 10_000 });
-    assert.deepEqual(await showAllTwice(win, card, width), [], `buttons where Show all was, at ${width} pixels`);
+    const nothingMoved = { under: [], rose: [], presses: 2 };
+    assert.deepEqual(await showAllTwice(win, card, width), nothingMoved, `the card after two presses, at ${width} pixels`);
     await sleep(500);
     assert.equal(hook.output(), "", `the second click answered the request at ${width} pixels`);
     // The request still stands, and Deny itself still answers it.
