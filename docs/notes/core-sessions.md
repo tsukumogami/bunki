@@ -1,0 +1,207 @@
+# Listing, starting, reading and removing sessions
+
+Read this before changing how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal or lineage. How bunki-core finishes its work when it stops is under [Quitting](desktop-windows.md#quitting), and which of niwa's start warnings the page shows is in [ui-views.md](ui-views.md#warnings-shown-over-a-new-session).
+
+bunki has two parts. `core/` is bunki-core, a Go program (standard library only,
+module at the repository root) that serves a page on 127.0.0.1: it lists
+tasks by running `niwa sessions --json`, starts a task with `niwa dispatch --detach
+--json --interactive --keep-alive=false --permission-mode default --environment -
+[--name n] [--skill s] -- <prompt>` from the chosen workspace folder, its
+environment document on stdin naming the search path and, in `plugin_dirs`,
+`<data dir>/plugin` (the workspaces come from `niwa workspace
+list --json`, the run-as list from the harness's installed-plugins record, read in
+`core/internal/skills`; each workspace row says, as `skills`, whether its
+sessions load shirabe, read by `skills.Enabled` from `enabledPlugins` in the
+harness's `settings.json` and the workspace root's `.claude/settings.json` and
+`.claude/settings.local.json`, where niwa writes a workspace config's `[claude]
+plugins`, and from that `plugins` line itself in the root's
+`.niwa/workspace.toml` (an array on one line or several under `[claude]`, read
+in `core/internal/skills/config.go`), since niwa writes the root's settings only
+when it makes or applies the workspace; a workspace made from the page names
+shirabe only when the make form's skills box asked for it, and where none is
+named the form offers only a plain request and a skill start is refused as
+`skill-unavailable` before niwa is asked; each `GET /api/run-as` option says,
+as `opensPullRequest`, whether a session of that kind ends by opening a pull
+request, from bunki's own list, `pullRequestKinds` in
+`core/internal/skills/skills.go`, which is raised by hand together with the
+shirabe tag CI's `core` job checks it against), sends a message to a task with
+`niwa retask --json [--interrupt] -- <target> <text>`, holds a message for a
+task's turn end in `core/internal/held` (one owner-only file per task under
+`<data dir>/held/`, written through `appdata`, delivered by a loop that ticks
+every second and computes the task's mark through the same `marks.Marker` the
+task list uses; an attempt bunki can't read the answer to, or one a crash cut
+short, hands the text back rather than retrying; so does a message niwa has
+refused as `busy` for a minute (`held.BusyTurnEnded`) while every attempt
+was made with the mark reading `your_turn` or `not_running`, returned with
+bunki's reason `busy-at-turn-end` and niwa's detail, since niwa can read a
+session busy from a stale harness record after its turn ends, and a `busy`
+while the mark reads anything else starts that minute again), makes a workspace when the
+person asks, with `niwa workspace make --json --repo <line> [--repo <line> ...]
+<name> <folder>` run from the folder's parent (a repository typed as
+`host/owner/repo`, the host a dotted one, goes to niwa with `https://` ahead of
+it, unless the parent holds something named like the host), and retries a repository a make
+didn't clone with `niwa workspace retry --json <name> <repo>` run from the
+workspace's folder (`core/internal/makes`: one make or retry at a time, niwa's
+progress lines read as they arrive into the state `GET /api/makes` serves, and
+an owner-only record under `<data dir>/makes/`, read back at start, kept until
+every repository is cloned or the person dismisses it, and removed at once when
+niwa refuses the make; a make is ended after 60 minutes and a retry after 30,
+and reads as unreadable; a record found still running at start, or a run bunki
+ends because it is quitting, reads as cut off; either way niwa's process group
+gets SIGTERM, then SIGKILL 2 seconds later or once niwa's output ends, both
+sent before bunki-core reaps niwa, so the group's number can't be another's yet
+(`endGroup` in `core/internal/niwarun/make.go`); at most 100 records are read, any that
+doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
+agent's own record: every prompt (a slash command a person ran, a skill start
+among them, as `/<name> <args>` rather than the harness's command tags, and a
+message sent with `niwa retask` without what niwa puts ahead of it, but for one
+from a niwa older than v0.67.0 with nothing declined and no worktree note, which
+still shows niwa's notice that the session's authority changed (v0.58.0 and
+later) and its authority block (v0.58.3 and later)), one line
+per burst of tool calls (two or more where a permission request's line
+stands beside its call), every text
+the agent writes (item kind `message` for text something else in the same turn
+follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
+`unknown_command`, which the page shows as a notice that nothing ran: a session
+started with a command its workspace doesn't have records nothing else). It
+sends a window of that conversation, not the whole record: the latest 40 items
+(`pagedata.DefaultWindow`, `limit` up to 500), found by reading the record
+backward from its end (`fsread.LinesBack`) to a line a window can start at
+(offset 0, a prompt, an unknown command line, or an assistant line whose first
+block that makes an item is text), plus a forward read from the start only to
+the first prompt, for the session check and the request flag. The answer's
+`start`, `end` and `earlier` name the window; the page polls with
+`?from=<start>`, which answers from there to the end so new items append
+(bunki-core keeps the reader where the last poll of that window stopped, at
+most 32 windows, and reads on from there; a record that was replaced or got
+shorter is read again from the window's start), and
+its "Earlier messages" control, at the old end of the items, under them,
+asks `?before=<earliest start>` for the window before; a cursor that isn't a
+window start of the record gets the latest window, which the page takes in
+place of what it holds. Permission lines go into the window whose time range
+holds them. At start it runs `niwa sessions --json bunki-version-probe`
+from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then
+offers no start, as it does when niwa isn't on the search path or gives no
+answer in 10 seconds. `niwarun.Versions` keeps that reading and takes it
+again, with no restart, when the page asks for the workspaces, the makes, a
+start, a make or a retry and the reading isn't ready, the niwa found on the search path is
+another file (what a link leads to, its size and its time, an older time
+counting too), or the workspace listing the page or a start asks for couldn't be read or a
+start was refused as `usage` since (a make or a retry refused so, or the listing
+read for a make's default folder, doesn't count: the page's next listing or
+start shows the same fault). While niwa is ready, its file stays and those calls succeed,
+it runs no probe, and none runs on a timer. A niwa gone from the search path
+reads missing at once, with no run. One probe runs at a time, and whoever asks
+meanwhile waits for it; within 2 seconds of its end (`ProbeGap`), or three
+times as long as it took while the file is the same, an ask gets the last
+answer at once. A new reading never repeats a start, a make or a retry. The
+page asks when it loads, after a setup check, a finished make or a start refused
+over the setup, and, while its last answer was `missing`, `too-old`,
+`unreadable` or a failed read, once each time the new-session form is opened
+(`ui/src/NewTask.tsx`, never on a timer), keeping the old answer drawn until a
+good one replaces it, with "Checking again..." under it while that read runs;
+`ui/test/reopen.test.tsx` covers it. With a niwa that has no session listing, it reads niwa's
+session record files under each `--workspace-root` instead; that fallback lives in
+`core/internal/tasks/records` so it can be deleted on its own. The record reader in
+`core/internal/transcript` opens only that one file, and only when it's a regular
+file, not a symlink, under the harness's `projects/` directory.
+
+## Session names
+
+A task is
+named by the `current_name` niwa v0.57.0 and later report for a session a
+person renamed after dispatch, when it passes niwa's display-text checks again
+and holds at most 128 characters, and by its `session_name` otherwise
+(`tasks.Shape`); the entry carries that `current_name` too, and a message
+still goes to the session id, never to a name.
+
+## Removing a session
+
+`POST /api/tasks/{id}/remove` (`core/internal/api/remove.go`) removes a
+listed session: its body is empty or `{}`, at most 64 bytes (anything else is
+400), an unlisted id is 404, and the session id and workspace root come from
+the listed task only, as a `niwarun.SessionID` and `Folder` (one that doesn't
+validate answers `unreadable` without running niwa). It runs `niwa cleanup
+--json -- <session-id>` from the workspace root through `Remover`, counted in
+the same runs as a send, so shutdown cuts it off inside `ShutdownLimit`, and
+niwarun stops it after `RemoveTimeout` (five minutes); both answer
+`unreadable`. It answers `removed`, `refused` with niwa's reason, the
+sentence from `refusal.RemoveSentence` and niwa's detail, or `unreadable`.
+One removal per session runs at a time: a second answers `refused` with
+bunki's own `removal-running`. When niwa answers, the task-list read in
+flight is detached so the next list request reads niwa afresh, and on
+`removed` the in-memory `can_message: false` entry for the task is dropped; a
+held message for it is left alone and shows under `held_elsewhere` once the
+session isn't listed. The page asks for it from the conversation header,
+whose "Remove session" button every listed session has, gone ones included,
+and none while the connection is lost (`ui/src/Conversation.tsx`). It opens
+an in-page confirm (a `role="alertdialog"` naming the session as the rail
+does, drawn over the conversation so that opening it moves nothing, but for a
+scroll to its buttons when they're out of view; Cancel and Esc close it, send
+nothing and give the focus back to the button), and confirming posts `{}`
+once through `removeSession` in `ui/src/api.ts`, the dialog reading
+"Removing the session…" and the button disabled until the answer. `removed`
+goes home and reads the list at once; `refused` shows bunki-core's sentence
+and niwa's detail under the header and leaves the session as it was;
+`unreadable`, a request that doesn't reach bunki-core or an answer the page
+can't read says bunki can't tell whether the session was removed and reads
+the list; 401 and 403 take the credential path. `ui/test/remove.test.tsx`
+covers each.
+
+## Lineage and roles
+
+For each workspace root the page asks about, `GET /api/lineage?root=`
+runs `niwa lineage list --json` from that root and answers which listed task
+dispatched which (`core/internal/lineage` joins niwa's entries to the listed
+tasks: the latest entry per session, no link to or from a task that isn't
+listed under the root, none for a session on a loop). Only a root some listed
+task has is read, compared as the exact string; any other root gets 404. A
+read niwa fails, a niwa without the command or no answer in 10 seconds
+(`LineageTimeout`) gives `status: unreadable` with no links, never an error.
+So does any absolute root while the session list itself can't be read
+(`Unread` on `tasks.SourceResult`), without running niwa's lineage: a 404
+there would say the root is gone when the read only failed. Requests for one root
+share one niwa run, and at most 8 run at once (`LineageSlots` in
+`core/internal/api/lineage.go`). The page (`ui/src/lineage.ts`) asks on its
+5-second timer, once for each listed task's workspace root, and once as soon
+as the list names a root it has no answer for, and draws a
+task under the task that dispatched it, to any depth; with no ok answer every
+task is a top-level row. Each workspace's top level is grouped by the role
+niwa reports as `dispatch_role` (niwa#1173; the task entry carries it, a value
+bunki doesn't know reading `none`): running directors with their trees, then
+managers, then workers and sessions with role `none`, then every session that
+is Not running in the same role order, then gone ones, newest first within
+each (`byRole` in `ui/src/lineage.ts`). The role is read from nothing else.
+Siblings, the flat run and the band aren't grouped, and with a niwa that
+leaves the field out the tree is newest first as before. The band and the
+home view hold, saying "Reading needs..." with no count and no entry,
+until every listed root's lineage has answered once (`settled` in
+`arrange`) and every top session has had a needs answer, so the first
+count drawn is the one those reads leave.
+
+## How often niwa lists sessions
+
+The page's refresh sets how often niwa lists sessions (bunki#215): a request
+that only looks a session up (its conversation, steps, wait, raiser's wait and
+mode, the lineage, a presence word) and bunki-core's own loops take the read
+in flight, else the last list while it's at most `RecentList` (10 s, twice the
+refresh) old, else a new one (`lookupRead` in `core/internal/api/api.go`). A
+message, a removal and a permission answer look their session up in the read
+in flight or a new one. Once niwa answers a removal, `dropReads`
+forgets the last list and detaches the read in flight, so the next list is
+read after the change. Once niwa answers a start, or takes a message or gives
+it an answer that can't be read, sent from the page or held and delivered later,
+`markStale` detaches the read
+in flight and has the next lookup start a new one, but keeps the last list for
+the permission hook's match, `recent=1` and the needs reads, which only need
+the session to be listed: a permission request raised just after either is
+held and marked without waiting for a listing. Marks, waits and permission
+requests are read afresh on every request, not taken from the list, but for
+two things only niwa reports: a session with no process record reads `gone` or
+`not_running` from the list's `exists`, and the mode route takes niwa's mode
+and person activity from it. The
+page's timer also waits, after a list read slower than about 3.3 seconds
+ends, half as long as it took (`listRest` in `ui/src/App.tsx`), so slow
+listings don't run back to back; the Refresh control, a start and a moved
+change count don't wait, and a read that timed out sets no wait. `core/internal/api/pace_test.go` counts the fake niwa's listings
+over the page's requests, and `ui/test/listrest.test.tsx` covers the timer.

@@ -1,0 +1,69 @@
+# CI
+
+Read this before changing `.github/workflows/ci.yml`, and before merging. The commands it calls "above" are the ones in [CLAUDE.md](../../CLAUDE.md).
+
+`.github/workflows/ci.yml` runs the jobs below on pull requests and on pushes to
+`main`. A draft pull request runs the Linux ones only: the three macOS jobs,
+`core-macos`, `desktop-macos` and `install-route-macos`, are skipped until it's
+marked ready, which starts a new run of every job at the same head and cancels
+one still going. Re-running all of a draft's run includes them too; re-running
+only its failed jobs can leave them skipped. A run on `main` is always complete
+and never cancelled. Branch protection requires none of these jobs today, so a
+skipped or unfinished macOS job doesn't stop a merge: before merging, check that
+all three ran and passed at the final head.
+
+- `skeleton` checks that the required files exist and aren't empty, that
+  `LICENSE` is the unmodified Apache-2.0 text, that every YAML file parses, and
+  runs actionlint on the workflows. Keep its name, since branch protection may
+  require it by name.
+- `ui` runs the page's commands above and uploads `ui/dist` as the `ui-dist`
+  artifact.
+- `core` downloads `ui-dist` and runs the core's commands above on Linux, and
+  `core-macos` runs the same steps on macOS through a YAML alias, so a step is
+  written once. The two checks are named `core (ubuntu-latest)` and
+  `core (macos-latest)`, the names `prepare-release.yml` lists. gofmt,
+  golangci-lint, the lint-guard fixture and govulncheck run on Linux
+  only, since what they check doesn't differ by OS; strace runs on Linux only,
+  since macOS runners have no equivalent. On Linux it also checks out shirabe
+  at v0.75.0 and checks bunki's list of the kinds that open a pull request
+  against it, failing if that test was skipped. The workflow says why at each
+  step.
+- `desktop` downloads `ui-dist` and runs the desktop app's commands above on
+  `ubuntu-24.04` (adding `bunki-launcher` to the tarball, running
+  `check-launcher.sh` and checking the deb holds no `bunki-launcher`),
+  checks that `check-deb.sh` and `check-tar.sh` fail a package
+  whose bunki can run as Node and `check-tar.sh` a tarball whose
+  `bunki-launcher` is missing or not executable, checks the tsuku recipe
+  and installs it from the tarball, then uploads the deb and
+  the tarball as their own downloads kept 14 days, with their SHA-256 in
+  the job summary. A pull request from a fork runs the checks and the tests but uploads nothing.
+- `desktop-macos` downloads `ui-dist` and runs the macOS zips' and images'
+  commands above on `macos-latest`, then checks that `check-zip.sh` fails a
+  zip holding the other architecture's bunki-core, a bunki that can run
+  as Node and a file that turns the sandbox off, and that `check-dmg.sh`
+  fails an image with no `Applications` link, the other architecture's
+  bunki-core and a file that turns the sandbox off, leaving it detached,
+  validates the tsuku recipe and checks the runner's zip unpacks to a signed
+  `bunki.app`, runs the Homebrew cask
+  checks, and uploads each zip and image as its
+  own download kept 14 days, with their SHA-256 in the job summary. A pull
+  request from a fork runs the checks but uploads nothing.
+- `install-route` and `install-route-macos`, which share their steps the same
+  way and are named `install-route (ubuntu-24.04)` and
+  `install-route (macos-latest)`, download `ui-dist`, build the deb on
+  `ubuntu-24.04` and the Apple Silicon zip on `macos-latest`, and run
+  `packaging/test-install.sh`
+  with `--real-installers`: `install.sh` with the real install scripts of
+  niwa, koto and shirabe and a stand-in `claude`, in a fresh home. They fail on
+  a changed file the guide or the README doesn't name, on a tool or plugin the app's own
+  check refuses, and on a second run that doesn't skip them all. They have the
+  read-only token and upload nothing, and no other job runs those
+  installers. `prepare-release.yml`'s `required-checks` names both runs.
+- `snapshot` runs the release configuration's commands above on Linux, with the
+  workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
+  is pushed.
+
+`skeleton` also fails when `CLAUDE.md` is over the limit its step sets
+(`CLAUDE_MD_LIMIT`, in bytes, counted with `wc -c`). Every session loads that file whole, so a note about one part of bunki
+goes to the page under `docs/notes/` its subject belongs to. The limit leaves
+room for a new command or a new line in the index, not for a component's notes.

@@ -1,0 +1,150 @@
+# The desktop app's windows
+
+Read this before changing the app's windows, navigation, preload bridge, notifications, quitting or fuses, or how bunki-core itself shuts down.
+
+## Workspaces and windows
+
+A window with no workspace, or one niwa's ready or empty answer no longer
+lists, shows the chooser (`ui/src/Chooser.tsx`), saying so in the second case;
+a failed read leaves the window on its workspace. A window lists only its
+workspace's sessions, names it in the top bar, and presets the new-session
+form to it; a session started in another workspace opens or brings forward
+that workspace's window, and the start goes with it: the starting window goes
+home, unless the person has left the form meanwhile, and leaves the start
+under `bunki.started` in `localStorage` (the
+workspace's root, the session and the time), and the window on that workspace
+takes it when its page loads or on the storage event, removes it, and opens
+the session with the Started notice, as a start from its own form does. A
+stored start older than a minute (`STARTED_FOR_MS`), for another workspace or
+malformed opens nothing. A window opened without the start code waits for
+another window's credential in `localStorage`, which the windows share, checking every
+500 milliseconds (`CREDENTIAL_WAIT_MS` in `ui/src/Start.tsx`), and a refused
+credential is cleared only while it is still the stored one. Main keeps
+`windows.json` in the app's own folder, owner-only and written through a
+temporary file: `{version: 1, default, open}`, the workspace the person last
+picked and the windows open (at most 20). Only a pick in a chooser sets
+`default`; a window counts as open for 1.5 seconds after it closes
+(`CLOSE_GRACE_MS`), so closing the last window and quitting keeps it, and a
+quit keeps every window. The next start reopens each open window, or one on
+`default`, or one chooser. The windows have no system title bar
+(`titleBarStyle: 'hidden'` with the window controls overlay, 44 pixels in the
+top bar's colours, `desktop/src/shared/titlebar.ts`; macOS keeps its traffic
+lights, inset): the top bar is `-webkit-app-region: drag`, its buttons
+`no-drag`, and its padding keeps clear of the controls through the
+`titlebar-area-*` environment values. The controls follow the desktop's
+button layout. One known gap: on GNOME on X11 a drag on the window's left
+edge doesn't resize it, wherever the window sits, while the other edges and
+the bottom-right corner do. Electron 45 does this with the window controls overlay: the
+same window made with `frame: false` and no overlay resizes from its left
+edge there, and with the overlay it resizes from every edge on GNOME on
+Wayland and under openbox. Closing it means dropping the overlay and drawing
+the window controls in the page, which bunki#102 tracks; the first version's walk weighs the gap, since Ubuntu's default session is Wayland.
+
+## Navigation and permissions
+
+Each window stays on bunki-core's origin (`desktop/src/main/navigation.ts`,
+also tested under plain Node): page content can't navigate it anywhere else,
+an outside `http:` or `https:` link goes to the default browser, and a
+`window.open` is always refused. Only a refused `window.open` of bunki-core's
+exact origin, path `/`, no fragment and at most a `workspace` query
+(`ownWindowAddress`) makes main open a window itself, with the same locks, or
+bring forward the one already on that workspace; nothing at bunki-core's
+origin goes to the browser. Every permission request and check is denied but one:
+bunki-core's own page may write text to the clipboard
+(`clipboard-sanitized-write`, `permissionGranted` in navigation.ts), which
+the hand-off notice's Copy needs.
+
+## The bridge and notifications
+
+A window showing bunki-core's page has a
+sandboxed preload (`desktop/src/preload/`, built to `dist/preload.js`) that,
+only on an `http:` page, exposes `window.bunki`: seven functions (`observe`,
+`listed`, `onSelect`, `notificationsOff`, `onNotificationsOff`, `recheck`,
+`githubSignIn`) and never the IPC, which `desktop/test/bridge.test.mjs` checks; that holds only while
+every window is sandboxed, isolated and without Node, which
+`desktop/test/webprefs.test.mjs` holds each `new BrowserWindow` in `src` to,
+with planted cases. At the end of each
+5-second wait cycle the page sends a snapshot of the needs its band drew
+with a stop mark that can tell (`notifyBatch` in `ui/src/notify.ts`, each
+with its read's time, raiser, title, body and the task a click selects), and
+after each task list whose ids changed, those ids. Main takes a message only
+from the main frame of a tracked window at bunki-core's origin, at most one
+batch a second per window, and checks each field (a closed set, koto's
+grammars, at most 200 needs, finite numbers), dropping a failing message
+whole. Its rule, `NotifyState` in `desktop/src/shared/notify.ts` (pure,
+tested under plain Node in `desktop/test/notify.test.mjs`, sharing
+`testdata/notify/batches.json` with `ui/test/notifybatch.test.ts`), applies
+observations in read order, ignores one older than 10 seconds, takes a
+raiser's first observation as a baseline when bunki found it already there,
+and otherwise notifies when a need becomes stopped-on: transitions within a
+second make one notification naming the oldest (" and N more"), nothing
+shows while a bunki window has the focus, at most one shows every 30
+seconds, and title and body are stripped of control, invisible and markup
+characters and cut at 100. A click brings forward the window that sent it
+(else the one on that workspace, else a new one) and selects the session.
+The first refusal turns notifications off until the app restarts, and the
+band's last line then says "Notifications are off".
+
+## Links and menus
+
+On Linux the app
+points its own XDG_DATA_HOME and XDG_CACHE_HOME inside its config folder, so
+it starts `xdg-open` itself, detached, with the launcher's values put back
+(`browserEnv` in navigation.ts); macOS uses `shell.openExternal`. Electron's
+default menu, with Reload and Toggle Developer Tools, is replaced: Linux has
+none, macOS only the app, Edit and Window menus.
+
+## Quitting
+
+SIGTERM to the main process
+(a logout, a shutdown, `kill`) quits the app as closing its last window
+does: Electron's own handler for SIGTERM, SIGINT and SIGHUP calls the app's
+quit, so `before-quit` and `will-quit` run, and the app adds no signal
+handler of its own (Chromium's replaces Node's, so a `process.on` one never
+runs); a second signal ends the app at once, and bunki-core then stops on
+its closed standard input. When the app quits it closes
+bunki-core's standard input and kills it only after 3.5 seconds
+(`STOP_TIMEOUT_MS` in `desktop/src/main/core.ts`), longer than bunki-core's
+own shutdown of at most 3 seconds (`ShutdownLimit` in
+`core/internal/api/runs.go`). In that shutdown a task start or a send still
+waiting on niwa (a send from the page, or a held message's delivery, whose
+loop counts each retask in through `BeginRun`) gets 2 seconds (`RunGrace`,
+beside it), whether the window closed or the app sent SIGTERM,
+before bunki-core kills that niwa run's process group and waits up to half a
+second for it (`KillWait` in `core/internal/niwarun/niwarun.go`), so no niwa
+run outlives it; a send cut off that way is kept as a returned held message,
+shown after the next start. The steps and needs reads in flight are cancelled and
+waited for in the same shutdown: the cancel kills each koto's process group
+and `kotorun` stops waiting for it soon after, well inside `ShutdownLimit`,
+so no koto run outlives bunki-core either. The server's drain closes at
+once every connection that hasn't sent a request yet, such as a spare one
+Go's HTTP client dialed or a browser's preconnect (`unusedConns` in
+`core/internal/api/conns.go`): net/http's Shutdown counts one as busy until
+it's 5 seconds old, past `ShutdownLimit`, so a stop with one open used to
+exit 1 (bunki#182). `TestStopUnusedConn` and `TestStopWhilePolling` in
+`core/cmd/bunki-core/shutdown_test.go` cover it. The task-list and lineage reads,
+which run niwa apart from the request that asked, end with the server's
+context, and the shutdown waits for them too (`Server.WaitReads` in
+`core/internal/api/niwareads.go`), beside the drain and under the same
+`ShutdownLimit`: each ends within `KillWait` once its niwa's process group
+is killed, so bunki-core never exits before that kill is sent, even with no
+page request open (bunki#59; `TestEndToEndExitWithStdinEndsTheListingNiwa`
+stops the built binary 40 times on one scheduler thread to check it). A bunki-core the app has to kill
+runs none of that, so the kill (`killCore` in `desktop/src/main/core.ts`, used
+at the stop, the start limit and a first line that isn't the address) first
+stops bunki-core with SIGSTOP, lists with `ps` its children that lead their
+own process group, each niwa and koto run, sends each group SIGKILL and
+only then kills bunki-core; the list read is limited to 250 milliseconds
+(`GROUP_READ_TIMEOUT_MS`), and one that fails kills bunki-core alone. The
+four numbers and that read fit inside the 5 seconds the PRD gives a
+quit to end every bunki process, with 1.25 seconds left for the app's own
+exit, which `npm test` checks. Change the four numbers together, and
+`stopTimeout` in `core/cmd/bunki-core/e2e_test.go` with them.
+
+## The runtime's fuses
+
+The packaged
+runtime's fuses (`electronFuses` in `electron-builder.yml`) turn off
+`ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` and the `--inspect` arguments and load
+the app only from its checked `app.asar`; `scripts/check-fuses.mjs` reads them
+back for both package checks.

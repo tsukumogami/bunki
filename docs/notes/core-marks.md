@@ -1,0 +1,119 @@
+# Session marks and waiting
+
+Read this before changing a session's mark, the hand-off notice, how a message reaches a waiting session, or what may leave the window as a signal. The desktop paragraph it mentions is in [desktop-windows.md](desktop-windows.md), and the session manager is in [core-own-sessions.md](core-own-sessions.md).
+
+Each listed
+task carries a mark (`working`, `waiting`, `your_turn`, `not_running`,
+`gone` or `unknown`) from `core/internal/marks`, which reads the harness's
+per-process status records, `<harness home>/sessions/<pid>.json`, keeping only
+`sessionId`, `status`, `waitingFor` and `statusUpdatedAt`, together with
+niwa's `exists` answer and the kind of the transcript's last turn-bearing line
+(read backward from the record's end, with the session check reading forward
+only to its first user or assistant line); any read it can't trust gives
+`unknown`, never `working`. An `idle` record reads `your_turn` once the
+transcript's last turn-bearing line ends the turn or the process has been idle
+3 seconds, counted from the record's `statusUpdatedAt` (or from when
+bunki-core first saw it idle, when that time is missing or later than now), so
+the first list read after a cold start marks it as later reads do. An `idle`
+record reads `working` instead while the session's job state,
+`<harness home>/jobs/<short id>/state.json` (the record niwa reads to decide
+whether a session is busy, at most 256 KiB, its `sessionId` matching), reads
+`tempo` `active` or lists work in flight other than an armed self-wake
+(`session_cron`), counted as niwa's `jobActivityFromState` counts it, and
+nothing in it waits on a person (`state` or `tempo` `blocked`, a `block` or `needs`): Your
+turn means the session finished what it was doing. This follows niwa's busy
+rule, and is a guard: Claude Code's process record already reads `busy` while a
+background subagent runs and `shell` while a background shell or Monitor runs.
+The job state's `state:
+working` alone never counts, since it sticks after the turn ends (niwa#1136);
+once `niwa sessions --json` reports niwa's own activity reading
+(tsukumogami/niwa#1528), the mark should follow that instead. A session
+with no process record
+reads `gone` when niwa's `exists` is `no` and `not_running` when it's `yes`;
+a live record wins over `exists`, and a reading with a stray record gives
+`unknown`. The rail draws `gone` as Session gone, sorted after its live
+siblings, and keeps it out of the band and the home view. A gone session
+can't be messaged: the messages route answers `refused` with bunki's own
+reason `session-gone` in every mode, hold included, without running niwa;
+the held loop hands a waiting message for it back as `returned` with that
+reason, also without niwa; its held message is listed under
+`held_elsewhere`, not on its entry; and its conversation shows the
+`cannot-message` paragraph where the message box would be. A record whose `status` is `waiting`
+gives `waiting`, and the entry's `wait` names its kind from `waitingFor`:
+`permission prompt` is `permission`, `input needed` is `question`, and any
+other string, an object or none is `dialog` (a number or a list is
+`unknown`); `waitingFor` beside any other status is ignored. A task marked
+`waiting` with kind `question`, and no other, carries `dialog_needs`
+(left out when empty): the koto need identities tagged `[need <identity>]`
+in its question dialog, which `transcript.DialogTags` reads from the
+session's record, backward to its last assistant line that isn't a
+sidechain's, from an `AskUserQuestion` call whose input is at most 64 KiB,
+keeping the first 16 distinct ones that match koto's identity grammar
+(`pagedata.NeedIdentityPattern`: the raiser's session id, a slash and a
+12-digit decision id). Only the task list reads them
+(`marks.Marker.ReadWithTags`); the held loop, a send's mark and the
+conversation's notice use `Read`, which reads no record for them. A task whose
+permission request bunki holds is `waiting` with kind `permission` and
+`card: true` whatever its record says.
+
+## The hand-off notice, and sending to a waiting session
+
+A Waiting task with no card has a
+hand-off notice in its conversation (`notice`: the kind, for a permission
+request `not_held` when bunki doesn't hold it, `stood_too_long` when bunki
+held it until the standing time ran out or `not_delivered` when the page's
+answer didn't reach the hook, and `claude attach <id>`, the
+niwa listing's `short_id` or else the session id, only when that id is 1 to
+64 letters, digits and dashes starting with a letter or digit). The page
+shows Waiting on you as the gold diamond with an exclamation mark knocked
+out, a row of the mark table in `ui/src/Mark.tsx` that only that mark
+draws, puts the session in the rail's band, whose count is the one count of
+what waits on the person, shows the notice with a Copy control for the
+command, and warns in the message box that sending now declines the wait,
+offering "Send when the turn ends" (held, the default) or "Decline and
+send" (the send mode `decline`), card or notice. "Decline and send" runs
+`niwa retask --json -- <target> <text>` without `--interrupt`, which ends
+the prompt the session is stopped on; so does an `interrupt` send to a task
+bunki-core itself marks Waiting, and only "Interrupt and send" for a
+Working task adds `--interrupt`. A choice not sent goes back to "Send when the
+turn ends" when the task's mark changes, a lost connection's unknown
+included, and the text stays. When a send
+answers delivered and bunki
+held a request for the task as it began, `permreq.Table.Decline` ends that
+request as declined: its hook's connection is closed unanswered (the hook
+exits 0 with no output), the card goes, its line reads `declined` (or, when
+the harness ended the hook first, its `ended_in_session` line becomes
+`declined`), and the answer carries `request_declined`, which the message
+box's notice says. A refused (`busy` included, which still holds the
+message) or unreadable send leaves the request and its card. The held loop
+never delivers to a Waiting task, and a held request marks its task
+Waiting, so a message held behind a card waits until the card is answered
+and the mark leaves Waiting, then goes under the usual rules.
+
+## The one signal that leaves the window
+
+Exactly one
+signal leaves the window: the desktop app's notification that a need became
+stopped-on, raised by the main process (see the desktop paragraph [below](desktop-windows.md#the-bridge-and-notifications)).
+The page never shows one: `ui/scripts/lint.mjs` fails on a desktop
+notification, a sound or a badge in `ui/src` (`Notification`, `new Audio`,
+`setBadgeCount`, `setAppBadge`, `dock.setBadge`, `dock.bounce`,
+`flashFrame`, `setOverlayIcon`, `beep`), and
+`desktop/test/notifications.test.mjs` holds `desktop/src` to an exact
+allow-list: `Notification` only in `desktop/src/main/notifier.ts`, as one
+import from electron, one `new Notification` of only title and body and one
+`Notification.isSupported()`, and no sound, badge, flash or bounce; each
+check has planted cases.
+
+## Sessions that can't take a message
+
+A task niwa refused a message to with `unknown-target`,
+`job-entry-gone`, `instance-gone` or `transcript-gone` (a send or a held
+delivery) is listed with `can_message: false` and the reason's sentence; that
+is kept in memory only, so the data directory still holds just `lock`,
+`held/`, `makes/`, `plugin/` and `hook-path`, and `hook.sock` while
+bunki-core runs (and `copy-id` and `sessions/` once bunki-core opens the
+session manager, [below](core-own-sessions.md#the-session-manager)). The page then shows that reason in place of the task's
+mark (Instance gone, say), in the list and the conversation header, since
+the harness process may still read idle and the mark alone would say Your
+turn.
