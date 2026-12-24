@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   bunki's window asks bunki-core for everything on its own timers, one request
   per kind of fact, and redraws whole whenever any answer arrives. So a session
@@ -23,7 +23,7 @@ upstream: docs/briefs/BRIEF-bunki-window-store.md
 
 ## Status
 
-Accepted
+In Progress
 
 ## Problem Statement
 
