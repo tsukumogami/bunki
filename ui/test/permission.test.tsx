@@ -8,7 +8,7 @@ import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { answerRequest, type Fetch } from "../src/api";
 import { Conversation } from "../src/Conversation";
-import { ENDED, NOT_DELIVERED, NOT_SHOWN, PermissionCard } from "../src/PermissionCard";
+import { ENDED, NOT_DELIVERED, NOT_SHOWN, PermissionCard, SHOWN_ALL } from "../src/PermissionCard";
 import type { Card, Conversation as ConversationDoc, PermissionOutcome } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 
@@ -186,7 +186,7 @@ test("a shortened card keeps Allow once off until Show all, and Deny on througho
   await clickButton(container, "Show all");
   assert.ok(container.textContent.includes("echo start && echo the rest of it"), container.textContent);
   assert.ok(elements(container).some((e) => e.hasClass("spent") && e.textContent.includes("(shortened)")), "the offer is unseen");
-  assert.ok(container.textContent.includes("All of the text is shown."), container.textContent);
+  assert.ok(container.textContent.includes(SHOWN_ALL), container.textContent);
   assert.equal(button(container, "Show all")?.hasAttribute("disabled"), true);
   assert.equal(button(container, "Allow once")?.hasAttribute("disabled"), false, "Allow once is on once all is shown");
   assert.equal(button(container, "Deny")?.hasAttribute("disabled"), false);
@@ -200,13 +200,12 @@ test("a shortened card keeps Allow once off until Show all, and Deny on througho
   await act(() => root.unmount());
 });
 
-test("Show all leaves its line in place at its height, so neither button comes up under the pointer", async () => {
-  // A narrow window with one character left: the line under the text wraps,
-  // and Show all stands on its last row. Were the line to go, or to get
-  // shorter, Allow once and Deny would move up to where Show all was, and only
-  // CardPlace would stand between them and the second click of a double click.
-  // The page here lays nothing out; the installed app's test clicks twice in a
-  // real window and measures where the buttons stand.
+test("Show all keeps its line, unseen and with the same words, above both buttons", async () => {
+  // Were the line to go, or to get shorter, Allow once and Deny would move up
+  // to where Show all was, and only CardPlace would stand between them and the
+  // second click of a double click. The page here lays nothing out, so this
+  // holds what keeps the line's height; the installed app's test clicks twice
+  // in narrow windows and measures where the buttons stand.
   const asked: string[] = [];
   const fetchFn: Fetch = async (input, init) => {
     asked.push(`${init?.method} ${input}`);
@@ -214,11 +213,10 @@ test("Show all leaves its line in place at its height, so neither button comes u
   };
   const c: Card = { ...long, text: "ab", full_text: "abc" };
   const { container, root } = await render(<PermissionCard taskId="d1" card={c} fetchFn={fetchFn} onAnswered={() => {}} />);
-  const line = () => elements(container).find((e) => e.hasClass("shortened"));
-  const offer = () => elements(container).find((e) => e.hasClass("offer")) ?? line();
+  const offer = () => elements(container).find((e) => e.hasClass("offer"));
   const before = offer();
   const words = before?.textContent;
-  assert.ok(before && words?.includes("(shortened)"), words);
+  assert.ok(before && words?.includes("1 more character isn't shown yet."), words);
   await clickButton(container, "Show all");
   assert.ok(offer() === before, "the line is gone or drawn anew, so Allow once and Deny move up to where Show all was");
   assert.equal(before.textContent, words, "the line holds other words, which may take fewer rows");
@@ -244,6 +242,82 @@ test("Show all leaves its line in place at its height, so neither button comes u
   assert.equal(offer()?.hasClass("spent"), false);
   assert.equal(button(container, "Show all")?.hasAttribute("disabled"), false);
   await act(() => root.unmount());
+});
+
+test("Show all keeps the lines already drawn, so the reader's place holds", async () => {
+  // The browser holds the reader's place by a line on the screen. Were the
+  // lines drawn anew, it would hold the buttons under them instead, and take
+  // the reader past the text just asked for.
+  const c: Card = { ...long, text: "one\ntwo\nthr", full_text: "one\ntwo\nthree\nfour\nfive" };
+  const { container, root } = await render(<PermissionCard taskId="d1" card={c} fetchFn={async () => reply(200, {})} onAnswered={() => {}} />);
+  const lines = () => elements(container).filter((e) => e.getAttribute("class") === "text-line");
+  const drawn = lines();
+  assert.deepEqual(drawn.map((e) => e.textContent), ["one\n", "two\n", "thr"]);
+  await clickButton(container, "Show all");
+  assert.deepEqual(lines().map((e) => e.textContent), ["one\n", "two\n", "three\n", "four\n", "five"]);
+  drawn.forEach((e, i) => assert.ok(lines()[i] === e, `line ${i + 1} is drawn anew`));
+  await act(() => root.unmount());
+});
+
+// shortenedLine is what a card says under its text when it's shortened.
+function shortenedLine(text: string, full: string | undefined): string {
+  const { full_text: _, ...rest } = long;
+  const c: Card = full === undefined ? { ...rest, text } : { ...rest, text, full_text: full };
+  const html = renderToStaticMarkup(<PermissionCard taskId="d1" card={c} fetchFn={async () => reply(200, {})} onAnswered={() => {}} />);
+  const line = /<p class="shortened"><span class="offer"[^>]*>(.*?)<button/.exec(html)?.[1];
+  assert.ok(line !== undefined, html);
+  return line.replaceAll("&#x27;", "'").trim();
+}
+
+test("a shortened card says how much of its text isn't shown yet", () => {
+  const cases: [string, string, string][] = [
+    ["ab", "abcde", "(shortened) 3 more characters aren't shown yet."],
+    ["ab", "abc", "(shortened) 1 more character isn't shown yet."],
+    ["ab", "ab" + "x".repeat(1234567), "(shortened) 1,234,567 more characters aren't shown yet."],
+    // A character outside the basic plane counts once, as bunki-core counts it.
+    ["ab", "ab\u{1f600}\u{1f600}", "(shortened) 2 more characters aren't shown yet."],
+    // The rest of the line the cut falls in counts as a line.
+    ["ab", "abc\nd\n\ne", "(shortened) 6 more characters on 4 lines aren't shown yet."],
+    // A cut at a line's end leaves nothing of that line to show.
+    ["ab", "ab\nc", "(shortened) 2 more characters aren't shown yet."],
+    ["ab", "ab\nc\nd", "(shortened) 4 more characters on 2 lines aren't shown yet."],
+    // A last line break starts no line of its own.
+    ["ab", "abc\n", "(shortened) 2 more characters aren't shown yet."],
+    ["ab", "ab\n", "(shortened) 1 more character isn't shown yet."],
+  ];
+  for (const [text, full, want] of cases) {
+    assert.equal(shortenedLine(text, full), want);
+  }
+  assert.equal(shortenedLine("ab", undefined), "(shortened)", "with no whole text the card can't say how much");
+});
+
+test("each line of the card's text is a block of its own, with every character kept", async () => {
+  const text = "File: /w/a.go\n\nNew text:\n+ \ta  b\n+ ";
+  const { container, root } = await render(
+    <PermissionCard taskId="d1" card={{ ...card, text }} fetchFn={async () => reply(200, {})} onAnswered={() => {}} />,
+  );
+  const lines = elements(container).filter((e) => /^text-line\b/.test(e.getAttribute("class") ?? ""));
+  assert.deepEqual(lines.map((l) => l.textContent), ["File: /w/a.go\n", "\n", "New text:\n", "+ \ta  b\n", "+ "]);
+  // Only a line that holds a tab takes the set-in that keeps its tab stops.
+  assert.deepEqual(lines.map((l) => l.getAttribute("class")), ["text-line", "text-line", "text-line", "text-line tabbed", "text-line"]);
+  assert.equal(elements(container).find((e) => e.tagName.toLowerCase() === "pre")?.textContent, text);
+  await act(() => root.unmount());
+});
+
+test("a wrapped piece of a line is set in from where lines start", () => {
+  const css = readFileSync("src/styles.css", "utf8");
+  const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
+  const line = rule(".permission-card .text-line");
+  assert.match(line, /display: block;/);
+  assert.match(line, /padding-left: var\(--s-5\);/);
+  assert.match(line, /text-indent: calc\(-1 \* var\(--s-5\)\);/);
+  // A tab stop is counted from the padded edge, every 8 characters. In a line
+  // with a tab, a set-in of any other width moves the stops, and columns lined
+  // up with tabs drift.
+  const tabbed = rule(".permission-card .text-line.tabbed");
+  assert.match(tabbed, /padding-left: 8ch;/);
+  assert.match(tabbed, /text-indent: -8ch;/);
+  assert.doesNotMatch(css, /tab-size/);
 });
 
 test("Deny on a shortened card posts deny without Show all", async () => {

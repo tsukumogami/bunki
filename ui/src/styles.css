@@ -708,23 +708,37 @@ time,
   overflow-wrap: anywhere;
 }
 
+/* The labels and markers of the card's text stand at its left edge, and the
+   piece of a long line that wraps is set in from them. */
+.permission-card .text-line {
+  display: block;
+  padding-left: var(--s-5);
+  text-indent: calc(-1 * var(--s-5));
+}
+
+/* Tab stops are counted from the padded edge, every 8 characters, so a line
+   that holds a tab is set in by just that: any other width moves the stops,
+   and columns lined up with tabs drift. The rest keep the smaller set-in,
+   which leaves a narrow window more room. */
+.permission-card .text-line.tabbed {
+  padding-left: 8ch;
+  text-indent: -8ch;
+}
+
 .permission-card .warning {
   margin: 0 0 var(--s-2);
   font-weight: 700;
 }
 
-.permission-card .shortened {
-  margin: 0 0 var(--s-2);
-  color: var(--ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
-/* The line under a shortened text keeps its height once all is shown: its
+/* The line under a shortened text never gets shorter once all is shown: its
    offer stays laid out, unseen and out of reach, and the words that replace
    it share its place. */
 .permission-card .shortened {
   display: grid;
+  margin: 0 0 var(--s-2);
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .permission-card .shortened > span {

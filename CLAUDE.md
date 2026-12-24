@@ -106,7 +106,9 @@ go test -run TestStraceAllowList -v ./core/cmd/bunki-core
 go test -run 'TestStepsFixtures|TestStepsRoute' -v ./core/cmd/bunki-core
 go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
 CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
-BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
+BUNKI_E2E_TASK_LIST="$RUNNER_TEMP/task-list.json" BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
+(cd ui && BUNKI_TASK_LIST_DOC="$RUNNER_TEMP/task-list.json" npm test) | tee "$RUNNER_TEMP/page.txt"
+grep -E "^ok [0-9]+ - the rail draws the end-to-end task list's gone session last, as Session gone, and out of the band\$" "$RUNNER_TEMP/page.txt" || { echo "the page test on the served task list didn't run and pass"; exit 1; }
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"
 go test -c -o "$RUNNER_TEMP/bunki-core-writer" ./core/cmd/bunki-core
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-change -env BUNKI_CORE_AS_WRITER=1
