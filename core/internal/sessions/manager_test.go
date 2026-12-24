@@ -734,7 +734,7 @@ func TestHoldsThatArentListed(t *testing.T) {
 	wantState(t, only(t, m), Removed, "")
 
 	// A log that can't be read can't say what's running, or where.
-	if err := os.WriteFile(filepath.Join(w.path, logPath(s.ID)), make([]byte, maxLog+1), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(w.path, logPath(s.ID)), make([]byte, maxLine+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	m = w.restart()
@@ -1156,7 +1156,7 @@ func TestAnActEndsAProcessOnlyNiwaNamed(t *testing.T) {
 			return w.dir.AppendLine(logPath(id), []byte(`{"event":"starting"}`))
 		},
 		"unreadable": func(w *world, id hostlib.SessionID) error {
-			return os.WriteFile(filepath.Join(w.path, logPath(id)), make([]byte, maxLog+1), 0o600)
+			return os.WriteFile(filepath.Join(w.path, logPath(id)), make([]byte, maxLine+1), 0o600)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1389,7 +1389,7 @@ func TestAnUnreadableLog(t *testing.T) {
 	w.open()
 	s := w.start()
 	path := filepath.Join(w.path, logPath(s.ID))
-	if err := os.WriteFile(path, make([]byte, maxLog+1), 0o600); err != nil {
+	if err := os.WriteFile(path, make([]byte, maxLine+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	m := w.restart()
