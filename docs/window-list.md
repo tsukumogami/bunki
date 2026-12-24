@@ -102,6 +102,8 @@ one.
 - test: `desktop/test/installed.test.mjs` "the first start asks which workspace the window shows, and the next start opens on it without asking" d9c80f04a078
 - test: `desktop/test/installed.test.mjs` "a window whose workspace niwa no longer lists opens on the chooser, saying so, and the record waits for a pick" 8c6bb3fc6dd4
 - test: `ui/test/window.test.tsx` "a window with no workspace shows the chooser, and a pick shows that workspace" ab466f561bec
+- test: `desktop/test/windows.test.mjs` "a start opens the open windows, else the default, else a chooser" c2f0d08099be
+- test: `desktop/test/windows.test.mjs` "a pick in a chooser sets the default; a load doesn't" e3f80deb3d5a
 
 ### several-windows
 
@@ -109,6 +111,7 @@ Open more windows, each on a workspace of its own and naming it. After quitting 
 open, the ones showing a workspace come back at the next start, up to 20.
 
 - test: `desktop/test/installed.test.mjs` "two windows on two workspaces each list their own sessions, a quit reopens both, and only bunki-core's page opens a window" 1721fac1c5b5
+- test: `desktop/test/windows.test.mjs` "a record keeps each open root once and at most 20" bdee60afdc3d
 - test: `ui/test/window.test.tsx` "New window asks for another window on the chooser" 99f892e7a774
 - test: `ui/test/window.test.tsx` "a window lists only its own workspace's sessions and names the workspace" ddd833d85eeb
 
@@ -242,6 +245,8 @@ wrote.
 
 - test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" cb03781289da
 - test: `ui/test/home.test.tsx` "the home view shows each session at its turn with its closing message's last line, read again on each tick" b5a7e907e70c
+- test: `ui/test/home.test.tsx` "the home view lists under Turn ended only a top whose wait is the person's turn or can't be told yet" 14372d872ddb
+- test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" a12678a103c9
 
 ### told-what-cannot-be-read
@@ -266,6 +271,8 @@ apart and isn't counted.
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsRoute" b4d4837b6b85
 - test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 50b6bfe40396
 - test: `ui/test/band.test.tsx` "Turn ended lists top sessions at their turn, uncounted and selectable; a heading selects its top and an item its raiser, or the top when the raiser isn't listed" 7f3ab4a50b24
+- test: `ui/test/band.test.tsx` "Turn ended lists a top with no item only when its wait is the person's turn or can't be told yet; other and need show in the rail only" e76f7a1d93ab
+- test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
 - test: `ui/test/band.test.tsx` "a tree whose needs can't be read says so under its items, and the count and the home view's line end with some can't be read" b69175786c13
 
 ### read-a-need-in-full
@@ -337,6 +344,8 @@ session, a line there says which, until bunki is quit.
 - test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, newest first" b96e576c1a5f
 - test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" f8294fe077e8
 - test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" 8215d26bb724
+- test: `core/internal/permreq/permreq_test.go` "TestLines" e0c96575350f
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" b62c5c93ed52
 - hand: Give the session a prompt and let it reply, then open its conversation. Passes when the
   prompt and the reply are both there, in order. Hosted tests can't show it: they write the
   record a conversation is read from, and Claude Code may change it.
@@ -468,6 +477,7 @@ held message that couldn't go to it shows under the session list, with why and i
 
 - test: `core/cmd/bunki-core/send_test.go` "TestSendMessageRefused" 27ff392ebe4f
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldMessageReturned" e4e2c1408ab0
+- test: `core/internal/api/held_test.go` "TestGoneSessionsHeldMessageIsHeldElsewhere" 33db9417cc90
 - test: `ui/test/session.test.tsx` "sendMessage reads refusals, unreadable answers and a refused credential" 7c61ca0cc07b
 - test: `ui/test/session.test.tsx` "a delivery clears the box and shows the text as sent; other answers keep it" b224467b367c
 - test: `ui/test/session.test.tsx` "notices show the sentence and niwa's detail as text" 394e4665f010
@@ -580,6 +590,8 @@ niwa has started it, unless the person has moved to another view by then, and sh
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTask" 868672b205ea
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskShapes" a7dc890e46e7
 - test: `ui/test/home.test.tsx` "starting a session closes the form and shows the new session's conversation with its row selected" 2126efdcc7d7
+- test: `ui/test/home.test.tsx` "a session picked while a start waits for its answer stays open, and the start's warnings show once the new session is opened" 2779b3f8bc25
+- test: `ui/test/home.test.tsx` "the home view, gone to while a start waits for its answer, stays" bc9a5a9fed83
 - hand: Start a session with niwa, passing what bunki passes and a model as well. Passes when niwa
   answers with the session's id and bunki lists that session. niwa is called directly here, so
   this shows that niwa still accepts what bunki asks of it, not bunki asking. Hosted tests can't
