@@ -34,7 +34,9 @@ var programs = []string{"niwa", "claude", "koto"}
 var homeFolders = []string{".claude", ".niwa", ".koto"}
 
 // Run runs tests, normally m.Run, with the decoys in place, and returns the
-// exit code: tests' own, or 1 when a test reached a decoy.
+// exit code: tests' own, or 1 when a test reached a decoy. The environment isn't
+// put back, though the decoys are gone by then, so a package's own set-up and
+// clean-up belong inside tests, and nothing but os.Exit after Run.
 //
 // A test binary that a guarded test starts again with the same HOME and PATH
 // keeps the decoys it was given, and the outer run reports for both.
@@ -229,9 +231,11 @@ func (d *decoys) searchPath(inherited string) (string, error) {
 // quote quotes s for sh.
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// home makes the decoy home folder and returns its path. Each folder a test
-// might look in is a link: following one sets its access time, even when what
-// was looked up beyond it doesn't exist.
+// home makes the decoy home folder and returns its path. In it each of
+// homeFolders is a link: following one sets its access time, even when what
+// was looked up beyond it doesn't exist. The folders inside .claude are the ones
+// bunki-core reads. They're there so that listing one works, and is named in the
+// failure; a folder left out is still seen on Linux, through the link.
 func (d *decoys) home() (string, error) {
 	home := filepath.Join(d.dir, homeName)
 	files := home

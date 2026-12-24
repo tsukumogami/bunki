@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -154,11 +155,11 @@ func TestReachingForTheRealHomeFolderFails(t *testing.T) {
 // On Linux even a lookup of something that isn't there is seen. macOS doesn't
 // promise a link's access time, so nothing is claimed there.
 func TestLookingForAMissingRecordFails(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("not Linux: a lookup that finds nothing isn't promised to be seen here")
+	}
 	out, passed := newMachine(t).reach(t, "missing record")
-	if seen := !passed && strings.Contains(out, "looked in the home folder: ~/.claude"); !seen {
-		if _, err := os.Stat("/proc/self"); err != nil {
-			t.Skip("not Linux: a lookup that finds nothing isn't seen here")
-		}
+	if passed || !strings.Contains(out, "looked in the home folder: ~/.claude") {
 		t.Error("a lookup in the home folder's .claude wasn't reported")
 	}
 }
@@ -271,7 +272,7 @@ func importersOutsideTests(root string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if e.IsDir() && (e.Name() == ".git" || e.Name() == "node_modules") {
+		if e.IsDir() && path != root && notOurs(e.Name()) {
 			return fs.SkipDir
 		}
 		if e.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -295,6 +296,13 @@ func importersOutsideTests(root string) ([]string, error) {
 
 const importPath = "github.com/tsukumogami/bunki/core/tools/offreal"
 
+// notOurs says whether a folder of this name holds no package of this module:
+// the ones the go command leaves out of ./..., which other checkouts can be
+// under, and npm's.
+func notOurs(name string) bool {
+	return name == "testdata" || name == "node_modules" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
+}
+
 // testPackages returns the folders under root that hold Go tests, and those of
 // them with no TestMain that calls Run.
 func testPackages(root string) (found, without []string, err error) {
@@ -304,7 +312,7 @@ func testPackages(root string) (found, without []string, err error) {
 			return err
 		}
 		if e.IsDir() {
-			if name := e.Name(); path != root && (name == "testdata" || name == "node_modules" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+			if path != root && notOurs(e.Name()) {
 				return fs.SkipDir
 			}
 			return nil

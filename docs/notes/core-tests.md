@@ -1,4 +1,4 @@
-# The core's end-to-end, sentinel and load tests
+# The core's Go tests: what they keep away from, end to end, the sentinel and load
 
 Read this before adding a Go test package or changing the scripted session, the fake niwa and koto, the strace allow-list or a timed test. What the sentinel guards is in [core-guards.md](core-guards.md).
 
@@ -6,8 +6,9 @@ Read this before adding a Go test package or changing the scripted session, the 
 
 `go test ./...` starts no `niwa`, `claude` or `koto` installed on the machine,
 reads nothing in the home folder of whoever runs it except Go's own settings and
-caches, and doesn't start `sudo` unless asked. `core/tools/offreal` keeps it so. Every
-test package has a `TestMain` that runs its tests through `offreal.Run`, which
+caches, and doesn't start `sudo` unless asked. The one test that uses `sudo` asks
+for itself, as said below; `core/tools/offreal` keeps the rest so. Every test
+package has a `TestMain` that runs its tests through `offreal.Run`, which
 first gives the process:
 
 - a decoy `HOME`, `CLAUDE_CONFIG_DIR` and XDG folders, all temporary;
@@ -48,7 +49,7 @@ What the check can't see:
   tools use them;
 - a home folder reached by a written-out path or from the account database
   rather than `HOME`;
-- any other program or folder of the machine's;
+- any other program or folder of the machine's, `sudo` among them;
 - which test it was: run them one at a time with `-run`;
 - on macOS, a lookup in the home folder that finds nothing. Listing a folder is
   what the check relies on there.

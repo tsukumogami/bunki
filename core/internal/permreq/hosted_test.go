@@ -39,11 +39,13 @@ var scripted = sync.OnceValues(func() (string, error) {
 })
 
 func TestMain(m *testing.M) {
-	code := offreal.Run(m.Run)
-	if path, err := scripted(); err == nil {
-		_ = os.RemoveAll(filepath.Dir(path))
-	}
-	os.Exit(code)
+	os.Exit(offreal.Run(func() int {
+		code := m.Run()
+		if path, err := scripted(); err == nil {
+			_ = os.RemoveAll(filepath.Dir(path))
+		}
+		return code
+	}))
 }
 
 // testClock is a time of day a test moves.

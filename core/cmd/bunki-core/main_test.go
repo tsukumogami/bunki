@@ -114,15 +114,14 @@ func (b *syncBuffer) waitLines(t *testing.T, n int) []string {
 // own, the PATH holding only a fake niwa that lists no sessions.
 func ownMachine(t *testing.T) {
 	t.Helper()
-	// Built before the home folder changes, which on macOS would take Go's
-	// telemetry setting with it.
 	niwa := niwaDir(t, buildFake(t), listingFor(t, nil), nil, 0)
 	ownHome(t, t.TempDir())
 	t.Setenv("PATH", niwa)
 }
 
 // ownHome gives the test an empty home folder of its own and claudeHome as its
-// Claude folder.
+// Claude folder. Build a fake before calling it: on macOS the go command's
+// telemetry setting is in the home folder that this replaces.
 func ownHome(t *testing.T, claudeHome string) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
