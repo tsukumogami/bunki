@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getChanges, getConversation, getSteps, getTasks, type Fetch } from "./api";
+import { getChanges, getConversation, getSteps, getTasks, keepWarnings, keptWarnings, type Fetch, type KeptWarnings, type StartWarnings } from "./api";
 import { Chooser, listedState } from "./Chooser";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
@@ -11,12 +11,12 @@ import { PermissionCard } from "./PermissionCard";
 import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
 import { usePresence, type PresenceHost } from "./presence";
 import { MessageBox } from "./MessageBox";
-import { NewTask, StartNoticeView } from "./NewTask";
+import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
 import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
-import type { Conversation as ConversationDoc, Item, TaskList as TaskListDoc, Workspaces } from "./types";
+import type { Conversation as ConversationDoc, Item, SetupItem, TaskList as TaskListDoc, Workspaces } from "./types";
 import { modeIds, sessionWaits, useModes, useWaits, waitTargets, type SessionWaits, type WaitsBySession } from "./waits";
 import type { WindowWorkspace } from "./windowWorkspace";
 
@@ -182,6 +182,17 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // no session named, nothing is read for it, and the notice stays until
   // the person moves.
   const [startedNotice, setStartedNotice] = useState<{ id: string; seen: number | null } | null>(null);
+  // What niwa warned of as it started sessions, shown over each session's
+  // conversation until dismissed. The browser's storage keeps them across
+  // loads. A start whose answer named no session has its warnings under "",
+  // over the home view, and only in this load.
+  const [warned, setWarned] = useState<KeptWarnings[]>(keptWarnings);
+  const setWarnings = useCallback((id: string, warnings: StartWarnings | null) => {
+    if (id !== "") {
+      keepWarnings(id, warnings);
+    }
+    setWarned((old) => [...(warnings === null ? [] : [{ id, ...warnings }]), ...old.filter((w) => w.id !== id)]);
+  }, []);
   // Each flag says the last read of its resource got no answer from the core.
   // A failed list read means the connection is lost: every mark shows as
   // Unknown and nothing is started or sent until a list read answers. A
@@ -226,15 +237,28 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // checkAgain has the desktop app check the setup again, then the form read
   // the workspaces document again (setupReads), which carries the result. A
   // check the app refuses or fails changes nothing, and the document read
-  // then says what bunki-core was last told.
+  // then says what bunki-core was last told. It settles once that read is
+  // over, with the items it found, or null when there's no new answer: the
+  // app refused or failed the check, or the read got no document. Only that
+  // read settles it (gotSetup), not another one that was under way.
   const [setupReads, setSetupReads] = useState(0);
+  const awaitingSetup = useRef<((items: SetupItem[] | null) => void)[]>([]);
+  const gotSetup = useCallback((doc: Workspaces | null) => {
+    awaitingSetup.current.splice(0).forEach((settle) => settle(doc === null ? null : setupItems(doc)));
+  }, []);
   const checkAgain = useMemo(
     () =>
       bridge === undefined
         ? undefined
         : async () => {
-            await bridge.recheck().catch(() => {});
+            const finished = await bridge.recheck().then(
+              () => true,
+              () => false,
+            );
+            const read = new Promise<SetupItem[] | null>((resolve) => awaitingSetup.current.push(resolve));
             setSetupReads((n) => n + 1);
+            const items = await read;
+            return finished ? items : null;
           },
     [bridge],
   );
@@ -725,7 +749,13 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // there with the notice (openStarted, through the subscription below).
   // This window goes home, so the start shows in one window only.
   const startedSession = useCallback(
-    (id: string, startedIn: string) => {
+    (id: string, startedIn: string, warnings?: StartWarnings) => {
+      // Kept before the other window opens, which reads them as it does. A
+      // start that named no session replaces the notice of the one before it,
+      // with none when it has no warnings.
+      if (warnings !== undefined || id === "") {
+        setWarnings(id, warnings ?? null);
+      }
       if (root !== undefined && startedIn !== root) {
         started();
         goHome();
@@ -734,7 +764,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
       }
       openStarted(id);
     },
-    [started, openStarted, goHome, root, workspace],
+    [started, openStarted, goHome, root, workspace, setWarnings],
   );
 
   // A start another window handed to this window's workspace opens here,
@@ -743,7 +773,10 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     if (typeof root !== "string" || workspace?.started === undefined) {
       return;
     }
-    return workspace.started(root, openStarted);
+    return workspace.started(root, (id) => {
+      setWarned((old) => [...keptWarnings().filter((w) => w.id === id), ...old.filter((w) => w.id !== id)]);
+      openStarted(id);
+    });
   }, [workspace, root, openStarted]);
 
   // A click on a notification selects the session it names, which the main
@@ -827,6 +860,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
   const selectedTask = list?.tasks.find((t) => t.id === selected);
   const lost = listFailed;
+  const shownWarnings = warned.find((w) => w.id === (selected ?? ""));
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
   const selectedGone = lost ? undefined : goneReason(selectedTask);
   const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
@@ -904,6 +938,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
       </aside>
       <main className="column main" ref={region} tabIndex={-1}>
         {startedNotice !== null && !formOpen && <StartNoticeView notice={{ kind: "started" }} />}
+        {shownWarnings !== undefined && !choosing && !formOpen && (
+          <StartWarningsView warnings={shownWarnings} onDismiss={() => setWarnings(shownWarnings.id, null)} />
+        )}
         {/* The home view shows only while nothing is selected, so an entry
             always shows its session: there's no second click to send home. */}
         {choosing && !formOpen && (
@@ -986,6 +1023,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             hidden={!formOpen}
             workspace={root}
             setupReads={setupReads}
+            onSetupRead={gotSetup}
             bridge={bridge}
           />
         </div>

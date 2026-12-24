@@ -7,10 +7,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/shown"
 )
 
 // starter is a fake niwa for starting tasks. A dispatch waits on block when
@@ -20,6 +22,7 @@ type starter struct {
 	workspaces []niwarun.Workspace
 	wsErr      error
 	answer     niwarun.Answer
+	warnings   niwarun.Warnings
 	dispatches []niwarun.DispatchRequest
 	dirs       []string
 	entered    chan struct{}
@@ -34,7 +37,7 @@ func (s *starter) Workspaces(context.Context) ([]niwarun.Workspace, error) {
 	return s.workspaces, s.wsErr
 }
 
-func (s *starter) Dispatch(_ context.Context, dir string, req niwarun.DispatchRequest) niwarun.Answer {
+func (s *starter) Dispatch(_ context.Context, dir string, req niwarun.DispatchRequest) niwarun.StartAnswer {
 	s.mu.Lock()
 	s.dispatches = append(s.dispatches, req)
 	s.dirs = append(s.dirs, dir)
@@ -43,7 +46,7 @@ func (s *starter) Dispatch(_ context.Context, dir string, req niwarun.DispatchRe
 		close(s.entered)
 		<-s.block
 	}
-	return s.answer
+	return niwarun.StartAnswer{Answer: s.answer, Warnings: s.warnings}
 }
 
 func startServer(st *starter, version niwarun.Version) *Server {
@@ -235,5 +238,34 @@ func TestSkillPrompt(t *testing.T) {
 	}
 	if got := SkillPrompt(skill, "fix it\nmore\n"); got != "/shirabe:work-on fix it\nmore\n" {
 		t.Fatalf("SkillPrompt = %q", got)
+	}
+}
+
+// A start's warnings reach the page as plain text, and a start without any
+// answers as it did before there were warnings.
+func TestStartCarriesNiwasWarnings(t *testing.T) {
+	const body = `{"workspace":"/w","run_as":"plain","text":"x"}`
+	st := &starter{
+		workspaces: []niwarun.Workspace{{Name: "w", Root: "/w"}},
+		answer:     niwarun.Answer{Outcome: niwarun.Started, ID: "d1"},
+	}
+	rec := postStart(t, startServer(st, niwarun.VersionReady), body)
+	if got, want := strings.TrimSpace(rec.Body.String()), `{"result":"started","declined":[],"id":"d1"}`; got != want {
+		t.Fatalf("a start with no warnings answers %s, want %s", got, want)
+	}
+
+	st.warnings = niwarun.Warnings{
+		Lines:   []string{"niwa: warning: <b>x</b> \x1b[31mred \u202eback", "niwa: warning: " + strings.Repeat("\x01", 900)},
+		LeftOut: 2,
+	}
+	res := decodeStart(t, postStart(t, startServer(st, niwarun.VersionReady), body))
+	if len(res.Warnings) != 2 || res.WarningsLeftOut != 2 {
+		t.Fatalf("start = %+v, want two warnings and two left out", res)
+	}
+	if want := `niwa: warning: <b>x</b> \u001b[31mred \u202eback`; res.Warnings[0] != want {
+		t.Fatalf("warning = %q, want %q", res.Warnings[0], want)
+	}
+	if long := res.Warnings[1]; !strings.HasSuffix(long, "…") || len([]rune(long)) > shown.MaxText+1 {
+		t.Fatalf("a long escaped warning came back as %d characters ending %q", len([]rune(long)), long[len(long)-8:])
 	}
 }

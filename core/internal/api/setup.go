@@ -24,7 +24,7 @@ const (
 
 // The states of a setup item. Only SetupFailing refuses a start; an item
 // that is SetupUnknown is one the check couldn't tell about, which is shown
-// and refuses nothing.
+// and refuses nothing. The desktop app sends the sign-in only as SetupUnknown.
 const (
 	SetupFailing = "failing"
 	SetupUnknown = "unknown"
@@ -53,7 +53,7 @@ type SetupItem struct {
 // returns its items, or false when the line is to be dropped. The line is
 // one JSON document, the whole current state:
 //
-//	{"schema":"bunki-setup/1","items":[{"id":"claude-sign-in","state":"failing","sentence":"...","fix":["claude auth login"]}]}
+//	{"schema":"bunki-setup/1","items":[{"id":"claude-sign-in","state":"unknown","sentence":"...","fix":["claude auth login"]}]}
 //
 // It's dropped when it's longer than MaxSetupLine, isn't valid UTF-8, isn't
 // that JSON, has another schema, has no items list, holds more than

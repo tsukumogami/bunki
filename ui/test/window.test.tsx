@@ -510,6 +510,26 @@ test("a window that opens for a start in its workspace opens the session, with t
   });
 });
 
+// niwa's warnings go with the start, through the storage both windows share.
+test("a start into another workspace shows niwa's warnings in that workspace's window", async (t) => {
+  const core = new StartingCore();
+  const browser = new FakeBrowser();
+  Reflect.set(globalThis.window, "localStorage", browser.window(null).localStorage);
+  t.after(() => Reflect.deleteProperty(globalThis.window, "localStorage"));
+  const warned: Fetch = async (input, init) =>
+    init?.method === "POST" && input === "/api/tasks"
+      ? (await core.fetch(input, init), reply(200, { result: "started", id: "started-1", warnings: ["niwa: warning: made up"] }))
+      : core.fetch(input, init);
+  await mountedMany(t, async (mount) => {
+    const there = await mount(<App fetchFn={withNeeds(warned)} workspace={addressWorkspace(browser.window(WS))} />);
+    const here = await mount(<App fetchFn={withNeeds(warned)} workspace={addressWorkspace(browser.window(OTHER))} />);
+    await startIn(here, WS);
+    assert.ok(openedSession(there), "that window opens the session");
+    assert.match(there.textContent, /niwa: warning: made up/);
+    assert.doesNotMatch(here.textContent, /niwa: warning: made up/);
+  });
+});
+
 test("a stored start opens only in its own workspace's window, once, and not when it's old or malformed", () => {
   const now = 1_000_000;
   const stored = handOff(WS, "started-1", now);

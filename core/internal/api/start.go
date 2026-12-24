@@ -10,6 +10,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/shown"
 	"github.com/tsukumogami/bunki/core/internal/skills"
 )
 
@@ -57,7 +58,7 @@ const maxStartBody = niwarun.MaxPrompt + 4<<10
 // Starter starts tasks through niwa. niwarun.Runner is the real one.
 type Starter interface {
 	Workspaces(ctx context.Context) ([]niwarun.Workspace, error)
-	Dispatch(ctx context.Context, dir string, req niwarun.DispatchRequest) niwarun.Answer
+	Dispatch(ctx context.Context, dir string, req niwarun.DispatchRequest) niwarun.StartAnswer
 }
 
 // Starting is what the server needs to start tasks: niwa, what the version
@@ -219,10 +220,15 @@ func (s *Server) runAsOptions() []RunAs {
 	return opts
 }
 
-// StartResult is the answer to a start request.
+// StartResult is the answer to a start request. Warnings are niwa's own
+// warnings about a task it started, escaped to be shown as plain text, and
+// WarningsLeftOut is how many more it printed, or parts of them, that aren't
+// among them.
 type StartResult struct {
 	ActResult
-	ID string `json:"id,omitempty"`
+	ID              string   `json:"id,omitempty"`
+	Warnings        []string `json:"warnings,omitempty"`
+	WarningsLeftOut int      `json:"warnings_left_out,omitempty"`
 }
 
 // start starts one task: it checks the request, checks the workspace against
@@ -330,10 +336,30 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	// permission request from a session it holds.
 	s.markStale()
 	if answer.Outcome == niwarun.Started {
-		writeJSON(w, StartResult{ActResult: ActResult{Result: resultStarted, Declined: []niwarun.Declined{}}, ID: answer.ID})
+		writeJSON(w, StartResult{
+			ActResult:       ActResult{Result: resultStarted, Declined: []niwarun.Declined{}},
+			ID:              answer.ID,
+			Warnings:        shownWarnings(answer.Warnings.Lines),
+			WarningsLeftOut: answer.Warnings.LeftOut,
+		})
 		return
 	}
-	writeJSON(w, StartResult{ActResult: actResult(answer)})
+	writeJSON(w, StartResult{ActResult: actResult(answer.Answer)})
+}
+
+// shownWarnings are niwa's warning lines as the page shows them: a character
+// that would hide or reorder text becomes a visible escape, and a line the
+// escapes made too long is cut, ending in "…".
+func shownWarnings(lines []string) []string {
+	var out []string
+	for _, line := range lines {
+		s := shown.Show(line)
+		if s.Shortened {
+			s.Text += "…"
+		}
+		out = append(out, s.Text)
+	}
+	return out
 }
 
 // offeredSkill returns the skill runAs names when the run-as list offers it

@@ -590,7 +590,10 @@ On that same pipe the app writes the setup lines: one JSON document per line
 saying what the app's setup check (`desktop/src/main/setup.ts`) found failing.
 That check is the toolkit check and, when Claude Code passed, `claude auth
 status` run with a session's environment and read by its exit status alone (0
-signed in, 1 not, anything else or no answer in five seconds unknown). A line
+signed in, 1 not, anything else or no answer in five seconds unknown). That
+environment is `sessionEnv` in `setup.ts`, the names `niwarun.Env` keeps for
+every niwa run (`PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`, the `LC_`
+and `XDG_` variables, `CLAUDE_CONFIG_DIR`): change the two together. A line
 names each failing item by one of six ids, `niwa`, `koto`, `shirabe`, `claude`,
 `plugin` and `claude-sign-in`, in constant words only. bunki-core starts only
 once the tools and the plugin pass, so the first line can hold only the
@@ -600,8 +603,15 @@ the limits in `core/internal/api/setup.go`, waits up to five seconds for the
 first before printing its link, carries the items as `setup` on `GET
 /api/workspaces` and refuses `POST /api/tasks` with `setup-incomplete` while
 one is `failing`; the page draws them in a band (`ui/src/SetupBand.tsx`) and
-withholds the new-session control and form while one is failing. In the app
-the band has a "Check again" button (none in a page without the bridge):
+withholds the new-session control and form while one is failing. The sign-in
+is never sent as failing: a signed-in person was once reported as signed out,
+the cause hasn't been measured (a sign-in the command couldn't read is the
+likely one), so a signed-out answer and one that couldn't be told are both
+`unknown`, a notice worded as doubt that leaves New session and Make a
+workspace in place and refuses no start. In the app
+the band has a "Check again" button (none in a page without the bridge),
+which reads "Checking..." until the page has the new answer and then says
+beside it when the check was over and whether the answer is the same:
 `recheck` has main run the check and write the new line, and the page then
 reads `GET /api/workspaces` again, whose `setup` bunki-core reads last, after
 niwa answers. The form stays mounted, so what was typed is there when the
@@ -619,7 +629,8 @@ latest setup check, and once more without `--no-refresh` when gh refuses that
 flag. The answer is one word, by exit status alone: `gh-missing`, `signed-in`
 (0), `not-signed-in` (1) or `unknown` (anything else, or no answer in five
 seconds over both runs, when gh's process group is killed). gh gets PATH,
-HOME, LANG and the `LC_` and `XDG_` variables only, so a token in the app's
+HOME, USER, LOGNAME, TMPDIR, LANG and the `LC_` and `XDG_` variables only
+(`sessionEnv`'s names without `CLAUDE_CONFIG_DIR`), so a token in the app's
 environment never makes it pass; its output is discarded, its error text read
 up to 4 KiB for the refused flag and dropped. A `Rechecker` of its own shares
 one run as the setup check's does. The notice (`ui/src/GithubNotice.tsx`)
@@ -870,8 +881,18 @@ manager's records are two, both through `appdata`: `<data dir>/copy-id`, 32 hex
 digits written once and never replaced (`Dir.CopyID`), which niwa's holds name,
 and `<data dir>/sessions/<session id>.jsonl`, one append-only log per session
 (`Dir.AppendLine`), whose lines are those above and `stopped` with a reason,
-`ended`, `acted` with the act's name, and `removed`. A log holds no later
-message, environment, argument or error text. At open the manager joins the
+`ended`, `acted` with the act's name, `removed`, and `request` for each
+permission request or question that has ended (its id, tool, outcome, reason and time). A log
+holds no later message, environment, argument, error text or anything a request
+asked for. The requests are held by `permreq.Hosted` (`Config.Requests`), under
+the session's dispatch id: the manager gives each process its `Answerer`, hands
+the `request` lines back with `Restore` at open, and calls `Forget` at a dismiss.
+An interrupt, a stop, an end and a quit call `Refuse` before they touch the
+process, since one that has gone can't be told why; a stop and an end share one
+reason. A quit waits at most 100 milliseconds (`quitRefuses`) for that before it
+ends the process, and for the lines before it returns. `Refuse` waits for the
+lines, which take the session's lock, so it's never called with that lock held.
+At open the manager joins the
 logs with niwa's holds and ends every process an earlier bunki left (both, when
 niwa and the log name different ones), which nothing can talk to any more: a
 session the log has as started or starting reads stopped, `app ended`, unless a
@@ -897,8 +918,8 @@ another, with holds listed and not).
 
 `permreq.Hosted` (`core/internal/permreq/hosted.go`) holds the permission requests
 and the questions of the sessions bunki runs itself, as `permreq.Table` holds the
-permission requests of the sessions niwa runs. Nothing uses it yet. `Answerer`
-gives the function a process's
+permission requests of the sessions niwa runs. Only the session manager uses it,
+so nothing on the page comes from it yet. `Answerer` gives the function a process's
 requests go to. Refused at once, each in words of its own, are a call a card
 couldn't show (no tool name, an input that isn't an object, two keys that differ
 only in case), a question the page couldn't (`readQuestions` in `question.go`) and
@@ -1289,7 +1310,31 @@ with the form's "Started. The session shows in the list in a moment." over
 it (`startedNotice` in `App.tsx`), until a read of that session holds more
 items than the first read after the start, or the person goes elsewhere;
 with no session named it stays until the person moves, and a start in
-another workspace shows in that workspace's window only, with the same notice. The home view takes its count of working sessions and
+another workspace shows in that workspace's window only, with the same notice.
+What niwa warned of on standard error as it started the session shows there
+too, above the conversation, until the person presses Dismiss
+(`StartWarningsView` in `ui/src/NewTask.tsx`). The start's answer carries it as
+`warnings` and `warnings_left_out`, each left out when empty. The filter in
+`core/internal/niwarun/dispatch.go` (`warningLines`) reads every line as it
+comes, so niwa never waits on a full pipe, and keeps the first 20 that start
+with `niwa dispatch: warning:` or `niwa: warning:`, each cut at 1,000 bytes;
+`shown.Show` then escapes them. That's a match on the prefix with two
+exclusions, a line holding `://` and one about an on-reap command, not a list
+of known warnings, so a line shown can carry another program's error text. The
+two exclusions and any other line with `warning:` at its start or after one
+`name: ` are only counted, since an address, that command's output and git's
+messages can hold a credential. So is a warning with a terminal escape, such as
+a colour code, in it, and, once, a shown warning that goes on past its first
+line. The line after a shown warning is taken for the rest of it unless it's
+blank or starts with `niwa`, so an ordinary line there is counted too. What's
+counted is kept nowhere, and the notice says how many were left out. Any other
+line is dropped, a warning niwa words without `warning:` included, and so are
+the warnings of a start that was refused or whose answer can't be read, which
+has no session to show them by.
+The browser keeps the warnings of the last 20 starts under
+`bunki.start.warnings` in `localStorage` (`keepWarnings` in `ui/src/api.ts`),
+by session, so they survive a reload; a start that names no session shows its
+warnings over the home view, in that load only, until the next such start. The home view takes its count of working sessions and
 its trees, items, lines and Turn ended from the `Rail` the band draws, so
 it draws exactly what the band does; its counts line reads "N working · M waiting on
 you", with the band's ending while some needs can't be read, and only "N
@@ -1539,8 +1584,9 @@ the task list; with niwa missing and koto too old, where it shows the
 tool-check page and no bunki-core runs; with that record removed, where the
 tool-check page names the shirabe plugin and its commands and no bunki-core
 runs; with niwa missing until it's put in `~/.niwa/bin`, where "Check again"
-opens the session list with one bunki-core; with Claude Code signed out until
-"Check again" on the band clears it; with a stand-in `gh` first on the launch
+opens the session list with one bunki-core; with Claude Code signed out, where
+the band shows and a start still goes through, until "Check again" on the band
+clears it; with a stand-in `gh` first on the launch
 PATH that exits 1, where picking a kind that opens a pull request shows the
 GitHub notice and Start still starts it, and then exits 0, where the next
 start shows none; and through the failure cases (the
