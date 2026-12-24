@@ -123,7 +123,9 @@ class Layout {
   }
 
   // promptButtons places the prompt's buttons in a row under its sentence, a
-  // button that doesn't fit starting the next row.
+  // button that doesn't fit starting the next row 36 px down. The prompt's
+  // edge and padding are 9 px over the sentence and 13 at its sides, and 8 lie
+  // between the sentence and the buttons and between two buttons.
   private promptButtons(prompt: FakeElement, at: Omit<Rect, "height">): { el: FakeElement; rect: Rect }[] {
     let top = at.top + 9 + LINE * this.lines(prompt.childNodes[0]?.textContent ?? "", at.width - 26) + 8;
     let left = at.left + 13;
@@ -285,6 +287,12 @@ class Page {
     return elements(this.root).find(want);
   }
 
+  // has says whether the page shows an element of this class. A test compares
+  // its answer and not the element, which would print the whole page.
+  has(className: string): boolean {
+    return this.find((e) => e.hasClass(className)) !== undefined;
+  }
+
   // heading is the main area's own: the session's name, or the home view's.
   heading(): string | undefined {
     const main = this.find((e) => e.localName === "main");
@@ -439,7 +447,7 @@ for (const width of WIDTHS) {
     const core = new Core("none yet");
     await opened(t, core, width, async (page) => {
       await doubleClick(page, core, REMOVE_CANCEL);
-      assert.equal(page.find((e) => e.hasClass("remove-confirm")), undefined, "the prompt closed");
+      assert.equal(page.has("remove-confirm"), false, "the prompt closed");
       assert.deepEqual(core.writes, [], "nothing was sent");
       assert.equal(focusNow(), `button ${REMOVE_SESSION}`, "the focus stays on the header's button");
     });
@@ -483,6 +491,7 @@ for (const width of WIDTHS) {
         await page.clickAt(at);
         page.reached = [];
         await page.later(LATER);
+        assert.equal(page.has("remove-cover"), false, "the cover has gone");
         await page.clickAt(at);
         assert.ok(page.reached.length > 0);
       });
@@ -524,6 +533,26 @@ for (const width of WIDTHS) {
     });
   }
 }
+
+test("a prompt opened and closed again by key gets the whole of its own cover", async (t) => {
+  const core = new Core("none yet");
+  await opened(t, core, 1280, async (page) => {
+    const at = page.spot(REMOVE_CANCEL);
+    await page.key("Enter");
+    await page.later(300);
+    await page.key("Enter");
+    await page.later(300);
+    await page.key("Enter");
+    assert.equal(page.has("remove-confirm"), false, "closed for the second time");
+    // The first cover's time is up by now, and the second's is not.
+    await page.later(300);
+    page.reached = [];
+    await page.clickAt(at);
+    assert.deepEqual(page.reached, []);
+    await page.later(LATER);
+    assert.equal(page.has("remove-cover"), false);
+  });
+});
 
 // Layout puts the cover on top without reading the stylesheet, so its rule is
 // held here.

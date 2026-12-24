@@ -205,7 +205,9 @@ function focusInView(button: HTMLButtonElement | null): void {
 }
 
 // Cover is where the prompt stood on the screen when one of its buttons was
-// pressed; id tells one press from the next.
+// pressed. id tells one press from the next: the prompt can be opened again by
+// key and closed while a cover stands, and the first one's end mustn't end the
+// second.
 interface Cover {
   id: number;
   top: number;
