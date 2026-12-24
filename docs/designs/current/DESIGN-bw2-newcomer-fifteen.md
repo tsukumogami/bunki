@@ -196,7 +196,8 @@ alone and reported as skipped. Otherwise the script downloads that tool's
 `install.sh` over HTTPS into its private temporary folder and feeds it on
 standard input to the shell the tool's README names, with no options, and
 with every `BUNKI_` variable removed from the environment, so nothing the
-installer receives says who called it. It then runs the search again: a
+installer receives says who called it, and without `INSTALL_DIR` and
+`KOTO_INSTALL_DIR`, which would put a tool where bunki doesn't look. It then runs the search again: a
 tool now found at or above the minimum is reported as installed (or
 updated, when an older one was found before); anything else is a failure
 for that item.
@@ -641,9 +642,11 @@ documents. No file under niwa, koto, shirabe or tsuku changes.
   with the same HTTPS-only `curl` options the app's download uses, run it
   from standard input (`sh` for niwa, `bash` for koto and shirabe, as each
   README says) with `BUNKI_` variables unset, and search again.
-- `ensure_plugin`: a text match on Claude Code's installed-plugins record
-  (under `CLAUDE_CONFIG_DIR` when set, else `~/.claude`) for a
-  `shirabe@<marketplace>` key; when absent, the two plugin commands.
+- `ensure_plugin`: reads Claude Code's installed-plugins record (under
+  `CLAUDE_CONFIG_DIR` when set, else `~/.claude`) for a
+  `shirabe@<marketplace>` key by the app's own rule, with perl's JSON
+  reader, or by a text match where perl or that reader is missing; when
+  absent, the two plugin commands.
 - a result list printed at the end, and the exit status.
 - `--app-only`, and one test-only variable, `BUNKI_TOOL_INSTALLER_BASE`,
   which replaces the address the tools' installers are fetched from under
@@ -666,8 +669,9 @@ its own process group, and with the environment a session would get
 (`PATH`, `HOME`, the locale and `XDG_` variables, `CLAUDE_CONFIG_DIR`), so
 a credential that only the app's environment holds can't make it pass. It
 waits five seconds for an exit status. A command still running then is
-reported as "couldn't tell" and left to finish; it's ended only if it's
-still there after a minute, and a later check waits on that same process
+reported as "couldn't tell" and left to finish; the app ends it only if
+it's still there after a minute (one that hangs while the app quits is left
+running), and a later check waits on that same process
 instead of starting a second.
 `checkGithub(env)` runs the `gh` command described in Decision 4 and
 returns `"signed-in" | "not-signed-in" | "gh-missing" | "unknown"`.
@@ -782,8 +786,8 @@ the plugin, then the result lines and exit status.
 Open: launcher, then `start()`, then `checkSetup()`. With a tool, Claude
 Code or the plugin failing: first-run page, "Check again", `recheck`,
 `checkSetup()`, and either a redraw or the core's window. Otherwise:
-`startCore` with the first setup line, the core waits for it, listens, the
-page reads the workspaces document and shows or withholds the new-task
+`startCore` with the first setup line, the core listens, waits for that
+line and prints its address, the page reads the workspaces document and shows or withholds the new-task
 control. "Check again" on the band: `recheck`, `checkSetup()`, a new line,
 and the page reads the document again.
 
@@ -1024,7 +1028,8 @@ the sign-in a session would have. bunki opens nothing in Claude Code's
 stored sign-in and runs no command that signs in or out. Whether the
 command contacts a server or renews a sign-in isn't documented, so bunki
 doesn't stop it at five seconds: it stops waiting, reports "couldn't
-tell", and lets the command finish, ending it only after a minute. That a
+tell", and lets the command finish, ending it only after a minute. An app
+that quits before then leaves it running. That a
 sign-in survives a status command ended that way takes one check by hand
 with a sign-in. It hasn't been shown: the dry run's record lists it as
 open, for the timed walk or a person to do.
@@ -1089,7 +1094,7 @@ not by writing it into the step's script. The CI step that checks out
 shirabe for the list test uses a release tag, keeps no credential, and
 only lists directory names; nothing from the checkout is run. The route
 test's real run executes the tools' installers on a CI runner in a job
-that holds no secret.
+that holds no secret but the workflow's read-only token.
 
 ### Not applicable
 
@@ -1124,8 +1129,9 @@ what the installers already do, or widens what bunki-core may run.
 - `gh auth status` reports a stored sign-in it couldn't verify (no
   network, say) the same way as none, so the notice can show for someone
   who is signed in.
-- The script's plugin check is a text match, narrower than the app's
-  reading of the same record.
+- Where perl or its JSON reader is missing, the script's plugin check
+  falls back to a text match, narrower than the app's reading of the same
+  record.
 - Every later minor or major release, and every prerelease, needs a README
   change merged before it. After a patch release the README names an earlier
   release than the latest.
@@ -1140,8 +1146,9 @@ what the installers already do, or widens what bunki-core may run.
 - The shadowed-tool failure names the older file's path.
 - The list test fails when a listed kind disappears from shirabe, and the
   limitation is stated in the requirements.
-- The notice never refuses, and says "reports no sign-in", not "you
-  aren't signed in".
+- The notice never refuses: with it showing, Start starts the session.
+  Its words don't cover that case, though. It says "gh isn't signed in" to
+  someone whose sign-in `gh` couldn't verify.
 - A parity test feeds the same plugin records to the script's check and
   the app's, and when they'd differ the window still shows the commands.
 - `prepare-release.yml` fails before a tag exists, with the line to change.

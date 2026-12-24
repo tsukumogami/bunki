@@ -597,9 +597,14 @@ that system.
 
 - The list in R27 is kept by hand. A new kind of task that opens a pull
   request gets no notice until someone adds it.
-- The fifteen minutes in R38 can only be shown by a person's timed walk. The
-  dry run gives the machine's share of the time and nothing about reading
-  and typing.
+- R38 is **not met**. The dry run stopped before Start, so it reached no
+  running task and shows neither time limit. It gives part of the machine's
+  share of the time, without the app's download, and nothing about reading
+  and typing. The fifteen minutes can only be shown by a person's timed walk.
+- R41 is **not met** for links. The committed documents pass their checks,
+  and every relative link in the README, the install guides and the walk
+  script resolves, but nobody opened their web links. The v0.10.0 release
+  link can't open until that release is out.
 - Parts of the fifteen minutes sit outside the newcomer's control: the size
   of the repository they clone, the network, and how long niwa takes to set
   up a session.

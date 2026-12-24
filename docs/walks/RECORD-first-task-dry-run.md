@@ -166,7 +166,7 @@ The machine's own bunki kept running as the same process. Names, sizes and times
 - **The window did write outside the private home.** macOS made a preferences file and a recent-documents list in the real home's Library under the second build's own application id, which was made up for this run. Both were removed. That the run had made them was known for the first by the listing, which didn't have it before, and by its time, while that build's window was open. For the second it was known by its name only: the listing didn't reach its folder, and its time wasn't written down.
 - **So did the bare Electron program.** It rewrote Electron's own preferences file, which was there already. Its size stayed the same and its time changed. Every unpackaged Electron program shares that file, so a later run should leave this program out.
 
-So the requirement that nothing outside the private home changes was **not met** for those three files. For the machine's own bunki and Claude Code, no change that the run is known to have made was found in the names, sizes and times compared. That's as much as a listing can show.
+The run was meant to change nothing outside the private home. That was **not met** for those three files. For the machine's own bunki and Claude Code, no change that the run is known to have made was found in the names, sizes and times compared. That's as much as a listing can show.
 
 ### The first try
 
