@@ -711,7 +711,9 @@ request bunki holds and a hand-off notice for any other wait.
   JSON request line, reads one JSON answer line, prints the
   `hookSpecificOutput` decision for an answer and nothing otherwise, and
   always returns 0: a deferred `recover` turns a panic into no output. It
-  gives up after 45 minutes 30 seconds, on SIGTERM, and when its parent
+  gives up after 45 minutes 30 seconds (sooner for a question:
+  [DESIGN-bunki-terminal-questions](DESIGN-bunki-terminal-questions.md), "The
+  hold"), on SIGTERM, and when its parent
   process goes away (checked every second), so a hook the harness forgot
   doesn't keep a card open. It imports only standard-library packages on a
   fixed list.

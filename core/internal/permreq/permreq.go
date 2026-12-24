@@ -47,8 +47,8 @@
 // data directory.
 //
 // A session's question (hookclient.QuestionTool) reaches the table the same way
-// but is held apart, in asked.go, and only while a page has the session's
-// conversation open.
+// but is held apart, in asked.go, and only while a page that draws questions has
+// the session's conversation open.
 //
 // All of that is Table, for the sessions niwa runs. Hosted (hosted.go) holds
 // the requests of the sessions bunki runs itself, which reach it from
