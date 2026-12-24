@@ -30,7 +30,7 @@ It isn't the timed walk. Nobody read and typed at a newcomer's pace, and whoever
 | Before you install: Claude Code, installed and signed in | installed, 2.1.357; signed out in the private folder, on purpose | none | none | none |
 | Before you install: git and curl | both present; `xcode-select --install` wasn't run | none | not shown | none |
 | Install: the one command | exit status 0, all five items `installed` | 17 s | none | two, both removed: [1 and 2](#guesses) |
-| Open bunki | the window showed the chooser | about 1 s | none, but `open` wasn't used | none |
+| Open bunki | first the window naming the missing sign-in; after a restart with the stand-in, the chooser | about 3 s or more, then about 1 s: [how they were timed](#times) | none, but `open` wasn't used | none |
 | 1. Press **Make a workspace** in the chooser | "Which workspace should this window show?" was there, and the button opened the New session view | at once | none | none |
 | 2. Press the form's **Make a workspace** | the view said niwa has no workspace yet, with that one button; the make form opened | at once | none | none |
 | 3. **Workspace name** | `first-task`; the folder field filled itself in, in the home folder | typing only | none | none |
@@ -105,7 +105,8 @@ No Claude Code session is known to have started, on evidence with two limits. Th
 ## Times
 
 - **From the install command to the form ready for Start:** 2 minutes 16 seconds by the clock. That includes detours the README doesn't have: the second install, the signed-out window, a restart of the app and a mistake in the script driving the window. The steps before the install command took no time, since the prerequisites were there.
-- **Waiting on the machine:** about 20 seconds in all: 17 for the install, about 1 for the window and 2 for the workspace.
+- **Waiting on the machine:** about 22 seconds or a little more: 17 for the install, about 3 or more for the first window and 2 for the workspace. The restart's 1 second isn't counted.
+- **How the windows were timed:** from each start to the app's version and sign-in checks of `claude`, in whole seconds. The window itself wasn't timed, and it opens after those checks.
 
 Both leave out the time from pressing Start to the session showing as running, and the app's own download. They come from one run, on one system, on a fast machine. So this run **doesn't show** that the requirements' limits are met, fifteen minutes in all and five of them waiting on the machine. A person's timed walk is still owed.
 
@@ -123,6 +124,7 @@ No guess is left open.
 - **macOS's answer to the README's `open` command.** The app was started without it, so whether macOS holds back an unverified app wasn't seen. The walk script has a line for it.
 - **Installing the prerequisites**, Apple's window for `xcode-select --install` among them.
 - **Ubuntu**, all of it.
+- **The web links** in the README and the guides. None was opened. The walk script has the timer open the README's.
 
 ## Findings
 
@@ -164,7 +166,7 @@ The machine's own bunki kept running as the same process. Names, sizes and times
 - **The window did write outside the private home.** macOS made a preferences file and a recent-documents list in the real home's Library under the second build's own application id, which was made up for this run. Both were removed. That the run had made them was known for the first by the listing, which didn't have it before, and by its time, while that build's window was open. For the second it was known by its name only: the listing didn't reach its folder, and its time wasn't written down.
 - **So did the bare Electron program.** It rewrote Electron's own preferences file, which was there already. Its size stayed the same and its time changed. Every unpackaged Electron program shares that file, so a later run should leave this program out.
 
-So the requirement that nothing outside the private home changes was met for bunki's and Claude Code's files, but not for those three.
+So the requirement that nothing outside the private home changes was **not met** for those three files. For the machine's own bunki and Claude Code, no change that the run is known to have made was found in the names, sizes and times compared. That's as much as a listing can show.
 
 ### The first try
 

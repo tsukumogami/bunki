@@ -52,6 +52,8 @@ Also write down how long the walker waited on the machine: from pressing Enter o
 
 A walk stopped early is a result. Don't fix the machine and carry on.
 
+**Where the record goes.** Each system below ends with a blank record. Copy it into a new file under `docs/walks/` named for the walk, its system and its date, such as `RECORD-first-task-ubuntu-2027-01-15.md`, and add that file with a pull request. The repository is public, so put no names, accounts, host names or home folder paths in it.
+
 ## Ubuntu 24.04
 
 ### Start state

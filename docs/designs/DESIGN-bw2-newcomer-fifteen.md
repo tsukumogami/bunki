@@ -117,9 +117,10 @@ recommended route per system with every changed file listed before the first
 command, and steps that continue to a first plain request in a workspace
 made from a public repository that clones without a credential. A dry run of
 those steps in a private home folder and a walk script under `docs/walks/`
-close the loop: the dry run must come in under fifteen minutes with the
+close the loop: the requirement is under fifteen minutes in all, with the
 machine-wait steps under five, and the script fixes the start state and the
-stopwatch points for the person who times it later.
+stopwatch points for the person who times it later. The dry run stopped
+before Start, so it can't show those limits are met; the timed walk has to.
 
 Out of scope here, as in the requirements: signing or notarizing, an
 installer program or bundled tools, sessions bunki runs itself, any change
@@ -886,7 +887,8 @@ Deliverables:
 - `desktop/src/shared/toolcheck.ts` (words, fixes and `toSetupLine`)
 - `desktop/test/toolkit.test.mjs`, a new `desktop/test/setup.test.mjs`
 - one check by hand that a sign-in survives a `claude auth status` that is
-  ended early, noted for the dry-run record
+  ended early. It needs a sign-in, so it wasn't shown: the dry run's record
+  lists it as open, for the timed walk or a person to do
 
 ### Phase 2: The core's setup state
 
@@ -1022,9 +1024,10 @@ the sign-in a session would have. bunki opens nothing in Claude Code's
 stored sign-in and runs no command that signs in or out. Whether the
 command contacts a server or renews a sign-in isn't documented, so bunki
 doesn't stop it at five seconds: it stops waiting, reports "couldn't
-tell", and lets the command finish, ending it only after a minute. The
-first phase of the work includes one check by hand that a sign-in
-survives a status command ended that way, recorded with the dry run.
+tell", and lets the command finish, ending it only after a minute. That a
+sign-in survives a status command ended that way takes one check by hand
+with a sign-in. It hasn't been shown: the dry run's record lists it as
+open, for the timed walk or a person to do.
 
 `gh auth status` gets a short, fixed environment (`PATH`, `HOME`, the
 locale and `XDG_` variables), so no token in the app's environment
