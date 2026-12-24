@@ -240,6 +240,18 @@ test("auth status gets only PATH, HOME, the locale and XDG_ variables and CLAUDE
   assert.doesNotMatch(dump, /leak-/);
 });
 
+for (const name of ["USER", "LOGNAME", "TMPDIR"]) {
+  test(`a signed-in claude that needs ${name} to find its sign-in sends no setup item`, async (t) => {
+    // The stand-in answers signed out unless it gets the variable. bunki once
+    // passed none of the three and told signed-in people they weren't, so
+    // taking one off sessionEnv's list again fails here.
+    const { dir, path } = standIn(t, `[ -n "$${name}" ] && exit 0\nexit 1`);
+    const given = { USER: "someone", LOGNAME: "someone", TMPDIR: dir };
+    const { report } = await checkSetup({}, { findToolkit: async () => toolkit(dir, path, "ok", given) });
+    assert.deepEqual(JSON.parse(toSetupLine(report)).items.map((i) => i.sentence), []);
+  });
+}
+
 test("a claude that is signed in only through a variable of the app's own environment is reported as not signed in (missing)", async (t) => {
   // The stand-in exits 0 only when it can see the token. The token is in
   // this process's own environment, as it would be in the app's, and in the
