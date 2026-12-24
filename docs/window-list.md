@@ -44,6 +44,101 @@ Whoever writes or reviews a change has to watch for these:
 - Digits refreshed without rewording an entry that needed it.
 - An entry deleted together with its test.
 
+## Opening the app
+
+### open-to-sessions
+
+Start bunki as any other app is started, with the tools it needs in place, and it opens on the
+sessions its workspace already has. With none, it says so.
+
+- test: `desktop/test/installed.test.mjs` "the installed app finds the toolkit, shows the task list and leaves nothing behind" e38a51b6c63a
+- test: `desktop/test/installed.test.mjs` "a healthy install whose niwa lists no tasks shows bunki-core's empty list" dc7a383f60df
+
+### told-what-to-install
+
+When a tool bunki needs, or the shirabe plugin, is missing or too old, read which one it is, what
+was found and the command that puts it right. Fix it, check again, and bunki opens without being
+started anew.
+
+- test: `desktop/test/installed.test.mjs` "with niwa missing and koto too old, the installed app shows the tool check and starts nothing" 6577f941ce4f
+- test: `desktop/test/installed.test.mjs` "with every tool fine but no shirabe plugin, the installed app names the plugin and starts nothing" 7b77a22b135e
+- test: `desktop/test/installed.test.mjs` "Check again on the tool-check page finds niwa put in ~/.niwa/bin and opens the session list with one bunki-core" e6529b17fc78
+
+### told-to-sign-in
+
+When Claude Code looks signed out, read that in the window with the command that signs in, and
+go on using bunki meanwhile. Checking again after signing in clears it, with no restart.
+
+- test: `desktop/test/installed.test.mjs` "with Claude Code signed out, the window keeps the task list, shows the sign-in band and still starts a session" a3bfdc0b4b13
+- test: `desktop/test/installed.test.mjs` "Check again on the band says when it found the same answer, and clears the band once Claude Code is signed in, with no restart" ac5d732de044
+- test: `ui/test/setup.test.tsx` "signed out, the window still offers New session and Make a workspace, and a start that fails shows its own error" 38f374974377
+
+### told-why-it-stopped
+
+When bunki can't start, or the part of it that reads sessions stops while it's open, the window
+says what happened in place of an empty or frozen list.
+
+- test: `desktop/test/installed.test.mjs` "a bunki-core that exits 3 shows the stopped-core page with the status and its last error line as text" 3066d85e7dc0
+- test: `desktop/test/installed.test.mjs` "a bunki-core killed while the task list shows is replaced by the stopped-core page" b150d63c2b3d
+- test: `desktop/test/installed.test.mjs` "with port 7471 taken, the app says the port is busy and leaves nothing running" f78bb86dd5a8
+
+### reopen-running-app
+
+Start bunki again while it's running, and the window already open comes forward, out of
+minimized too. No second copy starts.
+
+- test: `desktop/test/installed.test.mjs` "a second launch over the task list brings the first window forward and starts no second bunki-core" 9c566eff457b
+
+## Windows and moving around
+
+### choose-workspace
+
+Pick which workspace a window shows. bunki opens on that one the next time, and asks again when
+niwa no longer has it.
+
+- test: `desktop/test/installed.test.mjs` "the first start asks which workspace the window shows, and the next start opens on it without asking" d9c80f04a078
+- test: `desktop/test/installed.test.mjs` "a window whose workspace niwa no longer lists opens on the chooser, saying so, and the record waits for a pick" 8c6bb3fc6dd4
+- test: `ui/test/window.test.tsx` "a window with no workspace shows the chooser, and a pick shows that workspace" ab466f561bec
+
+### several-windows
+
+Open more windows, each on a workspace of its own and naming it. After quitting with several
+open, all of them come back at the next start.
+
+- test: `desktop/test/installed.test.mjs` "two windows on two workspaces each list their own sessions, a quit reopens both, and only bunki-core's page opens a window" 1721fac1c5b5
+- test: `ui/test/window.test.tsx` "New window asks for another window on the chooser" 99f892e7a774
+- test: `ui/test/window.test.tsx` "a window lists only its own workspace's sessions and names the workspace" ddd833d85eeb
+
+### move-and-size-window
+
+Move the window by dragging its top, resize it from its edges, and minimize, maximize, restore or
+close it, as with any other window.
+
+- test: `desktop/test/installed.test.mjs` "the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it" 8de0c39fca4b
+
+### follow-system-dark-mode
+
+Switch the system between light and dark, and bunki follows, with nothing to set in bunki itself.
+
+- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 99cd2abfe60d
+
+### get-around-by-keyboard
+
+Reach every control with Tab, always seeing which one has the focus, and use it with Enter or
+Space. Escape goes back to the summary of every session, except while typing in a field.
+
+- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" a12678a103c9
+- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area" f5dd756e2d83
+- test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" db4c35f9dca7
+
+### open-links-in-browser
+
+Follow a web link in a session's text and it opens in the default browser, while the window stays
+where it was.
+
+- test: `desktop/test/installed.test.mjs` "outside links open in the default browser and the window stays on bunki-core" 1305bcb71672
+- test: `ui/test/markdown.test.tsx` "a web link opens in a new window, which the app hands to the browser" b2a1a22e4f80
+
 ## Acting on a session
 
 ### send-a-message
