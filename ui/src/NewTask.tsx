@@ -30,6 +30,10 @@ export const STARTING = "Starting…";
 
 // The box's own sentences.
 export const NOT_READ = "bunki couldn't read niwa's list of workspaces.";
+
+// CHECKING_AGAIN stands under the last answer while the form, opened again,
+// asks whether niwa is ready now.
+export const CHECKING_AGAIN = "Checking again...";
 export const NOT_FINISHED_MARK = "Not finished";
 export const CANT_START = "A session can't start here until these clone.";
 export const RETRY_NOT_SENT = "bunki didn't start this retry.";
@@ -249,10 +253,17 @@ interface Props {
   bridge?: Pick<Bridge, "githubSignIn"> | undefined;
 }
 
+// niwaNotReady says the last workspaces read failed or found no niwa that
+// could answer. A niwa that lists no workspaces is ready; one still being
+// read for the first time (null) isn't known to be anything yet.
+function niwaNotReady(workspaces: Workspaces | "failed" | null): boolean {
+  return workspaces === "failed" || (workspaces !== null && workspaces.state !== "ready" && workspaces.state !== "none");
+}
+
 // NewTask is the new-session form, which the page shows in its main area and
 // keeps mounted while hidden: it reads the run-as choices once and the
-// workspaces once and again after each setup check, then starts a task with
-// one niwa dispatch.
+// workspaces once, again after each setup check and again when it's opened
+// while niwa wasn't ready, then starts a task with one niwa dispatch.
 export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, setupReads = 0, onSetupRead, bridge }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   useEffect(() => {
@@ -478,6 +489,29 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       current = false;
     };
   }, [setupReads, fetchFn, showWorkspaces, onSetupRead]);
+
+  // Opening the form after an answer that wasn't niwa ready reads the
+  // workspaces again, once, so a niwa put right since is seen. The last
+  // answer stays drawn until a good read replaces it, with CHECKING_AGAIN
+  // under it while the read runs. A version probe slower
+  // than this read's time limit goes on without it, and the next opening gets
+  // what it found.
+  const wasHidden = useRef(hidden);
+  const [checking, setChecking] = useState(false);
+  useEffect(() => {
+    const opened = wasHidden.current && !hidden;
+    wasHidden.current = hidden;
+    if (!opened || checking || !niwaNotReady(workspaces)) {
+      return;
+    }
+    setChecking(true);
+    void getWorkspaces(fetchFn).then((r) => {
+      if (live.current) {
+        setChecking(false);
+        showWorkspaces(r);
+      }
+    });
+  }, [hidden, checking, workspaces, fetchFn, showWorkspaces]);
 
   // While a make runs, the box reads it every second until it ends.
   useEffect(() => {
@@ -770,6 +804,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   return (
     <NewTaskView
       workspaces={workspaces}
+      checking={checking}
       unreadable={unread}
       onRetryRecord={(id) => void openRecord(id)}
       makeNotice={makeNotice}
@@ -788,6 +823,9 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
 
 interface ViewProps {
   workspaces: Workspaces | "failed" | null;
+  // checking says the workspaces are being read again after an answer that
+  // wasn't niwa ready.
+  checking?: boolean | undefined;
   runAs: RunAs[];
   form: Form;
   starting: boolean;
@@ -811,6 +849,7 @@ interface ViewProps {
 // lists a workspace; otherwise the box says why not.
 export function NewTaskView({
   workspaces,
+  checking = false,
   runAs,
   form,
   starting,
@@ -827,10 +866,17 @@ export function NewTaskView({
   let body;
   if (workspaces === null) {
     body = null;
-  } else if (workspaces === "failed") {
-    body = <p className="notice">{NOT_READ}</p>;
-  } else if (workspaces.state !== "ready" || workspaces.workspaces.length === 0) {
-    body = <p className="notice">{workspaces.sentence ?? NOT_READ}</p>;
+  } else if (workspaces === "failed" || workspaces.state !== "ready" || workspaces.workspaces.length === 0) {
+    body = (
+      <>
+        <p className="notice">{workspaces === "failed" ? NOT_READ : (workspaces.sentence ?? NOT_READ)}</p>
+        {checking && (
+          <p className="notice" role="status">
+            {CHECKING_AGAIN}
+          </p>
+        )}
+      </>
+    );
   } else {
     const chosen = workspaces.workspaces.find((w) => w.root === form.workspace);
     const unfinished = chosen?.not_finished === true;
