@@ -95,9 +95,13 @@ func TestOverlappingRequestsLeaveHeldMessagesRight(t *testing.T) {
 			}
 		}
 	}
-	list := func(t *testing.T, srv *Server) {
-		if rec := send(t, srv.Handler(), "GET", "/api/tasks", "", nil); rec.Code != 200 {
-			t.Errorf("the task list answered %d", rec.Code)
+	// listed asks for the task list, which has to hold the words want.
+	listed := func(want ...string) func(*testing.T, *Server) {
+		return func(t *testing.T, srv *Server) {
+			rec := send(t, srv.Handler(), "GET", "/api/tasks", "", nil)
+			if got := words(t, rec.Body.String()); rec.Code != 200 || !slices.Equal(got, want) {
+				t.Errorf("a task list answered %d with %q, want %q", rec.Code, got, want)
+			}
 		}
 	}
 	takeOut := func(t *testing.T, srv *Server) {
@@ -125,23 +129,23 @@ func TestOverlappingRequestsLeaveHeldMessagesRight(t *testing.T) {
 		kept []string
 	}{
 		{"a list, and the message is taken out",
-			[]func(*testing.T, *Server){hold("heron")}, list,
-			[]func(*testing.T, *Server){takeOut, list}, nil},
+			[]func(*testing.T, *Server){hold("heron")}, listed(),
+			[]func(*testing.T, *Server){takeOut, listed()}, nil},
 		{"a list, and a message is handed back",
-			[]func(*testing.T, *Server){hold("heron")}, list,
-			[]func(*testing.T, *Server){handBack("egret"), list}, []string{"heron", "egret"}},
+			[]func(*testing.T, *Server){hold("heron")}, listed("heron", "egret"),
+			[]func(*testing.T, *Server){handBack("egret"), listed("heron", "egret")}, []string{"heron", "egret"}},
 		{"a list, and one is handed back and another held",
-			[]func(*testing.T, *Server){hold("heron")}, list,
-			[]func(*testing.T, *Server){handBack("egret"), hold("plover"), list}, []string{"heron", "egret", "plover"}},
+			[]func(*testing.T, *Server){hold("heron")}, listed("heron", "egret", "plover"),
+			[]func(*testing.T, *Server){handBack("egret"), hold("plover"), listed("heron", "egret", "plover")}, []string{"heron", "egret", "plover"}},
 		{"a hold, and the message is taken out",
 			[]func(*testing.T, *Server){hold("heron")}, hold("osprey"),
-			[]func(*testing.T, *Server){takeOut, list}, []string{"osprey"}},
+			[]func(*testing.T, *Server){takeOut, listed()}, []string{"osprey"}},
 		{"a hold, and a message is handed back",
 			[]func(*testing.T, *Server){hold("heron")}, hold("osprey"),
-			[]func(*testing.T, *Server){handBack("egret"), list}, []string{"heron", "egret", "osprey"}},
+			[]func(*testing.T, *Server){handBack("egret"), listed("heron", "egret")}, []string{"heron", "egret", "osprey"}},
 		{"a hold, and one is handed back and another held",
 			nil, hold("osprey"),
-			[]func(*testing.T, *Server){handBack("egret"), hold("plover"), list}, []string{"egret", "plover", "osprey"}},
+			[]func(*testing.T, *Server){handBack("egret"), hold("plover"), listed("egret", "plover")}, []string{"egret", "plover", "osprey"}},
 	}
 	for _, place := range []string{"listing", "mark"} {
 		for _, c := range cases {

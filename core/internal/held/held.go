@@ -6,12 +6,12 @@
 // place. A task has at most two: one held for its turn's end, waiting, being
 // sent or delivered, and one bunki handed back, which it never sends by
 // itself. Each has an id. Text held while a message waits is appended to it
-// after a blank line, and text handed back while a message is still there
-// joins it under a new id, so taking one out by an id never takes text the
-// asker hasn't seen. Every read-modify-write of a task's file holds that
-// task's mutex for the write only, never across a niwa call, so text added
-// while a delivery is in flight goes into the file's pending field and is
-// never lost to it.
+// after a blank line, under the id it has. Text handed back while an earlier
+// one is still there joins it under a new id, so taking the earlier one out
+// by its id never takes text the asker hasn't seen. Every read-modify-write
+// of a task's file holds that task's mutex for the write only, never across a
+// niwa call, so text added while a delivery is in flight goes into the file's
+// pending field and is never lost to it.
 //
 // At start the store reads the directory. A message left in sending, by a
 // crash in the middle of an attempt, is returned with reason unreadable: niwa
@@ -665,7 +665,8 @@ func (s *Store) Unreadable() bool {
 // beginAsRead marks task id's waiting message sending, records the attempt's
 // time and returns the message to send. It returns false when that message
 // isn't the one the caller read, or has been tried or stopped waiting since:
-// what the caller decided on may no longer hold.
+// what the caller decided on may no longer hold. Text added to the message
+// since it was read goes with it.
 func (s *Store) beginAsRead(id string, read Message) (Message, bool, error) {
 	unlock := s.lock(id)
 	defer unlock()

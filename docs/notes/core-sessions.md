@@ -113,9 +113,10 @@ A session's file under `held/` keeps up to two messages, each with an `id`
 (`held.Kept`): one held for the turn's end, waiting, being sent or delivered,
 and one bunki handed back. Only the first is ever sent. The file's own fields
 are the held one's, with the other in `returned`, and it says `v` 2; with one
-message it says `v` 1 and reads as it did before there were ids, so an earlier
-bunki reads it too and leaves a file with two alone. A message without an id
-gets one when bunki-core starts.
+message it says `v` 1 and reads as it did before there were ids. An earlier
+bunki reads that one too, up to the 192 KiB it reads, and leaves a longer file
+or one with two messages alone, saying it can't read it. A message without an
+id gets one when bunki-core starts.
 
 Text held while a message waits is appended to it under the id it has. Text
 handed back while an earlier one is still there joins it under a new id, so
@@ -136,7 +137,7 @@ page shows, and with `?message=<id>` the one named; an id that's neither's is
 
 A pass of the delivery loop acts on the message it read: `beginAsRead` sends
 or hands back nothing when another is held by then, or that one has been tried
-since. `core/internal/held/overlap_test.go` and
+since. Text added to it meanwhile goes along. `core/internal/held/overlap_test.go` and
 `core/internal/api/heldoverlap_test.go` hold an older pass or request up while
 messages change under it.
 

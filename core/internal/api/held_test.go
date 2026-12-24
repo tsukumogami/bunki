@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
@@ -252,7 +253,7 @@ func TestSendsOnTheirWayAreBounded(t *testing.T) {
 	for i := range n {
 		id := ""
 		if i%2 == 1 {
-			id = strings.Repeat("a", 32)
+			id = fmt.Sprintf("%032x", i)
 		}
 		go func() {
 			post(t, srv, id, strings.Repeat("a", niwarun.MaxPrompt), "now")

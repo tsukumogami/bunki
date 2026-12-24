@@ -58,7 +58,9 @@ type TaskList struct {
 
 	// HeldBeside are the messages held for the turn's end of tasks, listed
 	// or not, that also have one bunki handed back, which is then the one in
-	// the task's Held or in HeldElsewhere. It's absent when there's none.
+	// the task's Held or in HeldElsewhere. They're kept out of TaskEntry
+	// because its fields are the session's own, as the listing gives them,
+	// and it's absent when there's none.
 	HeldBeside []HeldTask `json:"held_beside,omitempty"`
 
 	// HeldUnreadable is set when bunki found held-message files it couldn't
