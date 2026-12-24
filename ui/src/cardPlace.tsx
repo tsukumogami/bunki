@@ -203,6 +203,14 @@ export function CardPlace({ className, children }: { className?: string; childre
         if (next !== room) {
           room = next;
           above.style.height = `${room}px`;
+          // With less room a page near its end gets shorter and is scrolled
+          // back, which can leave the buttons where they were. The room to add
+          // then moves them by as much, since the page is no longer too short.
+          const after = spots(place);
+          if (p !== null && under(after, CLEAR) !== -1) {
+            room += p.y + CLEAR + 1 - (after[0]?.top ?? 0);
+            above.style.height = `${room}px`;
+          }
         }
       }
       last = spots(place);
