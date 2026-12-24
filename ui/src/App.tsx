@@ -8,6 +8,7 @@ import { Home, NEW_SESSION } from "./Home";
 import { arrange, lineageRoots, needsBand, needsTops, placementOf, railOrder, useLineage, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
+import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
 import { usePresence, type PresenceHost } from "./presence";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView } from "./NewTask";
@@ -94,6 +95,9 @@ interface Props {
   // and input, the clock and timers. main.tsx always passes one; without it
   // (as in tests of other views) the page says nothing about presence.
   presence?: PresenceHost | undefined;
+  // checkOnOpen says the page asks the desktop app for a new setup check as
+  // it opens, since its window opened after the app's own check.
+  checkOnOpen?: boolean | undefined;
 }
 
 // Selection is the selected task as the fetches see it. generation goes up on
@@ -145,7 +149,7 @@ function inHidden(element: Element): boolean {
   return false;
 }
 
-export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence }: Props) {
+export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence, checkOnOpen = false }: Props) {
   const [fullList, setList] = useState<TaskListDoc | null>(null);
   // The window's workspace root; undefined when the page has no window
   // workspace and lists every workspace's sessions.
@@ -159,7 +163,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // selected, the form closed), the selected session's conversation, or the
   // new-session form. A session is never selected while the form is open.
   const [selected, setSelected] = useState<string | null>(null);
-  const [formOpen, setFormOpen] = useState(false);
+  const [formAsked, setFormOpen] = useState(false);
   const [conversation, setConversation] = useState<ConversationDoc | null>(null);
   const [conversationState, setConversationState] = useState<ConversationState>("loading");
   // The conversation is read a window at a time: the latest window, which
@@ -208,6 +212,44 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     setNames(workspaceNames(doc));
     setWorkspaces(doc);
   }, []);
+  // What the desktop app's setup check found failing or couldn't tell about,
+  // from the same document: the band under the top bar draws it. While an
+  // item is failing no session can start, so the page offers no way to the
+  // new-session form (the rail's button, the home view's, the chooser's
+  // Make a workspace, which opens the same form) and doesn't draw the form;
+  // one that was open gives way to the home view. An item that can't be told
+  // withholds nothing. The list, a conversation and its message box never
+  // look at this.
+  const setup = useMemo(() => setupItems(workspaces), [workspaces]);
+  const withheld = startsWithheld(workspaces);
+  const formOpen = formAsked && !withheld;
+  // checkAgain has the desktop app check the setup again, then the form read
+  // the workspaces document again (setupReads), which carries the result. A
+  // check the app refuses or fails changes nothing, and the document read
+  // then says what bunki-core was last told.
+  const [setupReads, setSetupReads] = useState(0);
+  const checkAgain = useMemo(
+    () =>
+      bridge === undefined
+        ? undefined
+        : async () => {
+            await bridge.recheck().catch(() => {});
+            setSetupReads((n) => n + 1);
+          },
+    [bridge],
+  );
+  const askedOnOpen = useRef(false);
+  useEffect(() => {
+    if (checkOnOpen && checkAgain !== undefined && !askedOnOpen.current) {
+      askedOnOpen.current = true;
+      void checkAgain();
+    }
+  }, [checkOnOpen, checkAgain]);
+  useEffect(() => {
+    if (withheld) {
+      setFormOpen(false);
+    }
+  }, [withheld]);
 
   // The rail arranged once per draw, in the rail's order, for the rail and
   // the home view alike.
@@ -625,6 +667,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     setStartedNotice(null);
     setFormOpen(true);
   }, [leave]);
+  // The ways to the form are handed out only while a session can start.
+  const offerForm = withheld ? undefined : openForm;
 
   // show selects a session and closes the form.
   const show = useCallback(
@@ -834,6 +878,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
           Refresh
         </button>
       </header>
+      <SetupBand items={setup} onCheckAgain={checkAgain} />
       <aside className="column tasks">
         <TaskList
           list={list}
@@ -849,9 +894,11 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
           notificationsOff={notifyOff}
           viewStore={viewStore}
           top={
-            <button type="button" className="rail-new" onClick={openForm}>
-              {NEW_SESSION}
-            </button>
+            offerForm !== undefined && (
+              <button type="button" className="rail-new" onClick={offerForm}>
+                {NEW_SESSION}
+              </button>
+            )
           }
         />
       </aside>
@@ -860,7 +907,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
         {/* The home view shows only while nothing is selected, so an entry
             always shows its session: there's no second click to send home. */}
         {choosing && !formOpen && (
-          <Chooser workspaces={workspaces} gone={gone ? root : null} onChoose={choose} onMake={openForm} />
+          <Chooser workspaces={workspaces} gone={gone ? root : null} onChoose={choose} onMake={offerForm} />
         )}
         {!choosing && selected === null && !formOpen && (
           <Home
@@ -868,7 +915,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             rail={rail}
             lost={lost}
             onSelect={show}
-            onNew={openForm}
+            onNew={offerForm}
             fetchFn={fetchFn}
             tick={tick}
             onRefused={onRefused}
@@ -926,7 +973,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
           The form stays mounted while another view shows: its fields, a
           make's progress and the workspaces document the rail names its
           workspaces from all live in it. hidden takes it out of the tab
-          order and away from assistive technology.
+          order and away from assistive technology. While a setup item is
+          failing it draws nothing (NewTask.tsx).
         */}
         <div className="form-view" hidden={!formOpen}>
           <NewTask
@@ -937,6 +985,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             onWorkspaces={gotWorkspaces}
             hidden={!formOpen}
             workspace={root}
+            setupReads={setupReads}
+            bridge={bridge}
           />
         </div>
       </main>

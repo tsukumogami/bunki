@@ -6,6 +6,11 @@
 # BUNKI_DOWNLOAD_BASE, with a checksums.txt made here, in a scratch HOME. It
 # never launches the app.
 #
+# Every run gets an environment built from nothing, so what an installer or
+# claude receives is what install.sh gave it and what a login shell adds. The
+# tools' installers and claude are stand-ins that record what they receive;
+# no case fetches a tool's real installer, but for --real-installers (below).
+#
 # On Linux the package is the .deb, found in the folder by its _amd64.deb
 # suffix: it's named by DEB_VERSION, not by the version given here. sudo,
 # apt-get and dpkg-query are stand-ins that record each call and keep the
@@ -19,8 +24,9 @@
 #
 # - a clean install runs `sudo apt-get install -y ./<deb>` from an
 #   owner-only folder, after the line about the password prompt, after
-#   which dpkg reports bunki installed; sudo runs nothing else; the download
-#   address is printed; a second install over the first works;
+#   which dpkg reports bunki installed; sudo runs nothing else but its own
+#   -v and -k; the download address is printed; a second install over the
+#   first works;
 # - --uninstall runs `sudo apt-get remove -y bunki` and keeps ~/.config/bunki,
 #   and --uninstall --purge removes that too; with the real apt, the remove
 #   prints no update-alternatives warning and leaves neither /usr/bin/bunki
@@ -43,17 +49,48 @@
 # - a tampered zip and a checksums.txt without it fail with nothing
 #   installed.
 #
-# On both: a niwa older than the minimum is reported, a new enough one
-# found, and neither stops the install; no shell startup file is written;
-# no sha256sum or shasum, a version that is neither a release's nor a
-# commit's, a plain-HTTP download address, --purge without --uninstall and
-# an unknown option are all refused.
+# On both: an unsupported system and an unsupported processor are refused
+# before any download; no sha256sum or shasum, a version that is neither a
+# release's nor a commit's, a plain-HTTP address for the package or for the
+# tools' installers, --purge without --uninstall, --app-only with --uninstall
+# and an unknown option are all refused; --app-only fetches no installer,
+# never runs claude and writes no shell startup file. For the tools and the
+# plugin, each named by its own heading below: a home with nothing, a second
+# run, one installer failing, an installer cut short, tools below, at and
+# above their minimums, an older copy found first, a tool the search doesn't
+# cover, the plugin command failing, no claude, and nothing an installer or
+# claude receives holding "bunki". --uninstall after the whole route leaves
+# the tools, the plugin and the startup files as they were.
 #
-# Usage: test-install.sh <folder holding the package for this system> <version>
+# Before any case, on both, it reads README.md: the command under each
+# system's heading must be the one the cases stand for (install.sh from the
+# latest release, piped to bash with no option), and the table under "What the
+# install changes" must hold the paths of the guide's table and the app's own
+# places, no more and no fewer. A read that finds nothing fails.
+#
+# With --real-installers it runs one case only: the whole route with the
+# tools' real installers from GitHub, and claude still a stand-in. It then
+# checks that the only files added, changed or removed in the home are ones
+# both the table under "What the script changes" in
+# docs/install/install-script.md and the README's table name, that the app's
+# own check passes every tool and the plugin, and that a second run skips them
+# all. It needs Node
+# 22.18 or later, and runs on GitHub Actions only, since it runs whatever the
+# tools' main branches hold; GITHUB_TOKEN, when set, is passed on for the
+# installers' release lookups.
+#
+# Usage: test-install.sh <folder holding the package for this system> <version> [--real-installers]
 set -euo pipefail
 
-if [ "$#" -ne 2 ]; then
-  echo "usage: test-install.sh <package folder> <version>" >&2
+real_installers=false
+if [ "$#" -eq 3 ] && [ "$3" = --real-installers ]; then
+  real_installers=true
+  if [ "${GITHUB_ACTIONS:-}" != true ]; then
+    echo "test-install: --real-installers runs on GitHub Actions only" >&2
+    exit 2
+  fi
+elif [ "$#" -ne 2 ]; then
+  echo "usage: test-install.sh <package folder> <version> [--real-installers]" >&2
   exit 2
 fi
 packages=$(cd "$1" && pwd)
@@ -104,7 +141,9 @@ if [ "$platform" = linux ] && [ "${BUNKI_TEST_APT:-}" = real ]; then
   fi
 fi
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/bunki-install-test.XXXXXX")
+# The name doesn't say bunki: the scratch homes are in here, and a case checks
+# that nothing an installer receives does.
+work=$(mktemp -d "${TMPDIR:-/tmp}/install-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 failures=0
 
@@ -123,24 +162,44 @@ mkdir "$serve"
 cp "$packages/$artifact" "$serve/"
 "$repo/packaging/checksums.sh" "$serve" > /dev/null
 
-# Stand-ins. $work/log holds a curl that records each call in $STUB_LOG and
-# runs the real one. $work/fake-apt holds sudo, apt-get and dpkg-query: sudo
-# records each call, fails when STUB_SUDO_FAIL=1, and otherwise runs the
-# command as the current user; apt-get records each call with the mode of
-# the folder it runs in, fails an install when STUB_APT_FAIL=1, and keeps
-# the package's state in $STUB_STATE; dpkg-query reads that state.
+# Stand-ins. $work/log holds a gh that records each call, and a curl that
+# records each call in $STUB_LOG and runs the real one, unless STUB_OFFLINE=1
+# and the address is https://, or STUB_CUT names the tool whose installer it's
+# fetching: that one arrives cut short, with curl's status for it.
+# $work/fake-apt holds sudo, apt-get and dpkg-query: sudo records each call,
+# fails when STUB_SUDO_FAIL=1, and otherwise runs the command as the current
+# user; apt-get records each call with the mode of the folder it runs in,
+# fails an install when STUB_APT_FAIL=1, and keeps the package's state in
+# $STUB_STATE; dpkg-query reads that state.
 real_curl=$(command -v curl)
-mkdir "$work/log" "$work/fake-apt" "$work/arm" "$work/sw14" "$work/sw15"
+mkdir "$work/log" "$work/fake-apt" "$work/arm" "$work/bsd" "$work/sw14" "$work/sw15"
 cat > "$work/log/curl" << EOF
 #!/bin/sh
 echo "curl \$*" >> "\$STUB_LOG"
+out="" previous="" url=""
+for arg in "\$@"; do
+  [ "\$previous" = -o ] && out=\$arg
+  previous=\$arg url=\$arg
+done
+case "\$url" in
+  https://*) [ "\${STUB_OFFLINE:-}" = 1 ] && exit 6 ;;
+  file://*/"\${STUB_CUT:-none}"/main/install.sh)
+    head -n 8 "\${url#file://}" > "\$out"
+    exit 18
+    ;;
+esac
 exec "$real_curl" "\$@"
+EOF
+cat > "$work/log/gh" << 'EOF'
+#!/bin/sh
+echo "gh $*" >> "$STUB_LOG"
+exit 1
 EOF
 cat > "$work/fake-apt/sudo" << 'EOF'
 #!/bin/sh
 echo "sudo $*" >> "$STUB_LOG"
 [ "${STUB_SUDO_FAIL:-}" = 1 ] && exit 1
-[ "$1" = -v ] && exit 0
+case "$1" in -v | -k) exit 0 ;; esac
 exec "$@"
 EOF
 cat > "$work/fake-apt/apt-get" << 'EOF'
@@ -170,9 +229,61 @@ case "$1" in
   *) echo Linux ;;
 esac
 EOF
+cat > "$work/bsd/uname" << 'EOF'
+#!/bin/sh
+case "$1" in
+  -m) echo x86_64 ;;
+  *) echo FreeBSD ;;
+esac
+EOF
 printf '#!/bin/sh\necho 14.6.1\n' > "$work/sw14/sw_vers"
 printf '#!/bin/sh\necho 15.1\n' > "$work/sw15/sw_vers"
-chmod +x "$work/log/curl" "$work/fake-apt"/* "$work/arm/uname" "$work/sw14/sw_vers" "$work/sw15/sw_vers"
+chmod +x "$work/log"/* "$work/fake-apt"/* "$work/arm/uname" "$work/bsd/uname" "$work/sw14/sw_vers" "$work/sw15/sw_vers"
+
+# The tools' installers, served as $tools/<name>/main/install.sh. Each records
+# the shell that runs it and everything it receives, then does what the real
+# one does in outline: puts the tool at version 99.0.0 in ~/.<name>/bin and
+# adds a line to the shell startup files, once. STUB_FAIL names tools whose
+# installer stops before it installs anything, and STUB_NO_RC=1 leaves the
+# startup files alone.
+tools="$work/tools"
+for name in niwa koto shirabe; do
+  mkdir -p "$tools/$name/main"
+  {
+    printf '#!/bin/sh\nname=%s\n' "$name"
+    cat << 'EOF'
+echo "installer $name shell=$(ps -o comm= -p $$ | sed 's|.*/||; s/^-//') args=$#" >> "$STUB_LOG"
+{
+  env
+  pwd
+  echo "$0 $*"
+} > "$STUB_STATE/received.$name"
+case " ${STUB_FAIL:-} " in *" $name "*)
+  echo "$name: no release found" >&2
+  exit 1
+  ;;
+esac
+mkdir -p "$HOME/.$name/bin"
+{
+  echo '#!/bin/sh'
+  if [ "$name" = koto ]; then
+    # koto's version comes from its JSON alone, as the app reads it.
+    echo '[ "$*" = "version --json" ] || exit 2'
+    echo 'echo "{\"commit\":\"0000000\",\"version\":\"99.0.0\"}"'
+  else
+    echo '[ "$*" = --version ] || exit 2'
+    echo "echo '$name 99.0.0'"
+  fi
+} > "$HOME/.$name/bin/$name"
+chmod +x "$HOME/.$name/bin/$name"
+echo "export PATH=\"$HOME/.$name/bin:\$PATH\"" > "$HOME/.$name/env"
+[ "${STUB_NO_RC:-}" = 1 ] && exit 0
+for rc in .zshenv .bashrc .bash_profile; do
+  grep -qsF ".$name/env" "$HOME/$rc" || printf '\n# %s\n. "%s"\n' "$name" "$HOME/.$name/env" >> "$HOME/$rc"
+done
+EOF
+  } > "$tools/$name/main/install.sh"
+done
 
 system_path=/usr/bin:/bin:/usr/sbin:/sbin
 fake_path="$work/log:$work/fake-apt:$system_path"
@@ -204,8 +315,7 @@ path_without() {
 }
 
 # A scratch HOME, call log and package state per case, exported for the
-# stand-ins. XDG variables from the caller would point outside the HOME, so
-# they're unset for every run.
+# stand-ins.
 new_case() {
   h=$(mktemp -d "$work/home.XXXXXX")
   export STUB_LOG="$h.log" STUB_STATE="$h.state"
@@ -214,16 +324,25 @@ new_case() {
 }
 
 # run_installer <home> <base> <output file> [args...]: runs install.sh as
-# `curl ... | bash` would, with HOME, PATH and the BUNKI_ variables set by
-# the test, and extra VAR=value pairs from EXTRA_ENV. PATH is TEST_PATH, the
-# system's with the stand-ins in front by default, so a niwa the caller has
-# installed isn't found through it.
+# `curl ... | bash` would, in an environment holding HOME, PATH, SHELL,
+# TMPDIR, the stand-ins' STUB_ variables, the BUNKI_ variables set by the test
+# and extra VAR=value pairs from EXTRA_ENV, and nothing of the caller's. PATH
+# is TEST_PATH, the system's with the stand-ins in front by default. The tools'
+# installers come from TOOLS_BASE, the stand-ins by default; "real" leaves
+# install.sh its own address.
 run_installer() {
-  local h=$1 base=$2 out=$3
+  local h=$1 base=$2 out=$3 name
+  local vars=()
   shift 3
+  for name in $(compgen -v STUB_); do
+    vars+=("$name=${!name}")
+  done
+  if [ "${TOOLS_BASE:-}" != real ]; then
+    vars+=("BUNKI_TOOL_INSTALLER_BASE=${TOOLS_BASE:-file://$tools}")
+  fi
   # shellcheck disable=SC2086 # EXTRA_ENV is a list of VAR=value words
-  env -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u BUNKI_VERSION -u BUNKI_DOWNLOAD_BASE \
-    HOME="$h" PATH="${TEST_PATH:-$fake_path}" BUNKI_VERSION="${BUNKI_VERSION_OVERRIDE:-$version}" BUNKI_DOWNLOAD_BASE="$base" ${EXTRA_ENV:-} \
+  env -i HOME="$h" PATH="${TEST_PATH:-$fake_path}" SHELL="${SHELL:-/bin/bash}" TMPDIR="${TMPDIR:-/tmp}" "${vars[@]}" \
+    BUNKI_VERSION="${BUNKI_VERSION_OVERRIDE:-$version}" BUNKI_DOWNLOAD_BASE="$base" ${EXTRA_ENV:-} \
     bash -s -- "$@" < "$installer" > "$out" 2>&1
 }
 
@@ -239,12 +358,14 @@ deb_installed() {
 
 # expect_installed <home> [fake|real]
 expect_installed() {
-  local h=$1 mode=${2:-fake} rc
+  local h=$1 mode=${2:-fake} leftover
   if [ "$platform" = macos ]; then
     local app="$h/Applications/bunki.app"
     if [ -d "$app" ] && [ ! -L "$app" ]; then pass "bunki.app is a real folder in ~/Applications"; else fail "$app isn't a real folder"; fi
     if codesign --verify --deep --strict "$app"; then pass "the installed bunki.app's signature verifies"; else fail "the installed bunki.app's signature doesn't verify"; fi
-    if codesign -dv "$app" 2>&1 | grep -qx 'Signature=adhoc'; then pass "the installed bunki.app is ad-hoc signed"; else fail "the installed bunki.app isn't ad-hoc signed"; fi
+    # grep reads all of codesign's output: with -q it could stop early, and
+    # pipefail would then report codesign's SIGPIPE.
+    if codesign -dv "$app" 2>&1 | grep -x 'Signature=adhoc' > /dev/null; then pass "the installed bunki.app is ad-hoc signed"; else fail "the installed bunki.app isn't ad-hoc signed"; fi
     [ -x "$app/Contents/Resources/bunki-core" ] && pass "bunki-core is in the installed app" || fail "bunki-core is missing from the installed app"
     for leftover in "$h/Applications"/.bunki.installing.*; do
       [ -e "$leftover" ] && fail "a staging folder was left: $leftover"
@@ -255,10 +376,79 @@ expect_installed() {
       [ -x /opt/bunki/bunki ] && pass "/opt/bunki/bunki is there" || fail "/opt/bunki/bunki is missing"
     fi
   fi
-  for rc in .bashrc .bash_profile .profile .zshrc .zshenv .zprofile .config/fish/config.fish; do
-    [ -e "$h/$rc" ] && fail "install.sh wrote $h/$rc"
-  done
   return 0
+}
+
+# expect_app_only <home> <output file>: the run installed the app and nothing
+# else: no installer fetched, no claude, no startup file, one closing line.
+expect_app_only() {
+  local h=$1 out=$2 rc
+  for rc in .bashrc .bash_profile .profile .zshrc .zshenv .zprofile .config/fish/config.fish; do
+    [ -e "$h/$rc" ] && fail "--app-only wrote $h/$rc"
+  done
+  grep -Eq '^(installer|claude|gh) |/main/install\.sh' "$STUB_LOG" && fail "--app-only fetched or ran more than the app" || pass "--app-only fetches no installer and never runs claude"
+  expect_closing "$out" "app       installed  $app_version"
+}
+
+# expect_closing <output file> <line>...: the output's closing lines are
+# exactly these, in this order, and the last line of all names the README's
+# next step.
+expect_closing() {
+  local out=$1
+  shift
+  sed -n 's/^bunki: //p' "$out" | grep -E '^(app|niwa|koto|shirabe|plugin) +(installed|updated|skipped|failed)( |$)' > "$work/closing" || true
+  printf '%s\n' "$@" > "$work/expected"
+  if diff "$work/expected" "$work/closing" > "$work/closing.diff"; then
+    pass "the closing lines are right"
+  else
+    fail "the closing lines are wrong (< expected, > printed):"
+    cat "$work/closing.diff" >&2
+  fi
+  tail -n 1 "$out" | grep -qxF 'bunki: next: open bunki from your applications (README, "Start your first task")' && pass "the last line names the next step" || fail "the last line doesn't name the next step"
+}
+
+# snapshot <home>: every file and link in a home, with each file's checksum.
+snapshot() {
+  (
+    cd "$1"
+    find . -type f -exec cksum {} +
+    find . -type l -exec sh -c 'for link; do echo "$link -> $(readlink "$link")"; done' sh {} +
+  ) | LC_ALL=C sort
+}
+
+# make_tool <folder> <name> <version>: a tool that prints that version.
+make_tool() {
+  mkdir -p "$1"
+  if [ "$2" = koto ]; then
+    printf '#!/bin/sh\n[ "$*" = "version --json" ] || exit 2\necho "{\\"version\\":\\"%s\\"}"\n' "$3" > "$1/koto"
+  else
+    printf '#!/bin/sh\n[ "$*" = --version ] || exit 2\necho "%s %s"\n' "$2" "$3" > "$1/$2"
+  fi
+  chmod +x "$1/$2"
+}
+
+# make_claude <home>: a claude in ~/.local/bin that records each call and what
+# it receives, and writes the installed-plugins record on a plugin install.
+# STUB_CLAUDE=fail makes every plugin command fail, and STUB_CLAUDE=silent
+# makes the install succeed without a record.
+make_claude() {
+  mkdir -p "$1/.local/bin"
+  cat > "$1/.local/bin/claude" << 'EOF'
+#!/bin/sh
+{
+  env
+  pwd
+  echo "$0 $*"
+} >> "$STUB_STATE/received.claude"
+[ "$*" = --version ] && echo "99.0.0 (Claude Code)" && exit 0
+echo "claude $*" >> "$STUB_LOG"
+[ "${STUB_CLAUDE:-}" = fail ] && exit 1
+[ "$1 $2" = "plugin install" ] && [ "${STUB_CLAUDE:-}" != silent ] || exit 0
+dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins"
+mkdir -p "$dir"
+printf '{"version":2,"plugins":{"%s":[{"scope":"user","installPath":"%s/cache/shirabe"}]}}\n' "$3" "$dir" > "$dir/installed_plugins.json"
+EOF
+  chmod +x "$1/.local/bin/claude"
 }
 
 # expect_not_installed <home> [fake|real]
@@ -293,12 +483,6 @@ app_data() {
   fi
 }
 
-fake_niwa() {
-  mkdir -p "$1/.tsuku/bin"
-  printf '#!/bin/sh\necho "niwa %s"\n' "$2" > "$1/.tsuku/bin/niwa"
-  chmod +x "$1/.tsuku/bin/niwa"
-}
-
 # old_copy <data home>: lays out the per-user copy an earlier install.sh
 # unpacked, and prints its paths.
 old_copy() {
@@ -311,54 +495,193 @@ old_copy() {
 
 base="file://$serve"
 
-# The niwa minimum, read from the package's toolkit-minimums as install.sh
-# reads it, and a version one step below it.
+# readme_command <heading>: the lines of the first bash block under that
+# heading of the README, before the next heading of any level.
+readme_command() {
+  awk -v heading="$1" '
+    !block && /^#+ / { on = ($0 == heading); next }
+    on && !done && $0 == "```bash" { block = 1; next }
+    block && $0 == "```" { block = 0; done = 1; next }
+    block { print }' "$repo/README.md"
+}
+
+# table_paths <file> <heading>: the path in the first column of each row of
+# the table under that heading, sorted.
+table_paths() {
+  awk -v heading="$2" '/^#+ / { on = ($0 == heading) } on && /^\| `/ { print $2 }' "$1" | LC_ALL=C sort
+}
+
+echo "== the README's command and list of changed files"
+# run_installer runs install.sh as this command would once curl has fetched
+# it, so the cases below say nothing about any other command.
+route_command='curl -fsSL https://github.com/tsukumogami/bunki/releases/latest/download/install.sh | bash'
+for heading in "### Ubuntu" "### macOS"; do
+  command=$(readme_command "$heading")
+  if [ -z "$command" ]; then
+    fail "the README has no command under \"$heading\""
+  elif [ "$command" = "$route_command" ]; then
+    pass "the README's command under \"$heading\" is the one the cases stand for"
+  else
+    fail "the README's command under \"$heading\" isn't the one the cases stand for: $command"
+  fi
+done
+table_paths "$repo/docs/install/install-script.md" "## What the script changes" > "$work/guide-table"
+table_paths "$repo/README.md" "### What the install changes" > "$work/readme-table"
+[ -s "$work/guide-table" ] && pass "the guide's table names files" || fail "no table under \"What the script changes\" in docs/install/install-script.md"
+[ -s "$work/readme-table" ] && pass "the README's table names files" || fail "no table under \"What the install changes\" in README.md"
+# The guide's table leaves out the app itself, which the README's has.
+# shellcheck disable=SC2016 # the backquotes are the tables' own
+{ cat "$work/guide-table"; printf '%s\n' '`/opt/bunki`' '`~/Applications/bunki.app`'; } | LC_ALL=C sort > "$work/route-table"
+if diff "$work/route-table" "$work/readme-table" > "$work/table.diff"; then
+  pass "the README's table names the guide's paths and the app's"
+else
+  fail "the README's table differs from the guide's paths and the app's (< missing from the README, > only in the README):"
+  cat "$work/table.diff" >&2
+fi
+
+# The version the closing line gives: the one in the package's name, where a
+# .deb writes a release's first '-' as '~'.
 if [ "$platform" = macos ]; then
+  app_version=$version
   minimums=$(unzip -p "$serve/$artifact" bunki.app/Contents/Resources/toolkit-minimums)
 else
+  app_version=${artifact#bunki_}
+  app_version=${app_version%_amd64.deb}
+  app_version=${app_version/\~/-}
   minimums=$(dpkg-deb --fsys-tarfile "$serve/$artifact" | tar -xOf - ./opt/bunki/resources/toolkit-minimums)
 fi
-minimum=$(printf '%s\n' "$minimums" | awk '$1 == "niwa" { print $2; exit }')
-[ -n "$minimum" ] || fail "the package's toolkit-minimums has no niwa line"
-IFS=. read -r major minor patch << EOF
-$minimum
+
+# minimum_of <name>: a tool's minimum in the package's toolkit-minimums.
+minimum_of() {
+  printf '%s\n' "$minimums" | awk -v n="$1" '$1 == n { print $2; exit }'
+}
+
+# below <version>: a version one step below it.
+below() {
+  local major minor patch
+  IFS=. read -r major minor patch << EOF
+$1
 EOF
-if [ "$patch" -gt 0 ]; then
-  too_old="$major.$minor.$((patch - 1))"
-elif [ "$minor" -gt 0 ]; then
-  too_old="$major.$((minor - 1)).999"
-else
-  too_old="$((major - 1)).999.999"
+  if [ "$patch" -gt 0 ]; then
+    echo "$major.$minor.$((patch - 1))"
+  elif [ "$minor" -gt 0 ]; then
+    echo "$major.$((minor - 1)).999"
+  else
+    echo "$((major - 1)).999.999"
+  fi
+}
+niwa_min=$(minimum_of niwa) koto_min=$(minimum_of koto) shirabe_min=$(minimum_of shirabe)
+if [ -z "$niwa_min" ] || [ -z "$koto_min" ] || [ -z "$shirabe_min" ]; then
+  echo "test-install: the package's toolkit-minimums lacks a tool:" >&2
+  printf '%s\n' "$minimums" >&2
+  exit 2
 fi
-echo "niwa minimum $minimum from the package; $too_old is too old"
+
+# The closing lines' commands, as the app's pages give them
+# (desktop/test/toolcheck.test.mjs holds install.sh to those).
+run_niwa='run: curl -fsSL https://raw.githubusercontent.com/tsukumogami/niwa/main/install.sh | sh'
+run_koto='run: curl -fsSL https://raw.githubusercontent.com/tsukumogami/koto/main/install.sh | bash'
+run_shirabe='run: curl -fsSL https://raw.githubusercontent.com/tsukumogami/shirabe/main/install.sh | bash'
+run_plugin='run: claude plugin marketplace add "tsukumogami/shirabe" --scope user && claude plugin install shirabe@shirabe --scope user'
+
+# install.sh searches the folders the login shell adds and the system's, which
+# a scratch HOME doesn't replace. A tool there would change what the cases
+# find, and a claude there would be a real one.
+login=$(if [ "$platform" = macos ]; then dscl . -read "/Users/$(id -un)" UserShell | awk '{ print $2 }'; else getent passwd "$(id -un)" | cut -d: -f7; fi)
+mkdir "$work/empty-home"
+# shellcheck disable=SC2016 # the login shell expands $PATH
+login_path=$(env -i HOME="$work/empty-home" PATH="$system_path" "${login:-/bin/sh}" -l -i -c 'printf "\n%s\n" "$PATH"' < /dev/null 2> /dev/null | tail -n 1 || true)
+while IFS= read -r dir; do
+  for name in niwa koto shirabe claude; do
+    if [ -x "$dir/$name" ]; then
+      echo "test-install: $dir/$name is installed for the whole system, so the cases can't be run here" >&2
+      exit 2
+    fi
+  done
+done << EOF
+$(printf '%s\n' "$login_path:$system_path:/usr/local/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/sbin" | tr ':' '\n' | grep '^/')
+EOF
+
+if [ "$real_installers" = true ]; then
+  echo "== the whole route with the tools' real installers"
+  route_path=$system_path
+  [ "$platform" = linux ] && [ "$real_apt" = false ] && route_path=$fake_path
+  new_case
+  make_claude "$h"
+  snapshot "$h" > "$work/before"
+  export TOOLS_BASE=real
+  if TEST_PATH=$route_path EXTRA_ENV="${GITHUB_TOKEN:+GITHUB_TOKEN=$GITHUB_TOKEN}" run_installer "$h" "$base" "$work/real1"; then pass "the route exits 0"; else fail "the route failed"; fi
+  cat "$work/real1"
+  snapshot "$h" > "$work/after"
+  # A changed file is reported as the tables name it, by its first folder, or
+  # as the app's own path, which the guide's table leaves out.
+  LC_ALL=C comm -3 "$work/before" "$work/after" | tr -d '\t' | sed 's|^[^.]*\./||' | awk -F/ '$1 == "Applications" { print $1 "/" $2; next } { print $1 }' | sort -u > "$work/changed"
+  [ -s "$work/changed" ] && pass "the route changed files in the home" || fail "the route changed no file in the home"
+  while IFS= read -r path; do
+    grep -qxF "\`~/$path\`" "$work/route-table" && pass "the guide's table names ~/$path, or it's the app itself" || fail "the route changed ~/$path, which isn't the app and which the table in docs/install/install-script.md doesn't name"
+    grep -qxF "\`~/$path\`" "$work/readme-table" && pass "the README's table names ~/$path" || fail "the route changed ~/$path, which the table in README.md doesn't name"
+  done < "$work/changed"
+  for name in niwa koto shirabe plugin; do
+    grep -Eq "^bunki: $name +installed" "$work/real1" && pass "$name is reported installed" || fail "$name isn't reported installed"
+  done
+  # The app's own check, started as a launcher would start it.
+  if env -i HOME="$h" PATH=/usr/bin:/bin "$(command -v node)" --input-type=module -e '
+    const { findToolkit } = await import(process.argv[1]);
+    const kit = await findToolkit({ ...process.env });
+    let bad = 0;
+    for (const t of [...kit.tools, { name: "plugin", ...kit.plugin }]) {
+      console.log(t.name, t.problem, t.version ?? "", t.path ?? t.record ?? "");
+      if (t.problem !== "ok") bad++;
+    }
+    process.exit(bad === 0 ? 0 : 1);
+  ' "file://$repo/desktop/src/main/toolkit.ts"; then pass "the app's own check accepts every tool and the plugin"; else fail "the app's own check refuses what the route installed"; fi
+  if TEST_PATH=$route_path EXTRA_ENV="${GITHUB_TOKEN:+GITHUB_TOKEN=$GITHUB_TOKEN}" run_installer "$h" "$base" "$work/real2"; then pass "a second run exits 0"; else fail "the second run failed"; fi
+  cat "$work/real2"
+  for name in niwa koto shirabe plugin; do
+    grep -Eq "^bunki: $name +skipped" "$work/real2" && pass "$name is skipped the second time" || fail "$name isn't skipped the second time"
+  done
+  snapshot "$h" > "$work/again"
+  diff "$work/after" "$work/again" && pass "the second run leaves every file as it was" || fail "the second run changed files"
+  if [ "$real_apt" = true ]; then
+    TEST_PATH=$route_path run_installer "$h" "$base" "$work/real3" --uninstall || fail "--uninstall failed"
+  fi
+  if [ "$failures" -ne 0 ]; then
+    echo "test-install: $failures check(s) failed" >&2
+    exit 1
+  fi
+  echo "test-install: the real installers' route passed for $artifact"
+  exit 0
+fi
 
 if [ "$real_apt" = true ]; then main_mode=real; else main_mode=fake; fi
 
 echo "== install, reinstall, uninstall ($main_mode apt)"
 new_case
-if TEST_PATH=$main_path run_installer "$h" "$base" "$work/out1"; then pass "install exits 0"; else fail "install failed:"; cat "$work/out1" >&2; fi
+if TEST_PATH=$main_path run_installer "$h" "$base" "$work/out1" --app-only; then pass "install exits 0"; else fail "install failed:"; cat "$work/out1" >&2; fi
 cat "$work/out1"
 expect_installed "$h" "$main_mode"
+expect_app_only "$h" "$work/out1"
 grep -qF "downloading from BUNKI_DOWNLOAD_BASE: $base" "$work/out1" && pass "the download address is printed" || fail "the download address isn't printed"
 if [ "$platform" = linux ]; then
   grep -q 'about to ask for an administrator password' "$work/out1" && pass "the password prompt is announced" || fail "the password prompt isn't announced"
   if [ "$real_apt" = false ]; then
     grep -qxF "apt-get install -y ./$artifact mode=700" "$STUB_LOG" && pass "apt-get installs ./$artifact from an owner-only folder" || { fail "apt-get wasn't run as install -y ./$artifact from a 0700 folder:"; cat "$STUB_LOG" >&2; }
-    others=$(grep '^sudo ' "$STUB_LOG" | grep -vxF "sudo -v" | grep -vxF "sudo apt-get install -y ./$artifact" || true)
-    [ -z "$others" ] && pass "sudo runs only the credential check and apt-get install" || fail "sudo ran something else: $others"
+    others=$(grep '^sudo ' "$STUB_LOG" | grep -vxF -e "sudo -v" -e "sudo -k" | grep -vxF "sudo apt-get install -y ./$artifact" || true)
+    [ -z "$others" ] && pass "sudo runs only its own -v and -k and apt-get install" || fail "sudo ran something else: $others"
   fi
   [ ! -e "$h/.local/share/bunki" ] && pass "nothing is unpacked under ~/.local/share" || fail "the install wrote ~/.local/share/bunki"
 fi
 if [ "$platform" = macos ]; then
   grep -q '^sudo' "$STUB_LOG" && fail "the macOS install ran sudo" || pass "the macOS install runs no sudo"
 fi
-if TEST_PATH=$main_path run_installer "$h" "$base" "$work/out2"; then pass "a second install over the first exits 0"; else fail "the second install failed:"; cat "$work/out2" >&2; fi
+if TEST_PATH=$main_path run_installer "$h" "$base" "$work/out2" --app-only; then pass "a second install over the first exits 0"; else fail "the second install failed:"; cat "$work/out2" >&2; fi
 expect_installed "$h" "$main_mode"
 mkdir -p "$(app_data "$h")"
 touch "$(app_data "$h")/kept"
 if TEST_PATH=$main_path run_installer "$h" "$base" "$work/out3" --uninstall; then pass "--uninstall exits 0"; else fail "--uninstall failed:"; cat "$work/out3" >&2; fi
 cat "$work/out3"
 expect_not_installed "$h" "$main_mode"
+grep -q 'niwa, koto, shirabe and the shirabe plugin stay' "$work/out3" && pass "--uninstall says the tools and the plugin stay" || fail "--uninstall doesn't say the tools and the plugin stay"
 if [ "$platform" = linux ] && [ "$real_apt" = false ]; then
   grep -qx "sudo apt-get remove -y bunki" "$STUB_LOG" && pass "--uninstall runs sudo apt-get remove -y bunki" || fail "--uninstall didn't run sudo apt-get remove -y bunki"
 fi
@@ -374,27 +697,13 @@ if TEST_PATH=$main_path run_installer "$h" "$base" "$work/out4" --uninstall --pu
 [ -e "$(app_data "$h")" ] && fail "--purge left $(app_data "$h")" || pass "--purge removes the app's data"
 grep -qF "bunki isn't installed here; removing any of its data that's left." "$work/out4" && pass "--purge after --uninstall says it's removing the data that's left" || fail "--purge after --uninstall doesn't say it's removing the data that's left"
 
-echo "== niwa too old, then new enough"
-new_case
-fake_niwa "$h" "$too_old"
-if run_installer "$h" "$base" "$work/out5"; then pass "install with an old niwa exits 0"; else fail "install with an old niwa failed:"; cat "$work/out5" >&2; fi
-cat "$work/out5"
-grep -q "$h/.tsuku/bin/niwa is $too_old" "$work/out5" && pass "the old niwa is reported" || fail "the old niwa isn't reported"
-grep -q "$minimum" "$work/out5" && pass "the report names the minimum $minimum" || fail "the report doesn't name the minimum $minimum"
-expect_installed "$h"
-fake_niwa "$h" 99.0.0
-if run_installer "$h" "$base" "$work/out6"; then pass "install with a new niwa exits 0"; else fail "install with a new niwa failed:"; cat "$work/out6" >&2; fi
-grep -q "found niwa 99.0.0 at $h/.tsuku/bin/niwa" "$work/out6" && pass "a new enough niwa is found" || fail "the new niwa isn't reported as found"
-run_installer "$h" "$base" "$work/out7" --uninstall || fail "--uninstall failed"
-expect_not_installed "$h"
-
 if [ "$platform" = linux ]; then
   echo "== an old per-user copy"
   new_case
   old_copy "$h/.local/share" > "$work/old-paths"
   mkdir -p "$h/.config/bunki"
   touch "$h/.config/bunki/kept"
-  if run_installer "$h" "$base" "$work/out8"; then pass "install over an old per-user copy exits 0"; else fail "install over an old per-user copy failed:"; cat "$work/out8" >&2; fi
+  if run_installer "$h" "$base" "$work/out8" --app-only; then pass "install over an old per-user copy exits 0"; else fail "install over an old per-user copy failed:"; cat "$work/out8" >&2; fi
   cat "$work/out8"
   while IFS= read -r path; do
     grep -qxF "bunki: removed $path" "$work/out8" && pass "the install says it removed $path" || fail "the install doesn't say it removed $path"
@@ -406,7 +715,7 @@ if [ "$platform" = linux ]; then
   echo "== an old per-user copy under XDG_DATA_HOME"
   new_case
   old_copy "$h/xdg-data" > "$work/old-paths"
-  if EXTRA_ENV="XDG_DATA_HOME=$h/xdg-data" run_installer "$h" "$base" "$work/out9"; then pass "install with XDG_DATA_HOME exits 0"; else fail "install with XDG_DATA_HOME failed:"; cat "$work/out9" >&2; fi
+  if EXTRA_ENV="XDG_DATA_HOME=$h/xdg-data" run_installer "$h" "$base" "$work/out9" --app-only; then pass "install with XDG_DATA_HOME exits 0"; else fail "install with XDG_DATA_HOME failed:"; cat "$work/out9" >&2; fi
   while IFS= read -r path; do
     grep -qxF "bunki: removed $path" "$work/out9" && pass "the install says it removed $path" || fail "the install doesn't say it removed $path"
     if [ -e "$path" ] || [ -L "$path" ]; then fail "$path is still there"; fi
@@ -430,18 +739,28 @@ if [ "$platform" = linux ]; then
   expect_no_download "a failing sudo"
   expect_not_installed "$h"
   new_case
-  if TEST_PATH="$work/arm:$fake_path" run_installer "$h" "$base" "$work/out12"; then fail "install.sh went on with an aarch64 uname"; else pass "an aarch64 Linux is refused"; fi
-  cat "$work/out12"
-  grep -q 'Ubuntu x86-64' "$work/out12" && pass "the refusal names the supported systems" || fail "the refusal doesn't name the supported systems"
-  expect_no_download "an aarch64 Linux"
-  expect_no_apt "an aarch64 Linux"
-  new_case
   path_without "$work/noapt-bin" apt-get sudo dpkg-query curl
   if TEST_PATH="$work/log:$work/noapt-bin" run_installer "$h" "$base" "$work/out13"; then fail "install.sh went on without apt-get"; else pass "a PATH without apt-get is refused"; fi
   cat "$work/out13"
   grep -q "installs bunki through apt" "$work/out13" && grep -q 'tsuku' "$work/out13" && pass "the refusal says it installs through apt and names the other routes" || fail "the refusal doesn't explain the apt route"
   expect_no_download "a PATH without apt-get"
 fi
+
+# refuse_platform <what> <stand-in uname's folder> <what it prints>
+refuse_platform() {
+  new_case
+  if TEST_PATH="$2:$fake_path" run_installer "$h" "$base" "$work/out12"; then fail "install.sh went on on $1"; else pass "$1 is refused"; fi
+  cat "$work/out12"
+  grep -qF "$3" "$work/out12" && pass "the refusal names what was found" || fail "the refusal doesn't name $3"
+  grep -q 'macOS 15 or later (Apple Silicon or Intel) and on Ubuntu x86-64' "$work/out12" && pass "the refusal names the supported systems" || fail "the refusal doesn't name the supported systems"
+  expect_no_download "$1"
+  expect_no_apt "$1"
+  [ -z "$(ls -A "$h")" ] && pass "$1 changes nothing" || fail "$1 changed the home"
+}
+echo "== an unsupported processor"
+refuse_platform "an aarch64 Linux" "$work/arm" "Linux on aarch64"
+echo "== an unsupported system"
+refuse_platform "FreeBSD" "$work/bsd" "FreeBSD on x86_64"
 
 echo "== a tampered package"
 tampered="$work/tampered"
@@ -454,6 +773,7 @@ cat "$work/out14"
 grep -q "SHA-256 of $artifact" "$work/out14" && pass "the failure names the checksum" || fail "the failure doesn't name the checksum"
 expect_not_installed "$h"
 expect_no_apt "a tampered package"
+grep -q '/main/install\.sh' "$STUB_LOG" && fail "a tampered package went on to the tools" || pass "a tampered package stops before any tool"
 
 echo "== a checksums.txt without the package"
 nosum="$work/nosum"
@@ -487,7 +807,7 @@ if [ "$platform" = macos ]; then
   expect_no_download "macOS 14"
   expect_not_installed "$h"
   new_case
-  if TEST_PATH="$work/sw15:$fake_path" run_installer "$h" "$base" "$work/out18"; then pass "macOS 15 is accepted"; else fail "install on macOS 15 failed:"; cat "$work/out18" >&2; fi
+  if TEST_PATH="$work/sw15:$fake_path" run_installer "$h" "$base" "$work/out18" --app-only; then pass "macOS 15 is accepted"; else fail "install on macOS 15 failed:"; cat "$work/out18" >&2; fi
   expect_installed "$h"
   grep -q '^sudo' "$STUB_LOG" && fail "the macOS 15 install ran sudo" || pass "the macOS 15 install runs no sudo"
 fi
@@ -518,12 +838,202 @@ else
 fi
 expect_no_download "a plain-HTTP address"
 expect_not_installed "$h"
-
-echo "== refused options"
 new_case
-run_installer "$h" "$base" "$work/out20" --purge && fail "--purge alone was accepted" || pass "--purge alone is refused"
-run_installer "$h" "$base" "$work/out21" --bogus && fail "an unknown option was accepted" || pass "an unknown option is refused"
+if TOOLS_BASE=http://127.0.0.1:9 run_installer "$h" "$base" "$work/out-http"; then
+  fail "a plain-HTTP address for the tools' installers was accepted"
+else
+  grep -q 'BUNKI_TOOL_INSTALLER_BASE must be an https:// or file://' "$work/out-http" && pass "a plain-HTTP address for the tools' installers is refused" || { fail "the tools' plain-HTTP address failed for another reason:"; cat "$work/out-http" >&2; }
+fi
+expect_no_download "a plain-HTTP address for the tools' installers"
 expect_not_installed "$h"
+
+echo "== refused options, and --help"
+# refuse_options <what it says> <option>...
+refuse_options() {
+  local said=$1
+  shift
+  if run_installer "$h" "$base" "$work/out20" "$@"; then
+    fail "$* was accepted"
+  else
+    grep -qF -e "$said" "$work/out20" && pass "$* is refused" || { fail "$* failed for another reason:"; cat "$work/out20" >&2; }
+  fi
+}
+new_case
+refuse_options "--purge goes with --uninstall" --purge
+refuse_options "--app-only goes with an install" --app-only --uninstall
+refuse_options "unknown option '--bogus'" --bogus
+run_installer "$h" "$base" "$work/help" --help && pass "--help exits 0" || fail "--help failed"
+grep -q -e '--app-only  *install bunki alone' "$work/help" && pass "--help describes --app-only" || fail "--help doesn't describe --app-only"
+grep -q 'add a line to your shell startup files' "$work/help" && pass "--help says the tools' installers edit startup files" || fail "--help doesn't say the tools' installers edit startup files"
+expect_no_download "a refused option or --help"
+expect_not_installed "$h"
+
+# route <exit status> <output file> [args...]: runs the whole route in $h and
+# checks its exit status.
+route() {
+  local want=$1 out=$2 status=0
+  shift 2
+  run_installer "$h" "$base" "$out" "$@" || status=$?
+  cat "$out"
+  [ "$status" -eq "$want" ] && pass "exits $want" || fail "exited $status, not $want"
+}
+
+# expect_calls <line>...: the installers and claude ran exactly so, in order.
+expect_calls() {
+  printf '%s\n' "$@" > "$work/expected"
+  grep -E '^(installer|claude|gh) ' "$STUB_LOG" > "$work/calls" || true
+  if diff "$work/expected" "$work/calls" > "$work/calls.diff"; then
+    pass "the installers and claude ran as expected"
+  else
+    fail "the installers and claude didn't run as expected (< expected, > ran):"
+    cat "$work/calls.diff" >&2
+  fi
+}
+ran_niwa='installer niwa shell=sh args=0'
+ran_koto='installer koto shell=bash args=0'
+ran_shirabe='installer shirabe shell=bash args=0'
+ran_marketplace='claude plugin marketplace add tsukumogami/shirabe --scope user'
+ran_plugin='claude plugin install shirabe@shirabe --scope user'
+
+echo "== a home with nothing"
+new_case
+make_claude "$h"
+route 0 "$work/t1"
+expect_installed "$h"
+expect_calls "$ran_niwa" "$ran_koto" "$ran_shirabe" "$ran_marketplace" "$ran_plugin"
+expect_closing "$work/t1" "app       installed  $app_version" "niwa      installed  99.0.0" "koto      installed  99.0.0" "shirabe   installed  99.0.0" "plugin    installed"
+[ "$(grep -cF "BUNKI_TOOL_INSTALLER_BASE: file://$tools" "$work/t1")" -eq 2 ] && pass "the installers' address is printed before the first fetch and at the end" || fail "the installers' address isn't printed twice"
+if [ "$platform" = linux ]; then
+  dropped=$(grep -n '^sudo -k$' "$STUB_LOG" | head -n 1 | cut -d: -f1 || true)
+  fetched=$(grep -n '/main/install\.sh' "$STUB_LOG" | head -n 1 | cut -d: -f1 || true)
+  last=$(grep -n '^sudo ' "$STUB_LOG" | tail -n 1 | cut -d: -f1 || true)
+  [ -n "$dropped" ] && [ "$dropped" -lt "$fetched" ] && [ "$dropped" -eq "$last" ] && pass "sudo -k is sudo's last call, before anything is fetched for a tool" || { fail "sudo -k isn't sudo's last call before the tools:"; cat "$STUB_LOG" >&2; }
+else
+  grep -q '^sudo' "$STUB_LOG" && fail "the macOS route ran sudo" || pass "the macOS route runs no sudo"
+fi
+
+echo "== a second run"
+snapshot "$h" > "$work/before"
+: > "$STUB_LOG"
+route 0 "$work/t2"
+grep -Eq '^(installer|claude) |/main/install\.sh' "$STUB_LOG" && fail "the second run fetched or ran an installer or claude" || pass "the second run fetches no installer and never runs claude"
+expect_closing "$work/t2" "app       installed  $app_version" "niwa      skipped    99.0.0 at $h/.niwa/bin/niwa" "koto      skipped    99.0.0 at $h/.koto/bin/koto" "shirabe   skipped    99.0.0 at $h/.shirabe/bin/shirabe" "plugin    skipped"
+snapshot "$h" > "$work/after"
+diff "$work/before" "$work/after" && pass "the second run leaves every file as it was" || fail "the second run changed files"
+
+echo "== --uninstall after the whole route"
+: > "$STUB_LOG"
+route_uninstall=0
+run_installer "$h" "$base" "$work/t2u" --uninstall || route_uninstall=$?
+cat "$work/t2u"
+[ "$route_uninstall" -eq 0 ] && pass "--uninstall exits 0" || fail "--uninstall exited $route_uninstall"
+expect_not_installed "$h"
+grep -Eq '^(curl|installer|claude|gh) ' "$STUB_LOG" && fail "--uninstall fetched or ran something" || pass "--uninstall fetches nothing and never runs claude"
+snapshot "$h" > "$work/after"
+grep -v ' \./Applications/bunki\.app/\|^\./Applications/bunki\.app/' "$work/before" > "$work/before-tools" || true
+diff "$work/before-tools" "$work/after" && pass "--uninstall leaves the tools, the plugin and the startup files as they were" || fail "--uninstall changed more than bunki"
+
+echo "== nothing an installer or claude receives holds bunki"
+new_case
+make_claude "$h"
+EXTRA_ENV="BUNKI_ANYTHING=1 INSTALL_DIR=$h/other KOTO_INSTALL_DIR=$h/other" route 0 "$work/t3"
+for name in niwa koto shirabe claude; do
+  received="$STUB_STATE/received.$name"
+  [ -s "$received" ] || fail "$name received nothing, so the check means nothing"
+  grep -i bunki "$received" && fail "$name was told about bunki" || pass "nothing $name received holds bunki"
+  grep -E '^(KOTO_)?INSTALL_DIR=' "$received" && fail "$name got an install-folder override" || pass "$name got no install-folder override"
+done
+
+echo "== one installer failing"
+new_case
+make_claude "$h"
+STUB_FAIL=koto route 1 "$work/t4"
+expect_installed "$h"
+expect_calls "$ran_niwa" "$ran_koto" "$ran_shirabe" "$ran_marketplace" "$ran_plugin"
+expect_closing "$work/t4" "app       installed  $app_version" "niwa      installed  99.0.0" "koto      failed     $run_koto" "shirabe   installed  99.0.0" "plugin    installed"
+
+echo "== an installer download cut short"
+new_case
+make_claude "$h"
+STUB_CUT=niwa route 1 "$work/t5"
+expect_calls "$ran_koto" "$ran_shirabe" "$ran_marketplace" "$ran_plugin"
+expect_closing "$work/t5" "app       installed  $app_version" "niwa      failed     $run_niwa" "koto      installed  99.0.0" "shirabe   installed  99.0.0" "plugin    installed"
+
+echo "== the installers' own addresses, with no network"
+new_case
+TOOLS_BASE=real STUB_OFFLINE=1 route 1 "$work/t6"
+for name in niwa koto shirabe; do
+  grep -E "^curl -fsSL --proto =https --proto-redir =https .* https://raw\.githubusercontent\.com/tsukumogami/$name/main/install\.sh\$" "$STUB_LOG" > /dev/null && pass "$name's installer is fetched over HTTPS alone" || fail "$name's installer isn't fetched as expected"
+done
+expect_closing "$work/t6" "app       installed  $app_version" "niwa      failed     $run_niwa" "koto      failed     $run_koto" "shirabe   failed     $run_shirabe" "plugin    failed     $run_plugin"
+
+echo "== a tool one version below its minimum, and tools at theirs"
+new_case
+make_claude "$h"
+make_tool "$h/.niwa/bin" niwa "$(below "$niwa_min")"
+make_tool "$h/.koto/bin" koto "$koto_min"
+make_tool "$h/.tsuku/bin" shirabe "$shirabe_min"
+route 0 "$work/t7"
+expect_calls "$ran_niwa" "$ran_marketplace" "$ran_plugin"
+expect_closing "$work/t7" "app       installed  $app_version" "niwa      updated    99.0.0" "koto      skipped    $koto_min at $h/.koto/bin/koto" "shirabe   skipped    $shirabe_min at $h/.tsuku/bin/shirabe" "plugin    installed"
+
+echo "== an older copy still found first"
+new_case
+make_claude "$h"
+make_tool "$h/.tsuku/bin" niwa "$(below "$niwa_min")"
+STUB_NO_RC=1 route 1 "$work/t8"
+grep -qF "bunki still finds $h/.tsuku/bin/niwa first, which is $(below "$niwa_min")" "$work/t8" && pass "the older copy is named" || fail "the older copy isn't named"
+expect_closing "$work/t8" "app       installed  $app_version" "niwa      failed     $run_niwa" "koto      installed  99.0.0" "shirabe   installed  99.0.0" "plugin    installed"
+
+echo "== a tool only in a folder the search doesn't cover"
+new_case
+make_claude "$h"
+make_tool "$h/elsewhere" niwa 99.1.0
+TEST_PATH="$h/elsewhere:$fake_path" route 0 "$work/t9"
+expect_calls "$ran_niwa" "$ran_koto" "$ran_shirabe" "$ran_marketplace" "$ran_plugin"
+expect_closing "$work/t9" "app       installed  $app_version" "niwa      installed  99.0.0" "koto      installed  99.0.0" "shirabe   installed  99.0.0" "plugin    installed"
+
+# with_tools: a home whose three tools are at their minimums.
+with_tools() {
+  new_case
+  make_tool "$h/.niwa/bin" niwa "$niwa_min"
+  make_tool "$h/.koto/bin" koto "$koto_min"
+  make_tool "$h/.shirabe/bin" shirabe "$shirabe_min"
+  kept=("app       installed  $app_version" "niwa      skipped    $niwa_min at $h/.niwa/bin/niwa" "koto      skipped    $koto_min at $h/.koto/bin/koto" "shirabe   skipped    $shirabe_min at $h/.shirabe/bin/shirabe")
+}
+
+echo "== the plugin command failing"
+with_tools
+make_claude "$h"
+STUB_CLAUDE=fail route 1 "$work/t10"
+expect_calls "$ran_marketplace"
+expect_closing "$work/t10" "${kept[@]}" "plugin    failed     $run_plugin"
+
+echo "== the plugin commands succeeding with no record"
+with_tools
+make_claude "$h"
+STUB_CLAUDE=silent route 1 "$work/t11"
+expect_closing "$work/t11" "${kept[@]}" "plugin    failed     $run_plugin"
+
+echo "== no claude"
+with_tools
+route 1 "$work/t12"
+grep -q 'needs Claude Code, and no claude was found' "$work/t12" && pass "the missing claude is named" || fail "the missing claude isn't named"
+expect_closing "$work/t12" "${kept[@]}" "plugin    failed     $run_plugin"
+
+echo "== the plugin recorded under CLAUDE_CONFIG_DIR"
+with_tools
+mkdir -p "$h/config/plugins"
+printf '{"plugins":{"shirabe@shirabe":[{"installPath":"/anywhere"}]}}' > "$h/config/plugins/installed_plugins.json"
+EXTRA_ENV="CLAUDE_CONFIG_DIR=$h/config" route 0 "$work/t13"
+expect_closing "$work/t13" "${kept[@]}" "plugin    skipped"
+
+echo "== --app-only with every tool missing"
+new_case
+make_claude "$h"
+route 0 "$work/t14" --app-only
+expect_installed "$h"
+expect_app_only "$h" "$work/t14"
 
 if [ "$failures" -ne 0 ]; then
   echo "test-install: $failures check(s) failed" >&2

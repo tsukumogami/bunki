@@ -628,7 +628,7 @@ func ScriptWaits(l Layout, c Client, id string, logf func(format string, args ..
 		return doc, time.Since(began), err
 	}
 	// The raiser route reads only a name a needs answer of the tree named in
-	// the last 10 seconds, so each raiser read comes right after a needs read.
+	// the last 20 seconds, so each raiser read comes right after a needs read.
 	readNeeds := func() error {
 		var doc pagedata.Needs
 		if err := c.Do("GET", "api/tasks/"+id+"/needs", "", &doc); err != nil {

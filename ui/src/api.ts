@@ -1,4 +1,4 @@
-import { MODE_STATUSES, WAIT_STATUSES, type Conversation, type Lineage, type Makes, type ModeDoc, type ModeStatus, type Needs, type RunAsList, type Steps, type TaskList, type WaitDoc, type WaitStatus, type Workspaces } from "./types";
+import { MODE_STATUSES, WAIT_STATUSES, type Conversation, type Lineage, type Makes, type ModeDoc, type ModeStatus, type Needs, type RunAsList, type SetupItem, type Steps, type TaskList, type WaitDoc, type WaitStatus, type Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -198,7 +198,7 @@ export function getWait(fetchFn: Fetch, id: string): Promise<WaitResult> {
 
 // raiserWaitPath is the raiser route: a need's raiser read by koto's name,
 // under the top session whose needs read named it. The core answers only a
-// name its own needs read of that top returned in the last 10 seconds, so
+// name its own needs read of that top returned in the last 20 seconds, so
 // the page can't make it run koto on a name of its own choosing.
 export function raiserWaitPath(top: string, name: string): string {
   return `/api/tasks/${encodeURIComponent(top)}/raisers/${encodeURIComponent(name)}/wait`;
@@ -248,8 +248,38 @@ export function getLineage(fetchFn: Fetch, root: string): Promise<Result<Lineage
   return read<Lineage>(fetchFn, lineagePath(root), "bunki.lineage/v1", LINEAGE_TIMEOUT_MS);
 }
 
-export function getWorkspaces(fetchFn: Fetch): Promise<Result<Workspaces>> {
-  return read<Workspaces>(fetchFn, "/api/workspaces", "bunki.workspaces/v1");
+// readSetup reads a workspaces document's setup list as far as it's well
+// formed. The core passes the list on as the desktop app wrote it, so nothing
+// about it is taken on trust: anything but a list reads as empty, an item is
+// dropped unless its id, state and sentence are strings and its state is one
+// the page knows, and fix keeps only its strings (none when it isn't a list).
+export function readSetup(raw: unknown): SetupItem[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const items: SetupItem[] = [];
+  for (const entry of raw as unknown[]) {
+    if (typeof entry !== "object" || entry === null) {
+      continue;
+    }
+    const { id, state, sentence, fix } = entry as Record<string, unknown>;
+    if (typeof id !== "string" || typeof sentence !== "string" || (state !== "failing" && state !== "unknown")) {
+      continue;
+    }
+    const lines = Array.isArray(fix) ? (fix as unknown[]).filter((line): line is string => typeof line === "string") : [];
+    items.push({ id, state, sentence, fix: lines });
+  }
+  return items;
+}
+
+// getWorkspaces reads the workspaces document, its setup list through
+// readSetup. A document without the list is left without it.
+export async function getWorkspaces(fetchFn: Fetch): Promise<Result<Workspaces>> {
+  const r = await read<Workspaces>(fetchFn, "/api/workspaces", "bunki.workspaces/v1");
+  if (!r.ok || !("setup" in r.value)) {
+    return r;
+  }
+  return { ok: true, value: { ...r.value, setup: readSetup(r.value.setup) } };
 }
 
 export function getRunAs(fetchFn: Fetch): Promise<Result<RunAsList>> {

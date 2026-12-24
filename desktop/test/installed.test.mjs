@@ -18,6 +18,29 @@
 // tool-check page names the plugin and its install commands and that no
 // bunki-core runs.
 //
+// Two more give the stand-in claude an `auth status` that prints a marker on
+// both its streams. Exiting 1, a signed-out Claude Code: the window is still
+// bunki-core's page with its task list and a conversation that opens, a band
+// across it carries the sign-in sentence and `claude auth login` as text
+// that can be selected, no control offers a new session, bunki-core's
+// workspaces answer holds the failing item, a start is refused as
+// setup-incomplete without niwa being run, and the marker is nowhere on the
+// page, in those answers or in the app's error output. Exiting 2, a sign-in
+// the app couldn't determine: the band says so and New session stays.
+//
+// Two press "Check again". On the tool-check page with niwa missing it
+// redraws the page and starts nothing; once niwa is in ~/.niwa/bin it opens
+// the session list in the page's place with one bunki-core. On the band,
+// once Claude Code is signed in, it takes the band away and brings New
+// session back with the same bunki-core.
+//
+// One picks a kind of session that opens a pull request, with a stand-in gh
+// that exits 1: the form shows the GitHub notice and Start still starts it.
+// Once the stand-in exits 0 the next start shows no notice. The stand-in's
+// folder leads the launch PATH, since the app searches /usr/bin, where a
+// runner has a real gh, before the home's own folders; the stand-in's log
+// shows it was the one asked.
+//
 // The rest check the failure cases: the main process killed with SIGKILL
 // while niwa hangs, a niwa run holding none of the window's descriptors
 // while the app listens on a fixed debugging port, and the app starting
@@ -100,6 +123,8 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 // core.ts uses only erasable TypeScript, so Node runs it as npm test does.
 import { START_TIMEOUT_MS } from "../src/main/core.ts";
+// So does toolcheck.ts, which has the sentences the app writes on the setup line.
+import { INSTALL_COMMANDS, SIGN_IN_FAILING_SENTENCE, SIGN_IN_FIX, SIGN_IN_UNKNOWN_SENTENCE } from "../src/shared/toolcheck.ts";
 
 /** The start limit as the stopped-core page says it. */
 const startLimit = `${START_TIMEOUT_MS / 1000} seconds`;
@@ -622,6 +647,8 @@ test("with niwa missing and koto too old, the installed app shows the tool check
     "0.55.9",
     "0.56.0",
     "https://github.com/tsukumogami/koto",
+    INSTALL_COMMANDS.niwa,
+    INSTALL_COMMANDS.koto,
   ]) {
     assert.ok(text.includes(want), `the tool-check page doesn't show ${JSON.stringify(want)}:\n${text}`);
   }
@@ -654,7 +681,7 @@ test("with every tool fine but no shirabe plugin, the installed app names the pl
     record,
     'claude plugin marketplace add "tsukumogami/shirabe" --scope user',
     "claude plugin install shirabe@shirabe --scope user",
-    "Then open bunki again.",
+    "Then press Check again.",
   ]) {
     assert.ok(text.includes(want), `the tool-check page doesn't show ${JSON.stringify(want)}:\n${text}`);
   }
@@ -666,6 +693,217 @@ test("with every tool fine but no shirabe plugin, the installed app names the pl
 
   await closeAndCheckGone(t, app, exited);
   checkWrites(home, before);
+});
+
+/** What the stand-in claude prints for `auth status`; it must reach nothing the app shows or logs. */
+const AUTH_MARKER = "MARKER-account@example.test";
+
+/**
+ * Makes the stand-in claude answer `auth status` with the marker on both
+ * streams and the given exit status, and anything else with its version as
+ * before.
+ */
+function setSignIn(tools, status) {
+  writeExec(
+    join(tools, "claude"),
+    `if [ "$*" = "auth status" ]; then echo '${AUTH_MARKER}'; echo '${AUTH_MARKER}' >&2; exit ${status}; fi\necho '2.1.183 (Claude Code)'`,
+  );
+}
+
+/** Asks bunki-core from its own page, with the credential the page holds. */
+function askCore(win, method, path, body) {
+  return win.evaluate(
+    async ([m, p, b]) => {
+      const headers = { "X-Bunki-Credential": window.localStorage.getItem("bunki.credential") ?? "" };
+      if (b !== null) {
+        headers["Content-Type"] = "application/json";
+      }
+      const res = await fetch(p, { method: m, headers, body: b });
+      return res.text();
+    },
+    [method, path, body === undefined ? null : JSON.stringify(body)],
+  );
+}
+
+test("with Claude Code signed out, the window keeps the task list, shows the sign-in band and offers no new session", async (t) => {
+  const { tools, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  setSignIn(tools, 1);
+  const { app, exited, stderrTail } = await launch(t, env);
+
+  const win = await app.firstWindow();
+  const firstTask = win.locator(".task-list li button.task").first();
+  await firstTask.waitFor({ state: "visible", timeout: 10_000 });
+  assert.match(win.url(), /^http:\/\/127\.0\.0\.1:7471\//, "the window isn't on bunki-core's page");
+  assert.equal((await firstTask.locator(".task-name").textContent())?.trim(), layout.TaskName);
+
+  const item = win.locator('.setup-band .setup-item[data-setup="claude-sign-in"]');
+  await item.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await win.locator(".setup-band .setup-item").count(), 1, "the band doesn't hold exactly one item");
+  assert.equal((await item.locator(".setup-sentence").innerText()).trim(), SIGN_IN_FAILING_SENTENCE);
+  const fix = item.locator("code.setup-fix");
+  assert.equal((await fix.innerText()).trim(), SIGN_IN_FIX);
+  assert.equal(
+    await fix.evaluate((el) => getComputedStyle(el).userSelect),
+    "text",
+    "the fix line can't be selected",
+  );
+  assert.equal(await win.locator(".main .home button.primary", { hasText: "New session" }).count(), 0, "the home view offers a new session");
+  assert.equal(await win.locator(".tasks button.rail-new").count(), 0, "the rail offers a new session");
+
+  const workspaces = await askCore(win, "GET", "/api/workspaces");
+  assert.deepEqual(JSON.parse(workspaces).setup, [
+    { id: "claude-sign-in", state: "failing", sentence: SIGN_IN_FAILING_SENTENCE, fix: [SIGN_IN_FIX] },
+  ]);
+  const dispatches = () => niwaCalls(layout).filter((c) => JSON.stringify(c).includes("dispatch")).length;
+  const before = dispatches();
+  const refusal = await askCore(win, "POST", "/api/tasks", { workspace: layout.Workspace, run_as: "plain", text: "hello" });
+  const answer = JSON.parse(refusal);
+  assert.equal(answer.result, "refused");
+  assert.equal(answer.reason, "setup-incomplete");
+  assert.equal(answer.sentence, SIGN_IN_FAILING_SENTENCE);
+  assert.equal(dispatches(), before, "niwa was run for a start refused as setup-incomplete");
+
+  // A session that's already there still opens.
+  await firstTask.click();
+  await win.locator(".conversation").waitFor({ state: "visible", timeout: 10_000 });
+  await item.waitFor({ state: "visible", timeout: 5_000 });
+
+  const page = await win.locator("body").innerText();
+  for (const [where, text] of [
+    ["the page", page],
+    ["the workspaces answer", workspaces],
+    ["the refusal", refusal],
+    ["the app's error output", stderrTail()],
+  ]) {
+    assert.ok(!text.includes("MARKER"), `claude auth status output reached ${where}`);
+  }
+
+  await closeAndCheckGone(t, app, exited);
+});
+
+test("with a sign-in the app couldn't determine, the band says so and New session stays", async (t) => {
+  const { tools, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  setSignIn(tools, 2);
+  const { app, exited } = await launch(t, env);
+
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const item = win.locator('.setup-band .setup-item[data-setup="claude-sign-in"]');
+  await item.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal((await item.locator(".setup-sentence").innerText()).trim(), SIGN_IN_UNKNOWN_SENTENCE);
+  await win.locator(".main .home button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await win.locator(".tasks button.rail-new").count(), 1, "the rail offers no new session");
+
+  await closeAndCheckGone(t, app, exited);
+});
+
+test("Check again on the tool-check page finds niwa put in ~/.niwa/bin and opens the session list with one bunki-core", async (t) => {
+  const { home, layout, env } = setUp(t, { withNiwa: false, kotoVersion: "0.56.0" });
+  const { app, exited } = await launch(t, env);
+  const page = await app.firstWindow();
+  await page.locator("main table").waitFor({ state: "visible", timeout: 10_000 });
+  assert.deepEqual(await page.evaluate(() => Object.keys(window.bunki)), ["recheck"], "the page's bridge isn't recheck alone");
+  assert.equal(
+    await page.locator("main pre.commands").first().evaluate((el) => getComputedStyle(el).userSelect),
+    "text",
+    "the install command can't be selected",
+  );
+  // Still missing: the page stays, drawn again, and nothing starts.
+  await page.locator("button.check-again").click();
+  await page.locator(".check-said", { hasText: "still needs fixing" }).waitFor({ state: "visible", timeout: 15_000 });
+  assert.equal(pgrep("bunki-core"), "", "a bunki-core started with niwa missing");
+  assert.equal(await page.evaluate(async () => "env" in (await window.bunki.recheck())), false, "the report carries an environment");
+
+  mkdirSync(join(home, ".niwa", "bin"), { recursive: true });
+  symlinkSync(join(layout.NiwaDir, "niwa"), join(home, ".niwa", "bin", "niwa"));
+  // Past the two seconds a finished check answers for.
+  await sleep(2_500);
+  await page.locator("button.check-again").click();
+  assert.ok(
+    await waitFor(() => corePages(app).length === 1 && app.pages().length === 1, 20_000),
+    `the session list didn't take the page's place: ${app.pages().map((p) => p.url())}`,
+  );
+  assert.equal(await app.windowCount(), 1, "the tool-check window is still open");
+  const [win] = corePages(app);
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(pgrep("bunki-core").split("\n").length, 1, "not exactly one bunki-core runs");
+  await closeAndCheckGone(t, app, exited);
+});
+
+test("Check again on the band clears it once Claude Code is signed in, and New session comes back with no restart", async (t) => {
+  const { tools, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  setSignIn(tools, 1);
+  const { app, exited } = await launch(t, env);
+  const win = await app.firstWindow();
+  const band = win.locator(".setup-band");
+  await band.waitFor({ state: "visible", timeout: 10_000 });
+  const cores = pgrep("bunki-core");
+  setSignIn(tools, 0);
+  await sleep(2_500);
+  await band.locator("button.setup-check").click();
+  await band.waitFor({ state: "detached", timeout: 15_000 });
+  await win.locator(".main .home button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
+  assert.deepEqual(JSON.parse(await askCore(win, "GET", "/api/workspaces")).setup, []);
+  const answer = JSON.parse(await askCore(win, "POST", "/api/tasks", { workspace: layout.Workspace, run_as: "plain", text: "hello" }));
+  assert.equal(answer.result, "started", JSON.stringify(answer));
+  assert.equal(pgrep("bunki-core"), cores, "bunki-core was restarted");
+  await closeAndCheckGone(t, app, exited);
+});
+
+test("picking a kind that opens a pull request shows the GitHub notice while gh is signed out, and holds back no start", async (t) => {
+  const { work, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const ghDir = join(work, "gh-bin");
+  mkdirSync(ghDir);
+  const ghLog = join(work, "gh.log");
+  const setGh = (status) => writeExec(join(ghDir, "gh"), `echo "$*" >> '${ghLog}'\nexit ${status}`);
+  const ghRuns = () => (existsSync(ghLog) ? readFileSync(ghLog, "utf8").split("\n").filter((l) => l !== "") : []);
+  const dispatches = () => niwaCalls(layout).filter((c) => JSON.stringify(c).includes('"dispatch"')).length;
+  setGh(1);
+  // The fixture's harness home turns shirabe on, so Run as offers its kinds.
+  const { app, exited } = await launch(t, { ...env, PATH: `${ghDir}:${env.PATH}`, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+
+  const form = win.locator(".main .new-task-form");
+  const notice = form.locator(".github-notice");
+  const start = form.locator('button[type="submit"]');
+  await win.locator(".tasks button.rail-new").click();
+  await form.waitFor({ state: "visible", timeout: 10_000 });
+  assert.deepEqual(ghRuns(), [], "gh was asked before a kind was picked");
+  await form.locator("#new-task-run-as").selectOption("shirabe:work-on");
+  await notice.waitFor({ state: "visible", timeout: 10_000 });
+  assert.deepEqual(await notice.locator("code").allInnerTexts(), ["gh auth login"]);
+  assert.equal(
+    await notice.locator("code").evaluate((el) => getComputedStyle(el).userSelect),
+    "text",
+    "the sign-in command can't be selected",
+  );
+  assert.ok((await win.locator(".task-list li button.task").count()) > 0, "the notice took the session list away");
+
+  // The notice is showing, so this press starts the session.
+  const before = dispatches();
+  await form.locator("#new-task-text").fill("fix the login redirect");
+  await start.click();
+  assert.ok(await waitFor(() => dispatches() === before + 1, 15_000), "the session didn't start with the notice showing");
+  await form.waitFor({ state: "hidden", timeout: 10_000 });
+
+  setGh(0);
+  // Past the two seconds a finished check answers for.
+  await sleep(2_500);
+  const asked = ghRuns().length;
+  await win.locator(".tasks button.rail-new").click();
+  await form.waitFor({ state: "visible", timeout: 10_000 });
+  await form.locator("#new-task-run-as").selectOption("shirabe:work-on");
+  await form.locator("#new-task-text").fill("tidy the notes");
+  await start.click();
+  assert.ok(await waitFor(() => dispatches() === before + 2, 15_000), "the session didn't start once gh was signed in");
+  assert.equal(await notice.count(), 0, "the notice shows with gh signed in");
+
+  const runs = ghRuns();
+  assert.ok(runs.length > asked, "gh wasn't asked again at the second start");
+  assert.deepEqual([...new Set(runs)], ["auth status --hostname github.com --no-refresh"], "gh was run some other way");
+
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("killing the app's main process takes bunki-core and a hanging niwa with it", async (t) => {

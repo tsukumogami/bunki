@@ -6,6 +6,23 @@ bunki release. The skill creates the draft with the notes and dispatches
 `.github/workflows/release.yml`, which builds every asset, puts them on the
 draft and publishes it.
 
+## Before a release
+
+The README of the commit being released has to cover the version. A minor or
+major release needs the link under the README's Status heading,
+`/releases/tag/v<version>`, to name exactly that version, and the pull request
+that brings its feature is the one that changes it. A patch release needs no
+README change while the README names the same minor version, nothing newer and
+no prerelease: a README naming 0.10.0 covers 0.10.1 and 0.10.2, and one naming
+0.10.0-rc.1 covers neither.
+`scripts/check-readme-version.sh <version>` checks it: `prepare-release.yml`
+runs it before it pushes a tag, a dry run included, and `release.yml` runs it
+on the tagged commit before it builds anything. The link opens once the
+release it names is published.
+
+A prerelease tag, which is pushed by hand, needs the README of the commit it
+tags to name that prerelease (`/releases/tag/v0.11.0-rc.1`, say).
+
 ## Release checks
 
 - `scripts/release-preflight.sh`: fail when the repository has no

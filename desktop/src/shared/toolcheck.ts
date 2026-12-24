@@ -42,7 +42,23 @@ export interface ToolCheckReport {
    * shirabe's skills. Absent in a report from before the check existed.
    */
   plugin?: PluginResult;
+  /**
+   * Whether Claude Code is signed in (SignIn). Absent in a report from
+   * before the check existed. It never decides whether the tool-check page
+   * shows (needsToolCheck): that page says it when it's open for another
+   * reason, and bunki-core's page says it from the setup line (toSetupLine).
+   */
+  signIn?: SignIn;
 }
+
+/**
+ * Whether Claude Code is signed in, from the exit status of `claude auth
+ * status` alone: "ok" for status 0, "missing" for status 1 (signed out),
+ * "unknown" when the command gave anything else, couldn't be run or hadn't
+ * answered in time, and "not-checked" when Claude Code itself wasn't found
+ * at or above its minimum, so the command was never run.
+ */
+export type SignIn = "ok" | "missing" | "unknown" | "not-checked";
 
 /**
  * The shirabe plugin for Claude Code: "ok" when the harness's
@@ -54,6 +70,35 @@ export interface PluginResult {
   /** The record read, for the page to name. */
   record: string;
 }
+
+/**
+ * Whether the report keeps bunki-core from starting: a tool that isn't fine,
+ * or the shirabe plugin. The tool-check page shows exactly then. The sign-in
+ * alone never does it.
+ */
+export function needsToolCheck(report: ToolCheckReport): boolean {
+  return report.tools.some((t) => t.problem !== "ok") || (report.plugin !== undefined && report.plugin.problem !== "ok");
+}
+
+/**
+ * The command that installs or updates each tool that has an installer of
+ * its own. The install guides give the same three, and a test compares them.
+ */
+export const INSTALL_COMMANDS: Record<Exclude<ToolName, "claude">, string> = {
+  niwa: "curl -fsSL https://raw.githubusercontent.com/tsukumogami/niwa/main/install.sh | sh",
+  koto: "curl -fsSL https://raw.githubusercontent.com/tsukumogami/koto/main/install.sh | bash",
+  shirabe: "curl -fsSL https://raw.githubusercontent.com/tsukumogami/shirabe/main/install.sh | bash",
+};
+
+/** The page that says how to install Claude Code, which bunki gives in place of a command. */
+export const CLAUDE_INSTALL_PAGE = "https://docs.anthropic.com/en/docs/claude-code/setup";
+
+/**
+ * The words on the tool-check page's button for a new check. bunki-core's
+ * page has the same words in ui/src/SetupBand.tsx, and the sentences here
+ * and in the install guides name the button by them, so change them together.
+ */
+export const CHECK_AGAIN = "Check again";
 
 /** The commands the install guides give for the plugin, user scope. */
 export const PLUGIN_COMMANDS: readonly string[] = [
@@ -77,6 +122,14 @@ export interface ToolCheckRow {
   needed: string;
   install: string;
   problem: string;
+  /** How to put it right: a line of words, then the text to copy. */
+  fixNote: string;
+  fix: string;
+}
+
+export interface SignInText {
+  note: string;
+  command: string;
 }
 
 export interface ToolCheckText {
@@ -85,6 +138,10 @@ export interface ToolCheckText {
   rows: ToolCheckRow[];
   /** Set only when the shirabe plugin isn't fine. */
   plugin: PluginText | null;
+  /** Set only when Claude Code is signed out, or the check couldn't tell. */
+  signIn: SignInText | null;
+  /** The page's last line, over its "Check again" button. */
+  closing: string;
 }
 
 const DISPLAY_NAMES: Record<ToolName, string> = {
@@ -131,8 +188,15 @@ function pluginText(plugin: PluginResult | undefined): PluginText | null {
   return {
     note: `${found} Sessions run shirabe's skills through that plugin, and installing the shirabe program doesn't add it. Add it once, in a terminal:`,
     commands: PLUGIN_COMMANDS,
-    after: "Then open bunki again.",
+    after: "Then press Check again.",
   };
+}
+
+function signInText(signIn: SignIn | undefined): SignInText | null {
+  if (signIn === "missing") {
+    return { note: SIGN_IN_FAILING_SENTENCE, command: SIGN_IN_FIX };
+  }
+  return signIn === "unknown" ? { note: SIGN_IN_UNKNOWN_SENTENCE, command: SIGN_IN_FIX } : null;
 }
 
 /** Turns the report into the plain strings the page shows. Only tools with a problem get a row. */
@@ -155,6 +219,11 @@ export function describeToolCheck(report: ToolCheckReport): ToolCheckText {
         needed: t.minimum,
         install: t.installUrl,
         problem: PROBLEMS[t.problem] ?? t.problem,
+        fixNote:
+          t.name === "claude"
+            ? "To install or update Claude Code, follow this page:"
+            : `To install or update ${t.name}, run this in a terminal:`,
+        fix: installFix(t.name),
       };
     });
   const plugin = pluginText(report.plugin);
@@ -166,5 +235,101 @@ export function describeToolCheck(report: ToolCheckReport): ToolCheckText {
         ? "bunki needs one more tool before it can start"
         : "bunki needs the shirabe plugin for Claude Code before it can start"
       : "bunki needs these tools before it can start";
-  return { heading, shellNote: shellNote(report), rows, plugin };
+  return {
+    heading,
+    shellNote: shellNote(report),
+    rows,
+    plugin,
+    signIn: signInText(report.signIn),
+    closing: "Once everything above is fixed, press Check again.",
+  };
+}
+
+/** What installs or updates a tool: its command, or Claude Code's install page. */
+function installFix(name: ToolName): string {
+  return name === "claude" ? CLAUDE_INSTALL_PAGE : INSTALL_COMMANDS[name];
+}
+
+// The setup line: what the main process tells bunki-core about the machine's
+// setup, one JSON document per line on bunki-core's standard input (its
+// --setup-on-stdin). bunki-core passes each sentence on word for word, and
+// drops a line over 64 KiB, or with a sentence over 500 characters, more
+// than 4 fix lines or a fix line over 300 characters, or over 6 items, so the
+// words here stay well inside those.
+
+/** The setup line's schema name; bunki-core reads no other. */
+export const SETUP_SCHEMA = "bunki-setup/1";
+
+/** The id of the setup item for Claude Code's sign-in. */
+export const SIGN_IN_ITEM_ID = "claude-sign-in";
+
+/** The command that signs Claude Code in, the sign-in item's one fix line. */
+export const SIGN_IN_FIX = "claude auth login";
+
+/** What both pages, bunki-core's and the tool-check page, say when Claude Code is signed out. */
+export const SIGN_IN_FAILING_SENTENCE =
+  "Claude Code isn't signed in. Run claude auth login in a terminal, then press Check again.";
+
+/** What they say when the check couldn't tell either way. */
+export const SIGN_IN_UNKNOWN_SENTENCE =
+  "bunki couldn't tell whether Claude Code is signed in. If a session doesn't start, run claude auth login in a terminal, then press Check again.";
+
+/** The id of the setup item for the shirabe plugin. A tool's item has the tool's name. */
+export const PLUGIN_ITEM_ID = "plugin";
+
+/** What bunki-core's page says about a tool found wrong while bunki-core runs. */
+function toolSentence(name: ToolName, problem: Exclude<Problem, "ok">): string {
+  const shown = DISPLAY_NAMES[name];
+  switch (problem) {
+    case "missing":
+      return `bunki can't find ${shown}. Install it, then press Check again.`;
+    case "too-old":
+      return `The ${shown} bunki found is too old for it. Update it, then press Check again.`;
+    case "unreadable":
+      return `bunki couldn't read ${shown}'s version. Install it again, then press Check again.`;
+  }
+}
+
+/** And about the shirabe plugin. */
+const PLUGIN_SENTENCES: Record<Exclude<PluginResult["problem"], "ok">, string> = {
+  missing: "Claude Code doesn't have the shirabe plugin, which sessions run shirabe's skills through. Add it, then press Check again.",
+  unreadable:
+    "bunki couldn't read Claude Code's list of installed plugins, so it can't tell whether the shirabe plugin is there. Add it, then press Check again.",
+};
+
+export interface SetupItem {
+  id: string;
+  /** "failing" when the thing is known to be wrong, "unknown" when the check couldn't tell. */
+  state: "failing" | "unknown";
+  sentence: string;
+  /** The commands that put it right, one per line. */
+  fix: string[];
+}
+
+/**
+ * The setup line for a report: one line of JSON with no line break in it and
+ * none at its end, so whoever writes it adds exactly one "\n". Its items
+ * are what's failing or unknown, each under one of six ids and none twice,
+ * and it has none when nothing is: each tool that isn't fine under its name,
+ * the shirabe plugin, then the sign-in, where "missing" is a failing item,
+ * "unknown" an unknown one, and "ok", "not-checked" or no result send
+ * nothing. Every word in the line is a constant from this file; nothing else
+ * in the report (a path, a version, a detail) is ever copied into it.
+ */
+export function toSetupLine(report: ToolCheckReport): string {
+  const items: SetupItem[] = [];
+  for (const tool of report.tools) {
+    if (tool.problem !== "ok") {
+      items.push({ id: tool.name, state: "failing", sentence: toolSentence(tool.name, tool.problem), fix: [installFix(tool.name)] });
+    }
+  }
+  if (report.plugin !== undefined && report.plugin.problem !== "ok") {
+    items.push({ id: PLUGIN_ITEM_ID, state: "failing", sentence: PLUGIN_SENTENCES[report.plugin.problem], fix: [...PLUGIN_COMMANDS] });
+  }
+  if (report.signIn === "missing") {
+    items.push({ id: SIGN_IN_ITEM_ID, state: "failing", sentence: SIGN_IN_FAILING_SENTENCE, fix: [SIGN_IN_FIX] });
+  } else if (report.signIn === "unknown") {
+    items.push({ id: SIGN_IN_ITEM_ID, state: "unknown", sentence: SIGN_IN_UNKNOWN_SENTENCE, fix: [SIGN_IN_FIX] });
+  }
+  return JSON.stringify({ schema: SETUP_SCHEMA, items });
 }

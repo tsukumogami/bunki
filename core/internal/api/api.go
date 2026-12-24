@@ -170,6 +170,12 @@ type Server struct {
 	starting    Starting
 	dispatching sync.Mutex
 
+	// setup is what's failing in the person's setup, as the last valid
+	// line on standard input said (setup.go); nil until one arrives. Only
+	// the workspaces document and a start read it.
+	setupMu sync.Mutex
+	setup   []SetupItem
+
 	// makes runs the one workspace make at a time; without it, no make is
 	// offered.
 	makes Maker
@@ -788,11 +794,11 @@ const RecentList = 10 * time.Second
 
 // recentRead is the task-list read a needs request, a permission hook's
 // lookup and GET /api/tasks?recent=1 use: the last read that gave a list,
-// while it's at most RecentList old and no read has failed or niwa removed a
-// session for bunki since (dropReads), else the read in flight or
-// a new one (sharedRead). A needs request otherwise waits for a whole niwa
-// listing, seconds on a busy workspace, before koto even starts, and the page
-// can read only a few trees a cycle (bunki#178). A start or a
+// while it's at most RecentList old and no read has failed and niwa has
+// answered no removal since, whatever the answer (dropReads), else the read in
+// flight or a new one (sharedRead). A needs request otherwise waits for a
+// whole niwa listing, seconds on a busy workspace, before koto even starts,
+// and the page can read only a few trees a cycle (bunki#178). A start or a
 // message doesn't end the recent read here (markStale): the sessions these
 // three ask about are still listed, and a permission request raised just after
 // either has to be held and marked without waiting for a listing. The started
@@ -837,7 +843,7 @@ func (s *Server) recentLocked() *taskRead {
 }
 
 // dropReads makes the next request for the task list start a listing of its
-// own, once niwa has removed a session for bunki: the recent read
+// own, once niwa has answered a removal, whatever the answer: the recent read
 // is forgotten and the read in flight, which began before niwa answered, is
 // detached. That read still answers the requests already waiting on it, and
 // sharedRead clears only its own read, so its finishing can't clear a newer
@@ -853,7 +859,7 @@ func (s *Server) dropReads() {
 // sent from the page or held and delivered later. The started session isn't in
 // the last list, and niwa may have restarted a session to deliver a message,
 // so the next list request or lookup (lookupRead) starts a listing of its own;
-// but neither removed a session, so recentRead goes on using the last list.
+// but neither removes a session, so recentRead goes on using the last list.
 func (s *Server) markStale() {
 	s.mu.Lock()
 	s.reading = nil

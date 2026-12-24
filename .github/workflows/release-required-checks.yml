@@ -3,7 +3,12 @@ name: Release required checks
 # prepare-release.yml names the checks a release needs green on its commit.
 # A renamed or re-triggered job would refuse every release, so a change to
 # any workflow, or to the release's scripts, runs this first. It also tests
-# release-preflight.sh, the release check the release extension declares.
+# release-preflight.sh, the release check the release extension declares, and
+# check-readme-version.sh, which refuses a release the README doesn't cover: a
+# patch release passes on an earlier release of its minor version with no
+# suffix, any other needs its exact version. A README change runs it too, so
+# one that names no release fails its own pull request rather than the next
+# release.
 
 on:
   pull_request:
@@ -11,6 +16,7 @@ on:
     paths:
       - '.github/workflows/**'
       - 'scripts/**'
+      - 'README.md'
       - '.claude/shirabe-extensions/release.md'
 
 permissions:
@@ -48,3 +54,6 @@ jobs:
 
       - name: Test the release preflight
         run: bash scripts/release-preflight_test.sh
+
+      - name: Test the README's version check
+        run: bash scripts/check-readme-version_test.sh

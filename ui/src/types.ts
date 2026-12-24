@@ -343,16 +343,38 @@ export interface Workspace {
   skills?: boolean;
 }
 
+// SetupItem is one thing bunki needs that the desktop app's check found
+// failing, or couldn't tell about (unknown). sentence says what's wrong and
+// what to do; fix holds the lines to run, none when there's nothing to run.
+export type SetupState = "failing" | "unknown";
+
+export interface SetupItem {
+  id: string;
+  state: SetupState;
+  sentence: string;
+  fix: string[];
+}
+
 export interface Workspaces {
   schema: "bunki.workspaces/v1";
   state: WorkspacesState;
   sentence?: string;
   workspaces: Workspace[];
+  // setup lists what the desktop app's setup check found failing or couldn't
+  // tell about: empty when nothing is, and absent from a core that doesn't
+  // send it, which the page reads as empty. The desktop app's main process
+  // writes it and the core passes it on word for word, so getWorkspaces
+  // reads it item by item (readSetup).
+  setup?: SetupItem[];
 }
 
 export interface RunAs {
   id: string;
   label: string;
+  // opensPullRequest says a session run this way ends by opening a pull
+  // request, so the page looks at gh's sign-in before starting one. A
+  // bunki-core that leaves it out names no such kind.
+  opensPullRequest?: boolean;
 }
 
 export interface RunAsList {

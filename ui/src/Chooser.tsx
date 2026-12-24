@@ -31,8 +31,10 @@ interface Props {
   // gone is the window's workspace when niwa no longer lists it.
   gone?: string | null | undefined;
   onChoose: (root: string) => void;
-  // onMake opens the form to make a workspace.
-  onMake: () => void;
+  // onMake opens the form to make a workspace. Without it the chooser
+  // doesn't offer to make one, as while a setup item is failing: the form
+  // that makes a workspace is the new-session form, which isn't drawn then.
+  onMake?: (() => void) | undefined;
 }
 
 // Chooser is what a window with no workspace shows in its main area, at the
@@ -70,9 +72,11 @@ export function Chooser({ workspaces, gone, onChoose, onMake }: Props) {
       )}
       <p className="chooser-lead">{CHOOSE_LEAD}</p>
       {body}
-      <button type="button" className="chooser-make" onClick={onMake}>
-        {MAKE_WORKSPACE}
-      </button>
+      {onMake !== undefined && (
+        <button type="button" className="chooser-make" onClick={onMake}>
+          {MAKE_WORKSPACE}
+        </button>
+      )}
     </section>
   );
 }

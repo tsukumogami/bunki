@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,6 +41,30 @@ const (
 
 // nameRe is the shape of a skill name bunki lists.
 var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+
+// pullRequestKinds are the shirabe skills that end by opening a pull request
+// themselves, or through a skill they run, so a session run as one needs gh
+// signed in. shirabe doesn't say which of its skills these are, so the list is
+// bunki's own. CI checks each name against shirabe at the tag the core job in
+// .github/workflows/ci.yml checks out: raise that tag and this list together,
+// by hand, after reading what the skills at the new tag do.
+var pullRequestKinds = []string{
+	"brief",
+	"coordinate",
+	"deliver",
+	"design",
+	"execute",
+	"roadmap",
+	"scope",
+	"strategy",
+	"work-on",
+}
+
+// OpensPullRequest reports whether the shirabe skill called name, without the
+// "shirabe:" prefix, ends by opening a pull request.
+func OpensPullRequest(name string) bool {
+	return slices.Contains(pullRequestKinds, name)
+}
 
 // RecordPath is where the harness keeps the installed-plugins record.
 func RecordPath(home string) string {

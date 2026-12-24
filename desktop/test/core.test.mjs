@@ -163,6 +163,7 @@ test("bunki-core gets its port, data folder and --exit-with-stdin, and its link 
     "--data-dir",
     "/home/someone/.config/bunki/core",
     "--exit-with-stdin",
+    "--setup-on-stdin",
   ]);
 });
 
@@ -257,4 +258,87 @@ setInterval(() => {}, 1000);
   // their parent, is gone, so give that a moment.
   assert.ok(await waitFor(() => !alive(runPid) && !alive(kidPid), 2_000), "the run's process group outlived bunki-core's kill");
   assert.ok(alive(stayPid), "a child in bunki-core's own group was killed, so the kill reached a group that isn't a run's");
+});
+
+// A stand-in that does what the real bunki-core does with --setup-on-stdin:
+// it reads one line from its standard input before printing its address.
+// It records its arguments and that line, then appends every later line to
+// a file of its own, and exits when its input closes.
+function setupStandIn(t) {
+  const dir = mkdtempSync(join(tmpdir(), "bunki-core-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const files = { args: join(dir, "args"), first: join(dir, "first"), later: join(dir, "later") };
+  const binary = join(dir, "bunki-core");
+  writeFileSync(
+    binary,
+    `#!/bin/sh
+printf '%s\\n' "$@" > '${files.args}'
+IFS= read -r line
+printf '%s\\n' "$line" > '${files.first}'
+echo 'http://127.0.0.1:7471/'
+while IFS= read -r line; do
+  printf '%s\\n' "$line" >> '${files.later}'
+done
+`,
+  );
+  chmodSync(binary, 0o755);
+  return { binary, files };
+}
+
+const read = (path) => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+};
+
+test("bunki-core is started with --setup-on-stdin and gets the first setup line on its standard input before it prints its address", async (t) => {
+  const { binary, files } = setupStandIn(t);
+  const setupLine = '{"schema":"bunki-setup/1","items":[{"id":"claude-sign-in","state":"failing","sentence":"It isn\'t signed in.","fix":["claude auth login"]}]}';
+  // The stand-in prints its address only once it has read a line, so a
+  // start that waited for the address before writing would time out here.
+  const core = await startCore({ binary, env, dataDir, setupLine, startTimeoutMs: 5000 });
+  t.after(() => core.stop());
+  assert.equal(core.url, "http://127.0.0.1:7471/");
+  const args = read(files.args).trim().split("\n");
+  assert.deepEqual(args, ["--port", "7471", "--data-dir", dataDir, "--exit-with-stdin", "--setup-on-stdin"]);
+  assert.equal(read(files.first), `${setupLine}\n`, "the first line didn't arrive whole, with one line break");
+  assert.equal(read(files.later), "", "more than the first line was written at the start");
+});
+
+test("sendSetup delivers a later setup line, one line each", async (t) => {
+  const { binary, files } = setupStandIn(t);
+  const core = await startCore({ binary, env, dataDir, setupLine: '{"schema":"bunki-setup/1","items":[]}', startTimeoutMs: 5000 });
+  t.after(() => core.stop());
+  const second = '{"schema":"bunki-setup/1","items":[{"id":"claude-sign-in","state":"unknown","sentence":"s","fix":[]}]}';
+  const third = '{"schema":"bunki-setup/1","items":[]}';
+  core.sendSetup(second);
+  core.sendSetup(third);
+  // A line with a break in it would arrive as two documents, so it's dropped.
+  core.sendSetup("{}\n{}");
+  assert.ok(await waitFor(() => read(files.later) === `${second}\n${third}\n`, 3000), `bunki-core got ${JSON.stringify(read(files.later))}`);
+  assert.equal(read(files.first), '{"schema":"bunki-setup/1","items":[]}\n');
+  await core.stop();
+  assert.equal(read(files.later), `${second}\n${third}\n`);
+});
+
+test("sendSetup after bunki-core has exited, or after a stop, doesn't throw", async (t) => {
+  // This one prints its address and exits at once, without reading a thing.
+  const gone = standIn(t, 'echo "http://127.0.0.1:7471/"\nexit 0');
+  const core = await startCore({ binary: gone, env, dataDir, setupLine: "{}" });
+  await new Promise((resolve) => core.onExit(resolve));
+  assert.doesNotThrow(() => core.sendSetup('{"schema":"bunki-setup/1","items":[]}'));
+
+  // One that has exited but whose exit the app hasn't seen yet: the write
+  // goes to a closed pipe, and the error it raises later mustn't escape.
+  const quick = await startCore({ binary: gone, env, dataDir, setupLine: "{}" });
+  assert.doesNotThrow(() => quick.sendSetup('{"schema":"bunki-setup/1","items":[]}'));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.doesNotThrow(() => quick.sendSetup('{"schema":"bunki-setup/1","items":[]}'));
+
+  const { binary } = setupStandIn(t);
+  const stopped = await startCore({ binary, env, dataDir, setupLine: "{}", startTimeoutMs: 5000 });
+  await stopped.stop();
+  assert.doesNotThrow(() => stopped.sendSetup('{"schema":"bunki-setup/1","items":[]}'));
 });

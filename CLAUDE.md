@@ -28,7 +28,11 @@ plugins`, and from that `plugins` line itself in the root's
 when it makes or applies the workspace; a workspace made from the page names
 shirabe only when the make form's skills box asked for it, and where none is
 named the form offers only a plain request and a skill start is refused as
-`skill-unavailable` before niwa is asked), sends a message to a task with
+`skill-unavailable` before niwa is asked; each `GET /api/run-as` option says,
+as `opensPullRequest`, whether a session of that kind ends by opening a pull
+request, from bunki's own list, `pullRequestKinds` in
+`core/internal/skills/skills.go`, which is raised by hand together with the
+shirabe tag CI's `core` job checks it against), sends a message to a task with
 `niwa retask --json [--interrupt] -- <target> <text>`, holds a message for a
 task's turn end in `core/internal/held` (one owner-only file per task under
 `<data dir>/held/`, written through `appdata`, delivered by a loop that ticks
@@ -554,8 +558,8 @@ a record it can't read or parse, or past 4 MiB, is unreadable.
 That module doesn't import `electron`, so its tests run under plain Node. With
 every tool and the plugin in order the app starts bunki-core from its resources with that
 environment, `--data-dir` set to the `core` folder inside the app's own
-folder (`app.getPath('userData')`), and `--exit-with-stdin`, holding the other
-end of that pipe so bunki-core never outlives the app (on Linux, Node's spawn
+folder (`app.getPath('userData')`), `--exit-with-stdin` and `--setup-on-stdin`,
+holding the other end of that pipe so bunki-core never outlives the app (on Linux, Node's spawn
 also hands bunki-core every descriptor Electron opened without close-on-exec,
 so bunki-core's first act is to mark each descriptor above 2 close-on-exec,
 `niwarun.KeepInheritedFromChildren`, and no niwa or koto it starts, the
@@ -565,6 +569,48 @@ sandboxed windows, one per workspace, all on that one bunki-core. The first
 window loads the exact link bunki-core prints, so the start code in its
 fragment reaches the page; each window's workspace is the page's
 `?workspace=<root>` query (`desktop/src/shared/windows.ts`, `ui/src/windowWorkspace.ts`).
+On that same pipe the app writes the setup lines: one JSON document per line
+(`bunki-setup/1`, built by `toSetupLine` in `desktop/src/shared/toolcheck.ts`)
+saying what the app's setup check (`desktop/src/main/setup.ts`) found failing.
+That check is the toolkit check and, when Claude Code passed, `claude auth
+status` run with a session's environment and read by its exit status alone (0
+signed in, 1 not, anything else or no answer in five seconds unknown). A line
+names each failing item by one of six ids, `niwa`, `koto`, `shirabe`, `claude`,
+`plugin` and `claude-sign-in`, in constant words only. bunki-core starts only
+once the tools and the plugin pass, so the first line can hold only the
+sign-in; a later check, which never stops a running bunki-core, can send any.
+bunki-core reads the lines in `core/cmd/bunki-core/main.go`, drops any outside
+the limits in `core/internal/api/setup.go`, waits up to five seconds for the
+first before printing its link, carries the items as `setup` on `GET
+/api/workspaces` and refuses `POST /api/tasks` with `setup-incomplete` while
+one is `failing`; the page draws them in a band (`ui/src/SetupBand.tsx`) and
+withholds the new-session control and form while one is failing. In the app
+the band has a "Check again" button (none in a page without the bridge):
+`recheck` has main run the check and write the new line, and the page then
+reads `GET /api/workspaces` again, whose `setup` bunki-core reads last, after
+niwa answers. The form stays mounted, so what was typed is there when the
+last failing item clears. A window opened later than the first asks for one
+check as its page opens (`checkOnOpen` in `ui/src/Start.tsx`). A bunki-core
+keeps the search path it started with, so a tool that moved to a folder that
+didn't exist then needs the app restarted.
+Beside that check is the GitHub one, which isn't part of the setup and which
+bunki-core knows nothing of. When a person picks a kind with
+`opensPullRequest`, and again when they press Start on one, the form
+(`ui/src/NewTask.tsx`) asks the app through `githubSignIn`, and main runs
+`checkGithub` (`desktop/src/main/setup.ts`): `gh auth status --hostname
+github.com --no-refresh`, without a shell, `gh` looked for on the PATH of the
+latest setup check, and once more without `--no-refresh` when gh refuses that
+flag. The answer is one word, by exit status alone: `gh-missing`, `signed-in`
+(0), `not-signed-in` (1) or `unknown` (anything else, or no answer in five
+seconds over both runs, when gh's process group is killed). gh gets PATH,
+HOME, LANG and the `LC_` and `XDG_` variables only, so a token in the app's
+environment never makes it pass; its output is discarded, its error text read
+up to 4 KiB for the refused flag and dropped. A `Rechecker` of its own shares
+one run as the setup check's does. The notice (`ui/src/GithubNotice.tsx`)
+gives the command to copy and only advises: with the notice for the same case
+already showing, Start posts; a case that wasn't showing shows first, and the
+next press starts. An unlisted kind, or a page without the bridge, asks
+nothing. `ui/test/github.test.tsx` covers the form.
 A window with no workspace, or one niwa's ready or empty answer no longer
 lists, shows the chooser (`ui/src/Chooser.tsx`), saying so in the second case;
 a failed read leaves the window on its workspace. A window lists only its
@@ -601,7 +647,22 @@ Wayland and under openbox. Closing it means dropping the overlay and drawing
 the window controls in the page, which bunki#102 tracks; the first version's walk weighs the gap, since Ubuntu's default session is Wayland. Otherwise it shows its bundled tool-check page,
 `desktop/src/pages/tool-check`, naming the failing tools, and starts nothing;
 a missing or unreadable plugin there gets a note with the install guides'
-two user-scope `claude plugin` commands and "Then open bunki again."
+two user-scope `claude plugin` commands and "Then press Check again." Under
+the table each failing tool has its fix as text to copy: niwa's, koto's and
+shirabe's own install command (`INSTALL_COMMANDS` in
+`desktop/src/shared/toolcheck.ts`, the text `docs/install/` gives, which
+`npm test` compares) or Claude Code's install page, and a signed-out or
+undetermined sign-in shows too, though it never opens the page by itself
+(`needsToolCheck`). The page's "Check again" runs the check anew through a
+preload of its own (`desktop/src/preload/setup.ts`, built to
+`dist/setup-preload.js`, whose `window.bunki` is `recheck` alone): while
+something still fails the page is redrawn from the new report, and once
+nothing does the app starts bunki-core, opens its windows and closes this one.
+Every check goes through one `Rechecker` (`desktop/src/main/setup.ts`), the
+one at launch included: calls made while a check runs share it, and one within
+2 seconds of its finish (`RECHECK_REUSE_MS`) gets its result and starts
+nothing. Both "Check again" handlers in `main.ts` answer only the window's
+top frame at the page main loaded (`asksFromPage`) and take no argument.
 `desktop/src/main/core.ts` watches bunki-core: when it can't start, prints
 nothing within 25 seconds (longer than its niwa version probe and its
 `niwa workspace list`, 10 seconds each, which can run back to back before it
@@ -624,9 +685,9 @@ bunki-core's own page may write text to the clipboard
 (`clipboard-sanitized-write`, `permissionGranted` in navigation.ts), which
 the hand-off notice's Copy needs. A window showing bunki-core's page has a
 sandboxed preload (`desktop/src/preload/`, built to `dist/preload.js`) that,
-only on an `http:` page, exposes `window.bunki`: five functions (`observe`,
-`listed`, `onSelect`, `notificationsOff`, `onNotificationsOff`) and never
-the IPC, which `desktop/test/bridge.test.mjs` checks; that holds only while
+only on an `http:` page, exposes `window.bunki`: seven functions (`observe`,
+`listed`, `onSelect`, `notificationsOff`, `onNotificationsOff`, `recheck`,
+`githubSignIn`) and never the IPC, which `desktop/test/bridge.test.mjs` checks; that holds only while
 every window is sandboxed, isolated and without Node, which
 `desktop/test/webprefs.test.mjs` holds each `new BrowserWindow` in `src` to,
 with planted cases. At the end of each
@@ -716,12 +777,42 @@ the tsuku recipe's notice, so keep its wording. `docs/release/owner-setup.md`
 is the owner's checklist for the apt repository, the Homebrew tap and the
 first tag; it names every secret and variable the release workflow's `apt`
 and `homebrew` jobs read, so add a name there when a job reads a new one.
-`install.sh` repeats two lists from elsewhere: the folders it searches for niwa
-(in `check_niwa`) must stay the ones `toolkit.ts` searches, and the folders
-`--purge` removes must stay the ones the app keeps its files in, which the
-Homebrew cask's `zap` also lists. Change all of them together. The niwa
-minimum isn't repeated: `install.sh` reads it from the package's
-`toolkit-minimums`, which `npm run build` writes from `toolkit.ts`.
+`install.sh` repeats some things from elsewhere: the folders it searches for
+the tools (in `read_search_dirs`) must stay the ones `buildPath` in
+`toolkit.ts` searches, in its order, and the folders `--purge` removes must
+stay the ones the app keeps its files in, which the Homebrew cask's `zap` also
+lists. Change all of them together. Its `plugin_listed` judges the
+installed-plugins record as `checkPlugin` does, and `tool_command` and
+`plugin_command` print `INSTALL_COMMANDS` and `PLUGIN_COMMANDS`; `npm test`
+holds those three and the search folders to the app's. The minimums aren't repeated: `install.sh`
+reads them from the package's `toolkit-minimums`, which `npm run build` writes
+from `toolkit.ts`. The table under "What the script changes" in
+`install-script.md` names every file and folder the tools' installers and
+Claude Code may change, and the CI job `install-route` fails on a changed one it doesn't name.
+
+The README is the newcomer's path: the release it describes, what to have
+first, one install command per system, what that changes, and a first task.
+`docs/bunki-core.md` holds the longer account of bunki-core and the run from
+a clone. Four checks read the README. `scripts/check-readme-version.sh
+<version>` holds the version against the first link ending
+`/releases/tag/v<version>` under its "Status" heading (the rule is under
+Releases).
+`packaging/test-install.sh`, before its cases, takes the first bash block
+under "### Ubuntu" and "### macOS", which must be the command the cases stand
+for, and the table under "### What the install changes", which must hold the
+paths of `install-script.md`'s table plus `/opt/bunki` and
+`~/Applications/bunki.app`; with `--real-installers` a changed file must be in
+both tables. `ui/test/readme.test.ts` hands the workspace name and repository
+address printed under "Start your first task" to the make form's
+`checkFields`, and holds the controls named there to the page's own words.
+`ui/test/readmesteps.test.ts` follows the numbered steps after "Then, on both:"
+in the page, from the chooser with no workspace to the started session, and
+fails with any acting step left out but the one choosing Plain request, which
+the form starts on. It reads a step as "In **field**, type `text`", "In
+**field**, choose **option**" or "press **button**", so keep to those forms.
+Each fails when it finds nothing to read, so change a heading and its check
+together. The install script is the recommended route; the other guides say
+so, and that their route leaves the tools and the plugin to the reader.
 
 `core/internal/sessions` is the session manager: it starts, stops, resumes and
 ends sessions whose process bunki holds itself, and reads them back after a
@@ -1237,7 +1328,14 @@ BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"
 go test -c -o "$RUNNER_TEMP/bunki-core-writer" ./core/cmd/bunki-core
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-change -env BUNKI_CORE_AS_WRITER=1
+BUNKI_TEST_SHIRABE="$GITHUB_WORKSPACE/_shirabe" go test -count=1 -run '^TestPullRequestKindsAreSkills$' -v ./core/internal/skills | tee "$RUNNER_TEMP/kinds.txt"
+grep -q -e '^--- PASS: TestPullRequestKindsAreSkills' "$RUNNER_TEMP/kinds.txt" || { echo "the list wasn't checked against shirabe"; exit 1; }
 ```
+
+The last two need `BUNKI_TEST_SHIRABE` to name a checkout of
+`tsukumogami/shirabe` at v0.75.0, which CI fetches into `_shirabe`; nothing
+from it is run. Without the variable the test says it's skipped, and the
+`grep` then fails.
 
 Set `RUNNER_TEMP` to any scratch directory when running these locally. The
 sentinel and the end-to-end test run the same scripted session
@@ -1405,7 +1503,12 @@ in `~/.claude`: with a fake niwa, where the window shows
 the task list; with niwa missing and koto too old, where it shows the
 tool-check page and no bunki-core runs; with that record removed, where the
 tool-check page names the shirabe plugin and its commands and no bunki-core
-runs; and through the failure cases (the
+runs; with niwa missing until it's put in `~/.niwa/bin`, where "Check again"
+opens the session list with one bunki-core; with Claude Code signed out until
+"Check again" on the band clears it; with a stand-in `gh` first on the launch
+PATH that exits 1, where picking a kind that opens a pull request shows the
+GitHub notice and Start still starts it, and then exits 0, where the next
+start shows none; and through the failure cases (the
 main process killed, SIGTERM while a send's niwa hangs, which must quit as a
 window close does, giving niwa bunki-core's grace and ending it, a
 bunki-core that ignores the stop, killed with its hanging niwa's process
@@ -1592,6 +1695,15 @@ scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dm
 (cd .. && packaging/homebrew/test-cask-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
 
+The `install-route` job builds the deb, or the Apple Silicon zip, with the
+commands above and then runs the whole install route with the tools' real
+installers. Don't run this one on your own machine: the script refuses
+outside GitHub Actions, since it runs whatever the tools' main branches hold.
+
+```bash
+(cd .. && BUNKI_TEST_APT=real packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)" --real-installers)
+```
+
 `test-cask-install.sh` needs Homebrew: it fills the cask from a
 `checksums.txt` over those four files, runs `brew style` and `brew audit
 --cask` on it in a local tap, installs it from the local zips into a
@@ -1635,15 +1747,28 @@ commit `v<version>` with the notes as the tag's message and pushes the tag
 with the secret `RELEASE_PAT` (a tag pushed with github.token starts no
 workflow). bunki has no `.release/set-version.sh`: the version lives only in
 the tag, so the push carries no commit, which main's branch protection would
-refuse. `release-required-checks.yml` runs
+refuse. Before that call, the job `readme-version` runs
+`scripts/check-readme-version.sh` on the commit being released with a
+read-only token, and the `release` job needs it, so a README that
+doesn't cover the version pushes no tag. A minor or major release and a
+prerelease need the link under the README's Status heading to name exactly
+that version, and the pull request that brings a minor or major release's
+feature changes it. A patch release (patch above 0, no suffix) also passes
+when the README names the same major and minor version with a lower patch
+number and no suffix, so it needs no README change; a README naming a newer
+version never passes. `release-required-checks.yml` runs
 `scripts/check-release-required-checks.sh` on any pull request that changes
-a workflow, so a renamed `ci.yml` job can't silently refuse every release,
-and tests it and the preflight. The dispatch takes `dry-run: true` to check
-everything and tag nothing.
+a workflow, `scripts/`, the README or the release extension, so a renamed
+`ci.yml` job can't silently refuse every release, and tests it, the preflight
+and the README's version check. The dispatch takes `dry-run: true` to check everything, the README's
+version included, and tag nothing.
 
 Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
 `.github/workflows/release.yml`; a prerelease tag, which the skill doesn't
-cut, is still pushed by hand. Its `linux` and `macos` jobs build, check and
+cut, is still pushed by hand, and needs the README to name that prerelease.
+Its `version` job, which every build job waits on, checks the tag's form and
+runs `scripts/check-readme-version.sh` on the tagged commit, so a README
+that doesn't cover the version builds nothing. Its `linux` and `macos` jobs build, check and
 install-test the deb, the Linux tarball and the two macOS zips, and build
 and check the two macOS disk images, from the tagged commit, as above, with
 a read-only token. So does the `core` job,
@@ -1676,17 +1801,34 @@ user without sudo: `~/Applications/bunki.app` (copied with `ditto`,
 signature kept). Another architecture, Linux without `apt-get`, a failing
 sudo and macOS before 15 are refused before anything is downloaded. It
 checks the download against `checksums.txt` and fails when neither
-`sha256sum` nor `shasum` is there, never edits shell startup files, and
-reports a missing or too-old niwa (read from the package's
-`toolkit-minimums`, found from the login shell's PATH and the folders
-`toolkit.ts` searches) without failing. `--uninstall` removes what it
-installed (on Ubuntu with `sudo apt-get remove -y bunki`) and `--purge` the
-app's data too; `BUNKI_VERSION` and `BUNKI_DOWNLOAD_BASE` (`https://` or
-`file://`, printed when set) override the version and the download place,
-which `packaging/test-install.sh` uses. That test stands in for sudo,
-apt-get and dpkg-query on Linux unless `BUNKI_TEST_APT=real`, which the
-`desktop` job and the release's `linux` job set so the deb is really
-installed and removed on the runner. The Homebrew cask
+`sha256sum` nor `shasum` is there. Once the app is in, and on Ubuntu after
+`sudo -k`, it brings niwa, koto and shirabe: `find_tool` looks for each where
+the app does (the login shell's PATH and the folders `toolkit.ts` searches)
+and compares its version with the package's `toolkit-minimums`; one the app
+would accept is left alone, and for any other `ensure_tool` downloads that
+tool's own `install.sh` from its main branch, whole, over HTTPS, and runs it
+from stdin with no options, `sh` for niwa and `bash` for the others. Those
+scripts aren't pinned or checked against a checksum, and they add a line to
+the shell startup files. `ensure_plugin` then adds the shirabe plugin with the
+`claude` the same search finds, unless the installed-plugins record lists it.
+No `BUNKI_` variable reaches an installer or `claude` (`plain_environment`).
+What a second search or the record says decides each result, a failed item
+never stops the next, and the closing lines give the app, niwa, koto, shirabe
+and the plugin in that order as `installed`, `updated`, `skipped` or `failed`,
+a failed one with the command to run; the exit status is 1 when any failed.
+`--app-only` leaves the tools and the plugin out, and then no startup file
+changes. `--uninstall` removes bunki alone (on Ubuntu with `sudo apt-get
+remove -y bunki`) and `--purge` the app's data too; `BUNKI_VERSION`,
+`BUNKI_DOWNLOAD_BASE` and `BUNKI_TOOL_INSTALLER_BASE` (the last two `https://`
+or `file://`, printed when set) override the version, the package's download
+place and the tools' installers' (`<base>/<tool>/main/install.sh`), which
+`packaging/test-install.sh` uses. That test's tool installers, `claude` and
+`gh` are stand-ins that record what they receive, and so are sudo, apt-get and
+dpkg-query on Linux unless `BUNKI_TEST_APT=real`, which the `desktop` and
+`install-route` jobs and the release's `linux` job set so the deb is really
+installed and removed on the runner. With `--real-installers`, which runs on
+GitHub Actions only and which the `install-route` job alone passes, it runs
+the route once with the tools' real installers instead. The Homebrew cask
 `packaging/homebrew/bunki.rb` is a template `update-cask.sh` fills from a
 release's `checksums.txt`. The `homebrew` job fills it from the published
 `checksums.txt` and pushes it to `tsukumogami/homebrew-tap` as
@@ -1753,7 +1895,7 @@ and `security` answering as the runner did, and fails if it runs either.
 
 ## CI
 
-`.github/workflows/ci.yml` runs six jobs on every pull request and on pushes to
+`.github/workflows/ci.yml` runs seven jobs on every pull request and on pushes to
 `main`:
 
 - `skeleton` checks that the required files exist and aren't empty, that
@@ -1765,7 +1907,10 @@ and `security` answering as the runner did, and fails if it runs either.
 - `core` downloads `ui-dist` and runs the core's commands above, on Linux and
   macOS. gofmt, golangci-lint, the lint-guard fixture and govulncheck run on Linux
   only, since what they check doesn't differ by OS; strace runs on Linux only,
-  since macOS runners have no equivalent. The workflow says why at each step.
+  since macOS runners have no equivalent. On Linux it also checks out shirabe
+  at v0.75.0 and checks bunki's list of the kinds that open a pull request
+  against it, failing if that test was skipped. The workflow says why at each
+  step.
 - `desktop` downloads `ui-dist` and runs the desktop app's commands above on
   `ubuntu-24.04` (adding `bunki-launcher` to the tarball, running
   `check-launcher.sh` and checking the deb holds no `bunki-launcher`),
@@ -1786,6 +1931,14 @@ and `security` answering as the runner did, and fails if it runs either.
   checks, and uploads each zip and image as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull
   request from a fork runs the checks but uploads nothing.
+- `install-route` downloads `ui-dist`, builds the deb on `ubuntu-24.04` and the
+  Apple Silicon zip on `macos-latest`, and runs `packaging/test-install.sh`
+  with `--real-installers`: `install.sh` with the real install scripts of
+  niwa, koto and shirabe and a stand-in `claude`, in a fresh home. It fails on
+  a changed file the guide or the README doesn't name, on a tool or plugin the app's own
+  check refuses, and on a second run that doesn't skip them all. It has the
+  read-only token and uploads nothing, and no other job runs those
+  installers. `prepare-release.yml`'s `required-checks` names both runs.
 - `snapshot` runs the release configuration's commands above on Linux, with the
   workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
   is pushed.

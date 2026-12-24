@@ -23,6 +23,8 @@ files:
   - dist/main.js
   # The sandboxed preload of the windows on bunki-core's page.
   - dist/preload.js
+  # The tool-check page's own sandboxed preload.
+  - dist/setup-preload.js
   # The tool-check and stopped-core pages: their HTML, style and bundled scripts.
   - dist/pages/**
   - package.json

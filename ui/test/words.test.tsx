@@ -413,6 +413,10 @@ const views: [string, ReactElement][] = [
       />,
     ]),
   ),
+  ...(["gh-missing", "not-signed-in", "unknown"] as const).map((problem): [string, ReactElement] => [
+    `the new-session box, its GitHub notice, ${problem}`,
+    <NewTaskView workspaces={workspaces("ready")} runAs={[PLAIN]} form={form} starting={false} notice={null} github={problem} onChange={noop} onSubmit={noop} />,
+  ]),
   ...startNotices.map((notice): [string, ReactElement] => [`a start notice, ${notice.kind}`, <StartNoticeView notice={notice} />]),
   ["the make form", <MakeFormView fields={fields} making={false} notice={null} onChange={noop} onBack={noop} onSubmit={noop} />],
   ["the make form, refused fields", <MakeFormView fields={fields} errors={errors} making={true} notice={null} onChange={noop} onBack={noop} onSubmit={noop} />],

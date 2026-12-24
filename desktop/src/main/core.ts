@@ -1,9 +1,16 @@
 // Starting and stopping bunki-core. The app owns its lifetime: bunki-core
-// runs with --exit-with-stdin and a pipe on its standard input that the app
-// never writes to, so when the app quits, or is killed, the pipe closes and
-// bunki-core stops with whatever niwa run it had in flight. A bunki-core the
-// app has to kill instead runs none of its own shutdown, so the kill
-// (killCore) ends the process group of each run it started first.
+// runs with --exit-with-stdin and a pipe on its standard input, so when the
+// app quits, or is killed, the pipe closes and bunki-core stops with
+// whatever niwa run it had in flight. A bunki-core the app has to kill
+// instead runs none of its own shutdown, so the kill (killCore) ends the
+// process group of each run it started first.
+//
+// The same pipe carries the setup lines (--setup-on-stdin): what the app
+// found out about the machine's setup, one JSON document per line
+// (toSetupLine in shared/toolcheck.ts). The first is written as bunki-core
+// starts, because bunki-core waits up to five seconds for it before it
+// prints its address; later ones go through sendSetup. Nothing else is ever
+// written there.
 //
 // This module imports nothing from electron and uses only erasable
 // TypeScript syntax, so `npm test` runs it under plain Node against
@@ -60,6 +67,16 @@ export interface RunningCore {
    */
   stop(): Promise<void>;
   /**
+   * Writes one more setup line on bunki-core's standard input, adding the
+   * line break. It never throws: a line for a bunki-core that has exited, or
+   * whose input is closed, is dropped, as is one with a line break in it.
+   *
+   * The first line, from the check that let bunki-core start (the launch's,
+   * or the tool-check page's "Check again"), goes through this same
+   * function; later ones come from the band's "Check again" (main.ts).
+   */
+  sendSetup(line: string): void;
+  /**
    * Calls listener once if bunki-core exits without stop() having asked it
    * to: it crashed, or something killed it. The report's kind is "exited".
    */
@@ -88,6 +105,13 @@ export interface StartOptions {
   dataDir: string;
   port?: number;
   startTimeoutMs?: number;
+  /**
+   * The first setup line, without a line break, written on bunki-core's
+   * standard input as it starts. The app always gives one. bunki-core waits
+   * up to five seconds for it before printing its address, so starting it
+   * without one costs that wait.
+   */
+  setupLine?: string;
 }
 
 /**
@@ -170,7 +194,7 @@ export async function killCore(child: ChildProcessWithoutNullStreams): Promise<v
 export function startCore(opts: StartOptions): Promise<RunningCore> {
   const port = opts.port ?? CORE_PORT;
   const startTimeoutMs = opts.startTimeoutMs ?? START_TIMEOUT_MS;
-  const args = ["--port", String(port), "--data-dir", opts.dataDir, "--exit-with-stdin"];
+  const args = ["--port", String(port), "--data-dir", opts.dataDir, "--exit-with-stdin", "--setup-on-stdin"];
   const child: ChildProcessWithoutNullStreams = spawn(opts.binary, args, {
     env: opts.env,
     stdio: ["pipe", "pipe", "pipe"],
@@ -192,8 +216,29 @@ export function startCore(opts: StartOptions): Promise<RunningCore> {
     child.once("exit", () => resolve());
     child.once("error", () => resolve());
   });
-  // A write never happens, but an EPIPE on the pipe must not crash the app.
+  // A setup line written to a bunki-core that has gone fails with EPIPE,
+  // which must not crash the app.
   child.stdin.on("error", () => {});
+
+  // One line, one line break. A line holding a break of its own would reach
+  // bunki-core as two documents, so it's dropped; toSetupLine makes none.
+  const sendSetup = (line: string): void => {
+    if (line.includes("\n") || child.exitCode !== null || child.signalCode !== null || !child.stdin.writable) {
+      return;
+    }
+    try {
+      child.stdin.write(`${line}\n`);
+    } catch {
+      // The pipe closed between the check and the write.
+    }
+  };
+  // Written now, not once the address arrives: bunki-core reads this line
+  // before it prints its address. Node holds the bytes until the pipe takes
+  // them, and START_TIMEOUT_MS needs no room for bunki-core's five-second
+  // wait, which only a line that never comes would use up.
+  if (opts.setupLine !== undefined) {
+    sendSetup(opts.setupLine);
+  }
 
   let stopRequested = false;
   const exitListeners: Array<(report: CoreStoppedReport) => void> = [];
@@ -274,6 +319,7 @@ export function startCore(opts: StartOptions): Promise<RunningCore> {
       resolve({
         url: line,
         stop,
+        sendSetup,
         onExit: (listener) => {
           exitListeners.push(listener);
         },

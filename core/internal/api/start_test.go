@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -102,6 +104,54 @@ func TestRunAsWithoutARecordIsPlainOnly(t *testing.T) {
 	}
 	if len(doc.Options) != 1 || doc.Options[0] != (RunAs{ID: "plain", Label: "Plain request"}) {
 		t.Fatalf("run-as = %+v, want Plain request only", doc.Options)
+	}
+}
+
+// Each run-as option says, always and as a boolean, whether a session run that
+// way opens a pull request.
+func TestRunAsSaysWhichKindsOpenAPullRequest(t *testing.T) {
+	home := t.TempDir()
+	install := filepath.Join(home, "shirabe")
+	for _, name := range []string{"explore", "scope", "work-on", "work-on-later"} {
+		dir := filepath.Join(install, "skills", name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("# skill\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record, err := json.Marshal(map[string]any{"version": 2, "plugins": map[string]any{
+		"shirabe@shirabe": []map[string]string{{"scope": "user", "version": "1.0.0", "installPath": install}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, "plugins"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "plugins", "installed_plugins.json"), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := testServer(nil, &source{}, &conversations{}, nil)
+	srv.SetStarting(Starting{Niwa: &starter{}, Version: niwarun.VersionReady, HarnessHome: home})
+	rec := get(t, srv.Handler(), "GET", "/api/run-as", nil)
+	var doc struct {
+		Options []map[string]any `json:"options"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); rec.Code != 200 || err != nil {
+		t.Fatalf("run-as = %d %s", rec.Code, rec.Body.String())
+	}
+	want := map[string]bool{"plain": false, "shirabe:explore": false, "shirabe:scope": true, "shirabe:work-on": true, "shirabe:work-on-later": false}
+	if len(doc.Options) != len(want) {
+		t.Fatalf("run-as = %v, want %d options", doc.Options, len(want))
+	}
+	for _, o := range doc.Options {
+		id, _ := o["id"].(string)
+		opens, isBool := o["opensPullRequest"].(bool)
+		if expected, listed := want[id]; !listed || !isBool || opens != expected {
+			t.Errorf("option %v, want opensPullRequest %v", o, want[id])
+		}
 	}
 }
 

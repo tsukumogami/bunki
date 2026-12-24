@@ -7,16 +7,17 @@
 // checks that Claude Code has the shirabe plugin (checkPlugin), which the
 // shirabe program doesn't install.
 //
-// This module doesn't import electron, and imports only types from other
-// local files, so its tests load it under plain Node with the types stripped.
-// That also means it uses only erasable TypeScript syntax: no enums,
-// namespaces or constructor parameter properties.
+// This module doesn't import electron, and imports values only from
+// shared/toolcheck.ts, which doesn't either, so its tests load both under
+// plain Node with the types stripped. That also means they use only erasable
+// TypeScript syntax: no enums, namespaces or constructor parameter
+// properties.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
-import type { PluginResult, ShellRead, ToolName, ToolResult } from "../shared/toolcheck.ts";
+import { CLAUDE_INSTALL_PAGE, type PluginResult, type ShellRead, type ToolName, type ToolResult } from "../shared/toolcheck.ts";
 
 /** The lowest version of each tool bunki works with. */
 export const MINIMUMS: Record<ToolName, string> = {
@@ -30,7 +31,7 @@ export const INSTALL_URLS: Record<ToolName, string> = {
   niwa: "https://github.com/tsukumogami/niwa",
   koto: "https://github.com/tsukumogami/koto",
   shirabe: "https://github.com/tsukumogami/shirabe",
-  claude: "https://docs.anthropic.com/en/docs/claude-code/setup",
+  claude: CLAUDE_INSTALL_PAGE,
 };
 
 /** The order results come in, and the page lists them in. */
@@ -124,6 +125,11 @@ export function buildPath(
     join(home, ".tsuku", "tools", "current"),
     join(home, ".local", "bin"),
     join(home, ".claude", "local"),
+    // Where each tool's own install.sh puts it. They come after the folders
+    // above so a tool that's also in one of those still resolves there.
+    join(home, ".niwa", "bin"),
+    join(home, ".koto", "bin"),
+    join(home, ".shirabe", "bin"),
   ];
   let system: string[];
   if (systemDirs !== undefined) {
@@ -295,7 +301,7 @@ function parseEnvBlock(block: string): Record<string, string> {
  * alias of that name lives in the shell, which bunki-core never runs tools
  * through.
  */
-function lookPath(name: string, path: string): string | null {
+export function lookPath(name: string, path: string): string | null {
   for (const dir of path.split(":")) {
     if (dir === "") {
       continue;

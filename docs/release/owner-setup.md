@@ -87,6 +87,14 @@ each step.
 - [ ] **Before tagging,** check that the manual Ubuntu 24.04 check of the
       .deb passed: a CI-built .deb installed with `sudo apt install ./<file>`
       opens from the app grid and runs sandboxed. The first tag waits on it.
+- [ ] **Name the version in the README.** On `main`, the link under the
+      README's Status heading has to end in the tag you're about to push,
+      `/releases/tag/v0.1.0` for 0.1.0. If it doesn't, merge a pull request
+      that changes it first: the release workflow refuses a tag the README
+      doesn't cover, and builds nothing. Every minor or major release and
+      every prerelease needs its exact version there. A later patch release,
+      0.1.1 say, needs no change while the README names an earlier 0.1
+      release that isn't a prerelease.
 - [ ] **Push the tag** from an up-to-date `main`, for example for 0.1.0:
 
       ```bash

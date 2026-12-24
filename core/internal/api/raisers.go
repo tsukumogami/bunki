@@ -8,12 +8,14 @@ import (
 )
 
 // RaiserTTL is how long a raiser name stays readable by name after the last
-// ok needs read of its top that named it. A page reads each top's needs at
-// most 7 seconds apart by design (NEEDS_CYCLE_MAX_MS in ui/src/needsPoll.ts)
-// and its raisers' waits every 5, so this is over twice the longest gap: a
-// raiser still shown is named again well within it, one failed needs read
-// included, and one no longer raising anything under that top stops being
-// readable soon after. Change the two together.
+// ok needs read of its top that named it. A page asks for each top's needs in
+// cycles of at most 7 seconds (NEEDS_CYCLE_MAX_MS in ui/src/needsPoll.ts)
+// and for its raisers' waits every 5. Two reads of one top can be further
+// apart than a cycle, since each waits its turn in the cycle's queue, so this
+// is over twice the longest cycle: a raiser still shown is normally named
+// again within it, one failed needs read included, and one no longer raising
+// anything under that top stops being readable soon after. Change the two
+// together.
 const RaiserTTL = 20 * time.Second
 
 // raiserNames is the raiser-name map: per top task id, each raiser name an

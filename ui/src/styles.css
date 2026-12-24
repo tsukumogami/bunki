@@ -82,11 +82,14 @@ time,
 .layout {
   display: grid;
   grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
-  grid-template-rows: 44px minmax(0, 1fr);
+  grid-template-rows: 44px auto minmax(0, 1fr);
   height: 100vh;
 }
 
+/* The regions name their row: the row over them is the setup band's, which
+ * is empty and takes no height while there's no band. */
 .column {
+  grid-row: 3;
   position: relative;
   padding: var(--s-4);
   overflow-y: auto;
@@ -590,6 +593,16 @@ time,
 .new-task .detail {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.github-notice {
+  display: grid;
+  gap: var(--s-1);
+  justify-items: start;
+}
+
+.github-notice p {
+  margin: 0;
 }
 
 .new-task .make-open {
@@ -1352,6 +1365,68 @@ time,
 
 .topbar button {
   -webkit-app-region: no-drag;
+}
+
+/*
+ * The setup band (SetupBand.tsx): across the page under the top bar, what
+ * the setup check found failing or couldn't tell about. It's a standing
+ * notice with no gold and no danger colour. Each line of a fix is a block
+ * of its own that can be selected and copied, whatever the page around it
+ * allows.
+ */
+.setup-band {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  padding: var(--s-2) var(--s-4);
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+.setup-items {
+  display: grid;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-item {
+  display: grid;
+  gap: var(--s-1);
+  justify-items: start;
+}
+
+.setup-sentence {
+  margin: 0;
+}
+
+.setup-fix,
+.github-fix {
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: var(--surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: text;
+}
+
+.setup-check {
+  margin-top: var(--s-2);
+  padding: var(--s-1) var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-1);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.setup-check:disabled {
+  color: var(--ink-2);
+  cursor: default;
 }
 
 .topbar-workspace {
