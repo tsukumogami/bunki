@@ -106,12 +106,12 @@ answers with, so the page's types and words carry over.
 | Key | Value | Origin of its facts |
 |-----|-------|---------------------|
 | `list` | ids of every listed session, problems, whether the list is out of date or still waiting for niwa, held messages with no listed session | niwa's listing; bunki's own state |
-| `session/<id>` | the task entry (name, created, workspace, role, mark, what a harness hold is for, held message, whether it can be messaged), who started it, the wait answer, the mode answer, the held permission request or question or the hand-off notice, the closing message | see below |
+| `session/<id>` | the task entry (name, created, workspace, role, mark, what a harness hold is for and the needs its dialog names, held message, whether it can be messaged), who started it, the wait answer, the mode answer, the held permission request or question or the hand-off notice, the closing message | see below |
 | `talk/<id>` | the open conversation's window: status, start, end, items, sent messages | the harness's conversation record; bunki's own state for permission lines and sent messages |
-| `needs/<id>` | the needs answer of a tree's top session, each need with the time it was raised | koto |
-| `raiser/<top>/<name>` | the wait answer of a need's raiser that isn't a listed session | koto |
+| `needs/<id>` | the needs answer of a tree's top session, each need with the time it was raised, and whether the last read failed | koto |
+| `raiser/<top>/<name>` | the wait answer of a need's raiser, when no listed session's own answer already tells it | koto |
 | `steps/<id>` | the workflow step answer of an open session | koto |
-| `lineage/<root>` | whether the last lineage read of that workspace failed | niwa |
+| `lineage/<root>` | whether that workspace's lineage has been read, isn't read yet or failed | niwa |
 
 Within `session/<id>`, name, workspace, role and creation come from niwa's
 listing; who started it from niwa's lineage; the mark from the harness's status
@@ -130,16 +130,22 @@ A change to the record is a commit: a set of entries put in or taken out
 together, under one number that goes up by one. A commit that leaves an entry
 equal to what it was drops it, and a commit left with nothing makes no number.
 Ages are never stored, only the times they count from, so nothing changes
-because time passed.
+because time passed. koto gives a need's age in whole seconds, so the time it
+was raised is worked out once, when bunki-core first sees the need, and kept
+while later ages agree with it to within 2 seconds.
 
 bunki-core takes over what to ask. The page's rules for that are short and
 become Go: a tree's top is a listed session, not gone, with no listed session
 above it that isn't gone; waits are read for sessions Your turn or Waiting;
 modes for sessions Your turn whose wait answer has nothing armed; raisers for
-the needs just read. What to draw stays where it is, in `ui/src/lineage.ts` and
-`ui/src/waits.ts`, as functions of the record. A shared set of cases in
-`testdata/` holds the two sides to the same tops, as the notification cases are
-shared today.
+the needs just read, by today's rule: every raiser but one that's stopped in
+the same tree and whose own wait answer names the same koto session. What to
+draw stays where it is, in `ui/src/lineage.ts` and `ui/src/waits.ts`, as
+functions of the record. One rule there goes: a raiser's answer stops counting
+after 10 seconds, which made sense while it was read every 5. Now an answer
+stands until its entry says otherwise. A shared set of cases in `testdata/`
+holds the two sides to the same tops, as the notification cases are shared
+today.
 
 #### Alternatives Considered
 
@@ -178,39 +184,74 @@ Key assumptions:
 
 #### Chosen: one loop that stats, and runs a process only on a sign
 
-`core/internal/watch` runs one goroutine with a 250-millisecond tick. A tick
-only stats files and compares what's in bunki-core's own memory. A file is read
-when its size, modification time or identity differs from the last look, and a
-process is run when something it could answer differently has moved.
+`core/internal/watch` runs one loop with a 250-millisecond tick. A tick costs
+stats of files and a comparison of what's in bunki-core's own memory. A file is
+read when its size, modification time or identity differs from the last look,
+and a process is run when something it could answer differently has moved.
 
 | What | Looked at | How often | What a sign does |
 |------|-----------|-----------|------------------|
-| Status records and job states | a stat of the directory and each record | every tick | reads the record, works out marks |
-| Open conversations | a stat of the record | every tick | reads on from where the last read stopped |
-| A conversation whose session went idle | a stat of the record | every tick until the turn-end line or the 3-second rule | reads back from its end |
+| Marks | the harness's `sessions` folder and each status record in it; each listed session's `jobs/<short id>/state.json` | every tick | reads the record, works out marks |
+| Open conversations | the conversation record | every tick | reads on from where the last read stopped |
+| A conversation whose session went idle | the conversation record | every tick until the turn-end line or the 3-second rule | reads back from its end |
 | Permission requests, questions, held messages, the session manager | counters and lists in memory | every tick | commits the change |
-| Which sessions exist | a stat of the folders each workspace keeps its sessions and launches in, and status records naming a session bunki doesn't know | every fourth tick | runs the listing |
-| Who started whom | a stat of the workspace's lineage folder | every fourth tick | runs the lineage read |
-| Waits and modes of stopped sessions | a stat of koto's wait pointer and mode on the session's anchor and of the log of the koto session the last answer named | every fourth tick | runs the wait or mode read |
-| Raisers that aren't listed sessions | a stat of the raiser's koto log, and the needs that name it | every fourth tick | runs the wait read by name |
+| Which sessions exist | each workspace's `.niwa/sessions`, `.niwa-launch` and `.niwa-launch/session-state`; status records naming a session bunki doesn't know | every fourth tick | runs the listing |
+| Who started whom | each workspace's `.niwa-lineage` | every fourth tick | runs the lineage read |
+| Waits of stopped sessions | the wait pointer on the session's first koto anchor (`koto/wait/pointer` in the context of `anchor-<id>`), and the log of the koto session the last answer named | every fourth tick | runs the wait read |
+| Modes of sessions with nothing armed | the mode (`koto/anchor/mode`) on the newest anchor of the session's family, `anchor-<id>` or the highest `anchor-<id>-s<n>`, and whether a newer one has appeared | every fourth tick | runs the mode read |
+| Raisers read by name | the raiser's koto log, and the needs that name it | every fourth tick | runs the wait read by name |
 | Needs, steps | nothing cheap to look at | today's cycles | koto is asked each cycle; only a different answer commits |
 
-The listing also runs right after bunki starts, removes or makes something,
-right after a message reaches niwa, and when a send, a held message or a
-permission request names a session the record doesn't hold. With no sign it
-runs once a minute, and so does each workspace's lineage read. Those two are
-the only niwa runs of an idle bunki. Listings set off by a folder run one at a
-time, 2 seconds apart at least. The stat of a folder is taken before the run it
-would set off, so a change made while niwa lists sets off another.
+koto's folder is `.koto/sessions` under the home bunki-core gives koto. Every
+look is an `Lstat`, so a link is never followed.
+
+A look can hang: a workspace may sit on a volume that isn't answering, and Go
+can't call a stat back. So the loop itself never touches a file. The harness's
+folder, koto's folder and each workspace have a looker of their own, a
+goroutine with at most one look under way that hands its findings to the loop.
+A hung one delays the marks of nobody else, and the stop doesn't wait for it.
+
+The listing also runs when the person presses Refresh, right after bunki
+starts, removes or makes something, right after a message reaches niwa, and
+when a send, a held message or a permission request names a session the record
+doesn't hold. With no sign it runs once a minute, and so does each workspace's
+lineage read. Those two are the only niwa runs of an idle bunki. Listings set
+off by a folder run one at a time, 2 seconds apart at least. A status record
+naming a session niwa's next listing doesn't hold, such as one started without
+niwa, sets off that one listing and no more. When niwa is too old to list, the
+listing is today's reading of its record files under each `--workspace-root`,
+on the same signs. The stat of a folder is taken before the run it would set
+off, so a change made while niwa lists sets off another.
 
 The signs for a stopped session's wait are named in full, since no timer reads
-it: the stop itself; a change to its status record or job state; a change in
-the needs of its tree; a stop, a start or the end of a session its wait names;
-a message sent to it; a wait on a clock time falling due; a move of the koto
-files in the table; and the person opening it when the answer is over a minute
-old. The koto files are ones koto publishes for other programs: the session's
-log and its context keys. A sign only ever makes bunki-core ask koto. Nothing
-is read out of those files, and nothing depends on koto's run journal.
+it:
+
+- the stop itself, or a change to its status record or job state while it's
+  stopped;
+- a window coming to show its workspace when bunki-core holds no answer for it,
+  which covers a cold start;
+- a change in the needs of its tree;
+- a stop, a start or the end of a session its wait names;
+- a message sent to it;
+- a wait on a clock time falling due;
+- a move of the koto files in the table;
+- the person opening it when the answer is over a minute old, or pressing
+  Refresh.
+
+Signs are followed while some window shows the workspace. 30 seconds after none
+does, its koto answers are dropped, so an old one is never taken for current. A
+workspace newly shown with 50 stopped sessions fills in over the four wait
+slots, newest stops first.
+
+A read that fails is asked again after 5, 10 and 30 seconds and then once a
+minute until it answers. That's the only wait or mode read a timer starts, and
+only after a failure. One failure leaves the last good answer standing, and a
+second in a row says it can't be read, as today. An answer that koto is too old
+isn't a failure and isn't asked again.
+
+The koto files are ones koto publishes for other programs: the session's log
+and its context keys. A sign only ever makes bunki-core ask koto. Nothing is
+read out of those files, and nothing depends on koto's run journal.
 
 One answer changes with the clock alone: a session a person last used 15
 minutes ago stops counting as attended. koto's mode answer carries that time,
@@ -256,8 +297,8 @@ live in the folders of every koto session in the tree, and only koto knows
 which those are.
 
 **Read waits on a slow timer as a backstop.** Rejected: it's the process an
-idle bunki must not start. A sign that's missed is put right by the next one or
-by opening the session.
+idle bunki must not start. A sign that's missed is put right by the next one,
+by opening the session or by Refresh.
 
 ### Decision 3: How a stop's mark and wait line become one change
 
@@ -277,9 +318,17 @@ Key assumptions:
 
 #### Chosen: hold the stop, ask at once, let go on time
 
-When a look finds a session's record newly idle or waiting, `watch/stops.go`
-opens a stop for it. The session's entry keeps its old mark meanwhile. Three
-things then run side by side:
+A session stops in one of two ways, and only one of them needs koto.
+
+**A permission request, a question or a dialog** is in the harness's own
+record, and so is everything its line says. It's committed at the look that
+finds it: the mark, the kind, the needs the dialog names, and the card or the
+notice. koto is asked afterwards, for the needs the session holds up on.
+
+**The end of a turn** is held. When a look finds a session's record newly idle,
+or the turn-end line in a conversation it's reading, `watch/stops.go` opens a
+stop for it. The session's entry keeps its old mark meanwhile. Three things
+then run side by side:
 
 1. The wait read starts at once, before it's known whether the turn has really
    ended. If the answer has nothing armed, the mode read follows, and if that
@@ -287,11 +336,10 @@ things then run side by side:
 2. The conversation record is looked at every tick for the turn-end line.
 3. A clock runs from the stop.
 
-The stop is settled when the record says waiting, when the turn-end line is
-there, or, with neither, when the process has been idle 3 seconds. It's
-answered when every read it asked for is back, or has failed, since "can't be
-read" is an answer too. When it's both, one commit puts in the mark, the wait
-and mode answers, the request or notice and the closing message.
+The stop is settled when the turn-end line is there or, without one, when the
+process has been idle 3 seconds. It's answered when every read it asked for is
+back, or has failed, since "can't be read" is an answer too. When it's both,
+one commit puts in the mark, the wait and mode answers and the closing message.
 
 If it's settled and the reads have taken 1.5 seconds in all, the mark is
 committed by itself and the wait answer follows in one commit when it's in. If
@@ -299,12 +347,26 @@ the record goes busy again first, the stop is dropped and the row never moves.
 A session that's still working by today's rule, a background shell or subagent
 running, isn't stopped, whatever its conversation record says.
 
+A stop in a workspace no window shows has no line to wait for. It asks koto
+nothing and is committed as soon as it's settled. That's also how the marks
+reach today's page until it reads the feed.
+
+What bunki-core does by itself never waits on a held stop: the held-message
+loop and a send work out the mark afresh.
+
 | Stop | Noticed | Settled by | Shows |
 |------|---------|-----------|-------|
-| Permission request, question or dialog | within 0.25 s | the record itself | together, within 2 s |
-| End of an ordinary turn | within 0.25 s | the turn-end line, written about when the record turns idle | together, within 2 s |
+| Permission request, question or dialog | within 0.25 s | the record itself | at once, mark and line together |
+| End of an ordinary turn | within 0.25 s | the turn-end line, written a fraction of a second after the record turns idle | together, within 2 s |
 | Interrupted, or ended with no turn-end line | within 0.25 s | 3 seconds of idle | together, within 5 s |
-| Any of these with koto or niwa slower than 1.5 s | the same | the same | the mark within the same limit, the line in one change after it |
+| Either kind of turn end with koto or niwa slower than 1.5 s | the same | the same | the mark within the same limit, the line in one change after it |
+
+The turn-end line's timing carries this. A comment in today's code says it
+follows by about two seconds. On the harness version checked it came in a
+fraction of one, on the few stops timed. The step that builds this times it
+again first. If it were two seconds, an ordinary turn end couldn't meet its
+limit from the harness's files, and the limit would go back to the
+requirements.
 
 So the 3-second rule is left for the turns that end without the line: one a
 person interrupted, and one whose process was cut off as it ended. Nothing in
@@ -373,18 +435,25 @@ document per line, `bunki.feed/v1`:
   the first one, which carries every entry the reader asked for.
 - `beat`: nothing, every 5 seconds, so that silence means a broken connection.
 
-The body of the request says what the windows show: their workspaces and the
-conversation each has open. `PUT /api/feed/{feed}/interest` replaces that when
-a window selects something, and what it newly asks for comes as the next
-commit. What windows show is also what bunki-core asks koto about, and it's how
-the request holder for bunki's own sessions learns which conversation is open.
+The body of the request says what the windows show: for each window its
+workspace, the conversation it has open and the start of the part it holds.
+`PUT /api/feed/{feed}/interest` replaces that when a window selects something,
+one request at a time with the latest state, and what it newly asks for comes
+as the next commit. A feed that has ended answers 404, and the worker opens
+another. What windows show is also what bunki-core asks koto about, and it's
+how the request holder for bunki's own sessions learns which conversation is
+open in each workspace.
 
 The page reads it through a shared worker, `ui/src/feed/worker.ts`. The first
 window to connect hands it the credential. It opens the feed for all windows,
 keeps the latest value of each entry, and passes each commit on to the windows
 that asked for one of its keys. A window that opens later gets its first commit
-from the worker. The worker keeps nothing outside memory. When a restarted
-bunki-core refuses its credential, it takes the one the next window hands it.
+from the worker. A window says goodbye as its page goes away. The worker also
+asks each window every 5 seconds whether it's there, and one that hasn't
+answered for 30 is dropped from the interest, so a window that crashed doesn't
+go on being read for. One that answers later is taken back. The worker keeps
+nothing outside memory. When a restarted bunki-core refuses its credential, it
+takes the one the next window hands it.
 
 **Why a streamed `fetch`.** It sends the credential in the same header as every
 other request, so the guard has one rule. It needs only `net/http`: write a
@@ -412,9 +481,11 @@ the app remembers and reopens.
 
 A conversation is sent as what follows an unchanged start: how many items to
 keep, then the items after them. bunki-core keeps, for each position, the
-number of the commit that last changed it, so it knows what a given reader
-lacks. An appended reply is one item. A line placed in the middle sends from
-there on.
+number of the commit that last changed it, so the feed's writer knows what a
+given reader lacks. An appended reply is one item. A line placed in the middle
+sends from there on. When two windows hold different starts of one
+conversation, the entry goes back to the earlier one and each window cuts it at
+its own.
 
 The hub inside the worker is a plain module. In a browser without shared
 workers the page runs it itself, one stream per window, which is right for the
@@ -513,10 +584,11 @@ reads no conversation. bunki-core reads the end of a conversation once per stop
 to fill them in.
 
 **Notifications** go to the main process when what the band shows changes,
-instead of at the end of each cycle: at most one snapshot a second, the last
-one always sent, each need's read time being when its change reached the page.
-The rule that decides what to show stays as it is, and it already ignores a
-need it has seen in the same state.
+instead of at the end of each cycle: snapshots at least 1.25 seconds apart,
+since main drops one that comes within a second of the last, the last one
+always sent, none before main has the list of sessions, each need's read time
+being when its change reached the page. The rule that decides what to show
+stays as it is, and it already ignores a need it has seen in the same state.
 
 **The redraw count.** Each part calls `useRedrawCount(part, id)`. With
 `bunki.redraws` set to `1` in the window's `localStorage` when the page loads,
@@ -573,6 +645,7 @@ so a reload or a lost connection doesn't lose it:
 |-------|------|
 | on its way | niwa hasn't answered |
 | taken | niwa took it and the conversation record doesn't hold it yet |
+| held | niwa said the session is busy, so bunki holds the message for the turn's end as it does today; it moves to the held messages in the same commit and can't be put back from here |
 | refused | niwa or bunki refused it, with the sentence shown today |
 | unknown | the answer couldn't be read, or bunki-core never answered the page |
 
@@ -580,11 +653,16 @@ When a new prompt in the record is the message, that item carries the message's
 id and the kept copy goes in the same commit, so it's never drawn twice. It's
 the message when the text is the same after the reader's own cleaning (what
 niwa puts ahead of it, a command's tags, space at the ends), the prompt was
-written after the send began, and no earlier send took it. If niwa took a
-message and a prompt no send matches appears after it, the oldest taken message
-is tied to that prompt after 5 seconds, so a text the harness rewrote doesn't
-stand twice. An unknown message that turns up in the record settles the same
-way.
+written after the send began, and no earlier send took it. If a single taken
+message is open and a prompt no send matches appears after it, the two are tied
+after 5 seconds, so a text the harness rewrote doesn't stand twice. An unknown
+message that turns up in the record settles the same way.
+
+The page owns the message until bunki-core shows it holds the id. If the send's
+request breaks and the feed's next `whole` commit doesn't hold the id either,
+the page marks it unknown. A second request with an id bunki-core already has
+gets the first one's outcome and sends nothing. An id is 32 hex digits, and
+bunki-core keeps at most 50 unsettled messages a session, dropping the oldest.
 
 A refused or unknown message offers to put its text back in the box, which adds
 it to the draft and removes it. Messages sent with "when the turn ends" are
@@ -657,9 +735,19 @@ func (s *Store) Commit(put map[Key]Value, drop []Key) (seq uint64, changed bool)
 func (s *Store) Get(k Key) (Value, bool)
 func (s *Store) Reader(in Interest) *Reader // Next(ctx) (Commit, error), SetInterest
 
-type Interest struct {
-    Workspaces []string
-    Open       []Open // a session's id and the start the window holds
+type Interest struct{ Windows []Window }
+
+type Window struct {
+    Workspace string
+    Open      string // a session's id, or empty
+    Start     int64  // of the part of its conversation the window holds
+}
+
+// Tail is how the feed sends a conversation the reader holds the start of.
+type Tail struct {
+    Head  Talk // everything but the items
+    Keep  int
+    Items []Item
 }
 ```
 
@@ -678,14 +766,14 @@ A miss may set off one listing and wait for it.
 | File | Does |
 |------|------|
 | `watch.go` | the tick, the order of looks, start and stop |
-| `signs.go` | stats and compares, through `fsread` alone |
+| `looks.go` | the lookers: stats and compares, through `fsread` alone |
 | `status.go` | marks, through the `marks.Marker` everything shares |
 | `stops.go` | open stops, their reads and their clock |
 | `listing.go` | when to list, what a failed or slow listing sets |
 | `lineage.go` | when to read lineage, trees and their tops |
 | `talk.go` | open conversations, sent messages, closing messages |
 | `koto.go` | needs, waits, modes, raisers and steps: queues, slots, cycles |
-| `hosted.go` | sessions whose process bunki holds |
+| `hosted.go` | sessions whose process bunki holds, and telling their request holder which conversation is open |
 
 `watch` takes its sources as functions, so its tests run on a fake clock with
 fakes for each. The marker is given readings about once a second while bunki
@@ -700,21 +788,27 @@ out, and a separate call that does.
 leaves the list while a window has it open keeps its conversation until no
 window does, with "no longer listed" on it. Conversations, needs, raisers and
 steps live while some window's interest covers them and 30 seconds more. Sent
-messages go when they're matched or put back, or after an hour. Nothing is
-written to disk that isn't today.
+messages go when they're matched or put back, or after an hour, and keep their
+session's `talk` entry until then whatever windows show. Nothing is written to
+disk that isn't today.
 
 **`core/internal/api/feed.go`** serves the feed and the interest.
 
 - Both need the credential and the page's exact origin, like every request that
   changes something.
 - At most 32 feeds are open; one more is answered 503. An interest names at
-  most 20 workspaces and 20 conversations in at most 64 KiB, and a workspace
-  niwa doesn't list is ignored.
+  most 20 windows in at most 64 KiB, and a workspace or session niwa doesn't
+  list is ignored. At most 32 different conversations are open over all feeds,
+  and one more reads as busy.
+- Conversations are read two at a time, as now, each once however many windows
+  show it. A start the record has no window at gets the latest window, as now.
 - Each write sets its own 5-second deadline, since the server's own limit on
   writing would end a stream after ten minutes.
-- The handler returns when the server's context ends, so a stop waits on no
-  stream. The watch loop's niwa and koto runs end with the same context, and
-  the shutdown waits for them as it does for today's reads.
+- When the server's context ends, the feed's write deadline is set to that
+  moment, and no later write moves it. So a handler stuck in a write returns at
+  once, and a stop waits on no stream. The watch loop's niwa and koto runs end
+  with the same context, and the shutdown waits for them as it does for today's
+  reads.
 
 ### The page
 
@@ -745,7 +839,7 @@ there, which tells bunki-core something rather than asking it.
 2. The next look, at most 250 milliseconds later, sees the record and opens a
    stop. The wait read starts. The turn-end line is there, so the stop is
    settled.
-3. koto answers. One commit puts in the session's entry with Waiting on you and
+3. koto answers. One commit puts in the session's entry with its new mark and
    its line.
 4. The feed writes the commit, the worker passes it to the windows on that
    workspace, and one row redraws. The band's content may have changed too, and
@@ -761,7 +855,8 @@ there, which tells bunki-core something rather than asking it.
 | The first listing hasn't answered | `list` says it's waiting for niwa | the list says so |
 | The lineage read fails | `lineage/<root>` says so; who started whom stays | sessions keep their places |
 | A needs read fails | the needs stay, marked as not read | today's line that some can't be read |
-| A wait, mode or steps read fails | that answer says it can't be read | today's words for it |
+| A wait or mode read fails | the first failure keeps the last answer; the second says it can't be read; it's asked again until it answers | today's words for it |
+| A steps read fails | that answer says it can't be read, until the next cycle | today's words for it |
 | The conversation can't be read | the `talk` entry's status | said once; looked for again only when its file appears or changes, or the person opens it again |
 | The feed breaks | nothing | after 10 to 15 seconds, the lost-connection line; the page keeps what it shows |
 
@@ -783,24 +878,26 @@ scope of one and finds nothing of the other's.
 
 | What's asked | Met by | Checked by |
 |--------------|--------|------------|
-| A stop's mark and wait line together within 2 seconds, and nothing else moves | the held stop (Decision 3), one commit, one entry per session | a stop on each kind of hold and an ordinary turn end, timed end to end; redraw count of the other rows zero |
-| 5 seconds with no turn-end record; the mark alone in time when koto or niwa is slow | the 3-second rule and the 1.5-second limit | an interrupted turn; koto, then niwa, slowed to 2.5 seconds |
-| The need follows in one further change | needs as their own entry, the stop's tree read first | the same run, with scroll position and rows compared |
-| A changed session redraws its row and its open conversation only | entries, derived values kept when equal, `memo` | the redraw count over twenty rows, the message box and the panes |
-| Drafts, scroll and selection survive; untouched rows keep their words | state kept outside the parts; ages never stored | three sessions changing under a half-typed message; samples over five minutes |
-| Opened conversations at once, brought up to date in a second | conversations kept on the page, the interest's start | ten sessions, twice round, no empty pane drawn |
-| A sent message within a second of the press, once | shown at the press, matched by id | a send with niwa slowed to 5 seconds |
-| A send doesn't wait on a listing | lookup in the store | a send with the listing hanging |
-| A reply within 2 seconds of being written | a stat of the open record each tick | an appended item, timed |
-| An idle window starts no niwa or koto process for state or turns | signs instead of timers | ten idle minutes with the runs counted by kind |
-| A listing that hangs marks the list and recovers by itself | the `list` entry, retries after 5 seconds | a hanging, failing and unreadable niwa; one that hangs from the first load |
-| A conversation that can't be read is asked for once | its status in the entry | one minute on a missing record, then the record appears |
-| Lost connection only when bunki-core can't be reached | beats and the worker's retries | the connection cut and restored |
-| Asked once for all windows; six windows keep the times; twenty show every change | the store, one feed, the interest | three windows against one, by processes; six and twenty windows |
-| Sessions bunki runs itself | `watch/hosted.go` | a stand-in process and no harness file read for its state |
-| Any listed session can be messaged | the send never asks who runs it | the terminal-session run that exists today |
-| Noticing under 1% of a core | stats only | the idle benchmark on 50 sessions |
-| Redraws counted, off by default | `redraws.ts` | on and off, in the packaged app |
+| A stop's mark and wait line together within 2 seconds, and nothing else moves (R3, R6) | the held stop (Decision 3), one commit, one entry per session | a stop on each kind of hold and an ordinary turn end, timed end to end; redraw count of the other rows zero |
+| 5 seconds with no turn-end record; the mark alone in time when koto or niwa is slow (R4) | the 3-second rule and the 1.5-second limit | an interrupted turn; koto, then niwa, slowed to 2.5 seconds |
+| The need follows in one further change (R5) | needs as their own entry, the stop's tree read first | the same run, with scroll position and rows compared |
+| A changed session redraws its row and its open conversation only (R1, R2) | entries, derived values kept when equal, `memo` | the redraw count over twenty rows, the message box and the panes |
+| Drafts, scroll and selection survive; untouched rows keep their words (R6, R7, R8) | state kept outside the parts; ages never stored | three sessions changing under a half-typed message; samples over five minutes |
+| Opened conversations at once, brought up to date in a second (R9) | conversations kept on the page, the interest's start | ten sessions, twice round, no empty pane drawn |
+| A sent message within a second of the press, once (R10) | shown at the press, matched by id | a send with niwa slowed to 5 seconds |
+| A send doesn't wait on a listing (R11) | lookup in the store | a send with the listing hanging |
+| A reply within 2 seconds of being written (R12) | a stat of the open record each tick | an appended item, timed |
+| An idle window starts no niwa or koto process for state or turns (R17) | signs instead of timers | ten idle minutes with the runs counted by kind |
+| A listing that hangs marks the list and recovers by itself (R13, R14) | the `list` entry, retries after 5 seconds | a hanging, failing and unreadable niwa; one that hangs from the first load |
+| A conversation that can't be read is asked for once (R15) | its status in the entry | one minute on a missing record, then the record appears |
+| Lost connection only when bunki-core can't be reached (R16) | beats and the worker's retries | the connection cut and restored |
+| Asked once for all windows; six windows keep the times; twenty show every change (R18, R19) | the store, one feed, the interest | three windows against one, by processes; six and twenty windows |
+| Sessions bunki runs itself (R21) | `watch/hosted.go` | a stand-in process and no harness file read for its state |
+| Any listed session can be messaged (R20) | the send never asks who runs it | the terminal-session run that exists today |
+| Noticing under 1% of a core (R26) | stats only | the idle benchmark on 50 sessions |
+| Redraws counted, off by default (R22) | `redraws.ts` | on and off, in the packaged app |
+| Nothing else changes, on the standard library, behind the same guard (R23, R24, R25) | the documents, rules and words carried over; `net/http` alone | the checks on what the window does today; `readonlycheck`; the sentinel; a stop with a stalled reader and one with a hung look |
+| Room for one workspace, small landings, earlier designs amended (R27, R28, R29) | the scope, the phases, the notes | the two-workspace test; each step's own run; the notes themselves |
 
 ### Issues this settles
 
@@ -821,8 +918,9 @@ scope of one and finds nothing of the other's.
 ### Earlier designs this amends
 
 Four designs chose asking on a timer over telling the page, and one chose not
-to read waits in bunki-core. Each gets a note at the decision, dated, that
-names this design. Their other decisions stand.
+to read waits in bunki-core. Each gets a dated note at the decision that names
+this design, in the pull request that brings this document. Their other
+decisions stand.
 
 | Design | What it said | Why it no longer holds |
 |--------|--------------|------------------------|
@@ -850,17 +948,22 @@ and its tests. Nothing uses it yet.
 
 ### Phase 2: Listing, lineage and marks
 
-`core/internal/watch` with the tick, signs, listing, lineage and status,
+`core/internal/watch` with the tick, the lookers, listing, lineage and status,
 started from `main.go`. Lookups in the API move to the store, so a send, a
 removal, held messages, presence and the request match stop waiting on
 listings. The existing routes answer as before, the list route from the store.
-This shortens a send for the page as it is.
+A stop is committed as soon as it's settled, since no window has said what it
+shows. The request table's read is split here from the call that counts a
+request as shown. This shortens a send for the page as it is.
 
 ### Phase 3: Stops, waits, modes, needs and steps
 
-`stops.go` and `koto.go`, with the shared cases for tops. koto is asked only
-for what some feed's interest covers, so until the page has a feed this runs in
-tests alone.
+The hold in `stops.go`, and `koto.go`, with the shared cases for tops and
+raisers. The step starts by timing how soon a real session's turn-end line
+follows its idle record, and corrects the comment in `marks.go` that says about
+two seconds. koto is asked only for what some feed's interest covers, so until
+the page has a feed this runs in tests alone, and a test holds the list route's
+marks to the times they had.
 
 ### Phase 4: Conversations and sent messages
 
@@ -914,22 +1017,25 @@ isn't widened: `default-src 'self'` already lets the page start a worker from
 its own origin and nothing else.
 
 **What a client can make bunki-core do.** An interest starts koto processes, so
-it's bounded: at most 32 feeds, 20 workspaces and 20 conversations each, 64
-KiB, and only workspaces and sessions niwa lists. The slots on koto reads hold
-whatever the interest asks for. A reader that stops reading costs a set of keys
-and is cut off after 5 seconds.
+it's bounded: at most 32 feeds, 20 windows each, 64 KiB, 32 different
+conversations over all of them read two at a time, and only workspaces and
+sessions niwa lists. A window that has gone stops counting within 30 seconds.
+The slots on koto reads hold whatever the interest asks for. A reader that
+stops reading costs a set of keys and is cut off after 5 seconds.
 
 **What a stop does.** Every feed and every process the loop started end with
 the server's context, inside today's shutdown limit, so no niwa or koto run is
-left behind.
+left behind. A feed stuck in a write is let go by its deadline, and a look
+stuck on a volume isn't waited for.
 
 **Paths.** The loop looks only through `fsread`, which opens regular files and
 follows no link to a conversation record. Paths are built from the workspace
 folders niwa lists, the session ids already checked against bunki's rule and
 koto's own folder. A koto session's name taken from a wait answer is held to
-koto's name form, which has no separator, before it's part of a path. One that
-isn't in that form gives no sign and no look. What's under koto's folder is
-stat'ed and never read.
+koto's name form, which has no separator, before it's part of a path. That
+check yields a path and nothing koto can be run with, so the rule that only the
+needs read makes a name for koto stands. A name off that form is never looked
+at. What's under koto's folder is stat'ed and never read.
 
 **A session can write its own signs.** A session runs as the same user, so it
 can touch the files bunki watches. That can make bunki-core ask niwa or koto
@@ -941,17 +1047,18 @@ new.
 **Permission requests.** The card reaches the page by the feed and is answered
 where it's answered now, with the request's id and, for a shortened text, the
 digest of the whole. A window that shows a card already answered gets the same
-refusal as today. A request is counted as shown only when it's written to a
-window, so a request nobody was sent can't be closed as answered elsewhere.
+refusal as today. A request is counted as shown only when the feed has written
+it to a worker that some window reads through, so a request nobody was sent
+can't be closed as answered elsewhere.
 
 **Sending.** Taking the session from the record instead of a new listing
 doesn't loosen who can be messaged: niwa checks the target again as it takes
 the message. The message goes to the session's id, never its name.
 
-**Content kept.** Open conversations and sent messages stay in bunki-core's
-memory while a window shows them, sent messages for at most an hour, and
-nothing new goes to disk. The worker's copy and the page's drafts are in memory
-and end with the app. The redraw count holds part names, session ids and
+**Content kept.** Open conversations stay in bunki-core's memory while a window
+shows them, and sent messages until they're in the record, for at most an hour,
+and nothing new goes to disk. The worker's copy and the page's drafts are in
+memory and end with the app. The redraw count holds part names, session ids and
 numbers.
 
 **Text from sessions** is escaped, cut and drawn as text by the code that does
@@ -978,12 +1085,14 @@ here changes that.
 ### Negative
 
 - bunki-core now holds state that can be wrong for as long as a sign is missed.
-  Up to a minute for the list; for a wait line, until the next sign.
+  Up to a minute for the list; for a wait line, until the next sign, the person
+  opening the session, or Refresh.
 - Signs rest on where niwa, koto and the harness keep their files. A release
   that moves one makes bunki slow to notice, without an error.
 - For a while both ways exist: the feed is served and the page still asks.
-- A stopped session goes on reading Working for up to 1.75 seconds while koto
-  is asked.
+- After an ordinary turn a session goes on reading Working for up to 1.75
+  seconds while koto is asked, and after an interrupted one for 3 seconds or
+  more, as today.
 - A shared worker is a second place where page code runs, and its errors don't
   show in a window's console.
 - Tests that pin the timers have to be rewritten.
