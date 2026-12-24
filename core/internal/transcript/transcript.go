@@ -807,8 +807,8 @@ func unknownCommand(l line) (string, bool) {
 	return command, true
 }
 
-// promptText returns the text of a user line a person typed or queued, and
-// false for every other user line.
+// promptText returns the text of a user line a person typed or queued, without
+// what niwa's retask puts ahead of it, and false for every other user line.
 func promptText(l line) (string, bool) {
 	if l.Origin != nil && l.Origin.Kind != "human" {
 		return "", false
@@ -851,7 +851,7 @@ func promptText(l line) (string, bool) {
 	if command, ok := commandInvocation(text); ok {
 		return command, true
 	}
-	return text, true
+	return withoutRetask(text), true
 }
 
 // commandInvocation reads the line the harness writes for a slash command a
