@@ -183,7 +183,8 @@ check has planted cases. A task niwa refused a message to with `unknown-target`,
 delivery) is listed with `can_message: false` and the reason's sentence; that
 is kept in memory only, so the data directory still holds just `lock`,
 `held/`, `makes/`, `plugin/` and `hook-path`, and `hook.sock` while
-bunki-core runs. The page then shows that reason in place of the task's
+bunki-core runs (and `copy-id` and `sessions/` once bunki-core opens the
+session manager, below). The page then shows that reason in place of the task's
 mark (Instance gone, say), in the list and the conversation header, since
 the harness process may still read idle and the mark alone would say Your
 turn. `POST /api/tasks/{id}/remove` (`core/internal/api/remove.go`) removes a
@@ -511,7 +512,9 @@ connection unanswered. A second connection for a held session is closed
 unanswered unless the held request is marked ended; then it replaces it,
 closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
-`outcome` `allowed`, `denied`, `declined` or `ended_in_session`, and time), merged
+`outcome` `allowed`, `denied`, `declined` or `ended_in_session`, and time; two
+more outcomes, `refused` with a `reason` and `withdrawn`, are for the sessions
+bunki runs itself, below), merged
 after the item it follows; the lines are kept per task in memory only and
 go when bunki-core stops. A request bunki holds 45 minutes is dropped
 unanswered with no line, and so is every one when bunki-core stops; one
@@ -811,6 +814,86 @@ Each fails when it finds nothing to read, so change a heading and its check
 together. The install script is the recommended route; the other guides say
 so, and that their route leaves the tools and the plugin to the reader.
 
+`core/internal/sessions` is the session manager: it starts, stops, resumes and
+ends sessions whose process bunki holds itself, and reads them back after a
+restart. bunki-core doesn't open it yet, so nothing on the page comes from it.
+It starts no program: niwa's side is `hostlib.Library`
+(`core/internal/hostlib`), an interface with only a fake so far
+(`core/internal/hostlib/hostlibtest`), and a session's process is the
+`Processes` interface in `sessions.go`. A session is named by its session id,
+which bunki picks new for each start, in the manager's methods and its log's
+file name (`SessionID.Valid` first). A start checks the tools and niwa's
+admission, then calls Prepare, logs `prepared`, calls Register and
+ComposeLaunch (`manager.register`, the one place that knows that order), and
+logs `registered`. The `prepared` line holds the folder and the first message:
+it comes before Register so that a crash can't leave a session niwa holds and
+bunki doesn't know, and niwa keeps the first message nowhere. Every start, a
+resume's too, then goes through `manager.run`: log `starting`, start the
+process, log `started` (or `resumed`) with its process id and start time, wait
+for the library's `ConfirmHooks` (up to 30 seconds), and only then send the
+first message between a `sending` and a `sent` line. A failure there ends the
+process and leaves the session stopped and resumable. Until that message has
+gone, any other or an interrupt is refused as `still-starting`, and a stop, a
+quit or the process's exit ends the wait, or the send, at once. The log alone
+says whether the first message went: with neither line a resume sends it,
+whether or not niwa refuses `NotStarted` as `session-started`; with `sent` it
+never goes again; with `sending` alone nobody can tell, so it isn't sent and
+the session says so (`FirstMessageUnsure`) until the person's next message.
+Before Prepare and before ComposeResume the manager refuses, rather than
+strips, an environment that holds a `BUNKI_` variable, which it names, or the
+API's credential, and never prints a value; `hostlib.Hidden` keeps an
+environment and a program's arguments out of anything printed. Stop, resume and
+end take the library's lock on the instance and refuse when it's held, but for
+a stop during a resume's wait or first send, since that resume holds it. The
+manager's records are two, both through `appdata`: `<data dir>/copy-id`, 32 hex
+digits written once and never replaced (`Dir.CopyID`), which niwa's holds name,
+and `<data dir>/sessions/<session id>.jsonl`, one append-only log per session
+(`Dir.AppendLine`), whose lines are those above and `stopped` with a reason,
+`ended`, `acted` with the act's name, and `removed`. A log holds no later
+message, environment, argument or error text. At open the manager joins the
+logs with niwa's holds and ends every process an earlier bunki left (both, when
+niwa and the log name different ones), which nothing can talk to any more: a
+session the log has as started or starting reads stopped, `app ended`, unless a
+process of its may be alive that the manager couldn't confirm and so didn't
+end, which is then the reason, since a resume and an end are refused while it
+may live, each trying once more to end it; one with no hold has the process its
+log names ended, then reads removed until it's dismissed, which deletes the log
+(a log that stops at `starting` or can't be read names no process, so one may
+still live), but for one whose log stops at `prepared`, which niwa never held
+and which is dropped; a hold with no log reads stopped, and says bunki has no
+log for it; a log that can't be read, or is past 8 MiB, reads stopped and says
+so, and can't be ended; an ended one reads finished. A library that can't list
+holds refuses `OwnHolds` as `holds-not-listed`: the logs alone then say what
+there is, nothing new is taken for removed, so only a session whose log already
+says `removed` can be dismissed, and the process a log names is ended before a
+resume, which is refused when that can't be confirmed or when the log stops at
+`starting` with no process id. niwa composes a resume while a process lives, so
+this check is all that keeps two off one conversation. Every 4 seconds the
+manager reads the holds again, and a session whose hold is gone has its process
+ended before it reads removed, within ten seconds. Its tests start no process
+(`TestKilledAfterEachStep` ends a manager after each step of a start and opens
+another, with holds listed and not).
+
+`permreq.Hosted` (`core/internal/permreq/hosted.go`) holds the permission requests
+of the sessions bunki runs itself, as `permreq.Table` holds those of the sessions
+niwa runs. Nothing uses it yet. `Answerer` gives the function a process's
+requests go to. A question is refused at once with `child.Deny`'s words, in one
+place. Refused at once too, each in words of its own, are a call a card couldn't
+show (no tool name, an input that isn't an object, two keys that differ only in
+case) and one past 50 held requests. A
+request whose conversation isn't open has no card, and is refused after 3 seconds
+unless it opens. One that has been open stays answerable for 60 seconds after the
+person leaves the conversation, and for 10 minutes in all. `Viewed` keeps the one
+conversation each workspace has open. The limits go by the time of day, which each
+held request reads again every second, and whatever shows, answers or refuses one
+reads first, so one that passed while the machine slept can't be answered. Whatever ends a request first claims it under the
+holder's lock; its line is written, and the click answered, only once `child`
+says whether the reply was still wanted. `Refuse` refuses every open request and
+returns when each reply is queued and each line written; the caller then ends or
+interrupts the process. A line (`Line`) holds none of the call's text. Both
+holders build a card's text with `cardFor`. Only `Hosted.ApplyAnswer` may set
+`ByPerson` (rule `by-person`).
+
 bunki-core writes files only under its `--data-dir`, with one exception:
 `core/internal/wstrust` appends one `[claude]` block to the
 `.niwa/workspace.toml` of a workspace a make just made, when the make form
@@ -845,12 +928,50 @@ with `--release` in place of `--for 120`, and the auto launch, `koto session
 mode launch <session-id> --mode auto --by person --at <time> --label
 dispatch`, which nothing calls yet, each run from `/`, with
 niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
-`KOTO_SESSION_` variable. That's enforced, not just stated.
+`KOTO_SESSION_` variable. One more package may start a program:
+`core/internal/child`, which starts, feeds, interrupts and ends one Claude
+Code process for a session. Nothing calls it yet, so bunki-core runs no
+claude. It runs the `claude` its launch names (`child.Program`), never one
+from bunki-core's own PATH, in one shape, `claude -p --input-format
+stream-json --output-format stream-json --verbose --permission-prompt-tool
+stdio` and then the launch's own arguments (`child.Args`), which must name the
+session id once and carry no flag the package sets itself. `Start` refuses a
+launch holding this start's API credential or naming a plugin folder that is,
+or is inside, bunki's own, and it sends no message: the caller checks the
+session and then calls `Send`. An exit's reason is a failed turn's error only
+when the process exits by itself within 2 seconds of it (`failureLasts`) with
+nothing said in between. Everything that decides which program runs, and with
+which arguments, is in `core/internal/child/command.go`, whose exact source
+`readonlycheck` holds. Every message of the stream protocol is in
+`core/internal/child/protocol.go`, whose header lists the flags and messages not
+yet confirmed against a real Claude Code. `End` closes the input, waits 2 seconds
+(`Grace`), sends the process group SIGTERM, waits 2 more and sends SIGKILL;
+`EndNow`, and `EndAll` for a quit, start from SIGTERM so they fit
+`ShutdownLimit`, which `core/internal/child/limits_test.go` checks. The input
+closes behind the replies already queued, and the ladder never waits for them: its
+next step closes it at once. A request still open then is over. An `Answer` allows
+a call only when it says a person gave it (`ByPerson`) and leaves the input as it
+was; any other allow goes out as a deny. Every reply carries a label,
+`user_temporary` for a person's allow, `user_reject` for a person's deny and
+`config` for bunki's own refusal, `child.Deny`'s included, set in `answerLine`
+alone. `Answer.Handed` is called once and says whether the request was still open
+when its reply was queued; the request's context ends with `ErrWithdrawn` or
+`ErrExited` as its cause. A line that can't be read is dropped, but one with
+`control_request` anywhere in it, cut across writes or past the length limit
+included, ends the session, as a request with no id does: nobody could answer it.
+The exit's reason is then `ReasonUnreadable`. `EndOrphan`
+ends a process left by a bunki-core that was killed, and rechecks its user,
+program, session id and start time before each signal; another start time means
+the process is gone, and a missing one leaves it alone, unconfirmed. `Process`
+gives the id and start time to keep for it. Its tests run
+`core/tools/fakeclaude`, never a real Claude Code; only a test file may
+replace the program. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
 `core/internal/fsread` may open files to read, only `core/internal/appdata` may
 write, and only under the data directory, `core/internal/wstrust` aside, only `core/internal/hookclient` may
 dial, only `core/internal/niwarun` may
-run niwa and only `core/internal/kotorun` may run koto), `core/tools/readonlycheck` checks the whole dependency graph of the
+run niwa, only `core/internal/kotorun` may run koto and only
+`core/internal/child` may run claude), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
 values and koto's to nine exact shapes, the lease's take and release and
 the auto launch among them, each built from a `niwarun.SessionID` and a
@@ -881,9 +1002,11 @@ shapes, so the by-name one is listed first, and checks a harness call with
 an added flag still fails and the real reads still pass. A literal of a
 runner's validated type holding a value, `kotorun.Anchor`, `kotorun.Dir`,
 `kotorun.HarnessID`, `kotorun.SessionName`, `kotorun.Holder` and
-`kotorun.LaunchTime`, `niwarun.SessionID` and `niwarun.Folder`, may appear
+`kotorun.LaunchTime`, `niwarun.SessionID` and `niwarun.Folder`,
+`child.Args` and `child.Program`, may appear
 only in that type's constructor, `AnchorFor`, `NewDir`, `HarnessIDFor`,
-`NewSessionName`, `HolderFor`, `LaunchTimeOf`, `NewSessionID` or `NewFolder`
+`NewSessionName`, `HolderFor`, `LaunchTimeOf`, `NewSessionID`, `NewFolder`,
+`NewArgs` or `NewProgram`
 (rule `validated-literal`; the empty literal, the zero value, is allowed),
 so no value reaches a shape unchecked. `NewSessionName` checks a name's
 form, not whose it is, so any reference to it, a call or a function value,
@@ -897,7 +1020,47 @@ to the answer endpoint's handler in `core/internal/api`, and koto's session
 settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local`, and `wstrust`'s
 write to one `WriteString` of its `block` function, which makes no call,
 with the plugin key a validated value's `Arg()` and no writer from `io` or
-`fmt` (rule `trust-write`). The sentinel runs the built binary and fails if any file under its
+`fmt` (rule `trust-write`). It holds child's one command to
+`append([]string{<the shape's words>}, x.Args()...)`, `x` the function's
+unchanged `Args` parameter, and `testProgram`, the option that replaces the
+program, to test files (rule `test-program`), and `ByPerson`, which says a person
+gave an answer to a permission request, to permreq's `Hosted.ApplyAnswer`, set by
+name or in a literal without field names, and refuses a named list or map of
+answers, whose literals it couldn't tell (rule `by-person`). Since it reads syntax only,
+`core/tools/readonlycheck/indirect.go` refuses the ways to write those things
+that the rules can't read: in a runner, an exec function kept as a value or in
+parentheses, an `exec.Cmd` made any other way, an `*exec.Cmd` in a result, a
+field, a parameter or a package variable, where another package could change it
+(rule `runner-cmd`), a pointer to `Path` or a folder, an args list read outside the exec call or held by a type that isn't
+`invocation`, a type made from `invocation` or a validated type, a validated
+type's field set outside its constructor's literal, and a name that hides a
+shape's constant, `append` or `find`; and in any package a dot import (rule
+`dot-import`) or `reflect` (rule `reflect-import`). child is held one way more
+(`core/tools/readonlycheck/pinned.go`): `command.go` alone may import `os/exec`
+there or name `runCommand`, which doesn't check its arguments (rules
+`exec-import` and `unchecked-start`), it hands the rest of the package
+functions and never the `exec.Cmd`, no file of the package may give a
+predeclared name a meaning of its own, and `command.go` and `proc_darwin.go`
+must match the SHA-256 kept in `pinned.go` (rule `pinned-file`). Review with
+care what a change to either file can start, then set the digest the violation
+prints; macOS alone checks `proc_darwin.go`'s. The guard's job ends there: it
+stops a change that starts a program in any ordinary way, and in the indirect
+ways listed here. It can't stop code written to hide what it does; code review
+covers that. A new way past it that ordinary code could plausibly contain is a
+fault in the guard, and gets a rule and a plant. It reads only the files built
+for the system it runs on, so none built for Linux arm64 or macOS amd64 alone.
+The binary may hold no standard package but
+`os/exec` that imports `os/exec`, as `net/http/cgi` and `go/build` do.
+`unsafe` has one exception,
+`core/internal/child/proc_darwin.go`, for one `syscall.Syscall6` of
+`SYS___SYSCTL` that sets nothing: macOS gives a process's arguments no other
+way, and a second call, another call or `unsafe` outside that call's arguments
+fails. Only `core/internal/hostlib`, which doesn't exist yet, may import
+niwa's Go module, and no package may import another (rule `module-import`);
+the modules the binary may hold are listed in
+`core/tools/readonlycheck/modules.txt`, so an import that brings more modules
+adds them there. Every package under `core/internal` is checked, whether or
+not the binary holds it yet, but `core/internal/lintfixture`. The sentinel runs the built binary and fails if any file under its
 home, harness home or workspace changes. Each guard has a self-test with planted
 violations, so a guard that stops catching things fails CI too.
 

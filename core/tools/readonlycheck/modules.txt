@@ -1,0 +1,5 @@
+# The Go modules bunki-core may be built from beside its own and the standard
+# library, one module path a line: niwa's, which only core/internal/hostlib
+# imports, and the modules niwa's packages bring with them. Add one only when
+# that import needs it.
+github.com/tsukumogami/niwa

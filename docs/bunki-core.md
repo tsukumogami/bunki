@@ -97,9 +97,10 @@ make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
 to that new workspace's `.niwa/workspace.toml`, so sessions can start there
 and run shirabe's skills.
 
-It runs no program but niwa and koto. It asks koto which step a session's
-workflow is at, what a session needs from you, what a stopped session is
-waiting for and whether a session is interactive. It also tells koto you're
+It runs no program but niwa and koto. (The code that will start Claude Code
+itself is in `core/internal/child`; nothing uses it yet.) It asks koto which
+step a session's workflow is at, what a session needs from you, what a stopped
+session is waiting for and whether a session is interactive. It also tells koto you're
 there while a session is open in the window you're using, and stops once you
 move to another window or touch nothing for five minutes. When koto can't be
 run, the step line reads "The workflow step can't be read." When koto gives a
@@ -142,6 +143,14 @@ or readable by others. It holds:
 - `plugin/`, the permission hook every session bunki starts carries;
 - `hook-path`, the program that hook runs;
 - `hook.sock`, a socket, while bunki-core runs.
+
+Once bunki runs sessions itself, which it doesn't yet, it also holds:
+
+- `copy-id`, a random id for this directory;
+- `sessions/`, one log per session of when it started, stopped, resumed and
+  ended and why, and when you sent it a message or interrupted it, with its
+  folder and its first message but no later message and no setting in it, kept
+  until the session has been removed and you dismiss it.
 
 A session still running after you remove bunki asks for permission in its own
 terminal again, since the hook finds nothing to run.

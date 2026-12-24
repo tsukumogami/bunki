@@ -1,7 +1,8 @@
 // Package appdata is the only package in bunki-core that writes a file, and
 // it writes only under the one data directory it was opened on. Other
 // packages write there through Dir's methods: MakeDir, WriteFile, which
-// replaces a file atomically, and Remove.
+// replaces a file atomically, AppendLine, which adds to a log, CopyID, which
+// writes its file once, and Remove.
 //
 // Open creates the directory owner-only when it's missing. When it's there,
 // it must be a real directory, not a symlink, owned by the current user and

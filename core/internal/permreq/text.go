@@ -6,13 +6,49 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/shown"
 )
 
 // OutsideSandbox is the line a Bash card's text starts with when the call
 // asks to run outside the sandbox.
 const OutsideSandbox = "Runs outside the sandbox."
+
+// cardFor is the text a card shows for a call of tool with input, and whether
+// it names one of dirs. Both holders use it, so the same call reads the same
+// in either.
+func cardFor(tool string, input json.RawMessage, dirs []string) (text shown.Text, touches bool) {
+	raw := cardText(tool, input)
+	return shown.Show(raw), touchesBunki(raw, dirs)
+}
+
+// card is a held request as the page shows it.
+func card(id, tool string, text shown.Text, touches bool, raised time.Time) *pagedata.Card {
+	return &pagedata.Card{
+		ID:           id,
+		Tool:         tool,
+		Text:         text.Text,
+		Shortened:    text.Shortened,
+		FullText:     text.Full,
+		TouchesBunki: touches,
+		RaisedAt:     raised.UTC().Format(time.RFC3339),
+	}
+}
+
+// spelled is the spellings of bunki's data directory that aren't empty.
+func spelled(spellings []string) []string {
+	var dirs []string
+	for _, d := range spellings {
+		if d != "" {
+			dirs = append(dirs, d)
+		}
+	}
+	return dirs
+}
 
 // cardText is what the card shows for a call of tool with input, before
 // escaping: a Bash call's command, after a line saying so when it asks to

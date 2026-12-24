@@ -4,9 +4,10 @@
 // binary is built from, as `go list -deps` reports them, and fails on a call
 // that writes, removes, renames, links or changes permissions, on an
 // os.OpenFile whose flags aren't read-only constants, on an os.Root handle
-// outside the data-directory package, on an exec call outside the two
+// outside the data-directory package, on an exec call outside the three
 // runners or with a program other than the runner's own literal ("niwa" in
-// core/internal/niwarun, "koto" in core/internal/kotorun), on arguments that
+// core/internal/niwarun, "koto" in core/internal/kotorun, "claude" in
+// core/internal/child), on arguments that
 // aren't built from string literals, package constants and validated values'
 // Arg() (or the spread of RepoLines.Args()), on arguments whose leading words
 // aren't one of the runner's shapes (for niwa: sessions --json, workspace
@@ -25,13 +26,16 @@
 // Holder parameter's Arg(), then either --for 120 or --release, and session
 // mode launch, followed by one unchanged niwarun.SessionID parameter's
 // Arg(), --mode auto --by person --at, one unchanged LaunchTime parameter's
-// Arg() and --label dispatch), on a literal of a runner's validated type
-// (kotorun's Anchor, Dir, HarnessID, SessionName, Holder and LaunchTime,
-// niwarun's SessionID and Folder) holding a value outside the type's own
+// Arg() and --label dispatch; for claude one shape, the stream protocol's
+// flags and then the Args() of one unchanged Args parameter), on a literal
+// of a runner's validated type (kotorun's Anchor, Dir, HarnessID,
+// SessionName, Holder and LaunchTime, niwarun's SessionID and Folder,
+// child's Args and Program) holding a value outside the type's own
 // constructor, on a reference to kotorun.NewSessionName outside
 // core/internal/needs, on an
 // exec.Cmd's Path set from anything but the runner's own
-// lookup of its program, on an outbound network client, on os/exec, syscall, unsafe,
+// lookup of its program, on an *exec.Cmd a runner names or keeps in a package
+// variable, which another package could change, on an outbound network client, on os/exec, syscall, unsafe,
 // plugin or cgo imports where they aren't allowed, on assembly, and on
 // //nolint and //go:linkname comments, and on a string literal naming a
 // test-only environment variable (BUNKI_TEST_...), which only a test build
@@ -46,11 +50,39 @@
 // workspace bunki made when the person asked, and nothing else; and what it
 // appends is held to its block: one WriteString of a call of block, which
 // makes no call, with the plugin key a validated value's Arg(), and no
-// writer from io or fmt.
+// writer from io or fmt. unsafe has one exception: child's proc_darwin.go
+// may use it in the arguments of one sysctl call that can only read, since
+// macOS gives a process's arguments no other way. Only
+// core/internal/hostlib may import niwa's Go module, and nothing may import
+// another. And child's option that replaces the program it starts may be set
+// only in a test file, which this check doesn't read. An answer to a permission
+// request may say that a person gave it (child.Answer's ByPerson) only in
+// permreq's Hosted.ApplyAnswer, by name or in a literal without field names.
+//
+// child is held one way more, since rules on syntax can be got around by code
+// written to: pinned.go holds the SHA-256 of its command.go, which alone may
+// import os/exec and name runCommand, and of its proc_darwin.go. And no package
+// may import reflect.
 //
 // The dependency allowlist fails when the binary is built from any package
-// outside the standard library and this module, or from a package under
-// core/tools.
+// outside the standard library, this module and the modules listed in
+// modules.txt, from a standard package that starts programs through os/exec, as
+// net/http/cgi and go/build do, or from a package under core/tools.
+//
+// Both checks also read every package under core/internal the binary doesn't
+// hold yet, so one is held to the rules before anything uses it.
+// core/internal/lintfixture, which breaks them on purpose, is left out.
+//
+// Both read the files built for the system they run on. CI runs them on Linux
+// amd64 and macOS arm64, so a file built only for Linux arm64 or macOS amd64,
+// which bunki has none of, would be read by nobody here.
+//
+// Where this guard's job ends: it stops a change that starts a program in any
+// ordinary way, and in the indirect ways listed here and in indirect.go and
+// pinned.go. It can't stop code written to hide what it does, in child or
+// anywhere else, and doesn't claim to; code review covers that. A new way past
+// it that ordinary code could plausibly contain is a fault in the guard, and
+// gets a rule and a plant.
 //
 // -self-test and -self-test-deps plant a violation of each rule in memory
 // and pass only when every one is reported.
@@ -87,7 +119,22 @@ func main() {
 		fmt.Fprintf(os.Stderr, "readonlycheck: %v\n", err)
 		os.Exit(1)
 	}
-	violations := append(CheckDeps(pkgs), CheckSources(pkgs)...)
+	binary := len(pkgs)
+	more, err := goList(internalPkgs, *tags)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "readonlycheck: %v\n", err)
+		os.Exit(1)
+	}
+	have := map[string]bool{fixturePkg: true}
+	for _, p := range pkgs {
+		have[p.ImportPath] = true
+	}
+	for _, p := range more {
+		if !have[p.ImportPath] {
+			pkgs = append(pkgs, p)
+		}
+	}
+	violations := append(CheckDeps(pkgs, allowedModules(modulesTxt)), CheckSources(pkgs)...)
 	for _, v := range violations {
 		fmt.Println(v)
 	}
@@ -102,9 +149,16 @@ func main() {
 			files += len(p.Sources)
 		}
 	}
-	fmt.Printf("readonlycheck: %d packages in the binary, all on the allowlist; %d files in %d packages of this module, no violation\n",
-		len(pkgs), files, own)
+	fmt.Printf("readonlycheck: %d packages in the binary and %d more under core/internal and what they import, all on the allowlist; %d files in %d packages of this module, no violation\n",
+		binary, len(pkgs)-binary, files, own)
 }
+
+// internalPkgs are the packages checked whether or not the binary holds
+// them, but for fixturePkg, which breaks every rule on purpose.
+const (
+	internalPkgs = "./core/internal/..."
+	fixturePkg   = Module + "/core/internal/lintfixture"
+)
 
 // report prints a self-test's results and returns the exit code.
 func report(lines []string, failed bool) int {
@@ -125,6 +179,7 @@ type goListPackage struct {
 	Dir        string
 	Standard   bool
 	Module     *struct{ Path string }
+	Imports    []string
 	GoFiles    []string
 	CgoFiles   []string
 	SFiles     []string
@@ -182,6 +237,7 @@ func parseGoList(r io.Reader) ([]Package, error) {
 			ImportPath: g.ImportPath,
 			Dir:        g.Dir,
 			Standard:   g.Standard,
+			Imports:    g.Imports,
 			GoFiles:    g.GoFiles,
 			CgoFiles:   g.CgoFiles,
 			SFiles:     g.SFiles,
