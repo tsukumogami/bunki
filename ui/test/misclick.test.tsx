@@ -554,6 +554,8 @@ async function withPage(t: TestContext, core: FakeCore, body: (page: Page) => Pr
   await settle();
   const page = new Page(t, container);
   current = page;
+  // A card may be there already, from before the layout was.
+  await page.frame();
   try {
     await body(page);
   } finally {

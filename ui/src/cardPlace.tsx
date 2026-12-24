@@ -106,9 +106,12 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 //
 // Moves are found by watching the page for changes. The watcher runs after
 // the change and the conversation's own scroll that goes with it, and before
-// they're drawn. Fonts that finish loading can move the card with no such
-// change, a long text that wraps differently for one, so it looks then too,
-// though the page may have been drawn with them by then.
+// they're drawn. A font that arrives or a window that's resized can move the
+// card with no such change, a long text that wraps differently for one, so
+// the sizes of the card and of what's around it are watched too, also before
+// they're drawn. It looks again once all the fonts are there, for sizes that
+// changed and made up for each other, and as each press on the card begins,
+// for a move the page hasn't drawn yet.
 export function CardPlace({ className, children }: { className?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const roomRef = useRef<HTMLDivElement | null>(null);
@@ -122,7 +125,10 @@ export function CardPlace({ className, children }: { className?: string; childre
     if (place === null || above === null) {
       return;
     }
+    // last is where the buttons were when last looked at, and scrolledTo how far
+    // the page was scrolled then.
     let last: Spot[] = [];
+    let scrolledTo = 0;
     let since = performance.now();
     let room = 0;
     // early says the last press on the card began before it had settled, so
@@ -130,8 +136,32 @@ export function CardPlace({ className, children }: { className?: string; childre
     // from a key that repeats: it was held since before focus got here.
     let early = false;
 
+    // What stands above the card or holds it moves it by changing size. Each is
+    // watched from when it's first seen.
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => check());
+    const watched = new WeakSet<Element>();
+    const around = () => {
+      for (let el = place.parentElement; sizes !== null && el; el = el.parentElement) {
+        for (const child of Array.from(el.children)) {
+          if (!watched.has(child)) {
+            watched.add(child);
+            sizes.observe(child);
+          }
+        }
+      }
+    };
+    const scrolled = () => {
+      let sum = 0;
+      for (let el = place.parentElement; el; el = el.parentElement) {
+        sum += el.scrollTop;
+      }
+      return sum;
+    };
+
     const check = () => {
+      around();
       const now = spots(place);
+      scrolledTo = scrolled();
       if (!moved(now, last)) {
         return;
       }
@@ -148,15 +178,8 @@ export function CardPlace({ className, children }: { className?: string; childre
         }
       }
       last = spots(place);
+      scrolledTo = scrolled();
       told.current();
-    };
-    // The person sees the card move as they turn the wheel or resize the
-    // window. Any other scroll may be theirs too, by the keyboard, or the
-    // browser's, making up for something that came or went above: the card
-    // then settles again. No scroll changes the room, which would hold the
-    // card at the pointer while the person scrolls past it.
-    const note = () => {
-      last = spots(place);
     };
     let wheeled = -Infinity;
     const wheel = (e: Event) => {
@@ -165,21 +188,36 @@ export function CardPlace({ className, children }: { className?: string; childre
     // Tab scrolls the next button into view and PageDown scrolls by a page,
     // wherever the focus is. A trackpad goes on sending wheel events once the
     // fingers are off it, so one that comes after the key doesn't make the
-    // scroll the wheel's.
+    // scroll the wheel's. A busy page hears of a key late and scrolls later
+    // still, so the time counts from when it heard.
     let keyed = -Infinity;
-    const key = (e: Event) => {
-      keyed = e.timeStamp;
+    const key = () => {
+      keyed = performance.now();
     };
-    const scroll = () => {
-      const now = performance.now();
-      const byWheel = now - wheeled < WHEEL_MS && now - keyed >= WHEEL_MS;
-      if (!byWheel && moved(spots(place), last)) {
-        since = now;
+    // look is for a time when the page may have been scrolled. The person sees
+    // the card move as they turn the wheel. Any other scroll may be theirs too,
+    // by the keyboard, or the browser's, making up for something that came or
+    // went above: the card then settles again. No scroll changes the room, which
+    // would hold the card at the pointer while the person scrolls past it. But
+    // it accounts only for as far as it went: what moved the card besides, a font
+    // that came as the wheel turned, counts as any other move.
+    const look = () => {
+      const by = scrolled() - scrolledTo;
+      if (by !== 0) {
+        const at = spots(place);
+        const now = performance.now();
+        const byWheel = now - wheeled < WHEEL_MS && now - keyed >= WHEEL_MS;
+        if (!byWheel && moved(at, last)) {
+          since = now;
+        }
+        const expected = last.map((s) => ({ ...s, top: s.top - by, bottom: s.bottom - by }));
+        last = moved(at, expected) ? expected : at;
       }
-      note();
+      check();
     };
     const settling = (e: Event) => e.timeStamp < since + SETTLE_MS;
     const press = (e: Event) => {
+      look();
       early = settling(e) || (e as KeyboardEvent).repeat === true;
     };
     // A mouse press moves the focus before its click comes, and a tap does so
@@ -213,8 +251,8 @@ export function CardPlace({ className, children }: { className?: string; childre
     fonts?.addEventListener("loadingdone", check);
     document.addEventListener("wheel", wheel, { capture: true, passive: true });
     document.addEventListener("keydown", key, true);
-    document.addEventListener("scroll", scroll, true);
-    window.addEventListener("resize", note);
+    document.addEventListener("scroll", look, true);
+    window.addEventListener("resize", check);
     place.addEventListener("pointerdown", press, true);
     place.addEventListener("keydown", press, true);
     place.addEventListener("mousedown", hold, true);
@@ -222,11 +260,12 @@ export function CardPlace({ className, children }: { className?: string; childre
     return () => {
       gone = true;
       watcher.disconnect();
+      sizes?.disconnect();
       fonts?.removeEventListener("loadingdone", check);
       document.removeEventListener("wheel", wheel, true);
       document.removeEventListener("keydown", key, true);
-      document.removeEventListener("scroll", scroll, true);
-      window.removeEventListener("resize", note);
+      document.removeEventListener("scroll", look, true);
+      window.removeEventListener("resize", check);
       place.removeEventListener("pointerdown", press, true);
       place.removeEventListener("keydown", press, true);
       place.removeEventListener("mousedown", hold, true);
