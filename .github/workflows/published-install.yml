@@ -16,7 +16,7 @@ on:
   # Release workflow rather than its release. It runs however Release ended:
   # a job after the publishing one can fail with the release already out, and
   # when nothing was published this checks the release before it again.
-  # This trigger, the schedule and the dispatch always run main's copy.
+  # This trigger and the schedule always run main's copy.
   workflow_run:
     workflows: [Release]
     types: [completed]

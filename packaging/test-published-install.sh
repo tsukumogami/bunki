@@ -13,6 +13,12 @@
 # niwa, koto, shirabe and the plugin as installed, and the installed app opens
 # its page rather than its tool-check page (ask-installed-app.mjs).
 #
+# It starts the app on both systems. test-install.sh runs the app's check from
+# source, which opens nothing but says nothing about the app that was
+# installed: one that's damaged or won't start would pass. A hosted macOS
+# runner has a desktop, so the app opens there as it is; Ubuntu's needs
+# xvfb-run.
+#
 # Claude Code is a stand-in: it answers the version and the sign-in check, and
 # writes the plugin's record as `claude plugin install` would. So this shows
 # nothing about a real Claude Code.
@@ -81,7 +87,7 @@ summary() {
     echo "| Time the command took (to watch, not a limit) | $took |"
     echo "| The installed app's own check | $verdict |"
     echo
-    echo "Claude Code was a stand-in that answers its version and its sign-in check and records the plugin. The tools' installers were the real ones."
+    echo "Claude Code was a stand-in that answers its version and its sign-in check and records the plugin. The tools' installers were the real ones, and had the workflow's token for their release lookups, which a person's run doesn't."
   } >> "$GITHUB_STEP_SUMMARY"
 }
 trap summary EXIT

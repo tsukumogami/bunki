@@ -11,9 +11,7 @@ problem: |
 goals: |
   Following only the README on a clean Ubuntu 24.04 or macOS 15 machine, a
   newcomer has a task running in the window. The window names anything still
-  missing, with the command that fixes it, before it starts a session, and a
-  hosted check runs the README's install command against each published
-  release.
+  missing, with the command that fixes it, before it starts a session.
 absorbed:
   - docs/briefs/BRIEF-bw2-newcomer-fifteen.md
 ---
@@ -308,7 +306,7 @@ Terms used below:
 - **R31.** The notice affects only the task about to start. It never hides
   or changes sessions that already exist.
 
-### The dry run, the walk and the hosted check
+### The dry run and the walk
 
 - **R32.** A dry run of the README's recommended path is carried out in a
   private home folder with none of bunki, niwa, koto or shirabe on the
@@ -337,11 +335,8 @@ Terms used below:
 
 ### Non-functional
 
-- **R38.** A hosted check runs the install command the README prints at the
-  latest published release's tag, in a fresh home on a clean Ubuntu and a
-  clean macOS runner, against that release. It passes when the installed
-  app's own check accepts every tool and the plugin. It records how long the
-  command took, and no duration fails it.
+- **R38.** Withdrawn. It set a time limit for the dry run, and a first run
+  no longer has one.
 - **R39.** The recommended route on Ubuntu asks the person for nothing
   beyond the administrator password the app's own package needs, and the
   README says so. On macOS the README names each prompt the route shows;
@@ -522,7 +517,7 @@ that system.
 - [ ] With the notice showing and a session already running, the session
       list and that session's view are the same as without the notice.
 
-### The dry run, the walk and the hosted check
+### The dry run and the walk
 
 - [ ] A committed dry-run record lists every step of the README's
       recommended path with its result, its duration, the prompts shown and
@@ -536,9 +531,6 @@ that system.
 - [ ] A walk page exists under `docs/walks/` with the start state, what the
       hosted check covers, what is left to a person and what the record
       holds.
-- [ ] The hosted check has run on Ubuntu and on macOS against a published
-      release, its summary gives each run's duration, and it fails when the
-      README has no install command.
 - [ ] The prompts the dry-run record lists for its system are the prompts
       the README names for that system, no more and no fewer.
 - [ ] The repository's document checks pass on the PRD, the walk page

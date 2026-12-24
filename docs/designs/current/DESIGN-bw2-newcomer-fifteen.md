@@ -726,7 +726,7 @@ bridge. With no bridge (the page opened outside the app) there's no
 a step in `prepare-release.yml` and one in `release.yml`.
 `packaging/test-install.sh` grows into the route test.
 `published-install.yml` runs `packaging/test-published-install.sh`, the
-hosted check of the published release (R38).
+hosted check of the published release.
 
 **Documents**: `README.md`; `docs/install/install-script.md`, `deb.md`,
 `dmg.md` and `tsuku.md`; `docs/walks/WALK-first-task.md` (the walk

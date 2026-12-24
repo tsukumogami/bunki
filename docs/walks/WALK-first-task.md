@@ -6,7 +6,7 @@ Can someone who has never seen bunki go from the README to a running session, wi
 
 The [`Published install` workflow](../../.github/workflows/published-install.yml) runs the README's install command, as printed, against the latest published release, on a clean Ubuntu and a clean macOS runner. It passes when the app, niwa, koto, shirabe and the plugin are reported installed and the installed app's own check accepts them. It runs after each release, every day and by hand, and its summary says how long the command took. That's a figure to watch, not a limit.
 
-Claude Code is a stand-in there, so it doesn't show a real sign-in, a session starting or how the README reads to a person.
+Claude Code is a stand-in there, so it doesn't show a real sign-in, the plugin's real download, a session starting or how the README reads to a person. Its macOS runner is whichever version GitHub offers as the latest, which the summary names, so it may not be macOS 15.
 
 [The dry run's record](RECORD-first-task-dry-run.md) covers the window's steps up to **Start**, on macOS.
 
