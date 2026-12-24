@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   bunki's window does about fifty things for a person following niwa sessions,
   and no one place says what they are. A pull request can take one away by
@@ -19,7 +19,7 @@ upstream: docs/briefs/BRIEF-window-keep-list.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
