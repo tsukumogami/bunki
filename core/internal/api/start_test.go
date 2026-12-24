@@ -327,14 +327,39 @@ func TestANiwaThatGaveNoAnswerReadsUnreadable(t *testing.T) {
 	}
 }
 
-// A make and a retry each read the version and then run once, whatever comes
-// of them: neither is asked of niwa again for a new reading's sake.
+// changingVersion gives its readings in turn, the last one again and again.
+type changingVersion struct{ readings []niwarun.Version }
+
+func (v *changingVersion) Read() niwarun.Version {
+	r := v.readings[0]
+	if len(v.readings) > 1 {
+		v.readings = v.readings[1:]
+	}
+	return r
+}
+
+func (*changingVersion) Doubt() {}
+
+// A make or a retry refused for the version isn't run by itself once a new
+// reading says niwa is ready, and one asked for then runs once, whatever
+// comes of it.
 func TestAMakeAndARetryRunOnce(t *testing.T) {
 	for _, failure := range []error{nil, errors.New("no record")} {
 		m := &maker{err: failure, retryErr: failure}
 		srv := makeServer(m, niwarun.VersionReady)
-		postMake(t, srv, goodMake(t))
-		send(t, srv.Handler(), "POST", "/api/makes/0123456789abcdef/retry", `{"repo":"r"}`, acting)
+		srv.starting.Version = &changingVersion{readings: []niwarun.Version{niwarun.VersionTooOld, niwarun.VersionTooOld, niwarun.VersionReady}}
+		body := goodMake(t)
+		makeOne := func() { postMake(t, srv, body) }
+		retryOne := func() {
+			send(t, srv.Handler(), "POST", "/api/makes/0123456789abcdef/retry", `{"repo":"r"}`, acting)
+		}
+		makeOne()
+		retryOne()
+		if len(m.reqs) != 0 || len(m.retries) != 0 {
+			t.Fatalf("with %v: %d makes and %d retries while niwa is too old, want none", failure, len(m.reqs), len(m.retries))
+		}
+		makeOne()
+		retryOne()
 		if len(m.reqs) != 1 || len(m.retries) != 1 {
 			t.Fatalf("with %v: %d makes and %d retries, want one of each", failure, len(m.reqs), len(m.retries))
 		}

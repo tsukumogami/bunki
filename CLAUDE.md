@@ -90,15 +90,17 @@ answer in 10 seconds. `niwarun.Versions` keeps that reading and takes it
 again, with no restart, when the page asks for the workspaces, the makes, a
 start, a make or a retry and the reading isn't ready, the niwa found on the search path is
 another file (what a link leads to, its size and its time, an older time
-counting too), or the page's workspace listing couldn't be read or a start was
-refused as `usage` since (a make or a retry refused so, or the listing read for
-a make's default folder, doesn't count). While niwa is ready, its file stays and those calls succeed,
+counting too), or the workspace listing the page or a start asks for couldn't be read or a
+start was refused as `usage` since (a make or a retry refused so, or the listing
+read for a make's default folder, doesn't count: the page's next listing or
+start shows the same fault). While niwa is ready, its file stays and those calls succeed,
 it runs no probe, and none runs on a timer. A niwa gone from the search path
 reads missing at once, with no run. One probe runs at a time, and whoever asks
 meanwhile waits for it; within 2 seconds of its end (`ProbeGap`), or three
 times as long as it took while the file is the same, an ask gets the last
 answer at once. A new reading never repeats a start, a make or a retry. The
-page asks when it loads and, while its last answer was `missing`, `too-old`,
+page asks when it loads, after a setup check, a finished make or a start refused
+over the setup, and, while its last answer was `missing`, `too-old`,
 `unreadable` or a failed read, once each time the new-session form is opened
 (`ui/src/NewTask.tsx`, never on a timer), keeping the old answer drawn until a
 good one replaces it; `ui/test/reopen.test.tsx` covers it. With a niwa that has no session listing, it reads niwa's
