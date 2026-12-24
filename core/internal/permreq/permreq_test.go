@@ -142,7 +142,7 @@ func TestDenyAndAllow(t *testing.T) {
 	conn := raise(t, path, "s1", "Bash", `{"command":"rm -rf build","description":"clean"}`)
 	id := waitCard(t, tb, "d1")
 	card := tb.Card("d1")
-	if card.Tool != "Bash" || card.Text != "rm -rf build" || card.RaisedAt == "" || len(card.ID) != 32 {
+	if card.Tool != "Bash" || card.Text != "Command:\n$ rm -rf build\n\nDescription: clean" || card.RaisedAt == "" || len(card.ID) != 32 {
 		t.Fatalf("card = %+v", card)
 	}
 	if tb.ApplyAnswer("d2", id, false, "") == "" {
@@ -406,14 +406,14 @@ func TestServeEndCloses(t *testing.T) {
 }
 
 // The card's text per tool: a Bash command, with its own line when the
-// call runs outside the sandbox; a Write call's path then its content; an
-// Edit or NotebookEdit call's labelled parts (edittext_test.go has the rest
-// of those); any other call, or one missing its fields, as indented JSON.
+// call runs outside the sandbox; a Write call's path then its content
+// (commandtext_test.go has the rest of both); an Edit or NotebookEdit call's
+// labelled parts (edittext_test.go has the rest of those); any other call, or one missing its fields, as indented JSON.
 func TestCardText(t *testing.T) {
 	cases := []struct {
 		name, tool, input, want string
 	}{
-		{"Bash", "Bash", `{"command":"make","description":"build"}`, "make"},
+		{"Bash", "Bash", `{"command":"make"}`, "make"},
 		{"Bash outside the sandbox", "Bash", `{"command":"make","dangerouslyDisableSandbox":true}`, OutsideSandbox + "\nmake"},
 		{"Bash in the sandbox", "Bash", `{"command":"make","dangerouslyDisableSandbox":false}`, "make"},
 		{"Edit", "Edit", `{"file_path":"/w/a.go","old_string":"x","new_string":"y := 1"}`, "File: /w/a.go\n\nReplaced text:\n- x\n\nNew text:\n+ y := 1"},

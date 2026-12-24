@@ -555,7 +555,7 @@ func TestPromptness(t *testing.T) {
 		asked := time.Now()
 		waitFor(t, "card shown", asked, cardLimit, func() bool {
 			c := card()
-			return c != nil && c.Text == "make release"
+			return c != nil && c.Text == fixture.CardOf("make release")
 		})
 		// Answered in the session: the record leaves the wait and the
 		// hook lingers. The page's refreshes read the task list, and each
@@ -594,7 +594,7 @@ func TestPromptness(t *testing.T) {
 		}
 		waitFor(t, "card shown before Decline and send", time.Now(), cardLimit, func() bool {
 			c := card()
-			return c != nil && c.Text == "make deploy"
+			return c != nil && c.Text == fixture.CardOf("make deploy")
 		})
 		got := s.message(t, cred, id, "promptness: skip the deploy", "decline")
 		answered := time.Now()
