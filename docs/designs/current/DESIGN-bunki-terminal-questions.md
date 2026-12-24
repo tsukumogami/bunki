@@ -91,9 +91,8 @@ whichever label the real program turns out to write.
 `forRecord` in `core/internal/permreq/asked.go` tells one apart, and is the only
 place that does. It follows the two forms koto's decision questions are asked in:
 
-- a question's `header` is `#` and hex digits, the `prompt_header` koto gives
-  for the question. How many digits isn't documented, so an ordinary header such
-  as `#236` matches too, and that question is answered in the terminal;
+- a question's `header` is `#` and eleven hex digits, the `prompt_header` koto
+  gives for the question, so an ordinary header such as `#236` doesn't count;
 - a question's text, header or option names one as `[need <identity>]`.
 
 One such question in a call marks the whole call, since they are answered

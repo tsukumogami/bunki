@@ -204,7 +204,7 @@ func TestQuestionForARecord(t *testing.T) {
 			}
 		})
 	}
-	for _, header := range []string{"Pick", "#1 choice", "# of days", ""} {
+	for _, header := range []string{"Pick", "#1 choice", "# of days", "#236", "#eb7685852ec0", ""} {
 		if forRecord([]question{{header: header, text: "What do you need?"}}) {
 			t.Errorf("header %q reads as a record's", header)
 		}

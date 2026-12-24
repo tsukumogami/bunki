@@ -427,8 +427,8 @@ the session. A question no page has open, or one the page couldn't show, goes
 back at once with no `question`, and the page shows only the hand-off notice.
 Two show with `answer_in_session` set, which the page can't answer:
 `for_record`, one meant for a koto decision record (`forRecord`: a
-`#<hex>` header or a `[need ` tag), whose hook is let go at once, and
-`stood_too_long`, one held 2 minutes (`QuestionTime`, short until it's measured
+header of `#` and eleven hex digits or a `[need ` tag), whose hook is let go
+at once, and `stood_too_long`, one held 2 minutes (`QuestionTime`, short until it's measured
 that the session shows its own dialog while the hook waits). That Claude Code
 takes the hook's answer, and runs the hook when permission prompts are
 skipped, comes from its documentation and isn't measured;
