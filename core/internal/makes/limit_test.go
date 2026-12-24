@@ -3,10 +3,12 @@ package makes
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -17,7 +19,9 @@ import (
 // stuckNiwa writes a shell-script niwa that prints lines, then starts a
 // child (standing in for git), writes its own and the child's process ids
 // to pids and waits, ignoring SIGTERM, so only the SIGKILL that follows the
-// grace ends it. It returns the runner and the pids file.
+// grace ends it. Left alone it ends by itself when the child's 60 seconds
+// are up, so a test that never ends it still stops. It returns the runner
+// and the pids file.
 func stuckNiwa(t *testing.T, lines ...string) (niwarun.Runner, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -34,11 +38,118 @@ func stuckNiwa(t *testing.T, lines ...string) (niwarun.Runner, string) {
 	return niwarun.Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}, pids
 }
 
-// readPids waits for the stuck niwa to write its and its child's ids.
-func readPids(t *testing.T, path string) []int {
+// heldNiwa runs the stuck niwa, but passes the end of the run's context on
+// to it only once the test has called release. The limit itself runs on the
+// real clock, from before niwa starts, so on a slow machine it can pass
+// before the script has set its trap or printed a line; holding its effect
+// back until the test has seen both keeps that from changing the outcome. It
+// also keeps what the manager gave the run, for checkLimit.
+type heldNiwa struct {
+	niwarun.Runner
+	release func()
+
+	released chan struct{}
+	called   time.Time
+	deadline time.Time
+	limited  bool
+	grace    time.Duration
+	res      niwarun.StreamResult
+}
+
+func holdNiwa(r niwarun.Runner) *heldNiwa {
+	h := &heldNiwa{Runner: r, released: make(chan struct{})}
+	h.release = sync.OnceFunc(func() { close(h.released) })
+	return h
+}
+
+func (h *heldNiwa) Make(ctx context.Context, grace time.Duration, name niwarun.WorkspaceName, folder niwarun.Folder, repos niwarun.RepoLines) (<-chan niwarun.Line, func() niwarun.StreamResult) {
+	lines, wait := h.Runner.Make(h.hold(ctx, grace), grace, name, folder, repos)
+	return lines, h.keep(wait)
+}
+
+func (h *heldNiwa) Retry(ctx context.Context, grace time.Duration, folder niwarun.Folder, instance niwarun.WorkspaceName, repo niwarun.RepoName) (<-chan niwarun.Line, func() niwarun.StreamResult) {
+	lines, wait := h.Runner.Retry(h.hold(ctx, grace), grace, folder, instance, repo)
+	return lines, h.keep(wait)
+}
+
+// hold returns a context that ends once ctx has ended and the test has
+// called release. It carries no deadline of its own, and its error is always
+// context.Canceled; niwarun looks only at whether the context has ended.
+func (h *heldNiwa) hold(ctx context.Context, grace time.Duration) context.Context {
+	h.called, h.grace = time.Now(), grace
+	h.deadline, h.limited = ctx.Deadline()
+	held, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	go func() {
+		<-h.released
+		<-ctx.Done()
+		cancel()
+	}()
+	return held
+}
+
+func (h *heldNiwa) keep(wait func() niwarun.StreamResult) func() niwarun.StreamResult {
+	return func() niwarun.StreamResult {
+		h.res = wait()
+		return h.res
+	}
+}
+
+// checkLimit checks that the run was given its limit and the grace. before
+// is a time read just before the run was started. The manager sets the
+// deadline between before and its call of niwa, so the deadline lies between
+// those two times plus the limit however long the machine took.
+func (h *heldNiwa) checkLimit(t *testing.T, before time.Time, limit time.Duration) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	if !h.limited {
+		t.Fatal("the run has no time limit")
+	}
+	if h.deadline.Before(before.Add(limit)) || h.deadline.After(h.called.Add(limit)) {
+		t.Fatalf("the run's deadline is %s after its start, want %s", h.deadline.Sub(before), limit)
+	}
+	if h.grace != testGrace {
+		t.Fatalf("the run's grace is %s, want %s", h.grace, testGrace)
+	}
+}
+
+// checkKilled checks that a signal ended niwa. One that nothing ended exits
+// by itself, with a status, when its child's 60 seconds are up.
+func (h *heldNiwa) checkKilled(t *testing.T) {
+	t.Helper()
+	if h.res.Err != nil || h.res.ExitCode != -1 {
+		t.Errorf("niwa's result = %+v, want it ended by a signal", h.res)
+	}
+}
+
+// waitRepos waits until the manager has applied niwa's lines: the live run
+// lists want, each repository in its state. It has no time limit of its own,
+// since a slow machine could reach any: the stuck niwa ends by itself, and a
+// run that ended without getting there fails.
+func waitRepos(t *testing.T, m *Manager, want map[string]string) {
+	t.Helper()
 	for {
+		cur := m.State().Current
+		if cur == nil {
+			t.Fatalf("the run ended before its repositories read %v: %+v", want, m.State().Last)
+		}
+		got := map[string]string{}
+		for _, r := range cur.Repos {
+			got[r.Name] = r.State
+		}
+		if maps.Equal(got, want) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// readPids waits for the stuck niwa to write its and its child's ids. Like
+// waitRepos it gives up only when the run has ended.
+func readPids(t *testing.T, m *Manager, path string) []int {
+	t.Helper()
+	for {
+		// Read before the file, so ids written just before the run ended
+		// are still seen.
+		ended := m.State().Current == nil
 		b, err := os.ReadFile(path)
 		if f := strings.Fields(string(b)); err == nil && len(f) == 2 {
 			var out []int
@@ -51,18 +162,21 @@ func readPids(t *testing.T, path string) []int {
 			}
 			return out
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the fake niwa didn't write its process ids")
+		if ended {
+			t.Fatal("the fake niwa ended without writing its process ids")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 }
 
-// gone waits a few seconds for each process to end; a zombie left for its
-// new parent to reap counts as ended.
+// gone waits for each process to end; a zombie left for its new parent to
+// reap counts as ended. Call it once the run has ended. The 20 seconds count
+// from there, after SIGKILL went to the whole group: a killed process only
+// has to be scheduled once to end, while the child, if it was left out, would
+// sleep on for most of its 60 seconds.
 func gone(t *testing.T, pids []int) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for _, pid := range pids {
 		for {
 			err := syscall.Kill(pid, 0)
@@ -122,21 +236,26 @@ func TestMakeTimeLimit(t *testing.T) {
 	if MakeLimit != 60*time.Minute {
 		t.Fatalf("MakeLimit = %s, want 60 minutes", MakeLimit)
 	}
-	niwa, pids := stuckNiwa(t, stepStarted, reposThree, webCloned, docsFailed, apiStarted)
+	stuck, pids := stuckNiwa(t, stepStarted, reposThree, webCloned, docsFailed, apiStarted)
+	niwa := holdNiwa(stuck)
 	d, path := openDir(t)
 	m := New(context.Background(), d, niwa, testGrace)
+	if m.makeLimit != MakeLimit {
+		t.Fatalf("a new manager's make limit is %s, want %s", m.makeLimit, MakeLimit)
+	}
 	m.makeLimit = 300 * time.Millisecond
-	began := time.Now()
+	t.Cleanup(func() { niwa.release(); m.Wait() })
+	before := time.Now()
 	id, err := m.Start(limitedRequest(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids := readPids(t, pids)
+	niwa.checkLimit(t, before, m.makeLimit)
+	waitRepos(t, m, map[string]string{"api": RepoCloning, "web": RepoCloned, "docs": RepoFailed})
+	ids := readPids(t, m, pids)
+	niwa.release()
 	m.Wait()
-	took := time.Since(began)
-	if took > m.makeLimit+testGrace+niwarun.KillWait+time.Second {
-		t.Errorf("the make ended %s after it started, past its limit and the grace", took)
-	}
+	niwa.checkKilled(t)
 	gone(t, ids)
 
 	last := m.State().Last
@@ -174,15 +293,25 @@ func TestRetryTimeLimit(t *testing.T) {
 		Repos: []Repo{{Name: "api", State: RepoFailed, Reason: "clone-failed"}, {Name: "web", State: RepoCloned}, {Name: "docs", State: RepoFailed, Reason: "clone-failed"}},
 		Last:  RecordLast{Result: NotFinished, Reason: ReasonNotCloned},
 	})
-	niwa, pids := stuckNiwa(t, apiRetryList, apiStarted)
+	stuck, pids := stuckNiwa(t, apiRetryList, apiStarted)
+	niwa := holdNiwa(stuck)
 	m, _ := loaded(t, path)
 	m.niwa = niwa
+	if m.retryLimit != RetryLimit {
+		t.Fatalf("a new manager's retry limit is %s, want %s", m.retryLimit, RetryLimit)
+	}
 	m.retryLimit = 300 * time.Millisecond
+	t.Cleanup(func() { niwa.release(); m.Wait() })
+	before := time.Now()
 	if err := m.Retry(idA, "api"); err != nil {
 		t.Fatal(err)
 	}
-	ids := readPids(t, pids)
+	niwa.checkLimit(t, before, m.retryLimit)
+	waitRepos(t, m, map[string]string{"api": RepoCloning, "web": RepoCloned, "docs": RepoFailed})
+	ids := readPids(t, m, pids)
+	niwa.release()
 	m.Wait()
+	niwa.checkKilled(t)
 	gone(t, ids)
 
 	last := m.State().Last
@@ -212,7 +341,7 @@ func TestBunkiEndingIsCutOffNotTheLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids := readPids(t, pids)
+	ids := readPids(t, m, pids)
 	cancel()
 	m.Wait()
 	gone(t, ids)
