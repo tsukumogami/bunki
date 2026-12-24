@@ -145,7 +145,7 @@ export function CardPlace({ className, children }: { className?: string; childre
     // pressing says a press on the card has begun and not ended. from is what
     // had the focus before a pointer's press, which moves it; a key's doesn't.
     let pressing = false;
-    let from: Element | null = null;
+    let from: HTMLElement | null = null;
     // settle starts the wait again: the card moved. A press that's under way
     // began on what was there before the move, so the click that ends it is
     // dropped. The focus it brought to the card goes back to the text field it
@@ -156,20 +156,20 @@ export function CardPlace({ className, children }: { className?: string; childre
         return;
       }
       early = true;
-      const on = document.activeElement;
-      if (from === null || on === from || !(on instanceof HTMLElement) || !place.contains(on)) {
+      const on = document.activeElement as HTMLElement | null;
+      if (from === null || on === null || on === from || !place.contains(on)) {
         return;
       }
-      if (from.matches("textarea, input")) {
-        (from as HTMLElement).focus({ preventScroll: true });
+      if (from.localName === "textarea" || from.localName === "input") {
+        from.focus({ preventScroll: true });
       }
       if (document.activeElement === on) {
         on.blur();
       }
     };
 
-    // What stands above the card or holds it moves it by changing size. Each is
-    // watched from when it's first seen.
+    // The card, what holds it and what stands beside those can move the buttons
+    // by changing size. Each is watched from when it's first seen.
     const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => check());
     const watched = new WeakSet<Element>();
     const around = () => {
@@ -240,7 +240,8 @@ export function CardPlace({ className, children }: { className?: string; childre
     // went above: the card then settles again. No scroll changes the room, which
     // would hold the card at the pointer while the person scrolls past it. But
     // it accounts only for as far as it went: what moved the card besides, a font
-    // that came as the wheel turned, counts as any other move.
+    // that came as the wheel turned, counts as any other move. A card still in
+    // its place hasn't moved, however far the page was scrolled to keep it there.
     const look = () => {
       const by = scrolled() - scrolledTo;
       if (by !== 0) {
@@ -251,7 +252,7 @@ export function CardPlace({ className, children }: { className?: string; childre
           settle();
         }
         const expected = last.map((s) => ({ ...s, top: s.top - by, bottom: s.bottom - by }));
-        last = moved(at, expected) ? expected : at;
+        last = moved(at, last) && moved(at, expected) ? expected : at;
       }
       check();
     };
@@ -260,7 +261,7 @@ export function CardPlace({ className, children }: { className?: string; childre
       look();
       early = settling(e) || (e as KeyboardEvent).repeat === true;
       pressing = true;
-      from = e.type === "pointerdown" ? document.activeElement : null;
+      from = e.type === "pointerdown" ? (document.activeElement as HTMLElement | null) : null;
     };
     const ended = () => {
       pressing = false;

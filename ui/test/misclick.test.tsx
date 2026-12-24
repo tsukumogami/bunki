@@ -1157,6 +1157,21 @@ for (const name of BUTTONS) {
       });
     });
 
+    // The home view here is too short to scroll that far.
+    if (view === "conversation") {
+      test(`a scroll that makes up for a font above the buttons: ${name} takes a deliberate click at once`, async (t) => {
+        await settled(t, 15, async (page, core, at) => {
+          const top = page.layout.rect(page.button(name)).top;
+          page.layout.wrapped = 1;
+          await page.shifted(20);
+          await page.frame();
+          assert.equal(page.layout.rect(page.button(name)).top, top, "the button stays where it was");
+          await page.clickAt(at);
+          assert.equal(core.answers.length, 1);
+        });
+      });
+    }
+
     test(`a click before the page has drawn what moved a card in the ${view}: ${name} ${STILL}`, async (t) => {
       await settled(t, 35, async (page, core, at) => {
         page.layout.wrapped = 1;
@@ -1182,6 +1197,24 @@ for (const name of BUTTONS) {
         }
         await page.clickAt(page.middle(page.button(name), ACROSS[name]));
         assert.equal(core.answers.length, 1, "the next press answers");
+      });
+    });
+
+    test(`a press that ended before a card moves in the ${view}: focus that Tab then brings to ${name} stays`, async (t) => {
+      withFocus(t);
+      await settled(t, 15, async (page, core) => {
+        const field = dom.document.createElement("textarea");
+        dom.document.activeElement = field;
+        await page.resize(1);
+        const el = page.button(name);
+        // Too early, so it answers nothing.
+        await page.up(await page.down(page.middle(el, ACROSS[name])));
+        assert.deepEqual(core.answers, []);
+        assert.ok(dom.document.activeElement === field, "the focus stays in the field");
+        el.focus();
+        page.now += LATER;
+        await page.resize(2);
+        assert.ok(dom.document.activeElement === el, "the focus stays on the button");
       });
     });
 
@@ -1287,7 +1320,8 @@ for (const name of BUTTONS) {
     // taking the room away can't move them any further.
     for (const view of ["conversation", "home view"]) {
       for (const short of [15, 20, 30, 38]) {
-        for (const into of [2, 10, 20]) {
+        // Never as far as to where the button already is.
+        for (const into of [2, 7, 14]) {
           const core = homeCore();
           core.items.set("asks", messages(40));
           core.cards.set("asks", card("r1", 40));

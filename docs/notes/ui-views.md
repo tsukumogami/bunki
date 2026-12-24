@@ -189,18 +189,31 @@ it is, never undone by the next refresh. `ui/test/order.test.tsx`,
 `ui/test/earlier.test.tsx` cover it.
 A permission card never takes a click or a key press meant for what was there
 before (`CardPlace` in `ui/src/cardPlace.tsx`, around the card in the
-conversation and the home view alike). When the card appears, or a change to
-the page moves it, so that Allow once or Deny would sit under the resting
-pointer, it leaves room above the card before the page is drawn, which stays.
-For 700 milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't
-the wheel's moves the card, it drops every click on the card, one a key makes
-included, judged by the time the press was made. A mouse press or a tap it
-drops doesn't move the focus either, or the next space typed would press the
-button. For half a second (`WHEEL_MS`) after a key press anywhere on the page
-no scroll counts as the wheel's, so one that Tab or PageDown makes right after a
-turn of the wheel starts the 700 milliseconds again, even while a trackpad still
-sends wheel events. No scroll changes the room, or the card would stick at the pointer as
-the person scrolls past it. The conversation then notes its reading position again, so a refresh doesn't undo
+conversation and the home view alike). When the card appears, or anything moves
+it, so that Allow once or Deny would sit under the resting pointer, it leaves
+room above the card before the page is drawn, which stays. For 700 milliseconds
+(`SETTLE_MS`) after that, and after a scroll that isn't the wheel's moves the
+card, it drops every click on the card, one a key makes included, judged by the
+time the press was made. A mouse press or a tap it drops doesn't move the focus
+either, or the next space typed would press the button.
+It looks for a move when the page's elements change, when the window is resized,
+when the card or anything around it changes size (a font that arrives), and as
+each press begins. A press that's under way as the card moves is dropped too: the
+focus it brought to the button goes back to the text field it came from, or to
+nothing when it came from anywhere else. A key's press leaves the focus alone.
+For half a second (`WHEEL_MS`) after a key press anywhere on the page no scroll
+counts as the wheel's, so one that Tab or PageDown makes right after a turn of
+the wheel starts the 700 milliseconds again, even while a trackpad still sends
+wheel events. No scroll changes the room, or the card would stick at the pointer
+as the person scrolls past it, but a scroll accounts only for as far as it went,
+so a font that moves the card in the same moment still counts.
+Near the end of a page, less room above the card can make the page too short to
+stay where it was, so the buttons are measured again after the room changes. A
+finger's place is kept once it lifts, a mouse's only while it's on the page. The
+home view turns the browser's own scroll anchoring off, as the conversation does,
+since that could bring a button under a still pointer; so there the view moves as
+something arrives above what the person reads.
+The conversation then notes its reading position again, so a refresh doesn't undo
 the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
 covers it with a small layout of its own, since the tests' DOM has none.
 A refused send says its refusal sentence once, in the message box's notice
