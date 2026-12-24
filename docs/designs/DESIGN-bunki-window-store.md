@@ -907,8 +907,11 @@ handed back, within today's limit for that, is refused as one that's too long
 is today. That's for a message the person still has. A send cut off as
 bunki-core stops is handed back whatever its length, since nobody is left to
 refuse it to. As today, it takes a message still waiting with it, which would
-otherwise be sent after it. The file's read limit grows to hold both messages
-and the most text a session can have on its way. While what's handed back is
+otherwise be sent after it. The direct sends one session has on their way hold
+at most 1 MiB of text between them, whether or not the page gave them an id,
+and one more is refused before niwa is asked. The file's read limit grows to
+hold both messages and that much text as the file encodes it, where a
+character of markup takes several bytes. While what's handed back is
 over today's limit, a new send is refused before niwa is asked, so another stop
 can't add to it.
 
@@ -1384,8 +1387,9 @@ stuck on a volume isn't waited for.
 
 **Paths.** The loop looks and reads only through `fsread`. A look follows no
 link in the last part of a path, and a read opens regular files alone. Paths
-are built from the workspace folders niwa lists, the session ids already
-checked against bunki's rule and koto's own folder. A koto session's name taken
+are built from the workspace folders niwa lists, the harness sessions' ids
+already checked against bunki's rule and koto's own folder. A koto session's
+name taken
 from a wait answer is held to koto's name form, which has no separator, before
 it's part of a path. That check yields a path and nothing koto can be run with,
 so the rule that only the needs read makes a name for koto stands. A name off
@@ -1410,7 +1414,7 @@ it's let go at once, not kept for the rest of its hold.
 
 **Sending.** Taking the session from the record instead of a new listing
 doesn't loosen who can be messaged: niwa checks the target again as it takes
-the message. The message goes to the session's id, never its name.
+the message. The message goes to the harness session's id, never its name.
 
 **Content kept.** Open conversations stay in bunki-core's memory while a window
 shows them, and sent messages until they're in the record, with a limit on
