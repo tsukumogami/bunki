@@ -461,6 +461,16 @@ import "github.com/tsukumogami/bunki/core/internal/child"
 type mine = child.Answer
 var a = mine{true, true, "", nil, nil}
 `)},
+	{"a person's answer in a named list type, without field names", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+type answers []child.Answer
+var as = answers{{true, true, "", nil, nil}}
+`)},
+	{"a person's answer in a named map of lists of pointers", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+type answers map[string][]*child.Answer
+var as = answers{"a": {{true, true, "", nil, nil}}}
+`)},
 	{"a person's answer in child itself", RuleByPerson, source(childPkg, "byperson.go", `package child
 type Answer struct{ Allow, ByPerson bool }
 func Deny() Answer { return Answer{true, true} }
@@ -1075,6 +1085,9 @@ func (h *Hosted) ApplyAnswer(allow bool) child.Answer { return child.Answer{Allo
 	{"answers that don't say a person gave them (control)", "", source(permreqPkg, "byperson.go", `package permreq
 import "github.com/tsukumogami/bunki/core/internal/child"
 var as = []child.Answer{{Message: "no"}, {}}
+type ask func() child.Answer
+type held struct{ answers []child.Answer }
+var h = held{answers: []child.Answer{{Message: "no"}}}
 func f(a child.Answer) (child.Answer, bool) { return child.Answer{Message: "no"}, a.ByPerson }
 `)},
 	{"the runner's dispatch (control)", "", source(niwaPkg, "okdispatch.go", `package niwarun

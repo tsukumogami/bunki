@@ -787,14 +787,15 @@ another, with holds listed and not).
 of the sessions bunki runs itself, as `permreq.Table` holds those of the sessions
 niwa runs. Nothing uses it yet. `Answerer` gives the function a process's
 requests go to. A question is refused at once with `child.Deny`'s words, in one
-place; so is a call a card couldn't show (no tool name, an input that isn't an
-object, two keys that differ only in case) and one past 50 open requests. A
+place. Refused at once too, each in words of its own, are a call a card couldn't
+show (no tool name, an input that isn't an object, two keys that differ only in
+case) and one past 50 held requests. A
 request whose conversation isn't open has no card, and is refused after 3 seconds
 unless it opens. One that has been open stays answerable for 60 seconds after the
 person leaves the conversation, and for 10 minutes in all. `Viewed` keeps the one
 conversation each workspace has open. The limits go by the time of day, which each
-held request and every method reads again, so one that passed while the machine
-slept can't be answered. Whatever ends a request first claims it under the
+held request reads again every second, and whatever shows, answers or refuses one
+reads first, so one that passed while the machine slept can't be answered. Whatever ends a request first claims it under the
 holder's lock; its line is written, and the click answered, only once `child`
 says whether the reply was still wanted. `Refuse` refuses every open request and
 returns when each reply is queued and each line written; the caller then ends or
@@ -933,7 +934,8 @@ with the plugin key a validated value's `Arg()` and no writer from `io` or
 unchanged `Args` parameter, and `testProgram`, the option that replaces the
 program, to test files (rule `test-program`), and `ByPerson`, which says a person
 gave an answer to a permission request, to permreq's `Hosted.ApplyAnswer`, set by
-name or in a literal without field names (rule `by-person`). Since it reads syntax only,
+name or in a literal without field names, and refuses a named list or map of
+answers, whose literals it couldn't tell (rule `by-person`). Since it reads syntax only,
 `core/tools/readonlycheck/indirect.go` refuses the ways to write those things
 that the rules can't read: in a runner, an exec function kept as a value or in
 parentheses, an `exec.Cmd` made any other way, an `*exec.Cmd` in a result, a

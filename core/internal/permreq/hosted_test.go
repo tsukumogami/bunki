@@ -255,6 +255,7 @@ func TestHostedEndings(t *testing.T) {
 			}
 		}
 	}
+	const tooManyOpen = "too many open" // starts with MaxHosted requests held
 	for _, tc := range []struct {
 		name    string
 		message string
@@ -296,7 +297,7 @@ func TestHostedEndings(t *testing.T) {
 				t.Errorf("the click gave %q", got)
 			}
 		}, "allowed", "", "", ""},
-		{"too many open", "permission", false, func(*testing.T, *stage) {}, "refused", "cannot_show", "config", "too many"},
+		{tooManyOpen, "permission", false, func(*testing.T, *stage) {}, "refused", "cannot_show", "config", "too many"},
 		{"two keys that read as one", "two keys", false, func(*testing.T, *stage) {}, "refused", "cannot_show", "config", "couldn't show"},
 		{"a question", "question", false, func(*testing.T, *stage) {}, "refused", "question", "config", "question"},
 	} {
@@ -306,7 +307,7 @@ func TestHostedEndings(t *testing.T) {
 			if !tc.closed {
 				s.h.Viewed("w", "d1", true)
 			}
-			if tc.name == "too many open" {
+			if tc.name == tooManyOpen {
 				s.h.mu.Lock()
 				for range MaxHosted {
 					s.h.sessions["d1"].requests = append(s.h.sessions["d1"].requests, &hostedRequest{raised: s.h.time(), seen: true, claimed: make(chan struct{})})
@@ -404,7 +405,7 @@ func TestHostedClickAgainstCancel(t *testing.T) {
 }
 
 // Refusing and then ending: the process reads both refusals before its input
-// closes, and nothing new is held until the next process.
+// closes.
 func TestHostedRefuseThenEnd(t *testing.T) {
 	t.Parallel()
 	s := newStage(t)

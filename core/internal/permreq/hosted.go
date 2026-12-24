@@ -19,8 +19,8 @@ import (
 
 // Limits on the requests Hosted holds.
 const (
-	// MaxHosted is how many requests of one session may be open at once; one
-	// more is refused.
+	// MaxHosted is how many requests of one session may be held at once; one
+	// more is refused. One that has ended counts until its line is written.
 	MaxHosted = 50
 	// NotOpenWait is how long a request waits for its conversation to open.
 	NotOpenWait = 3 * time.Second
@@ -85,8 +85,9 @@ type Line struct {
 //
 // A request has a card only while a person may see it: one whose conversation
 // nobody has open waits NotOpenWait for it to open and is then refused. The
-// limits go by the time of day, and every method checks them first, so one
-// that passed while the machine slept can't be answered afterwards.
+// limits go by the time of day, and whatever shows, answers or refuses a request
+// checks them first, so one that passed while the machine slept can't be
+// answered afterwards.
 //
 // The session manager will keep the lines in each session's log and the holder
 // in step with its list, which is what three of the methods are for: Restore
@@ -194,7 +195,8 @@ func (h *Hosted) Owns(taskID string) bool {
 
 // Answerer readies the holder for a new process of the session and returns
 // what answers its requests. ended is called with each request's line, never
-// with the holder's lock held; it may be nil.
+// with the holder's lock held; it may be nil. ApplyAnswer, Refuse and Forget
+// wait for it, so call none of them holding a lock that ended takes.
 func (h *Hosted) Answerer(taskID string, ended func(Line)) child.Answerer {
 	p := &hostedProcess{ended: ended}
 	h.mu.Lock()
@@ -368,8 +370,7 @@ func (h *Hosted) Viewed(workspace, taskID string, open bool) {
 // Refuse refuses every open request of the session, and returns once each has
 // its reply queued, or was found gone, and its line written; so does a request
 // a click has just answered. With closing it goes on refusing new ones until
-// Answerer is called for the next process. Don't call it holding a lock that
-// Answerer's ended takes.
+// Answerer is called for the next process.
 func (h *Hosted) Refuse(taskID string, why Why, closing bool) {
 	h.mu.Lock()
 	s := h.sessions[taskID]

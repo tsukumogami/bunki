@@ -667,7 +667,8 @@ const (
 
 // byPerson refuses anything else that sets that field: by name, or in a literal
 // of the type, or of a list of them, whose fields aren't named. Another name
-// for the type is refused too, since a literal of it couldn't be told.
+// for the type, or a named list or map of it, is refused too, since a literal
+// of it couldn't be told.
 func (c *fileChecker) byPerson(n ast.Node) {
 	if c.pkg == permreqPkg && c.fn == answerMethod && receiver(c.fnDecl) == byPersonOwner {
 		return
@@ -702,7 +703,7 @@ func (c *fileChecker) byPerson(n ast.Node) {
 		id, ok := n.Key.(*ast.Ident)
 		bad = ok && id.Name == byPersonField
 	case *ast.TypeSpec:
-		bad = isAnswer(ast.Unparen(n.Type))
+		bad = isAnswer(element(n.Type))
 	case *ast.CompositeLit:
 		if n.Type == nil {
 			return // read with the list it's in
@@ -730,6 +731,25 @@ func (c *fileChecker) byPerson(n ast.Node) {
 	}
 	if bad {
 		c.add(RuleByPerson, n.Pos(), "only "+byPersonOwner+"."+answerMethod+" in "+permreqPkg+" may say an answer is a person's")
+	}
+}
+
+// element is what a type holds once its lists, maps and pointers are taken off:
+// the type a literal of it may leave out.
+func element(t ast.Expr) ast.Expr {
+	for {
+		switch x := t.(type) {
+		case *ast.ParenExpr:
+			t = x.X
+		case *ast.StarExpr:
+			t = x.X
+		case *ast.ArrayType:
+			t = x.Elt
+		case *ast.MapType:
+			t = x.Value
+		default:
+			return t
+		}
 	}
 }
 
