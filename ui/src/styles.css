@@ -1550,8 +1550,13 @@ time,
 }
 
 /* The home view (Home.tsx). Its heading isn't gold; an entry's mark is. */
+/*
+ * The browser's own scroll anchoring would move a permission card here by
+ * itself, so a button could come to rest under a still pointer.
+ */
 .home {
   max-width: 44rem;
+  overflow-anchor: none;
 }
 
 .home-counts {
