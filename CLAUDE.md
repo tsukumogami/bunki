@@ -63,7 +63,8 @@ message sent with `niwa retask` without what niwa puts ahead of it, but for one
 from a niwa older than v0.67.0 with nothing declined and no worktree note, which
 still shows niwa's notice that the session's authority changed (v0.58.0 and
 later) and its authority block (v0.58.3 and later)), one line
-per burst of tool calls, every text
+per burst of tool calls (two or more where a permission request's line
+stands beside its call), every text
 the agent writes (item kind `message` for text something else in the same turn
 follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
 `unknown_command`, which the page shows as a notice that nothing ran: a session
@@ -527,8 +528,14 @@ closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
 `outcome` `allowed`, `denied`, `declined` or `ended_in_session`, and time; four
 more outcomes, `refused` with a `reason`, `withdrawn`, `answered` and
-`dismissed`, are for the sessions bunki runs itself, below), merged
-after the item it follows; the lines are kept per task in memory only and
+`dismissed`, are for the sessions bunki runs itself, below), placed
+right after the call it was for, which splits the call's burst in two there
+(`placeLines` in `core/internal/api/requests.go`). The harness gives the hook no
+call id, so the call is the one of the request's tool and whole input
+(`transcript.InputDigest`) that was made and had no result yet when the request
+was raised; when none or several fit, or an open call can't be compared (a
+relative `file_path`, say), the line goes after the item it follows, never
+beside a guess. The lines are kept per task in memory only and
 go when bunki-core stops. A request bunki holds 45 minutes is dropped
 unanswered with no line, and so is every one when bunki-core stops; one
 whose hook goes away is dropped with its line. In each of those
