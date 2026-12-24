@@ -456,6 +456,22 @@ func TestInterestChanges(t *testing.T) {
 	end.matches(t, s, append(base, StepsKey("a"), TalkKey("a"))...)
 }
 
+// A session opened before its conversation is read shows nothing new yet. The
+// conversation comes as a commit like any other, from its first item.
+func TestOpenedBeforeItsConversation(t *testing.T) {
+	s := New()
+	commit(t, s, map[Key]Value{SessionKey("a"): session("a", "/w", "a")})
+	r := s.Reader(showing("/w", ""))
+	next(t, r)
+	r.SetInterest(showing("/w", "a"))
+	quiet(t, r, "the conversation isn't read yet")
+	commit(t, s, map[Key]Value{TalkKey("a"): talk("r", 0, "p", "q")})
+	line := next(t, r)
+	if tail := line.Talks[TalkKey("a")]; line.Whole || len(line.Put) != 0 || tail.Keep != 0 || texts(tail.Items) != "p q" {
+		t.Errorf("the conversation came as %+v", line)
+	}
+}
+
 // A new interest reaches a reader that's already waiting.
 func TestInterestWakesAReader(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

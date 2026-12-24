@@ -105,8 +105,8 @@ type Talk struct {
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`
 
-	// Record names the record the items were read from. It's another name
-	// once the file is replaced or gets shorter.
+	// Record is bunki's own name for the record the items were read from.
+	// It's another name once the file is replaced or gets shorter.
 	Record string `json:"record,omitempty"`
 
 	// Start is the place in the record the items start at, and Asked the

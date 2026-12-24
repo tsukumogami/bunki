@@ -44,8 +44,9 @@ func TalkKey(id string) Key { return kindTalk + "/" + Key(id) }
 // NeedsKey is the key of the needs of the tree the session tops.
 func NeedsKey(top string) Key { return kindNeeds + "/" + Key(top) }
 
-// RaiserKey is the key of the wait of a session, by its name in koto, that
-// raised a need in the tree the session top tops.
+// RaiserKey is the key of the wait of a session that raised a need in the tree
+// the session top tops. The name is the need's NeedRaiser.Name: keys reach the
+// page, so it's never koto's own spelling where that isn't fit to show.
 func RaiserKey(top, name string) Key { return kindRaiser + "/" + Key(top) + "/" + Key(name) }
 
 // StepsKey is the key of a session's workflow steps.

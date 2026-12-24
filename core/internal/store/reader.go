@@ -96,6 +96,10 @@ func (s *Store) Reader(in Interest) *Reader {
 // entry that this newly covers, the next line is whole. When it only covers
 // less, the next line drops what's no longer covered. It may be called while
 // Next waits.
+//
+// A whole line sends every open conversation again from its first item, which
+// opening a session or changing workspace costs. In return the other end
+// starts over from it, and never adds to something it may not hold.
 func (r *Reader) SetInterest(in Interest) {
 	covers := coverageOf(in)
 	s := r.store
