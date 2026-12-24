@@ -94,6 +94,8 @@ type invocation struct {
 	stdin   []byte
 	timeout time.Duration
 	max     int
+	// warnings takes what niwa prints on standard error; nil discards it.
+	warnings *warningLines
 	// grace is, for a streaming run, the time between the SIGTERM sent to
 	// niwa's process group when ctx ends and the SIGKILL that follows.
 	grace time.Duration
@@ -136,6 +138,9 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 	out := &cappedBuffer{max: inv.max}
 	cmd.Stdout = out
 	cmd.Stderr = io.Discard
+	if inv.warnings != nil {
+		cmd.Stderr = inv.warnings
+	}
 	if inv.stdin != nil {
 		cmd.Stdin = bytes.NewReader(inv.stdin)
 	}
@@ -175,9 +180,11 @@ func (r Runner) find() (string, error) {
 	return "", ErrNotFound
 }
 
-// Env keeps only the variables niwa needs from environ: HOME, LANG, the LC_*
-// and XDG_* variables and CLAUDE_CONFIG_DIR, so the tasks niwa wakes use the
-// person's harness home. PATH is replaced by the search path.
+// Env keeps only the variables niwa needs from environ: HOME, USER, LOGNAME,
+// TMPDIR, LANG, the LC_* and XDG_* variables and CLAUDE_CONFIG_DIR, so the
+// tasks niwa wakes use the person's harness home. PATH is replaced by the
+// search path. The desktop app checks the sign-in with the same names
+// (sessionEnv in desktop/src/main/setup.ts): change the two together.
 func Env(environ []string, searchPath []string) []string {
 	kept := []string{"PATH=" + strings.Join(searchPath, string(filepath.ListSeparator))}
 	for _, kv := range environ {
@@ -186,7 +193,8 @@ func Env(environ []string, searchPath []string) []string {
 			continue
 		}
 		switch {
-		case name == "HOME", name == "LANG", name == "CLAUDE_CONFIG_DIR",
+		case name == "HOME", name == "USER", name == "LOGNAME", name == "TMPDIR",
+			name == "LANG", name == "CLAUDE_CONFIG_DIR",
 			strings.HasPrefix(name, "LC_"), strings.HasPrefix(name, "XDG_"):
 			kept = append(kept, kv)
 		}

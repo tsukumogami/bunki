@@ -380,3 +380,47 @@ func TestHookUnavailableDispatchesWithoutPlugin(t *testing.T) {
 		})
 	}
 }
+
+// TestStartTaskWarnings follows niwa's standard error to the answer the page
+// reads: niwa's own warning is in it, and a line git printed is only counted,
+// with nothing of it anywhere in the answer or in bunki-core's data folder.
+func TestStartTaskWarnings(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const own = "niwa dispatch: warning: the dispatch holds no authority, and its parent session is recorded as stripped: no caller"
+	errText := "niwa dispatch: using a made-up default\n" +
+		"warning: fatal: unable to access 'https://git.test/x.git?access_token=FAKESECRET/': no route\n" + own + "\n"
+	if err := os.WriteFile(filepath.Join(l.NiwaDir, "dispatch.stderr.txt"), []byte(errText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(t.TempDir(), "data")
+	s, _ := startIn(t, l, l.NiwaDir, data)
+	cred := s.exchange(t)
+	status, body := do(t, "POST", s.base+"api/tasks", startBody(t, l.Workspace, "plain", "fix it", ""), map[string]string{
+		guard.CredentialHeader: cred, "Content-Type": "application/json", "Origin": strings.TrimSuffix(s.base, "/")})
+	var res api.StartResult
+	if err := json.Unmarshal(body, &res); status != 200 || err != nil || res.Result != "started" || res.ID != fixture.StartedID {
+		t.Fatalf("start = %d %s, want started", status, body)
+	}
+	if !slices.Equal(res.Warnings, []string{own}) || res.WarningsLeftOut != 1 {
+		t.Fatalf("start = %s, want niwa's own warning and one left out", body)
+	}
+	if strings.Contains(string(body), "FAKESECRET") || strings.Contains(string(body), "git.test") {
+		t.Fatalf("the left-out line is in the answer: %s", body)
+	}
+	err = filepath.WalkDir(data, func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if strings.Contains(string(b), "FAKESECRET") {
+			t.Errorf("the left-out line is in %s", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

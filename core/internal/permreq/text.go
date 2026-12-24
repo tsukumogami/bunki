@@ -52,10 +52,12 @@ func spelled(spellings []string) []string {
 
 // cardText is what the card shows for a call of tool with input, before
 // escaping: a Bash call's command, after a line saying so when it asks to
-// run outside the sandbox; an Edit, Write or NotebookEdit call's file path,
-// then its new content; and any other call's input as indented JSON. A call
-// whose input lacks the fields its tool's text needs shows as indented JSON
-// too.
+// run outside the sandbox; a Write call's file path, then its content; an
+// Edit or NotebookEdit call's parts under bunki's own labels (editText,
+// notebookText); and any other call's input as indented JSON. A call whose
+// input lacks the fields its tool's text needs shows as indented JSON too.
+// Bash and Write calls are read into structs, which take a key in any case;
+// only the edits' parts are read by exact key (fields).
 func cardText(tool string, input json.RawMessage) string {
 	switch tool {
 	case "Bash":
@@ -69,25 +71,21 @@ func cardText(tool string, input json.RawMessage) string {
 			}
 			return bash.Command
 		}
-	case "Edit", "Write", "NotebookEdit":
-		var edit struct {
-			FilePath     string  `json:"file_path"`
-			NotebookPath string  `json:"notebook_path"`
-			NewString    *string `json:"new_string"`
-			Content      *string `json:"content"`
-			NewSource    *string `json:"new_source"`
+	case "Write":
+		var write struct {
+			FilePath string  `json:"file_path"`
+			Content  *string `json:"content"`
 		}
-		if err := json.Unmarshal(input, &edit); err == nil {
-			path, content := edit.FilePath, edit.NewString
-			switch tool {
-			case "Write":
-				content = edit.Content
-			case "NotebookEdit":
-				path, content = edit.NotebookPath, edit.NewSource
-			}
-			if path != "" && content != nil {
-				return path + "\n\n" + *content
-			}
+		if err := json.Unmarshal(input, &write); err == nil && write.FilePath != "" && write.Content != nil {
+			return write.FilePath + "\n\n" + *write.Content
+		}
+	case "Edit":
+		if text, ok := editText(input); ok {
+			return text
+		}
+	case "NotebookEdit":
+		if text, ok := notebookText(input); ok {
+			return text
 		}
 	}
 	var out bytes.Buffer
@@ -95,6 +93,137 @@ func cardText(tool string, input json.RawMessage) string {
 		return string(input)
 	}
 	return out.String()
+}
+
+// The markers a line of an edit's text starts with on its card: removed for
+// text that goes, added for text that comes. Every line of the call's text
+// has one, and a value on a label's own line keeps to that line (oneLine), so
+// no line of the call's starts as one of bunki's labels does. The page wraps a
+// long line, though, and the piece that goes on below has no marker.
+const (
+	removed = "- "
+	added   = "+ "
+)
+
+// editText is an Edit call's card text: the file, a line saying so when the
+// edit replaces every match, then the replaced text and the new text, or the
+// deleted text alone when nothing takes its place. ok is false for an input
+// it can't read in full.
+func editText(input json.RawMessage) (text string, ok bool) {
+	in := readFields(input)
+	path, before, after := in.text("file_path"), in.text("old_string"), in.text("new_string")
+	every := in.flag("replace_all")
+	if in.bad || path == nil || *path == "" || before == nil || after == nil {
+		return "", false
+	}
+	text = "File: " + oneLine(*path)
+	if every {
+		text += "\nApplies to every match in the file."
+	}
+	switch {
+	case *before == "":
+		return text + "\nReplaces no text." + part("New text:", added, *after), true
+	case *after == "":
+		return text + part("Deleted text:", removed, *before), true
+	}
+	return text + part("Replaced text:", removed, *before) + part("New text:", added, *after), true
+}
+
+// notebookText is a NotebookEdit call's card text: the notebook, what
+// happens to which cell, then the new source. The call doesn't carry the
+// source a cell holds now, so the card can't show it. ok is false for an
+// input it can't read in full, an edit_mode it doesn't know included.
+func notebookText(input json.RawMessage) (text string, ok bool) {
+	in := readFields(input)
+	path, source := in.text("notebook_path"), in.text("new_source")
+	cell, kind, mode := in.text("cell_id"), in.text("cell_type"), in.text("edit_mode")
+	if in.bad || path == nil || *path == "" || source == nil {
+		return "", false
+	}
+	named := cell != nil && *cell != ""
+	act, unnamed := "Replaces the cell: ", "Replaces a cell the call doesn't name."
+	deletes := false
+	if mode != nil {
+		switch *mode {
+		case "replace":
+		case "insert":
+			act, unnamed = "Inserts a new cell after the cell: ", "Inserts a new cell at the start of the notebook."
+		case "delete":
+			act, unnamed = "Deletes the cell: ", "Deletes a cell the call doesn't name."
+			deletes = true
+		default:
+			return "", false
+		}
+	}
+	text = "Notebook: " + oneLine(*path) + "\n"
+	if named {
+		text += act + oneLine(*cell)
+	} else {
+		text += unnamed
+	}
+	if kind != nil && *kind != "" {
+		// A replaced cell can change type too, and a code cell runs where a
+		// markdown one doesn't, so the type is part of what is allowed.
+		text += "\nCell type: " + oneLine(*kind)
+	}
+	if !deletes {
+		return text + part("New source:", added, *source), true
+	}
+	if *source != "" {
+		// A deletion has no use for it, but the call holds it.
+		text += part("Source sent with the call:", added, *source)
+	}
+	return text, true
+}
+
+// part is one labelled text of an edit, each of its lines after mark. A last
+// newline shows as a line with the mark alone, so two texts that differ only
+// there read differently.
+func part(label, mark, text string) string {
+	if text == "" {
+		return "\n\n" + label + " none"
+	}
+	return "\n\n" + label + "\n" + mark + strings.ReplaceAll(text, "\n", "\n"+mark)
+}
+
+// oneLine is a value that stands on a label's own line, a path or a cell's
+// id or type, with its newlines as escapes so that it can't start a line. One
+// that holds a backslash and an n reads the same as one with a newline.
+func oneLine(s string) string {
+	return strings.ReplaceAll(s, "\n", `\n`)
+}
+
+// fields is a call's input, read by exact key: encoding/json fills a struct
+// from a key in any case, which would let `OLD_STRING` stand in for the
+// `old_string` the harness acts on. bad is set once a field that was read
+// held a value of another type.
+type fields struct {
+	values map[string]json.RawMessage
+	bad    bool
+}
+
+func readFields(input json.RawMessage) *fields {
+	in := &fields{}
+	in.bad = json.Unmarshal(input, &in.values) != nil
+	return in
+}
+
+// text is the string key holds, nil when it's missing or null.
+func (in *fields) text(key string) *string {
+	var s *string
+	if v, there := in.values[key]; there && json.Unmarshal(v, &s) != nil {
+		in.bad = true
+	}
+	return s
+}
+
+// flag is the boolean key holds, false when it's missing or null.
+func (in *fields) flag(key string) bool {
+	var b bool
+	if v, there := in.values[key]; there && json.Unmarshal(v, &b) != nil {
+		in.bad = true
+	}
+	return b
 }
 
 // touchesBunki reports whether s names one of dirs, bunki's data directory

@@ -149,6 +149,10 @@ Then, on both:
    `Read README.md and tell me in three sentences what this project does. Don't change any files.`
 8. Press **Start**.
 
+If a band across the window says Claude Code may not be signed in, you can
+start a session all the same. If it doesn't start, or says it isn't signed in,
+run `claude auth login` in a terminal.
+
 A window for your workspace opens on the session. The word at the top of its
 conversation is Working until the answer is in, then Your turn, with the
 answer below it. The list shows the same state as a shape. Closing the window
@@ -181,7 +185,8 @@ Two more are written but not available yet:
 
 See the organization's
 [contributing guide](https://github.com/tsukumogami/.github/blob/main/CONTRIBUTING.md).
-Every pull request runs the checks in `.github/workflows/ci.yml`.
+Every pull request runs the checks in `.github/workflows/ci.yml`, a draft only
+the Linux ones until it's marked ready.
 [How bunki works](docs/bunki-core.md) says how to build and run it from a
 clone. [The owner's checklist](docs/release/owner-setup.md) covers what the
 project's owner sets up for releases.

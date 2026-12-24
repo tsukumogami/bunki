@@ -23,8 +23,8 @@ sessions load shirabe, read by `skills.Enabled` from `enabledPlugins` in the
 harness's `settings.json` and the workspace root's `.claude/settings.json` and
 `.claude/settings.local.json`, where niwa writes a workspace config's `[claude]
 plugins`, and from that `plugins` line itself in the root's
-`.niwa/workspace.toml` (one line under `[claude]`, read in
-`core/internal/skills/config.go`), since niwa writes the root's settings only
+`.niwa/workspace.toml` (an array on one line or several under `[claude]`, read
+in `core/internal/skills/config.go`), since niwa writes the root's settings only
 when it makes or applies the workspace; a workspace made from the page names
 shirabe only when the make form's skills box asked for it, and where none is
 named the form offers only a plain request and a skill start is refused as
@@ -45,7 +45,9 @@ bunki's reason `busy-at-turn-end` and niwa's detail, since niwa can read a
 session busy from a stale harness record after its turn ends, and a `busy`
 while the mark reads anything else starts that minute again), makes a workspace when the
 person asks, with `niwa workspace make --json --repo <line> [--repo <line> ...]
-<name> <folder>` run from the folder's parent, and retries a repository a make
+<name> <folder>` run from the folder's parent (a repository typed as
+`host/owner/repo`, the host a dotted one, goes to niwa with `https://` ahead of
+it, unless the parent holds something named like the host), and retries a repository a make
 didn't clone with `niwa workspace retry --json <name> <repo>` run from the
 workspace's folder (`core/internal/makes`: one make or retry at a time, niwa's
 progress lines read as they arrive into the state `GET /api/makes` serves, and
@@ -56,7 +58,11 @@ and reads as unreadable; a record found still running at start, or a run bunki
 ends because it is quitting, reads as cut off; at most 100 records are read, any that
 doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
 agent's own record: every prompt (a slash command a person ran, a skill start
-among them, as `/<name> <args>` rather than the harness's command tags), one line
+among them, as `/<name> <args>` rather than the harness's command tags, and a
+message sent with `niwa retask` without what niwa puts ahead of it, but for one
+from a niwa older than v0.67.0 with nothing declined and no worktree note, which
+still shows niwa's notice that the session's authority changed (v0.58.0 and
+later) and its authority block (v0.58.3 and later)), one line
 per burst of tool calls, every text
 the agent writes (item kind `message` for text something else in the same turn
 follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
@@ -492,8 +498,15 @@ change count don't wait, and a read that timed out sets no wait. `core/internal/
 over the page's requests, and `ui/test/listrest.test.tsx` covers the timer.
 The card's text is a Bash call's
 command, after a "Runs outside the sandbox." line when the call sets
-`dangerouslyDisableSandbox`; an `Edit`, `Write` or `NotebookEdit` call's file
-path, then its new content; and any other call's input as indented JSON.
+`dangerouslyDisableSandbox`; a `Write` call's file path, then its content; an
+`Edit` call's file, a line saying so when it replaces every match, then the
+replaced text and the new text (or the deleted text alone), and a
+`NotebookEdit` call's notebook, cell, what happens to the cell and the new
+source, each part under a label of bunki's; and any other call's input as
+indented JSON. Every line of an edit's own text starts with `- ` or `+ `, and a
+path, cell or cell type shows its line breaks as `\n`, so no line of the call's
+starts as a label does; the page wraps a long line, though, and the piece that
+goes on below has no marker (`core/internal/permreq/text.go`).
 `core/internal/shown` owns the escaping and the cut, for the card and for a
 need's question and choices alike: control, bidirectional, zero-width and
 other invisible format characters show as escapes (`\u202e`), newlines and tabs excepted, and so do every
@@ -608,7 +621,10 @@ On that same pipe the app writes the setup lines: one JSON document per line
 saying what the app's setup check (`desktop/src/main/setup.ts`) found failing.
 That check is the toolkit check and, when Claude Code passed, `claude auth
 status` run with a session's environment and read by its exit status alone (0
-signed in, 1 not, anything else or no answer in five seconds unknown). A line
+signed in, 1 not, anything else or no answer in five seconds unknown). That
+environment is `sessionEnv` in `setup.ts`, the names `niwarun.Env` keeps for
+every niwa run (`PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`, the `LC_`
+and `XDG_` variables, `CLAUDE_CONFIG_DIR`): change the two together. A line
 names each failing item by one of six ids, `niwa`, `koto`, `shirabe`, `claude`,
 `plugin` and `claude-sign-in`, in constant words only. bunki-core starts only
 once the tools and the plugin pass, so the first line can hold only the
@@ -618,8 +634,15 @@ the limits in `core/internal/api/setup.go`, waits up to five seconds for the
 first before printing its link, carries the items as `setup` on `GET
 /api/workspaces` and refuses `POST /api/tasks` with `setup-incomplete` while
 one is `failing`; the page draws them in a band (`ui/src/SetupBand.tsx`) and
-withholds the new-session control and form while one is failing. In the app
-the band has a "Check again" button (none in a page without the bridge):
+withholds the new-session control and form while one is failing. The sign-in
+is never sent as failing: a signed-in person was once reported as signed out,
+the cause hasn't been measured (a sign-in the command couldn't read is the
+likely one), so a signed-out answer and one that couldn't be told are both
+`unknown`, a notice worded as doubt that leaves New session and Make a
+workspace in place and refuses no start. In the app
+the band has a "Check again" button (none in a page without the bridge),
+which reads "Checking..." until the page has the new answer and then says
+beside it when the check was over and whether the answer is the same:
 `recheck` has main run the check and write the new line, and the page then
 reads `GET /api/workspaces` again, whose `setup` bunki-core reads last, after
 niwa answers. The form stays mounted, so what was typed is there when the
@@ -637,7 +660,8 @@ latest setup check, and once more without `--no-refresh` when gh refuses that
 flag. The answer is one word, by exit status alone: `gh-missing`, `signed-in`
 (0), `not-signed-in` (1) or `unknown` (anything else, or no answer in five
 seconds over both runs, when gh's process group is killed). gh gets PATH,
-HOME, LANG and the `LC_` and `XDG_` variables only, so a token in the app's
+HOME, USER, LOGNAME, TMPDIR, LANG and the `LC_` and `XDG_` variables only
+(`sessionEnv`'s names without `CLAUDE_CONFIG_DIR`), so a token in the app's
 environment never makes it pass; its output is discarded, its error text read
 up to 4 KiB for the refused flag and dropped. A `Rechecker` of its own shares
 one run as the setup check's does. The notice (`ui/src/GithubNotice.tsx`)
@@ -822,7 +846,8 @@ holds those three and the search folders to the app's. The minimums aren't repea
 reads them from the package's `toolkit-minimums`, which `npm run build` writes
 from `toolkit.ts`. The table under "What the script changes" in
 `install-script.md` names every file and folder the tools' installers and
-Claude Code may change, and the CI job `install-route` fails on a changed one it doesn't name.
+Claude Code may change, and the CI jobs `install-route` and `install-route-macos`
+fail on a changed one it doesn't name.
 
 The README is the newcomer's path: the release it describes, what to have
 first, one install command per system, what that changes, and a first task.
@@ -844,6 +869,10 @@ in the page, from the chooser with no workspace to the started session, and
 fails with any acting step left out but the one choosing Plain request, which
 the form starts on. It reads a step as "In **field**, type `text`", "In
 **field**, choose **option**" or "press **button**", so keep to those forms.
+`ui/test/installguides.test.ts` holds the quoted texts and bold buttons in each
+guide's "Open bunki" part, and the question `desktop/test/app-walks.md` expects
+at J1a, to the app's constants; `install-script.md` has no such part, and the
+test says so by name.
 Each fails when it finds nothing to read, so change a heading and its check
 together. The install script is the recommended route; the other guides say
 so, and that their route leaves the tools and the plugin to the reader.
@@ -883,8 +912,18 @@ manager's records are two, both through `appdata`: `<data dir>/copy-id`, 32 hex
 digits written once and never replaced (`Dir.CopyID`), which niwa's holds name,
 and `<data dir>/sessions/<session id>.jsonl`, one append-only log per session
 (`Dir.AppendLine`), whose lines are those above and `stopped` with a reason,
-`ended`, `acted` with the act's name, and `removed`. A log holds no later
-message, environment, argument or error text. At open the manager joins the
+`ended`, `acted` with the act's name, `removed`, and `request` for each
+permission request or question that has ended (its id, tool, outcome, reason and time). A log
+holds no later message, environment, argument, error text or anything a request
+asked for. The requests are held by `permreq.Hosted` (`Config.Requests`), under
+the session's dispatch id: the manager gives each process its `Answerer`, hands
+the `request` lines back with `Restore` at open, and calls `Forget` at a dismiss.
+An interrupt, a stop, an end and a quit call `Refuse` before they touch the
+process, since one that has gone can't be told why; a stop and an end share one
+reason. A quit waits at most 100 milliseconds (`quitRefuses`) for that before it
+ends the process, and for the lines before it returns. `Refuse` waits for the
+lines, which take the session's lock, so it's never called with that lock held.
+At open the manager joins the
 logs with niwa's holds and ends every process an earlier bunki left (both, when
 niwa and the log name different ones), which nothing can talk to any more: a
 session the log has as started or starting reads stopped, `app ended`, unless a
@@ -910,8 +949,8 @@ another, with holds listed and not).
 
 `permreq.Hosted` (`core/internal/permreq/hosted.go`) holds the permission requests
 and the questions of the sessions bunki runs itself, as `permreq.Table` holds the
-permission requests of the sessions niwa runs. Nothing uses it yet. `Answerer`
-gives the function a process's
+permission requests of the sessions niwa runs. Only the session manager uses it,
+so nothing on the page comes from it yet. `Answerer` gives the function a process's
 requests go to. Refused at once, each in words of its own, are a call a card
 couldn't show (no tool name, an input that isn't an object, two keys that differ
 only in case), a question the page couldn't (`readQuestions` in `question.go`) and
@@ -1302,7 +1341,31 @@ with the form's "Started. The session shows in the list in a moment." over
 it (`startedNotice` in `App.tsx`), until a read of that session holds more
 items than the first read after the start, or the person goes elsewhere;
 with no session named it stays until the person moves, and a start in
-another workspace shows in that workspace's window only, with the same notice. The home view takes its count of working sessions and
+another workspace shows in that workspace's window only, with the same notice.
+What niwa warned of on standard error as it started the session shows there
+too, above the conversation, until the person presses Dismiss
+(`StartWarningsView` in `ui/src/NewTask.tsx`). The start's answer carries it as
+`warnings` and `warnings_left_out`, each left out when empty. The filter in
+`core/internal/niwarun/dispatch.go` (`warningLines`) reads every line as it
+comes, so niwa never waits on a full pipe, and keeps the first 20 that start
+with `niwa dispatch: warning:` or `niwa: warning:`, each cut at 1,000 bytes;
+`shown.Show` then escapes them. That's a match on the prefix with two
+exclusions, a line holding `://` and one about an on-reap command, not a list
+of known warnings, so a line shown can carry another program's error text. The
+two exclusions and any other line with `warning:` at its start or after one
+`name: ` are only counted, since an address, that command's output and git's
+messages can hold a credential. So is a warning with a terminal escape, such as
+a colour code, in it, and, once, a shown warning that goes on past its first
+line. The line after a shown warning is taken for the rest of it unless it's
+blank or starts with `niwa`, so an ordinary line there is counted too. What's
+counted is kept nowhere, and the notice says how many were left out. Any other
+line is dropped, a warning niwa words without `warning:` included, and so are
+the warnings of a start that was refused or whose answer can't be read, which
+has no session to show them by.
+The browser keeps the warnings of the last 20 starts under
+`bunki.start.warnings` in `localStorage` (`keepWarnings` in `ui/src/api.ts`),
+by session, so they survive a reload; a start that names no session shows its
+warnings over the home view, in that load only, until the next such start. The home view takes its count of working sessions and
 its trees, items, lines and Turn ended from the `Rail` the band draws, so
 it draws exactly what the band does; its counts line reads "N working · M waiting on
 you", with the band's ending while some needs can't be read, and only "N
@@ -1553,8 +1616,9 @@ the task list; with niwa missing and koto too old, where it shows the
 tool-check page and no bunki-core runs; with that record removed, where the
 tool-check page names the shirabe plugin and its commands and no bunki-core
 runs; with niwa missing until it's put in `~/.niwa/bin`, where "Check again"
-opens the session list with one bunki-core; with Claude Code signed out until
-"Check again" on the band clears it; with a stand-in `gh` first on the launch
+opens the session list with one bunki-core; with Claude Code signed out, where
+the band shows and a start still goes through, until "Check again" on the band
+clears it; with a stand-in `gh` first on the launch
 PATH that exits 1, where picking a kind that opens a pull request shows the
 GitHub notice and Start still starts it, and then exits 0, where the next
 start shows none; and through the failure cases (the
@@ -1744,9 +1808,9 @@ scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dm
 (cd .. && packaging/homebrew/test-cask-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
 
-The `install-route` job builds the deb, or the Apple Silicon zip, with the
-commands above and then runs the whole install route with the tools' real
-installers. Don't run this one on your own machine: the script refuses
+The `install-route` job builds the deb, and `install-route-macos` the Apple
+Silicon zip, with the commands above, and each then runs the whole install route
+with the tools' real installers. Don't run this one on your own machine: the script refuses
 outside GitHub Actions, since it runs whatever the tools' main branches hold.
 
 ```bash
@@ -1876,8 +1940,8 @@ place and the tools' installers' (`<base>/<tool>/main/install.sh`), which
 dpkg-query on Linux unless `BUNKI_TEST_APT=real`, which the `desktop` and
 `install-route` jobs and the release's `linux` job set so the deb is really
 installed and removed on the runner. With `--real-installers`, which runs on
-GitHub Actions only and which the `install-route` job alone passes, it runs
-the route once with the tools' real installers instead. The Homebrew cask
+GitHub Actions only and which only the `install-route` and `install-route-macos`
+jobs pass, it runs the route once with the tools' real installers instead. The Homebrew cask
 `packaging/homebrew/bunki.rb` is a template `update-cask.sh` fills from a
 release's `checksums.txt`. The `homebrew` job fills it from the published
 `checksums.txt` and pushes it to `tsukumogami/homebrew-tap` as
@@ -1944,8 +2008,15 @@ and `security` answering as the runner did, and fails if it runs either.
 
 ## CI
 
-`.github/workflows/ci.yml` runs seven jobs on every pull request and on pushes to
-`main`:
+`.github/workflows/ci.yml` runs the jobs below on pull requests and on pushes to
+`main`. A draft pull request runs the Linux ones only: the three macOS jobs,
+`core-macos`, `desktop-macos` and `install-route-macos`, are skipped until it's
+marked ready, which starts a new run of every job at the same head and cancels
+one still going. Re-running all of a draft's run includes them too; re-running
+only its failed jobs can leave them skipped. A run on `main` is always complete
+and never cancelled. Branch protection requires none of these jobs today, so a
+skipped or unfinished macOS job doesn't stop a merge: before merging, check that
+all three ran and passed at the final head.
 
 - `skeleton` checks that the required files exist and aren't empty, that
   `LICENSE` is the unmodified Apache-2.0 text, that every YAML file parses, and
@@ -1953,8 +2024,11 @@ and `security` answering as the runner did, and fails if it runs either.
   require it by name.
 - `ui` runs the page's commands above and uploads `ui/dist` as the `ui-dist`
   artifact.
-- `core` downloads `ui-dist` and runs the core's commands above, on Linux and
-  macOS. gofmt, golangci-lint, the lint-guard fixture and govulncheck run on Linux
+- `core` downloads `ui-dist` and runs the core's commands above on Linux, and
+  `core-macos` runs the same steps on macOS through a YAML alias, so a step is
+  written once. The two checks are named `core (ubuntu-latest)` and
+  `core (macos-latest)`, the names `prepare-release.yml` lists. gofmt,
+  golangci-lint, the lint-guard fixture and govulncheck run on Linux
   only, since what they check doesn't differ by OS; strace runs on Linux only,
   since macOS runners have no equivalent. On Linux it also checks out shirabe
   at v0.75.0 and checks bunki's list of the kinds that open a pull request
@@ -1980,13 +2054,16 @@ and `security` answering as the runner did, and fails if it runs either.
   checks, and uploads each zip and image as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull
   request from a fork runs the checks but uploads nothing.
-- `install-route` downloads `ui-dist`, builds the deb on `ubuntu-24.04` and the
-  Apple Silicon zip on `macos-latest`, and runs `packaging/test-install.sh`
+- `install-route` and `install-route-macos`, which share their steps the same
+  way and are named `install-route (ubuntu-24.04)` and
+  `install-route (macos-latest)`, download `ui-dist`, build the deb on
+  `ubuntu-24.04` and the Apple Silicon zip on `macos-latest`, and run
+  `packaging/test-install.sh`
   with `--real-installers`: `install.sh` with the real install scripts of
-  niwa, koto and shirabe and a stand-in `claude`, in a fresh home. It fails on
+  niwa, koto and shirabe and a stand-in `claude`, in a fresh home. They fail on
   a changed file the guide or the README doesn't name, on a tool or plugin the app's own
-  check refuses, and on a second run that doesn't skip them all. It has the
-  read-only token and uploads nothing, and no other job runs those
+  check refuses, and on a second run that doesn't skip them all. They have the
+  read-only token and upload nothing, and no other job runs those
   installers. `prepare-release.yml`'s `required-checks` names both runs.
 - `snapshot` runs the release configuration's commands above on Linux, with the
   workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
