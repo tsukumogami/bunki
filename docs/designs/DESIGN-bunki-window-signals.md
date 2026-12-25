@@ -54,32 +54,13 @@ gives the old mode.
 stopped isn't. A session may run an older koto than the one bunki found, and that
 koto changes the store in silence, with a clean exit.
 
-What this design has to meet, in the requirements' own substance:
-
-- A question raised for the person, passed up to them, answered, settled,
-  withdrawn or passed on, a wait declared, cleared or ended, a mode set, and a
-  workflow started or moved in an open conversation's folder each show within 2
-  seconds of the command returning. That holds with koto answering a read within
-  1 second and up to 20 trees shown. With a slower koto the bound is 1 second
-  plus the reads the change needs. A change whose sign names nothing bunki can
-  place takes 5 seconds plus the time to read every tree, two at a time.
-- What turns because a moment passes (a lease's end, 15 minutes without the
-  person, a wait's clock time) turns within 2 seconds of it and starts no koto.
-- Nothing changing means no koto and no niwa started to look for any of these.
-  What stays is a slow check of everything shown, 30 minutes after the last full
-  read, and a read at a first showing, a Refresh, a failure's retry, a start, a
-  wake from sleep and a loss of place in the sign.
-- At most two reads of a kind run at once, four for waits. Changes close
-  together are read once, and one that lands during a read gets another read.
-- When bunki can't hear, it knows within 5 seconds for a koto too old to announce
-  and for a sign it can't read or koto can't write, and 10 seconds after a read
-  shows a change nobody announced. One line in the window says so, the band's
-  heading says "may be old", each thing is read once a minute, and recovery takes
-  5 seconds once the cause is gone. For the third cause the line stays until 30
-  minutes have passed with no such change.
-- koto's part is written for any reader. It carries no text of a question or an
-  answer, never changes a command's result, and waits on nobody.
-- The words, order, count and notifications of the window don't change.
+The requirements are in
+[PRD-bunki-window-signals](../prds/PRD-bunki-window-signals.md). The ones that
+shape the design are the two-second bound and what a slow koto adds to it (R1 to
+R5), turns made by time alone (R6), no process while nothing changes and a slow
+check behind that (R7, R8), the limits on reads (R9), the three ways of not
+hearing with their times (R11 to R15), and what koto and niwa are asked to
+promise (R17 to R20).
 
 ## Decision Drivers
 
@@ -124,12 +105,12 @@ Key assumptions:
 
 #### Chosen: one appended file for the store
 
-`<sessions dir>/.changes.jsonl` gets one JSON line from each command that changed
-something. Every write that may change an answer notes the session and the kind of
-change in memory. A hook at the process's end writes the line. A command about to
-start a gate's or an action's program, or to push to a bucket, sends what it has
-first, so a gate that runs for minutes doesn't hold back a step already taken. The
-last line repeats all the process's marks.
+`<sessions dir>/.changes.jsonl` gets at least one JSON line from each command
+that changed something. Every write that may change an answer notes the session
+and the kind of change in memory. A hook at the process's end writes the line. A
+command about to start a gate's or an action's program, or to push to a bucket,
+sends what it has first, so a gate that runs for minutes doesn't hold back a step
+already taken. The last line repeats all the process's marks.
 
 A line names each changed session, its kinds, every anchor that holds it, the
 anchors above those for a question or a session, and its execution folder. A
@@ -184,14 +165,16 @@ Key assumptions:
 Each tick stats the file. When it moved, the new lines go through a fixed table
 (Key Interfaces) that marks reads as due. A due read starts when a slot is free.
 One that becomes due while it runs is run once more. Trees a line names go to the
-front.
+front, except that every second free slot takes the read that has been due the
+longest, so lines about one tree can't hold the others back.
 
 There are three outcomes for a name. One that bunki shows marks its own reads. One
 whose anchors are given and all belong to trees bunki doesn't show marks
-nothing: that's another workspace's work, and it would otherwise make a busy
-computer cost what the timers did. One with no anchor, or a line with `more`,
-marks every shown thing of that kind, at most once every 5 seconds for each tree
-and folder.
+nothing by those anchors: that's another workspace's work, and it would otherwise
+make a busy computer cost what the timers did. A workflow step is matched by its
+folder as well, whatever its anchors, since an open conversation shows every
+workflow run in its folder. A name with no anchor, or a line with `more`, marks
+every shown thing of that kind, at most once every 5 seconds for each.
 
 Marking twice is the same as marking once, so a burst costs what one change does.
 
@@ -242,7 +225,9 @@ To find such a change sooner than the slow check would, the record's looks at th
 wait and mode files stay, and the log of each workflow shown in a step line gains
 one. A moved file that no line explains within 10 seconds sets off one read, at
 most once a minute for each thing. The answer is judged, never the moved file, so
-a file rewritten with nothing changed raises no alarm.
+a file rewritten with nothing changed raises no alarm. The comparison would work
+without these looks. They're kept because a stat costs next to nothing, and
+without them an older koto's step or wait shows only after 30 minutes.
 
 While it can't hear, bunki-core reads each thing shown once a minute, says so in
 the record, and still follows lines that come. Everything is read again 30 minutes
@@ -274,16 +259,21 @@ watcher or a removal needs the answer, which may be long after `niwa mode set`.
 
 Key assumption: koto refuses a caller's values inside an agent session. niwa runs
 answer commands with a small environment of its own, which carries no sign of one,
-so a mode an agent sets with niwa gets through too.
+so a mode an agent sets with niwa gets through too, as it does today when the
+watcher asks.
 
 #### Chosen: niwa asks its configured mode question once, right after recording
 
 `niwa mode set` replaces the state file as today, lets go of its lock, asks the
 configured command once under that command's own time limit, and returns. The
-answer isn't used. A failure is one warning on stderr, and the exit code stays
-that of the recorded change. With no command configured, nothing runs. niwa's
-guide also promises that the state file is replaced whole at each change of mode.
-koto then announces the mode it stored, so bunki follows one sign for modes too.
+answer isn't used. It asks also when the mode was already the one given, so that
+running it again is the way to retry. A failure is one warning on stderr, and the
+exit code stays that of the recorded change. With no command configured, nothing
+runs. A command may list variables it takes from niwa's own environment, which
+here is the caller's. When it lists any and the caller is an agent, niwa doesn't
+ask and leaves it to the watcher, as today. niwa's guide also promises that the
+state file is replaced whole at each change of mode. koto then announces the mode
+it stored, so bunki follows one sign for modes too.
 
 #### Alternatives Considered
 
@@ -309,10 +299,11 @@ first. This work changes the loop's queues, not the page's old pollers.
 
 #### Chosen: follow the sign beside the timers, then remove them in one change
 
-One pull request adds the follower and the table with the timers still running. A
-test build counts each answer a timer found before the sign did, which should be
-none. A later one takes the timers away and brings the slow asking, the slow check
-and the window's line together, since each is only right with the others.
+One pull request adds the follower and the table with the timers still running.
+bunki-core logs a count of the answers a timer found that no line explained, with
+no name in it. The timers go once a day of real use with a released koto gives
+none. A later one takes the timers away and brings the slow asking, the slow
+check and the window's line together, since each is only right with the others.
 
 #### Alternatives Considered
 
@@ -410,10 +401,18 @@ bunki-core:  follower ── table ── due reads ── slots ── koto (re
 | `core/internal/kotosigns` (new) | the follower: place, lines, faults. Pure but for `fsread`; starts nothing |
 | `core/internal/watch/signs.go` (new) | the table, the index from koto's names to what's shown, the 5 second limit |
 | `core/internal/watch/hearing.go` (new) | the three causes, the 10 second comparison, recovery, slow asking, slow check |
+| `core/internal/watch/turns.go` (new) | the next moment an answer turns by itself: a lease's end and the person's last use plus 15 minutes from the mode's answer, a clock time from the wait's items; compared with the time of day at each tick |
 | `core/internal/watch/koto.go`, `looks.go` | due flags in place of the cycles; the look at a shown workflow's log |
 | `core/internal/store`, `pagedata` | the `hearing` entry and its schema |
-| `ui/src/Hearing.tsx` (new), `ui/src/Band.tsx` | the line; the heading's ending |
+| `ui/src/Hearing.tsx` (new), `ui/src/Band.tsx` | the line; the heading's ending; a question's age from the time it was raised |
+| `core/internal/api/raisers.go` | a raiser may be read while its question is in the record, not for 20 seconds |
+| `desktop/src/shared/notify.ts` | a notification for a question new in the record, not for an answer under 10 seconds old |
 | `core/tools/readonlycheck`, the strace allow-list, the fake koto | the new shape and file; the fake announces |
+
+`watch.go`, `koto.go`, `store` and the page's store come from the record's design,
+and aren't all built. Its steps that move waits and modes, then questions,
+raisers and steps, into the loop have to be merged before the follower is used,
+and its stream and page steps before the timers go.
 
 ### Key Interfaces
 
@@ -432,6 +431,12 @@ bytes. The leading newline keeps a line cut short from swallowing the next.
 - `dir`: the session's execution folder in the form `--execution-dir` compares,
   or null.
 - `more`: true when the line doesn't name everything.
+
+Changes that don't fit in 4096 bytes are left out and `more` is set. A writer that
+finds the file at 1 MiB truncates it in place, then appends; so does one whose
+append fails for lack of space, once. A writer that cut the file, or found it empty
+or new, sets `more`. No lock is taken: two writers cutting at once can lose a line,
+but a line with `more` follows every cut.
 
 | Kind | Noted when |
 |------|------------|
@@ -464,14 +469,20 @@ place and the last line read there.
    then read on.
 3. If the file is gone, is another one, is shorter, or that line isn't there, take
    the present end first, then read everything.
-4. A line with `more`, one that isn't JSON, a `v` or kind that isn't known, and an
+4. A line with `more`, one over 4096 bytes, one that isn't JSON, a `v` or kind that isn't known, and an
    end without a newline that's still so at the next look all mean that anything
    may have changed.
-5. No file yet means nothing was announced yet. A link, a folder, or a file this
-   person can't read and write is a fault, and so is no file in a folder that
-   can't be written.
+5. No file yet means nothing was announced yet. A link, a folder, a file of
+   another owner, one that others may write, or one this person can't read and
+   write is a fault. So is no file in a folder that can't be written. The checks
+   are made on the opened file, and from its stat when it isn't opened.
 
 A look reads at most 256 KiB. More than that behind counts as a lost place.
+
+**When the command fails.** An answer without the field means a koto too old. A run
+that fails or an answer that can't be read is tried again after 5, 10 and 30
+seconds. After the first failure the cause is `place`, since bunki doesn't know
+where to look.
 
 **The table.**
 
@@ -480,10 +491,18 @@ A look reads at most 256 KiB. More than that behind counts as a lost place.
 | `question` | the needs of each tree whose top or members are in `anchors` or `above`; waits that name the question's session |
 | `wait` | the wait of the stopped session an anchor names; the wait of a raiser with that session's name |
 | `mode` | the mode of the session whose anchor family is named |
-| `step` | the steps of each open conversation whose folder is `dir` or above it, or that shows that session; waits that name it; waits held under its anchors |
+| `step` | the steps of each open conversation whose folder is `dir` or above it, whatever the anchors, or that shows that session; waits that name it; waits held under its anchors |
 | `session` | all of the above |
 | `activity` | waits held under its anchors, and raisers with that name; nothing when none is in effect |
 | no anchor, `more`, not understood | everything shown of that kind, or of every kind, within the 5 second limit |
+
+**Explaining an answer.** For each line `signs.go` hands `hearing.go` the reads it
+marked and when it came. `hearing.go` keeps these per read, back to the start of
+the last read of the same thing. When an answer differs for another reason than
+time, it looks for a mark between that start and 10 seconds after this answer. A
+line that marked everything explains everything. That can hide an older koto while
+such lines keep coming, which they rarely do, since koto leaves names out only
+after a cut or in a very long line.
 
 A new raiser's wait and a newly shown thing are read as today. Four rules that
 rested on repeated reads change: a raiser may be read for as long as its question
@@ -534,9 +553,8 @@ Deliverables:
 
 ### Phase 2: koto announces
 
-The collector, the writer and the `changes` field come first, then the marks by
-group, then the test over the source. The field is added last, since it's the
-promise.
+The collector and the writer come first, then the marks by group, then the test
+over the source. The `changes` field is added last, since it's the promise.
 
 Deliverables:
 - `src/engine/changes.rs`, marks at each write path, the field
@@ -555,21 +573,23 @@ It can be built against the fake koto before koto's release.
 Deliverables:
 - the new koto shape, `core/internal/kotosigns`, the table, the fake's
   announcements, guards and notes
+- the count of changed answers that no line explained
 
 ### Phase 5: bunki notices when it can't hear
 
 Deliverables:
 - `hearing.go`, the entry and its schema, the page's line and the heading's
-  ending, with the timers still running and the line not yet shown for a koto
-  that never announced
+  ending, all tested but with the entry held at `hearing`, so the window shows
+  nothing new while the timers run
 
 ### Phase 6: The timers go
 
-Needs Phases 4 and 5, a koto release that announces, and the record's page steps.
+Needs Phases 4 and 5, a koto release that announces, the record's page steps, and
+the count of Phase 4 at none after a day of real use.
 
 Deliverables:
 - due flags in place of the cycles, the slow asking and the slow check, the four
-  rules that rested on repeats, the idle test and the benchmark
+  rules that rested on repeats, the entry let go, the idle test and the benchmark
 - the bounds amended in `docs/prds/PRD-window-needs.md` and
   `docs/prds/PRD-bunki-workflow-step-line.md`
 
@@ -580,9 +600,11 @@ Deliverables:
 
 ## Security Considerations
 
-Everything here stays on one computer, inside one person's account. Nothing is
-downloaded and no library is added. The new surfaces are a file that several
-programs append to and bunki reads, and a command niwa runs sooner than before.
+This feature sends nothing off the computer, downloads nothing and adds no
+library. Records koto pulls from a shared bucket do bring in names and folders
+written elsewhere, so a name in a line isn't always this person's own. The new
+surfaces are a file that several programs append to and bunki reads, and a
+command niwa runs sooner than before.
 
 **Lines are untrusted text.** Any program of this person can append to the file,
 an agent's included. bunki compares the names in a line with names it already
@@ -594,20 +616,24 @@ would ask anyway, and can't change what the page shows.
 **Too many lines.** A program that appends without pause could keep bunki reading.
 A look reads at most 256 KiB, more than that counts as one lost place, reads of
 everything are held to once in 5 seconds for each tree and folder, and the slots
-cap the processes. Lines naming one shown tree can keep one read after another
-running. That's what's left, and it's bounded by the slots.
+cap the processes. A file cut again and again falls under the same 5 seconds.
+Lines naming one shown tree can keep one read after another running. They can't
+hold back the rest, since every second free slot takes the read due the longest.
+So a read waits at most for twice the reads that were due before it.
 
 **What stands in the file's place.** koto opens it without following a link and
 without blocking, refuses anything but a regular file, and creates it readable
-and writable by its owner alone. bunki checks the file it opened, not the name,
-for the same: no link followed, regular, owned by this person. It never writes,
-cuts or removes it. The path comes from koto's answer, so bunki takes it only if
-it's absolute and lies directly in the sessions directory the same answer names.
-That koto is the one bunki already runs, found the way it's found today.
+and writable by its owner alone. bunki opens it the same way and checks the file
+it opened, not the name: regular, owned by this person, not writable by others.
+It never writes, cuts or removes it. The path comes from koto's answer, so bunki
+takes it only if it's absolute, is named `.changes.jsonl` and lies directly in
+the sessions directory the same answer names. That koto is the one bunki already
+runs, found the way it's found today.
 
 **What the file tells.** It holds session names and folder paths, as the logs
 beside it do, and never a question, an answer or a context key. One thing is new:
-the name of a removed session stays until the file is next cut. koto's
+a removed session's name, folder and place in its tree stay until the file is next
+cut, which on a quiet store can be a long time. koto's
 documentation has to say so. The file isn't pushed to a shared bucket.
 
 **Silence as an attack.** A program of this person that cuts the file, or an older
@@ -617,16 +643,21 @@ window then says that it may be out of date. A program with those rights could
 change koto's records themselves, so this adds no power.
 
 **niwa's call.** An agent that may set a session's mode with niwa now makes niwa
-run the workspace's mode command at once. The command, its fixed environment and
-its time limit are the ones the watcher uses, and niwa's check of who may set
-which session's mode comes first. koto refuses some mode changes from inside an
-agent session, and a mode passed on by niwa comes from outside one. That's so
-today whenever the watcher asks. It now happens sooner, and niwa's own check is
-what holds it. The ask to niwa has to say this, so that its maintainers judge it.
+run the workspace's mode command at once. The command and its time limit are the
+ones the watcher uses, and niwa's check of who may set which session's mode comes
+first. A command can list variables to take from niwa's environment, which would
+be the agent's here, and one of them could send koto to another store. So for an
+agent niwa asks only a command that lists none. koto refuses some mode changes
+from inside an agent session, and a mode passed on by niwa comes from outside
+one. That's so today whenever the watcher asks. It now happens sooner, and niwa's
+own check is what holds it. The ask to niwa has to say this, so that its
+maintainers judge it.
 
-What's left is a late question when an older koto raises it in silence. The
-window says so once it's found, and nothing in this design can find it sooner
-without going back to asking on a timer.
+**What's left.** A question can be up to 30 minutes late, with nothing in the
+window to say so until it's found, when an older koto raised it, when koto was
+killed between its last write and its line, or when koto named the wrong tree.
+Lines that mark everything can hide the first of these for longer. The product
+owner should know this and accept it: only asking on a timer would find it sooner.
 
 ## Consequences
 
