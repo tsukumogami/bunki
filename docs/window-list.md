@@ -285,7 +285,7 @@ nothing under it waiting on a person, shows the last line it wrote, or none when
 record is too long to read.
 
 - test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" cb03781289da
-- test: `ui/test/home.test.tsx` "closingLine is the last line with words of the last closing message" 000000000000
+- test: `ui/test/home.test.tsx` "closingLine is the last line with words of the last closing message" 904a988cec2a
 - test: `ui/test/home.test.tsx` "the home view shows each session at its turn with its closing message's last line, read again on each tick" b5a7e907e70c
 - test: `ui/test/home.test.tsx` "the home view lists under Turn ended only a top whose wait is the person's turn or can't be told yet" 14372d872ddb
 - test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
@@ -295,7 +295,7 @@ record is too long to read.
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 10fe913205d0
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
 - test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" 4c993442021e
-- test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" f3994e423505
+- test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
 - test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 76b27b2f7142
 
 ### told-what-cannot-be-read
@@ -420,7 +420,7 @@ session, a line there says which (none for one that goes back to the terminal af
 for the newest 200 of that session, until bunki is quit or 256 other sessions have had such lines
 since.
 
-- test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" f3994e423505
+- test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
 - test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, newest first" b96e576c1a5f
 - test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" f8294fe077e8
 - test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" 8215d26bb724
@@ -459,7 +459,7 @@ or with Ctrl+O. A conversation opens with them hidden.
 
 - test: `ui/test/tools.test.tsx` "tool calls open hidden and Ctrl+O shows and hides them, with ${what} in view throughout" c57478840b05
 - test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, newest first" b96e576c1a5f
-- test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" f3994e423505
+- test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
 - test: `ui/test/handedon.test.tsx` "tool calls shown in one session's conversation are hidden in the next one opened" 7ecec1506709
 
 ### follow-workflow-steps
@@ -485,8 +485,8 @@ read, another agent wrote it, the session is no longer listed, or it was started
 workspace doesn't have. Where only a part of the record is too long to read, the conversation says
 at that place that something is left out.
 
-- test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" f3994e423505
-- test: `ui/test/omitted.test.tsx` "a part left out shows as a notice at its place" 000000000000
+- test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
+- test: `ui/test/omitted.test.tsx` "a part left out shows as a notice at its place" b4826e5d86ea
 - test: `ui/test/page.test.tsx` "conversation statuses each get a message" f24eac7a2768
 - test: `ui/test/runas.test.tsx` "a session that stopped on an unknown command says so instead of showing nothing" 9ece452012af
 - test: `core/internal/transcript/unknowncommand_test.go` "TestConversationShowsAnUnknownCommand" a55800304766
@@ -540,18 +540,18 @@ restart, and shows first. A message held for a session no longer listed shows un
 list, where it can be cleared once it was sent.
 
 - test: `ui/test/held.test.tsx` "the list says when held messages couldn't be read and shows those of unlisted tasks" b496a776a5c4
-- test: `ui/test/held.test.tsx` "an unlisted task's delivered message shows as sent with its declined calls, and its notice is cleared" def89f6fa29d
+- test: `ui/test/held.test.tsx` "an unlisted task's delivered message shows as sent with its declined calls, and its notice is cleared" 20a9c2771b99
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldMessages" b94d7570a2c3
-- test: `core/cmd/bunki-core/held_test.go` "TestHeldBesideReturned" 000000000000
+- test: `core/cmd/bunki-core/held_test.go` "TestHeldBesideReturned" 13e622d5582a
 - test: `core/cmd/bunki-core/held_test.go` "TestSendModes" fd66931dea37
 - test: `ui/test/held.test.tsx` "while the task works the box offers holding, the default, and interrupting" 05a532ad9269
 - test: `ui/test/held.test.tsx` "once an interrupting send is ${answer.result}, the next one goes back to waiting for the turn's end" 379ba086e055
 - test: `ui/test/held.test.tsx` "the held strip shows a waiting message with a withdraw control, and a sending one without" 9d42ccfec04b
-- test: `ui/test/held.test.tsx` "withdrawing puts the held text back in the box" bda3b954e8f1
+- test: `ui/test/held.test.tsx` "withdrawing puts the held text back in the box" a8a09e7ee57c
 - test: `ui/test/waiting.test.tsx` "for a Waiting task the box warns that sending now declines the wait, holding by default" c819738aac5f
 - test: `ui/test/misclick.test.tsx` "a card arriving with the pointer on ${place.name}: ${name} ${MEANT}" 3e7f3fb073e0
 - test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} picks no send choice, sends no message and leaves the request" c2ba43fab060
-- test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" f76b30d85874
+- test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/internal/api/held_test.go` "TestHeldElsewhereCarriesTheState" f3fb220a11c0
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 8863f2dc03e6
 - hand: Hold a message while the session works, restart bunki-core, let the turn end. Passes
@@ -580,18 +580,18 @@ and a held message that couldn't go to it shows under the session list, with why
 until it's taken back.
 
 - test: `core/cmd/bunki-core/send_test.go` "TestSendMessageRefused" 27ff392ebe4f
-- test: `core/internal/api/held_test.go` "TestASendCutShortIsKeptWhateverItsLength" 000000000000
+- test: `core/internal/api/held_test.go` "TestASendCutShortIsKeptWhateverItsLength" e5d653a7a68d
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldMessageReturned" e4e2c1408ab0
 - test: `core/internal/api/held_test.go` "TestGoneSessionsHeldMessageIsHeldElsewhere" 33db9417cc90
 - test: `ui/test/session.test.tsx` "sendMessage reads refusals, unreadable answers and a refused credential" 7c61ca0cc07b
 - test: `ui/test/session.test.tsx` "a delivery clears the box and shows the text as sent; other answers keep it" b224467b367c
 - test: `ui/test/session.test.tsx` "notices show the sentence and niwa's detail as text" 394e4665f010
 - test: `ui/test/refusal.test.tsx` "after a refused send, the refusal sentence shows once, with niwa's detail, when the list then marks the session gone" 6606564ebbea
-- test: `ui/test/held.test.tsx` "a returned message comes back to the box with its sentence, and is taken back" a7eeb0b62880
-- test: `ui/test/held.test.tsx` "an unlisted task's returned message shows its sentence and text, and is cleared" 3e668f12ac92
-- test: `ui/test/cannotmessage.test.tsx` "a gone session shows the cannot-message paragraph and no message box" 012434806dfe
+- test: `ui/test/held.test.tsx` "a returned message comes back to the box with its sentence, and is taken back" 0fe38d5e960d
+- test: `ui/test/held.test.tsx` "an unlisted task's returned message shows its sentence and text, and is cleared" e3118d64f8fa
+- test: `ui/test/cannotmessage.test.tsx` "a gone session shows the cannot-message paragraph and no message box" af72b39ecf92
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the Interrupt choice with the text, for a retry" 493e791a4a61
-- test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" f76b30d85874
+- test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/cmd/bunki-core/refusal_test.go` "TestRefusalsAndDeclined" 1afb5161b860
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 8f1ef0671880
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 8863f2dc03e6
@@ -608,10 +608,10 @@ then, and while a message is on its way its text can't be sent a second time.
 - test: `ui/test/home.test.tsx` "text typed and not sent is kept after going home by each of the three ways and selecting the session again" 130d8897eab2
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" df9ece38ebae
 - test: `ui/test/drafts.test.tsx` "sending clears only its own session's text, whenever its answer comes" 58de0c15f3bc
-- test: `ui/test/drafts.test.tsx` "a handed-back message whose answer comes after the person left goes into its own session's text" b024e0f63c2c
-- test: `ui/test/drafts.test.tsx` "a message handed back while another session is open goes into its own session's box once, with its warning" 000000000000
-- test: `ui/test/drafts.test.tsx` "handed-back text comes back with its warning, also once another message was delivered" 3741e70a78a0
-- test: `ui/test/drafts.test.tsx` "two texts in one box each keep their warning, whichever came first" 8498b62d75e5
+- test: `ui/test/drafts.test.tsx` "a handed-back message whose answer comes after the person left goes into its own session's text" f13da9419813
+- test: `ui/test/drafts.test.tsx` "a message handed back while another session is open goes into its own session's box once, with its warning" e1b7e3b37c7e
+- test: `ui/test/drafts.test.tsx` "handed-back text comes back with its warning, also once another message was delivered" 66423fd83384
+- test: `ui/test/drafts.test.tsx` "two texts in one box each keep their warning, whichever came first" 16a9ccab7ae6
 - test: `ui/test/drafts.test.tsx` "a session opened again while its send is on its way doesn't offer the text to be sent again" 1eec6d15b659
 
 ### remove-a-session
