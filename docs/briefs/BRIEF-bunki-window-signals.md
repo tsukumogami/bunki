@@ -14,8 +14,9 @@ outcome: |
 motivating_context: |
   bunki is moving to one record of what the window shows, kept by bunki-core.
   That work takes the listing, waits and modes off a timer where a file on disk
-  shows a change, and leaves the questions and the workflow steps on one,
-  because no file koto writes today says that either has changed.
+  shows a change, by watching files koto never promised to keep. It leaves the
+  questions and the workflow steps on one, because no file koto writes today
+  says that either has changed.
 ---
 
 # BRIEF: Changes that reach bunki's window when they happen
@@ -45,25 +46,31 @@ stays under "Waiting on you" meanwhile. And a window that's merely open, over
 sessions that haven't moved all afternoon, keeps starting programs that each
 find nothing new.
 
+Waits and modes are a little better off. A change to one of them moves a file in
+koto's own store, and bunki can look at that file cheaply. But koto never
+promised where those files are or when they move, so a new koto can make bunki
+late again without anything failing.
+
 Asking less often would trade one cost for the other. A longer pause makes the
 window calmer and later. The two can't both be fixed while the only way to learn
 about a change is to ask.
 
-There's a third cost, harder to see. When a read stops working, a list with no
-questions looks the same as a list whose questions couldn't be read, unless the
-page takes care to say which it is. A person who trusts a quiet window leaves a
-session waiting for hours.
+Once bunki stops asking, a new risk comes with the calm. Today a failed read
+shows on the page, because bunki made it. A change nobody announced shows as
+nothing at all, and a person who trusts a quiet window leaves a session waiting
+for hours.
 
 ## User Outcome
 
 The person can treat the window as the current state of their sessions. When a
 session asks them something, it's there by the time they look up. When they
 answer from a terminal, the question is gone from the window by the time they
-switch back. The same holds for a declared wait and for a change of mode.
+switch back. The same holds for a declared wait, for a change of mode and for
+the workflow step shown above an open conversation.
 
-They can leave bunki open all day. While nothing changes, bunki does no
-measurable work to find that out, however many sessions are listed and however
-long some have been waiting.
+They can leave bunki open all day. While nothing changes, bunki starts no
+program to look for questions, waits, modes or steps, however many sessions are
+listed and however long some have been waiting.
 
 They don't have to wonder whether the window is still listening. If bunki can no
 longer hear about changes, the part of the window that depends on them says it
@@ -78,7 +85,8 @@ A developer has six sessions running and is writing in an editor. One session
 reaches a choice it can't make and raises a question for them. bunki shows it
 under "Waiting on you" and sends its usual notification at once, so the
 developer answers while the session's work is still fresh in mind, rather than
-finding it on a later look.
+finding it on a later look. The step line above the open conversation moves on
+as the session's workflow does.
 
 ### Someone who answers from a terminal
 
@@ -119,7 +127,8 @@ between, and nobody restarts bunki.
 ### Out of scope
 
 - The window's one record and the way windows hear about it. That is separate
-  work this feature builds on; here only the reason for reading changes.
+  work this feature builds on. This feature changes only what makes bunki read
+  a question, a wait, a mode or a step again.
 - The list of sessions and who started whom. bunki already looks for signs of a
   change there, and its rare check without a sign stays as it is.
 - Whether a session is working or idle, and its conversation. They come from the
