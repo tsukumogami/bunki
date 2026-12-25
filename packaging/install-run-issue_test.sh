@@ -1,0 +1,399 @@
+#!/usr/bin/env bash
+# Checks install-run-issue.sh against a stand-in for gh that keeps the issues
+# and comments in a folder, so nothing here reaches GitHub:
+#
+# - a first failed run opens one issue, and a second adds to it;
+# - a green run after a failure says so on it, once;
+# - a green run with no issue open writes nothing;
+# - a write that fails turns the job red;
+# - no event but the schedule writes anything;
+# - only an issue and comments this workflow wrote count as its own;
+# - GitHub being unreadable, a runner that isn't ready and a job that never
+#   finished each read differently from a failed install;
+# - a run started again is reported with the attempt it speaks of;
+# - a label that's gone or refused doesn't stop the issue;
+# - text a job could have made up is never written;
+# - the names the script looks for are the workflow's.
+#
+# Needs jq.
+#
+# Usage: install-run-issue_test.sh
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+script="$here/install-run-issue.sh"
+workflow="$here/../.github/workflows/published-install.yml"
+work=$(mktemp -d "${TMPDIR:-/tmp}/install-run-issue.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+status=0
+
+fail() {
+  echo "install-run-issue_test: $case_name: $*" >&2
+  status=1
+}
+
+read_step="Read the release and its README from GitHub"
+install_step="The README's command installs the published release"
+
+# The stand-in. $GH_STORE holds jobs.json, and issues.json and comments.json as
+# GitHub would list them; every write is a line of writes.
+mkdir "$work/bin"
+cat > "$work/bin/gh" << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$1" = api ] || { echo "the stand-in gh doesn't answer: $*" >&2; exit 64; }
+shift
+path="" filter="." title="" body="" label=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --paginate | --silent) ;;
+    --jq) filter=$2; shift ;;
+    -f | -F)
+      case $2 in
+        title=*) title=${2#title=} ;;
+        body=*) body=${2#body=} ;;
+        "labels[]="*) label=${2#"labels[]="} ;;
+        *) echo "the stand-in gh doesn't know the field $2" >&2; exit 64 ;;
+      esac
+      shift ;;
+    -*) echo "the stand-in gh doesn't know $1" >&2; exit 64 ;;
+    *) path=$1 ;;
+  esac
+  shift
+done
+echo "$path" >> "$GH_STORE/calls"
+now=$(($(wc -l < "$GH_STORE/writes") + 100))
+if [ -n "$label" ]; then
+  [ ! -e "$GH_STORE/refuse-label" ] || { echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; }
+  number=${path#*/issues/}
+  jq --arg l "$label" --argjson n "${number%/labels}" 'map(if .number == $n then .labels += [{name: $l}] else . end)' \
+    "$GH_STORE/issues.json" > "$GH_STORE/new"
+  mv "$GH_STORE/new" "$GH_STORE/issues.json"
+  exit 0
+fi
+if [ -n "$body" ]; then
+  [ ! -e "$GH_STORE/refuse-writes" ] || { echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; }
+  if [ -n "$title" ]; then
+    echo "issue" >> "$GH_STORE/writes"
+    jq --arg t "$title" --arg b "$body" --argjson n "$now" \
+      '. + [{number: $n, title: $t, body: $b, user: {login: "github-actions[bot]"}, labels: []}]' \
+      "$GH_STORE/issues.json" > "$GH_STORE/new"
+    mv "$GH_STORE/new" "$GH_STORE/issues.json"
+  else
+    number=${path#*/issues/}
+    echo "comment ${number%/comments}" >> "$GH_STORE/writes"
+    jq --arg b "$body" '. + [{body: $b, user: {login: "github-actions[bot]"}}]' "$GH_STORE/comments.json" > "$GH_STORE/new"
+    mv "$GH_STORE/new" "$GH_STORE/comments.json"
+  fi
+  printf '%s' "$body" > "$GH_STORE/last"
+  jq -rn --argjson n "$now" "{number: \$n, html_url: \"https://github.example/written/\(\$n)\"} | $filter"
+  exit 0
+fi
+case $path in
+  */actions/runs/*/jobs\?*) list=jobs.json ;;
+  */issues\?*) list=issues.json ;;
+  */issues/*/comments\?*) list=comments.json ;;
+  */labels/nightly-failure)
+    [ ! -e "$GH_STORE/no-label" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    exit 0 ;;
+  *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+esac
+[ ! -e "$GH_STORE/unread-$list" ] || { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
+jq -r "$filter" "$GH_STORE/$list"
+EOF
+chmod +x "$work/bin/gh"
+
+# fresh <what>: a repository with no issue.
+fresh() {
+  case_name=$1
+  export GH_STORE="$work/store"
+  rm -rf "$GH_STORE"
+  mkdir "$GH_STORE"
+  echo '[]' > "$GH_STORE/issues.json"
+  echo '[]' > "$GH_STORE/comments.json"
+  : > "$GH_STORE/writes"
+  : > "$GH_STORE/calls"
+}
+
+# job <system> <conclusion> <read step's conclusion> <install step's>
+job() {
+  jq -n --arg n "published-install ($1)" --arg c "$2" --arg r "$3" --arg i "$4" \
+    --arg read "$read_step" --arg install "$install_step" --argjson id "$((${#1} + 7000))" \
+    '{id: $id, name: $n, status: "completed", conclusion: $c, steps: [
+      {name: "Set up job", conclusion: "success"},
+      {name: $read, conclusion: $r},
+      {name: $install, conclusion: $i}]}'
+}
+
+# jobs <ubuntu's> <macos's>: what the run's jobs did. The issue job itself is
+# listed too, still going.
+jobs() {
+  local each=()
+  local name=ubuntu-24.04 did
+  for did in "$1" "$2"; do
+    case $did in
+      passed) each+=("$(job "$name" success success success)") ;;
+      install) each+=("$(job "$name" failure success failure)") ;;
+      unread) each+=("$(job "$name" failure failure skipped)") ;;
+      setup) each+=("$(job "$name" failure skipped skipped)") ;;
+      cancelled) each+=("$(job "$name" cancelled success cancelled)") ;;
+    esac
+    name=macos-latest
+  done
+  printf '%s\n' "${each[@]}" '{"id": 1, "name": "tell-maintainers", "status": "in_progress", "conclusion": null, "steps": []}' |
+    jq -s '{jobs: .}' > "$GH_STORE/jobs.json"
+}
+
+# run [event] [attempt]: runs the script as the workflow does. Its exit goes to
+# $code.
+run() {
+  code=0
+  if [ ! -x "$script" ]; then
+    code=127
+    return
+  fi
+  env PATH="$work/bin:$PATH" GH_TOKEN=not-real GITHUB_EVENT_NAME="${1:-schedule}" \
+    GITHUB_REPOSITORY=example/repo GITHUB_RUN_ID=4242 GITHUB_RUN_ATTEMPT="${2:-1}" GITHUB_SERVER_URL=https://github.example \
+    READ_GITHUB_WAITS="0 0" "$script" > "$work/out" 2>&1 || code=$?
+}
+
+writes() { cat "$GH_STORE/writes"; }
+wrote() {
+  [ "$(writes)" = "$1" ] || fail "it wrote '$(writes | tr '\n' ',')', not '$(tr '\n' ',' <<< "$1")'"
+}
+ends() { [ "$code" -eq "$1" ] || fail "it exited $code, not $1: $(cat "$work/out" 2> /dev/null)"; }
+says() { grep -Fq -- "$1" "$GH_STORE/last" 2> /dev/null || fail "what it wrote doesn't say '$1'"; }
+omits() { ! grep -Fq -- "$1" "$GH_STORE/last" 2> /dev/null || fail "what it wrote says '$1'"; }
+
+fresh "a failed run opens an issue"
+jobs install passed
+run
+if [ "$(writes)" != issue ]; then
+  fail "nothing in the repository tells anyone when that run fails: no issue was opened"
+fi
+ends 0
+says "**The install failed.**"
+says "https://github.example/example/repo/actions/runs/4242/attempts/1"
+says "/job/7012): the install failed"
+says "published-install (macos-latest)"
+says ": passed"
+omits "couldn't be read"
+[ "$(jq -r '.[0].title' "$GH_STORE/issues.json")" = "The daily published-install run failed" ] || fail "the title is another"
+[ "$(jq -r '.[0].labels[0].name' "$GH_STORE/issues.json")" = nightly-failure ] || fail "the label is another"
+
+case_name="a second failed run adds to the open issue"
+jobs install install
+run
+ends 0
+wrote $'issue\ncomment 100'
+says "**The install failed.**"
+
+case_name="a green run after a failure says so"
+jobs passed passed
+run
+ends 0
+wrote $'issue\ncomment 100\ncomment 100'
+says "passes again"
+says "https://github.example/example/repo/actions/runs/4242/attempts/1"
+
+case_name="a second green run says nothing more"
+run
+ends 0
+wrote $'issue\ncomment 100\ncomment 100'
+
+case_name="a failure after a green run is added"
+jobs passed install
+run
+ends 0
+wrote $'issue\ncomment 100\ncomment 100\ncomment 100'
+
+fresh "a green run right after the issue opened says so"
+jobs install install
+run
+jobs passed passed
+run
+ends 0
+wrote $'issue\ncomment 100'
+
+fresh "a green run with no issue open writes nothing"
+jobs passed passed
+run
+ends 0
+wrote ""
+
+# A run started again by hand keeps its number and the schedule event.
+fresh "a second attempt that passes says so, with its own link"
+jobs install passed
+run schedule 1
+says "/runs/4242/attempts/1)"
+jobs passed passed
+run schedule 2
+ends 0
+wrote $'issue\ncomment 100'
+says "passes again"
+says "/runs/4242/attempts/2)"
+omits "/attempts/1"
+
+for lost in no-label refuse-label; do
+  fresh "the issue is opened with the label lost: $lost"
+  touch "$GH_STORE/$lost"
+  jobs install passed
+  run
+  ends 0
+  wrote issue
+  [ "$(jq '.[0].labels | length' "$GH_STORE/issues.json")" -eq 0 ] || fail "it has a label"
+  run
+  ends 0
+  wrote $'issue\ncomment 100'
+done
+
+fresh "GitHub couldn't be read"
+jobs unread unread
+run
+ends 0
+wrote issue
+says "**GitHub couldn't be read.**"
+says "says nothing about the install"
+omits "install failed"
+
+fresh "one system failed to install and the other couldn't read GitHub"
+jobs unread install
+run
+ends 0
+says "**The install failed.**"
+says "GitHub couldn't be read after several tries"
+
+fresh "a runner that wasn't made ready"
+jobs setup passed
+run
+ends 0
+says "**The run stopped before the install could be judged.**"
+says "the runner couldn't be made ready"
+omits "install failed"
+
+fresh "a job that was stopped"
+jobs cancelled passed
+run
+ends 0
+says "the job didn't finish"
+omits "install failed"
+
+for refused in issue comment; do
+  fresh "a failed write of the $refused"
+  jobs install passed
+  [ "$refused" = issue ] || run
+  before=$(writes)
+  touch "$GH_STORE/refuse-writes"
+  run
+  ends 1
+  wrote "$before"
+  grep -q '^::error::' "$work/out" || fail "it doesn't say the write failed"
+done
+
+for list in jobs issues comments; do
+  fresh "the $list can't be read"
+  jobs install passed
+  if [ "$list" = comments ]; then
+    run
+    jobs passed passed
+  fi
+  before=$(writes)
+  touch "$GH_STORE/unread-$list.json"
+  : > "$GH_STORE/calls"
+  run
+  ends 1
+  wrote "$before"
+  [ "$(grep -c "/$list?" "$GH_STORE/calls")" -eq 3 ] || fail "it didn't try three times"
+done
+
+for event in pull_request pull_request_target workflow_dispatch workflow_run release push ""; do
+  fresh "the event '$event'"
+  jobs install install
+  if [ -n "$event" ]; then
+    run "$event"
+  else
+    run " "
+  fi
+  [ "$code" -ne 0 ] || fail "it wasn't refused"
+  wrote ""
+  [ ! -s "$GH_STORE/calls" ] || fail "it called gh"
+done
+
+# Anyone can open an issue with the same title and marker, or comment that the
+# run is green.
+fresh "someone else's look-alike isn't the issue"
+jobs install passed
+run
+jq '[.[0] | .number = 7 | .user.login = "someone"]' "$GH_STORE/issues.json" > "$GH_STORE/new"
+mv "$GH_STORE/new" "$GH_STORE/issues.json"
+run
+ends 0
+wrote $'issue\nissue'
+
+fresh "a pull request isn't the issue"
+jobs install passed
+run
+jq '[.[0] | .pull_request = {url: "x"}]' "$GH_STORE/issues.json" > "$GH_STORE/new"
+mv "$GH_STORE/new" "$GH_STORE/issues.json"
+run
+ends 0
+wrote $'issue\nissue'
+
+fresh "someone else's green comment doesn't count"
+jobs install passed
+run
+jobs passed passed
+run
+jq '[.[0] | .user.login = "someone"]' "$GH_STORE/comments.json" > "$GH_STORE/new"
+mv "$GH_STORE/new" "$GH_STORE/comments.json"
+run
+ends 0
+wrote $'issue\ncomment 100\ncomment 100'
+
+# Each of the two ways to find it works without the other, and neither needs
+# the label.
+for lost in 'title = "Install is broken"' 'body = "rewritten"'; do
+  fresh "the issue is found with its $lost"
+  jobs install passed
+  run
+  jq "[.[0] | .labels = [] | .$lost]" "$GH_STORE/issues.json" > "$GH_STORE/new"
+  mv "$GH_STORE/new" "$GH_STORE/issues.json"
+  run
+  ends 0
+  wrote $'issue\ncomment 100'
+done
+
+# shellcheck disable=SC2016 # the planted text is meant to stay unexpanded
+planted='$(touch planted) `touch planted` ${{ github.token }} @someone ::error::planted'
+fresh "text a job could have made up"
+jobs install passed
+jq --arg p "$planted" '.jobs[0].steps += [{name: $p, conclusion: "failure"}] | .jobs += [.jobs[0] | .name = $p | .id = 9 | .conclusion = "failure"]' \
+  "$GH_STORE/jobs.json" > "$GH_STORE/new"
+mv "$GH_STORE/new" "$GH_STORE/jobs.json"
+(cd "$work" && run)
+wrote issue
+omits planted
+omits @someone
+! grep -q planted "$work/out" || fail "its output repeats the text"
+[ ! -e "$work/planted" ] || fail "it ran the text"
+
+fresh "a run without one of the two jobs"
+jobs install passed
+jq '.jobs |= map(select(.name != "published-install (macos-latest)"))' "$GH_STORE/jobs.json" > "$GH_STORE/new"
+mv "$GH_STORE/new" "$GH_STORE/jobs.json"
+run
+ends 1
+wrote ""
+
+case_name="the workflow's names"
+for step in "$read_step" "$install_step"; do
+  grep -Fxq "      - name: $step" "$workflow" || fail "the workflow has no step '$step'"
+  grep -Fq "\"$step\"" "$script" 2> /dev/null || fail "the script doesn't look for '$step'"
+done
+# shellcheck disable=SC2016 # the workflow's own expression, unexpanded
+grep -Fxq '    name: published-install (${{ matrix.os }})' "$workflow" || fail "the jobs have another name"
+grep -Fxq '        os: [ubuntu-24.04, macos-latest]' "$workflow" || fail "the systems are others"
+grep -Fxq 'systems="ubuntu-24.04 macos-latest"' "$script" 2> /dev/null || fail "the script looks for other systems"
+
+[ "$status" -ne 0 ] || echo "install-run-issue_test: every check passed"
+exit "$status"
