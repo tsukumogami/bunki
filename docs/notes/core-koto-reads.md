@@ -135,8 +135,8 @@ than `status`. Every string from koto passes through `shown.Show`, and a
 `session` item's names are matched to listed tasks as a need's raiser is.
 A harness session has at most one koto read at a time, shared as the needs
 route's are, and at most four wait reads start koto at once (`WaitSlots` in
-`core/internal/api/waits.go`), counted apart from the steps and needs
-slots.
+`core/internal/api/waits.go`), the watch loop's included, counted apart from
+the steps and needs slots.
 
 ## A need's raiser's wait
 
@@ -196,6 +196,57 @@ whose wait answer is `ok` with nothing armed (`armed` false, or a wait
 that's null or ended): interactive reads Your turn, "Turn ended"; not
 interactive is the Unarmed fault, the danger triangle, with its reason's
 line; unreadable or a failed read is can't tell.
+
+## Waits and modes in the watch loop
+
+`core/internal/watch/koto.go` reads the wait of each stopped session some window
+shows (`Loop.Show`), and its mode when the wait's answer leaves the stop's
+meaning to it: Your turn, `ok` and nothing armed. The answers go into the
+session's entry in the store. Nothing calls `Show` outside tests yet, so in the
+app the loop runs no koto and the routes above are all there is.
+
+A read is run only on a sign that its answer may have changed. For a wait
+that's: a new stop, or one a window comes to show; the session's status record
+or job state changing; a session the wait names stopping, starting or ending; a
+time in it coming; the wait pointer (`anchor-<id>/ctx/koto/wait/pointer`) or
+the log of the koto session koto named last moving; and a person opening the
+session when the answer is over a minute old (`openAge`). For a mode it's the
+mode file on the newest anchor of the session's family moving, or a new anchor.
+koto's folder is looked at once a second, as a place of its own beside the
+harness's folder and the workspaces, so when it hangs only waits and modes are
+unreadable. No file in it is opened and it isn't listed, and koto's name for a
+session is part of a path only in koto's own form (`waits.Answer.Session`).
+
+- A read that a sign finds under way is let go of and run again, and its answer
+  never counts, however late it comes. After two in a row the next one stands
+  and another follows it, or a log that moves each second would keep a slow koto
+  from ever answering.
+- A mode turns by the clock without a read: koto's answer carries the leases'
+  ends and the time a person last used the session, and `waits.Mode.At` applies
+  koto's rule to them, 15 minutes included. A change to that rule in koto has to
+  be made there too.
+- bunki's own lease is in the mode file, and is renewed every 40 seconds. The
+  presence loop therefore takes its leases through `Loop.Leases`, which compares
+  koto's answer to a renewal with the mode the loop holds. When only that
+  lease's end differs (`waits.Mode.Renews`), the answer takes the held one's
+  place and the file as it is then counts as seen. Anything else is left for the
+  next look to find.
+- A failed read says `unreadable` at once and is tried again after 5, 10 and 30
+  seconds, then waits for a sign. When koto answers after every kind of read had
+  failed, each read still failed has one more try. An `update_koto` answer isn't
+  a failure: koto isn't asked again until the program on the search path is
+  another file.
+- The loop takes its slots from the routes' own (`WaitSlots`, `ModeSlots`) and
+  never waits for one: what finds none free stays owed. Reads that only fill in
+  what a window newly shows, and retries, take two wait slots and one mode slot
+  at most, so a new stop has one. A read given up on keeps its slot until koto
+  is gone.
+- What a window showed is kept 30 seconds after it left (`lingers`), so a reload
+  asks nothing. Meanwhile signs are noted and no read is run.
+
+`core/internal/watch/koto_test.go` covers these on a clock the test moves, and
+`core/internal/api/koto_slots_test.go` counts koto's processes with the loop and
+the routes both asking.
 
 ## The documents' schemas
 

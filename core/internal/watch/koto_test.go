@@ -252,6 +252,9 @@ func TestWaitSigns(t *testing.T) {
 		}
 		c.niwa.set(func() { c.niwa.result = res })
 	}
+	jobState := func(c *stopping, state string) {
+		file(c.t, filepath.Join(c.HarnessHome, "jobs", "short-a", "state.json"), `{"state":"`+state+`"}`, c.now())
+	}
 	for _, row := range []struct {
 		name  string
 		items string
@@ -260,9 +263,11 @@ func TestWaitSigns(t *testing.T) {
 		want  int
 	}{
 		{"the status record changes", "", settled, func(c *stopping) { c.says(1, "s-a", questionRecord+`,"updatedAt":2`) }, 1},
-		{"the job state changes", "", settled, func(c *stopping) {
-			file(c.t, filepath.Join(c.HarnessHome, "jobs", "short-a", "state.json"), `{"state":"done"}`, c.now())
-		}, 1},
+		{"a job state comes", "", settled, func(c *stopping) { jobState(c, "done") }, 1},
+		{"the job state changes", "", func(c *stopping) {
+			jobState(c, "working")
+			settled(c)
+		}, func(c *stopping) { jobState(c, "done") }, 1},
 		{"a cold start", "", func(c *stopping) { c.shows("/ws") }, func(*stopping) {}, 1},
 		{"a window comes to show the workspace", "", func(c *stopping) { c.step(5*time.Second, false) }, func(c *stopping) { c.shows("/ws") }, 1},
 		{"a listing names a session already stopped", "", func(c *stopping) {
@@ -499,6 +504,7 @@ type leasing struct {
 	c      *stopping
 	others string // what else the file holds, a member of the answer
 	until  time.Time
+	then   func() // what happens as koto has answered
 }
 
 func (k *leasing) answer() string {
@@ -514,7 +520,11 @@ func (k *leasing) answer() string {
 func (k *leasing) write(until time.Time) (kotorun.Result, error) {
 	k.c.koto.set(func() { k.until = until })
 	k.c.file(modeOfA, k.answer())
-	return kotorun.Result{Stdout: []byte(k.answer())}, nil
+	res := kotorun.Result{Stdout: []byte(k.answer())}
+	if k.then != nil {
+		k.then()
+	}
+	return res, nil
 }
 
 func (k *leasing) Lease(context.Context, niwarun.SessionID, kotorun.Holder) (kotorun.Result, error) {
@@ -547,8 +557,8 @@ func TestLeaseRenewals(t *testing.T) {
 	lease := func(call func(context.Context, niwarun.SessionID, kotorun.Holder) (kotorun.Result, error)) {
 		t.Helper()
 		res, err := call(ctx, id, holder)
-		if err != nil || string(res.Stdout) != koto.answer() {
-			t.Fatalf("koto's answer came as %s, %v", res.Stdout, err)
+		if err != nil || !strings.Contains(string(res.Stdout), `"v":1`) {
+			t.Fatalf("koto's answer came as %q, %v", res.Stdout, err)
 		}
 		c.step(40*time.Second, false)
 	}
@@ -577,6 +587,14 @@ func TestLeaseRenewals(t *testing.T) {
 	c.wantMode("after the release", pagedata.ModeNotInteractive)
 	lease(k.Lease)
 	c.wantReads("after a new take", 1, 6)
+
+	// Someone else writes the file between koto's answer and the look after it.
+	koto.then = func() {
+		c.koto.set(func() { koto.others = `,"origin":"a third"` })
+		file(t, filepath.Join(c.dir, modeOfA), koto.answer(), c.now().Add(time.Millisecond))
+	}
+	lease(k.Lease)
+	c.wantReads("after a write right behind a renewal", 1, 7)
 }
 
 // koto starts a new anchor for a session now and then, and goes by the newest.
@@ -644,7 +662,7 @@ func TestFailedReads(t *testing.T) {
 
 	c.koto.set(func() { c.koto.broken = false })
 	c.step(time.Minute, false)
-	c.wantReads("with koto well and no one asking", 8, 0)
+	c.wantReads("with koto well and nobody asking", 8, 0)
 	c.says(2, "s-b", questionRecord+`,"updatedAt":2`)
 	c.step(5*time.Second, false)
 	c.wantReads("once koto answered for another", 9, 0)

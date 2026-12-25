@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
@@ -102,9 +103,18 @@ func TestLoopAndRoutesShareKotosSlots(t *testing.T) {
 		for i := range sessions {
 			go func() { codes <- get(t, w.h, http.MethodGet, fmt.Sprintf("/api/tasks/d%d/%s", i+1, kind), nil).Code }()
 		}
+		answered := func() int {
+			select {
+			case code := <-codes:
+				return code
+			case <-time.After(10 * time.Second):
+				t.Fatalf("a %s request that should have found no slot free runs koto", kind)
+				return 0
+			}
+		}
 		// Those that found no slot free answer at once.
 		for range sessions - (limit - loops) {
-			if code := <-codes; code != http.StatusServiceUnavailable {
+			if code := answered(); code != http.StatusServiceUnavailable {
 				t.Errorf("with every slot taken, a %s request got %d", kind, code)
 			}
 		}
@@ -114,7 +124,7 @@ func TestLoopAndRoutesShareKotosSlots(t *testing.T) {
 		}
 		letGo[kind]()
 		for range limit - loops {
-			if code := <-codes; code != http.StatusOK {
+			if code := answered(); code != http.StatusOK {
 				t.Errorf("a %s request that had a slot got %d", kind, code)
 			}
 		}

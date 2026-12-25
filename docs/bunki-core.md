@@ -110,6 +110,10 @@ Claude Code's status records. With no change it asks once a minute, and while a
 page is open it also asks each time the page refreshes its list, every 5
 seconds. When niwa fails to list the sessions, it's asked again 5 seconds later.
 
+bunki-core can also look at when koto last wrote its files on a stopped session,
+to ask koto about the session only when they change. It opens none of them.
+Nothing turns this on yet: koto is asked when the page asks.
+
 The same look tells it which sessions are working, waiting on you or done, also
 with no page open. A permission request you answered in the session's own terminal
 is let go about 6 to 9 seconds after that, or a little sooner with a page open.

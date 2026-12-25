@@ -41,14 +41,12 @@ func (w leases) Lease(ctx context.Context, id niwarun.SessionID, h kotorun.Holde
 	renewed := false
 	defer func() { w.l.renewed(s, renewed, next, file) }()
 
-	before, ok := w.l.glance(path)
-	ok = ok && same(before, kept.file)
 	res, err := w.Leaser.Lease(ctx, id, h)
 	end := w.l.now()
-	if !ok {
-		return res, err
-	}
-	if next, ok = waits.ModeOf(res, err); !ok || !next.Renews(kept.value, h) {
+	// koto's answer tells of all that decides the mode, so a write that no look
+	// has seen yet shows in it too.
+	next, ok := waits.ModeOf(res, err)
+	if !ok || !next.Renews(kept, h) {
 		return res, err
 	}
 	// A file written after koto had answered holds more than its answer.
@@ -57,33 +55,27 @@ func (w leases) Lease(ctx context.Context, id niwarun.SessionID, h kotorun.Holde
 	return res, err
 }
 
-// kept is a mode the Loop holds, and the file it goes with.
-type kept struct {
-	value waits.Mode
-	file  fs.FileInfo
-}
-
 // renewing is told that a lease on the session is about to be taken. When the
 // Loop holds a mode for it that no sign has moved, it returns the stop, that
-// mode and its file, and leaves the file's looks to the renewal until renewed
-// is called.
-func (l *Loop) renewing(session string) (*stop, kept, string) {
+// mode and its file's path, and leaves the file's looks to the renewal until
+// renewed is called.
+func (l *Loop) renewing(session string) (*stop, waits.Mode, string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.kotoLate() {
-		return nil, kept{}, ""
+		return nil, waits.Mode{}, ""
 	}
 	for _, s := range l.koto.stops {
 		if s.id.Arg() != session || !s.named {
 			continue
 		}
 		if !s.known || !s.filed || s.mode.due || s.mode.failed || s.mode.run != nil {
-			return nil, kept{}, ""
+			return nil, waits.Mode{}, ""
 		}
 		s.renewing++
-		return s, kept{s.value, s.file}, l.koto.modeFile(s.id, s.anchor)
+		return s, s.value, l.koto.modeFile(s.id, s.anchor)
 	}
-	return nil, kept{}, ""
+	return nil, waits.Mode{}, ""
 }
 
 // renewed is told how the renewal of the lease on s ended. With ok set, value
