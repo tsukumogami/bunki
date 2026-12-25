@@ -426,10 +426,16 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	// A make or a retry in flight may keep this stop going for up to
 	// api.MakeShutdownLimit, so the desktop app is told to wait for it. The
-	// app may be gone, and its end of the pipe with it, so asking for
-	// niwarun.BrokenPipe keeps the write from ending bunki-core here.
+	// app may be gone, and its end of both pipes with it, so asking for
+	// niwarun.BrokenPipe, before either write, keeps one from ending
+	// bunki-core here. The data directory records the clean-up before the
+	// line is printed, so a bunki-core started from then on says that this
+	// one is cleaning up, not that it's in use.
 	if maker.State().Current != nil {
 		signal.Notify(make(chan os.Signal, 1), niwarun.BrokenPipe)
+		if err := data.Cleaning(); err != nil {
+			fmt.Fprintf(stderr, "bunki-core: %v\n", err)
+		}
 		fmt.Fprintln(stdout, api.CleaningLine)
 	}
 

@@ -144,6 +144,19 @@ export function isBusyPort(exitCode: number | null, lastErrorLine: string, port:
 }
 
 /**
+ * How bunki-core's last error line ends when an earlier bunki-core on the same
+ * data directory is still waiting for niwa to clean up (ErrCleaning in
+ * core/internal/appdata/appdata.go).
+ */
+export const FINISHING_ERROR =
+  "an earlier bunki-core is still waiting for niwa to clean up; start bunki-core again in a few seconds";
+
+/** Whether bunki-core's exit means an earlier one is still finishing a clean-up. */
+export function isFinishing(exitCode: number | null, lastErrorLine: string): boolean {
+  return exitCode === 1 && lastErrorLine.startsWith("bunki-core: ") && lastErrorLine.endsWith(`: ${FINISHING_ERROR}`);
+}
+
+/**
  * The process groups led by a child of parent, read from `ps -A -o
  * pid=,ppid=,pgid=` output: each line whose parent is parent and whose
  * process id is its group id. bunki-core starts every niwa and koto run in a
@@ -308,6 +321,8 @@ export function startCore(opts: StartOptions): Promise<RunningCore> {
         const r = report(kind, code, signal);
         if (kind === "start-failed" && isBusyPort(code, lastErrorLine, port)) {
           r.kind = "busy-port";
+        } else if (kind === "start-failed" && isFinishing(code, lastErrorLine)) {
+          r.kind = "finishing";
         }
         reject(new CoreStartError(message, r));
       });

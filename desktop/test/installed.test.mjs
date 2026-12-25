@@ -1208,6 +1208,40 @@ test("a quit during niwa's clean-up says what bunki waits for, and closing that 
   assert.ok(existsSync(cleaned), "bunki-core was killed before the clean-up was done");
 });
 
+test("a second launch during niwa's clean-up opens the closed waiting window again, starts no second bunki-core and doesn't hold up the quit", async (t) => {
+  const { work, home, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  // A failure during the clean-up would otherwise leave the stand-in running.
+  t.after(() => killLeftovers(home));
+  const cleaned = join(work, "cleaned");
+  // As in the case above, with time for a second launch, and still well
+  // inside the app's 12.5 seconds.
+  swapCore(t, (real) => `'${real}' "$@"\necho 'bunki-core: waiting for niwa to clean up'\nsleep 8\necho done > '${cleaned}'`);
+  const { app, exited } = await launch(t, env);
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const cores = pids("bunki-core");
+  assert.equal(cores.length, 1, "one bunki-core should be running");
+
+  await app.closeWindow();
+  const waiting = () => app.pages().find((p) => p.url().includes("/pages/core-stopped.html?"));
+  assert.ok(await waitFor(() => waiting() !== undefined, 4_000), "no window says what bunki is waiting for");
+  await app.closeWindow();
+  assert.ok(await waitFor(() => waiting() === undefined, 2_000), "the waiting window didn't close");
+
+  const status = await secondLaunch(t, env, 5_000);
+  assert.notEqual(status, "timeout", "the second launch didn't exit within 5 seconds");
+  assert.ok(await waitFor(() => waiting() !== undefined, 4_000), "the second launch didn't open the waiting window again");
+  const text = await stoppedPageText(waiting());
+  assert.ok(text.includes("Waiting for niwa to clean up"), `the window doesn't say what bunki waits for:\n${text}`);
+  assert.deepEqual(pids("bunki-core"), cores, "the second launch changed which bunki-core runs");
+  assert.ok(!existsSync(cleaned), "the clean-up was over before the window was checked");
+
+  // This time the window stays open, and the app quits all the same.
+  const how = await Promise.race([exited, sleep(15_000).then(() => "timeout")]);
+  assert.equal(how, 0, "the app didn't quit once the clean-up was done");
+  assert.ok(existsSync(cleaned), "bunki-core was killed before the clean-up was done");
+});
+
 test("a second launch over the task list brings the first window forward and starts no second bunki-core", async (t) => {
   const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const { app, proc, exited } = await launch(t, env);

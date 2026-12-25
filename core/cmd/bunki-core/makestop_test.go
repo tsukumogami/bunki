@@ -54,7 +54,8 @@ func TestMakeStopLimits(t *testing.T) {
 
 // TestQuitSaysNiwaIsCleaningUp: a stop with a make in flight prints
 // api.CleaningLine at once, and ends when niwa does rather than at the grace.
-// A bunki-core started meanwhile on the same port and data folder is refused.
+// A bunki-core started meanwhile on the same port and data folder is refused,
+// saying that an earlier one still waits for niwa.
 func TestQuitSaysNiwaIsCleaningUp(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
@@ -75,7 +76,7 @@ func TestQuitSaysNiwaIsCleaningUp(t *testing.T) {
 	again := exec.CommandContext(ctx, os.Args[0], "--port", strings.TrimPrefix(c.origin, "http://127.0.0.1:"), "--data-dir", c.data)
 	again.Env = c.cmd.Env
 	out, err := again.CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "another bunki-core is already using this data directory") {
+	if err == nil || !strings.Contains(string(out), "an earlier bunki-core is still waiting for niwa to clean up; start bunki-core again in a few seconds") {
 		t.Errorf("a second bunki-core started while the first waited for niwa ended with %v: %s", err, out)
 	}
 	took := c.waitExit(t, api.ShutdownLimit)

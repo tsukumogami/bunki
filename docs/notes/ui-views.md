@@ -144,7 +144,7 @@ too, above the conversation, until the person presses Dismiss
 (`StartWarningsView` in `ui/src/NewTask.tsx`). The start's answer carries it as
 `warnings` and `warnings_left_out`, each left out when empty, and
 `warnings_cut_short`, set when bunki stopped waiting for the rest of niwa's
-output ([core-sessions.md](core-sessions.md#a-start-whose-output-is-cut-short)).
+output ([core-sessions.md](core-sessions.md#a-run-whose-output-is-cut-short)).
 The notice then ends with "This session started. bunki stopped waiting for the
 rest of niwa's output, so some of its warnings may be missing." (`CUT_SHORT`),
 and shows for that alone when no warning arrived, without the line that says
