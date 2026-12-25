@@ -27,6 +27,7 @@ import { BrowserWindow, Menu, shell, type WebContents } from "electron";
 import type { CoreStoppedReport } from "../shared/corestopped.ts";
 import type { ToolCheckReport } from "../shared/toolcheck.ts";
 import { titleBarOverlay, TRAFFIC_LIGHTS } from "../shared/titlebar.ts";
+import { MIN_SIZE, type Opening } from "../shared/windows.ts";
 import { browserAddress, browserEnv, ownWindowAddress, staysInWindow } from "./navigation.ts";
 
 /** The environment the app was started with, before it changed its own; see setLaunchEnv. */
@@ -144,13 +145,17 @@ export function followTheme(dark: boolean): void {
 /** Which preload a window gets: bunki-core's page's, the tool-check page's, or none. */
 type Preload = "core" | "tool-check" | "none";
 
-function newWindow(width: number, height: number, coreOrigin: string | null, openOwn: OpenOwn | null, preload: Preload): BrowserWindow {
+/** A window's size, and where it opens; without x and y the system places it. */
+type Bounds = Pick<Opening, "width" | "height" | "x" | "y">;
+
+function newWindow({ width, height, x, y }: Bounds, coreOrigin: string | null, openOwn: OpenOwn | null, preload: Preload): BrowserWindow {
   const win = new BrowserWindow({
     title: "bunki",
     width,
     height,
-    minWidth: 480,
-    minHeight: 320,
+    ...(x === undefined || y === undefined ? {} : { x, y }),
+    minWidth: MIN_SIZE.width,
+    minHeight: MIN_SIZE.height,
     autoHideMenuBar: true,
     // No system title bar: the page's top bar drags the window and
     // maximizes it on a double-click. Linux draws the desktop's window
@@ -182,19 +187,25 @@ function newWindow(width: number, height: number, coreOrigin: string | null, ope
  * address the page asked for at its own origin. onWorkspace hears each
  * main-frame address the window shows at bunki-core's origin, with whether
  * the page changed it in place (as its chooser does) rather than loading it.
+ * The window opens at opening's size and place and is then maximized when it
+ * says so, so unmaximizing it gives that size back.
  */
 export function openWindow(
   address: string,
   openOwn: OpenOwn,
   onAddress: (address: string, inPage: boolean) => void,
+  opening: Opening,
 ): BrowserWindow {
-  const win = newWindow(1200, 800, new URL(address).origin, openOwn, "core");
+  const win = newWindow(opening, new URL(address).origin, openOwn, "core");
   win.webContents.on("did-navigate", (_event, url) => onAddress(url, false));
   win.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
     if (isMainFrame) {
       onAddress(url, true);
     }
   });
+  if (opening.maximized) {
+    win.maximize();
+  }
   void win.loadURL(address);
   return win;
 }
@@ -213,7 +224,7 @@ export const TOOL_CHECK_ADDRESS = pathToFileURL(TOOL_CHECK_FILE).href;
  * tokens.
  */
 export function openToolCheckWindow(report: ToolCheckReport): BrowserWindow {
-  const win = newWindow(900, 600, null, null, "tool-check");
+  const win = newWindow({ width: 900, height: 600 }, null, null, "tool-check");
   void win.loadFile(TOOL_CHECK_FILE, { query: { report: JSON.stringify(report) } });
   return win;
 }
@@ -230,7 +241,7 @@ export function showCoreStopped(win: BrowserWindow, report: CoreStoppedReport): 
 
 /** Opens a window on the stopped-core page, for a bunki-core that never started or one a quit is waiting for. */
 export function openCoreStoppedWindow(report: CoreStoppedReport): BrowserWindow {
-  const win = newWindow(900, 600, null, null, "none");
+  const win = newWindow({ width: 900, height: 600 }, null, null, "none");
   showCoreStopped(win, report);
   return win;
 }

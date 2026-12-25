@@ -10,11 +10,17 @@ import { fileURLToPath } from "node:url";
 import {
   CLOSE_GRACE_MS,
   EMPTY_RECORD,
+  fitPlace,
   onOpenedAgain,
+  openingAt,
   OpenWindows,
   parseRecord,
+  PLACE_SETTLE_MS,
+  readPlace,
   serializeRecord,
   startPlan,
+  systemGivesPlaces,
+  watchPlace,
   windowAddress,
   workspaceOf,
 } from "../src/shared/windows.ts";
@@ -24,10 +30,15 @@ import { TOP_BAR_COLOURS, TOP_BAR_HEIGHT, titleBarOverlay } from "../src/shared/
 const core = "http://127.0.0.1:7471";
 const here = dirname(fileURLToPath(import.meta.url));
 
+/** A place at x and y, 900 by 640 and not maximized unless more says otherwise. */
+function at(x, y, more = {}) {
+  return { x, y, width: 900, height: 640, maximized: false, ...more };
+}
+
 test("a record round-trips, and anything untrustworthy reads as empty", () => {
-  const record = { version: 1, default: "/w/a", open: ["/w/a", "/w/b"] };
+  const record = { version: 1, default: "/w/a", open: ["/w/a", "/w/b"], places: [{ root: "/w/a", ...at(10, 20) }] };
   assert.deepEqual(parseRecord(serializeRecord(record)), record);
-  assert.deepEqual(parseRecord(serializeRecord({ version: 1, default: null, open: [] })), EMPTY_RECORD);
+  assert.deepEqual(parseRecord(serializeRecord(EMPTY_RECORD)), EMPTY_RECORD);
   for (const text of [
     "",
     "not json",
@@ -50,9 +61,203 @@ test("a record keeps each open root once and at most 20", () => {
   assert.deepEqual(parseRecord(JSON.stringify({ version: 1, default: null, open: ["/a", "/a", "/b"] })).open, ["/a", "/b"]);
 });
 
+test("a record without places reads as before, and one with them is still version 1", () => {
+  assert.deepEqual(parseRecord('{"version":1,"default":"/w/a","open":["/w/a"]}'), { version: 1, default: "/w/a", open: ["/w/a"], places: [] });
+  assert.equal(JSON.parse(serializeRecord({ ...EMPTY_RECORD, places: [{ root: "/w/a", ...at(0, 0) }] })).version, 1);
+});
+
+test("a place that doesn't read is dropped alone, and the open windows stay", () => {
+  const good = { root: "/good", ...at(-1200, 40, { maximized: true }) };
+  const { x: _x, ...noX } = at(0, 0);
+  const { height: _height, ...noHeight } = at(0, 0);
+  const { maximized: _maximized, ...noMaximized } = at(0, 0);
+  const bad = [
+    { root: "/bad", ...noX },
+    { root: "/bad", ...noHeight },
+    { root: "/bad", ...noMaximized },
+    { root: "/bad", ...at(0.5, 0) },
+    { root: "/bad", ...at(0, 0, { width: 900.25 }) },
+    { root: "/bad", ...at(100_001, 0) },
+    { root: "/bad", ...at(0, -100_001) },
+    { root: "/bad", ...at(0, 0, { width: 0 }) },
+    { root: "/bad", ...at(0, 0, { height: -640 }) },
+    { root: "/bad", ...at(0, 0, { height: 100_001 }) },
+    { root: "/bad", ...at("0", 0) },
+    { root: "/bad", ...at(null, 0) },
+    { root: "/bad", ...at(0, 0, { maximized: 1 }) },
+    { root: "bad", ...at(0, 0) },
+    at(0, 0),
+    null,
+    "/bad",
+    [],
+    7,
+  ];
+  const read = (places) => parseRecord(JSON.stringify({ version: 1, default: "/w/a", open: ["/w/a", "/w/b"], places }));
+  for (const entry of bad) {
+    assert.deepEqual(read([entry, good, entry]), { version: 1, default: "/w/a", open: ["/w/a", "/w/b"], places: [good] }, JSON.stringify(entry));
+  }
+  for (const places of [null, {}, "none", 3, true, good]) {
+    assert.deepEqual(read(places), { version: 1, default: "/w/a", open: ["/w/a", "/w/b"], places: [] }, JSON.stringify(places));
+  }
+  // JSON.parse gives Infinity for a number this large.
+  const huge = `{"version":1,"default":null,"open":["/w/a"],"places":[{"root":"/bad","x":1e999,"y":0,"width":900,"height":640,"maximized":false}]}`;
+  assert.deepEqual(parseRecord(huge), { version: 1, default: null, open: ["/w/a"], places: [] });
+});
+
+test("a record keeps the last of two places with one root, only a place's own fields, and the last 20", () => {
+  const read = (places) => parseRecord(JSON.stringify({ version: 1, default: null, open: [], places })).places;
+  assert.deepEqual(read([{ root: "/a", ...at(1, 1) }, { root: "/b", ...at(2, 2) }, { root: "/a", ...at(3, 3), title: "x" }]), [
+    { root: "/b", ...at(2, 2) },
+    { root: "/a", ...at(3, 3) },
+  ]);
+  const many = read(Array.from({ length: 30 }, (_, i) => ({ root: `/w/${i}`, ...at(i, i) })));
+  assert.deepEqual(
+    many.map((p) => p.root),
+    Array.from({ length: 20 }, (_, i) => `/w/${i + 10}`),
+  );
+});
+
+// A main display with a 25-pixel menu bar, and a larger one to its left.
+const MAIN = { x: 0, y: 25, width: 1440, height: 875 };
+const LEFT = { x: -1920, y: 0, width: 1920, height: 1080 };
+
+test("a place on a display comes back as it was, on whichever display it is", () => {
+  for (const place of [at(0, 25), at(540, 260), at(200, 100, { maximized: true }), at(-1920, 0), at(-900, 440)]) {
+    assert.deepEqual(fitPlace(place, [MAIN, LEFT]), place);
+  }
+});
+
+test("a place partly off its display moves wholly onto the one that holds most of it", () => {
+  assert.deepEqual(fitPlace(at(1300, 800), [MAIN, LEFT]), at(540, 260));
+  assert.deepEqual(fitPlace(at(100, -300), [MAIN, LEFT]), at(100, 25));
+  assert.deepEqual(fitPlace(at(-500, 100), [MAIN, LEFT]), at(-900, 100), "500 of its 900 pixels are on the left display");
+  assert.deepEqual(fitPlace(at(-400, 100), [MAIN, LEFT]), at(0, 100), "500 of its 900 pixels are on the main display");
+});
+
+test("a place on a display that's gone is centred on the first", () => {
+  assert.deepEqual(fitPlace(at(-1800, 100, { maximized: true }), [MAIN]), at(270, 142, { maximized: true }));
+  assert.deepEqual(fitPlace(at(5000, 5000), [LEFT, MAIN]), at(-1410, 220));
+  assert.deepEqual(fitPlace(at(-900, 100), [MAIN]), at(270, 142), "one that only touches the display isn't on it");
+});
+
+test("a place larger than its display is cut to it, and none is under 480 by 320", () => {
+  assert.deepEqual(fitPlace(at(-100, 0, { width: 3000, height: 2000 }), [MAIN]), { ...MAIN, maximized: false });
+  assert.deepEqual(fitPlace(at(9000, 0, { width: 3000, height: 2000 }), [MAIN]), { ...MAIN, maximized: false });
+  assert.deepEqual(fitPlace(at(1400, 880, { width: 10, height: 10 }), [MAIN]), at(960, 580, { width: 480, height: 320 }));
+  const tiny = { x: 100, y: 50, width: 400, height: 300 };
+  assert.deepEqual(fitPlace(at(0, 0), [tiny]), at(100, 50, { width: 480, height: 320 }), "from the display's corner when it can't fit");
+  assert.deepEqual(fitPlace(at(9000, 0), [tiny]), at(100, 50, { width: 480, height: 320 }));
+});
+
+test("a window opens at its place, and at today's size when it has none", () => {
+  assert.deepEqual(openingAt(at(540, 260, { maximized: true }), [MAIN], true), at(540, 260, { maximized: true }));
+  assert.deepEqual(openingAt(at(5000, 0), [MAIN], true), at(270, 142));
+  for (const givesPlaces of [true, false]) {
+    assert.deepEqual(openingAt(undefined, [MAIN], givesPlaces), { width: 1200, height: 800, maximized: false });
+  }
+});
+
+test("where the system keeps places to itself, the size alone comes back", () => {
+  assert.deepEqual(openingAt(at(0, 0, { maximized: true }), [MAIN], false), { width: 900, height: 640, maximized: true });
+  assert.deepEqual(openingAt(at(0, 0, { width: 1800, height: 1000 }), [MAIN, LEFT], false), { width: 1800, height: 1000, maximized: false });
+  assert.deepEqual(openingAt(at(0, 0, { width: 3000, height: 100 }), [MAIN, LEFT], false), { width: 1920, height: 320, maximized: false });
+});
+
+test("only Linux on Wayland keeps places to itself", () => {
+  const wayland = { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" };
+  assert.equal(systemGivesPlaces("darwin", wayland, ""), true);
+  assert.equal(systemGivesPlaces("linux", wayland, ""), false);
+  assert.equal(systemGivesPlaces("linux", wayland, "auto"), false);
+  assert.equal(systemGivesPlaces("linux", wayland, "x11"), true);
+  assert.equal(systemGivesPlaces("linux", { XDG_SESSION_TYPE: "x11", DISPLAY: ":0" }, ""), true);
+  assert.equal(systemGivesPlaces("linux", { XDG_SESSION_TYPE: "x11", DISPLAY: ":0" }, "wayland"), false);
+  assert.equal(systemGivesPlaces("linux", { DISPLAY: ":99" }, ""), true);
+  assert.equal(systemGivesPlaces("linux", { WAYLAND_DISPLAY: "wayland-0" }, ""), false);
+});
+
+test("a window's place is its unmaximized box, and one minimized or full screen keeps what it was", () => {
+  const win = (more = {}) => ({
+    getNormalBounds: () => ({ x: 1, y: 2, width: 900, height: 640 }),
+    isMaximized: () => more.maximized === true,
+    isMinimized: () => more.minimized === true,
+    isFullScreen: () => more.fullScreen === true,
+  });
+  const was = at(0, 0, { maximized: true });
+  assert.deepEqual(readPlace(win(), undefined), at(1, 2));
+  assert.deepEqual(readPlace(win({ maximized: true }), undefined), at(1, 2, { maximized: true }));
+  assert.deepEqual(readPlace(win(), was), at(1, 2), "unmaximized since");
+  assert.deepEqual(readPlace(win({ minimized: true }), was), at(1, 2, { maximized: true }));
+  assert.deepEqual(readPlace(win({ fullScreen: true }), was), at(1, 2, { maximized: true }));
+  assert.deepEqual(readPlace(win({ minimized: true }), undefined), at(1, 2));
+});
+
+test("a place is taken half a second after the last change, and at once on close", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  assert.equal(PLACE_SETTLE_MS, 500);
+  const win = new EventEmitter();
+  let taken = 0;
+  watchPlace(win, () => taken++);
+  for (const event of ["move", "resize", "maximize", "unmaximize"]) {
+    taken = 0;
+    win.emit(event);
+    t.mock.timers.tick(499);
+    win.emit(event);
+    t.mock.timers.tick(499);
+    assert.equal(taken, 0, `${event}: taken while the window still changed`);
+    t.mock.timers.tick(1);
+    assert.equal(taken, 1, event);
+    t.mock.timers.tick(5_000);
+    assert.equal(taken, 1, `${event}: taken twice`);
+  }
+  taken = 0;
+  win.emit("move");
+  t.mock.timers.tick(100);
+  win.emit("close");
+  assert.equal(taken, 1, "a close within the half second lost the move");
+  win.emit("move");
+  win.emit("closed");
+  t.mock.timers.tick(5_000);
+  assert.equal(taken, 1, "a closed window's bounds were asked for");
+});
+
+test("a workspace's place outlives its window, and a chooser's becomes that of the workspace picked in it", () => {
+  const w = new OpenWindows(EMPTY_RECORD);
+  w.opened(1, null);
+  w.placed(1, at(5, 5));
+  assert.deepEqual(w.record().places, [], "a chooser's place is kept");
+  assert.equal(w.placeOn(null), undefined);
+  w.shows(1, "/a", true);
+  w.placed(1, at(6, 6));
+  assert.deepEqual(w.placeOn("/a"), at(6, 6));
+  w.opened(2, "/b");
+  w.placed(2, at(7, 7));
+  w.closed(2, 1000);
+  w.settle(1000 + CLOSE_GRACE_MS);
+  w.placed(2, at(8, 8));
+  assert.deepEqual(w.record().open, ["/a"]);
+  const next = new OpenWindows(parseRecord(serializeRecord(w.record())));
+  assert.deepEqual(next.placeOn("/a"), at(6, 6));
+  assert.deepEqual(next.placeOn("/b"), at(7, 7));
+  next.opened(1, "/a");
+  next.placed(1, at(0.5, 0));
+  assert.deepEqual(next.placeOn("/a"), at(6, 6), "a place the next start couldn't read was kept");
+});
+
+test("the 20 workspaces used last keep their places, and opening one again uses it", () => {
+  const places = Array.from({ length: 20 }, (_, i) => ({ root: `/w/${i}`, ...at(i, i) }));
+  const w = new OpenWindows({ ...EMPTY_RECORD, places });
+  w.opened(1, "/w/0");
+  w.opened(2, "/new");
+  w.placed(2, at(50, 50));
+  const roots = w.record().places.map((p) => p.root);
+  assert.equal(roots.length, 20);
+  assert.deepEqual(roots.slice(-2), ["/w/0", "/new"]);
+  assert.ok(!roots.includes("/w/1"), "the one used longest ago stayed");
+});
+
 test("a start opens the open windows, else the default, else a chooser", () => {
-  assert.deepEqual(startPlan({ version: 1, default: "/d", open: ["/a", "/b"] }), ["/a", "/b"]);
-  assert.deepEqual(startPlan({ version: 1, default: "/d", open: [] }), ["/d"]);
+  assert.deepEqual(startPlan({ ...EMPTY_RECORD, default: "/d", open: ["/a", "/b"] }), ["/a", "/b"]);
+  assert.deepEqual(startPlan({ ...EMPTY_RECORD, default: "/d" }), ["/d"]);
   assert.deepEqual(startPlan(EMPTY_RECORD), [null]);
 });
 
@@ -101,7 +306,7 @@ test("the page may have main open a window only at bunki-core's exact origin and
 });
 
 test("a window that closes alone leaves the record after the grace", () => {
-  const w = new OpenWindows({ version: 1, default: "/a", open: [] });
+  const w = new OpenWindows({ version: 1, default: "/a", open: [], places: [] });
   w.opened(1, "/a");
   w.opened(2, "/b");
   assert.deepEqual(w.record().open, ["/a", "/b"]);
@@ -125,11 +330,11 @@ test("windows closed together as the app ends all reopen", () => {
 test("a pick in a chooser sets the default; a load doesn't", () => {
   const w = new OpenWindows(EMPTY_RECORD);
   w.opened(1, null);
-  assert.deepEqual(w.record(), { version: 1, default: null, open: [] }, "a chooser isn't recorded");
+  assert.deepEqual(w.record(), EMPTY_RECORD, "a chooser isn't recorded");
   w.shows(1, "/a", false);
   assert.equal(w.record().default, null);
   w.shows(1, "/b", true);
-  assert.deepEqual(w.record(), { version: 1, default: "/b", open: ["/b"] });
+  assert.deepEqual(w.record(), { version: 1, default: "/b", open: ["/b"], places: [] });
   assert.equal(w.windowOn("/b"), 1);
   assert.equal(w.windowOn("/a"), undefined);
   w.shows(9, "/c", true);
@@ -137,7 +342,7 @@ test("a pick in a chooser sets the default; a load doesn't", () => {
 });
 
 test("an in-page change that keeps the root, as the start code's strip, isn't a pick", () => {
-  const w = new OpenWindows({ version: 1, default: "/a", open: ["/b"] });
+  const w = new OpenWindows({ version: 1, default: "/a", open: ["/b"], places: [] });
   w.opened(1, "/b");
   w.shows(1, "/b", true);
   assert.equal(w.record().default, "/a");

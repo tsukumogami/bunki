@@ -3,7 +3,8 @@
 // bunki-core with the environment the finder built and what the check found
 // as its first setup line, shows its
 // page in one window per workspace (the windows open at the last quit, else
-// the default workspace, else a chooser; shared/windows.ts), and quits,
+// the default workspace, else a chooser; shared/windows.ts), each at the size
+// and place its workspace's window had last, and quits,
 // taking bunki-core with it, when the last window closes. When a tool is missing or too old, or
 // the shirabe plugin isn't there, it shows the tool-check page instead and
 // starts nothing until that page's "Check again" finds everything in order;
@@ -22,7 +23,7 @@
 // checked here first (fromPage).
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, type WebContents, type WebFrameMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, session, type WebContents, type WebFrameMain } from "electron";
 import { startCore, CoreStartError, type RunningCore } from "./core.ts";
 import { asksFromPage, checkGithub, checkSetup, type GithubSignIn, Rechecker, type SetupCheck } from "./setup.ts";
 import { originOf, permissionGranted } from "./navigation.ts";
@@ -33,11 +34,15 @@ import {
   CLOSE_GRACE_MS,
   EMPTY_RECORD,
   onOpenedAgain,
+  openingAt,
   OpenWindows,
   parseRecord,
+  readPlace,
   RECORD_FILE,
   serializeRecord,
   startPlan,
+  systemGivesPlaces,
+  watchPlace,
   windowAddress,
   workspaceOf,
   type WindowRecord,
@@ -313,7 +318,11 @@ async function openCore(setup: SetupCheck): Promise<void> {
   saveRecord();
   running.onExit((report) => {
     // bunki-core is gone, so there's nothing for will-quit to stop. Every
-    // window stays, now saying why, and closing them quits the app.
+    // window stays, now saying why, and closing them quits the app. Their
+    // places are taken now: one that says why is no workspace's window.
+    for (const win of workspaceWindows()) {
+      takePlace(win);
+    }
     core = null;
     for (const win of BrowserWindow.getAllWindows()) {
       showCoreStopped(win, report);
@@ -362,27 +371,65 @@ function saveRecord(): void {
 }
 
 /**
- * Opens a window on address, bunki-core's page, and keeps the record in
- * step with it: which workspace it shows, a pick in its chooser, and its
- * closing, which leaves the record CLOSE_GRACE_MS later unless the app is
- * ending by then.
+ * Keeps win's place as its workspace's and writes the record. Once bunki-core
+ * is gone every window shows the stopped-core page, whose place isn't kept.
+ */
+function takePlace(win: BrowserWindow): void {
+  if (windows === null || core === null) {
+    return;
+  }
+  windows.placed(win.id, readPlace(win, windows.placeOn(windows.rootOf(win.id) ?? null)));
+  saveRecord();
+}
+
+/** What each display has free of docks and menu bars, the main display's first. */
+function displayAreas(): Electron.Rectangle[] {
+  const main = screen.getPrimaryDisplay();
+  return [main, ...screen.getAllDisplays().filter((d) => d.id !== main.id)].map((d) => d.workArea);
+}
+
+/**
+ * Opens a window on address, bunki-core's page, where its workspace's window
+ * was last, and keeps the record in step with it: which workspace it shows,
+ * a pick in its chooser, its size and place, and its closing, which leaves
+ * the record CLOSE_GRACE_MS later unless the app is ending by then.
  */
 function openCoreWindow(address: string, origin: string): number | undefined {
   if (windows === null) {
     return undefined;
   }
   const tracked = windows;
-  // The navigation callback reads id, declared below: it's safe because
-  // did-navigate fires only after loadURL starts, once openWindow returns.
-  const win = openWindow(address, (own) => openOwn(own, origin), (url, inPage) => {
-    const root = workspaceOf(url, origin);
-    if (root !== undefined) {
-      tracked.shows(id, root, inPage);
-      saveRecord();
+  const root = workspaceOf(address, origin) ?? null;
+  const givesPlaces = systemGivesPlaces(process.platform, launchEnv, app.commandLine.getSwitchValue("ozone-platform"));
+  // The navigation callback reads win and id, declared below: it's safe
+  // because did-navigate fires only after loadURL starts, once openWindow
+  // returns.
+  const onAddress = (url: string, inPage: boolean): void => {
+    const shown = workspaceOf(url, origin);
+    if (shown === undefined) {
+      return;
     }
-  });
+    // The window stays where it is when it turns to another workspace. That
+    // place is kept for the workspace it leaves and for the one it now shows.
+    const turns = shown !== tracked.rootOf(id);
+    if (turns) {
+      takePlace(win);
+    }
+    tracked.shows(id, shown, inPage);
+    if (turns) {
+      takePlace(win);
+    }
+    saveRecord();
+  };
+  const win = openWindow(
+    address,
+    (own) => openOwn(own, origin),
+    onAddress,
+    openingAt(tracked.placeOn(root), displayAreas(), givesPlaces),
+  );
   const id = win.id;
-  tracked.opened(id, workspaceOf(address, origin) ?? null);
+  tracked.opened(id, root);
+  watchPlace(win, () => takePlace(win));
   win.on("closed", () => {
     tracked.closed(id, Date.now());
     notify?.closed(id);

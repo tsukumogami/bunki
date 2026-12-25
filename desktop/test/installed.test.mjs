@@ -66,7 +66,10 @@
 // windows on two workspaces each list their own sessions, a SIGTERM quit
 // reopens both, and only bunki-core's own address opens a window, with the
 // same locks; a workspace niwa no longer lists opens on the chooser with its
-// sentence; and the window has no system title bar, read and driven through
+// sentence; two windows moved and resized come back where they were after a
+// quit, one kept on a display that's gone comes back on the screen, and one
+// kept maximized comes back maximized and unmaximizes to its own size; and
+// the window has no system title bar, read and driven through
 // the X server: the top bar drags, double-click maximizes, the window
 // controls work, every edge and a corner resize, and the close control quits.
 //
@@ -3012,7 +3015,9 @@ test("the first start asks which workspace the window shows, and the next start 
   const mode = statSync(join(home, ".config", "bunki", "windows.json")).mode & 0o777;
   assert.equal(mode, 0o600, "the window record isn't owner-only");
   await closeAndCheckGone(t, first.app, first.exited);
-  assert.deepEqual(readWindowRecord(home), { version: 1, default: other, open: [other] }, "the record after the quit");
+  const { places, ...rest } = readWindowRecord(home);
+  assert.deepEqual(rest, { version: 1, default: other, open: [other] }, "the record after the quit");
+  assert.deepEqual(places.map((p) => p.root), [other], "the window's place isn't its workspace's");
 
   const second = await launch(t, env);
   const again = await second.app.firstWindow();
@@ -3204,6 +3209,117 @@ async function xclick(at, repeat = 1) {
   xdo("click", "--repeat", repeat, "--delay", 80, 1);
   await sleep(900);
 }
+
+/** The X ids of the app's shown windows, once there are count. */
+async function shownWindows(pid, count) {
+  let ids = [];
+  const read = () => {
+    // xdotool exits 1 when it finds none.
+    const out = spawnSync("xdotool", ["search", "--onlyvisible", "--pid", String(pid)], { encoding: "utf8" }).stdout;
+    ids = out.split("\n").filter((l) => l !== "");
+    return ids.length === count;
+  };
+  assert.ok(await waitFor(read, 10_000), `expected ${count} shown X windows for the app, found ${ids.length}`);
+  return ids;
+}
+
+/** Whether two boxes are the same but for a pixel or two of the window manager's rounding. */
+function sameBox(a, b) {
+  return ["x", "y", "w", "h"].every((k) => Math.abs(a[k] - b[k]) <= 2);
+}
+
+test("windows come back at their own size and place, on the screen, and maximized when they were", async (t) => {
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const other = addOtherWorkspace(work, layout);
+  const roots = [layout.Workspace, other];
+  const writeRecord = (record) => writeFileSync(join(home, ".config", "bunki", "windows.json"), JSON.stringify(record), { mode: 0o600 });
+  const quit = async (run) => {
+    run.proc.kill("SIGTERM");
+    const how = await Promise.race([run.exited, sleep(5_000).then(() => "timeout")]);
+    assert.notEqual(how, "timeout", "the app didn't quit within 5 seconds of SIGTERM");
+  };
+  const ready = async (run) => {
+    for (const root of roots) {
+      await (await pageOn(run.app, root)).locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+    }
+  };
+  // The width of each workspace's page, which tells whose window is whose.
+  const widths = async (run) => {
+    const all = [];
+    for (const root of roots) {
+      all.push(await (await pageOn(run.app, root)).evaluate(() => window.innerWidth));
+    }
+    return all;
+  };
+  const byWidth = (ids) => ids.map(contentBox).sort((a, b) => a.w - b.w);
+
+  writeRecord({ version: 1, default: layout.Workspace, open: roots });
+  const first = await launch(t, env);
+  await ready(first);
+  const [a, b] = await shownWindows(first.proc.pid, 2);
+  xdo("windowsize", a, 700, 500);
+  xdo("windowmove", a, 100, 80);
+  xdo("windowsize", b, 940, 620);
+  xdo("windowmove", b, 400, 200);
+  await sleep(1_500);
+  const wide = await widths(first);
+  assert.ok(Math.abs(wide[0] - wide[1]) > 100, `the two windows aren't different sizes: ${wide}`);
+  // The last move comes less than half a second before the quit.
+  xdo("windowmove", b, 460, 260);
+  await sleep(200);
+  const boxes = byWidth([a, b]);
+  await quit(first);
+  assert.deepEqual(readWindowRecord(home).places.map((p) => p.root).sort(), [...roots].sort(), "the record doesn't hold both places");
+
+  const second = await launch(t, env);
+  await ready(second);
+  const ids = await shownWindows(second.proc.pid, 2);
+  assert.ok(
+    await waitFor(() => byWidth(ids).every((box, i) => sameBox(box, boxes[i])), 5_000),
+    `the windows were at ${JSON.stringify(boxes)} and came back at ${JSON.stringify(byWidth(ids))}`,
+  );
+  const again = await widths(second);
+  assert.ok(again.every((w, i) => Math.abs(w - wide[i]) <= 2), `the workspaces' windows were ${wide} wide and came back ${again} wide`);
+  await quit(second);
+
+  // One kept beyond any display.
+  const screen = { w: 1600, h: 1000 };
+  const place = { x: 5000, y: 4000, width: 900, height: 640, maximized: false };
+  writeRecord({ version: 1, default: null, open: [other], places: [{ root: other, ...place }] });
+  const third = await launch(t, env);
+  await pageOn(third.app, other);
+  const [far] = await shownWindows(third.proc.pid, 1);
+  const inside = () => {
+    const box = contentBox(far);
+    return box.x >= 0 && box.y >= 0 && box.x + box.w <= screen.w && box.y + box.h <= screen.h;
+  };
+  assert.ok(await waitFor(inside, 5_000), `the window isn't wholly on the screen: ${JSON.stringify(contentBox(far))}`);
+  await quit(third);
+
+  // One kept maximized, unmaximized with a double-click on its top bar.
+  writeRecord({ version: 1, default: null, open: [other], places: [{ root: other, ...place, x: 300, y: 200, maximized: true }] });
+  const fourth = await launch(t, env);
+  const page = await pageOn(fourth.app, other);
+  await page.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const [big] = await shownWindows(fourth.proc.pid, 1);
+  assert.ok(await waitFor(() => maximized(big), 5_000), "the window didn't come back maximized");
+  await sleep(500);
+  const fill = await page.evaluate(() => {
+    const rect = document.querySelector(".topbar .topbar-fill").getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  const box = contentBox(big);
+  await xclick({ x: Math.round(box.x + fill.x), y: Math.round(box.y + fill.y) }, 2);
+  assert.ok(await waitFor(() => !maximized(big), 3_000), "a double-click on the top bar didn't restore the window");
+  assert.ok(
+    await waitFor(() => sameBox(contentBox(big), { x: 300, y: 200, w: 900, h: 640 }), 5_000),
+    `the window unmaximized to ${JSON.stringify(contentBox(big))}`,
+  );
+  await quit(fourth);
+  const [kept] = readWindowRecord(home).places;
+  assert.equal(kept.maximized, false, "the record still says maximized");
+  assert.ok(sameBox({ x: kept.x, y: kept.y, w: kept.width, h: kept.height }, { x: 300, y: 200, w: 900, h: 640 }), `the record after unmaximizing: ${JSON.stringify(kept)}`);
+});
 
 test("the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
