@@ -17,8 +17,8 @@ var answerable = []struct {
 	name     string
 	readings []seen
 	taken    bool
-	// cardOnly leaves out the question's card, which an unreadable reading
-	// starts counting again.
+	// cardOnly leaves out the question's card, whose count an unreadable
+	// reading starts again.
 	cardOnly bool
 }{
 	{"a miss", []seen{{1, left}}, false, false},
@@ -141,5 +141,29 @@ func TestNextRequestReplacesReopenedCard(t *testing.T) {
 	}
 	if ls := tb.Lines("d1"); len(ls) != 1 || ls[0].Outcome != pagedata.OutcomeEndedInSession {
 		t.Fatalf("lines %+v, want the first ended in the session", ls)
+	}
+}
+
+// An answer to a card that a wait brought back, whose hook has gone, is never
+// taken or recorded as allowed or denied. Which refusal comes back depends on
+// whether bunki has seen the hook go before the answer is written.
+func TestAnswerAfterHookGone(t *testing.T) {
+	for _, allow := range []bool{true, false} {
+		tb, path := table(t)
+		conn := raise(t, path, "s1", "Bash", `{"command":"ls"}`)
+		id := waitCard(t, tb, "d1")
+		observeAll(tb, []seen{{1, left}, {2, waits}})
+		if err := conn.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if got := tb.ApplyAnswer("d1", id, allow, ""); got != AnswerEnded && got != AnswerNotDelivered {
+			t.Fatalf("allow=%v: ApplyAnswer = %q, want %q or %q", allow, got, AnswerEnded, AnswerNotDelivered)
+		}
+		waitNoCard(t, tb, "d1")
+		for _, l := range tb.Lines("d1") {
+			if l.Outcome != pagedata.OutcomeEndedInSession {
+				t.Fatalf("allow=%v: line %+v, want none allowed or denied", allow, l)
+			}
+		}
 	}
 }

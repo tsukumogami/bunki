@@ -446,8 +446,8 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 		return
 	}
 	if old != nil {
-		// The held request was answered or ended in the session and its
-		// hook lingers; this is the session's next request.
+		// The held request is taken as answered or ended in the session,
+		// its hook lingering; this is the session's next request.
 		t.end(old, pagedata.OutcomeEndedInSession)
 	}
 	r.timer = time.AfterFunc(t.standing, func() { t.expire(r) })

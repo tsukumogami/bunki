@@ -152,8 +152,18 @@ refused as ended, with nothing written to the hook and no line. A permission
 wait that starts the count again clears the mark too, so a card that stays on
 the page takes an answer (bunki#333). The record doesn't say which request
 waits, so that wait may be the session's next request's, raised after the held
-one was answered in the terminal: until the next one's hook connects, the old
-card takes an answer that settles nothing. Two in a row with no permission
+one was answered in the terminal. The old card can then be answered until the
+next request's hook connects (about 0.3 seconds after it was raised, as measured
+in the design doc, plus the session's lookup), or for as long as the session
+waits if that hook never does. Such an answer goes only to the old request's own
+connection, never to the next request (from reading the code). If the old hook
+is gone, the answer is refused and leaves no `allowed` or `denied` line
+(measured, and held by `TestAnswerAfterHookGone`). If it's still connected, as it
+stays after an answer in the terminal (measured in the design doc), the page
+takes the answer and the conversation gets an `allowed` or `denied` line for a
+request already answered in the terminal (measured). The same happens when no
+reading catches the session out of `waiting` between the two requests. Closing
+it needs a record that names the request. Two misses in a row with no permission
 wait, an unreadable reading counting, close the card and the hook's
 connection unanswered. A second connection for a held session is closed
 unanswered unless a counted reading has seen the held request's session out of
