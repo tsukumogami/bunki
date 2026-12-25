@@ -23,6 +23,7 @@ type job struct {
 	id      string
 	keys    map[string]string
 	workdir string // defaults.run.working-directory
+	shell   string // defaults.run.shell, as it's written there
 	needs   []string
 	steps   []step
 	unsure  string // why a failure in it wouldn't stop a pull request; see unsure
@@ -32,6 +33,8 @@ var (
 	jobKey  = regexp.MustCompile(`^  ([A-Za-z0-9_-]+):\s*(#.*)?$`)
 	yamlKey = regexp.MustCompile(`^([A-Za-z0-9_-]+):(?:\s+(.*))?$`)
 	assign  = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)=(.*)$`)
+	// shellKey finds a shell among defaults, on its own line or in braces.
+	shellKey = regexp.MustCompile(`(?:^|[\s{,])(shell:[^,}#]*)`)
 )
 
 // readJob reads one job of ci.yml by its indentation: the file is this
@@ -79,6 +82,9 @@ func readJob(ci, id string) (job, error) {
 			}
 			section = m[1]
 			j.keys[section] = scalar(m[2])
+			if section == "defaults" {
+				j.shell = shellIn(m[2])
+			}
 			if section == "needs" {
 				// One id, or several between brackets.
 				for _, id := range strings.Split(strings.Trim(j.keys[section], "[]"), ",") {
@@ -100,6 +106,9 @@ func readJob(ci, id string) (job, error) {
 		if section == "defaults" {
 			if v, ok := strings.CutPrefix(trimmed, "working-directory:"); ok {
 				j.workdir = scalar(v)
+			}
+			if v := shellIn(trimmed); v != "" {
+				j.shell = v
 			}
 			continue
 		}
@@ -156,6 +165,32 @@ func readJob(ci, id string) (job, error) {
 	return j, nil
 }
 
+// shellIn is the shell a line of a defaults: block sets, with its key, or "".
+func shellIn(line string) string {
+	if m := shellKey.FindStringSubmatch(line); m != nil {
+		return strings.TrimSpace(m[1])
+	}
+	return ""
+}
+
+// workflowShell is the shell the workflow's own defaults: sets, or "".
+func workflowShell(ci string) string {
+	in := false
+	for _, line := range strings.Split(ci, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || trimmed[0] == '#' {
+			continue
+		}
+		if indentOf(line) == 0 {
+			in = strings.HasPrefix(line, "defaults:")
+		}
+		if v := shellIn(trimmed); in && v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 // scalar is a one-line YAML value without its quotes or a comment after it.
 func scalar(v string) string {
 	v = strings.TrimSpace(v)
@@ -209,8 +244,12 @@ const (
 // The step has to be in a job that waits for no other, so that it still runs
 // when the job holding the listed tests doesn't. This check can't notice its
 // own step missing on a pull request, where it then doesn't run at all; its
-// tests, which run in another job, read the same ci.yml and do.
+// tests, which run in another job, read the same ci.yml and do. No shell
+// may be set for the step, since one can be a command that drops the failure.
 func unguarded(ci string) string {
+	if v := workflowShell(ci); v != "" {
+		return "the workflow's defaults have " + v
+	}
 	_, jobs, _ := strings.Cut("\n"+ci, "\njobs:\n")
 	why := "no job whose steps can be read has a step of that name"
 	for _, line := range strings.Split(jobs, "\n") {
@@ -242,13 +281,16 @@ func (j job) unguardedAt(i int) string {
 			return strings.TrimSpace(fmt.Sprintf("its job %q has %s: %s", j.id, key, v))
 		}
 	}
-	for _, key := range []string{"if", "continue-on-error", "working-directory"} {
+	for _, key := range []string{"if", "continue-on-error", "working-directory", "shell"} {
 		if v, ok := s.keys[key]; ok {
 			return fmt.Sprintf("it has %s: %s", key, v)
 		}
 	}
 	if j.workdir != "" {
 		return fmt.Sprintf("its job %q runs its steps in %s", j.id, j.workdir)
+	}
+	if j.shell != "" {
+		return fmt.Sprintf("the defaults of its job %q have %s", j.id, j.shell)
 	}
 	if strings.TrimSpace(s.run) != ownCommand {
 		return fmt.Sprintf("it runs %q", strings.TrimSpace(s.run))
