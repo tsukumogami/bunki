@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -290,30 +291,98 @@ func TestStoppedAsTheStepsBegin(t *testing.T) {
 		t.Errorf("it went on: %v\n%s", calls, b.record())
 	}
 	out := b.out.String()
-	if !strings.Contains(out, "no session was started") || !strings.Contains(out, "stopped by a signal, so no record was written") ||
-		strings.Contains(out, "wasn't removed") {
+	if !strings.Contains(out, "the run was stopped before the session was started") || !strings.Contains(out, "no session was started") || !strings.Contains(out, "stopped by a signal, so no record was written") ||
+		strings.Contains(out, "may still be") {
 		t.Errorf("it printed:\n%s", out)
 	}
 }
 
-// TestDispatchRefused passes on niwa's reason for not starting a session, and
-// nothing else niwa said.
-func TestDispatchRefused(t *testing.T) {
-	b := newBench(t)
-	if err := b.check(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	h, err := newHand(b.tool)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.answer("dispatch.stdout.txt", refusing("workspace-busy"))
-	b.answer("dispatch.exit.txt", "1")
-	if f := h.start(context.Background()); f != "niwa refused to start the session" {
-		t.Errorf("got %q", f)
-	}
-	if out := b.out.String(); !strings.Contains(out, "in its words: workspace-busy\n") || strings.Contains(out, "force") {
-		t.Errorf("it printed:\n%s", out)
+// TestDispatchWithNoID takes a dispatch that gave no session's id through the
+// removal. What is said of the session then comes from niwa's list, and from
+// niwa's reasons, but nothing else niwa printed is repeated.
+func TestDispatchWithNoID(t *testing.T) {
+	const (
+		inWords = "in its words: workspace-busy\n"
+		nothing = "niwa refused to start the session and lists none of its name, so there was nothing to remove"
+		unclear = "niwa refused to start the session, but its list doesn't settle whether one of its name is running"
+		stays   = "the session may still be there" // said only of a session whose id is known
+		advice  = "look for that name in niwa sessions"
+		unknown = "Claude Code may still be running the session niwa started, and niwa can't stop it: end it by hand"
+	)
+	refused := refusing("workspace-busy")
+	none := func(*bench, *hand) {}
+	for _, c := range []struct {
+		name     string
+		answer   string
+		list     func(*bench, *hand)
+		says     []string
+		never    []string
+		removals int
+	}{
+		{"refused, and none of its name listed", refused, none,
+			[]string{inWords, "niwa lists no session named after", nothing}, []string{unclear, stays, advice, unknown}, 0},
+		{"refused, and a list that can't be read", refused, func(b *bench, _ *hand) { b.answer("stdout.txt", "advice niwa gives") },
+			[]string{inWords, "may be running", unclear, advice}, []string{nothing, stays, unknown}, 0},
+		{"refused, and its workspace can't be read", refused, func(b *bench, _ *hand) { b.unreadable() },
+			[]string{inWords, "may be running", unclear, advice}, []string{nothing, stays, unknown}, 0},
+		{"refused, and its workspace isn't in the answer", refused, func(b *bench, _ *hand) {
+			b.answer("stdout.txt", `{"schema":"niwa.session.list/v1","sessions":[],"workspaces":[]}`)
+		}, []string{inWords, "may be running", unclear, advice}, []string{nothing, stays, unknown}, 0},
+		{"refused, and two of its name listed", refused, func(b *bench, h *hand) {
+			b.setList([]map[string]any{b.listed(sessionID, "", listedName(h), b.instancePath()), b.listed(fixture.SessionID, "", listedName(h)+"x", b.l.Instance)})
+		}, []string{inWords, "more than one session named after", unclear, advice}, []string{nothing, stays, unknown}, 0},
+		{"refused, and one of its name listed with no id", refused, func(b *bench, h *hand) {
+			b.setList([]map[string]any{b.listed("--all-of-them", "", listedName(h), b.instancePath())})
+		}, []string{inWords, "with no id it can be removed by, so it may be running", unclear}, []string{nothing, stays, advice, unknown, "--all"}, 0},
+		{"refused, and its session listed all the same", refused, func(b *bench, h *hand) { b.list(listedName(h)) },
+			[]string{inWords, "niwa removed session " + sessionID}, []string{nothing, unclear, stays, advice, unknown}, 1},
+		// niwa's word for any other error, some of which come after the launch.
+		{"failed, and none of its name listed", refusing("failed"), none,
+			[]string{"doesn't say whether it had started the session", "so none was removed", "one may still be running", advice}, []string{"refused", stays, unknown}, 0},
+		{"failed, and its session listed all the same", refusing("failed"), func(b *bench, h *hand) { b.list(listedName(h)) },
+			[]string{"niwa failed while it was starting the session", "niwa removed session " + sessionID}, []string{"refused", stays, advice, unknown}, 1},
+		// This one always comes after the session was launched.
+		{"launched but not known, and none of its name listed", refusing("session-unknown"), none,
+			[]string{"niwa started the session but couldn't say which it is, so this run couldn't remove it", unknown}, []string{"refused", stays, advice}, 0},
+		{"launched but not known, and a list that can't be read", refusing("session-unknown"), func(b *bench, _ *hand) { b.unreadable() },
+			[]string{"niwa started the session but couldn't say which it is, so this run couldn't remove it", "can't be read", unknown}, []string{"refused", stays, advice}, 0},
+		{"an answer that can't be read, and none of its name listed", "advice niwa gives", none,
+			[]string{"niwa lists no session of the name it was asked to start, so none was removed", "one may still be running", advice}, []string{"refused", stays, unknown}, 0},
+		{"an answer that can't be read, and a list that can't", "advice niwa gives", func(b *bench, _ *hand) { b.unreadable() },
+			[]string{"niwa's list doesn't settle which session it started, if any, so none was removed", "may be running", advice}, []string{"refused", stays, unknown}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBench(t)
+			b.clock = newHandClock()
+			if err := b.check(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			h, err := newHand(b.tool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.answer("dispatch.stdout.txt", c.answer)
+			b.answer("dispatch.exit.txt", "1")
+			c.list(b, h)
+			if code := h.carryOut(context.Background()); code != 2 || b.record() != "" {
+				t.Errorf("exit %d, want 2 and no record; it wrote:\n%s", code, b.record())
+			}
+			b.onlyOurs()
+			if s, r := len(b.verbs("stop")), len(b.verbs("cleanup")); s != c.removals || r != c.removals {
+				t.Errorf("niwa was asked to stop %d times and clean up %d times, want %d of each", s, r, c.removals)
+			}
+			out := b.out.String()
+			for _, want := range append(c.says, "so no record was written") {
+				if !strings.Contains(out, want) {
+					t.Errorf("it printed:\n%s\nwant %q", out, want)
+				}
+			}
+			for _, never := range append(c.never, "force", "niwa gives") {
+				if strings.Contains(out, never) {
+					t.Errorf("it printed %q:\n%s", never, out)
+				}
+			}
+		})
 	}
 }
 
@@ -333,7 +402,7 @@ func TestDispatchIsToldToStop(t *testing.T) {
 	defer cancel()
 	ended := make(chan error, 1)
 	go func() {
-		_, _, err := newNiwa(path, os.Environ(), nil, "stand-in-key").call(ctx, dir, nil, "dispatch")
+		_, _, err := newNiwa(path, []string{"HOME=" + dir}, []string{"/bin", "/usr/bin"}, "stand-in-key").call(ctx, dir, nil, "dispatch")
 		ended <- err
 	}()
 	waitFor(t, "the dispatch to run", func() bool { return there("up") })
@@ -509,7 +578,7 @@ func TestRemoval(t *testing.T) {
 	left := func(t *testing.T, b *bench, says ...string) {
 		t.Helper()
 		out := b.out.String()
-		for _, want := range append(says, sessionID, "niwa cleanup -- "+sessionID) {
+		for _, want := range append(says, "couldn't confirm that session "+sessionID+" was removed: ", "niwa cleanup -- "+sessionID) {
 			if !strings.Contains(out, want) {
 				t.Errorf("it printed:\n%s\nwant %q", out, want)
 			}
@@ -555,6 +624,31 @@ func TestRemoval(t *testing.T) {
 		}
 		left(t, b, "in the way, in niwa's words: instance-in-use", "still using its instance: node")
 		verbs(t, b, 1, len(b.verbs("cleanup")))
+	})
+
+	// The list is read again five times after the eleventh wait, up to the two
+	// minutes, so the cleanup that wait was for isn't tried.
+	t.Run("a program that doesn't, and a list slow to come", func(t *testing.T) {
+		b, h, clock := started(t)
+		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
+		b.answer("cleanup.exit.txt", "1")
+		clock.slept = func(n int) {
+			switch n {
+			case 11:
+				b.answer("stdout.txt", "advice niwa gives")
+			case 16:
+				b.list(listedName(h))
+			}
+		}
+		from := clock.Now()
+		if r := h.remove(context.Background()); r.clean || r.fault != stillInUse {
+			t.Errorf("got %+v", r)
+		}
+		if took := clock.Now().Sub(from); took != 2*time.Minute {
+			t.Errorf("it kept trying for %s, want two minutes", took)
+		}
+		left(t, b, "in the way, in niwa's words: instance-in-use", "still using its instance: node")
+		verbs(t, b, 1, 11)
 	})
 
 	for name, c := range map[string]struct {
@@ -613,6 +707,29 @@ func TestRemoval(t *testing.T) {
 			t.Errorf("not removed: %s\n%s", r.fault, b.out)
 		}
 		verbs(t, b, 1, 1)
+	})
+	// niwa still answers then, with this workspace's sessions left out.
+	t.Run("a workspace niwa can't read for a while", func(t *testing.T) {
+		b, h, clock := started(t)
+		b.unreadable()
+		clock.slept = func(n int) {
+			if n == 3 {
+				b.list(listedName(h))
+			}
+		}
+		if r := h.remove(context.Background()); !r.clean {
+			t.Errorf("not removed: %s\n%s", r.fault, b.out)
+		}
+		verbs(t, b, 1, 1)
+	})
+	t.Run("a workspace niwa can't read", func(t *testing.T) {
+		b, h, _ := started(t)
+		b.unreadable()
+		if r := h.remove(context.Background()); r.clean || r.fault != "niwa's list of sessions couldn't be read, so nothing was stopped" {
+			t.Errorf("got %+v", r)
+		}
+		verbs(t, b, 0, 0)
+		left(t, b, "niwa stop -- "+sessionID)
 	})
 	t.Run("a list that can't be read before the stop", func(t *testing.T) {
 		b, h, clock := started(t)
@@ -760,11 +877,20 @@ func TestSignals(t *testing.T) {
 			t.Errorf("a broken pipe ended the run before %v", sig)
 		case <-time.After(50 * time.Millisecond):
 		}
+		// Each is waited for, or the second could end the next round's context.
+		came := make(chan os.Signal, 2)
+		signal.Notify(came, sig)
 		for range 2 {
 			if err := syscall.Kill(os.Getpid(), sig); err != nil {
 				t.Fatal(err)
 			}
+			select {
+			case <-came:
+			case <-time.After(10 * time.Second):
+				t.Fatalf("%v never came", sig)
+			}
 		}
+		signal.Stop(came)
 		select {
 		case <-ctx.Done():
 		case <-time.After(10 * time.Second):

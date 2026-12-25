@@ -61,6 +61,8 @@ type hand struct {
 	core       *core
 	session    session
 	dispatched bool // niwa was asked to start the session, whatever came of it
+	refused    bool // niwa answered that it started none
+	unnamed    bool // niwa answered that it started one and can't say which
 	asked      []int
 	allowed    map[int]bool
 	results    map[int]fault
@@ -159,7 +161,7 @@ func (h *hand) runSteps(steps, run context.Context) {
 				if run.Err() != nil {
 					h.over = "the run was stopped"
 				}
-				if f != "" {
+				if f != "" && h.dispatched {
 					f = "cut short: " + h.over
 				}
 			}
@@ -209,12 +211,24 @@ func (h *hand) start(ctx context.Context) fault {
 	}
 	h.say("starting one session, named %s", h.name)
 	h.dispatched = true
-	out, code, err := h.niwa.call(ctx, h.root, dispatchStdin(h.searchPath, h.data), dispatchArgs(h.name, h.firstPrompt())...)
+	// Told to stop early enough to be over when the steps' time is.
+	asking, cancel := h.clock.WithDeadline(ctx, h.clock.Now().Add(h.lim.steps-rollback))
+	defer cancel()
+	out, code, err := h.niwa.call(asking, h.root, dispatchStdin(h.searchPath, h.data), dispatchArgs(h.name, h.firstPrompt())...)
 	if err != nil {
 		return "niwa didn't finish starting the session"
 	}
 	var no refusal
 	if json.Unmarshal(out, &no) == nil && no.Schema == "niwa.refusal/v1" {
+		switch no.Reason {
+		case "session-unknown": // always after the session was launched
+			h.unnamed = true
+			return "niwa started the session but couldn't say which it is"
+		case "failed": // any error with no reason of its own, before the launch or after it
+			h.say("niwa answered only that it failed, which doesn't say whether it had started the session")
+			return "niwa failed while it was starting the session"
+		}
+		h.refused = true
 		if words := no.reasons(); len(words) > 0 {
 			h.say("niwa refused to start the session, in its words: %s", strings.Join(words, ", "))
 		}

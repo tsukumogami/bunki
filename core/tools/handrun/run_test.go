@@ -229,7 +229,8 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("a dispatch still going at seven minutes", func(t *testing.T) {
+	// It's told to stop twelve seconds early, and so is over by seven minutes.
+	t.Run("a dispatch still going near seven minutes", func(t *testing.T) {
 		b := withCore(t)
 		clock := newHandClock()
 		clock.still = true
@@ -242,15 +243,15 @@ func TestRun(t *testing.T) {
 			data, _ := os.ReadFile(filepath.Join(b.l.NiwaDir, "stdout.txt"))
 			return strings.Contains(string(data), "hand_run_")
 		})
-		clock.Advance(7*time.Minute - time.Second)
+		clock.Advance(7*time.Minute - rollback - time.Second)
 		select {
 		case <-code:
-			t.Fatal("it stopped before seven minutes were over")
+			t.Fatal("it stopped more than twelve seconds before seven minutes were over")
 		case <-time.After(300 * time.Millisecond):
 		}
 		clock.Advance(time.Second)
 		finished(t, b, <-code, 1)
-		if line := lineOf(b.record(), "- start-a-session: "); !strings.Contains(line, "the time for the steps was over") {
+		if line := lineOf(b.record(), "- start-a-session: "); !strings.Contains(line, "niwa didn't finish starting the session") {
 			t.Errorf("the record says %q", line)
 		}
 		if line := lineOf(b.record(), "- hold-a-message: "); !strings.Contains(line, "not tried: ") {
@@ -261,27 +262,79 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("a removal still going at ten minutes", func(t *testing.T) {
+	t.Run("a dispatch that is cut short, and no session of its name after it", func(t *testing.T) {
+		b := withCore(t)
+		clock := newHandClock()
+		clock.still = true
+		b.clock = clock
+		b.answer("dispatch.sleep.txt", "600")
+		b.play(&standIn{})
+		code := make(chan int, 1)
+		go func() { code <- b.run(context.Background()) }()
+		waitFor(t, "the session to be listed", func() bool {
+			data, _ := os.ReadFile(filepath.Join(b.l.NiwaDir, "stdout.txt"))
+			return strings.Contains(string(data), "hand_run_")
+		})
+		b.setList([]map[string]any{})
+		clock.Advance(7*time.Minute - rollback)
+		waitFor(t, "the dispatch to end", func() bool { return strings.Contains(b.out.String(), "step 2: ") })
+		var got int
+		waitFor(t, "the run to end", func() bool {
+			select {
+			case got = <-code:
+				return true
+			default:
+				clock.Advance(time.Second) // the list is read again for ten
+				return false
+			}
+		})
+		out := b.out.String()
+		if got != 2 || b.record() != "" || len(b.verbs("stop"))+len(b.verbs("cleanup")) != 0 {
+			t.Errorf("exit %d, verbs %v, record %q", got, b.calls(), b.record())
+		}
+		for _, want := range []string{"niwa didn't finish starting the session", "so none was removed", "one may still be running", "no session's id is known"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("it doesn't say %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "the session may still be there") {
+			t.Errorf("it says a session was left that it never found:\n%s", out)
+		}
+	})
+
+	t.Run("a step that never finishes, and a removal still going at ten minutes", func(t *testing.T) {
 		b := withCore(t)
 		clock := newHandClock()
 		clock.still = true
 		b.clock = clock
 		b.answer("cleanup.sleep.txt", "600")
-		b.play(&standIn{})
+		b.lim.reply = time.Hour                                              // so only the seven minutes can end the step
+		b.play(&standIn{takes: func(*standIn, string) bool { return true }}) // it never replies
 		code := make(chan int, 1)
 		go func() { code <- b.run(context.Background()) }()
 		waitFor(t, "the first message", func() bool { return len(b.verbs("retask")) > 0 })
-		clock.Advance(7 * time.Minute) // the steps are over, and only the removal is left
+		clock.Advance(7*time.Minute - time.Second)
+		time.Sleep(300 * time.Millisecond)
+		if len(b.verbs("stop")) != 0 {
+			t.Error("the steps stopped before seven minutes were over")
+		}
+		clock.Advance(time.Second)
 		waitFor(t, "the cleanup", func() bool { return len(b.verbs("cleanup")) == 1 })
 		clock.Advance(3 * time.Minute)
 		if got := <-code; got != 2 {
 			t.Errorf("exit %d, want 2", got)
 		}
+		if line := lineOf(b.record(), "- tell-session-state: "); !strings.Contains(line, "cut short: the time for the steps was over") {
+			t.Errorf("the record says %q", line)
+		}
 		const why = "the removal didn't finish in the time kept for it"
 		if line := lineOf(b.record(), "- remove-a-session: "); line != "- remove-a-session: fail ("+why+")" {
 			t.Errorf("the record says %q; it printed:\n%s", line, b.out)
 		}
-		if out := b.out.String(); !strings.Contains(out, why) || !strings.Contains(out, "niwa cleanup -- "+sessionID) {
+		// The cleanup may have been over when its time was, so no more is said.
+		if out := b.out.String(); !strings.Contains(out, "couldn't confirm that session "+sessionID+" was removed: "+why) ||
+			!strings.Contains(out, "the session may still be there: the removal wasn't confirmed") ||
+			!strings.Contains(out, "niwa cleanup -- "+sessionID) {
 			t.Errorf("it printed:\n%s", out)
 		}
 	})
@@ -403,7 +456,8 @@ echo '[{"tag_name":"'"$tag"'","draft":false,"prerelease":false}]' | jq -r "$4"
 	}
 	cmd := exec.Command("bash", filepath.Join(root, "scripts", "check-window-record.sh"), b.version)
 	cmd.Dir = b.checkout
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// jq looks for a .jq in the home folder each time it runs.
+	cmd.Env = append(os.Environ(), "HOME="+b.l.Home, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Errorf("the release's check refuses the record (%v):\n%s\n%s", err, out, b.record())
 	}

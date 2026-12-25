@@ -162,20 +162,32 @@ type row struct {
 	} `json:"session"`
 }
 
-// sessions reads niwa's list of sessions.
-func (n niwa) sessions(ctx context.Context, dir string) ([]row, error) {
-	out, code, err := n.call(ctx, dir, nil, "sessions", "--json")
+// sessions reads niwa's list of sessions from root, a workspace's. niwa still
+// answers when it can't read a workspace, with that workspace's sessions left
+// out, so an answer that doesn't show root as read is an error too.
+func (n niwa) sessions(ctx context.Context, root string) ([]row, error) {
+	out, code, err := n.call(ctx, root, nil, "sessions", "--json")
 	if err != nil {
 		return nil, err
 	}
 	var doc struct {
-		Schema   string `json:"schema"`
-		Sessions []row  `json:"sessions"`
+		Schema     string `json:"schema"`
+		Workspaces []struct {
+			Root  string `json:"root"`
+			State string `json:"state"`
+		} `json:"workspaces"`
+		Sessions []row `json:"sessions"`
 	}
+	unread := errors.New("niwa's list of sessions can't be read")
 	if code != 0 || json.Unmarshal(out, &doc) != nil || doc.Schema != "niwa.session.list/v1" {
-		return nil, errors.New("niwa's list of sessions can't be read")
+		return nil, unread
 	}
-	return doc.Sessions, nil
+	for _, w := range doc.Workspaces {
+		if w.State == "ok" && resolve(w.Root) == resolve(root) {
+			return doc.Sessions, nil
+		}
+	}
+	return nil, unread
 }
 
 // listedAs reports whether listed is the name niwa makes from name: its slug,

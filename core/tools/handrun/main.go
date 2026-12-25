@@ -10,8 +10,9 @@
 //
 // Exit 0 is every step passed, 1 a step failed, and 2 anything else: it
 // couldn't run the steps, a signal ended them, it couldn't write the record, or
-// it couldn't remove its session. The last still writes the record; the others
-// leave the earlier one as it was.
+// it couldn't remove its session. The last still writes the record, unless a
+// signal ended the steps or it can't tell which Claude Code ran the session;
+// the others leave the earlier one as it was.
 package main
 
 import (
@@ -253,8 +254,9 @@ func (h *hand) carryOut(ctx context.Context) int {
 			h.say("step %d, %s: passed", s.n, strings.Join(s.entries, " and "))
 		}
 	}
-	if !removed.clean {
-		h.say("the session wasn't removed")
+	// Without an id, the removal has said what niwa's list shows of it.
+	if !removed.clean && h.session.id != "" {
+		h.say("the session may still be there: the removal wasn't confirmed")
 	}
 	if ctx.Err() != nil {
 		h.say("stopped by a signal, so no record was written")

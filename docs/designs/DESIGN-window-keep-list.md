@@ -383,12 +383,12 @@ signals and the exit status reach the caller. Exit 0 is every step passed; 1 a s
 session can't be removed it still writes the record, with `remove-a-session` failed, and
 exits 2, so the owner has a result to waive.
 
-It writes nothing in three cases, and the earlier record stays as it was: when it couldn't
-run the steps, after a signal, and when it can't read which Claude Code ran the session. The
-last is always so when the dispatch gave no id and no session of the name was found, as when
-niwa refused it. A record has to name the Claude Code it was made with, and
-nothing was tried that could be waived. `scripts/hand-run_test.sh` checks the wrapper's
-exit statuses and signals with a stand-in command.
+There's no new record in four cases, and the earlier one stays as it was: when it couldn't
+run the steps, after a signal, when the record couldn't be written, and when it can't read
+which Claude Code ran the session. The last is always so when the dispatch gave no id and no session of the name was found, as when
+niwa refused it, because a record has to name the Claude Code it was made with.
+`scripts/hand-run_test.sh` checks the wrapper's exit statuses and signals with a stand-in
+command.
 
 A signal ends the steps, removes the session as any other end does, and exits 2 with no
 record written. A record made then would hold a failure for every step not reached and would
@@ -485,7 +485,8 @@ one more prompt with that message than before it was sent. No card or reply
 within a step's limit is a failure, not a skip.
 
 **Time.** The dispatch and the steps stop at seven minutes, whatever is running, and three are
-kept for removal. A removal still going at ten is reported like one niwa refused, saying it
+kept for removal. A dispatch still going is told to end twelve seconds before that, so that
+the time it's given to end is over by seven minutes too. A removal still going at ten is reported like one niwa refused, saying it
 was cut short. bunki itself allows a removal five minutes and a dispatch ten, and source
 readings put a whole run at four to six. One real dispatch and removal, timed before the
 tool was built, took 58 and 18 seconds, so the split stands. The page tells the agent to run the command in the background, since a tool's own
@@ -497,25 +498,37 @@ instance's own suffix. If the dispatch is cut short, the session is looked up by
 the whole slug and one suffix, and only a single match is taken. A dispatch that is cut short
 is told to end with `SIGTERM` and given twelve seconds before it's killed, because niwa takes
 back a half-made instance on that signal and allows itself ten. When niwa refuses the
-dispatch, the tool prints niwa's reasons and still looks for the name. A signal that comes
-before the dispatch starts no session, so there's none to remove. On every other way out, `SIGINT`,
+dispatch, the tool prints niwa's reasons and still looks for the name. It says there was
+nothing to remove only when niwa's list could be read and held none of that name; otherwise a
+session may be running, and it says what the list shows. Two of niwa's reasons don't mean
+that nothing was started. `session-unknown` comes after niwa has launched the session, so the
+tool says Claude Code may still be running it, that niwa can't stop it and that a person has
+to end it. `failed` is niwa's word for any other error, before the launch or after it. After
+that one, as after a dispatch that was cut short or gave no readable answer, the tool says
+only that niwa lists none, since one may be running unlisted. Whenever no session can be
+found, the exit is 2. A signal that
+comes before the dispatch starts no session, so there's none to remove. On every other way out, `SIGINT`,
 `SIGTERM` and `SIGHUP` included, the tool releases every `hold.sh`, runs `niwa stop` and
 `niwa cleanup` on that one id, closes bunki-core's input and removes its folder. Before
 either verb it reads the session back from niwa and goes on only when the id and the name
 both match. A list niwa can't give is read again for ten seconds, because giving up on it
 leaves the session running; after that the tool says the list couldn't be read, not that the
-session isn't in it.
+session isn't in it. An answer with no row for this workspace, or one whose state isn't `ok`,
+counts as one niwa can't give, because niwa then leaves out that workspace's sessions.
 
 A program that starts with every session, such as one that archives it, can still be using
 the instance when the cleanup runs, and niwa then refuses. The tool waits for that one
 refusal and no other: `niwa stop` succeeded, the only reason niwa gives is
 `instance-in-use`, and the id and name have matched again. It then runs the same plain
 `niwa cleanup` about every ten seconds, for at most two minutes, inside the three kept for
-removal; a list niwa can't give just before the last try can add its ten seconds. It ends no process and adds no option. The record says when it had to wait. Any
+removal. The limit is read again after the list, so a list niwa was slow to give adds no try
+after it. It ends no process and adds no option. The record says when it had to wait. Any
 other reason, one beside it, or an answer the tool doesn't recognise stops it at once.
 
 When niwa refuses for good, or the two minutes run out, the tool prints the id, what niwa
-says is in the way and the plain `niwa cleanup -- <id>`, and exits 2. It never prints
+says is in the way and the plain `niwa cleanup -- <id>`, and exits 2. It says the removal
+wasn't confirmed, not that the session is still there, because niwa may have removed it and
+been cut off before it answered. It never prints
 niwa's option that discards unpushed work, and it leaves out niwa's advice to end a process
 by hand. Tests against the stand-in niwa cover a refusal that clears, one that doesn't, a
 different refusal, and niwa's own form of the name.

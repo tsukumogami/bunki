@@ -143,7 +143,10 @@ func numbers(version string) []int {
 // the last line of its own conversation record that gives one.
 func (h *hand) claudeVersion() (string, error) {
 	missing := errors.New("the session's conversation record doesn't say which Claude Code ran it")
-	if h.session.id == "" || h.session.path == "" {
+	if h.session.id == "" {
+		return "", errors.New("no session's id is known to read Claude Code's version by")
+	}
+	if h.session.path == "" {
 		return "", missing
 	}
 	f, err := os.Open(transcript.RecordPath(h.claudeHome, h.session.path, h.session.id))

@@ -16,8 +16,11 @@
 # Needs: go, git, niwa and koto; Claude Code signed in, with shirabe installed.
 # Exit: 0 every step passed; 1 a step failed, and the record says which; 2
 # anything else. After a 2 the record is new only when the session couldn't be
-# removed. When the steps couldn't be run, a signal ended them or the record
-# couldn't be written, the earlier one is left as it was.
+# removed. When the steps couldn't be run, a signal ended them, the command
+# can't tell which Claude Code ran the session or the record couldn't be
+# written, the earlier one is left as it was.
+#
+# The command limits its own time. Building it, which comes first, has no limit.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)

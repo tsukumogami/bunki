@@ -92,6 +92,7 @@ func newBench(t *testing.T) *bench {
 		{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "one"}} {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = checkout
+		cmd.Env = append(os.Environ(), "HOME="+l.Home)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
@@ -170,10 +171,16 @@ func (b *bench) listed(id, dispatch, name, path string) map[string]any {
 	return map[string]any{"session": s, "exists": "yes", "has_instance": true, "created": "2026-11-30T10:00:00Z"}
 }
 
-func (b *bench) setList(rows []map[string]any) {
+func (b *bench) setList(rows []map[string]any) { b.setListIn("ok", rows) }
+
+// unreadable has niwa answer that it can't read the workspace's sessions.
+func (b *bench) unreadable() { b.setListIn("sessions-unreadable", []map[string]any{}) }
+
+func (b *bench) setListIn(state string, rows []map[string]any) {
 	b.t.Helper()
 	doc, err := json.Marshal(map[string]any{"schema": "niwa.session.list/v1", "sessions": rows,
-		"workspaces": []map[string]any{{"root": b.l.Workspace, "names": []string{fixture.WorkspaceName}, "state": "ok"}}})
+		"workspaces": []map[string]any{{"root": filepath.Join(b.l.Root, "elsewhere"), "names": []string{}, "state": "root-missing"},
+			{"root": b.l.Workspace, "names": []string{fixture.WorkspaceName}, "state": state}}})
 	if err != nil {
 		b.t.Fatal(err)
 	}
