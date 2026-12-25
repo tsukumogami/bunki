@@ -7,7 +7,7 @@
 # line, removes it and writes docs/window-hand-run.md, which a release reads.
 # It takes a few minutes and needs nobody. Run it from an agent session niwa
 # dispatched, in the background: a tool's own time limit would end it before
-# it had removed its session.
+# it had removed its session. It prints each niwa command before it runs.
 #
 # Usage: scripts/hand-run.sh <version> [--instance <folder>]
 #   <version>  the bunki version being prepared, with no leading v

@@ -90,13 +90,14 @@ The list has about fifty entries. Each carries an id, a sentence for people, and
 program resolves. The check reads Go, TypeScript and JavaScript source, `ci.yml` and two
 `package.json` files, on every pull request, inside a job a release needs green.
 
-#### Chosen: one Markdown file, read by a Go command in the `core` job
+#### Chosen: one Markdown file, read by a Go command in the `snapshot` job
 
 `docs/window-list.md` is ordinary Markdown: a heading per group, a heading per entry whose
 text is the id, a sentence or two, and proof lines in a fixed form.
-`core/tools/windowlist` parses it and the tests it names. It runs as a step of `core
-(ubuntu-latest)`, which `prepare-release.yml` already requires and which runs on drafts,
-beside `readonlycheck`, a check of the same kind.
+`core/tools/windowlist` parses it and the tests it names. It runs as a step of `snapshot`,
+which `prepare-release.yml` already requires, which runs on drafts, and which waits for no
+other job. `core`, where the listed Go tests run, waits for `ui`: anything that skipped `ui`
+would skip the tests and, had the check run there too, the check with them.
 
 This differs from the first idea of a shell script under `scripts/`. Finding where one
 test starts and ends needs a parser for Go, which the standard library has, and careful
@@ -234,7 +235,7 @@ because `go test ./...` must never be able to start a real Claude.
 **Chosen: a Markdown list checked by a Go command, per-test fingerprints, a bash release
 check, and a Go command that runs the hand steps.**
 
-`docs/window-list.md` holds every entry. On every pull request `core (ubuntu-latest)` runs
+`docs/window-list.md` holds every entry. On every pull request the `snapshot` job runs
 `go run ./core/tools/windowlist`. It fails when an entry has no proof, an id repeats, a
 named test is missing, ambiguous, always skipped or run by no step, or a test's source no
 longer matches its fingerprint. The message carries the entry's words and says which of two
@@ -243,7 +244,7 @@ things to do. With `-refresh`, the same command rewrites the fingerprints and no
 Before a release, a dispatched agent session runs `scripts/hand-run.sh <version>`. It builds
 what it needs, then dispatches one session, takes it through every hand step, removes it,
 and writes `docs/window-hand-run.md`: the time, five versions, the commit, and a result per
-hand step. From the dispatch to the end of the removal takes a few minutes, and never more
+hand step. From bunki-core's first start to its last stop takes a few minutes, and never more
 than ten; the checks and bunki-core's build before it never take more than five. That file
 goes in with a pull request.
 
@@ -278,7 +279,7 @@ commit it names.
 ### Overview
 
 ```
-docs/window-list.md ──> core/tools/windowlist ──> ci.yml: core (ubuntu-latest)
+docs/window-list.md ──> core/tools/windowlist ──> ci.yml: snapshot
         │                  reads test source, package.json, ci.yml
         │ hand: lines
         ├──> core/tools/handrun ──writes──> docs/window-hand-run.md
@@ -291,8 +292,9 @@ docs/window-list.md ──> core/tools/windowlist ──> ci.yml: core (ubuntu-l
 
 It opens with what the list is for, how to change an entry, and what the check can't
 notice: a behaviour that changed while its test still passes, a new thing nobody listed, a
-change in a helper a test calls, a fingerprint refreshed without rewording, and an entry
-deleted with its test. An entry looks like this:
+change in a helper a test calls, a list outside a test that loses rows, a workflow that
+starts for fewer changes, a fingerprint refreshed without rewording, and an entry deleted
+with its test. An entry looks like this:
 
 ```markdown
 ### hold-a-message
@@ -375,6 +377,13 @@ No match, and more than one, are both errors.
   A test with a conditional skip needs a step that sets its variable, names its package and
   has a `-run` pattern that matches it. That is how the end-to-end tests, which need
   `BUNKI_CORE_BIN`, count as run.
+- A job with an `if:` or `continue-on-error` runs nothing for sure, and neither does one that
+  needs such a job, directly or through others.
+
+**Its own step.** The check fails unless a step named "Window list" runs it in a job with no
+`needs:` and no `if:`, after the checkout and the step that sets up Go. A pull request that
+takes the step out doesn't run the check at all, so the check's own tests, which run in
+`core`, read the same `ci.yml` and fail there. Losing both takes two changes.
 
 `ci.yml` is read as text: a job is the block from its two-space key to the next. An
 unexpected shape is an error that says what was looked for.
@@ -407,9 +416,8 @@ exits 2, so the owner has a result to waive.
 
 There's no new record in four cases, and the earlier one stays as it was: when it couldn't
 run the steps, after a signal, when the record couldn't be written, and when it can't read
-which Claude Code ran the session. The last is always so when the dispatch gave no id and no
-session of the name was found, as when niwa refused it, because a record has to name the
-Claude Code it was made with.
+which Claude Code ran the session. The last is always so when the dispatch gave no id, as when
+niwa refused it, because a record has to name the Claude Code it was made with.
 `scripts/hand-run_test.sh` checks the wrapper's exit statuses and signals with a stand-in
 command.
 
@@ -439,8 +447,8 @@ niwa then answers `not-dispatched`, never a false `bound`, and the message says 
 Any of these failing is exit 2 with nothing started. The message says what to put right, and
 holds neither the session's id nor what niwa printed. The checks and bunki-core's build have
 five minutes together, so a program that hangs there can't hold a run nobody watches. That
-limit is apart from the ten minutes below, which count from the dispatch, so the command
-takes fifteen at most. The checks and the build normally take seconds, and only a first build
+limit is apart from the ten minutes below, which count from bunki-core's first start, before
+the dispatch, and hold its last stop too. So the command takes fifteen at most. The checks and the build normally take seconds, and only a first build
 on a machine takes longer. The wrapper's own build of the command comes before all of that
 and has no limit.
 
@@ -450,8 +458,9 @@ That root isn't the folder above, which is inside an instance. bunki takes the r
 session from a row of `niwa workspace list --json`, and the tool reads the same list and
 takes the listed root that holds the folder. An instance is inside its workspace's root, so
 this finds it whichever instance of the workspace the checkout is in. No listed root holding
-the folder is exit 2. The tool then dispatches one session, named `hand-run-` and
-eight random hexadecimal digits, with bunki's own argument list and an environment document
+the folder is exit 2. The tool then dispatches one session, named `bunki-release-check-` and
+eight random hexadecimal digits, so that whoever meets it in a list knows what it is, with
+bunki's own argument list and an environment document
 naming that data folder's plugin, so permission requests reach this bunki-core and no other.
 niwa's own environment is the list `niwarun.Env` keeps, plus `NIWA_CALLER_KEY`. The name is
 printed before the dispatch, and the id with the command that removes it as soon as niwa
@@ -460,6 +469,17 @@ that does. The tool passes `--model opus`, the one argument bunki's own start do
 A test runs bunki's start and the tool's against the stand-in niwa, compares arguments and
 environment and allows that one difference by name, so they can't drift apart. What niwa
 writes on standard error can carry identifiers, so the tool never prints or records it whole.
+
+**Every niwa command is printed before it runs,** whole, with its options, whether the tool
+runs it or asks its bunki-core to. Two arguments are left out and the line says so: the text
+of the first prompt and the calling session's id. The commands are built in one file, and a
+test fails when one is added, or when one has a word such as "force" or "discard" in it. The
+record lists them too, each once, with a placeholder for a folder, a session's id or a name.
+
+**The first refusal ends the run.** When niwa refuses the dispatch, a message or a list of
+sessions, no other form is tried and no later step runs, and the tool says what niwa's reason
+was. The ordinary removal is still made, unless what niwa refused was the removal's own
+command. One refusal is met by the same command again, below, and one constant turns that off.
 
 It never calls `/api/presence`, whose lease would carry the installed app's label, and never
 connects to port 7471. Its bunki-core lists the workspace's other sessions too, so one value
@@ -472,7 +492,8 @@ with a number, it creates `started-<n>`, waits for `release-<n>`, for its folder
 one that came to its own end: without it, step 7 would pass when the message had only waited
 for the command. The first prompt asks the session to run exactly that command when told
 `RUN` and a number, to put one question with two options when told `QUESTION`, and to answer
-any other message `GOT <message>`. A bare number could be taken from inside other text, and
+any other message `GOT <message>`. It also says that niwa can put a line of its own ahead of a
+message it delivers, and that the line changes nothing about the answer. A bare number could be taken from inside other text, and
 step 9 needs a cue of its own. Running the command needs permission, its effect is a file
 the tool can see, and the turn lasts until the tool lets go. A person's own rules can allow
 a command with no request, so a `started-<n>` that appears before the tool allowed it ends
@@ -509,31 +530,42 @@ ended. So a turn counts as over without what was asked for only once the convers
 one more prompt with that message than before it was sent. No card or reply
 within a step's limit is a failure, not a skip.
 
-**Time.** The dispatch and the steps stop at seven minutes, whatever is running, and three are
-kept for removal. A dispatch still going is told to end twelve seconds before that, so that
-the time it's given to end is over by seven minutes too. A removal still going at ten is
-reported like one niwa refused, saying it was cut short. bunki itself allows a removal five
-minutes and a dispatch ten, and source readings put a whole run at four to six. One real
-dispatch and removal, timed before the tool was built, took 58 and 18 seconds, so the split
-stands. The page tells the agent to run the command in the background, since a tool's own
+Several steps pass because something is gone: a request, or the session itself at the end.
+bunki answers even when it couldn't read niwa's list, with a problem and no sessions, so such
+a look counts as unread and is taken again. When the last look of a step was one, the step
+fails, saying that bunki couldn't read the list or the conversation.
+
+**Time.** The clock starts at bunki-core's first start. The dispatch and the steps stop at
+seven minutes, whatever is running, and three are kept for the removal and bunki-core's last
+stop. A dispatch still going is told to end twelve seconds before that, so that the time it's
+given to end is over by seven minutes too. The removal ends twenty seconds before ten, which
+is what bunki-core is given to stop. One still going then is cut off and reported like one
+niwa refused, saying it didn't finish in time. That can happen to a cleanup that is only slow:
+bunki itself allows one five minutes, and here it has under three. The limit stays, because a
+run nobody watches has to end; niwa may still have removed the session, so the tool says that
+the removal wasn't confirmed and prints the plain cleanup to run again. bunki allows a dispatch ten minutes, and source
+readings put a whole run at four to six. One real dispatch and removal, timed before the tool
+was built, took 58 and 18 seconds, so the split stands. The page tells the agent to run the command in the background, since a tool's own
 time limit would kill it before it cleans up.
 
-**Removal.** The session's id is kept from the moment niwa prints it. niwa makes a slug of
-the name it's given, so `hand-run-5b35fb10` is listed as `hand_run_5b35fb10-` and the
-instance's own suffix. If the dispatch is cut short, the session is looked up by that form,
-the whole slug and one suffix, and only a single match is taken. A dispatch that is cut short
+**Removal.** The session's id is kept from the moment niwa prints it, and only that id is ever
+stopped or removed. niwa makes a slug of the name it's given, so
+`bunki-release-check-5b35fb10` is listed as `bunki_release_check_5b35fb10-` and the instance's
+own suffix.
+
+With no id, the tool runs neither `niwa stop` nor `niwa cleanup`. A name alone doesn't show
+that a session is this run's, so it isn't looked up. The tool says how the name would start in
+niwa's list and how to remove the session by its id, and exits 2. A dispatch that is cut short
 is told to end with `SIGTERM` and given twelve seconds before it's killed, because niwa takes
-back a half-made instance on that signal and allows itself ten. When niwa refuses the
-dispatch, the tool prints niwa's reasons and still looks for the name. It says there was
-nothing to remove only when niwa's list could be read and held none of that name; otherwise a
-session may be running, and it says what the list shows. Two of niwa's reasons don't mean
-that nothing was started. `session-unknown` comes after niwa has launched the session, so the
-tool says Claude Code may still be running it, that niwa can't stop it and that a person has
-to end it. `failed` is niwa's word for any other error, before the launch or after it. After
-that one, as after a dispatch that was cut short or gave no readable answer, the tool says
-only that niwa lists none, since one may be running unlisted. Whenever no session can be
-found, the exit is 2. A signal that comes before the dispatch starts no session, so there's
-none to remove. On every other way out, `SIGINT`, `SIGTERM` and `SIGHUP` included, the tool
+back a half-made instance on that signal and allows itself ten. When niwa
+refuses the dispatch, the tool prints niwa's reason and says there should be no session. Two reasons don't mean that. `session-unknown` comes after niwa has launched the
+session, so the tool says that Claude Code may still be running it where niwa can't stop it,
+and that it then has to be ended by hand. `failed` is niwa's word for any other error, before
+the launch or after it. After that one, as after a dispatch that was cut short or gave no
+readable answer, the tool says a session may be left. A signal that comes before the dispatch
+starts no session, so there's none to remove.
+
+On every other way out, `SIGINT`, `SIGTERM` and `SIGHUP` included, the tool
 releases every `hold.sh`, runs `niwa stop` and `niwa cleanup` on that one id, closes
 bunki-core's input and removes its folder. Before either verb it reads the session back from
 niwa and goes on only when the id and the name both match. A list niwa can't give is read
@@ -547,7 +579,8 @@ the instance when the cleanup runs, and niwa then refuses. The tool waits for th
 refusal and no other: `niwa stop` succeeded, the only reason niwa gives is
 `instance-in-use`, and the id and name have matched again. It then runs the same plain
 `niwa cleanup` about every ten seconds, for at most two minutes, inside the three kept for
-removal. The limit is read again after the list, so a list niwa was slow to give adds no try
+removal. One constant, `repeatCleanup`, turns this off, and the run then ends at that refusal
+as at any other. The limit is read again after the list, so a list niwa was slow to give adds no try
 after it. It ends no process and adds no option. The record says when it had to wait. Any
 other reason, one beside it, or an answer the tool doesn't recognise stops it at once.
 
@@ -585,6 +618,13 @@ Written by scripts/hand-run.sh. Only a `waived` block is added by hand.
 - shirabe: 0.78.0
 - claude code: 2.1.358
 
+## Commands
+
+Each niwa command the run gave, or asked its bunki-core to run, once. What names a folder, a session or a text of its own has a placeholder.
+
+- `niwa --version`
+- `niwa stop --json -- <session id>`
+
 ## Results
 
 - hold-a-message: pass
@@ -597,7 +637,9 @@ Written by scripts/hand-run.sh. Only a `waived` block is added by hand.
 ```
 
 `date` is the UTC time the steps were over, to the second. The release check counts the
-record's age from it, so it reads no other form there. `waived on` is a day.
+record's age from it, so it reads no other form there. `waived on` is a day. The commands are
+there for a person to read; the check only refuses a record without any, or with a line that
+isn't one or has a folder or a session's id in it.
 
 ### The release check: `scripts/check-window-record.sh`
 
@@ -652,14 +694,14 @@ record.
 
 ### Where they run
 
-`ci.yml`, in `core (ubuntu-latest)`, after the read-only checks. `core (macos-latest)`
-shares these steps, so the step has the condition the format check has:
+`ci.yml`, in `snapshot`, right after Go is set up:
 
 ```yaml
-      # Every entry of docs/window-list.md names a check that exists, runs here
-      # and hasn't changed since the entry was last read against it.
+      # Every entry of docs/window-list.md names a check that exists, runs in
+      # this workflow and hasn't changed since the entry was last read against
+      # it. It's here and not in core because this job waits for no other, so
+      # it still runs when the job holding the listed tests is skipped.
       - name: Window list
-        if: runner.os == 'Linux'
         run: go run ./core/tools/windowlist
 ```
 
@@ -667,13 +709,19 @@ The `skeleton` job's list of files that must be present gains each new document 
 the change that adds it. `CLAUDE.md`'s command list, which mirrors these steps, gains the same
 line.
 
-`prepare-release.yml` gains a job, and `release` waits on both:
+`prepare-release.yml` gains two jobs. The first, `commit`, settles which commit the run is
+about: the `commit` input, or else the tip of `ref`, read once. It gives out a full sha or
+fails, since `release` would take an empty one for the tip, and it refuses a `tag` that isn't
+`v` and the version. The README's check, the record's check and `release` all take the commit
+from it, so a merge while they run can't put an unchecked commit under the tag. The second
+checks the record:
 
 ```yaml
   # What hosted tests can't show was tried by hand in the last 7 days: the
   # record in docs/window-hand-run.md covers this minor version of bunki and
   # Claude Code's newest one. A newer niwa, koto or shirabe is a warning.
   window-record:
+    needs: commit
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -681,7 +729,7 @@ line.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.commit || inputs.ref }}
+          ref: ${{ needs.commit.outputs.sha }}
           persist-credentials: false
 
       - name: The window's hand part is current
@@ -691,11 +739,13 @@ line.
         run: bash scripts/check-window-record.sh "$VERSION"
 
   release:
-    needs: [readme-version, window-record]
+    needs: [commit, readme-version, window-record]
 ```
 
-`release-required-checks.yml` runs both scripts' tests and gains `docs/window-list.md` and
-`docs/window-hand-run.md` in its paths. `release-preflight.sh` calls the script first when
+`release-required-checks.yml` runs both scripts' tests, and a test of the commit job's
+script, and gains `docs/window-list.md` and `docs/window-hand-run.md` in its paths. The tests
+write records of their own, so a record a pull request changes is checked only when a release
+is cut. `release-preflight.sh` calls the script first when
 `RELEASE_VERSION` is set and prints a note when it isn't. With no `RELEASE_COMMIT`, or an
 empty one, it gives the script the sha of `HEAD`, as a release of the branch's tip does. It
 always gives a commit, because without one the script reads the work tree, where a record
@@ -778,15 +828,14 @@ prompt is fixed text. The credential for its bunki-core stays in memory, the dat
 readable only by its user, and the port is on 127.0.0.1.
 
 **Removing sessions.** Removing the wrong one would destroy someone's work. The tool acts on
-one id, taken from its own dispatch or from the single match on a name with random digits.
-It reads the session back and checks both before acting. niwa's own rule is a second
+one id, the one its own dispatch returned, and without it stops and removes nothing. It reads the session back and checks both before acting. niwa's own rule is a second
 guard: an agent caller can't stop or remove a session outside those it dispatched, which is
 why only an agent session may run this. The one-id rule covers messages, interrupts and
 answers too. `niwa cleanup` refuses unpushed work, and the tool never overrides that or prints
 how. As with any dispatch, niwa first clears away sessions that already finished.
 
 **What gets published.** The record goes into a public repository. It holds versions, a
-commit, entry ids and results. A failure's text is written by the tool from fixed sentences
+commit, the niwa commands with placeholders, entry ids and results. A failure's text is written by the tool from fixed sentences
 and never quotes the conversation, a path, a workspace or a session's name. A waiver is
 written by a person, who knows it's public.
 
@@ -825,7 +874,7 @@ means to get past the check is out of scope.
 
 ### Mitigations
 
-- The failure gives the one command, and the stale fingerprint turns `core` red on `main`,
+- The failure gives the one command, and the stale fingerprint turns `snapshot` red on `main`,
   which a release needs green, so it can't slip into one.
 - A hand run takes minutes and no person, and the warning names both versions, so a releaser
   who wants the newest niwa, koto or shirabe tried can ask for a run first.

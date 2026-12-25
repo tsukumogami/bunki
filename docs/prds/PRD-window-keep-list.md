@@ -86,8 +86,8 @@ broken.
   changed, so that my pull request isn't stuck.
 - As a releaser, when the hand part is more than 7 days old or wasn't done on the latest
   minor version of Claude Code, which the release is held to, I want to be told so before a
-  draft exists, and what to run, so that an agent session can run it in about ten minutes
-  and the release can go ahead.
+  draft exists, and what to run, so that an agent session can run it within a quarter of an
+  hour and the release can go ahead.
 - As bunki's owner, on the day of an urgent fix, I want to let one release out with a
   hand check known to fail, writing what fails and what it means for a person, so that
   the next release stops again until it's fixed or decided on afresh.
@@ -144,12 +144,15 @@ started the session.
   every hand step passed; at least one failed; it couldn't run, or couldn't clean up.
 - **R14.** The command removes every session it started, on failure and interruption
   too, and no other session. If one can't be removed, it says which and how to remove it,
-  and doesn't report a pass.
+  and doesn't report a pass. It knows its session by the id niwa gave when it started it.
+  With no id it removes nothing, and says what name to look for.
 - **R15.** The command never talks to the installed bunki, uses its port or data folder,
-  or sends anything to a session it didn't start.
+  or sends anything to a session it didn't start. It prints each niwa command before it
+  runs, and the first one niwa refuses ends its steps.
 - **R16.** The command writes the record's content itself: the UTC time its steps were
   over, to the second, the versions of niwa, koto, shirabe, Claude Code and bunki, the bunki
-  commit, and a result for each hand step. bunki's version exists only in the release's
+  commit, the niwa commands it ran, with nothing in them that names a folder or a session,
+  and a result for each hand step. bunki's version exists only in the release's
   tag, so whoever runs the command gives it the version being prepared, and the record says
   the hand part was done for that one.
 - **R17.** The repository holds that dated record. Git history keeps the earlier ones.
@@ -195,8 +198,9 @@ started the session.
 ### Non-functional
 
 - **R27.** The hand part takes fifteen minutes at most: up to five for its checks and for
-  building bunki-core, then up to ten from the dispatch, removing the session included. It
-  stops itself at each limit.
+  building bunki-core, then up to ten from bunki-core's first start to its last stop, removing
+  the session included. It stops itself at each limit. Building the command itself comes first
+  and isn't counted.
 - **R28.** The scripts and tools use only bash or Go's standard library, as the
   repository's others do, and each has a test that runs in continuous integration.
 - **R29.** The feature changes nothing about what the window does or how it looks.
@@ -236,9 +240,9 @@ The check:
 
 The hand part:
 
-- [ ] Run by a dispatched agent session with no screen, it ends within fifteen minutes: five
-      at most for its checks and bunki-core's build, and ten at most from the dispatch to the
-      end of the session's removal.
+- [ ] Run by a dispatched agent session with no screen, it ends within fifteen minutes of
+      being built: five at most for its checks and bunki-core's build, and ten at most from
+      bunki-core's first start to its last stop, after the session's removal.
 - [ ] A run where every step passes, one where a step fails, and one with a tool missing
       end with three different exit statuses.
 - [ ] A step that never finishes is stopped in time for the removal, its session is
@@ -249,6 +253,9 @@ The hand part:
       still removes that session.
 - [ ] When its session can't be removed, it prints the session's id and the command that
       removes it, and the exit status isn't the passing one.
+- [ ] When niwa starts a session and gives no id for it, it asks niwa to stop or remove
+      nothing, and says what name to look for.
+- [ ] When niwa refuses a command, no other form of it is tried and no later step runs.
 - [ ] With the installed bunki running, the command uses another port, the installed page
       still answers afterwards, and the installed data folder holds nothing from the run.
 - [ ] Its output holds the time in UTC, the five versions, the bunki commit and one result for

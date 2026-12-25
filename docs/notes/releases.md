@@ -13,7 +13,10 @@ reusable release workflow, which refuses unless every job of `ci.yml` is
 green on the release commit (the `required-checks` list), then tags the
 commit `v<version>` with the notes as the tag's message and pushes the tag
 with the secret `RELEASE_PAT` (a tag pushed with github.token starts no
-workflow). bunki has no `.release/set-version.sh`: the version lives only in
+workflow). Which commit that is, the job `commit` settles once, first: the one
+the dispatch names, or else the branch's tip at that moment. Every later job
+takes it from there. The job also refuses a tag that isn't `v` and the version.
+bunki has no `.release/set-version.sh`: the version lives only in
 the tag, so the push carries no commit, which main's branch protection would
 refuse. Before that call, the job `readme-version` runs
 `scripts/check-readme-version.sh` on the commit being released with a
@@ -52,9 +55,12 @@ before a draft exists, about the commit being released, so a record nobody has
 merged doesn't count. To make a new record, a dispatched agent session runs
 `scripts/hand-run.sh <version>`, and the file it writes is merged. It takes
 fifteen minutes at most: up to five for its checks and bunki-core's build, then
-up to ten from the dispatch, removing its session included. It stops itself at
-each limit; compiling the command itself comes first and has none. "The hand
-run" in [core-tests.md](core-tests.md) says how it works.
+up to ten from bunki-core's first start to its last stop, removing its session
+included. It stops itself at each limit; compiling the command itself comes
+first and has none. "The hand run" in [core-tests.md](core-tests.md) says how it
+works, and lists every command it can give niwa. A new command there, or a new
+option on one of them, needs its own go-ahead from the maintainer before it's
+used.
 
 The first release of a minor version needs a hand run of its own. Run
 `scripts/hand-run.sh <version>` with the new version on the code to be
@@ -69,8 +75,9 @@ the record's own pull request, which stops nothing.
 `scripts/check-release-required-checks.sh` on any pull request that changes
 a workflow, `scripts/`, the README, the release extension, the window's list
 or its hand-run record, so a renamed `ci.yml` job can't silently refuse every
-release, and tests it, the preflight, the README's version check and the
-record's. The dispatch takes `dry-run: true` to check everything, the README's
+release, and tests it, the preflight, the job that settles the commit, the
+README's version check and the record's. Those tests write records of their own:
+a record a pull request changes isn't checked there. The dispatch takes `dry-run: true` to check everything, the README's
 version and the hand-run record included, and tag nothing.
 
 ## The release workflow

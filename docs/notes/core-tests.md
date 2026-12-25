@@ -285,6 +285,92 @@ from the checkout and the plugin's own hook. `standIn` in `standin_test.go`
 plays the session: it watches `calls.log`, and writes the conversation and
 status records and raises the requests a session would. One subtest compares
 the dispatch with the one bunki's own start makes, so a change to bunki's
-arguments or environment has to be made in `dispatchArgs` too. A change to a
+arguments or environment has to be made in `dispatchCommand` too. A change to a
 step needs its line in the list, `standIn` and the design's table read with it.
+`TestUnreadIsNotGone` gives each step that passes because something is gone a
+list or a conversation bunki couldn't read.
 `scripts/hand-run_test.sh` tests the script with a stand-in `go` and command.
+
+### Every command it can run
+
+`commands.go` builds every niwa command below, and `TestCommands` fails when one
+is added or changed. A new command or option needs its own go-ahead first; see
+[releases.md](releases.md). Each is printed before it runs. In these, `<id>` is
+the session id this run's own dispatch returned, and no other.
+
+The program itself runs:
+
+- `niwa --version`
+- `niwa authority check --json --session <the calling session's id> -C <folder>`
+- `niwa workspace list --json`
+- `niwa dispatch --detach --json --interactive --keep-alive=false --permission-mode default --environment - --model opus --name bunki-release-check-<8 hex digits> -- <the first prompt>`,
+  once
+- `niwa sessions --json`, before the stop and before each cleanup
+- `niwa retask --json -- <id> PONG`, once, while bunki-core is stopped
+- `niwa stop --json -- <id>`, once
+- `niwa cleanup --json -- <id>`, and again only while niwa answers that a program
+  still uses the instance: every ten seconds, for two minutes at most.
+  `repeatCleanup` turns the repeat off.
+- `koto version`, and `git status` and `git rev-parse HEAD` in the checkout
+- `go build -buildvcs=false -o <its folder>/bunki-core ./core/cmd/bunki-core`
+
+The dispatch's environment document has two fields: `path`, the folders of the
+search path, and `plugin_dirs`, the one plugin folder in this run's data folder.
+A test fails when a third is added, or when bunki-core's credential is in the
+document or in that folder.
+
+The bunki-core it starts, on a free port and never 7471, runs:
+
+- `niwa sessions --json bunki-version-probe`, from `/`, and `niwa sessions --json`,
+  by itself, whenever it needs them
+- `niwa workspace list --json`, when it starts with a held message left from
+  before
+- `niwa retask --json -- <id> <text>`, for `RUN <number>`, `QUESTION`, `NEXT` and
+  `PING1` to `PING4`, each only because this run sent or held that message.
+  `PING1` is held, so bunki-core tries it again after niwa answers that the
+  session is busy: that's the feature the step is about, not another form of a
+  refused command.
+- `niwa retask --json --interrupt -- <id> PING3`. This is the only command that can
+  carry `--interrupt`: `interruptCommand` builds what's printed, and only the
+  step `interrupt` asks for it.
+- `koto session list --steps --execution-dir <the session's folder>`, or without
+  `--steps` for a koto that doesn't have it
+- `koto decisions open --person owner --at anchor-<id> --format v1`
+- `koto wait show --harness-session <id> --format v1`
+- `koto session mode get <id>`
+
+It runs koto only when this run asks for the session's steps, needs, wait or
+mode, and every one of those only reads. It has other niwa and koto commands,
+which no route this run calls leads to: its own `dispatch` and `cleanup`,
+`niwa lineage list`, and making a workspace. It has no `niwa stop`. The two koto
+commands that write, `session mode lease` and `session mode launch`, need a page
+that says a person is there, and this run never does. `TestRun` reads the calls
+the fake niwa and koto were given, with other sessions in niwa's list, and fails
+when one writes to koto or names another session.
+
+Neither starts `claude`. niwa does, for the session.
+
+### How it keeps to its own session
+
+`start` takes the id from niwa's answer to the dispatch and keeps it in
+`hand.session`. Every message goes through `send` or `restart`, which take it
+from there. `remove` gives only that id to `stopCommand` and `cleanupCommand`,
+and before each `confirmed` reads niwa's list and wants one session under both
+the id and the name. With no id, `nameless` says what to look for, and neither
+command runs. None of the commands has a force, discard, kill, reap or destroy
+in it.
+
+The first command niwa refuses ends the run: `refuse` keeps `runSteps` from
+trying another step, and no other form is sent. `remove` still runs then. It
+ends at the first refusal of its own, but for the cleanup's repeat, and `leave`
+says what is left to do.
+
+A signal (`SIGINT`, `SIGTERM` or `SIGHUP`) ends the steps through `untilSignal`,
+and `carryOut` still removes the session, under a context the signal doesn't
+end. No record is written. A dispatch under way is told to stop, and niwa takes
+back what it had half made. The time limit does the same to the steps, seven
+minutes after bunki-core's first start: the removal has until 9:40, and a record
+is written with the steps not reached as failed. A removal that isn't over then
+is cut off, and `leave` prints the session's id and the commands that remove it.
+`SIGKILL` can't be answered: the session stays, and its name and id are the last
+thing printed about it.

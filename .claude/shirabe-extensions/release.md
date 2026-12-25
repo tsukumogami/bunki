@@ -43,8 +43,9 @@ of it:
 - 0: every step passed. Merge the record.
 - 1: a step failed, and the record says which.
 - 2: it couldn't run the steps, remove its session or write the record. It
-  prints which, and the command that removes a session it left. The record is
-  new only when the session was what couldn't be removed.
+  prints which, and the commands that remove a session it left, or, when niwa
+  never gave that session's id, the name to look for in niwa's list. The record
+  is new only when the session was what couldn't be removed.
 
 The record has to be merged and the release cut within 7 days of the run. A
 failed step blocks the release unless the owner waives it, for that one version

@@ -414,9 +414,9 @@ couldn't tell the workflow.
 
 Open a session and read what it was asked and what it wrote back, with the time of each, latest
 first. When a permission request the window shows is allowed, denied, declined, or ended in the
-session, a line there says which, for the newest 200 of that session, until bunki is quit or 256
-other sessions have had such lines since. A request nobody answers for 45 minutes goes back to the
-session's terminal and leaves no line.
+session, a line there says which (none for one that goes back to the terminal after 45 minutes),
+for the newest 200 of that session, until bunki is quit or 256 other sessions have had such lines
+since.
 
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" f3994e423505
 - test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, newest first" b96e576c1a5f
@@ -649,10 +649,10 @@ later.
 ### read-what-is-asked
 
 Before answering a permission request, read which tool the session wants to use and the whole of
-what it would do, with a warning when that touches bunki's own files. For a command, that includes
+what it would do, with a warning when that touches bunki's own files; a long one says how much
+isn't shown yet, and can't be allowed until all of it has been. For a command, that includes
 whether it runs outside the sandbox or in the background, its time limit and what the session says
-it's for; for a command, a new file or an edit, it includes any part bunki doesn't know. A long
-request says how much of it isn't shown yet, and can't be allowed until all of it has been.
+it's for; for a command, a new file or an edit, it includes any part bunki doesn't know.
 
 - test: `core/internal/permreq/permreq_test.go` "TestCardText" a45d77c3c21d
 - test: `core/internal/permreq/edittext_test.go` "TestEditCardText" 0669c992cd08
