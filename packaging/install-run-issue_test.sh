@@ -13,7 +13,8 @@
 # - a run started again is reported with the attempt it speaks of;
 # - a label that's gone or refused doesn't stop the issue;
 # - text a job could have made up is never written;
-# - the names the script looks for are the workflow's.
+# - the names the script looks for are the workflow's;
+# - in the workflow, only the scheduled job may write anything.
 #
 # Needs jq.
 #
@@ -394,6 +395,17 @@ done
 grep -Fxq '    name: published-install (${{ matrix.os }})' "$workflow" || fail "the jobs have another name"
 grep -Fxq '        os: [ubuntu-24.04, macos-latest]' "$workflow" || fail "the systems are others"
 grep -Fxq 'systems="ubuntu-24.04 macos-latest"' "$script" 2> /dev/null || fail "the script looks for other systems"
+
+case_name="who may write"
+# part <job>: the job's lines in the workflow.
+part() { awk -v job="  $1:" '/^  [a-z-]+:$/ { on = ($0 == job) } on' "$workflow"; }
+[ "$(sed -n '/^permissions:$/,/^$/p' "$workflow")" = $'permissions:\n  contents: read' ] || fail "the workflow's own permissions are more than contents: read"
+[ -n "$(part published-install)" ] || fail "the workflow has no job published-install"
+! part published-install | grep -q 'permissions:' || fail "the install jobs set permissions of their own"
+[ "$(grep -c ': write' "$workflow")" -eq 1 ] || fail "more than one write permission is given"
+part tell-maintainers | grep -Fxq '      issues: write' || fail "tell-maintainers can't write issues"
+# shellcheck disable=SC2016 # the workflow's own expression, unexpanded
+part tell-maintainers | grep -Fxq '    if: ${{ always() && github.event_name == '"'schedule'"' }}' || fail "tell-maintainers isn't held to the schedule"
 
 [ "$status" -ne 0 ] || echo "install-run-issue_test: every check passed"
 exit "$status"
