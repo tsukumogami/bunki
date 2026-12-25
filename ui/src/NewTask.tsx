@@ -998,8 +998,9 @@ export const CUT_SHORT =
   "This session started. bunki stopped waiting for the rest of niwa's output, so some of its warnings may be missing.";
 
 // StartWarningsView shows what niwa warned of as it started a session, and
-// that some of it may be missing, until the person dismisses it. Each line is a text child, so nothing in it is
-// markup or a link. It takes the look of the notice a removal leaves.
+// that some of it may be missing, until the person dismisses it. Each line is
+// a text child, so nothing in it is markup or a link. It takes the look of the
+// notice a removal leaves.
 export function StartWarningsView({ warnings, onDismiss }: { warnings: StartWarnings; onDismiss: () => void }) {
   return (
     <section className="remove-notice" aria-label="Warnings from the start">

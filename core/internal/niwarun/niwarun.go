@@ -26,9 +26,9 @@ import (
 
 // KillWait is how long a run waits for niwa's process group to end after
 // it's killed, how long it reads on once niwa has ended by itself with an
-// output still open, and how long a streaming run waits for the pipe its group holds
-// once niwa, sent SIGKILL, has been waited for; RunGrace, ShutdownLimit and
-// MakeShutdownLimit in core/internal/api/runs.go and STOP_TIMEOUT_MS and
+// output still open, and how long a streaming run waits for the pipe its group
+// holds once niwa, sent SIGKILL, has been waited for; RunGrace, ShutdownLimit
+// and MakeShutdownLimit in core/internal/api/runs.go and STOP_TIMEOUT_MS and
 // MAKE_STOP_TIMEOUT_MS in desktop/src/main/core.ts count on it.
 const KillWait = 500 * time.Millisecond
 
