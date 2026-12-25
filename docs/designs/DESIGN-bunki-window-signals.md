@@ -185,6 +185,8 @@ Each tick stats the file. When it moved, the new lines go through a fixed table
 One that becomes due while it runs is run once more. Trees a line names go to the
 front, except that every second free slot takes the read that has been due the
 longest, so lines about one tree can't hold the others back.
+The rest bunki keeps after a slow needs read doesn't hold back a read a line asks
+for; it goes on holding back the others.
 
 There are three outcomes for a name. One that bunki shows marks its own reads. One
 whose anchors are given and all belong to trees bunki doesn't show marks
@@ -444,8 +446,11 @@ bytes. The leading newline keeps a line cut short from swallowing the next.
 - `id`: time, process and counter, so no two lines are alike.
 - `anchors`: every anchor that holds the session; an anchor names itself; empty
   when none is found.
-- `above`: for `question` and `session`, the anchors further up the dispatcher
-  records. A dispatched session's question shows in its dispatcher's tree too.
+- `above`: for `question` and `session`, every other anchor whose list of open
+  questions can hold the change: those further up the dispatcher records, those
+  above an anchor whose run took this one's over, and those of a session or
+  anchor the question waits on. A dispatched session's question shows in its
+  dispatcher's tree too.
 - `dir`: the session's execution folder in the form `--execution-dir` compares,
   or null.
 - `more`: true when the line doesn't name everything.
@@ -458,7 +463,7 @@ but a line with `more` follows every cut.
 
 | Kind | Noted when |
 |------|------------|
-| `question` | a decision's record is written, pulled or repaired; names the session written to and the raiser |
+| `question` | a decision's record is written, pulled or repaired, or a question's content is written, which can come after the raise; names the session written to and the raiser |
 | `wait` | a wait is recorded or ended, or its pointer written |
 | `mode` | a mode file changes in more than a lease's end |
 | `step` | a session moves, rewinds or is cancelled |
