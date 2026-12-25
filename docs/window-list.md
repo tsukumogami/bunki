@@ -155,7 +155,7 @@ to remove a session, Escape cancels that and Tab keeps to its two answers.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" a12678a103c9
-- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area" f5dd756e2d83
+- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area" 0f4193b20574
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" db4c35f9dca7
 - test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
 
@@ -204,11 +204,11 @@ rest, a session with no role among these whatever it started.
 
 ### switch-to-flat-list
 
-Show the sessions as one list, newest first, in place of the tree, and go back. The choice is
-kept the next time the window opens.
+Press one button to show the sessions as one list, newest first, in place of the tree, and press
+it again to go back. The choice is kept the next time the window opens.
 
-- test: `ui/test/rail.test.tsx` "the control switches between the tree and one flat run, and says which is chosen" 4a0e8d2e1c14
-- test: `desktop/test/installed.test.mjs` "the rail opens as a tree, keeps Flat across a reload, and reads any other stored value as Tree" 7347137a2260
+- test: `ui/test/rail.test.tsx` "the control switches between the tree and one flat run, and says which is chosen" 8837e337d0c7
+- test: `desktop/test/installed.test.mjs` "the rail opens as a tree, keeps Flat across a reload, and reads any other stored value as Tree" fb235e6f7fe5
 
 ### fold-a-branch
 
