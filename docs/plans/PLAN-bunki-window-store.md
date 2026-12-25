@@ -8,8 +8,8 @@ split_rationale: |
   bunki#261, bunki#273 and bunki#292 have to merge before the step that tells
   the holders of requests and questions which conversations are open, and
   before the step that moves the cards; the list of what the window does today
-  has to be merged with its checks before a page file changes, but for one new
-  test file in step 8; and bunki-core
+  has to be merged with its checks before what the page draws changes; and
+  bunki-core
   has to open the session manager, and bunki#231 has to be done, before its
   sessions can be shown. One pull
   request can't sit on both sides of a gate. Each step also ships alone and
@@ -449,9 +449,9 @@ This one is about a claim, and holds from the start:
 
 ### Gate: window-list-and-page-work
 
-**Before**: Issue 14, Issue 15, Issue 16, Issue 17, Issue 18, Issue 19, Issue 20, Issue 21
+**Before**: Issue 16, Issue 17, Issue 18, Issue 19, Issue 20, Issue 21
 
-**Condition**: the list of what the window does today, which bunki#286 brings, is merged with its checks, and the window's page work and cards now in open pull requests have landed, the card for a terminal session's question among them. The design has every page step wait for this, the new unused files included. No core step does: step 8 adds a page test file, `ui/test/tops.test.ts`, and changes none.
+**Condition**: the list of what the window does today, which bunki#286 brings, is merged with its checks, and the window's page work and cards now in open pull requests have landed, the card for a terminal session's question among them. Steps 14 and 15 don't wait: they add new files the page doesn't use yet, and the few existing files step 14 changes are in none of those pull requests. If bunki#286 merges after step 14, there's no list for that step to refresh. No core step waits either: step 8 adds a page test file, `ui/test/tops.test.ts`, and changes none.
 
 ### Issue 14: feat(ui): read the feed once for all windows in a shared worker
 
@@ -769,7 +769,7 @@ graph TD
 
 **Legend**: Green = done, Blue = ready, Yellow = blocked
 
-The gates aren't drawn: `cards-and-questions` stands before 13 and 17, `window-list-and-page-work` before 14 to 21, and `session-manager-open` before 22.
+The gates aren't drawn: `cards-and-questions` stands before 13 and 17, `window-list-and-page-work` before 16 to 21, and `session-manager-open` before 22.
 
 ## Implementation Sequence
 
@@ -779,7 +779,7 @@ Once bunki#286 is merged, any two steps side by side may both change `docs/windo
 
 **The core**: 5, then 6. After 6, two lines run side by side: 7 then 8, and 9 then 10. They meet at 11, the feed. The two lines share `core/internal/watch/looks.go`, `core/internal/watch/koto.go`, `core/internal/pagedata/pagedata.go`, `core/internal/store/values.go`, `core/internal/store/origins.go`, `core/cmd/bunki-core/main.go` and `docs/bunki-core.md`, so the second to merge takes the first's changes in. Step 10 also waits for 7, since a message sent to a stopped session is a sign for its wait.
 
-**After the feed**: 12, 13 and 14 can go side by side. 12 waits for no gate, and 13 and 14 each wait for theirs. 12 and 13 both change `core/internal/watch/status.go` and `docs/bunki-core.md`, and the second to merge takes the first's changes in. 22 follows 12 and 13, since its requests are let go by the method 13 adds, so the four pull requests before 13 hold it up too, and so does bunki#231, which its own gate names. It can run beside the page's steps. It shares `docs/bunki-core.md` with 20 and 21, and `core/cmd/bunki-core/main.go` with 21. The timed run of the turn-end line holds up no step, only the claim of 2 seconds for an ordinary turn's end.
+**After the feed**: 12, 13 and 14 can go side by side. 12 and 14 wait for no gate, and 13 waits for its own. 12 and 13 both change `core/internal/watch/status.go` and `docs/bunki-core.md`, and the second to merge takes the first's changes in. 22 follows 12 and 13, since its requests are let go by the method 13 adds, so the four pull requests before 13 hold it up too, and so does bunki#231, which its own gate names. It can run beside the page's steps. It shares `docs/bunki-core.md` with 20 and 21, and `core/cmd/bunki-core/main.go` with 21. The timed run of the turn-end line holds up no step, only the claim of 2 seconds for an ordinary turn's end.
 
 **The page**: 14, 15, 16, 17, then 18 and 19 side by side with `ui/src/App.tsx`, `ui/test/refresh.test.tsx` and `docs/window-list.md` in common, then 20 and 21. Step 16 waits for 12, since its rows show a stop whole. Step 17 waits for 13 as well, since moving the conversation off its route would otherwise end the signal that has a terminal session's question held.
 

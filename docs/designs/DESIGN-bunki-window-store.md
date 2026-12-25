@@ -1255,9 +1255,10 @@ entry, whatever answer it goes on showing. That design gets a dated note too.
 ## Implementation Approach
 
 The core's steps touch no page file, but for one new test file with the cases
-both sides share, and can start at once. The page's steps wait until the list of
-what the window does today, which bunki#286 brings, is merged with its checks,
-and until the page work now open in other pull requests has landed.
+both sides share, and can start at once. Phase 6 adds files the page doesn't use
+yet and doesn't wait either. The page's steps from Phase 7 on wait until the
+list of what the window does today, which bunki#286 brings, is merged with its
+checks, and until the page work now open in other pull requests has landed.
 
 The phases group the work by subject. Two parts are built out of their order.
 The hold on a stop, from Phase 3, comes after the feed, so its limits can be
