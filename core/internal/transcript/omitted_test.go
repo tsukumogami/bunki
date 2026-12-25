@@ -137,6 +137,60 @@ func TestSkippedLinesInWindows(t *testing.T) {
 	}
 }
 
+// A window counts each skipped line as one item, and the calls on either side
+// of one as two bursts, so it starts no earlier than its limit asks.
+func TestSkippedLinesCountTowardsAWindow(t *testing.T) {
+	shortLines(t, testLimit)
+	long := textLine("long", tooLong)
+	before := []string{userLine("p1", `"go"`), textLine("t1", "one"), userLine("p2", `"again"`), textLine("t2", "two")}
+	for name, tc := range map[string]struct {
+		after []string
+		limit int
+		items int
+	}{
+		"two in a row":  {[]string{long, long, userLine("p3", `"more"`), textLine("t3", "three")}, 5, 5},
+		"between calls": {[]string{toolLine("c1"), long, toolLine("c2")}, 4, 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src, task, _ := setupBytes(t, lines(append(slices.Clone(before), tc.after...)...))
+			doc := src.Conversation(t.Context(), task, pagedata.ConversationWindow{Limit: tc.limit})
+			if len(doc.Items) != tc.items || doc.Items[0].ID != "t2" {
+				t.Fatalf("the window holds %q, want %d items from t2 on", brief(doc.Items), tc.items)
+			}
+		})
+	}
+}
+
+// A skipped line can't start a window or come right after one: a cursor at one
+// gives the latest window.
+func TestACursorAtASkippedLine(t *testing.T) {
+	shortLines(t, testLimit)
+	ls := []string{userLine("p1", `"go"`), textLine("t1", "one"), textLine("long", tooLong), textLine("t2", "two"), userLine("p2", `"again"`), textLine("t3", "three")}
+	src, task, _ := setupBytes(t, lines(ls...))
+	at := int64(len(lines(ls[:2]...)))
+	latest := src.Conversation(t.Context(), task, pagedata.ConversationWindow{Limit: 2})
+	wantItems(t, latest.Items, []string{`prompt p2 request=false  "again"`, `closing t3  "three"`})
+	for _, mode := range []pagedata.WindowMode{pagedata.WindowFrom, pagedata.WindowBefore} {
+		doc := src.Conversation(t.Context(), task, pagedata.ConversationWindow{Mode: mode, At: at, Limit: 2})
+		if doc.Start != latest.Start || doc.End != latest.End {
+			t.Fatalf("mode %v: the window is %q to %q, want the latest, %q to %q", mode, doc.Start, doc.End, latest.Start, latest.End)
+		}
+	}
+}
+
+// A record whose first line is skipped is another session's when the next one
+// is, however far back the window starts.
+func TestAnotherSessionsRecordAfterASkippedLine(t *testing.T) {
+	shortLines(t, testLimit)
+	theirs := strings.Replace(textLine("t0", "theirs"), fixtureSession, "someone-else", 1)
+	src, task, _ := setupBytes(t, lines(textLine("long", tooLong), theirs, userLine("p1", `"go"`), textLine("t1", "one"), userLine("p2", `"again"`), textLine("t2", "two")))
+	for _, w := range []pagedata.ConversationWindow{{Limit: 2}, {}} {
+		if doc := src.Conversation(t.Context(), task, w); doc.Status != pagedata.StatusNothingRecorded {
+			t.Fatalf("%+v: status %q, want nothing_recorded", w, doc.Status)
+		}
+	}
+}
+
 // Polls of a window that starts past the record's start, made as skipped lines
 // are written in pieces, answer what a fresh read does.
 func TestSkippedLinesInPolls(t *testing.T) {

@@ -395,9 +395,7 @@ func openReader(path, sessionID string, start, before int64) (reader, bool, erro
 			return r, other, err
 		}
 		r.checked = true
-		if prompted {
-			r.prompts = 1
-		}
+		r.prompted = prompted
 		if r.calls, err = earlierCalls(path, start); err != nil {
 			return r, false, err
 		}
@@ -568,9 +566,11 @@ type reader struct {
 	sessionID    string
 	checked      bool
 	otherSession bool
-	prompts      int
-	turn         turn
-	items        []pagedata.Item
+	// prompted says a prompt was read, or a line too long to read that may
+	// have been one, so the next prompt isn't the request.
+	prompted bool
+	turn     turn
+	items    []pagedata.Item
 	// calls are the calls of the items' bursts and the open one, the open
 	// turn's from turnCalls on. A window that opens in the middle of a turn
 	// starts with that turn's earlierCalls.
@@ -664,8 +664,8 @@ func (r *reader) line(raw []byte, at int64) bool {
 		}
 		r.endCalls(l.Timestamp)
 		r.closeTurn()
-		first := r.prompts == 0
-		r.prompts++
+		first := !r.prompted
+		r.prompted = true
 		r.items = append(r.items, pagedata.Item{
 			ID:      id,
 			Kind:    pagedata.KindPrompt,
@@ -731,20 +731,17 @@ func (r *reader) stop(raw []byte, at int64) bool {
 // and nothing said that it could make wrong: the text before it isn't called
 // the turn's closing message, a turn that ends with it isn't said to have
 // none, and a prompt after it isn't called the first. Like a line that isn't a
-// cut, it can't start a window or come right after one.
+// cut, it can't start a window or come right after one: at a window's start it
+// leaves startSeen unset, which makes the window stale.
 func (r *reader) omit(at int64) bool {
 	if r.stopAt > 0 && at >= r.stopAt {
 		r.stopped, r.stale = true, true
 		return false
 	}
-	if at == r.startAt && r.startAt > 0 {
-		r.startSeen, r.stale = true, true
-		return false
-	}
 	r.flushBurst()
 	r.flushPending()
 	r.turn.omitted = true
-	r.prompts++
+	r.prompted = true
 	r.items = append(r.items, pagedata.Item{ID: placeID(at), Kind: pagedata.KindOmitted})
 	return true
 }

@@ -123,6 +123,7 @@ func (s Source) LastTurnLine(t tasks.Task) (LineKind, error) {
 	}
 
 	checked, other := false, false
+	// A skipped line doesn't say whose record this is, so the next one is asked.
 	_, err = fsread.LinesFrom(real, fsread.RecordCaps, 0, func(raw []byte, lineAt int64) bool {
 		if lineAt > at {
 			return false
