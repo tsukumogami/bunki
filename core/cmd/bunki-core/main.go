@@ -301,10 +301,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		// A held request marks its task Waiting, in the list and for the
 		// delivery loop alike, so no held message is sent over it.
 		marker.SetHeld(requests.Card)
-		// Each reading of a session's status record goes to the table: one
-		// out of waiting ends the memory that its request stood too long and
-		// marks a held request ended in the session, and two in a row with no
-		// permission wait close its card.
+		// Each reading of a session's status record goes to the table. One
+		// out of waiting that started since its request was handed back
+		// forgets why it was. For a held request, only readings started since
+		// its card was shown matter: one out of waiting marks it ended in the
+		// session, a permission wait clears that, and two in a row with no
+		// permission wait close the card. Observe says which ones count.
 		marker.SetObserve(func(rd marks.Reading) {
 			requests.Observe(rd.Session, rd.At, rd.Permission, rd.Out)
 		})

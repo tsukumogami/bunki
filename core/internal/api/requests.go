@@ -117,10 +117,21 @@ func (s *Server) handOff() func(sessionID string) string {
 	return s.requests.HandOff
 }
 
+// notIdentified starts the text of a line placeLines puts ahead of the items.
+// It comes first because the page cuts a long line at its end, and it's in
+// brackets so it doesn't read as part of the command after it.
+const notIdentified = "(call not identified) "
+
 // placeLines puts each permission line right after the call its request was
-// for, splitting the call's burst there, and the lines whose call can't be
-// told among items as mergeLines does. calls are the calls the items' bursts
-// count, in order, and asked what each line's request asked, by the line's id.
+// for, splitting the call's burst there. A line whose call is from before the
+// items, or could be, goes ahead of them all, where none of their calls is
+// beside it. With the window before in view it follows that window's last
+// item. That's usually its call's group, but the group can end with an equal
+// call that isn't its own, so the line's text says that its call wasn't
+// identified. The other lines go among items as mergeLines does.
+// calls are the calls the items' bursts count, in order, after the ones from
+// before the items that may still have waited where they start, and asked what
+// each line's request asked, by the line's id.
 //
 // A burst split in parts keeps its id on the first part, and each later part
 // has the id of its first call, so a part keeps its id as the burst grows.
@@ -128,12 +139,19 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 	// after holds, by the call's place in calls, the lines that claim it.
 	// A call claimed twice is dropped below, so in the end each has one.
 	after := map[int][]pagedata.Item{}
+	placed := map[string]bool{}
+	var ahead []pagedata.Item
 	for _, l := range lines {
-		if i, ok := callFor(l, calls, asked[l.ID]); ok {
+		i, before := callFor(l, calls, asked[l.ID])
+		switch {
+		case before || raisedBefore(items, asked[l.ID]):
+			placed[l.ID] = true
+			l.Text = notIdentified + l.Text
+			ahead = append(ahead, l)
+		case i >= 0:
 			after[i] = append(after[i], l)
 		}
 	}
-	placed := map[string]bool{}
 	for i, ls := range after {
 		// A call asks once, so with two lines at least one is another
 		// call's, a subagent's perhaps, and nothing says which.
@@ -150,6 +168,9 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 		}
 	}
 	merged := mergeLines(items, rest)
+	if len(ahead) > 0 {
+		merged = append(ahead, merged...)
+	}
 	if len(after) == 0 {
 		return merged
 	}
@@ -186,33 +207,56 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 	return out
 }
 
+// raisedBefore reports whether a request was raised before the first of items,
+// so its call was made before them too. Its line can still be among theirs: a
+// line has the time its request ended, and bunki notices one answered in the
+// session only a while after, when the call can have its result and no longer
+// be among the calls that waited where the items start. A window that starts
+// past the record's start starts at an item with a time.
+func raisedBefore(items []pagedata.Item, asked permreq.Asked) bool {
+	if len(items) == 0 || asked.At.IsZero() {
+		return false
+	}
+	start, ok := itemTime(items[0])
+	return ok && asked.At.Truncate(time.Millisecond).Before(start)
+}
+
 // callFor finds the call line l's request was for: the one call of its tool,
 // with the same input, that had been made and had no result yet when the
-// request was raised. It finds none when several calls fit, or when one that
-// was open then can't be compared: a line after its burst is better than one
-// beside the wrong call. It can't tell a request whose own call isn't among
-// calls, a subagent's, one not recorded yet or one before the window, from an
-// equal call open then.
-func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (int, bool) {
-	if asked.Input == "" {
-		return 0, false
-	}
+// request was raised. It gives that call's place in calls, or -1 when none or
+// several fit, or when one that was open then can't be compared: a line after
+// its burst is better than one beside the wrong call. An asked with no Input
+// can't be compared either, so every open call of the tool fits it. before says
+// that a call from before the window fits or can't be ruled out, alone or with
+// others, so the line is or could be that call's; the place is then -1. It
+// can't tell a request whose own call isn't among calls, a subagent's or one
+// not recorded yet, from an equal call open then.
+func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (place int, before bool) {
 	// The record's times are cut to milliseconds, so this one is too.
 	at := asked.At.Truncate(time.Millisecond)
-	found := -1
+	place = -1
+	unsure := asked.Input == ""
+	fits := 0
 	for i, c := range calls {
-		if c.Tool != l.Tool || c.At.After(at) || (!c.Done.IsZero() && c.Done.Before(at)) {
+		// A call with no tool stands for ones that weren't read.
+		if (c.Tool != "" && c.Tool != l.Tool) || c.At.After(at) || (!c.Done.IsZero() && c.Done.Before(at)) {
 			continue
 		}
-		if !c.Unsure && c.Input != asked.Input {
+		if !c.Unsure && asked.Input != "" && c.Input != asked.Input {
 			continue
 		}
-		if c.Unsure || found >= 0 {
-			return 0, false
+		// Only a call from before the window is in no burst.
+		if c.Burst == "" {
+			return -1, true
 		}
-		found = i
+		unsure = unsure || c.Unsure
+		place = i
+		fits++
 	}
-	return found, found >= 0
+	if unsure || fits != 1 {
+		return -1, false
+	}
+	return place, false
 }
 
 // mergeLines puts each permission line among items after the item it

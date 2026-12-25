@@ -1,7 +1,6 @@
 package sessions
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -199,14 +198,14 @@ func (m *manager) load(ctx context.Context) error {
 			continue
 		}
 		s := &session{id: id}
-		if data, err := m.Dir.ReadFile(logPath(id), maxLog); err == nil {
-			if !bytes.ContainsRune(data, '\n') {
+		if r, err := readLog(m.Dir, id); err == nil {
+			if !r.begun {
 				// bunki was killed as it wrote the first line, so niwa was
 				// never asked for this session.
 				_ = m.Dir.Remove(logPath(id))
 				continue
 			}
-			s.history, requests[id] = replay(data)
+			s.history, requests[id] = r.history, r.requests
 		} else {
 			s.unreadable = true
 			s.history.unknown = true
@@ -369,6 +368,9 @@ func (m *manager) recordLocked(s *session, e entry) error {
 	}
 	e.Why = clip(e.Why)
 	line, err := json.Marshal(e)
+	if err == nil && len(line) >= maxLine {
+		err = errors.New("the line is longer than bunki reads back")
+	}
 	if err == nil {
 		err = m.Dir.AppendLine(logPath(s.id), line)
 	}

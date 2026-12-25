@@ -53,8 +53,8 @@ type asked struct {
 	inSession string
 
 	// As in request, but only readings out of waiting count.
-	handed, counted time.Time
-	ended           bool
+	handed, counted, newest time.Time
+	ended                   bool
 }
 
 // Viewed notes that a page that draws questions read the open conversation of
@@ -213,8 +213,9 @@ func (t *Table) endedLine(a *asked) {
 
 // observeQuestion takes one reading of sessionID's status record for the
 // question shown for it. Two readings out of waiting end it, counted as
-// Observe counts them. Any other reading, an unreadable one included, starts the
-// count again: what the record says while a question waits on its hook isn't
+// Observe counts them, so a late one doesn't count. Any other reading, an
+// unreadable one included, starts the count again unless it started before the
+// one that counted: what the record says while a question waits on its hook isn't
 // documented. If it turns out not to say waiting, this closes the question
 // within seconds of its showing. Call it with t.mu held.
 func (t *Table) observeQuestion(sessionID string, at time.Time, out bool) {
@@ -222,11 +223,19 @@ func (t *Table) observeQuestion(sessionID string, at time.Time, out bool) {
 	if a == nil || a.handed.IsZero() || !at.After(a.handed) {
 		return
 	}
+	late := at.Before(a.newest)
+	if !late {
+		a.newest = at
+	}
 	if !out {
-		a.ended, a.counted = false, time.Time{}
+		// As in Observe, a late one still breaks the row when it started
+		// after the reading that counted.
+		if !at.Before(a.counted) {
+			a.ended, a.counted = false, time.Time{}
+		}
 		return
 	}
-	if at.Before(a.handed.Add(ReadingGap)) || a.ended && at.Before(a.counted.Add(ReadingGap)) {
+	if late || at.Before(a.handed.Add(ReadingGap)) || a.ended && at.Before(a.counted.Add(ReadingGap)) {
 		return
 	}
 	if !a.ended {

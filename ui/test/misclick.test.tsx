@@ -8,8 +8,10 @@
 // the window's width, so each place is tried over a range of card heights, or
 // of room under the card's buttons, and must hold at every one.
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import { act } from "react";
+import { act, type ComponentProps } from "react";
+import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { keepWarnings, type Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import type { Card, Item, Need, TaskEntry } from "../src/types";
@@ -22,6 +24,67 @@ Reflect.set(dom.document, "oninput", null);
 // Imported only now: react-dom decides at load time whether there's a DOM.
 const { createRoot } = await import("react-dom/client");
 
+// The page looks at what's around a card through these two, which the fake
+// DOM has no other need of.
+Object.defineProperty(FakeElement.prototype, "parentElement", {
+  configurable: true,
+  get(this: FakeElement) {
+    return this.parentNode instanceof FakeElement ? this.parentNode : null;
+  },
+});
+Object.defineProperty(FakeElement.prototype, "children", {
+  configurable: true,
+  get(this: FakeElement) {
+    return this.childNodes.filter((c) => c instanceof FakeElement);
+  },
+});
+
+// FakeResizeObserver tells of the elements whose height changed since it last
+// did, as a browser does between laying a frame out and drawing it. Only
+// Page.frame makes a frame.
+class FakeResizeObserver {
+  static readonly all = new Set<FakeResizeObserver>();
+  private readonly sizes = new Map<FakeElement, number | undefined>();
+
+  constructor(private readonly callback: () => void) {
+    FakeResizeObserver.all.add(this);
+  }
+
+  observe(el: FakeElement): void {
+    this.sizes.set(el, undefined);
+  }
+
+  disconnect(): void {
+    this.sizes.clear();
+    FakeResizeObserver.all.delete(this);
+  }
+
+  look(layout: Layout): void {
+    let told = false;
+    for (const [el, was] of this.sizes) {
+      const { top, bottom } = layout.rect(el);
+      if (bottom - top !== was) {
+        this.sizes.set(el, bottom - top);
+        told = true;
+      }
+    }
+    if (told) {
+      this.callback();
+    }
+  }
+}
+Reflect.set(globalThis, "ResizeObserver", FakeResizeObserver);
+
+// The fake window takes no listeners; this gives it the ones for a resize.
+const resizes = new EventTarget();
+for (const how of ["addEventListener", "removeEventListener"] as const) {
+  Reflect.set(dom.window, how, (type: string, fn: () => void) => {
+    if (type === "resize") {
+      resizes[how](type, fn);
+    }
+  });
+}
+
 const WS = "/work/ws";
 const VIEW_HEIGHT = 900;
 const MEANT = "takes nothing that was meant for what was there before";
@@ -29,6 +92,9 @@ const MEANT = "takes nothing that was meant for what was there before";
 // and LATER one the person makes after seeing it.
 const AT_ONCE = 30;
 const LATER = 5000;
+// SETTLED is the first moment a card that has just appeared or moved takes a
+// press again.
+const SETTLED = 700;
 
 type ButtonName = "Allow once" | "Deny";
 const BUTTONS: ButtonName[] = ["Allow once", "Deny"];
@@ -48,21 +114,26 @@ const LEAVES: Record<string, number> = { textarea: 60, button: 30, label: 24 };
 
 // Layout stacks the main area's blocks, one under the other, in a region
 // scrolled as a browser scrolls it: scrollTop stays between 0 and the end of
-// what the region holds. A card's two buttons sit side by side. below is the
-// room under a card's buttons, and wrapped how many more lines a card's text
-// takes while the page's fonts aren't there yet.
+// what the region holds, so a page that gets shorter is scrolled back. A
+// card's two buttons sit side by side. below is the room under a card's buttons,
+// and wrapped how many more lines a card's text takes while the page's fonts
+// aren't there yet, or in a narrower window. noticed is how much taller than
+// one line the "Started" notice is, and aside how far to the right of their
+// places a card's buttons are.
 class Layout {
   below = 16;
   wrapped = 0;
+  noticed = 0;
+  aside = 0;
   private at = 0;
 
   constructor(readonly region: FakeElement) {
     const layout = this;
     Object.defineProperty(region, "scrollTop", {
       configurable: true,
-      get: () => layout.at,
+      get: () => (layout.at = layout.within(layout.at)),
       set(v: number) {
-        layout.at = Math.max(0, Math.min(v, layout.height(region) - VIEW_HEIGHT));
+        layout.at = layout.within(v);
       },
     });
     const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => Rect };
@@ -73,6 +144,16 @@ class Layout {
 
   remove(): void {
     delete (FakeElement.prototype as unknown as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+  }
+
+  // over is the height of the setup band, which stands above the region and
+  // takes its room.
+  private over(): number {
+    return elements(this.region.parentNode as FakeElement).some((e) => e.hasClass("setup-band")) ? 40 : 0;
+  }
+
+  private within(at: number): number {
+    return Math.max(0, Math.min(at, this.height(this.region) - (VIEW_HEIGHT - this.over())));
   }
 
   private blocks(el: FakeElement): FakeElement[] {
@@ -97,6 +178,9 @@ class Layout {
     if (el.hasClass("actions")) {
       return 30;
     }
+    if (el.parentNode === this.region && el.textContent.startsWith("Started.")) {
+      return 24 + this.noticed;
+    }
     const inside = this.blocks(el);
     const own = inside.length === 0 ? 24 : inside.reduce((sum, c) => sum + this.height(c), 0);
     return own + (el.hasClass("permission-card") ? this.below : 0);
@@ -104,7 +188,7 @@ class Layout {
 
   rect(el: FakeElement): Rect {
     if (el === this.region) {
-      return { top: 0, bottom: VIEW_HEIGHT, left: 0, right: 800 };
+      return { top: this.over(), bottom: VIEW_HEIGHT, left: 0, right: 800 };
     }
     const parent = el.parentNode;
     if (!(parent instanceof FakeElement) || !this.region.contains(el)) {
@@ -116,10 +200,10 @@ class Layout {
     }
     const siblings = this.blocks(parent);
     if (parent.hasClass("actions")) {
-      const left = 108 * siblings.indexOf(el);
+      const left = 108 * siblings.indexOf(el) + this.aside;
       return { top: outer.top, bottom: outer.top + 30, left, right: left + 100 };
     }
-    let top = outer.top - (parent === this.region ? this.at : 0);
+    let top = outer.top - (parent === this.region ? this.region.scrollTop : 0);
     for (const s of siblings.slice(0, siblings.indexOf(el))) {
       top += this.height(s);
     }
@@ -155,11 +239,21 @@ class FakeCore {
   cards = new Map<string, Card>();
   // answers are the answers the page posted to permission requests.
   answers: string[] = [];
+  workspaces: unknown = {};
+  // starts is the session a start gives, listed from then on.
+  starts: TaskEntry | null = null;
 
   readonly fetch: Fetch = async (input, init) => {
     if ((init?.method ?? "GET") === "POST" && input.includes("/requests/")) {
       this.answers.push(`${input.split("/").pop() ?? ""} ${String(init?.body)}`);
       return reply(200, { applied: true });
+    }
+    if (input === "/api/tasks" && init?.method === "POST" && this.starts !== null) {
+      this.tasks = [...this.tasks, this.starts];
+      return reply(200, { result: "started", id: this.starts.id });
+    }
+    if (input === "/api/workspaces") {
+      return reply(200, this.workspaces);
     }
     if (input === "/api/tasks") {
       return reply(200, { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks });
@@ -240,7 +334,7 @@ class Page {
     return { x, y };
   }
 
-  private async send(target: FakeNode, types: string[], init: ConstructorParameters<typeof FakeEvent>[1]): Promise<void> {
+  async send(target: FakeNode, types: string[], init: ConstructorParameters<typeof FakeEvent>[1]): Promise<void> {
     await act(async () => {
       for (const type of types) {
         target.dispatchEvent(new FakeEvent(type, { timeStamp: this.now, ...init }));
@@ -262,6 +356,21 @@ class Page {
   // click on it.
   async enter(el: FakeElement): Promise<void> {
     await this.send(el, ["keydown", "click", "keyup"], { key: "Enter" });
+  }
+
+  // coast is a wheel event a trackpad sends once the fingers are off it.
+  async coast(): Promise<void> {
+    await this.send(this.layout.region, ["wheel"], {});
+  }
+
+  async keydown(el: FakeElement, key: string): Promise<void> {
+    await this.send(el, ["keydown"], { key });
+  }
+
+  // type presses a key with focus on a button: Enter clicks as it goes down,
+  // Space as it's let go.
+  async type(el: FakeElement, key: string): Promise<void> {
+    await this.send(el, key === " " ? ["keydown", "keyup", "click"] : ["keydown", "click", "keyup"], { key });
   }
 
   async press(el: FakeElement): Promise<void> {
@@ -327,6 +436,91 @@ class Page {
     await settle();
   }
 
+  // frame is the browser laying out and drawing what there is now, with no
+  // change to the page's elements before it.
+  async frame(): Promise<void> {
+    await act(async () => {
+      for (const o of FakeResizeObserver.all) {
+        o.look(this.layout);
+      }
+    });
+    await settle();
+  }
+
+  // resize is the window resized so that a card's text takes wrapped lines
+  // more.
+  async resize(wrapped: number): Promise<void> {
+    this.layout.wrapped = wrapped;
+    await act(async () => {
+      resizes.dispatchEvent(new Event("resize"));
+    });
+    await settle();
+  }
+
+  // down is a mouse press at a point, not let go of: it brings the focus to
+  // the button it lands on, unless that's refused.
+  async down(p: Point): Promise<FakeElement> {
+    const el = this.layout.hit(p.x, p.y);
+    const init = { clientX: p.x, clientY: p.y };
+    await this.send(el, ["pointermove", "pointerdown"], init);
+    const event = new FakeEvent("mousedown", { timeStamp: this.now, ...init });
+    await act(async () => {
+      el.dispatchEvent(event);
+    });
+    if (!event.defaultPrevented) {
+      dom.document.activeElement = el.localName === "button" || el.localName === "textarea" ? el : dom.document.body;
+    }
+    return el;
+  }
+
+  // up lets go of it over the element it went down on, which is a click.
+  async up(on: FakeElement): Promise<void> {
+    await this.send(on, ["pointerup", "click"], {});
+  }
+
+  // space types a space in whatever has the focus, which presses a button.
+  async space(): Promise<void> {
+    const el = dom.document.activeElement;
+    await this.send(el, el.localName === "button" ? ["keydown", "keyup", "click"] : ["keydown", "keyup"], { key: " " });
+  }
+
+  // tap is a finger down and up at once. The browser says the pointer has
+  // left the page as the finger does, and only then sends the click. Chrome
+  // gives all of it to a button less than 16 pixels from the finger when
+  // there's none under it; here, the nearest.
+  async tap(p: Point): Promise<void> {
+    const el = this.layout.hit(p.x, p.y);
+    const [by] = this.find((e) => e.localName === "button")
+      .map((e) => {
+        const at = this.layout.rect(e);
+        const across = Math.max(at.left - p.x, p.x - at.right, 0);
+        const down = Math.max(at.top - p.y, p.y - at.bottom, 0);
+        return { e, reached: Math.max(across, down) < 16, away: Math.hypot(across, down) };
+      })
+      .filter((b) => b.reached)
+      .sort((a, b) => a.away - b.away);
+    const on = el.localName === "button" ? el : (by?.e ?? el);
+    await act(async () => {
+      for (const [target, type] of [
+        [on, "pointerdown"],
+        [on, "pointerup"],
+        [dom.document.documentElement, "pointerleave"],
+        [on, "mousedown"],
+        [on, "click"],
+      ] as const) {
+        const event = new FakeEvent(type, { timeStamp: this.now, clientX: p.x, clientY: p.y });
+        Reflect.set(event, "pointerType", "touch");
+        target.dispatchEvent(event);
+      }
+    });
+    await settle();
+  }
+
+  // room is the room the card has above it.
+  room(): number {
+    return this.layout.height(this.all((e) => e.hasClass("card-room"), "room above the card"));
+  }
+
   // refresh is the page's 5-second read, which brings what the core has now,
   // later milliseconds after whatever came before it.
   async refresh(later = POLL_MS): Promise<void> {
@@ -360,7 +554,7 @@ Reflect.set(dom.document, "fonts", fonts);
 const prepared = new WeakSet<TestContext>();
 let current: Page | null = null;
 
-async function withPage(t: TestContext, core: FakeCore, body: (page: Page) => Promise<void>, needs?: (id: string) => Need[] | undefined): Promise<void> {
+async function withPage(t: TestContext, core: FakeCore, body: (page: Page) => Promise<void>, needs?: (id: string) => Need[] | undefined, props: Partial<ComponentProps<typeof App>> = {}): Promise<void> {
   if (!prepared.has(t)) {
     prepared.add(t);
     t.mock.timers.enable({ apis: ["setInterval"] });
@@ -370,11 +564,13 @@ async function withPage(t: TestContext, core: FakeCore, body: (page: Page) => Pr
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
   await act(async () => {
-    root.render(<App fetchFn={withNeeds(core.fetch, needs)} />);
+    root.render(<App fetchFn={withNeeds(core.fetch, needs)} {...props} />);
   });
   await settle();
   const page = new Page(t, container);
   current = page;
+  // A card may be there already, from before the layout was.
+  await page.frame();
   try {
     await body(page);
   } finally {
@@ -884,4 +1080,686 @@ for (const name of BUTTONS) {
       });
     });
   }
+}
+
+// withFocus gives the fake elements a focus that moves, for one test.
+function withFocus(t: TestContext): void {
+  const proto = FakeElement.prototype;
+  const { focus, blur } = proto;
+  proto.focus = function () {
+    dom.document.activeElement = this;
+  };
+  proto.blur = function () {
+    if (dom.document.activeElement === this) {
+      dom.document.activeElement = dom.document.body;
+    }
+  };
+  t.after(() => {
+    Object.assign(proto, { focus, blur });
+    dom.document.activeElement = dom.document.body;
+  });
+}
+
+const STILL = "under a still pointer, takes nothing";
+
+for (const view of ["conversation", "home view"]) {
+  // resting shows a settled card and leaves a finger at x, by pixels under the
+  // top of its buttons.
+  const resting = async (t: TestContext, x: number, by: number, body: (page: Page, core: FakeCore, at: Point) => Promise<void>) => {
+    const core = homeCore();
+    core.items.set("asks", messages(12));
+    core.cards.set("asks", card("r1", 3));
+    await withPage(t, core, async (page) => {
+      if (view === "conversation") {
+        await page.select("asks");
+      }
+      await page.frame();
+      page.now += LATER;
+      const at = { x, y: page.layout.rect(page.button("Deny")).top + by };
+      const event = new FakeEvent("pointermove", { timeStamp: page.now, clientX: at.x, clientY: at.y });
+      Reflect.set(event, "pointerType", "touch");
+      await act(async () => {
+        page.layout.hit(at.x, at.y).dispatchEvent(event);
+      });
+      await body(page, core, at);
+    });
+  };
+
+  test(`a card that moves sideways in the ${view}: Deny, brought to where a finger was on Allow once, takes nothing`, async (t) => {
+    await resting(t, 50, 15, async (page, core, at) => {
+      page.layout.aside = -60;
+      await page.resize(0);
+      page.now += LATER;
+      await page.tap(at);
+      assert.deepEqual(core.answers, []);
+    });
+  });
+
+  test(`a card that moves down and sideways in the ${view}: Deny, brought near where a finger was on Allow once, takes nothing`, async (t) => {
+    await resting(t, 50, 5, async (page, core, at) => {
+      page.layout.aside = -57;
+      await page.resize(1);
+      page.now += LATER;
+      await page.tap(at);
+      assert.deepEqual(core.answers, []);
+    });
+  });
+
+  test(`a card that moves a little under a finger on Deny in the ${view} gets no room, though Allow once is near`, async (t) => {
+    await resting(t, 115, 25, async (page) => {
+      await page.resize(1);
+      assert.equal(page.room(), 0);
+    });
+  });
+}
+
+for (const name of BUTTONS) {
+  for (const view of ["conversation", "home view"]) {
+    // settled shows a card of three lines, long there, with the pointer resting
+    // by pixels under the top of the button.
+    const settled = async (t: TestContext, by: number, body: (page: Page, core: FakeCore, at: Point) => Promise<void>) => {
+      const core = homeCore();
+      core.items.set("asks", messages(40));
+      core.cards.set("asks", card("r1", 3));
+      await withPage(t, core, async (page) => {
+        if (view === "conversation") {
+          await page.select("asks");
+        }
+        await page.frame();
+        page.now += LATER;
+        const at = { x: ACROSS[name], y: page.layout.rect(page.button(name)).top + by };
+        await page.point(at);
+        await body(page, core, at);
+      });
+    };
+    // still clicks at a point without moving the pointer, soon and late.
+    const still = async (page: Page, core: FakeCore, at: Point, what: string) => {
+      page.now += AT_ONCE;
+      await page.clickAt(at);
+      page.now += LATER;
+      await page.clickAt(at);
+      assert.deepEqual(core.answers, [], `${what} brought ${name} ${STILL}`);
+    };
+
+    test(`a window resize that moves a settled card in the ${view}: ${name} ${STILL}, and answers 700 ms on`, async (t) => {
+      await settled(t, 35, async (page, core, at) => {
+        await page.resize(1);
+        await still(page, core, at, "a resize");
+        await page.resize(4);
+        page.now += SETTLED - 1;
+        await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+        assert.deepEqual(core.answers, [], "699 ms after the resize");
+        page.now += 1;
+        await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+        assert.equal(core.answers.length, 1, "700 ms after it");
+      });
+    });
+
+    test(`a font that arrives before the last one and moves a card in the ${view}: ${name} ${STILL}`, async (t) => {
+      await settled(t, 35, async (page, core, at) => {
+        page.layout.wrapped = 1;
+        await page.frame();
+        await still(page, core, at, "one font of several");
+      });
+    });
+
+    test(`a font that moved a card in the ${view} takes a deliberate click 700 ms on, before the last font is there: ${name}`, async (t) => {
+      await settled(t, 35, async (page, core) => {
+        page.layout.wrapped = 1;
+        await page.frame();
+        page.now += SETTLED;
+        await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+        assert.equal(core.answers.length, 1);
+      });
+    });
+
+    test(`a font that moves a card in the ${view} as the person scrolls: ${name} ${STILL}`, async (t) => {
+      await settled(t, 35, async (page, core, at) => {
+        page.layout.wrapped = 1;
+        await page.scrollTo(4);
+        await page.frame();
+        await page.fontsArrive(1);
+        await still(page, core, at, "a font as the wheel turned");
+      });
+    });
+
+    // The home view here is too short to scroll that far.
+    if (view === "conversation") {
+      test(`a scroll that makes up for a font above the buttons: ${name} takes a deliberate click at once`, async (t) => {
+        await settled(t, 15, async (page, core, at) => {
+          const top = page.layout.rect(page.button(name)).top;
+          page.layout.wrapped = 1;
+          await page.shifted(20);
+          await page.frame();
+          assert.equal(page.layout.rect(page.button(name)).top, top, "the button stays where it was");
+          await page.clickAt(at);
+          assert.equal(core.answers.length, 1);
+        });
+      });
+    }
+
+    test(`a click before the page has drawn what moved a card in the ${view}: ${name} ${STILL}`, async (t) => {
+      await settled(t, 35, async (page, core, at) => {
+        page.layout.wrapped = 1;
+        await still(page, core, at, "a move not drawn yet");
+      });
+    });
+
+    test(`a card that something moves in mid-press in the ${view}: ${name} takes neither the press nor a space typed later`, async (t) => {
+      withFocus(t);
+      await settled(t, 15, async (page, core) => {
+        for (const from of ["textarea", "button"]) {
+          const field = dom.document.createElement(from);
+          dom.document.activeElement = field;
+          const on = await page.down(page.middle(page.button(name), ACROSS[name]));
+          assert.equal(on, page.button(name));
+          assert.equal(dom.document.activeElement, on, "the press brought the focus to the button");
+          await page.resize(page.layout.wrapped + 1);
+          page.now += LATER;
+          await page.up(on);
+          assert.ok(dom.document.activeElement === (from === "textarea" ? field : dom.document.body), `the focus, once in a ${from}`);
+          await page.space();
+          assert.deepEqual(core.answers, [], "moved in mid-press");
+        }
+        await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+        assert.equal(core.answers.length, 1, "the next press answers");
+      });
+    });
+
+    test(`a press that ended before a card moves in the ${view}: focus that Tab then brings to ${name} stays`, async (t) => {
+      withFocus(t);
+      await settled(t, 15, async (page, core) => {
+        const field = dom.document.createElement("textarea");
+        dom.document.activeElement = field;
+        await page.resize(1);
+        const el = page.button(name);
+        // Too early, so it answers nothing.
+        await page.up(await page.down(page.middle(el, ACROSS[name])));
+        assert.deepEqual(core.answers, []);
+        assert.ok(dom.document.activeElement === field, "the focus stays in the field");
+        el.focus();
+        page.now += LATER;
+        await page.resize(2);
+        assert.ok(dom.document.activeElement === el, "the focus stays on the button");
+      });
+    });
+
+    test(`a key held as a card moves in the ${view}: ${name} drops it, keeps the focus and takes the next`, async (t) => {
+      withFocus(t);
+      await settled(t, 15, async (page, core) => {
+        const el = page.button(name);
+        el.focus();
+        const send = async (types: string[]) => {
+          await act(async () => {
+            for (const type of types) {
+              el.dispatchEvent(new FakeEvent(type, { timeStamp: page.now, key: " " }));
+            }
+          });
+          await settle();
+        };
+        await send(["keydown"]);
+        await page.resize(1);
+        page.now += LATER;
+        await send(["keyup", "click"]);
+        assert.deepEqual(core.answers, [], "moved while the key was down");
+        assert.ok(dom.document.activeElement === el, "the focus stays");
+        await send(["keydown", "keyup", "click"]);
+        assert.equal(core.answers.length, 1, "the next key press answers");
+      });
+    });
+
+    test(`another key let go of in mid-press, before a card moves in the ${view}: ${name} still drops the press`, async (t) => {
+      withFocus(t);
+      await settled(t, 15, async (page, core) => {
+        const field = dom.document.createElement("textarea");
+        const el = page.button(name);
+        const send = async (types: string[], key: string) => {
+          await act(async () => {
+            for (const type of types) {
+              el.dispatchEvent(new FakeEvent(type, { timeStamp: page.now, key }));
+            }
+          });
+          await settle();
+        };
+        dom.document.activeElement = field;
+        await page.down(page.middle(el, ACROSS[name]));
+        assert.ok(dom.document.activeElement === el, "the press brings the focus");
+        await send(["keyup"], "Shift");
+        await page.resize(1);
+        assert.ok(dom.document.activeElement === field, "the focus goes back to the field");
+        await page.up(el);
+        assert.deepEqual(core.answers, [], "a mouse press");
+        page.now += LATER;
+        el.focus();
+        await send(["keydown"], " ");
+        await send(["keyup"], "Shift");
+        await page.resize(2);
+        await send(["keyup", "click"], " ");
+        assert.deepEqual(core.answers, [], "a space");
+        page.now += LATER;
+        await send(["keydown", "keyup", "click"], " ");
+        assert.equal(core.answers.length, 1, "the next key press answers");
+      });
+    });
+
+    test(`a finger that taps where a card then comes in the ${view}: ${name} ${STILL}, and takes a tap on it at 700 ms`, async (t) => {
+      const core = homeCore();
+      core.items.set("asks", messages(12));
+      core.cards.set("asks", card("r1", 2));
+      await withPage(t, core, async (page) => {
+        if (view === "conversation") {
+          await page.select("asks");
+        }
+        page.now += LATER;
+        const at = page.middle(page.button(name), ACROSS[name]);
+        core.cards.set("asks", card("r2", 2));
+        await page.tap(at);
+        assert.equal(core.answers.length, 1, "a whole tap on a settled card answers");
+        await page.refresh();
+        page.now += LATER;
+        await page.tap(at);
+        assert.equal(core.answers.length, 1, `the next card's ${name}, ${STILL} where the finger was`);
+        core.cards.set("asks", card("r3", 2));
+        await page.refresh();
+        page.now += SETTLED;
+        await page.tap(page.middle(page.button(name), ACROSS[name]));
+        assert.equal(core.answers.length, 2, "a tap on the button itself, 700 ms on");
+      });
+    });
+
+    test(`a mouse that has left the page leaves no room above a card in the ${view} for ${name}`, async (t) => {
+      await settled(t, 15, async (page, core) => {
+        await act(async () => {
+          dom.document.documentElement.dispatchEvent(new FakeEvent("pointerleave"));
+        });
+        core.cards.set("asks", card("r2", 3));
+        await page.refresh();
+        assert.equal(page.room(), 0);
+      });
+    });
+
+    test(`the next request's card in the ${view}: ${name} takes no press for 700 ms, and a click or a key at 700 ms`, async (t) => {
+      for (const how of ["a click", "a key"]) {
+        await settled(t, 15, async (page, core) => {
+          core.cards.set("asks", card("r2", 3));
+          await page.refresh();
+          const press = async () => {
+            const el = page.button(name);
+            await (how === "a click" ? page.clickAt(page.middle(el, ACROSS[name])) : page.enter(el));
+          };
+          page.now += SETTLED - 1;
+          await press();
+          assert.deepEqual(core.answers, [], `${how} at 699 ms`);
+          page.now += 1;
+          await press();
+          assert.equal(core.answers.length, 1, `${how} at 700 ms`);
+        });
+      }
+    });
+
+    test(`a key held down so that it repeats in the ${view}: ${name} takes nothing, and the next press answers`, async (t) => {
+      await settled(t, 15, async (page, core) => {
+        const el = page.button(name);
+        await act(async () => {
+          for (let i = 0; i < 3; i++) {
+            el.dispatchEvent(new FakeEvent("keydown", { timeStamp: page.now, key: "Enter", repeat: true }));
+            el.dispatchEvent(new FakeEvent("click", { timeStamp: page.now }));
+          }
+        });
+        await settle();
+        assert.deepEqual(core.answers, []);
+        await page.enter(el);
+        assert.equal(core.answers.length, 1);
+      });
+    });
+  }
+
+  test(`a refresh of a scrolled conversation after a font left room above the card: ${name} ${STILL}`, async (t) => {
+    const core = homeCore();
+    core.items.set("asks", messages(40));
+    core.cards.set("asks", card("r1", 40));
+    await withPage(t, core, async (page) => {
+      await page.select("asks");
+      await page.scrollTo(300);
+      await page.frame();
+      page.now += LATER;
+      const at = { x: ACROSS[name], y: page.layout.rect(page.button(name)).top + 35 };
+      await page.point(at);
+      page.layout.wrapped = 1;
+      await page.frame();
+      assert.ok(page.room() > 0, "the font leaves room above the card");
+      const top = page.layout.rect(page.button(name)).top;
+      await page.refresh();
+      assert.equal(page.layout.rect(page.button(name)).top, top, "the refresh doesn't move the button");
+      page.now += LATER;
+      await page.clickAt(at);
+      assert.deepEqual(core.answers, []);
+    });
+  });
+
+  test(`a page that gets shorter near its end, with room above the card: ${name} ${STILL}`, async (t) => {
+    // short is how far the page is from its end. The shorter page moves the
+    // buttons up by that much and no more, since it's scrolled back, and then
+    // taking the room away can't move them any further.
+    for (const view of ["conversation", "home view"]) {
+      for (const short of [15, 20, 30, 38]) {
+        // Never as far as to where the button already is.
+        for (const into of [2, 7, 14]) {
+          const core = homeCore();
+          core.items.set("asks", messages(40));
+          core.cards.set("asks", card("r1", 40));
+          await withPage(t, core, async (page) => {
+            if (view === "conversation") {
+              await page.select("asks");
+            }
+            await page.scrollTo(9999);
+            // The next card takes the place of the first, with room above it
+            // so its buttons are clear of the pointer.
+            await page.point({ x: ACROSS[name], y: page.layout.rect(page.button(name)).top + 29 });
+            core.cards.set("asks", card("r2", 40));
+            await page.refresh();
+            assert.ok(page.room() > 30, `room above the card, ${page.room()}`);
+            await page.scrollTo(9999);
+            await page.scrollTo(page.layout.region.scrollTop - short);
+            page.now += LATER;
+            const at = { x: ACROSS[name], y: page.layout.rect(page.button(name)).top - short + into };
+            await page.point(at);
+            core.cards.set("asks", card("r2", 36));
+            await page.refresh();
+            page.now += LATER;
+            await page.clickAt(at);
+            assert.deepEqual(core.answers, [], `${view}, ${short} pixels from the end, ${into} into the button: ${STILL}`);
+          });
+        }
+      }
+    }
+  });
+
+  test(`a card moved by a header line, the "Started" notice or the setup band: ${name} ${STILL}`, async (t) => {
+    const workspaces = (failing: boolean) => ({
+      schema: "bunki.workspaces/v1",
+      state: "ready",
+      workspaces: [{ name: "ws", root: WS, skills: true }],
+      setup: failing ? [{ id: "claude-sign-in", state: "unknown", sentence: "Claude Code may not be signed in.", fix: [] }] : [],
+    });
+    // Each gets the page ready and gives how to move the card once it's
+    // settled.
+    type Mover = (page: Page, core: FakeCore) => Promise<() => Promise<void>>;
+    const started: Mover = async (page, core) => {
+      core.starts = task("fresh", 10, PERMISSION);
+      core.cards.set("fresh", card("r9", 3));
+      await page.press(page.all((e) => e.hasClass("rail-new"), "New session"));
+      const field = page.all((e) => e.getAttribute("id") === "new-task-text", "request field");
+      Reflect.set(field, "value", "Tidy the notes.");
+      await act(async () => {
+        field.dispatchEvent(new FakeEvent("input"));
+      });
+      await act(async () => {
+        page.all((e) => e.localName === "form" && e.contains(field), "form").dispatchEvent(new FakeEvent("submit"));
+      });
+      await settle();
+      assert.ok(page.root.textContent.includes("Started."), "the notice shows");
+      return async () => {
+        core.items.set("fresh", messages(1));
+        await page.refresh();
+        assert.ok(!page.root.textContent.includes("Started."), "the notice is gone");
+      };
+    };
+    const movers: Record<string, Mover> = {
+      "a header line": async (page, core) => {
+        await page.select("asks");
+        return async () => {
+          core.tasks = [task("asks", 9, PERMISSION)];
+          await page.refresh();
+        };
+      },
+      "the Started notice": started,
+      "a Started notice that wraps": async (page, core) => {
+        await started(page, core);
+        return async () => {
+          page.layout.noticed = 20;
+          await page.frame();
+        };
+      },
+      "the setup band": async (page, core) => {
+        await page.select("asks");
+        return async () => {
+          core.workspaces = workspaces(false);
+          await page.press(page.all((e) => e.hasClass("setup-check"), "Check again"));
+          assert.equal(page.find((e) => e.hasClass("setup-band")).length, 0, "the band is gone");
+        };
+      },
+    };
+    const bridge = {
+      observe: () => {},
+      listed: () => {},
+      onSelect: () => () => {},
+      notificationsOff: async () => false,
+      onNotificationsOff: () => () => {},
+      recheck: async () => {},
+      githubSignIn: async () => "signed-in" as const,
+    };
+    for (const [what, prepare] of Object.entries(movers)) {
+      let by = 0;
+      // The first pass measures how far the card goes; in the second the
+      // pointer rests where the button then comes.
+      for (const pass of ["measured", "pressed"]) {
+        const core = homeCore();
+        core.workspaces = workspaces(what === "the setup band");
+        core.tasks = [task("asks", 9)];
+        core.cards.set("asks", card("r1", 3));
+        await withPage(
+          t,
+          core,
+          async (page) => {
+            const move = await prepare(page, core);
+            await page.frame();
+            page.now += LATER;
+            const top = page.layout.rect(page.button(name)).top;
+            const at = { x: ACROSS[name], y: top + by + 15 };
+            if (pass === "pressed") {
+              await page.point(at);
+            }
+            await move();
+            if (pass === "measured") {
+              by = page.layout.rect(page.button(name)).top - top;
+              assert.notEqual(by, 0, `${what} moves the card`);
+              return;
+            }
+            // A press on the button itself waits too.
+            page.now += SETTLED - 1;
+            await page.enter(page.button(name));
+            assert.deepEqual(core.answers, [], `moved by ${what}: a key 699 ms on`);
+            page.now += LATER;
+            await page.clickAt(at);
+            assert.deepEqual(core.answers, [], `moved by ${what}: ${STILL}`);
+          },
+          undefined,
+          { bridge },
+        );
+      }
+    }
+  });
+}
+
+test("a card that goes takes every listener it added with it", async (t) => {
+  // on counts the listeners there are, by the kind of event.
+  const on = new Map<string, number>();
+  for (const [where, target] of Object.entries({ document: dom.document, fonts, window: resizes })) {
+    for (const [how, by] of [
+      ["addEventListener", 1],
+      ["removeEventListener", -1],
+    ] as const) {
+      const real = (target as unknown as EventTarget)[how];
+      t.mock.method(target as unknown as EventTarget, how, function (this: EventTarget, ...args: Parameters<EventTarget["addEventListener"]>) {
+        const kind = `${where} ${args[0]}`;
+        on.set(kind, (on.get(kind) ?? 0) + by);
+        real.apply(this, args);
+      });
+    }
+  }
+  const core = homeCore();
+  await withPage(t, core, async (page) => {
+    await page.select("asks");
+    const before = new Map(on);
+    const observers = FakeResizeObserver.all.size;
+    core.cards.set("asks", card("r1", 3));
+    await page.refresh();
+    for (const kind of ["document wheel", "document keydown", "document scroll", "document pointerup", "fonts loadingdone", "window resize"]) {
+      assert.equal(on.get(kind), (before.get(kind) ?? 0) + 1, `the card listens for ${kind}`);
+    }
+    assert.equal(FakeResizeObserver.all.size, observers + 1);
+    core.cards.delete("asks");
+    await page.refresh();
+    assert.equal(page.find((e) => e.hasClass("permission-card")).length, 0, "the card is gone");
+    for (const [kind, n] of on) {
+      assert.equal(n, before.get(kind) ?? 0, `listeners left for ${kind}`);
+    }
+    assert.equal(FakeResizeObserver.all.size, observers);
+  });
+});
+
+test("the browser's own scroll anchoring, which could bring a button under a still pointer, is off wherever a card shows", () => {
+  const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter(
+    (n): n is Extract<CssNode, { type: "rule" }> => n.type === "rule" && n.media === null,
+  );
+  for (const view of [".conversation", ".home"]) {
+    const set = rules.filter((r) => r.selectors.includes(view)).flatMap((r) => r.declarations.filter((d) => d.property === "overflow-anchor"));
+    assert.equal(set.at(-1)?.value, "none", view);
+  }
+});
+
+// The keys that scroll the page, each with how far: Tab by bringing the next
+// button into view, the others by themselves.
+const SCROLLING_KEYS = [
+  ["Tab", 120],
+  ["PageDown", 60],
+  ["ArrowDown", 40],
+  ["ArrowUp", -40],
+  ["End", 120],
+] as const;
+
+for (const name of BUTTONS) {
+  // scrolled shows a settled card in a long conversation, part of the way down.
+  const scrolled = async (t: TestContext, body: (page: Page, core: FakeCore) => Promise<void>) => {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, PERMISSION)];
+    core.items.set("alpha", messages(40));
+    core.cards.set("alpha", card("r1", 30));
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      await page.scrollTo(200);
+      page.now += LATER;
+      await body(page, core);
+    });
+  };
+
+  test(`the wheel, then a key that scrolls, on the card or not, with the wheel coasting on or not: ${name} takes no click, Enter or Space for 700 ms, and then does`, async (t) => {
+    for (const [key, by] of SCROLLING_KEYS) {
+      for (const [where, coasting] of [
+        ["the card", false],
+        ["the card", true],
+        ["elsewhere", false],
+        ["elsewhere", true],
+      ] as const) {
+        for (const how of ["click", "Enter", " "]) {
+          await scrolled(t, async (page, core) => {
+            const answer = async () => {
+              const el = page.button(name);
+              if (how === "click") {
+                await page.clickAt(page.middle(el, ACROSS[name]));
+              } else {
+                await page.type(el, how);
+              }
+            };
+            const what = `${key} pressed on ${where}${coasting ? " as the wheel coasts on" : ""}, then ${how === " " ? "Space" : how}`;
+            await page.scrollTo(210);
+            page.now += 150;
+            await page.keydown(where === "the card" ? page.button(name) : dom.document.body, key);
+            page.now += 8;
+            if (coasting) {
+              await page.coast();
+            }
+            page.now += 8;
+            await page.shifted(by);
+            for (const wait of [300, 399]) {
+              page.now += wait;
+              await answer();
+              assert.deepEqual(core.answers, [], what);
+            }
+            page.now += 1;
+            await answer();
+            assert.equal(core.answers.length, 1, `${what}, 700 ms on`);
+          });
+        }
+      }
+    }
+  });
+
+  // Each turns the wheel and presses a key, in some order, and the page then
+  // scrolls.
+  const ORDERS: Record<string, (page: Page) => Promise<void>> = {
+    "a key's scroll that comes 450 ms after it": async (page) => {
+      await page.scrollTo(210);
+      page.now += 20;
+      await page.keydown(dom.document.body, "PageDown");
+      page.now += 430;
+      await page.coast();
+      page.now += 20;
+    },
+    "a key just before the wheel turns": async (page) => {
+      await page.keydown(dom.document.body, "PageDown");
+      page.now += 50;
+      await page.coast();
+      page.now += 16;
+    },
+    "a key held down so that it repeats": async (page) => {
+      await page.scrollTo(210);
+      for (let i = 0; i < 25; i++) {
+        await page.send(dom.document.body, ["keydown"], { key: "ArrowDown", repeat: i > 0 });
+        page.now += 33;
+      }
+      await page.coast();
+      page.now += 16;
+    },
+    "a key the page was too busy to hear of for 600 ms": async (page) => {
+      const pressed = page.now;
+      page.now += 600;
+      await page.send(dom.document.body, ["keydown"], { key: "End", timeStamp: pressed });
+      await page.coast();
+      page.now += 16;
+    },
+  };
+  for (const [what, before] of Object.entries(ORDERS)) {
+    test(`${what}, with the wheel turned too: ${name} takes nothing for 700 ms, and then does`, async (t) => {
+      for (const how of ["click", "Enter", " "]) {
+        await scrolled(t, async (page, core) => {
+          const answer = () => {
+            const el = page.button(name);
+            return how === "click" ? page.clickAt(page.middle(el, ACROSS[name])) : page.type(el, how);
+          };
+          await before(page);
+          await page.shifted(60);
+          page.now += SETTLED - 1;
+          await answer();
+          assert.deepEqual(core.answers, [], `${how} at 699 ms`);
+          page.now += 1;
+          await answer();
+          assert.equal(core.answers.length, 1, `${how} at 700 ms`);
+        });
+      }
+    });
+  }
+
+  test(`the wheel alone: ${name} takes a click right after it`, async (t) => {
+    await scrolled(t, async (page, core) => {
+      // A key pressed before the wheel turned has no part in its scroll.
+      await page.keydown(dom.document.body, "PageDown");
+      page.now += LATER;
+      await page.scrollTo(260);
+      page.now += AT_ONCE;
+      await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+      assert.equal(core.answers.length, 1);
+    });
+  });
 }

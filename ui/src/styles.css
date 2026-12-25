@@ -1550,8 +1550,13 @@ time,
 }
 
 /* The home view (Home.tsx). Its heading isn't gold; an entry's mark is. */
+/*
+ * The browser's own scroll anchoring would move a permission card here by
+ * itself, so a button could come to rest under a still pointer.
+ */
 .home {
   max-width: 44rem;
+  overflow-anchor: none;
 }
 
 .home-counts {
@@ -1791,6 +1796,13 @@ time,
   left: 0;
   border-color: var(--line-strong);
   background: var(--surface);
+}
+
+/* Where the prompt stood, for a moment after a press on one of its buttons:
+ * nothing to see, and it takes a double click's second click. */
+.remove-cover {
+  position: fixed;
+  z-index: 2;
 }
 
 .remove-confirm p,
