@@ -484,7 +484,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	<-runsStopped
 	<-readsEnded
 	if failed {
-		// Why the server failed is already said, and stays the last word.
+		// Why the server failed is already said; the listener closing twice
+		// adds nothing to it.
 		return 1
 	}
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {

@@ -121,6 +121,8 @@ end, and doesn't look for niwa's own exit. So a process that ignores SIGTERM
 and keeps the output open makes the quit take the whole 11 seconds, even when
 niwa itself was done at once (measured with a stand-in: 11 seconds, where niwa
 was done in 5 milliseconds), and is then killed with niwa's process group.
+That cost is accepted: what still holds the output may still be cleaning up, and
+ending the wait at niwa's own exit would cut it short.
 When niwa had already ended by itself before the quit, such a process costs at
 most about 2.5 seconds. bunki-core
 prints `CleaningLine` on its standard output as the stop begins, on every path
@@ -134,7 +136,7 @@ stopped-core page saying what it waits for; closing that window ends nothing,
 and opening bunki again while the app waits opens it again, without lengthening
 the wait. On macOS that arrives as Electron's `activate`, elsewhere as
 `second-instance`; `onOpenedAgain` in `windows.ts` handles both.
-A second quit while bunki-core stops, before the line or after it, waits for the
+A second quit (not a second signal, above) while bunki-core stops, before the line or after it, waits for the
 same stop and can't end the app early (`holdQuits` in
 `desktop/src/main/quit.ts`); it lengthens nothing, since the limits run from the
 first, so a bunki-core that never answers is still killed at them. That holds for

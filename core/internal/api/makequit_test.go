@@ -37,3 +37,27 @@ func TestMakeWhileQuittingSaysSo(t *testing.T) {
 		}
 	}
 }
+
+// TestMakeWhileQuittingCutsTheVersionProbe: a make or a retry whose check of
+// niwa's version bunki's quit cut off, so it couldn't be read, is refused
+// because bunki is stopping too, and not because niwa didn't answer.
+func TestMakeWhileQuittingCutsTheVersionProbe(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	srv := makeServer(&maker{}, niwarun.VersionUnread)
+	srv.HTTPServer(ctx)
+	for _, c := range []struct{ reason, sentence string }{
+		{StateUnreadable, NiwaNoAnswer},
+		{"stopping", StoppingSentence},
+	} {
+		for asked, res := range map[string]MakeResult{
+			"a make":  decodeMake(t, postMake(t, srv, goodMake(t))),
+			"a retry": decodeMake(t, postRetry(t, srv, makeID, `{"repo":"web"}`)),
+		} {
+			if res.Result != "refused" || res.Reason != c.reason || res.Sentence != c.sentence {
+				t.Errorf("%s = %s %s %q, want refused %s %q", asked, res.Result, res.Reason, res.Sentence, c.reason, c.sentence)
+			}
+		}
+		stop()
+	}
+}
