@@ -453,7 +453,9 @@ export type SendResult =
 export const UNREADABLE = "bunki couldn't read niwa's answer. Check the session list before trying again.";
 
 // sendMessage sends text to the task in mode, now unless told otherwise. A
-// busy task's answer comes back held. Anything that leaves the page unsure
+// busy task's answer comes back held. A 503 is not-sent only with the reason
+// the core gives when it couldn't read the session list, since it looks there
+// before it sends or holds anything. Anything that leaves the page unsure
 // whether niwa acted, a timeout or a network failure included, is
 // unreadable; the page never sends again on its own.
 export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode: SendMode = "now"): Promise<SendResult> {
@@ -471,6 +473,9 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode
       return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "not-sent" };
     }
     if (resp.status >= 400 && resp.status < 500) {
+      return { result: "not-sent" };
+    }
+    if (resp.status === 503 && (await refusalReason(resp)) === "sessions-unreadable") {
       return { result: "not-sent" };
     }
     const doc: unknown = resp.ok ? await resp.json() : null;
