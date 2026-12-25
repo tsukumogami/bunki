@@ -201,6 +201,12 @@ func (m Mode) At(niwa NiwaFacts, now time.Time) pagedata.ModeDoc {
 // leaseKind is the kind koto gives a lease a program takes, as bunki's is.
 const leaseKind = "program"
 
+// LeaseEnd is when holder's lease ends, false when the answer has none.
+func (m Mode) LeaseEnd(holder kotorun.Holder) (time.Time, bool) {
+	end, held := m.leases[leaseKind+" "+holder.Arg()]
+	return end, held
+}
+
 // Renews reports whether m, koto's answer to holder's lease, says the same as
 // kept but for when that lease ends. A first take doesn't: kept has no lease of
 // holder's then.

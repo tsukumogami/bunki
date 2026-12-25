@@ -3,7 +3,7 @@
 // asked to, on a sign that it could answer differently, or a minute after the
 // last run without one. It runs koto for what the stopped sessions some window
 // shows wait for, and for their modes: on a sign, and by the clock to try a
-// failed read again (koto.go).
+// failed read again and to read a mode once as a lease of bunki's ends (koto.go).
 //
 // The Loop also answers bunki-core's own lookups of a session. ForAct and
 // BySession find one the last listing had at once, so a niwa that hangs doesn't

@@ -84,8 +84,9 @@ func (c *renewing) want(when, status string) {
 }
 
 // While a mode can't be read, the renewals of bunki's own lease leave its tries
-// as they are: 5, 10, 30 and 60 seconds, and then 5 minutes. That holds when a
-// slow koto gives them no answer, and when the lease is older than the stop.
+// as they are: 5, 10, 30 and 60 seconds, and then 5 minutes. That holds when the
+// lease is older than the stop, and when a slow koto gives them no answer. Then
+// the Loop knows of no later end, so the tries start over as the lease ends.
 func TestRenewalsLeaveAFailedReadAlone(t *testing.T) {
 	for _, silent := range []bool{false, true} {
 		for _, before := range []bool{false, true} {
@@ -117,8 +118,16 @@ func TestRenewalsLeaveAFailedReadAlone(t *testing.T) {
 						last, n = at, now
 					}
 				}
-				if _, rest, _ := strings.Cut(strings.Join(gaps, " "), " "); rest != "5s 10s 30s 1m0s 5m0s 5m0s" {
-					t.Errorf("with a renewal every 40 seconds it was read again after %s, want 5s, 10s, 30s, 1m and then every 5m", rest)
+				want := "5s 10s 30s 1m0s 5m0s 5m0s"
+				if silent {
+					// The end that koto gave last passes, which starts them over once.
+					want = "5s 10s 30s 1m0s 14.75s 5s 10s 30s 1m0s 5m0s"
+					if before {
+						want = "5s 10s 30s 1m0s 6.5s 5s 10s 30s 1m0s 5m0s"
+					}
+				}
+				if _, rest, _ := strings.Cut(strings.Join(gaps, " "), " "); rest != want {
+					t.Errorf("with a renewal every 40 seconds it was read again after %s, want %s", rest, want)
 				}
 			})
 		}

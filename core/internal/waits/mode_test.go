@@ -218,6 +218,16 @@ func TestRenews(t *testing.T) {
 	if !renewed.Renews(taken, holder) {
 		t.Error("koto's answer to a renewal doesn't read as one")
 	}
+	first, _ := taken.LeaseEnd(holder)
+	if end, held := renewed.LeaseEnd(holder); !held || !end.After(first) {
+		t.Errorf("the renewed lease ends at %v, %v, want later than %v", end, held, first)
+	}
+	if _, held := released.LeaseEnd(holder); held {
+		t.Error("a released lease still has an end")
+	}
+	if _, held := taken.LeaseEnd(kotorun.HolderFor("/another")); held {
+		t.Error("another workspace's lease has this one's end")
+	}
 	other := mine(answer("lease-renew"))
 	other.leases["program another"] = time.Now()
 	for name, pair := range map[string][2]Mode{

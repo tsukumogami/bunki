@@ -89,6 +89,11 @@ type kotoState struct {
 	// has one, by the harness's id.
 	leased map[string]waits.Mode
 
+	// ends are when bunki's leases on each session end, by the harness's id and
+	// the holder, as koto last gave them. An end that has passed stays: it asks
+	// for no read of a mode that was read after it.
+	ends map[string]map[kotorun.Holder]time.Time
+
 	// out is how many reads haven't come back.
 	out int
 
@@ -202,7 +207,8 @@ func (l *Loop) SetKoto(k Koto) {
 	defer l.mu.Unlock()
 	l.koto = kotoState{
 		Koto: k, spaces: map[string]*showing{}, open: map[string]*showing{}, stops: map[string]*stop{},
-		states: map[string]string{}, moved: map[string]int{}, leased: map[string]waits.Mode{}, glances: make(chan struct{}, 4),
+		states: map[string]string{}, moved: map[string]int{}, leased: map[string]waits.Mode{},
+		ends: map[string]map[kotorun.Holder]time.Time{}, glances: make(chan struct{}, 4),
 	}
 }
 
@@ -524,6 +530,9 @@ func (l *Loop) askKoto(now time.Time) {
 		if s.answered && s.moved(k, now) {
 			s.wait.sign()
 		}
+		if s.moded && s.lapsed(k, now) {
+			s.mode.sign()
+		}
 		if s.moded && s.known && s.shown != s.value.At(niwaFacts(s.task), now) {
 			changed = true
 		}
@@ -642,6 +651,7 @@ func (l *Loop) readMode(s *stop) {
 		return func() bool {
 			if ok {
 				s.known, s.value = true, value
+				l.koto.leaseEnds(id.Arg(), value)
 			}
 			return ok
 		}

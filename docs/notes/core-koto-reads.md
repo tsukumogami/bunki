@@ -214,11 +214,12 @@ or job state changing; a session the wait names stopping, starting or ending; a
 time in it coming; the wait pointer (`anchor-<id>/ctx/koto/wait/pointer`) or
 the log of the koto session koto named last moving; and a person opening the
 session when the answer is over a minute old (`openAge`). For a mode it's the
-mode file on the newest anchor of the session's family moving, or a new anchor.
-koto's folder is looked at once a second, as a place of its own beside the
-harness's folder and the workspaces, so when it hangs only waits and modes are
-unreadable. No file in it is opened and it isn't listed, and koto's name for a
-session is part of a path only in koto's own form (`waits.Answer.Session`).
+mode file on the newest anchor of the session's family moving, a new anchor, or
+a lease of bunki's ending with neither a renewal nor a release. koto's folder
+is looked at once a second, as a place of its own beside the harness's folder
+and the workspaces, so when it hangs only waits and modes are unreadable. No
+file in it is opened and it isn't listed, and koto's name for a session is part
+of a path only in koto's own form (`waits.Answer.Session`).
 
 - A read that a sign finds under way is let go of and run again, and its answer
   never counts, however late it comes. After two in a row the next one stands
@@ -238,10 +239,21 @@ session is part of a path only in koto's own form (`waits.Answer.Session`).
   is compared with its answer to the lease before (`kotoState.leased`). A renewal
   is no sign then either: it starts no tries over, and one that got no answer
   doesn't. koto's answer isn't taken for the mode; the tries go on until one is
-  good. A change something else wrote before koto wrote the lease is a sign. One
-  written between that and koto's end can't be told from the lease, and the next
-  try by the clock reads it; a try already under way then is followed by another
-  read (`kotoRun.again`).
+  good. A try already under way as a renewal ends is followed by another read
+  (`kotoRun.again`).
+- A change something else writes before koto writes a renewal that it answers is
+  a sign, whether the mode can be read or not. One written between that and
+  koto's end can't be told from the lease, so it can show late: up to the next
+  renewal's answer, about 40 seconds, while the person is there, and up to the
+  lease's end, about two minutes, once they've left. The same goes for a change
+  around a renewal koto gives no answer to while the mode can't be read.
+- Going away only stops the renewals, so a lease mostly just ends. The mode is
+  then read once (`stop.lapsed`), which shows such a change. The loop keeps the
+  end koto gave for each workspace's lease on a session (`kotoState.ends`), and a
+  read that began after an end has covered it. An answer that shows a later end,
+  from a renewal koto wrote but didn't answer, moves the end. A release koto
+  answered drops it. With no window on the session the read waits for one, and
+  when it fails it's tried again like any other.
 - Two of niwa's entries can name one session. A renewal is settled for each.
 - A failed read says `unreadable` at once and is tried again 5, 10, 30 and 60
   seconds after each failure in a row, then every 5 minutes until it succeeds

@@ -51,12 +51,15 @@ func (w leases) Lease(ctx context.Context, id niwarun.SessionID, h kotorun.Holde
 }
 
 func (w leases) Release(ctx context.Context, id niwarun.SessionID, h kotorun.Holder) (kotorun.Result, error) {
-	defer func() {
-		w.l.mu.Lock()
-		defer w.l.mu.Unlock()
-		delete(w.l.koto.leased, id.Arg())
-	}()
-	return w.Leaser.Release(ctx, id, h)
+	res, err := w.Leaser.Release(ctx, id, h)
+	_, answered := waits.ModeOf(res, err)
+	w.l.mu.Lock()
+	defer w.l.mu.Unlock()
+	delete(w.l.koto.leased, id.Arg())
+	if answered { // Otherwise koto may still hold the lease until its end.
+		delete(w.l.koto.ends[id.Arg()], h)
+	}
+	return res, err
 }
 
 // renewal is one lease being taken or renewed.
@@ -105,15 +108,22 @@ func (l *Loop) renewing(r *renewal) {
 // koto's answer tells of all that decides the mode. So a change that something
 // else wrote before koto wrote the lease shows in the answer and becomes a sign,
 // also when no look has seen it. One written between koto's own write and its end
-// isn't told apart from the lease. While the read is failing, the next try by the
-// clock reads that change, within 5 minutes unless very many reads wait for their
-// turn. Otherwise the next renewal's answer or the release tells of it.
+// isn't told apart from the lease, so it can show late: as the next renewal is
+// answered or the lease released, or once the person has left as the lease ends,
+// for which lapsed has the mode read. While the read is failing, the next try by
+// the clock may show it before that.
 func (l *Loop) renewed(r *renewal) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	before := l.koto.leased[r.session]
 	if r.answered && l.koto.leased != nil {
 		l.koto.leased[r.session] = r.mode
+	}
+	if end, held := r.mode.LeaseEnd(r.holder); held && l.koto.ends != nil {
+		if l.koto.ends[r.session] == nil {
+			l.koto.ends[r.session] = map[kotorun.Holder]time.Time{}
+		}
+		l.koto.ends[r.session][r.holder] = end
 	}
 	for _, s := range r.stops {
 		s.renewing--
@@ -140,6 +150,32 @@ func (l *Loop) renewed(r *renewal) {
 			}
 		case s.known && s.mode.run == nil && r.answered && r.mode.Renews(s.value, r.holder):
 			s.value, s.file = r.mode, r.file
+		}
+	}
+}
+
+// lapsed says whether a lease of bunki's on the session has ended since the last
+// read of the mode began, neither renewed nor released: the person went away.
+// Then the mode is read once, since a change that was taken for the last renewal
+// would otherwise never show. A read that's owed already begins after that end.
+func (s *stop) lapsed(k *kotoState, now time.Time) bool {
+	if s.mode.due || s.renewing > 0 {
+		return false
+	}
+	for _, end := range k.ends[s.id.Arg()] {
+		if s.mode.began.Before(end) && !now.Before(end) {
+			return true
+		}
+	}
+	return false
+}
+
+// leaseEnds takes in a read of the session's mode that shows a later end for a
+// lease of bunki's: koto wrote a renewal it gave no answer to.
+func (k *kotoState) leaseEnds(session string, m waits.Mode) {
+	for holder, end := range k.ends[session] {
+		if later, held := m.LeaseEnd(holder); held && later.After(end) {
+			k.ends[session][holder] = later
 		}
 	}
 }
