@@ -84,6 +84,39 @@ check. It installs software, so the script refuses outside GitHub Actions. The
 workflow runs `packaging/test-readme-command.sh` before it, which tests the
 README reader and runs anywhere.
 
+The release and its README are read by `packaging/read-published-release.sh`, in
+a step of its own before anything is installed. Each read is tried four times
+within about three minutes, and the step fails for one reason: GitHub couldn't
+be read, which it says in those words. A release or README that GitHub answers
+is missing isn't that; the install check then fails and names it.
+
+Whoever cuts a release reads the newest run of this workflow twice: before the
+release is cut, and again after it's published, when the run that follows the
+Release workflow has ended. No issue tells them about that second run, since only
+the daily run writes one.
+
+When the daily run fails, its `tell-maintainers` job opens an issue titled "The
+daily published-install run failed", from `github-actions[bot]`, with the run's
+link, which system's job failed, and whether the install failed, GitHub couldn't
+be read, the runner couldn't be made ready or the job didn't finish. The checks
+that failed are in the linked run's summary: the job uses nothing the install
+jobs wrote, since those run other projects' installers. While that issue is open:
+
+- a later failed run adds a comment;
+- the first run that passes after a failure says so in a comment, and further
+  passing runs add nothing;
+- no run closes it. Close it once the cause is known. A failure after that opens
+  a new issue, and passing runs with none open write nothing.
+
+The job finds the issue by its author and either its title or a hidden marker in
+its text, so changing one of those, or the `nightly-failure` label, loses
+nothing. When it can't list the open issues, or a write fails, the job is red
+and nothing is opened. A run started again by hand from a daily one counts as a
+daily run, and its link names the attempt. Runs from a pull request, a release or
+by hand never write. `packaging/install-run-issue.sh` is the job's script; it and
+the reading script are tested against a stand-in for `gh` by the `alert-tests`
+job, on a pull request that changes the check.
+
 `skeleton` also fails when `CLAUDE.md` is over the limit its step sets
 (`CLAUDE_MD_LIMIT`, in bytes, counted with `wc -c`). Every session loads that file whole, so a note about one part of bunki
 goes to the page under `docs/notes/` its subject belongs to. The limit leaves

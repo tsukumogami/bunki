@@ -5,7 +5,10 @@
 #
 # The command comes from the README at that release's tag, not from this
 # checkout: main's README names the next release from its version bump until
-# that release is out. It runs in an empty environment, so none of
+# that release is out. read-published-release.sh reads both from GitHub first,
+# in a step of its own, so that this failing never means GitHub couldn't be
+# read. When it found no release, or no README at its tag, this fails naming
+# that. The command runs in an empty environment, so none of
 # install.sh's BUNKI_ overrides can be set. The tools come through their own
 # real installers.
 #
@@ -31,15 +34,16 @@
 # repository. The command gets that token as GITHUB_TOKEN: a runner's shared
 # address runs into GitHub's limit for release lookups made without one.
 #
-# Usage: test-published-install.sh
+# Usage: test-published-install.sh <the folder read-published-release.sh filled>
 set -euo pipefail
 
 if [ "${GITHUB_ACTIONS:-}" != true ]; then
   echo "test-published-install: this runs on GitHub Actions only" >&2
   exit 2
 fi
-: "${GH_TOKEN:?}" "${GITHUB_REPOSITORY:?}" "${GITHUB_STEP_SUMMARY:?}" "${RUNNER_TEMP:?}"
+: "${1:?usage: test-published-install.sh <folder>}" "${GH_TOKEN:?}" "${GITHUB_STEP_SUMMARY:?}" "${RUNNER_TEMP:?}"
 
+published=$1
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d "$RUNNER_TEMP/published.XXXXXX")
 system_path=/usr/bin:/bin:/usr/sbin:/sbin
@@ -98,17 +102,17 @@ summary() {
 }
 trap summary EXIT
 
-if ! latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name); then
-  fail "the latest published release can't be read from GitHub, so nothing was installed"
+if [ ! -s "$published/tag" ]; then
+  fail "GitHub has no published release, so nothing was installed"
   exit 1
 fi
-release=$latest
+release=$(cat "$published/tag")
 echo "The latest published release is $release"
-if ! gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/README.md?ref=refs/tags/$release" > "$work/README.md"; then
-  fail "the README at $release can't be read from GitHub, so nothing was installed"
+if [ ! -e "$published/README.md" ]; then
+  fail "there's no README at $release on GitHub, so nothing was installed"
   exit 1
 fi
-if ! command=$("$here/readme-command.sh" "$work/README.md" "$heading"); then
+if ! command=$("$here/readme-command.sh" "$published/README.md" "$heading"); then
   command=none
   fail "the README at $release has no install command under \"$heading\""
   exit 1

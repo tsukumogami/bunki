@@ -31,6 +31,11 @@ on:
     paths:
       - .github/workflows/published-install.yml
       - packaging/ask-installed-app.mjs
+      - packaging/install-run-issue.sh
+      - packaging/install-run-issue_test.sh
+      - packaging/read-github.sh
+      - packaging/read-published-release.sh
+      - packaging/read-published-release_test.sh
       - packaging/readme-command.sh
       - packaging/test-published-install.sh
       - packaging/test-readme-command.sh
@@ -39,8 +44,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The jobs run the tools' installers from their main branches, unpinned, so
-# they get the read-only token, no secret, and upload nothing.
+# The install jobs run the tools' installers from their main branches, unpinned,
+# so they get the read-only token, no secret, and upload nothing. The job that
+# tells maintainers can write issues, runs none of that and uses nothing the
+# install jobs wrote.
 permissions:
   contents: read
 
@@ -69,7 +76,56 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update
 
+      # This step and the next are told apart by name in install-run-issue.sh:
+      # this one fails only when GitHub couldn't be read.
+      - name: Read the release and its README from GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/read-published-release.sh "$RUNNER_TEMP/published-release"
+
       - name: The README's command installs the published release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: packaging/test-published-install.sh
+        run: packaging/test-published-install.sh "$RUNNER_TEMP/published-release"
+
+  # Opens or adds to an issue when the scheduled run fails, and says so on it
+  # when a later one passes: packaging/install-run-issue.sh has the rules.
+  # Only the schedule reaches it, so a pull request never does. It runs however
+  # the install jobs ended, so one that was stopped is told too.
+  tell-maintainers:
+    needs: published-install
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # One at a time, so two runs can't both find no issue and open one each.
+    concurrency:
+      group: published-install-issue
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tell maintainers in an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/install-run-issue.sh
+
+  # The two scripts above against a stand-in for gh. Nothing is written.
+  alert-tests:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: What the run writes to its issue
+        run: packaging/install-run-issue_test.sh
+
+      - name: Reading the release and its README
+        run: packaging/read-published-release_test.sh
