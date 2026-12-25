@@ -2,7 +2,8 @@
 // the stand-in feed.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Hub, MAX_WINDOWS, type FromHub } from "../src/feed/hub";
+import { Hub, type FromHub } from "../src/feed/hub";
+import { MAX_WINDOWS } from "../src/feed/requests";
 import type { Key, Tail } from "../src/store";
 import { FakeClock, item, session, settle, StandInCore, talk, TestWindow } from "./standinfeed";
 
@@ -285,6 +286,50 @@ test("a window that stops answering is named with its seconds of silence, droppe
   assert.equal(crashes.store.get("session/b1")?.mark, "your_turn");
 });
 
+test("a window taken back is told how the feed is by then, whichever way it changed", async () => {
+  for (const back of ["here", "show"]) {
+    const { clock, core, open } = start();
+    open(A);
+    const window = open(B);
+    const answer = (): void => (back === "here" ? window.hears({ kind: "ask" }) : window.client.show({ workspace: B }));
+    await clock.pass(6_000);
+    window.crashed = true;
+    await clock.pass(31_000);
+    core.down = true;
+    core.breakFeeds();
+    await clock.pass(12_000);
+    window.crashed = false;
+    answer();
+    await settle();
+    assert.equal(window.said.at(-1), "lost", back);
+    window.crashed = true;
+    await clock.pass(31_000);
+    core.down = false;
+    await clock.pass(6_000);
+    window.crashed = false;
+    answer();
+    await settle();
+    assert.equal(window.said.at(-1), "connected", back);
+  }
+});
+
+test("a line that can't be read is a break, and the windows are told what it was", async () => {
+  const { core, hub } = start();
+  const errors: string[] = [];
+  hub.join((message) => {
+    if (message.kind === "error") {
+      errors.push(message.text);
+    }
+  })({ kind: "hello", credential: "cred", shown: { workspace: A } });
+  await settle();
+  core.sayText("{not json}\n");
+  await settle();
+  assert.equal(errors.length, 1);
+  assert.match(errors[0] ?? "", /SyntaxError/);
+  assert.equal(core.opens.length, 2);
+  assert.equal(core.open, 1);
+});
+
 test("a window that says goodbye is gone at once, and is there again when its page comes back", async () => {
   const { clock, core, open } = start();
   open(A, "a1");
@@ -323,7 +368,9 @@ test("a refused credential is no lost connection, isn't tried again, and gives w
   const next = open(A, "a1", "new");
   await settle();
   assert.equal(core.opens.at(-1)?.credential, "new");
-  assert.deepEqual([window, same, next].map((w) => w.said.at(-1)), ["connected", "connected", "connected"]);
+  // The good credential is never said to be refused on account of the old one.
+  assert.deepEqual(next.said, ["connecting", "connected"]);
+  assert.deepEqual([window, same].map((w) => w.said.slice(-3)), [["refused", "connecting", "connected"], ["refused", "connecting", "connected"]]);
 });
 
 test("a credential refused with an interest is told too, and one handed over meanwhile is used at once", async () => {

@@ -134,6 +134,9 @@ export class Client {
       case "state":
         this.onState(message.state);
         return;
+      case "error":
+        console.error(`bunki's feed: ${message.text}`);
+        return;
       case "line":
         this.take(message.line);
     }

@@ -10,11 +10,17 @@ import { Hub, type FromHub, type ToHub } from "./hub";
 // this file with the page's types, which have no worker's.
 interface ConnectScope {
   onconnect: ((event: MessageEvent) => void) | null;
+  addEventListener(type: "error", listener: (event: ErrorEvent) => void): void;
+  addEventListener(type: "unhandledrejection", listener: (event: PromiseRejectionEvent) => void): void;
 }
 
 const hub = new Hub((input, init) => fetch(input, init));
 
-(globalThis as unknown as ConnectScope).onconnect = (event) => {
+const scope = globalThis as unknown as ConnectScope;
+scope.addEventListener("error", (event) => hub.failed(event.message));
+scope.addEventListener("unhandledrejection", (event) => hub.failed(event.reason));
+
+scope.onconnect = (event) => {
   const port = event.ports[0];
   if (port === undefined) {
     return;

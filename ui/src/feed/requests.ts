@@ -25,6 +25,9 @@ export interface ShownWindow extends Shown {
   silent?: number;
 }
 
+// MAX_WINDOWS is how many windows one interest may name, by the design.
+export const MAX_WINDOWS = 20;
+
 const FEED_PATH = "/api/feed";
 
 // INTEREST_TIMEOUT_MS is how long an interest waits for its answer.

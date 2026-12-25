@@ -260,6 +260,14 @@ test("nothing outside src/feed imports it, so the page is as it was", () => {
   }
 });
 
+test("the two requests and the reading of their answers are in requests.ts alone", () => {
+  for (const file of readdirSync(join(ui, "src", "feed"))) {
+    if (file !== "requests.ts") {
+      assert.doesNotMatch(readFileSync(join(ui, "src", "feed", file), "utf8"), /\/api\/|\.status\b|credential-refused|MAX_WINDOWS =/, file);
+    }
+  }
+});
+
 test("the build writes the worker under a name with its hash, which the page's HTML carries and doesn't load", (t) => {
   const out = mkdtempSync(join(tmpdir(), "bunki-worker-"));
   t.after(() => rmSync(out, { recursive: true, force: true }));

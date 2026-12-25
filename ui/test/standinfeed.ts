@@ -183,6 +183,13 @@ export class StandInCore {
     }
   }
 
+  // sayText writes text that needn't be a line to every feed.
+  sayText(text: string): void {
+    for (const reader of this.readers) {
+      reader.out.enqueue(new TextEncoder().encode(text));
+    }
+  }
+
   // breakFeeds ends every feed as a lost connection does.
   breakFeeds(): void {
     for (const reader of [...this.readers]) {
@@ -289,10 +296,13 @@ export class TestWindow {
   readonly client: Client;
   // crashed loses every message to and from the window.
   crashed = false;
+  // hears gives the window a message as the hub would.
+  hears: (message: FromHub) => void = () => {};
 
   constructor(hub: Hub, clock: Clock, shown: Shown, credential = "cred") {
     this.client = new Client({
       link: (receive) => {
+        this.hears = receive;
         const said = hub.join((message: FromHub) => this.post(message, receive));
         return (message: ToHub) => this.post(message, said);
       },

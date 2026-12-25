@@ -1,6 +1,6 @@
 import type { Fetch } from "../api";
 import type { Entry, Key, Line, Session, Tail, Talk } from "../store";
-import { openFeed, tellInterest, type Shown, type ShownWindow } from "./requests";
+import { MAX_WINDOWS, openFeed, tellInterest, type Shown, type ShownWindow } from "./requests";
 
 // The hub reads bunki-core's feed once for all windows. It keeps the latest
 // value of each entry and passes each commit on to the windows that show one
@@ -17,9 +17,10 @@ export type ToHub =
   | { kind: "bye" };
 
 // FromHub is what the hub says: a line of the feed as this window is to take
-// it in, how the feed is, or a question whether the window is there, which it
-// answers with here.
-export type FromHub = { kind: "line"; line: Line } | { kind: "state"; state: FeedState } | { kind: "ask" };
+// it in, how the feed is, a question whether the window is there, which it
+// answers with here, or what went wrong, since nobody sees a shared worker's
+// console.
+export type FromHub = { kind: "line"; line: Line } | { kind: "state"; state: FeedState } | { kind: "ask" } | { kind: "error"; text: string };
 
 // FeedState is how the feed is, as a window may say it. It's connecting until
 // the first whole line, and connected through a break that's soon over.
@@ -31,7 +32,7 @@ export interface Clock {
   after(ms: number, run: () => void): void;
 }
 
-export const realClock: Clock = {
+const realClock: Clock = {
   now: () => Date.now(),
   after: (ms, run) => void setTimeout(run, ms),
 };
@@ -39,30 +40,27 @@ export const realClock: Clock = {
 // ASK_MS is how often each window is asked whether it's there. One that
 // hasn't answered by the next time is silent, and GONE_MS after its last
 // answer it's dropped.
-export const ASK_MS = 5_000;
-export const GONE_MS = 30_000;
+const ASK_MS = 5_000;
+const GONE_MS = 30_000;
 
 // SILENCE_MS without a line means the connection is broken; a beat comes every
 // 5 seconds. A feed asked for has OPEN_MS to say its first word, and as long
 // again until its first commit.
-export const SILENCE_MS = 12_000;
-export const OPEN_MS = 5_000;
+const SILENCE_MS = 12_000;
+const OPEN_MS = 5_000;
 
 // RETRY_MS are the waits before each try to open a broken feed again; the last
 // one repeats. They start over once a feed has stood long enough for a beat,
 // so one that breaks as soon as it opens isn't asked for without pause.
-export const RETRY_MS = [0, 1_000, 2_000, 4_000, 5_000];
+const RETRY_MS = [0, 1_000, 2_000, 4_000, 5_000];
 
 // The windows are told that the connection is lost LOST_MS after it broke, or
 // LOST_SILENT_MS after the last line when that's sooner.
-export const LOST_MS = 10_000;
-export const LOST_SILENT_MS = 15_000;
+const LOST_MS = 10_000;
+const LOST_SILENT_MS = 15_000;
 
 // TELL_AGAIN_MS is the wait before an interest that failed is sent again.
 const TELL_AGAIN_MS = 1_000;
-
-// MAX_WINDOWS is how many windows bunki-core takes in one interest.
-export const MAX_WINDOWS = 20;
 
 // The timer runs at least every TICK_MS. One that's more than JUMP_MS late, or
 // a clock that went back, means that the computer slept or its clock was set.
@@ -116,7 +114,9 @@ export class Hub {
   private feed: Feed | undefined;
 
   // credentials are the ones the windows handed over, the latest last, and
-  // refused those bunki-core didn't take, which are never tried again.
+  // refused those bunki-core didn't take, which are never tried again. All are
+  // kept, since the latest isn't always the good one: a window left from an
+  // earlier bunki-core can say hello after one from this bunki-core did.
   private readonly credentials = new Set<string>();
   private readonly refused = new Set<string>();
 
@@ -139,7 +139,16 @@ export class Hub {
     return (message) => this.said(window, message);
   }
 
+  // failed tells every window's console what went wrong.
+  failed(error: unknown): void {
+    for (const window of this.windows) {
+      window.send({ kind: "error", text: String(error) });
+    }
+  }
+
   private said(window: Window, message: ToHub): void {
+    // One that wasn't counted was told nothing of how the feed is meanwhile.
+    const joins = message.kind === "hello" || !this.windows.has(window);
     if (message.kind === "bye") {
       window.shown = undefined;
       this.windows.delete(window);
@@ -163,7 +172,7 @@ export class Hub {
     // One that was dropped is taken back by any word from it.
     this.windows.add(window);
     this.update(window);
-    if (message.kind === "hello") {
+    if (joins) {
       window.send({ kind: "state", state: this.state });
     }
     this.start();
@@ -171,10 +180,14 @@ export class Hub {
   }
 
   // hand takes a window's credential. The one in use stays until it's refused.
+  // One that wasn't refused yet ends the refused state: it's about to be tried.
   private hand(credential: string): void {
     if (!this.refused.has(credential)) {
       this.credentials.delete(credential);
       this.credentials.add(credential);
+      if (this.state === "refused") {
+        this.become("connecting");
+      }
     }
   }
 
@@ -239,9 +252,12 @@ export class Hub {
             break;
           }
         }
-      } catch {
+      } catch (error) {
         // Broken in the middle, or a line that can't be read: both are a
         // break.
+        if (this.feed === feed) {
+          this.failed(error);
+        }
       }
     }
     if (this.feed === feed) {
