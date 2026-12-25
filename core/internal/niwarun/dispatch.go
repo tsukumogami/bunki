@@ -148,19 +148,27 @@ func (r Runner) Dispatch(ctx context.Context, dir string, req DispatchRequest) S
 	}
 }
 
-// dispatch runs one dispatch invocation and reads its answer.
+// dispatch runs one dispatch invocation and reads its answer. When niwa has
+// exited 0 but bunki stopped waiting for the rest of its output, a whole
+// answer that names its session still counts as started: calling it unreadable
+// would invite the person to start the same session twice. Any other answer
+// cut short is unreadable.
 func (r Runner) dispatch(ctx context.Context, inv invocation) StartAnswer {
 	warned := &warningLines{}
 	inv.warnings = warned
+	inv.keepCutShort = true
 	res, err := r.run(ctx, inv)
 	if err != nil {
 		return StartAnswer{Answer: Answer{Outcome: Unreadable}}
 	}
 	a := StartAnswer{Answer: readDispatch(res)}
+	if res.CutShort && (a.Outcome != Started || a.ID == "") {
+		return StartAnswer{Answer: Answer{Outcome: Unreadable}}
+	}
 	// The page shows warnings beside the session they came with. A refusal
 	// has its own reason, and an answer bunki can't read names no session.
 	if a.Outcome == Started {
-		a.Warnings = warned.result()
+		a.Warnings = warned.result(res.CutShort)
 	}
 	return a
 }
@@ -177,10 +185,12 @@ const (
 // ending in "…". LeftOut counts what isn't in Lines, which is kept nowhere:
 // the warnings past maxWarnings, the ones that can hold a credential or that
 // hold a terminal escape, and, once for each warning in Lines, that it goes
-// on past its first line.
+// on past its first line. CutShort says that bunki stopped waiting for the
+// rest of what niwa printed, so there may be more that neither holds.
 type Warnings struct {
-	Lines   []string
-	LeftOut int
+	Lines    []string
+	LeftOut  int
+	CutShort bool
 }
 
 // ownWarningRe matches a line with niwa's own warning prefix, and
@@ -261,10 +271,13 @@ func (w *warningLines) end() {
 	w.after = true
 }
 
-// result is what was kept once niwa has exited, a last line with no newline
-// included.
-func (w *warningLines) result() Warnings {
-	w.end()
+// result is what was kept once niwa has exited. A last line with no newline
+// is included, unless the run was cut short: that line may be half read.
+func (w *warningLines) result(cutShort bool) Warnings {
+	w.kept.CutShort = cutShort
+	if !cutShort {
+		w.end()
+	}
 	return w.kept
 }
 
