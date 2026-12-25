@@ -5,10 +5,11 @@
 // own tools or sign-in. Linux and macOS only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { subscribe } from "node:diagnostics_channel";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   GITHUB_TIMEOUT_MS,
@@ -28,18 +29,96 @@ import { toSetupLine } from "../src/shared/toolcheck.ts";
 const realSetTimeout = setTimeout;
 const sleep = (ms) => new Promise((resolve) => realSetTimeout(resolve, ms));
 
+// Every process setup.ts has started since the last clean-up. Node reports each
+// one as it's made, so the clean-up needs no process id from a file, which a
+// stand-in may not have written yet when its test fails.
+let unended = [];
+subscribe("child_process", ({ process: child }) => unended.push(child));
+
 function newDir(t) {
   const dir = mkdtempSync(join(tmpdir(), "bunki-setup-test-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // One hook for both: t.after hooks run in the order they're registered, and
+  // one that throws keeps the later ones from running.
+  t.after(async () => {
+    try {
+      await endStarted();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   return dir;
 }
 
-/** A stand-in claude: a /bin/sh script in a fresh folder. Returns the folder and the script. */
+/** The command lines of what still runs in a process group; one that has ended and waits to be reaped isn't running. */
+function runningIn(group) {
+  return execFileSync("ps", ["-A", "-ww", "-o", "pgid=", "-o", "stat=", "-o", "args="], { encoding: "utf8" })
+    .split("\n")
+    .map((line) => /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line))
+    .filter((m) => m !== null && Number(m[1]) === group && !m[2].startsWith("Z"))
+    .map((m) => m[3]);
+}
+
+/**
+ * Ends whatever a test's stand-ins left running, whether it passed or failed,
+ * and fails the test when it can't. It runs after the test's own checks, so a
+ * check that bunki ended a group has already looked.
+ */
+async function endStarted() {
+  const children = unended;
+  unended = [];
+  const problems = [];
+  for (const child of children) {
+    const group = child.pid;
+    if (group === undefined) {
+      continue; // It never started.
+    }
+    const exited = () => child.exitCode !== null || child.signalCode !== null;
+    const left = () => (alive(-group) ? runningIn(group) : []);
+    if (exited()) {
+      // The group's number is this test's own only while something of the
+      // test's is in it; once the group is empty another program can get it.
+      // So what's left is ended only when it was run from the stand-in's
+      // folder, as SLEEPING_CHILD is. One that is just ending may have lost
+      // its command line already, hence the wait.
+      const own = () => left().some((args) => args.includes(dirname(child.spawnfile)));
+      if (!(await waitFor(() => left().length === 0 || own(), 2000))) {
+        problems.push(`what ${child.spawnfile} left in group ${group} can't be shown to be the test's, so it was left running: ${left()}`);
+        continue;
+      }
+      if (!own()) {
+        continue; // Nothing is left.
+      }
+    }
+    try {
+      process.kill(-group, "SIGKILL");
+    } catch {
+      // It ended just now, or setup.ts gave it no group of its own.
+      child.kill("SIGKILL");
+    }
+    if (!(await waitFor(() => exited() && left().length === 0, 4000))) {
+      problems.push(`what ${child.spawnfile} started is still running after the clean-up: ${left()}`);
+    }
+  }
+  assert.deepEqual(problems, []);
+}
+
+// A line of a stand-in's script that starts a child which outlives a short
+// test. The child is run through the link beside the script, so its command
+// line names the test's folder.
+const SLEEPING_CHILD = '"${0%/*}/sleep" 30 &';
+
+/** A stand-in program: a /bin/sh script, with the link SLEEPING_CHILD runs beside it. */
+function writeStandIn(path, body) {
+  writeFileSync(path, `#!/bin/sh\n${body}\n`);
+  chmodSync(path, 0o755);
+  symlinkSync("/bin/sleep", join(dirname(path), "sleep"));
+}
+
+/** A stand-in claude in a fresh folder. Returns the folder and the script. */
 function standIn(t, body) {
   const dir = newDir(t);
   const path = join(dir, "claude");
-  writeFileSync(path, `#!/bin/sh\n${body}\n`);
-  chmodSync(path, 0o755);
+  writeStandIn(path, body);
   return { dir, path };
 }
 
@@ -74,17 +153,6 @@ async function pidsIn(file, count) {
   const written = () => read().length === count && read().every((pid) => Number.isInteger(pid) && pid > 0);
   assert.ok(await waitFor(written, 10_000), `the stand-in didn't write ${count} process id(s) to ${file}`);
   return read();
-}
-
-/** Ends a stand-in's process group at the end of a test, whatever the test did. */
-function killGroupAfter(t, pidFile) {
-  t.after(() => {
-    try {
-      process.kill(-Number(readFileSync(pidFile, "utf8").trim()), "SIGKILL");
-    } catch {
-      // Never started, or already gone.
-    }
-  });
 }
 
 /** The environment the toolkit would build, as far as these checks care. */
@@ -122,8 +190,7 @@ test("whatever a test leaves running is ended with it: a slow stand-in, its chil
       const dir = newDir(t);
       const pidFile = join(dir, "pid");
       const kidFile = join(dir, "kid");
-      const { path } = standIn(t, `echo $$ > '${pidFile}'\nsleep 30 &\necho $! > '${kidFile}'\n${end}`);
-      killGroupAfter(t, pidFile);
+      const { path } = standIn(t, `echo $$ > '${pidFile}'\n${SLEEPING_CHILD}\necho $! > '${kidFile}'\n${end}`);
       assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 300 }), end === "wait" ? "unknown" : "ok");
       const [pid] = await pidsIn(pidFile, 1);
       const [kid] = await pidsIn(kidFile, 1);
@@ -175,7 +242,6 @@ test("auth status still running at the default five-second limit is unknown, and
   const pidFile = join(dir, "pid");
   // exec keeps the shell's pid, so the pid written is the one that sleeps.
   const { path } = standIn(t, `echo $$ > '${pidFile}'\nexec sleep 30`);
-  killGroupAfter(t, pidFile);
   const started = Date.now();
   // No limits given: this is the one test that shows the defaults.
   const result = await checkSignIn(env(dir), path);
@@ -194,7 +260,6 @@ test("a later check while a slow auth status is still running waits on it and st
   const pidFile = join(dir, "pid");
   const callsFile = join(dir, "calls");
   const { path } = standIn(t, `echo called >> '${callsFile}'\necho $$ > '${pidFile}'\nexec sleep 30`);
-  killGroupAfter(t, pidFile);
   assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 300 }), "unknown");
   const [pid] = await pidsIn(pidFile, 1);
   assert.ok(alive(pid), "the first auth status isn't running any more");
@@ -221,8 +286,7 @@ test("an auth status still running after the kill limit is ended with its whole 
   const pidFile = join(dir, "pid");
   const kidFile = join(dir, "kid");
   // The stand-in starts a child of its own, which stays in its group.
-  const { path } = standIn(t, `echo $$ > '${pidFile}'\nsleep 30 &\necho $! > '${kidFile}'\nwait`);
-  killGroupAfter(t, pidFile);
+  const { path } = standIn(t, `echo $$ > '${pidFile}'\n${SLEEPING_CHILD}\necho $! > '${kidFile}'\nwait`);
   // The test moves the clock, so neither limit passes before both processes
   // are there, however slow the machine is to start them.
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -417,7 +481,6 @@ test("the sign-in options reach checkSetup's check", async (t) => {
   const dir = newDir(t);
   const pidFile = join(dir, "pid");
   const { path } = standIn(t, `echo $$ > '${pidFile}'\nexec sleep 30`);
-  killGroupAfter(t, pidFile);
   const started = Date.now();
   const { report } = await checkSetup({}, { findToolkit: async () => toolkit(dir, path, "ok"), signIn: { timeoutMs: 200 } });
   assert.equal(report.signIn, "unknown");
@@ -550,8 +613,7 @@ function standInGh(t, body) {
   const dir = newDir(t);
   const calls = join(newDir(t), "calls");
   const path = join(dir, "gh");
-  writeFileSync(path, `#!/bin/sh\necho "$*" >> '${calls}'\n${body}\n`);
-  chmodSync(path, 0o755);
+  writeStandIn(path, `echo "$*" >> '${calls}'\n${body}`);
   const home = newDir(t);
   return {
     home,
@@ -596,7 +658,7 @@ test("a gh that can't be started is unknown", async (t) => {
 test("a gh that sleeps past the limit is unknown, and is ended with what it started", async (t) => {
   assert.equal(GITHUB_TIMEOUT_MS, 5000);
   const pids = join(newDir(t), "pids");
-  const gh = standInGh(t, `echo $$ > '${pids}'\nsleep 30 &\necho $! >> '${pids}'\nwait`);
+  const gh = standInGh(t, `echo $$ > '${pids}'\n${SLEEPING_CHILD}\necho $! >> '${pids}'\nwait`);
   // On a clock the test moves, as in the sign-in check's kill-limit test.
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let answer;
@@ -611,7 +673,7 @@ test("a gh that sleeps past the limit is unknown, and is ended with what it star
 });
 
 test("a gh that has exited answers by its status even while something it started holds its error stream", async (t) => {
-  const gh = standInGh(t, "sleep 30 &\nexit 1");
+  const gh = standInGh(t, `${SLEEPING_CHILD}\nexit 1`);
   assert.equal(await checkGithub(gh.env, { timeoutMs: 700 }), "not-signed-in");
 });
 
