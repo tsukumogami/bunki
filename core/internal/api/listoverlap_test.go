@@ -371,11 +371,11 @@ func TestASessionJustStartedGetsOneListing(t *testing.T) {
 	}
 }
 
-// A session niwa says it removed takes neither a presence word nor an answer to
-// a request, though bunki's last listing holds it.
-func TestASessionJustRemovedTakesNoWordOrAnswer(t *testing.T) {
+// A session niwa says it removed takes no presence word, no answer to a request
+// and no message, though bunki's last listing holds it.
+func TestASessionJustRemovedTakesNothing(t *testing.T) {
 	n := newOverlapNiwa("a", "b")
-	srv, _ := overlapServer(n)
+	srv, sends := overlapServer(n)
 	table, holder := &presenceTable{answer: "held"}, &fakeHosted{open: map[string]bool{"d-b": true}}
 	srv.SetPresence(table)
 	srv.SetHosted(holder)
@@ -389,6 +389,10 @@ func TestASessionJustRemovedTakesNoWordOrAnswer(t *testing.T) {
 	rec := send(t, srv.Handler(), "POST", "/api/tasks/d-b/requests/r1", allowIt, acting)
 	if rec.Code != 404 || strings.TrimSpace(rec.Body.String()) != noSuchSession {
 		t.Errorf("an answer got %d %s, want 404", rec.Code, rec.Body)
+	}
+	rec = send(t, srv.Handler(), "POST", "/api/tasks/d-b/messages", `{"text":"go on","mode":"now"}`, acting)
+	if rec.Code != 404 || sends.sent("b") {
+		t.Errorf("a message got %d %s and reached niwa: %v, want 404 and no niwa run", rec.Code, rec.Body, sends.sent("b"))
 	}
 	if len(table.recorded())+len(holder.applied) != 0 {
 		t.Errorf("recorded %q, applied %q, want nothing", table.recorded(), holder.applied)

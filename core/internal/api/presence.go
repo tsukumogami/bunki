@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"sync"
 
+	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
@@ -93,11 +95,15 @@ func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Both checks go by one lookup, so a word has niwa list once at most.
+	look := sync.OnceValues(func() (tasks.Task, watch.Found) {
+		return s.watch.ForAct(r.Context(), *body.Task)
+	})
 	roots, ok := s.watch.Workspaces()
 	if ok && body.Task != nil && !slices.Contains(roots, body.Workspace) {
 		// A session just started in a workspace just made is in no listing yet.
 		// Looking for it has niwa list both; one bunki knows runs nothing.
-		_, found := s.watch.ForAct(r.Context(), *body.Task)
+		_, found := look()
 		if found == watch.NotYet {
 			return
 		}
@@ -121,7 +127,7 @@ func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]string{"lease": s.presence.Record(body.Workspace, task, body.State)})
 			return
 		}
-		t, found := s.watch.ForAct(r.Context(), task)
+		t, found := look()
 		switch {
 		case found == watch.NotYet:
 			// The request ended before niwa answered.

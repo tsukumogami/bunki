@@ -96,7 +96,11 @@ func TestListingHangs(t *testing.T) {
 
 	gate := c.niwa.gate
 	c.niwa.set(func() { c.niwa.gate, c.niwa.result = nil, listed("/ws:a", "/ws:b") })
-	c.step(5*time.Second+Tick, false)
+	c.step(5*time.Second-2*Tick, false)
+	if lists, _ := c.niwa.counts(""); lists != 2 {
+		t.Errorf("inside 5 seconds of giving the second up, %d listings ran, want 2", lists)
+	}
+	c.step(3*Tick, false)
 	if lists, _ := c.niwa.counts(""); lists != 3 {
 		t.Errorf("%d listings ran, want a third 5 seconds after the second was given up", lists)
 	}
@@ -240,7 +244,7 @@ func TestRemovalEndsWithItsWorkspaceUnread(t *testing.T) {
 // never run side by side.
 func TestThrownAwayListingEndsFirst(t *testing.T) {
 	c := newClocked(t, listed("/ws:a"))
-	list, began := c.cfg.List, make(chan struct{}, 10)
+	list, began, gone := c.cfg.List, make(chan struct{}, 10), make(chan struct{})
 	c.cfg.List = func(ctx context.Context, roots tasks.Roots) tasks.SourceResult {
 		c.niwa.set(func() { c.niwa.running++; c.niwa.most = max(c.niwa.most, c.niwa.running) })
 		defer c.niwa.set(func() { c.niwa.running-- })
@@ -249,13 +253,24 @@ func TestThrownAwayListingEndsFirst(t *testing.T) {
 			return list(ctx, roots)
 		}
 		<-ctx.Done()
-		time.Sleep(50 * time.Millisecond)
+		<-gone
 		return failing("niwa was stopped")
 	}
 	c.tick()
 	c.until("the first listing to begin", func() bool { return len(began) == 1 })
 	c.Sent()
+	c.Loop.mu.Lock()
+	// However slow the machine, the time the next one waits for it doesn't run
+	// out here.
+	c.list.leaving.told = time.Now().Add(time.Hour)
+	c.Loop.mu.Unlock()
 	c.tick()
+	// Time for the next to begin, were it not to wait.
+	time.Sleep(50 * time.Millisecond)
+	if n := len(began); n != 1 {
+		t.Errorf("with the first niwa still there, %d listings began, want 1", n)
+	}
+	close(gone)
 	c.settle()
 	c.wantSessions("after the second listing", "d-a")
 	c.niwa.mu.Lock()
@@ -468,11 +483,24 @@ func TestOneListingAtATime(t *testing.T) {
 	c.step(5*time.Second, true)
 	release()
 	c.settle()
-	c.niwa.mu.Lock()
-	defer c.niwa.mu.Unlock()
-	if c.niwa.most != 1 || c.niwa.lists != 2 {
-		t.Errorf("%d listings ran, %d at once, want 2, one at a time", c.niwa.lists, c.niwa.most)
+	ran := func(when string, want int) {
+		t.Helper()
+		c.niwa.mu.Lock()
+		defer c.niwa.mu.Unlock()
+		if c.niwa.most != 1 || c.niwa.lists != want {
+			t.Errorf("%s, %d listings ran, %d at once, want %d, one at a time", when, c.niwa.lists, c.niwa.most, want)
+		}
 	}
+	ran("after a listing five others joined", 2)
+
+	// That one took 5 seconds, and the 2 count from its end.
+	c.Loop.mu.Lock()
+	c.list.signed = true
+	c.Loop.mu.Unlock()
+	c.step(2*time.Second-Tick, false)
+	ran("inside 2 seconds of its end", 2)
+	c.step(2*Tick, false)
+	ran("2 seconds after its end", 3)
 }
 
 // A workspace niwa can't read keeps its sessions as last listed, and is said to

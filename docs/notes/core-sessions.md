@@ -249,8 +249,8 @@ answer differently, or a minute after the last run. Once a second it looks at
 `.niwa/sessions`, `.niwa-launch`, `.niwa-launch/session-state` and
 `.niwa-lineage` in each workspace (the last for the lineage alone), and at the
 harness's status records and the listed sessions' job state files: a record of a
-session niwa hasn't listed has one listing run, a job state that went or names
-the session differently another. A clock that jumped is a sign too. A run only a
+session niwa hasn't listed has one listing run, a job state that came, went or
+names the session differently another. A clock that jumped is a sign too. A run only a
 sign asks for starts 2 seconds or more after the last one ended; what bunki
 itself did and a make's end don't wait for that. The folder looks are one
 goroutine per place, since a look at a volume that doesn't answer never returns;
@@ -314,7 +314,8 @@ presence word for a session bunki knows is therefore answered 200 where it was a
 503 when each word ran `niwa workspace list`. All such a word can do is take or
 release the 120-second lease on that session. A permission answer goes ahead the
 same way, but still has to match a request that's held. A word for a session
-bunki doesn't know is a 503 while niwa fails, whichever workspace it names.
+bunki doesn't know is a 503 while niwa fails, whichever workspace it names, but
+for a `left` or `away` that lets go of a lease still held.
 
 What niwa prints that's neither a listing nor a refusal is answered from the
 session records (`core/internal/tasks/records`). That counts as a listing that

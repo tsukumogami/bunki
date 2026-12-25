@@ -509,8 +509,8 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		// A delivery refused because the task can't take messages any more
 		// takes the message box away, as a refused send does.
 		Refused: srv.NoteRefusal,
-		// One niwa took makes the last list too old for a lookup, as a
-		// message sent from the page does.
+		// One niwa took has the sessions listed again, as a message sent
+		// from the page does.
 		Sent: srv.NoteSent,
 		// Each retask is counted in with the page's sends, so shutdown
 		// gives it RunGrace before killing it, whether the window closed

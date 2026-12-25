@@ -49,7 +49,7 @@ type Deliverer struct {
 	// to a task that can't take messages.
 	Refused func(id, reason string)
 	// Sent, when set, is told of each delivery niwa didn't refuse, once its
-	// answer is recorded, so the next lookup of a task lists sessions again.
+	// answer is recorded, so the sessions are listed again.
 	Sent func()
 	// Begin, when set, counts an attempt in with bunki-core's other niwa
 	// runs, as api.Server.BeginRun does, so that shutdown gives its retask

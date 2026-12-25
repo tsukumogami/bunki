@@ -65,6 +65,18 @@ func TestIdleCost(t *testing.T) {
 	if n := len(l.records); n != 50 {
 		t.Fatalf("the looks found %d records, want 50", n)
 	}
+	if n := len(l.places); n != 6 {
+		t.Fatalf("%d places are looked at, want the 5 workspaces and the harness's folder", n)
+	}
+	there := 0
+	for _, j := range l.places[harness].jobs {
+		if j.there {
+			there++
+		}
+	}
+	if there != 50 {
+		t.Fatalf("the looks found %d job states, want 50", there)
+	}
 	const span = 5 * time.Minute
 	before := used(t)
 	for range int(span / Tick) {

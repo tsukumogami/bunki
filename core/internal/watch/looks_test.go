@@ -222,9 +222,15 @@ func TestLinkedSessionsFolder(t *testing.T) {
 	}
 }
 
-// A record or a job state that's a link counts as missing, and a short id that
-// isn't one never goes into a path.
-func TestHarnessLinks(t *testing.T) {
+// A record or a job state that's a link or a folder counts as missing, and a
+// short id that isn't one never goes into a path.
+func TestHarnessOtherKinds(t *testing.T) {
+	for _, kind := range []string{"a link", "a folder"} {
+		t.Run(kind, func(t *testing.T) { testHarnessOtherKind(t, kind) })
+	}
+}
+
+func testHarnessOtherKind(t *testing.T, kind string) {
 	res := listed("/ws:a", "/ws:b")
 	res.Sessions[0].ShortID, res.Sessions[1].ShortID = "short", "../jobs/short"
 	c := newClocked(t, res)
@@ -233,7 +239,9 @@ func TestHarnessLinks(t *testing.T) {
 	file(t, target, `{"sessionId":"s-x","name":"x"}`, c.now().Add(time.Minute))
 	folder(t, filepath.Join(home, "jobs", "short"))
 	for _, path := range []string{"sessions/7.json", "jobs/short/state.json"} {
-		if err := os.Symlink(target, filepath.Join(home, path)); err != nil {
+		if kind == "a folder" {
+			folder(t, filepath.Join(home, path))
+		} else if err := os.Symlink(target, filepath.Join(home, path)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -245,18 +253,18 @@ func TestHarnessLinks(t *testing.T) {
 	}
 	c.step(5*time.Second, false)
 	if lists, _ := c.niwa.counts(""); lists != 1 {
-		t.Errorf("links made it %d listings, want 1", lists)
+		t.Errorf("%s in each file's place made it %d listings, want 1", kind, lists)
 	}
 	if looks := c.jobLooks(); len(looks) != 1 {
 		t.Errorf("the job states to look at are %+v, want one", looks)
 	}
 	c.Loop.mu.Lock()
 	defer c.Loop.mu.Unlock()
-	if _, ok := c.records["s-x"]; ok {
-		t.Error("a linked record was read")
+	if _, ok := c.records["s-a"]; !ok || len(c.records) != 1 {
+		t.Errorf("with %s in a record's place, the records are %+v, want the other one alone", kind, c.records)
 	}
 	if j, looked := c.places[harness].jobs["s-a"]; !looked || j.there {
-		t.Errorf("a linked job state is %+v (looked at: %v), want it missing", j, looked)
+		t.Errorf("with %s in its place, the job state is %+v (looked at: %v), want it missing", kind, j, looked)
 	}
 }
 

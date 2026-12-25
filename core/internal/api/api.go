@@ -42,7 +42,8 @@ import (
 // once. A conversation request that finds every slot taken gets 503 at once
 // instead of queueing. The task list has no slots: at most one read of it,
 // and so one niwa run, is in flight at a time, and a request that needs the
-// list while a read is in flight waits for that read's result.
+// list while a read is in flight waits for that read's result, or for the next
+// one's when that read is thrown away (package watch).
 const ConversationSlots = 2
 
 // Body limits, in bytes.
@@ -181,6 +182,12 @@ type Server struct {
 	// makes runs the one workspace make at a time; without it, no make is
 	// offered.
 	makes Maker
+
+	// made is what lastMade answered last, and madeAsking is set while makes
+	// is being asked for the next.
+	madeMu     sync.Mutex
+	made       string
+	madeAsking bool
 
 	// parent is the default parent GET /api/makes worked out last, answered
 	// again while a run is live (see defaultParent). parentAsks numbers the
@@ -795,16 +802,45 @@ func (s *Server) Watch(ctx context.Context) {
 
 // lastMade tells one ended workspace make from the next, since each may have
 // left another workspace for niwa to list. It's empty when none has ended.
+//
+// The watch loop asks on every tick, and a make that's ending can hold makes up
+// while it writes to disk. So it waits madeWait at most, and until makes has
+// answered, the answer is the one before.
 func (s *Server) lastMade() string {
 	if s.makes == nil {
 		return ""
 	}
-	last := s.makes.State().Last
-	if last == nil {
-		return ""
+	s.madeMu.Lock()
+	asking := s.madeAsking
+	s.madeAsking = true
+	s.madeMu.Unlock()
+	if !asking {
+		answered := make(chan struct{})
+		go func() {
+			defer close(answered)
+			made := ""
+			if last := s.makes.State().Last; last != nil {
+				made = last.ID + " " + last.Result
+			}
+			s.madeMu.Lock()
+			defer s.madeMu.Unlock()
+			s.made, s.madeAsking = made, false
+		}()
+		wait := time.NewTimer(madeWait)
+		defer wait.Stop()
+		select {
+		case <-answered:
+		case <-wait.C:
+		}
 	}
-	return last.ID + " " + last.Result
+	s.madeMu.Lock()
+	defer s.madeMu.Unlock()
+	return s.made
 }
+
+// madeWait is how long a tick of the watch loop waits for makes to say which
+// make ended last.
+const madeWait = 100 * time.Millisecond
 
 func take(slots chan struct{}) bool {
 	select {

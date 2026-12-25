@@ -459,3 +459,52 @@ func TestDefaultParentAfterAMake(t *testing.T) {
 	m.ended.Store(true)
 	wait("the default folder's move to b", func() bool { return s.parent(t) == "b" })
 }
+
+// stuckMaker is a maker that answers its first State at once, and every later
+// one, about a later make, once gate is closed.
+type stuckMaker struct {
+	maker
+	gate  chan struct{}
+	asked atomic.Int64
+}
+
+func (m *stuckMaker) State() makes.State {
+	id := "id1"
+	if m.asked.Add(1) > 1 {
+		<-m.gate
+		id = "id2"
+	}
+	return makes.State{Last: &makes.Last{ID: id, Kind: makes.KindMake, Result: "made"}}
+}
+
+// A make that holds up its state while it ends doesn't hold up the watch loop,
+// which asks on every tick: it goes by the last answer, asks no second time,
+// and hears of the make once the state comes.
+func TestLastMadeDoesntWait(t *testing.T) {
+	m := &stuckMaker{gate: make(chan struct{})}
+	srv := startServer(&starter{}, niwarun.VersionReady)
+	srv.SetMakes(m)
+	release := sync.OnceFunc(func() { close(m.gate) })
+	defer release()
+	for end := time.Now().Add(10 * time.Second); srv.lastMade() != "id1 made"; {
+		if time.Now().After(end) {
+			t.Fatal("the first make's end was never told")
+		}
+	}
+	for range 3 {
+		within(t, release, "the watch loop's look at the makes", func() {
+			if got := srv.lastMade(); got != "id1 made" {
+				t.Errorf("with the state held up, the last make is %q, want the one before", got)
+			}
+		})
+	}
+	if n := m.asked.Load(); n != 2 {
+		t.Errorf("with the state held up, it was asked for %d times in all, want 2", n)
+	}
+	release()
+	for end := time.Now().Add(10 * time.Second); srv.lastMade() != "id2 made"; {
+		if time.Now().After(end) {
+			t.Fatal("the later make's end was never told")
+		}
+	}
+}

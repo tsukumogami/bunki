@@ -232,6 +232,25 @@ func TestPresenceInAWorkspaceJustMade(t *testing.T) {
 	}
 }
 
+// A word for a session niwa doesn't list, in a workspace it has only just
+// listed, has niwa list once, not once for the workspace and again for the
+// session.
+func TestPresenceLooksOnce(t *testing.T) {
+	src := &listing{sessions: []tasks.Session{session("/ws", "d1", "s1")}}
+	srv, p := presenceOver(src)
+	srv.Tasks(context.Background())
+	src.mu.Lock()
+	src.sessions = append(src.sessions, session("/made", "d2", "s2"))
+	src.mu.Unlock()
+	wantPresence(t, srv, "a session niwa doesn't list", presentIn("/made", "d9"), 404, reasonNoTask)
+	if n := src.count(); n != 2 {
+		t.Errorf("the word had niwa list %d times in all, want 2", n)
+	}
+	if got := p.recorded(); len(got) != 0 {
+		t.Errorf("a refused word was recorded: %q", got)
+	}
+}
+
 // A left or away naming the task whose lease is held goes through after the
 // task has dropped off the listing, so its release still runs; any other
 // unlisted task, and a present for the held one, are still refused.
