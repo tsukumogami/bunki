@@ -37,6 +37,8 @@ of them hard to get.
 - **What the agent did can't be seen.** A run of tool calls shows as a number and
   the tools' names. Which command ran, which file changed, whether it worked and
   what it printed are all in the session's record, and bunki reads past them.
+- **The workflow's steps take the conversation's room.** Their history opens above
+  the first message and pushes it down.
 - **The session's own agents are invisible.** A session often hands parts of its
   work to agents of its own. In bunki each is one more tool call.
 
@@ -57,35 +59,37 @@ bunki didn't start.
 
 ### Catching up on a session after an hour away
 
-Someone comes back to a session they left working. They open it and land at the
+A developer comes back to a session they left working. They open it and land at the
 newest message, directly above the message box. They scroll up to where they left
 off and read down, and what arrives in the meantime doesn't move the line they're
 on. They finish knowing what the agent did and what it said.
 
 ### Checking a result that looks wrong
 
-The agent says the tests pass and the reader doubts it. They find the row for the
+The agent says the tests pass, and a developer reviewing its work doubts it. They find the row for the
 test run in the conversation, open it, and read what was run and what it printed
 beside the message that claims it. They finish able to agree or object without a
 terminal.
 
 ### Following an agent the session started
 
-A session has handed out two pieces of work. The person sees both agents in the
+A session has handed out two pieces of work, and the developer who started it wants
+to know how they stand. They see both agents in the
 conversation, one finished and one working, opens the working one and reads its
 conversation while the main one stays beside it. They finish knowing what was
 asked of the agent and how far it has come.
 
 ### Making room to read
 
-Someone reading a long answer has the sessions list and the side pane both open.
+A developer reading a long answer on a small screen has the sessions list and the side pane both open.
 One press on the conversation's header gives the conversation all the width, with
 the count of what waits on them still in sight, and another brings everything back
 as it was.
 
 ### Opening a session whose detail is gone
 
-Someone opens a session started from a terminal weeks ago. The conversation is
+A developer looking for an old decision opens a session started from a terminal
+weeks ago. The conversation is
 there, but the record of one tool call has been removed since. They open its row
 and read, in plain words, that the output can't be shown any more. They finish
 knowing that nothing else is wrong, and they're never shown some other call's
@@ -102,8 +106,7 @@ output.
 - A side pane for agents, a tool call's output and the workflow's steps, with its
   width, folding, maximizing and what bunki remembers of it.
 - One button that gives the conversation all the width and takes it back.
-- What bunki-core reads to make this possible, and what each part says when what
-  it reads is missing.
+- What each part says when a session's record lacks what it would show.
 
 ### Out
 
@@ -116,7 +119,7 @@ output.
 - Messages a session gets from other sessions. bunki doesn't show them today, and
   showing them is work of its own.
 - Writing to a session's agent. The conversation is where a person writes.
-- Changing how bunki learns that something changed, which is the window store's.
+- How soon and by what means the window learns that something changed.
 
 ## References
 
