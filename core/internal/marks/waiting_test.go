@@ -229,8 +229,8 @@ func TestNoticeFor(t *testing.T) {
 
 // Read hands Observe one Reading per listed session with an id: Out for a
 // record reading a state other than waiting, Permission for a permission
-// wait, neither for another wait and for several records with no permission wait
-// among them, and Unread for a record that can't be read or reads Unknown, or a
+// wait, one among several records included, neither for another wait and for
+// several records with no permission wait among them, and Unread for a record that can't be read or reads Unknown, or a
 // directory that can't be read. A held session's reading is
 // its record's, so one reading busy is Out though its mark is Waiting.
 func TestReadings(t *testing.T) {
@@ -281,7 +281,7 @@ func TestReadings(t *testing.T) {
 	})
 	want := []string{"idle=out", "busy=out", "shell=out", "waiting=permission", "strange=unread", "number=unread",
 		"gone=out", "unanswered=unread", "held=out", "question=neither",
-		"two-0=neither", "two-1=unread", "two-2=unread", "two-3=unread"}
+		"two-0=neither", "two-1=permission", "two-2=unread", "two-3=unread"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("readings %q, want %q", got, want)
 	}
@@ -332,20 +332,31 @@ func TestReadings(t *testing.T) {
 	})
 
 	// Nor does a good record speak for a session beside one of its own that this
-	// look, or the last few, couldn't read. Beside a file no look has read, it does.
+	// look, or the last few, couldn't read, unless it waits on a permission. Beside a
+	// file no look has read, it does.
 	t.Run("a good record beside a bad one", func(t *testing.T) {
 		m := New(transcript.Source{})
 		var got []Reading
 		m.SetObserve(func(rd Reading) { got = append(got, rd) })
-		m.MarkRecords([]tasks.Task{listed("ta", "a"), listed("tb", "b"), listed("tc", "c")}, Records{At: start, Status: []StatusRecord{
+		const asks = `"status":"waiting","waitingFor":"permission prompt"}`
+		m.MarkRecords([]tasks.Task{listed("ta", "a"), listed("tb", "b"), listed("tc", "c"), listed("td", "d"), listed("te", "e"), listed("tf", "f")}, Records{At: start, Status: []StatusRecord{
 			{Name: "1.json", Data: []byte(`{"sessionId":"a","status":"busy"}`)},
 			{Name: "2.json", Data: []byte(`{"sessionId":"a","status":"idle"}`), Torn: true},
 			{Name: "3.json", Data: []byte(`{"sessionId":"b","status":"busy"}`)},
 			{Name: "4.json", Err: os.ErrPermission, Session: "b", Torn: true},
 			{Name: "5.json", Data: []byte(`{"sessionId":"c","status":"busy"}`)},
 			{Name: "6.json", Err: os.ErrPermission, Torn: true},
+			{Name: "7.json", Data: []byte(`{"sessionId":"d",` + asks)},
+			{Name: "8.json", Data: []byte(`{"sessionId":"d","status":"busy"}`), Torn: true},
+			{Name: "9.json", Data: []byte(`{"sessionId":"e",` + asks)},
+			{Name: "10.json", Err: os.ErrPermission, Session: "e"},
+			{Name: "11.json", Data: []byte(`{"sessionId":"f",` + asks), Torn: true},
+			{Name: "12.json", Data: []byte(`{"sessionId":"f","status":"busy"}`)},
 		}}, start)
-		want := []Reading{{At: start, Session: "a", Unread: true}, {At: start, Session: "b", Unread: true}, {At: start, Session: "c", Out: true}}
+		want := []Reading{
+			{At: start, Session: "a", Unread: true}, {At: start, Session: "b", Unread: true}, {At: start, Session: "c", Out: true},
+			{At: start, Session: "d", Permission: true}, {At: start, Session: "e", Permission: true}, {At: start, Session: "f", Unread: true},
+		}
 		if !slices.Equal(got, want) {
 			t.Errorf("readings %+v, want %+v", got, want)
 		}

@@ -187,24 +187,28 @@ the watch loop read it. `unknown` is more than a failed read:
   them read and none waits on a permission, the reading counts as another wait
   does: two of them close a request, and don't mark it ended. A question stays open
   on them, answered in its terminal or not. When one waits on a permission, it may
-  be this request's, and the reading says nothing.
+  be this request's, and the reading is a permission wait: it keeps the request and
+  starts the count again. The mark stays `unknown`.
 
 A record that can't be read says nothing for its session either when a good one
-stands beside it, as far as bunki knows whose it is: the watch loop does once it
-has read the file (`marks.StatusRecord.Session`), and a page, which keeps nothing
-of earlier reads, never does. A file nobody has read could be any session's. A
-session with a good record goes by that one all the same, or one stray file would
-keep every session's cards.
+stands beside it, unless the good one waits on a permission. That
+takes knowing whose the bad one is: the watch loop does once it has read the file
+(`marks.StatusRecord.Session`), and a page, which keeps nothing of earlier reads,
+never does. A file nobody has read could be any session's. A session with a good
+record goes by that one all the same, or one stray file would keep every session's
+cards.
 
 What that costs: a request answered in its terminal while the readings say
-nothing keeps its card until its hook goes or the 45 minutes run out. The card
-takes an answer in that time, for a request that's already settled (bunki#348 made
-longer), a message held for the session waits, and the session's next requests are
-closed without a card, since no counted reading has seen it out of `waiting`. That
-lasts as long as the cause does: a folder that can't be listed, a record that stays
-unreadable, a status word a newer harness brings in, or a crashed process's record
-that itself stopped at a permission wait (bunki#371). A session that has ended
-while a stray record can't be read has its request go with its hook's connection.
+nothing, or show a wait that a crashed process left, keeps its card until its hook
+goes or the 45 minutes run out. The card takes an answer in that time, for a
+request that's already settled (bunki#348 made longer), a message held for the
+session waits, and the session's next requests are closed without a card, since no
+counted reading has seen it out of `waiting`. That lasts as long as the cause does:
+a folder that can't be listed, a record that stays unreadable, a status word a
+newer harness brings in, a `waitingFor` that stays of the wrong type, or a crashed
+process's record that itself stopped at a permission wait (bunki#371). A session
+that has ended while a stray record can't be read has its request go with its
+hook's connection.
 
 Two readings were meant to be a page's refresh apart, 5 seconds. The watch loop
 looks once a second, and two of its looks could close a request that's still

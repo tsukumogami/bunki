@@ -496,6 +496,45 @@ func TestASessionWithTwoRecords(t *testing.T) {
 	}
 }
 
+// The same goes for a session with two records: each look that finds one of them
+// waiting on a permission starts the count again, so the moments when neither
+// does don't add up, however many there are.
+func TestAWaitBetweenLullsOfTwoRecordsStartsAgain(t *testing.T) {
+	t.Run("read by the Loop", func(t *testing.T) {
+		h := newHolding(t, true, noPage)
+		id := h.asks()
+		h.reads(twoOneAsks)
+		h.runs(id, 2*time.Second)
+		for i := range 20 {
+			h.reads(twoRunning)
+			if closed, _ := h.runs(id, time.Second); closed >= 0 {
+				t.Fatalf("closed in lull %d of one look each", i+1)
+			}
+			h.reads(twoOneAsks)
+			if closed, _ := h.runs(id, time.Second); closed >= 0 {
+				t.Fatalf("closed while a record waits, after lull %d", i+1)
+			}
+		}
+	})
+	t.Run("read by a page", func(t *testing.T) {
+		h := newHolding(t, false, 0)
+		id := h.asks()
+		h.reads(twoOneAsks)
+		h.runs(id, 2*pageReads)
+		for i := range 4 {
+			// One reading of the page's falls in the lull, and 12 in the wait.
+			h.reads(twoRunning)
+			if closed, _ := h.runs(id, pageReads); closed >= 0 {
+				t.Fatalf("closed in lull %d of one reading each", i+1)
+			}
+			h.reads(twoOneAsks)
+			if closed, _ := h.runs(id, 12*pageReads); closed >= 0 {
+				t.Fatalf("closed while a record waits, after lull %d", i+1)
+			}
+		}
+	})
+}
+
 // A record the Loop has read as the session's and can't read any more may be the
 // one that waits, so a good one beside it closes nothing. That's as far as it
 // goes, on purpose: a file nobody has read could be any session's, and a session
@@ -511,13 +550,15 @@ func TestAGoodRecordBesideAnUnreadableOne(t *testing.T) {
 		t.Fatalf("%s: closed after %v, refused an answer after %v, want neither", twoOneLost, closed, refused)
 	}
 
-	h = newHolding(t, true, noPage)
-	id = h.asks()
-	h.runs(id, 2*time.Second)
-	h.reads(outOfWaiting)
-	file(t, filepath.Join(h.HarnessHome, "sessions", "7.json"), `{"sess`, h.now())
-	if closed, _ := h.runs(id, 3*pageReads); closed < pageReads {
-		t.Errorf("beside a file nobody has read: closed after %v, want it closed after %v or a little more", closed, pageReads)
+	for by, page := range map[string]time.Duration{"the Loop": noPage, "a page": 0} {
+		h = newHolding(t, page == noPage, page)
+		id = h.asks()
+		h.runs(id, 2*time.Second)
+		h.reads(outOfWaiting)
+		file(t, filepath.Join(h.HarnessHome, "sessions", "7.json"), `{"sess`, h.now())
+		if closed, _ := h.runs(id, 3*pageReads); closed < pageReads {
+			t.Errorf("beside a file nobody has read, read by %s: closed after %v, want it closed after %v or a little more", by, closed, pageReads)
+		}
 	}
 }
 
