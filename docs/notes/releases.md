@@ -44,7 +44,8 @@ A newer minor version of niwa, koto or shirabe than the record names, or one
 that can't be read, is a warning and holds nothing up. Patch versions never
 count, so a patch release passes on the record of its minor version while that
 record is 7 days old at most. The table at the top of the script, with the
-limit beside it, is the one place to change any of this.
+7 days beside it, is the one place to change which tools stop a release and how
+old a record may be. The five minutes stand just below, as `max_ahead_seconds`.
 
 The preflight asks the same question first, on the releaser's machine and
 before a draft exists, about the commit being released, so a record nobody has

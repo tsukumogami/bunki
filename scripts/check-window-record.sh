@@ -30,7 +30,7 @@
 #   (from the repository root)
 #   <version> has no leading v: 0.12.0, or 0.12.0-rc.1
 #   <commit>  read the list and the record at that commit, not in the work tree
-# Needs: gh, signed in; git with a commit.
+# Needs: gh, signed in; git, in a clone with a commit; awk; date.
 # Exit: 0 the release may go on; 1 it's refused, with every reason printed; 2
 # usage, or a missing program.
 set -euo pipefail
@@ -46,7 +46,8 @@ shirabe|tsukumogami/shirabe|warn
 claude code|anthropics/claude-code|stop
 bunki||stop
 '
-# Days after which a record is too old. 0 turns the limit off.
+# Days after which a record is too old. 0 turns the limit off. The pages name
+# the number too: search for "7 days" when it changes.
 max_age_days=7
 
 list=docs/window-list.md

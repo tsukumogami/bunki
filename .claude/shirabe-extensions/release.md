@@ -63,8 +63,10 @@ the next version needs a new one:
 ## Release checks
 
 - `scripts/release-preflight.sh`: fail when `scripts/check-window-record.sh`
-  refuses the record of the hand part on the commit being released
-  (prepare-release.yml asks it again before it tags); when the repository has no
+  refuses the record of the hand part for `RELEASE_VERSION` on the commit being
+  released, `RELEASE_COMMIT` or else `HEAD` (prepare-release.yml asks it again
+  before it tags; with `RELEASE_VERSION` unset the record isn't checked, and a
+  note says so); when the repository has no
   `RELEASE_PAT` secret (prepare-release.yml pushes the tag with it, since a
   tag pushed with github.token starts no workflow), or when
   `.release/set-version.sh` exists (the release would then push a version
