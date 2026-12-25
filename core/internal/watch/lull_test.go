@@ -28,6 +28,14 @@ const (
 	unlistable   = "unlistable"
 )
 
+// And what a session's two records can be: a process that crashed leaves its
+// own beside that of the one its session was resumed in.
+const (
+	twoRunning = "two records, neither waiting"
+	twoOneAsks = "two records, one waiting on a permission"
+	twoOneLost = "two records, one of them unreadable"
+)
+
 const (
 	// pageReads is how far apart a page's own readings are (POLL_MS).
 	pageReads = 5 * time.Second
@@ -102,6 +110,15 @@ func (h *holding) reads(record string) {
 		folder(h.t, sessions)
 	case unreadable:
 		file(h.t, filepath.Join(sessions, "1.json"), `{"sessionId":"s-a","sta`, h.now())
+	case twoRunning:
+		h.says(1, "s-a", busyRecord)
+		h.says(2, "s-a", idleRecord)
+	case twoOneAsks:
+		h.says(1, "s-a", permissionRecord)
+		h.says(2, "s-a", busyRecord)
+	case twoOneLost:
+		file(h.t, filepath.Join(sessions, "1.json"), `{"sessionId":"s-a","sta`, h.now())
+		h.says(2, "s-a", busyRecord)
 	case unlistable:
 		file(h.t, sessions, "", h.now())
 	default:
@@ -424,10 +441,83 @@ func TestUnreadableLooksDontFillTheLull(t *testing.T) {
 					closed = h.at - from
 				}
 			}
-			if closed < 2*pageReads || closed > 2*pageReads+4*time.Second {
-				t.Errorf("closed after %v with every other look failing, want twice %v and a little", closed, pageReads)
+			// 5 seconds of good looks take 10, and the next good one is 2 later.
+			if want := 2*pageReads + 2*time.Second; closed < want-time.Second || closed > want+2*time.Second {
+				t.Errorf("closed after %v with every other look failing, want about %v", closed, want)
 			}
 		})
+	}
+}
+
+// The 5 seconds start when a look has read the record, not when it began. A look
+// that hangs while the record still waits, and reads it just after the wait is
+// gone, leaves the request the whole of them.
+func TestAHungLookDoesntFillTheLull(t *testing.T) {
+	for name, asks := range map[string]func(*holding) string{"a request": (*holding).asks, "a question": (*holding).asksAQuestion} {
+		t.Run(name, func(t *testing.T) {
+			h := newHolding(t, true, noPage)
+			id := asks(h)
+			h.runs(id, 2*time.Second)
+			release := hangAt(h.clocked, h.HarnessHome)
+			h.stepWith("the harness", 8*time.Second)
+			h.reads(outOfWaiting)
+			release()
+			h.settle()
+			if closed, _ := h.runs(id, 3*pageReads); closed < pageReads || closed > pageReads+4*time.Second {
+				t.Errorf("closed %v after the look that hung came back, want %v to %v", closed, pageReads, pageReads+4*time.Second)
+			}
+		})
+	}
+}
+
+// With two records of a session that both read, a request is closed when neither
+// waits on a permission, and the session's next one is held in its place. While
+// one does, whichever it is, the request may be the one it waits on, and stays.
+func TestASessionWithTwoRecords(t *testing.T) {
+	for _, by := range []string{"the Loop", "a page"} {
+		t.Run("read by "+by, func(t *testing.T) {
+			page := noPage
+			if by == "a page" {
+				page = 0
+			}
+			h := newHolding(t, by == "the Loop", page)
+			id := h.asks()
+			h.reads(twoOneAsks)
+			if closed, refused := h.runs(id, 12*pageReads); closed >= 0 || refused >= 0 {
+				t.Fatalf("%s: closed after %v, refused an answer after %v, want neither", twoOneAsks, closed, refused)
+			}
+			h.reads(twoRunning)
+			if closed, _ := h.runs(id, 3*pageReads); closed < 0 {
+				t.Fatalf("%s: still held after %v", twoRunning, 3*pageReads)
+			}
+			h.reads(twoOneAsks)
+			h.asks() // Fails when it isn't held.
+		})
+	}
+}
+
+// A record the Loop has read as the session's and can't read any more may be the
+// one that waits, so a good one beside it closes nothing. That's as far as it
+// goes, on purpose: a file nobody has read could be any session's, and a session
+// with a good record goes by that. A page keeps nothing of earlier reads, so to
+// it every unreadable file is such a one.
+func TestAGoodRecordBesideAnUnreadableOne(t *testing.T) {
+	h := newHolding(t, true, noPage)
+	id := h.asks()
+	h.reads(twoOneAsks)
+	h.runs(id, 2*time.Second)
+	h.reads(twoOneLost)
+	if closed, refused := h.runs(id, 12*pageReads); closed >= 0 || refused >= 0 {
+		t.Fatalf("%s: closed after %v, refused an answer after %v, want neither", twoOneLost, closed, refused)
+	}
+
+	h = newHolding(t, true, noPage)
+	id = h.asks()
+	h.runs(id, 2*time.Second)
+	h.reads(outOfWaiting)
+	file(t, filepath.Join(h.HarnessHome, "sessions", "7.json"), `{"sess`, h.now())
+	if closed, _ := h.runs(id, 3*pageReads); closed < pageReads {
+		t.Errorf("beside a file nobody has read: closed after %v, want it closed after %v or a little more", closed, pageReads)
 	}
 }
 

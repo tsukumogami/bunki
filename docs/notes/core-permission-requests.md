@@ -172,15 +172,39 @@ row with no permission wait close the card and the hook's connection unanswered.
 A reading that couldn't tell the session's status, one marked `unknown`, says
 nothing to the table (`marks.WhenRead`): for a request and a question alike it
 doesn't count toward closing and doesn't start the count again, whether a page or
-the watch loop read it. So a request answered in its terminal while the status
-stays unreadable keeps its card until its hook goes or the 45 minutes run out,
-and the card takes an answer in that time, for a request that's already settled
-(bunki#348 made longer). `unknown` is more than a failed read: the whole
-`sessions` folder can't be listed, a status word or a `waitingFor` bunki doesn't
-know, two records for one session, or no record and no word from niwa on whether
-the session exists. It can last: while any one record there can't be read,
-every session without one of its own is `unknown`, a session that has ended among them.
-Its request then goes with its hook's connection.
+the watch loop read it. `unknown` is more than a failed read:
+
+- the whole `sessions` folder can't be listed, or holds more than
+  `marks.MaxRecords` records;
+- the session's status isn't one of the four known words, or its `waitingFor` is a
+  number, a true or false, or a list. A string other than `permission prompt` and
+  `input needed`, an object or none is a dialog wait, whose reading does count
+  toward closing a permission request;
+- it has no record, and niwa hasn't said whether it exists, or some record in the
+  folder can't be read and might be its;
+- it has several records. That's the one case that isn't dropped whole. A crashed
+  process can leave its record beside the resumed session's for hours. When all of
+  them read and none waits on a permission, the reading counts as another wait
+  does: two of them close a request, and don't mark it ended. A question stays open
+  on them, answered in its terminal or not. When one waits on a permission, it may
+  be this request's, and the reading says nothing.
+
+A record that can't be read says nothing for its session either when a good one
+stands beside it, as far as bunki knows whose it is: the watch loop does once it
+has read the file (`marks.StatusRecord.Session`), and a page, which keeps nothing
+of earlier reads, never does. A file nobody has read could be any session's. A
+session with a good record goes by that one all the same, or one stray file would
+keep every session's cards.
+
+What that costs: a request answered in its terminal while the readings say
+nothing keeps its card until its hook goes or the 45 minutes run out. The card
+takes an answer in that time, for a request that's already settled (bunki#348 made
+longer), a message held for the session waits, and the session's next requests are
+closed without a card, since no counted reading has seen it out of `waiting`. That
+lasts as long as the cause does: a folder that can't be listed, a record that stays
+unreadable, a status word a newer harness brings in, or a crashed process's record
+that itself stopped at a permission wait (bunki#371). A session that has ended
+while a stray record can't be read has its request go with its hook's connection.
 
 Two readings were meant to be a page's refresh apart, 5 seconds. The watch loop
 looks once a second, and two of its looks could close a request that's still
@@ -189,13 +213,20 @@ loop picks which readings it hands on (`handOn` in
 `core/internal/watch/status.go`): a permission wait at once, and one without it
 only after 5 seconds of looks that all lacked it (`lullLasts`, which goes with
 the page's `POLL_MS`). The 5 seconds start again at each wait and with each new
-request. The time from a look that couldn't read the record to the next that could
-is left out of them. A record that can't be read stands for one look in the marks,
-and that look counts as unreadable here too (`StatusRecord.Torn`). For a question,
-any reading that isn't out of `waiting` goes on at once, since that's what keeps
+request, and count from when a look had read the record, not from when a look that
+hung began. The time from a look that couldn't read the record to the next that
+could is left out of them. With every other look failing, the good ones come 2
+seconds apart and 1 of those counts, so the 5 seconds take 10, and the second
+reading the table needs comes 2 later: the request closes after 12 seconds, or 14
+when the look at 10 falls just short of the 5. A
+record that can't be read stands for one look in the marks, and that look counts
+as unreadable here too (`StatusRecord.Torn`). For a question, any reading that
+says something and isn't out of `waiting` goes on at once, since that's what keeps
 one open. A request answered in its terminal so closes
 about 6 to 9 seconds later with no window open: the 5 seconds and `ReadingGap`
-are whole looks, so a look a hair early costs one more at each. A page's own
+are whole looks, so a look a hair early costs one more at each. For the 5 seconds
+that's the usual case: they start once a look has read the records and are
+measured where a later one begins. A page's own
 readings count beside the loop's, as they always did. With one window that reads
 every 5 seconds it's 5 to 7, up to 8 when a refresh comes late; with a page alone
 it was 5 to 10. An answer from the page can still be taken until the first
