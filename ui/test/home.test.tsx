@@ -590,14 +590,14 @@ test("with nothing waiting the home view says so, and with no sessions it says t
   });
 
   // While the connection is lost nobody is known to be working or waiting.
-  await mounted(<Home list={doc(mixed())} rail={railFor(doc(mixed()), { lost: true })} lost={true} onSelect={noop} onNew={noop} />, async (root) => {
+  await mounted(<Home list={doc(mixed())} rail={railFor(doc(mixed()), { lost: true })} onSelect={noop} onNew={noop} />, async (root) => {
     assert.equal(byClass(root, "home-counts").length, 0);
     assert.equal(part(root, "home-empty"), BAND_LOST);
     assert.equal(byClass(root, "home-entry").length, 0);
   });
 
   // Nor before any list was read.
-  await mounted(<Home list={null} rail={railFor(null, { lost: true })} lost={true} onSelect={noop} onNew={noop} />, async (root) => {
+  await mounted(<Home list={null} rail={railFor(null, { lost: true })} onSelect={noop} onNew={noop} />, async (root) => {
     assert.equal(byClass(root, "home-counts").length, 0);
     assert.equal(part(root, "home-empty"), BAND_LOST);
   });

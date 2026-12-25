@@ -167,8 +167,6 @@ interface Props {
   // rail is the list arranged and what waits on the person, the one Rail
   // App works out for the rail's band too.
   rail: Rail;
-  // lost says the last list read got no answer.
-  lost?: boolean | undefined;
   onSelect: (id: string) => void;
   // onNew opens the new-session form. Without it the view offers no way to
   // start a session, as while a setup item is failing.
@@ -205,11 +203,12 @@ interface Props {
 // card's edge.
 //
 // While the connection is lost there's no counts line, and the heading and its
-// sentence show whatever the list held, or with no list at all. A list with a
-// problem is never said to have no sessions.
-export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, tick = 0, onRefused, onAnswered }: Props) {
+// sentence show whether or not the last list held a session, or with no list
+// read at all. A list that may be short is never said to have no sessions.
+export function Home({ list, rail, onSelect, onNew, now, fetchFn, tick = 0, onRefused, onAnswered }: Props) {
   const at = now ?? Date.now();
   const { arranged, band, waits } = rail;
+  const { lost } = arranged;
   const settled = band.state !== "reading";
   const { ending, why } = countEnding(band);
   const listed = lost || (list !== null && (list.tasks.length > 0 || band.listShort));

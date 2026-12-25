@@ -8,10 +8,11 @@ import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
 import type { CredentialStore, Fetch } from "../src/api";
 import { App, NEW_WINDOW } from "../src/App";
+import { BAND_EMPTY, LIST_SHORT } from "../src/Band";
 import { withNeeds } from "./needsfake";
 import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
-import type { TaskEntry, Workspaces } from "../src/types";
+import type { Problem, TaskEntry, Workspaces } from "../src/types";
 import { addressWorkspace, handedTo, handOff, rootFrom, STARTED_FOR_MS, STARTED_KEY, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
 
@@ -42,6 +43,7 @@ const READY: Workspaces = {
 
 class FakeCore {
   tasks: TaskEntry[] = [task("in-ws", WS), task("in-other", OTHER)];
+  problems: Problem[] = [];
   workspaces: Workspaces = READY;
   starts: string[] = [];
   // credential is the one credential the core takes; null takes any.
@@ -57,7 +59,7 @@ class FakeCore {
       return reply(200, { result: "started", id: "started-1" });
     }
     if (input === "/api/tasks") {
-      return reply(200, { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks });
+      return reply(200, { schema: "bunki.task-list/v1", mode: "listing", problems: this.problems, tasks: this.tasks });
     }
     if (input === "/api/workspaces") {
       return reply(200, this.workspaces);
@@ -147,6 +149,31 @@ test("a window lists only its own workspace's sessions and names the workspace",
     assert.equal(byClass(root, "chooser").length, 0);
   });
 });
+
+for (const { what, workspace, subject, short } of [
+  { what: "another workspace's folder leaves a window's count whole", workspace: new FakeWorkspace(WS), subject: OTHER, short: false },
+  { what: "a folder whose path starts with the window's leaves its count whole", workspace: new FakeWorkspace(WS), subject: `${WS}-old`, short: false },
+  { what: "the window's own workspace ends its count in incomplete", workspace: new FakeWorkspace(WS), subject: WS, short: true },
+  { what: "niwa ends a window's count in incomplete", workspace: new FakeWorkspace(WS), subject: "niwa", short: true },
+  { what: "one session ends a window's count in incomplete", workspace: new FakeWorkspace(WS), subject: "session 1b2c", short: true },
+  { what: "any workspace's folder ends the count in incomplete on a page with no window workspace", workspace: undefined, subject: OTHER, short: true },
+]) {
+  test(`a problem with ${what}`, async (t) => {
+    const core = new FakeCore();
+    core.problems = [{ subject, error: "it can't be read" }];
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={workspace} />, async (root) => {
+      const working = workspace === undefined ? 2 : 1;
+      const said = ["band-heading", "band-empty", "home-counts", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+      assert.deepEqual(
+        said,
+        short
+          ? ["Waiting on you · incomplete", LIST_SHORT.why, `${working} working · incomplete`, LIST_SHORT.why]
+          : ["Waiting on you", BAND_EMPTY, `${working} working · 0 waiting on you`, BAND_EMPTY],
+      );
+      assert.ok(root.textContent.includes(`${subject}: it can't be read`), "the list names the problem either way");
+    });
+  });
+}
 
 test("a window with no workspace shows the chooser, and a pick shows that workspace", async (t) => {
   const core = new FakeCore();

@@ -7,7 +7,7 @@ import { Conversation, type ConversationState, type EarlierState } from "./Conve
 import { Drafts } from "./drafts";
 import { HandOffNotice } from "./HandOffNotice";
 import { Home, NEW_SESSION } from "./Home";
-import { arrange, lineageRoots, needsBand, needsTops, placementOf, railOrder, useLineage, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
+import { arrange, lineageRoots, needsBand, needsTops, placementOf, railOrder, shortFor, useLineage, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
 import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
@@ -342,8 +342,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // rather than from clock: the memo runs again on every answer, and a
   // 30-second clock would let a raiser answer pass its 10 seconds unseen.
   const placement = useRef<Placement>(new Map());
-  // A list that came with a problem may lack a session that waits.
-  const listShort = list !== null && list.problems.length > 0;
+  // A list that came with a problem may lack a session that waits, unless the
+  // problem is another workspace's.
+  const listShort = list !== null && shortFor(list.problems, root);
   const rail = useMemo((): Rail => {
     const band = needsBand(arranged, needs, { waits: shownWaits, reads: waits, raisers, prior: placement.current, now: Date.now(), listShort });
     return { arranged, waits: shownWaits, band };
@@ -982,7 +983,6 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
           <Home
             list={list}
             rail={rail}
-            lost={lost}
             onSelect={show}
             onNew={offerForm}
             fetchFn={fetchFn}

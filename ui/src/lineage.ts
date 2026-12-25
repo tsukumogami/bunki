@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getLineage, type Fetch } from "./api";
-import type { LineageLink, Need, TaskEntry, TaskList, Workspaces } from "./types";
+import type { LineageLink, Need, Problem, TaskEntry, TaskList, Workspaces } from "./types";
 import { raiserSource, stopRead, type RaiserAnswers, type SessionWaits, type Stop, type WaitRead, type WaitsBySession } from "./waits";
 
 // RootLineage is what the page knows of one workspace root's lineage:
@@ -222,8 +222,9 @@ export type Order = (a: TaskEntry, b: TaskEntry) => number;
 // reads Working, and is null while the connection is lost, when nobody can
 // tell. settled says every listed workspace root's lineage has answered
 // once, so each session sits in the tree it belongs to: the band holds until
-// then (needsBand reads it), so the first count drawn is the right one. placed holds each listed session as the band shows it, with who
-// started it. lost says the last list read got no answer.
+// then (needsBand reads it), so the first count drawn is the right one.
+// placed holds each listed session as the band shows it, with who started it.
+// lost says the last list read got no answer.
 export interface Arranged {
   settled: boolean;
   working: number | null;
@@ -497,6 +498,13 @@ export interface BandTree {
   familyUnread: boolean;
 }
 
+// shortFor says whether the list's problems can leave a session of the window
+// out: any problem but one whose subject is another workspace's folder. root
+// is the window's workspace; a window with none keeps them all.
+export function shortFor(problems: readonly Problem[], root: string | null | undefined): boolean {
+  return problems.some((p) => typeof root !== "string" || p.subject === root || !p.subject.startsWith("/"));
+}
+
 // BandState is how far the band's reads have got: lost while the connection
 // is, when what waits can't be told; reading until each root's
 // lineage has answered once and every top session has had a needs answer or
@@ -508,7 +516,7 @@ export type BandState = "lost" | "reading" | "some_unreadable" | "some_reading" 
 // NeedsBand is what waits on the person: the trees with items, newest
 // first; the top sessions at their turn with nothing else, under "Turn ended"; the one count, the number of
 // items; and the read state. listShort says the session list came with a
-// problem, so a session that waits may be missing from it, whatever the state
+// problem that matters to the window (shortFor), so a session that waits may be missing from it, whatever the state
 // of the trees it does hold. counted says the count shows: there's an item.
 // empty says the whole list and every tree were read and there's none, so the
 // band and the home view say nothing waits. With neither, no item was found
@@ -636,7 +644,7 @@ export function placementOf(band: NeedsBand): Placement {
 // each session's wait says (for Turn ended), each stopped session's harness
 // read and each raiser read by name (for the stop marks), the placement the
 // last band left, the time a raiser answer's age is counted at, and whether
-// the session list came with a problem (listShort). Each is optional: with
+// the session list may lack a session of the window's (listShort). Each is optional: with
 // none, every top's wait reads pending, every need reads none, unmarked, and
 // the list is whole.
 export interface BandInputs {
