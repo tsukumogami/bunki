@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   Someone running many sessions can't take in bunki's window at a glance: few
   sessions fit in the list, waiting questions push its rows down, the text is
@@ -19,7 +19,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-window-rail](docs/briefs/BRIEF-window-rail.md); carried in Absorbed Brief.
 
