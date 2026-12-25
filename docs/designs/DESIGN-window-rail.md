@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Accepted
+status: Planned
 problem: |
   bunki's page draws its frame, its session list and the questions waiting on
   the person as one fixed column beside one flat area. Nothing holds the shape
@@ -33,7 +33,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Accepted
+Planned
 
 ## Context and Problem Statement
 

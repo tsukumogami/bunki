@@ -272,7 +272,7 @@ graph TD
     class I3,I4,I5,I6 blocked
 ```
 
-**Legend**: ready = can start now, blocked = waits on another step or a gate.
+**Legend**: a ready step can start now. A blocked one waits on another step or a gate.
 
 ## Implementation Sequence
 
