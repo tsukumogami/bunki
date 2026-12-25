@@ -539,8 +539,10 @@ ended. So a turn counts as over without what was asked for only once the convers
 one more prompt with that message than before it was sent, and a read made after bunki showed
 the session at the person's turn still doesn't hold it. bunki shows a turn that is still going
 like one that ended without a closing message, and what was asked for can come between a read
-of the conversation and one of the list. No card or reply within a step's limit is a failure,
-not a skip.
+of the conversation and one of the list. A step that waits for the person's turn before it goes
+on counts bunki's mark only for a prompt it had already seen before it read the mark. Before
+`RUN` is sent once more, its `release-<n>` is removed, so that the command waits again. No card
+or reply within a step's limit is a failure, not a skip.
 
 Several steps pass because something is gone: a request, or the session itself at the end.
 bunki answers even when it couldn't read niwa's list, with a problem and no sessions, so such

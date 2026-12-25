@@ -152,6 +152,15 @@ func (h *hand) has(what string, n int) bool {
 // release lets go of the n-th command.
 func (h *hand) release(n int) { _ = os.WriteFile(h.file("release", n), nil, 0o600) }
 
+// unrelease has the n-th command wait again to be let go, before the session
+// is asked for it once more.
+func (h *hand) unrelease(n int) fault {
+	if err := os.Remove(h.file("release", n)); err != nil && !os.IsNotExist(err) {
+		return stillFree
+	}
+	return ""
+}
+
 func (h *hand) releaseAll() {
 	for n := 1; n <= holds; n++ {
 		h.release(n)
@@ -194,6 +203,7 @@ const (
 	strange    fault = "the session asked for something other than the command it was given, and was denied"
 	notReady   fault = "the session didn't come back to the person's turn"
 	noCard     fault = "no request showed for the command"
+	stillFree  fault = "the file that lets the command end couldn't be removed, so the command wasn't asked for again"
 	notSent    fault = "bunki didn't answer that the message was delivered"
 	notApplied fault = "the answer to the request didn't reach the session"
 )
@@ -508,7 +518,7 @@ func (h *hand) ask(ctx context.Context, n int) (*pagedata.Card, fault) {
 			return false, noCard
 		}
 		return false, ""
-	}, noCard)
+	}, noCard, func() fault { return h.unrelease(n) })
 	return card, f
 }
 
@@ -520,7 +530,10 @@ func (h *hand) ask(ctx context.Context, n int) (*pagedata.Card, fault) {
 // look brings, so what should follow can come between the two. over is
 // therefore true only when the look just before found the turn ended as well:
 // what this look read, it read after that mark.
-func (h *hand) twice(ctx context.Context, text string, look func(over func([]pagedata.Item) bool) (bool, fault), late fault) fault {
+//
+// again, when there is one, runs once ready has let go of every command and
+// before text is sent once more. A fault from it ends the step.
+func (h *hand) twice(ctx context.Context, text string, look func(over func([]pagedata.Item) bool) (bool, fault), late fault, again func() fault) fault {
 	var f fault
 	for try := 1; try <= 2; try++ {
 		// niwa can answer before the session has written the message down, and
@@ -538,6 +551,9 @@ func (h *hand) twice(ctx context.Context, text string, look func(over func([]pag
 		if f := h.send(ctx, text, now); f != "" {
 			return f
 		}
+		if try == 2 {
+			h.notes = append(h.notes, fmt.Sprintf("The session didn't follow %s in time, so it was sent once more.", text))
+		}
 		ended := false
 		f = h.until(ctx, h.lim.reply, late, func() (bool, fault) {
 			endedBefore := ended
@@ -554,9 +570,13 @@ func (h *hand) twice(ctx context.Context, text string, look func(over func([]pag
 		if f != late || try == 2 || ctx.Err() != nil {
 			return f
 		}
-		h.notes = append(h.notes, fmt.Sprintf("The session didn't follow %s the first time, so it was sent once more.", text))
 		if r := h.ready(ctx); r != "" {
 			return late
+		}
+		if again != nil {
+			if f := again(); f != "" {
+				return f
+			}
 		}
 	}
 	return f
@@ -700,7 +720,7 @@ func (h *hand) message(ctx context.Context) fault {
 			return false, h.noReply(text)
 		}
 		return false, ""
-	}, h.noReply(text))
+	}, h.noReply(text), nil)
 }
 
 // interrupt sends a message over the third command, which is never let go.
@@ -783,7 +803,7 @@ func (h *hand) question(ctx context.Context) fault {
 			return false, late
 		}
 		return false, ""
-	}, late)
+	}, late, nil)
 }
 
 // koto reads what bunki asks koto of a session that runs no workflow. bunki

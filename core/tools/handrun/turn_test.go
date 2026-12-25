@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -30,6 +32,8 @@ type talk struct {
 	// listing, when set, answers the next read of the list with the mark it
 	// returns, in place of mark, and may move the session on.
 	listing func() string
+	// unread has the next read of the conversation fail.
+	unread bool
 }
 
 // begin starts a turn. bunki closes the last turn it reads, ended or not.
@@ -81,7 +85,11 @@ func (s *talk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		answer = pagedata.TaskList{Tasks: []pagedata.TaskEntry{e}}
 	case strings.HasSuffix(path, "/conversation"):
-		answer = pagedata.Conversation{Status: pagedata.StatusOK, Items: s.items, Card: s.card}
+		doc := pagedata.Conversation{Status: pagedata.StatusOK, Items: s.items, Card: s.card}
+		if s.unread {
+			s.unread, doc = false, pagedata.Conversation{Status: "unreadable"}
+		}
+		answer = doc
 	case strings.HasSuffix(path, "/messages"):
 		var body struct {
 			Text string `json:"text"`
@@ -150,6 +158,17 @@ func TestSentOnceMore(t *testing.T) {
 				return s.mark
 			}
 		}, reply, false},
+		// The look that fails is between two that find the turn ended.
+		{"a reply after a look that fails", message, "PING2", func(s *talk) {
+			s.listing = func() string {
+				s.unread = true
+				s.listing = func() string {
+					reply(s)
+					return s.mark
+				}
+				return pagedata.MarkYourTurn
+			}
+		}, reply, false},
 		{"a request right after the mark", ask, "RUN 1", func(s *talk) {
 			s.listing = func() string {
 				request(s)
@@ -166,6 +185,9 @@ func TestSentOnceMore(t *testing.T) {
 				if len(s.sent) == 1 {
 					c.first(s)
 				} else {
+					if h.has("release", 1) {
+						t.Error("the command asked for again was let go before it ran")
+					}
 					c.follow(s)
 				}
 			}
@@ -175,12 +197,32 @@ func TestSentOnceMore(t *testing.T) {
 			sent, notes := []string{c.text}, []string(nil)
 			if c.again {
 				sent = append(sent, c.text)
-				notes = []string{"The session didn't follow " + c.text + " the first time, so it was sent once more."}
+				notes = []string{"The session didn't follow " + c.text + " in time, so it was sent once more."}
 			}
 			if !slices.Equal(s.sent, sent) || !slices.Equal(h.notes, notes) {
 				t.Errorf("the messages were %q and the notes %q, want %q and %q", s.sent, h.notes, sent, notes)
 			}
 		})
+	}
+}
+
+// TestNotAskedAgainOnceFree has the file that lets a command end stay where it
+// is: the command would end as soon as it ran, so it isn't asked for again.
+func TestNotAskedAgainOnceFree(t *testing.T) {
+	h, s := newTalk(t)
+	// A folder that holds something can't be removed as a file is.
+	if err := os.MkdirAll(filepath.Join(h.file("release", 1), "stays"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.take = func(text string) {
+		s.begin(text)
+		s.end("Hello.")
+	}
+	if card, f := h.ask(context.Background(), 1); card != nil || f != stillFree {
+		t.Errorf("got %+v and %q, want no request and %q", card, f, stillFree)
+	}
+	if !slices.Equal(s.sent, []string{"RUN 1"}) || len(h.notes) != 0 {
+		t.Errorf("the messages were %q and the notes %q, want RUN 1 once and no note", s.sent, h.notes)
 	}
 }
 

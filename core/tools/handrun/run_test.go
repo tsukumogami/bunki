@@ -340,23 +340,26 @@ func TestRun(t *testing.T) {
 			"follow-workflow-steps": "as when koto doesn't know the session"})
 	})
 
+	// The commands asked for again have to wait to be let go, as the first ones
+	// would have: PING1 is held behind one and PING3 sent over the other.
 	t.Run("a prompt that isn't followed is sent once more", func(t *testing.T) {
 		b := withCore(t)
-		sent := 0
+		missed := []string{"RUN 1", "PING2", "RUN 3"}
+		sent := map[string]int{}
 		b.play(&standIn{takes: func(s *standIn, text string) bool {
-			if text != "PING2" {
+			sent[text]++
+			if !slices.Contains(missed, text) || sent[text] > 1 {
 				return false
 			}
-			sent++
-			if sent == 1 {
-				s.reply("Hello.")
-			}
-			return sent == 1
+			s.reply("Hello.")
+			return true
 		}})
 		finished(t, b, b.run(context.Background()), 0)
 		failed(t, b, nil)
-		if sent != 2 || !strings.Contains(b.record(), "The session didn't follow PING2 the first time, so it was sent once more.") {
-			t.Errorf("PING2 was sent %d times; the record:\n%s", sent, b.record())
+		for _, text := range missed {
+			if sent[text] != 2 || !strings.Contains(b.record(), "The session didn't follow "+text+" in time, so it was sent once more.") {
+				t.Errorf("%s was sent %d times; the record:\n%s", text, sent[text], b.record())
+			}
 		}
 		acceptedByTheCheck(t, b)
 	})
