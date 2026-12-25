@@ -149,7 +149,8 @@ jobs() {
 }
 
 # run [event] [attempt]: runs the script as the workflow does. Its exit goes to
-# $code.
+# $code. Its two outputs are kept apart, as Actions reads them, so a line one
+# leaves unended isn't ended by the other.
 run() {
   code=0
   if [ ! -x "$script" ]; then
@@ -158,7 +159,8 @@ run() {
   fi
   env PATH="$work/bin:$PATH" GH_TOKEN=not-real GITHUB_EVENT_NAME="${1:-schedule}" \
     GITHUB_REPOSITORY=example/repo GITHUB_RUN_ID=4242 GITHUB_RUN_ATTEMPT="${2:-1}" GITHUB_SERVER_URL=https://github.example \
-    READ_GITHUB_WAITS="0 0" "$script" > "$work/out" 2>&1 || code=$?
+    READ_GITHUB_WAITS="0 0" "$script" > "$work/stdout" 2> "$work/stderr" || code=$?
+  cat "$work/stdout" "$work/stderr" > "$work/out"
 }
 
 writes() { cat "$GH_STORE/writes"; }
