@@ -339,7 +339,7 @@ real run is step 5's.
       id and the name both match. With a second session listed by the stand-in niwa, a test
       finds no message, stop or cleanup for it.
 - [ ] A cleanup refused for `instance-in-use` alone is tried again about every ten seconds for
-      at most two minutes. Any other reason stops it at once. Then it prints the id, what niwa
+      at most four minutes. Any other reason stops it at once. Then it prints the id, what niwa
       says is in the way and the plain `niwa cleanup -- <id>`, writes the record with
       `remove-a-session` failed, and exits 2. It never prints niwa's option that discards
       unpushed work. Tests cover a refusal that clears, one that doesn't and a different one.

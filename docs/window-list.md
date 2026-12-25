@@ -637,10 +637,10 @@ and the session stays.
 - test: `ui/test/removeclicks.test.tsx` "the stylesheet fixes the cover to the screen, over the prompt" f8d9dafe3dce
 - test: `ui/test/remove.test.tsx` "removed goes home and reads the session list at once" cc97fb0339eb
 - test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" b8206c547530
-- hand: Stop and clean up the session with niwa. Passes when niwa removes it and bunki's list
-  drops it. niwa is called directly here, so this shows that niwa still accepts what bunki asks
-  of it, not bunki asking. Hosted tests can't show it: their niwa is a stand-in that removes
-  nothing.
+- hand: Stop and clean up the session with niwa. Passes when niwa answers that it removed it,
+  niwa's list no longer holds its id, its folder is gone and bunki's list drops it. niwa is called
+  directly here, so this shows that niwa still accepts what bunki asks of it, not bunki asking.
+  Hosted tests can't show it: their niwa is a stand-in.
 
 ### answer-a-permission-request
 
@@ -730,8 +730,9 @@ command that opens the session in a terminal.
 - test: `ui/test/page.test.tsx` "a core that can't receive permission requests says they stay in each terminal" 705655903ba8
 - test: `core/cmd/bunki-core/start_test.go` "TestHookUnavailableDispatchesWithoutPlugin" f9d6dc668a9a
 - hand: Have the session put one question to the person. Passes when bunki shows it waiting on
-  a question, with the notice and the command that attaches to it. Hosted tests can't show it:
-  they write the record that says a session waits on a question, and Claude Code may change it.
+  a question, with the notice and the command that attaches to it, and a message that later
+  declines the question reaches the session exactly once. Hosted tests can't show it: they write
+  the record that says a session waits on a question, and Claude Code may change it.
 
 ### keep-sessions-after-quitting
 

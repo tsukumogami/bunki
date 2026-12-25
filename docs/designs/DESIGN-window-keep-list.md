@@ -629,15 +629,15 @@ A program of this machine's own setup that starts with every session can still b
 the instance when the cleanup runs, and niwa then refuses. The tool waits for that one
 refusal and no other: `niwa stop` succeeded, the only reason niwa gives is
 `instance-in-use`, and the id and name have matched again. It then runs the same plain
-`niwa cleanup` about every ten seconds, for at most four minutes. Such a program has been seen
-to run for 198 seconds, so two minutes were too few. The wait also ends a minute before the
-removal does, which leaves room for a last cleanup, up to 20 seconds so far, and for the looks
-that follow it, which share 30: 50 of the 60 seconds. The
-first cleanup is tried whatever the time. So the wait has its four minutes only when it begins by
-4:40 on the run's clock, and about a hundred seconds when the steps took all seven minutes. One constant, `repeatCleanup`, turns this off, and the run then ends at that refusal
-as at any other. The limit is read again after the list, so a list niwa was slow to give adds no try
-after it. It ends no process and adds no option. The record says when it had to wait. Any
-other reason, one beside it, or an answer the tool doesn't recognise stops it at once.
+`niwa cleanup` about every ten seconds, for at most four minutes, since such a program has been
+seen to run for 198 seconds. The wait also ends a minute before the removal does, which leaves
+room for a last cleanup, up to 20 seconds so far, and for the looks that follow it, which share
+30: 50 of the 60 seconds. The first cleanup is tried whatever the time. So the wait has its four
+minutes only when it begins by 4:40 on the run's clock, and about a hundred seconds when the
+steps took all seven minutes. One constant, `repeatCleanup`, turns this off, and the run then ends
+at that refusal as at any other. The limit is read again after the list, so a list niwa was slow
+to give adds no try after it. It ends no process and adds no option. The record says when it had
+to wait. Any other reason, one beside it, or an answer the tool doesn't recognise stops it at once.
 
 niwa's answer that it removed the session isn't taken as proof. The tool reads
 `niwa sessions --json` once more, where no row may hold the id, under any name, and looks for the
