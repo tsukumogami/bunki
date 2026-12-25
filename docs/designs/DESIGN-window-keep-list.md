@@ -517,7 +517,7 @@ the start. A session whose tool is refused is told not to try again and to reply
 | Step | Entry | What happens | Passes when |
 |---|---|---|---|
 | 1 | start-a-session, see-workspace-sessions | dispatch with bunki's arguments | bunki lists it under its id and name |
-| 2 | answer-in-the-terminal | send nothing; look at the first turn | waiting on a question, with the hand-off notice and its attach command |
+| 2 | answer-in-the-terminal | send nothing; look at the first turn | waiting on a question, with the hand-off notice and its attach command; and, if a later step declined a question, `NEXT` arrived exactly once for each time it was sent |
 | 3 | choose-how-it-runs | `GET /api/run-as` | shirabe's skills are offered, read from the real install |
 | 4 | tell-session-state, answer-a-permission-request | ask for `hold.sh 1`; then allow | first waiting with a card and no `started-1`; after, the file exists and it reads working |
 | 5 | hold-a-message | hold `PING1`; restart bunki-core; release 1 | still held after the restart, then `GOT PING1` |
@@ -527,11 +527,13 @@ the start. A session whose tool is refused is told not to try again and to reply
 | 9 | decline-with-a-message | ask for `hold.sh 4`; decline with `PING4` | card gone, no `started-4`, `GOT PING4` |
 | 10 | follow-workflow-steps | at the person's turn, `GET` steps, needs, wait and mode | koto answers each in the shape bunki reads |
 | 11 | keep-sessions-after-quitting | stop bunki-core; `niwa retask` with `PONG`; start it again | bunki-core exits 0, and `GOT PONG` shows |
-| 12 | remove-a-session | `niwa stop`, `niwa cleanup` | niwa removes it and bunki's list drops it |
+| 12 | remove-a-session | `niwa stop`, `niwa cleanup` | niwa answers that it removed it, its list no longer holds the id, the session's folder is gone and bunki's list drops it |
 
 Three entries promise less than their names suggest, and their `hand:` lines say so. Steps 1
 and 12 call niwa directly, so they show that niwa and Claude Code still accept what bunki
-asks, not bunki asking. Step 10 shows koto answering for a session with no workflow.
+asks, not bunki asking. The removal is the tool's own `niwa stop` and `niwa cleanup`, so the run
+says nothing about bunki's removal of a session. Messages do go through bunki, all but `PONG`,
+and so do its listings. Step 10 shows koto answering for a session with no workflow.
 
 An entry that two steps cover passes only when both do. A step that fails is recorded with a
 fixed sentence for what was missing, and the run goes on where the next step doesn't depend
@@ -553,6 +555,16 @@ of the conversation and one of the list. A step that waits for the person's turn
 on counts bunki's mark only for a prompt it had already seen before it read the mark. Before
 `RUN` is sent once more, its `release-<n>` is removed, so that the command waits again. No card
 or reply within a step's limit is a failure, not a skip.
+
+`NEXT` has to arrive once each time it's sent, and more than one question can be declined in a
+run. The tool counts it in the prompts of the conversation at the person's turn that follows, and
+again at one last read right before the session is stopped, since a second delivery can come late.
+niwa can put a line ahead of a message, so `NEXT` is looked for inside each prompt, and a prompt
+that holds it twice counts as two. These reads ask bunki for up to 500 items, because the 40 the
+page asks for can leave out the first turns. More arrivals than sends, or fewer at the last read,
+fail step 2, each in its own words, and so does a last read that couldn't be made or that left
+out the start of the conversation. The other steps go on. A run that sent no `NEXT` has nothing
+to count.
 
 Several steps pass because something is gone: a request, or the session itself at the end.
 bunki answers even when it couldn't read niwa's list, with a problem and no sessions, so such
@@ -619,12 +631,24 @@ refusal and no other: `niwa stop` succeeded, the only reason niwa gives is
 `instance-in-use`, and the id and name have matched again. It then runs the same plain
 `niwa cleanup` about every ten seconds, for at most four minutes. Such a program has been seen
 to run for 198 seconds, so two minutes were too few. The wait also ends a minute before the
-removal does, which leaves room for a last cleanup and for bunki's list to drop the session. The
+removal does, which leaves room for a last cleanup, up to 20 seconds so far, and for the looks
+that follow it, which share 30: 50 of the 60 seconds. The
 first cleanup is tried whatever the time. So the wait has its four minutes only when it begins by
 4:40 on the run's clock, and about a hundred seconds when the steps took all seven minutes. One constant, `repeatCleanup`, turns this off, and the run then ends at that refusal
 as at any other. The limit is read again after the list, so a list niwa was slow to give adds no try
 after it. It ends no process and adds no option. The record says when it had to wait. Any
 other reason, one beside it, or an answer the tool doesn't recognise stops it at once.
+
+niwa's answer that it removed the session isn't taken as proof. The tool reads
+`niwa sessions --json` once more, where no row may hold the id, under any name, and looks for the
+folder niwa named when it started the session, which has to be gone. niwa answers only after it
+has deleted the folder and then the record its list is made from, so neither look waits for one
+that lags; only a list that can't be read is read again, for ten seconds. An id still listed, a
+folder still there, a list that couldn't be read, a folder that couldn't be looked up and a path
+that was missing or relative each fail the step in words of their own. None of them counts as a
+clean removal: the tool says what it saw, that the session may still be there and the plain
+cleanup to run, and exits 2. After both looks bunki's list has to drop the session, in what is
+left of the 30 seconds.
 
 When niwa refuses for good, or the time for the wait runs out, the tool prints the id, what niwa
 says is in the way and the plain `niwa cleanup -- <id>`, and exits 2. It says the removal

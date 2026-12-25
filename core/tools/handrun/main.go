@@ -46,7 +46,7 @@ type limits struct {
 	retryEvery, retryFor  time.Duration // how often then, and for how long at most
 	afterRetries          time.Duration // kept free after that, for the last cleanup and for drop
 	lookupEvery, lookupIn time.Duration // a list of sessions niwa couldn't give
-	drop                  time.Duration // bunki's list dropping the removed session
+	drop                  time.Duration // the looks after the cleanup: niwa's list, the folder and bunki's list
 	takeBack              time.Duration // taking back what bunki still holds for it
 }
 

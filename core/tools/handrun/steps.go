@@ -37,9 +37,12 @@ type step struct {
 // others gave.
 const removeStep = 12
 
+// questionStep is the step that also gets what countNext finds.
+const questionStep = 2
+
 var steps12 = []step{
 	{1, []string{"start-a-session", "see-workspace-sessions"}, 0, (*hand).start},
-	{2, []string{"answer-in-the-terminal"}, 1, (*hand).question},
+	{questionStep, []string{"answer-in-the-terminal"}, 1, (*hand).question},
 	{3, []string{"choose-how-it-runs"}, 0, (*hand).runAs},
 	{4, []string{"tell-session-state", "answer-a-permission-request"}, 1, (*hand).allow},
 	{5, []string{"hold-a-message"}, 4, (*hand).hold},
@@ -68,6 +71,7 @@ type hand struct {
 	sent       []string // every message bunki was asked to send or hold
 	unanswered bool     // bunki gave no answer to one of them
 	prompt     string   // the last prompt a read of the conversation showed, by its id
+	next       nextCount
 	results    map[int]fault
 	over       fault // why no further step is tried
 	unread     fault // what the look being taken couldn't read or find, or ""
@@ -336,13 +340,14 @@ func (h *hand) runAs(ctx context.Context) fault {
 
 // ready brings the session to the person's turn, whatever an earlier step
 // left: it lets go of every command asked for so far, denies a request that
-// still stands and declines a question. Each step that sends starts here but
+// still stands and declines a question. The message that declines it has to
+// reach the session once and no more, which is counted here, at the person's
+// turn, and again in countNext. Each step that sends starts here but
 // hold, whose message has to be held behind a command that is still running.
 func (h *hand) ready(ctx context.Context) fault {
 	for _, n := range h.asked {
 		h.release(n)
 	}
-	const next = "NEXT"
 	declined, before := false, 0
 	return h.until(ctx, h.lim.reply, notReady, func() (bool, fault) {
 		// A session just started or woken can read as at the person's turn until
@@ -352,7 +357,7 @@ func (h *hand) ready(ctx context.Context) fault {
 		if err != nil || e == nil {
 			return false, ""
 		}
-		doc, err := h.conversation(ctx)
+		doc, err := h.whole(ctx)
 		if err != nil {
 			return false, ""
 		}
@@ -364,14 +369,26 @@ func (h *hand) ready(ctx context.Context) fault {
 			return false, ""
 		}
 		if e.Mark == pagedata.MarkWaiting && e.Wait != nil && !declined {
-			before = prompts(doc.Items, next)
+			before = arrivals(doc.Items, next)
+			if h.next.sent == 0 {
+				h.next.before = before
+			}
 			declined = true
-			return false, h.send(ctx, next, decline)
+			h.next.sent++
+			f := h.send(ctx, next, decline)
+			if f == messageRefused {
+				h.next.refused++
+			}
+			return false, f
 		}
-		if declined && prompts(doc.Items, next) <= before {
+		if declined && arrivals(doc.Items, next) <= before {
 			return false, "" // its own turn hasn't shown yet
 		}
-		return e.Mark == pagedata.MarkYourTurn && h.prompt == seen && replied(doc.Items), ""
+		if e.Mark != pagedata.MarkYourTurn || h.prompt != seen || !replied(doc.Items) {
+			return false, ""
+		}
+		h.tooMany(doc.Items)
+		return true, ""
 	})
 }
 
@@ -550,7 +567,9 @@ func (h *hand) turn(ctx context.Context, text string, before int, late fault, lo
 // this run never says it's one. It's asked for in the first prompt and nowhere
 // else, since a hook on the machine can refuse the question tool in a turn that
 // a delivered message starts. So nothing is sent here, and it's tried once. A
-// question that opens later is declined by the next step that calls ready.
+// question that opens later is declined by the next step that calls ready. How
+// often the message that declines one arrived is part of this step's result:
+// countNext adds it once the steps are over.
 func (h *hand) question(ctx context.Context) fault {
 	const (
 		none fault = "the session ended its first turn without a question open, so bunki had none to show"

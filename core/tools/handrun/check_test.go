@@ -605,9 +605,10 @@ func TestRemoval(t *testing.T) {
 		if took := clock.Now().Sub(from); took != 30*time.Second {
 			t.Errorf("it tried again over %s, want three waits of 10 seconds", took)
 		}
-		// The session is read back before the stop and before each cleanup.
-		if read := len(b.verbs("sessions")); read != 5 {
-			t.Errorf("niwa's list was read %d times, want 5", read)
+		// The session is read back before the stop and before each cleanup, and
+		// looked for after the last.
+		if read := len(b.verbs("sessions")); read != 6 {
+			t.Errorf("niwa's list was read %d times, want 6", read)
 		}
 	})
 
@@ -798,6 +799,90 @@ func TestRemoval(t *testing.T) {
 		b.answer("stderr.txt", "said in passing\n")
 		if r := h.remove(context.Background()); !r.clean || strings.Contains(b.out.String(), "said in passing") {
 			t.Errorf("got %+v, and it printed:\n%s", r, b.out)
+		}
+	})
+
+	// niwa says it removed the session, and what it had to remove is looked for.
+	const but = "niwa answered that it removed the session, but "
+	const listClear, folderGone = "niwa's list no longer holds the session's id\n", "the folder niwa had named for the session is gone\n"
+	for name, c := range map[string]struct {
+		set   func(*testing.T, *bench, *hand)
+		fault fault
+		seen  []string      // what was found to be as it should
+		took  time.Duration // reading the list again
+	}{
+		"the id still listed": {func(_ *testing.T, b *bench, h *hand) {
+			b.answer(afterCleanup, b.listDoc("ok", listedName(h)))
+		}, but + "its list still holds the session's id", []string{folderGone}, 0},
+		"the id listed under another name": {func(_ *testing.T, b *bench, _ *hand) {
+			b.answer(afterCleanup, b.listDoc("ok", "another_session-"+suffix))
+		}, but + "its list still holds the session's id", []string{folderGone}, 0},
+		"a list that can't be read": {func(_ *testing.T, b *bench, _ *hand) {
+			b.answer(afterCleanup, "advice niwa gives")
+		}, but + "its list of sessions couldn't be read after that", []string{folderGone}, 10 * time.Second},
+		"a workspace that can't be read": {func(_ *testing.T, b *bench, _ *hand) {
+			b.answer(afterCleanup, b.listDoc("sessions-unreadable"))
+		}, but + "its list of sessions couldn't be read after that", []string{folderGone}, 10 * time.Second},
+		"a list it refuses": {func(_ *testing.T, b *bench, _ *hand) {
+			b.answer(afterCleanup, refusing("not-allowed"))
+		}, but + "it refused to list its sessions after that", []string{folderGone}, 0},
+		"the folder still there": {func(_ *testing.T, b *bench, _ *hand) {
+			b.write(filepath.Join(b.instancePath(), "file"), "x\n")
+		}, but + "the folder it had named for the session is still there", []string{listClear}, 0},
+		"no folder named": {func(_ *testing.T, _ *bench, h *hand) {
+			h.session.path = ""
+		}, but + "it had named no absolute path for the session's folder, so that wasn't looked for", []string{listClear}, 0},
+		"a relative path named": {func(_ *testing.T, _ *bench, h *hand) {
+			h.session.path = "inst-2"
+		}, but + "it had named no absolute path for the session's folder, so that wasn't looked for", []string{listClear}, 0},
+		"a folder that can't be looked up": {func(_ *testing.T, b *bench, h *hand) {
+			file := filepath.Join(b.l.Root, "a-file")
+			b.write(file, "x\n")
+			h.session.path = filepath.Join(file, "inst-2")
+		}, but + "the folder it had named for the session couldn't be looked up", []string{listClear}, 0},
+		"both still there": {func(_ *testing.T, b *bench, h *hand) {
+			b.answer(afterCleanup, b.listDoc("ok", listedName(h)))
+			b.write(filepath.Join(b.instancePath(), "file"), "x\n")
+		}, but + "its list still holds the session's id, and the folder it had named for the session is still there", nil, 0},
+	} {
+		t.Run("a removal niwa says it carried out, with "+name, func(t *testing.T) {
+			b, h, clock := started(t)
+			c.set(t, b, h)
+			from := clock.Now()
+			if r := h.remove(context.Background()); r.clean || r.fault != c.fault {
+				t.Errorf("got %+v, want %q", r, c.fault)
+			}
+			if took := clock.Now().Sub(from); took != c.took {
+				t.Errorf("it looked again for %s, want %s", took, c.took)
+			}
+			verbs(t, b, 1, 1)
+			left(t, b, c.seen...)
+			for _, never := range []string{listClear, folderGone} {
+				if !slices.Contains(c.seen, never) && strings.Contains(b.out.String(), never) {
+					t.Errorf("it says %q:\n%s", never, b.out)
+				}
+			}
+		})
+	}
+
+	// niwa's list, the folder and bunki's list have half a minute together.
+	// With the 20 seconds a cleanup took, that fits in the minute kept free.
+	t.Run("lists slow to come after the cleanup", func(t *testing.T) {
+		b, h, clock := started(t)
+		(&page{}).open(t, h) // a bunki that goes on listing the session
+		h.session.path = b.instancePath()
+		b.answer(afterCleanup, "advice niwa gives")
+		clock.slept = func(n int) {
+			if n == 4 {
+				b.list("")
+			}
+		}
+		from := clock.Now()
+		if r := h.remove(context.Background()); !r.clean || r.fault != "bunki's list still holds the session niwa removed" {
+			t.Errorf("got %+v, want the session removed and bunki's list still holding it", r)
+		}
+		if took := clock.Now().Sub(from); took != 30*time.Second || took+20*time.Second > defaults.afterRetries {
+			t.Errorf("the looks took %s, want 30 seconds, which with a cleanup of 20 fit in %s", took, defaults.afterRetries)
 		}
 	})
 	t.Run("the same words at each try", func(t *testing.T) {

@@ -194,6 +194,34 @@ func TestRun(t *testing.T) {
 		}
 	})
 
+	// Every step passes as it's taken. What is wrong shows only at the end: a
+	// second NEXT, in the last turn, and a session niwa goes on listing.
+	t.Run("a message that comes twice, and a removal that leaves the session", func(t *testing.T) {
+		b := withCore(t)
+		b.play(&standIn{takes: func(s *standIn, text string) bool {
+			if text == "NEXT" {
+				b.answer(afterCleanup, b.listDoc("ok", s.name))
+			}
+			if text != "PONG" {
+				return false
+			}
+			s.reply("GOT " + text)
+			s.prompt(stoppedLine + "\n\nNEXT")
+			s.reply("GOT NEXT")
+			return true
+		}})
+		finished(t, b, b.run(context.Background()), 2)
+		const kept = "niwa answered that it removed the session, but its list still holds the session's id"
+		failed(t, b, map[string]string{"answer-in-the-terminal": string(nextMore), "remove-a-session": kept})
+		out := b.out.String()
+		for _, want := range []string{"couldn't confirm that session " + sessionID + " was removed: " + kept,
+			"the session may still be there: the removal wasn't confirmed", "in its workspace: niwa cleanup -- " + sessionID + "\n"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("it doesn't say %q:\n%s", want, out)
+			}
+		}
+	})
+
 	// After a refusal nothing more is asked of the session but its removal.
 	// The answer changes a second after the last message niwa takes, when the
 	// stand-in niwa has long read the one it gave.
@@ -345,6 +373,8 @@ func TestRun(t *testing.T) {
 		}
 		const unseen = "niwa removed the session, but bunki-core wasn't running to show its list"
 		want["remove-a-session"] = unseen
+		// NEXT was sent, and nothing runs to show whether it came once.
+		want["answer-in-the-terminal"] = string(nextUnread)
 		failed(t, b, want)
 		if line := lineOf(b.record(), "- remove-a-session: "); line != "- remove-a-session: fail ("+unseen+")" {
 			t.Errorf("the record says %q", line)

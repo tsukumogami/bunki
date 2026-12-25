@@ -92,6 +92,7 @@ func newBench(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	b.list("")
+	niwaBin := b.removingNiwa()
 
 	checkout := filepath.Join(t.TempDir(), "checkout")
 	b.write(filepath.Join(checkout, "go.mod"), "module checkout\n")
@@ -116,7 +117,7 @@ func newBench(t *testing.T) *bench {
 		// A test that means to start bunki-core brings one that was built.
 		coreBin: filepath.Join(l.Root, "no-core"),
 		environ: []string{
-			"PATH=" + l.Path() + string(os.PathListSeparator) + l.NiwaDir + string(os.PathListSeparator) + os.Getenv("PATH"),
+			"PATH=" + niwaBin + string(os.PathListSeparator) + l.Path() + string(os.PathListSeparator) + os.Getenv("PATH"),
 			"HOME=" + l.Home, "CLAUDE_CONFIG_DIR=" + l.ClaudeHome, "TMPDIR=" + os.TempDir(),
 			callerKey + "=stand-in-key", "CLAUDE_CODE_SESSION_ID=" + caller, "GORACE=atexit_sleep_ms=0",
 		},
@@ -125,6 +126,28 @@ func newBench(t *testing.T) *bench {
 	b.lim.poll = 50 * time.Millisecond
 	b.lim.reply = 20 * time.Second
 	return b
+}
+
+// afterCleanup is the answer file the stand-in niwa lists its sessions from
+// once it has carried out a cleanup: without this run's session, unless a test
+// writes another.
+const afterCleanup = "after-cleanup.txt"
+
+// removingNiwa makes a niwa that runs the stand-in one and, before a cleanup it
+// carried out returns, changes its list and removes the session's folder, as
+// niwa does. A folder that holds something stays. It returns the folder it's in.
+func (b *bench) removingNiwa() string {
+	b.t.Helper()
+	b.answer(afterCleanup, b.listDoc("ok"))
+	bin, stand := b.t.TempDir(), b.l.NiwaDir
+	b.write(filepath.Join(bin, "niwa"), "#!/bin/sh\n[ \"$1\" = cleanup ] || exec '"+stand+"/niwa' \"$@\"\n"+
+		"'"+stand+"/niwa' \"$@\"\ncode=$?\n"+
+		"if [ \"$code\" = 0 ]; then\n  mv '"+stand+"/"+afterCleanup+"' '"+stand+"/stdout.txt'\n  rmdir '"+b.instancePath()+"' 2>/dev/null\nfi\n"+
+		"exit \"$code\"\n")
+	if err := os.Chmod(filepath.Join(bin, "niwa"), 0o700); err != nil {
+		b.t.Fatal(err)
+	}
+	return bin
 }
 
 func (b *bench) instancePath() string { return filepath.Join(b.l.Workspace, "inst-2") }
@@ -161,13 +184,20 @@ func (b *bench) setenv(name, value string) {
 // with this run's id.
 func (b *bench) list(names ...string) {
 	b.t.Helper()
+	b.answer("stdout.txt", b.listDoc("ok", names...))
+}
+
+// listDoc is the list that list has niwa give, with this run's workspace in
+// state.
+func (b *bench) listDoc(state string, names ...string) string {
+	b.t.Helper()
 	rows := []map[string]any{b.listed(fixture.SessionID, "", fixture.TaskName, b.l.Instance)}
 	for _, name := range names {
 		if name != "" {
 			rows = append(rows, b.listed(sessionID, dispatchID, name, b.instancePath()))
 		}
 	}
-	b.setList(rows)
+	return b.listOf(state, rows)
 }
 
 func (b *bench) listed(id, dispatch, name, path string) map[string]any {
@@ -179,12 +209,14 @@ func (b *bench) listed(id, dispatch, name, path string) map[string]any {
 	return map[string]any{"session": s, "exists": "yes", "has_instance": true, "created": "2026-11-30T10:00:00Z"}
 }
 
-func (b *bench) setList(rows []map[string]any) { b.setListIn("ok", rows) }
+func (b *bench) setList(rows []map[string]any) { b.answer("stdout.txt", b.listOf("ok", rows)) }
 
 // unreadable has niwa answer that it can't read the workspace's sessions.
-func (b *bench) unreadable() { b.setListIn("sessions-unreadable", []map[string]any{}) }
+func (b *bench) unreadable() {
+	b.answer("stdout.txt", b.listOf("sessions-unreadable", []map[string]any{}))
+}
 
-func (b *bench) setListIn(state string, rows []map[string]any) {
+func (b *bench) listOf(state string, rows []map[string]any) string {
 	b.t.Helper()
 	doc, err := json.Marshal(map[string]any{"schema": "niwa.session.list/v1", "sessions": rows,
 		"workspaces": []map[string]any{{"root": filepath.Join(b.l.Root, "elsewhere"), "names": []string{}, "state": "root-missing"},
@@ -192,7 +224,7 @@ func (b *bench) setListIn(state string, rows []map[string]any) {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	b.answer("stdout.txt", string(doc))
+	return string(doc)
 }
 
 // calls are the runs of the stand-in niwa so far.
@@ -360,10 +392,6 @@ func (s *standIn) called(c fixture.Call) {
 		}
 	case "stop":
 		s.drop()
-	case "cleanup":
-		if answer, err := os.ReadFile(filepath.Join(s.b.l.NiwaDir, "cleanup.stdout.txt")); err == nil && strings.Contains(string(answer), "niwa.cleanup/v1") {
-			s.b.list("")
-		}
 	}
 }
 

@@ -311,8 +311,9 @@ The program itself runs:
 - `niwa workspace list --json`
 - `niwa dispatch --detach --json --interactive --keep-alive=false --permission-mode default --environment - --model opus --name bunki-release-check-<8 hex digits> -- <the first prompt>`,
   once
-- `niwa sessions --json`, before the stop and before each cleanup, and again for
-  up to ten seconds each time while its answer can't be read
+- `niwa sessions --json`, before the stop, before each cleanup and after the one
+  niwa carried out, and again for up to ten seconds each time while its answer
+  can't be read
 - `niwa retask --json -- <id> PONG`, once, while bunki-core is stopped
 - `niwa stop --json -- <id>`, once
 - `niwa cleanup --json -- <id>`, and again only while niwa answers that a program
@@ -380,6 +381,32 @@ the first one after it that does starts with `ready`, which declines a question
 that is open by then with `NEXT`. `turn` decides that a turn has ended, for this
 step and for the messages that are sent once more. It wants two looks in a row
 that find the end, so one first seen at the last look isn't confirmed.
+
+`NEXT` has to reach the session once each time it's sent. `next.go` counts it:
+`ready` at the person's turn after it, and `countNext` at the last read before
+`niwa stop`, so that a second delivery that comes late shows too. Both ask bunki
+for up to 500 items (`whole`), since the page's 40 can leave out the first turns.
+What is wrong goes to `answer-in-the-terminal`: too many, too few, or a last read
+that failed or left out the start. The step that sent `NEXT` goes on. With no
+`NEXT` sent nothing is counted. `TestNextArrivesOnce` takes each of these.
+
+### What a removal has to show
+
+`remove` runs `niwa stop` and `niwa cleanup` itself, so this step says nothing
+about bunki's own removal. Messages, but for `PONG`, and listings do go through
+bunki.
+
+Once niwa answers that it removed the session, `gone` looks: niwa's list may not
+hold the id under any name, and the folder niwa named at the start has to be
+gone. Neither lags behind niwa's answer, so only a list that can't be read is
+read again. Then bunki's list has to drop the session. The three share the 30
+seconds of `drop`; with a cleanup of up to 20 that is 50 of the 60 seconds
+`afterRetries` keeps free, so a change to one needs that sum read again. When
+one of the first two shows something left, or can't be made, the removal isn't
+clean: the run says what may be left and exits 2, and doesn't look at bunki's
+list. `TestRemoval` takes each case. The tests' niwa is the stand-in behind a
+script (`removingNiwa`) that changes the list and removes the folder before a
+cleanup returns.
 
 ### What it prints of niwa's words
 

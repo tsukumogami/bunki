@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -209,8 +210,19 @@ func (h *hand) entry(ctx context.Context) (*pagedata.TaskEntry, error) {
 // conversation is the session's conversation as bunki shows it now. One bunki
 // couldn't read is an error, since it would show no request either way.
 func (h *hand) conversation(ctx context.Context) (pagedata.Conversation, error) {
+	return h.talk(ctx, "/conversation")
+}
+
+// whole is conversation with as much of it as bunki shows at once, for what is
+// counted over a run: the page's own read is of the last 40 or so items, which
+// is less than a run can make. Earlier says that even this left some out.
+func (h *hand) whole(ctx context.Context) (pagedata.Conversation, error) {
+	return h.talk(ctx, "/conversation?limit="+strconv.Itoa(pagedata.MaxWindow))
+}
+
+func (h *hand) talk(ctx context.Context, path string) (pagedata.Conversation, error) {
 	var doc pagedata.Conversation
-	err := h.task(ctx, http.MethodGet, "/conversation", nil, &doc)
+	err := h.task(ctx, http.MethodGet, path, nil, &doc)
 	if err == nil && doc.Status != pagedata.StatusOK {
 		err = errors.New("bunki can't read the conversation")
 	}

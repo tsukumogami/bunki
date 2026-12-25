@@ -39,6 +39,9 @@ type talk struct {
 	// missing, when set, says whether bunki doesn't list the session, which then
 	// has no conversation either.
 	missing func() bool
+	// recent, when set, is how many items a read that asks for no number of its
+	// own gets; most is the same for one that does.
+	recent, most int
 }
 
 // begin starts a turn. bunki closes the last turn it reads, ended or not.
@@ -103,6 +106,13 @@ func (s *talk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer = pagedata.TaskList{Tasks: []pagedata.TaskEntry{e}}
 	case strings.HasSuffix(path, "/conversation"):
 		doc := pagedata.Conversation{Status: pagedata.StatusOK, Items: s.items, Card: s.card, Notice: s.notice}
+		most := s.recent
+		if r.URL.Query().Get("limit") != "" {
+			most = s.most
+		}
+		if over := len(doc.Items) - most; most > 0 && over > 0 {
+			doc.Items, doc.Earlier = doc.Items[over:], true
+		}
 		if s.unread {
 			s.unread, doc = false, pagedata.Conversation{Status: "unreadable"}
 		}
@@ -362,6 +372,85 @@ func TestQuestion(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestNextArrivesOnce counts the message that declines a question, at the
+// person's turn it leads to and at the last read before the removal. A step
+// that sent it goes on whatever the count, which belongs to the question's step.
+func TestNextArrivesOnce(t *testing.T) {
+	// arrive is one delivery, answered as the first prompt asks.
+	arrive := func(s *talk, text string) {
+		s.begin(stoppedLine + "\n\n" + text)
+		s.end("GOT " + next)
+	}
+	once := func(s *talk) { arrive(s, next) }
+	twice := func(s *talk) {
+		s.begin(stoppedLine + "\n\n" + next)
+		arrive(s, next)
+	}
+	for _, c := range []struct {
+		name  string
+		takes []func(s *talk)        // what comes of each NEXT; one question opens for each
+		late  func(h *hand, s *talk) // what comes between the last step and the removal
+		early fault                  // known at the person's turn
+		want  fault                  // at the end
+	}{
+		{"one question", []func(*talk){once}, nil, "", ""},
+		{"two questions", []func(*talk){once, once}, nil, "", ""},
+		{"no question", nil, nil, "", ""},
+		{"no question, and a conversation that can't be read", nil, func(h *hand, _ *talk) { h.core = nil }, "", ""},
+		{"twice at once", []func(*talk){twice}, nil, nextMore, nextMore},
+		{"twice in one prompt", []func(*talk){func(s *talk) { arrive(s, next+"\n\n"+next) }}, nil, nextMore, nextMore},
+		{"twice, for the second of two questions", []func(*talk){once, twice}, nil, nextMore, nextMore},
+		{"twice, the second time late", []func(*talk){once}, func(_ *hand, s *talk) { arrive(s, next) }, "", nextMore},
+		{"fewer than sent at the end", []func(*talk){once}, func(_ *hand, s *talk) { s.items = s.items[:2] }, "", nextFewer},
+		{"a last read that fails", []func(*talk){once}, func(_ *hand, s *talk) { s.missing = func() bool { return true } }, "", nextUnread},
+		{"a last read that fails once", []func(*talk){once}, func(_ *hand, s *talk) { s.unread = true }, "", ""},
+		{"no bunki-core for the last read", []func(*talk){once}, func(h *hand, _ *talk) { h.core = nil }, "", nextUnread},
+		{"a last read of only the end", []func(*talk){once}, func(_ *hand, s *talk) { s.most = 1 }, "", nextPart},
+		// The page's own read no longer holds the first one by then.
+		{"a conversation longer than the page's read", []func(*talk){once, once}, func(_ *hand, s *talk) { s.recent = 2 }, "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h, s := newTalk(t)
+			s.take = func(string) { c.takes[len(s.sent)-1](s) }
+			for range c.takes {
+				s.begin("before the question")
+				s.question()
+				if f := h.ready(context.Background()); f != "" {
+					t.Fatalf("got %q, want the session ready", f)
+				}
+			}
+			if h.next.sent != len(c.takes) || h.next.fault != c.early {
+				t.Errorf("it counts %d sent and says %q, want %d and %q", h.next.sent, h.next.fault, len(c.takes), c.early)
+			}
+			if c.late != nil {
+				c.late(h, s)
+			}
+			from := h.clock.Now()
+			h.countNext(context.Background())
+			if got := h.results[questionStep]; got != c.want {
+				t.Errorf("the question's step got %q, want %q", got, c.want)
+			}
+			if took := h.clock.Now().Sub(from); took > h.lim.lookupIn {
+				t.Errorf("the last read took %s, want %s at most", took, h.lim.lookupIn)
+			}
+		})
+	}
+
+	t.Run("beside another failure of the step", func(t *testing.T) {
+		h, s := newTalk(t)
+		s.take = func(string) { twice(s) }
+		s.question()
+		if f := h.ready(context.Background()); f != "" {
+			t.Fatalf("got %q, want the session ready", f)
+		}
+		h.results[questionStep] = notListed
+		h.countNext(context.Background())
+		if got := h.results[questionStep]; got != notListed+"; "+nextMore {
+			t.Errorf("the question's step got %q, want both failures", got)
+		}
+	})
 }
 
 // TestReadyWaitsForTheTurn has a prompt arrive right after a mark that still

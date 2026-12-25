@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -31,6 +32,8 @@ func (h *hand) removalEnd() time.Time { return h.from.Add(h.lim.total - h.lim.co
 // neither runs. Before each it reads the session back from niwa and goes on
 // only when the id and the name both match. A cleanup refused only because a
 // program still uses the instance is tried again for a while; nothing else is.
+// That niwa answers it removed the session isn't enough: gone looks. All this
+// is niwa called directly, so it says nothing about bunki's own removal.
 // bunki-core is never started here, so with none running at the end the step
 // can't pass, and the run has to be repeated.
 func (h *hand) remove(ctx context.Context) removal {
@@ -42,7 +45,9 @@ func (h *hand) remove(ctx context.Context) removal {
 	}
 	id := h.session.id
 	h.say("removing session %s", id)
-	if !h.takeBack(ctx) {
+	sure := h.takeBack(ctx)
+	h.countNext(ctx) // while a bunki-core still runs to show the conversation
+	if !sure {
 		// Running on, it could send that message once the session is stopped,
 		// and niwa would wake the session for it.
 		h.say("this run's bunki-core is stopped before the session is")
@@ -107,13 +112,52 @@ func (h *hand) remove(ctx context.Context) removal {
 			return h.leave(ctx, "the removal didn't finish in the time kept for it", why, true)
 		}
 	}
-	h.say("niwa removed session %s", id)
+	h.say("niwa answered that it removed session %s", id)
+	return h.gone(ctx)
+}
+
+// gone looks for what niwa answered it had removed: the session's id in niwa's
+// own list, under whatever name, and the folder niwa named when it started the
+// session. niwa answers only once it has deleted the folder and then the record
+// its list is made from, so neither look waits for one that lags. Only a list
+// that can't be read is read again. What still shows, or couldn't be looked
+// for, may be left. Then bunki's list has to drop the session, which it can do
+// a little later.
+//
+// All of it shares h.lim.drop, so that with the last cleanup, which took up to
+// 20 seconds, it fits in h.lim.afterRetries.
+func (h *hand) gone(ctx context.Context) removal {
+	end := h.clock.Now().Add(h.lim.drop)
+	var wrong []string
+	rows, err := h.rows(ctx)
+	switch {
+	case errors.Is(err, errRefused):
+		wrong = append(wrong, "it refused to list its sessions after that")
+	case err != nil:
+		wrong = append(wrong, "its list of sessions couldn't be read after that")
+	case slices.ContainsFunc(rows, func(r row) bool { return r.Session.SessionID == h.session.id }):
+		wrong = append(wrong, "its list still holds the session's id")
+	default:
+		h.say("niwa's list no longer holds the session's id")
+	}
+	if !filepath.IsAbs(h.session.path) {
+		wrong = append(wrong, "it had named no absolute path for the session's folder, so that wasn't looked for")
+	} else if _, err := os.Lstat(h.session.path); err == nil {
+		wrong = append(wrong, "the folder it had named for the session is still there")
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		wrong = append(wrong, "the folder it had named for the session couldn't be looked up")
+	} else {
+		h.say("the folder niwa had named for the session is gone")
+	}
+	if len(wrong) > 0 {
+		return h.left(fault("niwa answered that it removed the session, but "+strings.Join(wrong, ", and ")), refusal{}, true)
+	}
 	if h.core == nil {
 		// It isn't started again for this: it would send what it still holds,
 		// and nothing may be sent once the session was stopped.
 		return removal{clean: true, fault: listUnseen}
 	}
-	return removal{clean: true, fault: h.until(ctx, h.lim.drop, "bunki's list still holds the session niwa removed", func() (bool, fault) {
+	return removal{clean: true, fault: h.until(ctx, end.Sub(h.clock.Now()), "bunki's list still holds the session niwa removed", func() (bool, fault) {
 		e, err := h.entry(ctx)
 		return err == nil && e == nil, ""
 	})}
@@ -177,19 +221,28 @@ func unlisted(err error, undone string) fault {
 	return fault("niwa's list of sessions couldn't be read, so " + undone)
 }
 
-// confirmed reports whether niwa lists exactly one session under this run's
-// id, and lists it under the name this run gave. A list that can't be read is
-// read again for a while, since giving up on it leaves the session running; an
-// error means it never could be, or that niwa refused, which isn't asked again.
-// Neither says anything about the session.
-func (h *hand) confirmed(ctx context.Context) (bool, error) {
+// rows is niwa's list of sessions. One that can't be read is read again for a
+// while, since giving up on it can leave the session running; an error means it
+// never could be, or that niwa refused, which isn't asked again. Neither says
+// anything about the session.
+func (h *hand) rows(ctx context.Context) ([]row, error) {
 	end := h.clock.Now().Add(h.lim.lookupIn)
 	rows, err := h.niwa.sessions(ctx, h.root)
 	for err != nil {
 		if errors.Is(err, errRefused) || !h.clock.Now().Before(end) || h.clock.Sleep(ctx, h.lim.lookupEvery) != nil {
-			return false, err
+			return nil, err
 		}
 		rows, err = h.niwa.sessions(ctx, h.root)
+	}
+	return rows, nil
+}
+
+// confirmed reports whether niwa lists exactly one session under this run's
+// id, and lists it under the name this run gave. An error is rows' own.
+func (h *hand) confirmed(ctx context.Context) (bool, error) {
+	rows, err := h.rows(ctx)
+	if err != nil {
+		return false, err
 	}
 	found, named := 0, 0
 	for _, r := range rows {
@@ -203,14 +256,20 @@ func (h *hand) confirmed(ctx context.Context) (bool, error) {
 	return found == 1 && named == 1, nil
 }
 
-// leave gives up on the removal and tells the caller what is left to do. It
-// names the plain commands only: niwa's option that lets unpushed work go, and
-// its advice to end a process, are for a person to weigh. They can show in what
-// quote has printed, which says that they're niwa's words.
+// leave gives up on the removal, over its time when that is over, since what
+// was going on then was cut off.
 func (h *hand) leave(ctx context.Context, why fault, r refusal, stopped bool) removal {
 	if ctx.Err() != nil {
 		why = "the removal didn't finish in the time kept for it"
 	}
+	return h.left(why, r, stopped)
+}
+
+// left tells the caller what may be left and what to do about it. It names the
+// plain commands only: niwa's option that lets unpushed work go, and its advice
+// to end a process, are for a person to weigh. They can show in what quote has
+// printed, which says that they're niwa's words.
+func (h *hand) left(why fault, r refusal, stopped bool) removal {
 	// Not "wasn't removed": niwa may have removed it and not got to say so.
 	h.say("couldn't confirm that session %s was removed: %s", h.session.id, why)
 	if words := r.reasons(); len(words) > 0 {
