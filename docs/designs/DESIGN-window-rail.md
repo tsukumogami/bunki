@@ -330,9 +330,9 @@ says Can't tell. The reason behind a refusal moves to the card and the conversat
 
 ```ts
 interface Waiting {
-  ids: ReadonlySet<string>;   // sessions that wait on the person
-  text: string;               // "9", "9+", "0+", or "" for none
-  why: string[];              // a sentence per kind of trouble, naming sessions
+  ids: string[];   // sessions that wait on the person, in the rail's order
+  text: string;    // "9", "9+", "0+", or "" for none
+  why: string[];   // a sentence per kind of trouble, naming sessions
 }
 ```
 
@@ -348,6 +348,44 @@ whenever that list isn't empty. `why` has one sentence for each kind, naming its
 sessions, and the count's accessible name includes them. While the connection is lost there's no number, and
 the lost line says so. `needsBand` stays the only place that decides what is
 open and what was read; `waiting.ts` only reads it.
+
+### What each part reads
+
+The page's store (`ui/src/store.ts`) holds entries by key and tells a part of
+the page only when something that part read has changed. So each new part reads
+for itself, through `useEntry` and `useDerived`, and `App.tsx` hands none of it
+down. That's what keeps a stop to one redraw of one row.
+
+| Part | Reads |
+|------|-------|
+| The order and nesting of the rows | `list`, each root's `lineage/`, and `created`, `parent`, `name`, `dispatch_role`, `workspace_root` and whether it's gone, of each `session/` |
+| One row | its own `session/`, its wait's mark, and whether its id is in `Waiting.ids` |
+| The card beside a row | the same session's entry in full, while the card is open |
+| The count and the bar's badge | `Waiting.text` and `Waiting.why` |
+| The Waiting screen | `needsBand`'s trees, whose cards and notices come with each `session/` |
+| Overview | the sessions outside `Waiting.ids`, with `closing` for each reply |
+| The foot, and the mark on Overview's icon | one derived list of notices: `list`'s `problems`, `out_of_date` and `stale_workspaces`, the lineage that failed, the connection, held messages, notifications off |
+
+The derived values are declared once at the top of a module. One gives plain
+arrays and objects, since the store compares by content and a `Set` is equal
+only to itself. None reads a clock: ages are worked out where they're drawn, by
+a part that holds the time. What differs per session, such as whether a row
+waits, is a derived value kept in a map by session id.
+
+A tree's needs tell the count what it can rely on:
+
+| `needs/<top session>` | The count |
+|-----------------------|-----------|
+| no entry yet | the first read is under way |
+| `status` isn't `ok` | the read failed |
+| `unread` | some couldn't be read |
+| `family_unread` | those from before the session was continued couldn't be read |
+| `read_failed` | an old answer, still shown |
+| none of these | read whole |
+
+A listing that's out of date leaves the count's plus sign alone. Its own line
+says so, in the foot and on Overview, since what's missing then is a session and
+not a question.
 
 ### Finding and keys
 
@@ -407,6 +445,15 @@ places half a second after a move or resize ends, and on a window's `close`
 event, since its bounds can't be read once it has closed. It takes the
 unmaximized bounds. Where the system doesn't tell an app its
 window's place, or let it set one, as under Wayland, only the size comes back.
+
+New window always opens the chooser, and a workspace picked there may have a
+place kept from a window that was closed. The chooser's window then takes that
+place, fitted as at a start. With none kept, the place it has becomes the
+workspace's. While another window shows the same workspace, the chooser stays
+where it is and writes nothing over that window's place. A window that already
+shows a workspace stays where it is when it turns to another. A chooser's
+window moves 700 milliseconds after the pick, and until then no press reaches
+the page, so a double-click's second click does nothing.
 
 ### The removal question
 

@@ -113,12 +113,14 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 **Goal**: Keep each workspace window's size, place and maximized state in `windows.json`, and use them when the window is opened again.
 
 **Acceptance Criteria**:
-- [ ] Two workspaces' windows moved and resized differently come back, after a quit and a start, each at its own size and place. So does a window closed on its own and opened again. A window already open keeps its place when a workspace is picked in it. A maximized one comes back maximized, and unmaximizing it gives the size it had before.
+- [ ] Two workspaces' windows moved and resized differently come back, after a quit and a start, each at its own size and place. So does a window closed on its own and opened again, with New window and the chooser too. A window that already shows a workspace stays where it is when another is picked in it. A maximized one comes back maximized, and unmaximizing it gives the size it had before.
 - [ ] Bounds are written half a second after a move or resize ends, and on a window's `close` event, before its bounds are gone. A quit within that half second loses nothing.
 - [ ] A place on a display that's no longer there comes back wholly on one that is. A place larger than its display is cut to it, and none is under 480 by 320.
 - [ ] `parseRecord` drops a place that has a missing, fractional or out-of-range number, keeps the others, and takes the last of two with the same root. When `places` isn't a list it's read as empty. The open windows survive every one of these. A record without `places` reads as today, and one with it still reads as version 1. At most 20 are kept, the last used.
 - [ ] Where the system doesn't give an app its window's place, the size alone comes back, and a test covers that branch.
-- [ ] Only workspace windows are remembered. The chooser, the tool-check page, the stopped-core page and the window that says a quit waits for niwa open at the sizes they have today and write no place. When a chooser window turns to a workspace, its place is that workspace's from then on.
+- [ ] Only workspace windows are remembered. The chooser, the tool-check page, the stopped-core page and the window that says a quit waits for niwa open at the sizes they have today and write no place. A chooser window that turns to a workspace with a kept place takes that place, fitted to the displays, maximized if it was, or the size alone where the system gives no place. With none kept, the chooser's place becomes the workspace's. While another window shows the same workspace, the chooser stays where it is and that window's kept place isn't overwritten.
+- [ ] The second click of a double-click on a workspace does nothing in a chooser window that goes to a kept place: the window moves 700 milliseconds after the pick, and no press reaches the page before then.
+- [ ] A test goes through the chooser: two workspaces, one window closed, its workspace opened again with New window and picked, then a quit and a start.
 - [ ] Reading, pruning and fitting a place are plain functions in `desktop/src/shared/windows.ts`, tested without Electron. The last places are written before the quit starts to wait for niwa.
 - [ ] `docs/window-list.md` has an entry for the remembered size and place, and "move and size the window" is changed.
 - [ ] The step merges only once bunki#286 is on `main` and this branch has taken `main` in.
@@ -158,6 +160,21 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 - [ ] The pictures of this step show today's rail with the count and no questions above the rows, in light and in dark.
 - [ ] No state word that changed is left in its old form in the README or the guides.
 - [ ] The entries for seeing what waits, the state words, the home view and notifications are changed in `docs/window-list.md`.
+- [ ] With the redraw count on, a question that opens in one session draws that session's row, the count and nothing else of the list. A further need raised by a session that already waits draws no row.
+
+**Order of work**, each a commit with its tests:
+
+1. Read what the store's step 16 left. It keeps `needsBand` and `arrange`, and moves where their input comes from. Note which derived values it declares, how a test feeds it (`ui/test/feedfake.ts`), and whether the row still gets its data from `App.tsx`. Where this plan names a derived value that's there under another name, use the one that's there.
+2. `needsBand` gains the list of top sessions whose read has a trouble, with which one, by the design's table of what `needs/` says. `ui/test/band.test.tsx` gets each case with and without an open item.
+3. `waiting.ts`: `waitingOf(band)` is a plain function, tested by itself. A derived value wraps it, and a second one by session id says whether one row waits. Tests change the store with `apply` and check that an equal answer is the same object.
+4. The words and shapes, in `Mark.tsx` and `waits.ts`. One function, `stateOf(session, wait, waits, lost)`, gives one of eight names, and the table of words and shapes is keyed by it. Its test runs the design's order of rules over every mark, refusal reason and wait mark there is, so a new one without a rule fails. The word "Waiting on you" comes from `waitingOf` alone.
+5. `settle.tsx`, tested by itself on a made-up list, with element boxes set by the test. It measures after each redraw and resize, keeps what it last saw for each guarded element by key, and listens in the capture phase on the frame. It leaves alone anything inside a `CardPlace`.
+6. The `Screen` value in `App.tsx`: `selected`, `formOpen` and the chooser's condition become one value and one function that sets it. `goHome`, `openForm` and `show` keep what they do to the conversation and the drafts. The form stays mounted, as today.
+7. `Waiting.tsx`, from the parts of `Home.tsx` that draw the band's trees, and Overview from what's left. The order the entries had when the screen opened is a list of keys the screen holds: a key that has gone is dropped, a new one goes to the end.
+8. The band leaves `TaskList.tsx`, and the count takes its place at the top, on today's rail and in its colours. The tests that name the band in the list move to the Waiting screen with their checks kept. The pull request lists each one that moved.
+9. The guides, `docs/window-list.md`, the design page and the pictures.
+
+**What to check first**: whether anything outside the page reads the words that change. `desktop/test/installed.test.mjs`, the README and `docs/install/` do today.
 
 **Dependencies**: Blocked by <<ISSUE:1>>
 
@@ -188,6 +205,21 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 - [ ] The list laid over the conversation has a shadow. Shadows are tokens that `ui/scripts/css.mjs` reads, and a planted shadow outside the tokens fails the lint.
 - [ ] A window with no workspace folds and drags like any other, and stores nothing.
 - [ ] `docs/window-list.md` has an entry for folding, and those for choosing a workspace, several windows and moving and sizing are changed.
+- [ ] With the redraw count on, folding and unfolding draws no conversation item, and a commit that changes one row draws neither the bar nor the title bar.
+
+**Order of work**, each a commit with its tests:
+
+1. `frame.ts`, which can be built beside step 3. `frameOf(width, choice, over, pane)` is one table of widths, and its test goes through every width from 480 to 1600 for each list width, choice and pane, and holds four rules: the main area is never under 400 while something could still fold, the pane goes before the list, nothing the person folded comes back by itself, and the stored choice is never changed by a width. Reading and writing `bunki.frame` are two more plain functions there, tested with a value that doesn't read, a missing root, a 21st root, and storage that throws.
+2. `Frame.tsx` with today's list inside, always open: title bar, left column, main area, the setup band moved to the top of the main area. It holds the window's width and the choice, and is the only part that calls `frameOf`. Nothing looks different yet but the setup band's place, so the page's tests pass before anything folds.
+3. The panel's colours on the title bar, the list and the bar, with `titlebar.ts` in the same commit, and `lint-css.mjs`'s and the size check's new allowances.
+4. `IconBar.tsx` and the fold. The fold and unfold buttons are one element that stays mounted in both shapes, which is what keeps its place and the focus. Chat's badge is a count the page keeps, by reading the mark of the conversation last open.
+5. The list laid over, with the clear layer. The layer is a plain element between the list and the main area, taken away by a timer of 700 milliseconds after the list has gone. Test it with a card that has settled, on the first press, on the second and at 701.
+6. The grip and its keys. A drag writes the width once, at its end.
+7. The foot, and the mark on Overview's icon, from the one derived list of notices. The notices leave the top of `TaskList.tsx` here.
+8. `find.ts` and Overview's field, which step 5 uses again.
+9. `docs/window-list.md`, the design page and the pictures.
+
+**What to check first**: that nothing keeps its place by the page's own scrolling. `cardPlace.tsx` measures the area that scrolls round a card, so the main area stays the element that scrolls, with the same class.
 
 **Dependencies**: Blocked by <<ISSUE:2>>, <<ISSUE:3>>
 
@@ -213,6 +245,19 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 - [ ] Escape first closes the list laid over the conversation, then clears a search, then does what it does today.
 - [ ] A click or Enter within 700 milliseconds of a search result or row moving to the pointer or focus opens nothing.
 - [ ] `docs/window-list.md` has an entry for finding a session by name, and those for the keyboard, the rows' names and age, and what a session waits for are changed.
+- [ ] With the redraw count on and twenty sessions, a stop draws one row, and each letter typed after the first draws only the rows that come or go.
+
+**Order of work**, each a commit with its tests:
+
+1. `SessionRow.tsx`, given a session's id, its level and what a folded branch hides. It reads its own entry, so `TaskList.tsx` and `SessionTree.tsx` no longer pass a row function down and only draw ids. The name, word and wait mark come from step 3's `stateOf`.
+2. One line of 30 pixels, with the branch lines drawn by the style sheet. The rows' height test measures it in a headless browser at 240, 304 and 400 wide, since the page's tests lay nothing out.
+3. `RowCard.tsx`: one card for the whole list, placed beside the row it's for. It's drawn outside the rows' scrolling area, takes no pointer events, and is named by the row's `aria-describedby`.
+4. The keys. One row is a Tab stop, and which one is the list's state, by session id. When that row goes, the next one takes its place. What today's Tab order reaches, a branch's fold button included, stays reachable by Left and Right.
+5. The field in the list, over `find.ts`. While there's text, the list draws one flat run in the rail's order. The folded branches and the scroll place are kept beside the text and put back when it's cleared.
+6. Ctrl or Command with K and with B, listened for on the window in one place, and Escape's order, which is one function over what's open.
+7. `docs/window-list.md`, the design page and the pictures.
+
+**What to check first**: which keys the message box, the forms and the browser already use, `ui/src/MessageBox.tsx` and Ctrl+O among them, and that Command with B does nothing else in the app's menu on a Mac.
 
 **Dependencies**: Blocked by <<ISSUE:4>>
 
@@ -292,7 +337,9 @@ it, then 4, then 5. Each starts from `main` after the one before it.
 The longest line is 1, 3, 4, 5, 6. The store's later steps change some of the
 same page files, `App.tsx`, `TaskList.tsx`, `Home.tsx` and `styles.css` among
 them. Before starting a step, read the open pull requests for ones that touch
-its files, and settle the order with whoever has them.
+its files, and settle the order with whoever has them. The store's step 20 makes
+each part of the page redraw by itself. Steps 3 to 5 build their new parts that
+way from the start, so whichever lands second has less to change.
 
 | After | What a person sees |
 |-------|--------------------|
