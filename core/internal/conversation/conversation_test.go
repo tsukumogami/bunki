@@ -73,6 +73,25 @@ func TestPlaceLines(t *testing.T) {
 	}
 }
 
+// Each part of a group split by a line has the place of its own first call.
+func TestPartsHaveTheirPlace(t *testing.T) {
+	at := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	calls := []transcript.Call{
+		{Burst: "a", ID: "a", Tool: "Bash", Input: "x", At: at, Offset: 100},
+		{Burst: "a", ID: "b", Tool: "Bash", Input: "y", At: at, Offset: 200},
+		{Burst: "a", ID: "c", Tool: "Bash", Input: "z", At: at, Offset: 300},
+	}
+	items := []pagedata.Item{{ID: "a", Kind: pagedata.KindBurst, Calls: 3, Tools: []string{"Bash"}, Offset: 100}}
+	lines := []pagedata.Item{{ID: "l", Kind: pagedata.KindPermission, Tool: "Bash", Time: at.Add(time.Minute).Format(time.RFC3339Nano)}}
+	got := map[string]int64{}
+	for _, it := range placeLines(items, lines, calls, map[string]permreq.Asked{"l": {At: at.Add(time.Second), Input: "x"}}) {
+		got[it.ID] = it.Offset
+	}
+	if want := map[string]int64{"a": 100, "l": 0, "b": 200}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the items are at %v, want %v", got, want)
+	}
+}
+
 // Lines of one millisecond keep their order and go after an item of that
 // same millisecond, whether or not a call is found for them.
 func TestPlaceLinesOfOneMillisecond(t *testing.T) {

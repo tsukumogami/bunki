@@ -421,8 +421,17 @@ func sameInStore(t *testing.T, srv *api.Server, h http.Handler, cred string, doc
 		t.Fatalf("GET conversation = %d: %s", rec.Code, rec.Body.String())
 	}
 	got := make([]pagedata.Item, len(talk.Items))
+	last := *talk.Start
 	for i, it := range talk.Items {
 		got[i] = it.Item
+		switch line := it.Kind == pagedata.KindPermission; {
+		case line != (it.At == nil):
+			t.Fatalf("the store has the item %s of kind %s at %v", it.ID, it.Kind, it.At)
+		case !line && *it.At < last:
+			t.Fatalf("the store has the item %s at %d, after one at %d", it.ID, *it.At, last)
+		case !line:
+			last = *it.At
+		}
 	}
 	if a, b := string(mustJSON(t, got)), string(mustJSON(t, want.Items)); a != b || talk.Earlier != want.Earlier {
 		t.Fatalf("the store has the items\n  %s\nand the route\n  %s", a, b)

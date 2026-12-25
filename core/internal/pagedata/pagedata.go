@@ -478,6 +478,11 @@ type Item struct {
 	Tool    string   `json:"tool,omitempty"`
 	Outcome string   `json:"outcome,omitempty"`
 	Reason  string   `json:"reason,omitempty"`
+
+	// Offset is where the record line the item is of starts: a burst's first
+	// call, and for a no_closing item the turn's last line that made anything.
+	// A permission line has none. The page isn't told it.
+	Offset int64 `json:"-"`
 }
 
 // Steps statuses. None means there's nothing to show: no running workflow,

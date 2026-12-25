@@ -253,10 +253,10 @@ func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[i
 			out = append(out, it)
 			continue
 		}
-		part := pagedata.Item{ID: it.ID, Kind: it.Kind}
+		part := pagedata.Item{ID: it.ID, Kind: it.Kind, Offset: it.Offset}
 		for _, i := range counted {
 			if part.ID == "" {
-				part.ID = calls[i].ID
+				part.ID, part.Offset = calls[i].ID, calls[i].Offset
 			}
 			part.Calls++
 			if !slices.Contains(part.Tools, calls[i].Tool) {

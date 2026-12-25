@@ -588,6 +588,9 @@ func (l *Loop) tookTalk(t *talk, r *talkRead, doc pagedata.Conversation, after f
 		v.Items = make([]store.TalkItem, len(doc.Items))
 		for i, it := range doc.Items {
 			v.Items[i] = store.TalkItem{Item: it}
+			if it.Kind != pagedata.KindPermission {
+				v.Items[i].At = &it.Offset
+			}
 		}
 	}
 	t.value = &v
