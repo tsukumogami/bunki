@@ -8,7 +8,9 @@ import (
 
 // earlierCaps bound the read back from a window's start for the calls that
 // may still wait there: 4 MB in all, far more than the calls of one message
-// usually take, and little enough to read when a window opens.
+// usually take, and little enough to read when a window opens. A line may take
+// all of it: earlierCalls isn't told of a longer one, and needn't be only while
+// that line is past MaxBytes too.
 var earlierCaps = fsread.Caps{MaxBytes: 4 << 20, MaxLine: 4 << 20}
 
 // earlierCalls returns the calls made before the text cut at start in the
@@ -42,7 +44,7 @@ func earlierCalls(path string, start int64) ([]Call, error) {
 			message = l.Message.ID
 		}
 		return false
-	})
+	}, nil)
 	if err != nil || !textual {
 		return nil, err
 	}
@@ -50,6 +52,8 @@ func earlierCalls(path string, start int64) ([]Call, error) {
 	var calls []Call
 	results := map[string]string{}
 	whole := false
+	// It isn't told of a skipped line: one that long is past earlierCaps' byte
+	// cap, which ends the read with whole unset.
 	err = fsread.LinesBack(path, earlierCaps, start, func(raw []byte, at int64) bool {
 		whole = at == 0
 		l, ok := classify(raw)
@@ -87,7 +91,7 @@ func earlierCalls(path string, start int64) ([]Call, error) {
 			}
 		}
 		return true
-	})
+	}, nil)
 	if err != nil {
 		return nil, err
 	}

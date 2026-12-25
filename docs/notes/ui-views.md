@@ -164,7 +164,9 @@ message (`closingLine` in `Home.tsx`), as plain text: `lastLineText` in
 `ui/src/markdown.tsx` reads the message with the conversation's own Markdown
 reader and takes the text of its last block with words, so no Markdown mark
 shows (a table row's cells are joined with a middle dot, a code block gives
-its last line of code). A conversation opens with its tool
+its last line of code). It shows no line when an `omitted` item comes after that
+message. In the conversation that item is a plain notice, in the `notice` class
+and with no role, saying something is left out there. A conversation opens with its tool
 calls hidden: one control above the items, and Ctrl+O on Linux and macOS
 alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
 lines of tool calls, never the permission card, the question card or the

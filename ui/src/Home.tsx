@@ -30,13 +30,18 @@ export function countsLine(working: number, waiting: number | null, unreadable =
 // the last line with words in it of the conversation's last closing message,
 // which is where a session's closing message usually asks its question.
 // The line reads as the conversation shows the message, without its Markdown
-// marks. Empty when the conversation has no closing message with words.
+// marks. Empty when the conversation has no closing message with words, or
+// when a part of the record left out as too long comes after it, since that
+// part may be a later one.
 export function closingLine(conversation: ConversationDoc | undefined): string {
   if (conversation?.status !== "ok") {
     return "";
   }
   for (let i = conversation.items.length - 1; i >= 0; i--) {
     const item = conversation.items[i];
+    if (item?.kind === "omitted") {
+      return "";
+    }
     if (item?.kind !== "closing") {
       continue;
     }

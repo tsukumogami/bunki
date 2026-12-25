@@ -51,6 +51,7 @@ import {
   showCoreStopped,
   TOOL_CHECK_ADDRESS,
 } from "./window.ts";
+import type { CoreStoppedReport } from "../shared/corestopped.ts";
 import { needsToolCheck, toSetupLine, type ToolCheckReport } from "../shared/toolcheck.ts";
 
 // The name decides where Electron keeps its files: ~/.config/bunki (or
@@ -127,14 +128,32 @@ function coreDataDir(): string {
   return join(app.getPath("userData"), "core");
 }
 
+// cleaning is set while a quit waits for niwa to clean up a workspace it was
+// making; closing the window that says so doesn't end the app early.
+let cleaning = false;
+
+/** How long niwa may take to clean up before a window says what bunki waits for, so a quick one flashes none. */
+const CLEANING_WINDOW_MS = 500;
+
 function onWillQuit(event: Electron.Event): void {
+  if (cleaning && !coreStopped) {
+    event.preventDefault();
+    return;
+  }
   if (core === null || coreStopped) {
     return;
   }
   event.preventDefault();
   const stopping = core;
   core = null;
-  void stopping.stop().finally(() => {
+  let opening: ReturnType<typeof setTimeout> | undefined;
+  const onCleaning = (report: CoreStoppedReport): void => {
+    cleaning = true;
+    // The workspace windows have closed by now.
+    opening = setTimeout(() => openCoreStoppedWindow(report), CLEANING_WINDOW_MS);
+  };
+  void stopping.stop(onCleaning).finally(() => {
+    clearTimeout(opening);
     coreStopped = true;
     app.quit();
   });

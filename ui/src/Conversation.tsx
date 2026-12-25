@@ -594,6 +594,12 @@ function ItemView({ item }: { item: Item }) {
           <Time time={item.time} />
         </li>
       );
+    case "omitted":
+      return (
+        <li data-item={item.id} className="notice">
+          Something is left out here: this part of the session's record is too long for bunki to show.
+        </li>
+      );
   }
 }
 

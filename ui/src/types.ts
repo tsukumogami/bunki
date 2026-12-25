@@ -126,10 +126,11 @@ export type PermissionOutcome =
 // question bunki held that has ended: its tool, the shortened text, how it
 // ended and, for a refused one, the core's word for why.
 // An unknown_command item is the harness's word that the session's prompt was
-// a slash command it doesn't know: text is the command, slash included.
+// a slash command it doesn't know: text is the command, slash included. An
+// omitted item stands where one line of the record was too long to read.
 export interface Item {
   id: string;
-  kind: "prompt" | "burst" | "message" | "closing" | "no_closing" | "permission" | "unknown_command";
+  kind: "prompt" | "burst" | "message" | "closing" | "no_closing" | "permission" | "unknown_command" | "omitted";
   time?: string;
   text?: string;
   request?: boolean;
@@ -468,6 +469,8 @@ export interface MakeRun {
   listed: boolean;
   steps: MakeStep[];
   repos: MakeRepo[];
+  // cleaning is set once bunki has told niwa to end and niwa hasn't yet.
+  cleaning?: boolean;
 }
 
 export type MakeResult = "finished" | "not-finished" | "refused" | "unreadable";

@@ -65,7 +65,8 @@
               "closing",
               "no_closing",
               "permission",
-              "unknown_command"
+              "unknown_command",
+              "omitted"
             ],
             "type": "string"
           },
