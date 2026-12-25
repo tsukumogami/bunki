@@ -586,8 +586,16 @@ func (h *hand) letRun(ctx context.Context, card *pagedata.Card, n int) fault {
 }
 
 // hold leaves a message for the end of the turn that runs the first command,
-// and restarts bunki-core while it's held.
-func (h *hand) hold(ctx context.Context) fault {
+// and restarts bunki-core while it's held. Any failure of it ends the run: the
+// message may still be waiting, since bunki gives one up only after a minute of
+// busy answers, and nothing more may be sent while it is.
+func (h *hand) hold(ctx context.Context) (failed fault) {
+	defer func() {
+		// Steps cut short have ended the run already, in words of their own.
+		if failed != "" && ctx.Err() == nil && h.over == "" {
+			h.over = failed
+		}
+	}()
 	const text = "PING1"
 	if h.send(ctx, text, atTurnEnd) != "" {
 		return "bunki didn't answer that the message is held"

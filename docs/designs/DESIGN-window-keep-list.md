@@ -384,8 +384,9 @@ No match, and more than one, are both errors.
 `needs:` and no `if:`, after the checkout and the step that sets up Go. No `shell:` may be set
 for it, on the step or as a default, since a shell can be a command that drops the failure. A
 pull request that takes the step out doesn't run the check at all, so the check's own tests,
-which run in `core`, read the same `ci.yml` and fail there. `core` waits for `ui`, so a change
-that takes the step out and skips `ui` as well goes unnoticed, and the list's page says so.
+which run in `core`, read the same `ci.yml` and fail there. A change that takes
+the step out and also skips the `core` job, itself or through the `ui` job it waits for, goes
+unnoticed on that pull request, and the list's page says so.
 
 `ci.yml` is read as text: a job is the block from its two-space key to the next. An
 unexpected shape is an error that says what was looked for.
@@ -484,9 +485,10 @@ record lists them too, each once, with a placeholder for a folder, a session's i
 **The first refusal ends the run.** When niwa refuses the dispatch, a message or a list of
 sessions, no other form is tried and no later step runs, and the tool says what niwa's reason
 was. That holds for the held message too: bunki hands it back when niwa refuses it, and the run
-ends there with bunki's reason. It ends as well when niwa's answer to that message couldn't be
-read, and says that instead. The ordinary removal is still made, unless what niwa refused was the removal's own
-command. One refusal is met by the same command again, below, and one constant turns that off.
+ends there with bunki's reason. Any other failure of the held-message step ends the run too,
+because the message may still be waiting: bunki gives one up only a minute or more after niwa's
+first busy answer, when the step's own minute for a reply is over. The ordinary removal is still made, unless
+what niwa refused was the removal's own command. One refusal is met by the same command again, below, and one constant turns that off.
 
 It never calls `/api/presence`, whose lease would carry the installed app's label, and never
 connects to port 7471. Its bunki-core lists the workspace's other sessions too, so one value
@@ -527,7 +529,7 @@ asks, not bunki asking. Step 10 shows koto answering for a session with no workf
 
 An entry that two steps cover passes only when both do. A step that fails is recorded with a
 fixed sentence for what was missing, and the run goes on where the next step doesn't depend
-on it; one that couldn't be tried is recorded as failed, naming the step it depended on. A
+on it, except after the held message, whose failure ends it; one that couldn't be tried is recorded as failed, naming the step it depended on. A
 prompt the session didn't follow is sent once more, and the record says so. That goes for
 `RUN`, `QUESTION` and `PING2`, sent at the person's turn. A held message, an interruption, a
 decline and the message niwa carries aren't sent again, since a second one would show

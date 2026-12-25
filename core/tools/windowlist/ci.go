@@ -34,7 +34,9 @@ var (
 	yamlKey = regexp.MustCompile(`^([A-Za-z0-9_-]+):(?:\s+(.*))?$`)
 	assign  = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)=(.*)$`)
 	// shellKey finds a shell among defaults, on its own line or in braces.
-	shellKey = regexp.MustCompile(`(?:^|[\s{,])(shell:[^,}#]*)`)
+	// YAML allows quotes around a key.
+	shellKey    = regexp.MustCompile(`(?:^|[\s{,])(["']?shell["']?\s*:[^,}#]*)`)
+	defaultsKey = regexp.MustCompile(`^["']?defaults["']?\s*:`)
 )
 
 // readJob reads one job of ci.yml by its indentation: the file is this
@@ -182,7 +184,7 @@ func workflowShell(ci string) string {
 			continue
 		}
 		if indentOf(line) == 0 {
-			in = strings.HasPrefix(line, "defaults:")
+			in = defaultsKey.MatchString(line)
 		}
 		if v := shellIn(trimmed); in && v != "" {
 			return v

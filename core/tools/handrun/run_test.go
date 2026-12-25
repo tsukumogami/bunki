@@ -184,12 +184,15 @@ func TestRun(t *testing.T) {
 	for _, c := range []struct {
 		name, answer string
 		want         fault
+		again        bool // bunki-core may ask niwa for it more than once
 	}{
-		{"a held message niwa refuses", refusing("session-unreadable"), messageRefused},
-		{"a held message whose answer can't be read", "not an answer", answerUnread},
+		{"a held message niwa refuses", refusing("session-unreadable"), messageRefused, false},
+		{"a held message whose answer can't be read", "not an answer", answerUnread, false},
+		{"a message still held when the wait for its reply ends", fixture.RetaskBusy, "no reply to PING1 within 8 seconds", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := withCore(t)
+			b.lim.reply = 8 * time.Second
 			b.play(&standIn{takes: func(_ *standIn, text string) bool {
 				if text == "RUN 1" {
 					time.Sleep(time.Second)
@@ -209,8 +212,14 @@ func TestRun(t *testing.T) {
 			for _, call := range b.verbs("retask") {
 				sent = append(sent, call.Args[len(call.Args)-1])
 			}
+			if c.again {
+				sent = slices.Compact(sent)
+			}
 			if !slices.Equal(sent, []string{"RUN 1", "PING1"}) {
-				t.Errorf("the messages were %q, want RUN 1 and then PING1 once", sent)
+				t.Errorf("the messages were %q, want RUN 1 and then PING1 alone", sent)
+			}
+			if out := b.out.String(); c.again && !strings.Contains(out, "taking back a message bunki still holds for the session") {
+				t.Errorf("it printed:\n%s\nwant the message held to the end, and then taken back", out)
 			}
 		})
 	}

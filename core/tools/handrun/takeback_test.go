@@ -301,9 +301,11 @@ func TestTakeBack(t *testing.T) {
 }
 
 // TestHoldEndsTheRun hands the held message back in each of the step's two
-// waits, before the command is let go and after.
+// waits, before the command is let go and after, and fails the step in the
+// other ways that can leave the message waiting.
 func TestHoldEndsTheRun(t *testing.T) {
 	const mine, beside, elsewhere = "with the session", "beside it", "of a session shown as gone"
+	const unheld, lost, stays = "not taken", "not shown after the restart", "held throughout"
 	for _, c := range []struct {
 		name, reason, place string
 		after               bool // the command was let go
@@ -314,6 +316,9 @@ func TestHoldEndsTheRun(t *testing.T) {
 		{"refused after the turn", "busy-at-turn-end", beside, true, messageRefused, ": busy-at-turn-end\n"},
 		{"unread at once", bunkiheld.ReasonUnreadable, elsewhere, false, answerUnread, ""},
 		{"unread after the turn", bunkiheld.ReasonUnreadable, mine, true, answerUnread, ""},
+		{"bunki doesn't answer that it's held", "", unheld, false, "bunki didn't answer that the message is held", ""},
+		{"not held after the restart", "", lost, false, "the message wasn't still held after the restart", ""},
+		{"held past the wait", "", stays, true, "no reply to PING1 within 20 seconds", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := newBench(t)
@@ -329,6 +334,10 @@ func TestHoldEndsTheRun(t *testing.T) {
 				case "POST /api/session":
 					answer(map[string]string{"credential": "stand-in"})
 				case "POST /api/tasks/" + dispatchID + "/messages":
+					if c.place == unheld {
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
 					answer(map[string]string{"result": held})
 				case "GET /api/tasks/" + dispatchID + "/conversation":
 					answer(pagedata.Conversation{Status: pagedata.StatusOK})
@@ -337,7 +346,8 @@ func TestHoldEndsTheRun(t *testing.T) {
 					back := pagedata.Held{ID: "m1", State: pagedata.HeldReturned, Text: "PING1", Reason: c.reason}
 					list := pagedata.TaskList{}
 					switch {
-					case c.after && !h.has("release", 1):
+					case c.place == lost:
+					case c.place == stays, c.after && !h.has("release", 1):
 						own.Held = &pagedata.Held{ID: "m1", State: pagedata.HeldWaiting, Text: "PING1"}
 					case c.place == mine:
 						own.Held = &back

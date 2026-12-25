@@ -288,7 +288,9 @@ the dispatch with the one bunki's own start makes, so a change to bunki's
 arguments or environment has to be made in `dispatchCommand` too. A change to a
 step needs its line in the list, `standIn` and the design's table read with it.
 `TestUnreadIsNotGone` gives each step that passes because something is gone a
-list or a conversation bunki couldn't read.
+list or a conversation bunki couldn't read. A lasting problem bunki reports with
+any other session makes `remove-a-session` fail for the same reason, so clear it
+before a run.
 `scripts/hand-run_test.sh` tests the script with a stand-in `go` and command.
 
 ### Every command it can run
@@ -369,6 +371,8 @@ in it.
 The first command niwa refuses ends the run: `refuse` keeps `runSteps` from
 trying another step, and no other form is sent. `handedBack` finds a held `PING1`
 that niwa refused, or whose answer bunki couldn't read, and ends the run too.
+Any other failure of the step `hold` also ends it, because the message may still
+be waiting: bunki gives one up only after a minute of busy answers.
 `remove` still runs then. It ends at the first refusal of its own, but for the
 cleanup's repeat, and `leave` says what is left to do.
 

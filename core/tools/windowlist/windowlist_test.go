@@ -565,6 +565,8 @@ func TestTheStepThatRunsThisCheck(t *testing.T) {
 		{"another shell for its job", with(job, job+"    defaults:\n      run:\n        shell: \"true {0}\"\n"), `the defaults of its job "snapshot" have shell: "true `},
 		{"another shell for its job, in braces", with(job, job+"    defaults: { run: { shell: sh } }\n"), `the defaults of its job "snapshot" have shell: sh`},
 		{"another shell for the workflow", with("\njobs:\n", "\ndefaults:\n  run:\n    shell: sh\n\njobs:\n"), "the workflow's defaults have shell: sh"},
+		{"another shell for its job, its key in quotes", with(job, job+"    defaults:\n      run:\n        \"shell\": sh\n"), `the defaults of its job "snapshot" have "shell": sh`},
+		{"another shell for the workflow, its defaults in quotes", with("\njobs:\n", "\n\"defaults\":\n  run:\n    shell: sh\n\njobs:\n"), "the workflow's defaults have shell: sh"},
 		{"its job waits for another", with(job, job+"    needs: ui\n"), `its job "snapshot" has needs: ui`},
 		{"its job waits for a list", with(job, job+"    needs:\n      - ui\n"), `its job "snapshot" has needs:`},
 		{"its job has a condition", with(job, job+"    if: github.ref == 'refs/heads/main'\n"), `its job "snapshot" has if:`},
