@@ -7,8 +7,10 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CLEANING_LINE,
   CoreStartError,
   GROUP_READ_TIMEOUT_MS,
+  MAKE_STOP_TIMEOUT_MS,
   START_TIMEOUT_MS,
   STOP_TIMEOUT_MS,
   childGroups,
@@ -258,6 +260,63 @@ setInterval(() => {}, 1000);
   // their parent, is gone, so give that a moment.
   assert.ok(await waitFor(() => !alive(runPid) && !alive(kidPid), 2_000), "the run's process group outlived bunki-core's kill");
   assert.ok(alive(stayPid), "a child in bunki-core's own group was killed, so the kill reached a group that isn't a run's");
+});
+
+// A stand-in that, once its input closes, runs then, a shell script, in
+// place of bunki-core's own shutdown.
+const stopStandIn = (t, then) => standIn(t, `echo 'http://127.0.0.1:7471/'\ncat > /dev/null\n${then}`);
+
+test("the cleaning line and its limit are the ones bunki-core has", () => {
+  const go = readFileSync(new URL("../../core/internal/api/runs.go", import.meta.url), "utf8");
+  assert.equal(/^const CleaningLine = "(.*)"$/m.exec(go)?.[1], CLEANING_LINE);
+  const limit = Number(/^const MakeShutdownLimit = (\d+) \* time\.Second$/m.exec(go)?.[1]) * 1000;
+  assert.ok(limit > STOP_TIMEOUT_MS && limit < MAKE_STOP_TIMEOUT_MS, `bunki-core may take ${limit} ms, the app waits ${MAKE_STOP_TIMEOUT_MS} ms`);
+});
+
+test("a bunki-core waiting for niwa outlives the stop limit, its line late, split across writes and repeated", async (t) => {
+  const [head, tail] = [CLEANING_LINE.slice(0, 12), CLEANING_LINE.slice(12)];
+  const binary = stopStandIn(t, `sleep 1\nprintf '%s' '${head}'\nsleep 0.3\necho '${tail}'\necho '${CLEANING_LINE}'\nsleep 3\nexit 0`);
+  const core = await startCore({ binary, env, dataDir });
+  const kinds = [];
+  const started = Date.now();
+  await core.stop((report) => kinds.push(report.kind));
+  const took = Date.now() - started;
+  assert.ok(took > STOP_TIMEOUT_MS + 500, `bunki-core was gone after ${took} ms, before it had finished`);
+  assert.ok(took < MAKE_STOP_TIMEOUT_MS - 5_000, `the stop took ${took} ms, long after bunki-core exited`);
+  assert.deepEqual(kinds, ["cleaning"]);
+});
+
+test("the stop ends as soon as bunki-core does, not at the clean-up's limit", async (t) => {
+  const core = await startCore({ binary: stopStandIn(t, `echo '${CLEANING_LINE}'\nsleep 1`), env, dataDir });
+  const started = Date.now();
+  await core.stop();
+  const took = Date.now() - started;
+  t.diagnostic(`the stop took ${took} ms for a clean-up of 1000 ms`);
+  assert.ok(took >= 950 && took < 3_000, `the stop took ${took} ms for a clean-up of 1000 ms`);
+});
+
+test("a bunki-core still waiting for niwa at the clean-up's limit is killed, and no sooner", async (t) => {
+  const core = await startCore({ binary: stopStandIn(t, `echo '${CLEANING_LINE}'\nexec sleep 60`), env, dataDir });
+  let ended = false;
+  // From the line on, the test turns the clock, so it needn't wait it out.
+  await new Promise((resolve) => {
+    const onCleaning = () => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      resolve();
+    };
+    void core.stop(onCleaning).then(() => {
+      ended = true;
+    });
+  });
+  t.mock.timers.tick(MAKE_STOP_TIMEOUT_MS - 1);
+  // Time enough, on the real clock, for a kill to have ended the stop.
+  for (const from = Date.now(); Date.now() - from < 1_000; ) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.ok(!ended, "bunki-core was killed before the clean-up's limit");
+  t.mock.timers.tick(1);
+  t.mock.timers.reset();
+  assert.ok(await waitFor(() => ended, 3_000), "bunki-core outlived the clean-up's limit");
 });
 
 // A stand-in that does what the real bunki-core does with --setup-on-stdin:

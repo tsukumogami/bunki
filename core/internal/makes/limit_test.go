@@ -309,6 +309,15 @@ func TestRetryTimeLimit(t *testing.T) {
 	niwa.checkLimit(t, before, m.retryLimit)
 	waitRepos(t, m, map[string]string{"api": RepoCloning, "web": RepoCloned, "docs": RepoFailed})
 	ids := readPids(t, m, pids)
+	// Past its limit, and with niwa still there, it reads as cleaning up.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if cur := m.State().Current; cur != nil && cur.Cleaning {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("a retry past its limit reads %+v, want it cleaning up", m.State().Current)
+		}
+	}
 	niwa.release()
 	m.Wait()
 	niwa.checkKilled(t)
