@@ -21,10 +21,11 @@ import (
 func TestTimeLimitWaitsForNiwasCleanup(t *testing.T) {
 	dir := t.TempDir()
 	cleaned, ready := filepath.Join(dir, "cleaned"), filepath.Join(dir, "ready")
-	// The clean-up starts by killing the sleep niwa waits for: a SIGTERM that
-	// lands between the shell's fork and the sleep's exec is lost on the child,
-	// which would then hold niwa's output until the grace is up.
-	script := "#!/bin/sh\ntrap 'kill -KILL $! 2>/dev/null; sleep 5; echo done > " + cleaned + "; exit 1' TERM\necho ready > " + ready + "\nsleep 60 &\nwait\n"
+	// The sleep niwa waits for starts before the handler is set: a child forked
+	// with one set loses a SIGTERM that lands before its exec, and would then
+	// hold niwa's output until the grace is up. The clean-up kills the sleep
+	// first all the same, so one that ignores SIGTERM doesn't hold it either.
+	script := "#!/bin/sh\nsleep 60 &\ntrap 'kill -KILL $! 2>/dev/null; sleep 5; echo done > " + cleaned + "; exit 1' TERM\necho ready > " + ready + "\nwait\n"
 	if err := os.WriteFile(filepath.Join(dir, "niwa"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

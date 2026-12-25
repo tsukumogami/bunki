@@ -87,7 +87,9 @@ func TestEndingNiwa(t *testing.T) {
 		// start is how the script sets its SIGTERM handling and starts its
 		// child. A handler is set after the child has started: a child forked
 		// with one set loses a SIGTERM that lands before its exec. An ignored
-		// SIGTERM is set first, for the child to ignore it too.
+		// SIGTERM is set first, for the child to ignore it too. The handler
+		// mustn't kill the child: the first case is what catches a run that
+		// signals niwa and not its group.
 		start string
 		// term is whether niwa prints "term" on SIGTERM.
 		term bool

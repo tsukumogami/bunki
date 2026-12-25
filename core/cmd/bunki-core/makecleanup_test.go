@@ -20,17 +20,18 @@ import (
 // and cleaned once the clean-up is done, which a SIGKILL before then
 // prevents. Everything but a make goes to l's fake niwa.
 //
-// The clean-up starts by killing the sleep the make waits for. A SIGTERM that
-// lands between the shell's fork and the sleep's exec is lost on the child,
-// which would then hold niwa's output for its whole minute.
+// The sleep the make waits for starts before the handler is set: a child
+// forked with one set loses a SIGTERM that lands before its exec, and would
+// then hold niwa's output until the grace is up. The clean-up kills the sleep
+// first all the same, so one that ignores SIGTERM doesn't hold it either.
 func slowCleanup(t *testing.T, l fixture.Layout, cleanup string) (dir string) {
 	t.Helper()
 	dir = t.TempDir()
 	script := `#!/bin/sh
 if [ "$1 $2" != "workspace make" ]; then exec '` + filepath.Join(l.NiwaDir, "niwa") + `' "$@"; fi
+/bin/sleep 60 &
 trap 'kill -KILL $! 2>/dev/null; /bin/sleep ` + cleanup + `; echo done > "` + dir + `/cleaned"; exit 1' TERM
 echo $$ > '` + dir + `/making'
-/bin/sleep 60 &
 wait
 `
 	if err := os.WriteFile(filepath.Join(dir, "niwa"), []byte(script), 0o755); err != nil {
