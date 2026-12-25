@@ -26,7 +26,7 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 
 | Read | when a change touches |
 |------|-----------------------|
-| [core-sessions.md](docs/notes/core-sessions.md) | how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal, lineage; `core/internal/niwarun`, `tasks`, `held`, `makes`, `skills`, `transcript`, `lineage`, `refusal` |
+| [core-sessions.md](docs/notes/core-sessions.md) | how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal, lineage; `core/internal/niwarun`, `tasks`, `held`, `makes`, `skills`, `transcript`, `lineage`, `refusal`, `watch` |
 | [core-marks.md](docs/notes/core-marks.md) | a session's mark, the hand-off notice, sending to a waiting session, signals that leave the window; `core/internal/marks` |
 | [core-koto-reads.md](docs/notes/core-koto-reads.md) | the steps, needs, wait, raiser and mode routes, the schemas; `core/internal/kotorun`, `steps`, `needs`, `waits`, `pagedata` |
 | [core-permission-requests.md](docs/notes/core-permission-requests.md) | the plugin, `bunki-core hook`, the permission card, the change count; `core/internal/permreq`, `hookclient`, `shown` |

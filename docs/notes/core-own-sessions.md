@@ -90,7 +90,8 @@ by the id niwa dispatched it with), the conversation document's `card`,
 `question` and lines and the answer route go to it and never to `permreq.Table`,
 with no hand-off notice, since the session has no terminal. Its lines say nothing
 of their calls, so they go among the messages by time alone. Every presence word
-that names a session goes to `Hosted.Viewed` before niwa's listings are read:
+that names a session goes to `Hosted.Viewed` before bunki checks its workspace and
+session, so also when no listing is in yet and the word is refused:
 `present` and `away` both mean its conversation is open, and only `left` closes
 it. `Answerer` gives the function a process's
 requests go to. Refused at once, each in words of its own, are a call a card

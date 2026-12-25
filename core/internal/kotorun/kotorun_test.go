@@ -420,7 +420,15 @@ func TestEachReadKillsTheGroupAtTheTimeLimit(t *testing.T) {
 			pidFile := filepath.Join(t.TempDir(), "pid")
 			bin := fakeKoto(t, "trap '' TERM\nsleep 30 &\necho $! > "+pidFile+"\nwait\n")
 			began := time.Now()
-			_, err := read.run(Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}, context.Background(), mustDir(t, cleanTemp(t)))
+			ctx := context.Background()
+			if read.name == "Needs" {
+				// Its own limit is too long to wait for, so ctx ends first; the
+				// kill is the same.
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, Timeout)
+				defer cancel()
+			}
+			_, err := read.run(Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}, ctx, mustDir(t, cleanTemp(t)))
 			if err == nil {
 				t.Fatal("a koto that never ends returned no error")
 			}
@@ -444,6 +452,28 @@ func TestEachReadKillsTheGroupAtTheTimeLimit(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A run is cut at its own limit, and only the needs read's is longer than
+// Timeout: koto answering just past Timeout is an answer there.
+func TestOnlyTheNeedsReadOutlivesTimeout(t *testing.T) {
+	r := Runner{SearchPath: []string{fakeKoto(t, "sleep 30\n"), "/usr/bin", "/bin"}}
+	began := time.Now()
+	if _, err := r.run(context.Background(), invocation{dir: RootDir, max: MaxAnswer, cut: 50 * time.Millisecond}); err == nil || !strings.Contains(err.Error(), "50ms") {
+		t.Fatalf("a run past its limit = %v, want an error naming the limit", err)
+	}
+	if took := time.Since(began); took >= Timeout {
+		t.Fatalf("the run took %s, past its own limit", took)
+	}
+
+	id := mustSession(t, testSession)
+	r.SearchPath[0] = fakeKoto(t, "sleep 3.3\necho late\n")
+	if res, err := r.Needs(context.Background(), AnchorFor(id)); err != nil || string(res.Stdout) != "late\n" {
+		t.Fatalf("a needs read past Timeout = %q, %v; want its answer", res.Stdout, err)
+	}
+	if NeedsTimeout <= Timeout {
+		t.Fatalf("NeedsTimeout is %s, want it over %s", NeedsTimeout, Timeout)
 	}
 }
 

@@ -67,9 +67,10 @@ permission request bunki holds is `waiting` with kind `permission` and
 `Read`, `ReadWithTags` and `Marks` read the harness's files themselves.
 `MarkRecords` takes records its caller has read, which must be the whole
 sessions folder, opens nothing, and also says what an idle session's mark rests
-on. Both share the table of when each process went idle. The marker's lock
-guards that table alone and is never held during a read, so looks overlap, and
-one that started earlier can finish later.
+on. Both share the table of when each process went idle. `IsWaiting`, the held
+loop's last check before a send, gives no mark and leaves that table alone. The
+marker's lock guards that table alone and is never held during a read, so looks
+overlap, and one that started earlier can finish later.
 
 A look that reads the files itself brings the table up to date and hands each
 reading to `permreq.Table.Observe` before it reads any job state or transcript.
@@ -117,6 +118,19 @@ never delivers to a Waiting task, and a held request marks its task
 Waiting, so a message held behind a card waits until the card is answered
 and the mark leaves Waiting, then goes under the usual rules.
 
+A mark can be out of date by the time a message goes out: a session may stop
+on a person while its transcript is read. So once a message is due, by the mark
+or by the 10-second retry, the held loop asks `marks.Marker.IsWaiting` last,
+right before the send. It reads the status records, then asks for a held
+request, and opens nothing after that. When either shows a wait the message
+stays held and no try is counted, so once the wait ends it goes under the usual
+rules, with no delay added. A record bunki can't read or trust doesn't show a wait: the message goes
+by its mark, as it would without the check, since holding it could hold it for
+as long as such a record stays. The check asks `permreq.Table.Pending`, never
+`Card`, and hands nothing to `Observe`: the table counts looks from when a card
+is first handed out and closes it after two that show no wait, and this isn't
+one of them. A short gap stays between this check and niwa's own read.
+
 ## The one signal that leaves the window
 
 Exactly one
@@ -136,8 +150,8 @@ check has planted cases.
 
 A task niwa refused a message to with `unknown-target`,
 `job-entry-gone`, `instance-gone` or `transcript-gone` (a send or a held
-delivery) is listed with `can_message: false` and the reason's sentence; that
-is kept in memory only, so the data directory still holds just `lock`,
+delivery) is listed with `can_message: false` and the reason's sentence until
+niwa lists it with another session id; that is kept in memory only, so the data directory still holds just `lock`,
 `held/`, `makes/`, `plugin/` and `hook-path`, and `hook.sock` while
 bunki-core runs (and `copy-id` and `sessions/` once bunki-core opens the
 session manager, [below](core-own-sessions.md#the-session-manager)). The page then shows that reason in place of the task's

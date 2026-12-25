@@ -40,7 +40,7 @@ async function readOrBusy<T>(
 }
 
 // readTimed is readOrBusy, but a read cut off by its own timer answers
-// timeout rather than failed.
+// timeout rather than failed, as does a 202: the core is still at the read.
 async function readTimed<T>(
   fetchFn: Fetch,
   path: string,
@@ -70,6 +70,9 @@ async function readTimed<T>(
     }
     if (busy && resp.status === 503) {
       return { ok: false, reason: "busy" };
+    }
+    if (resp.status === 202) {
+      return { ok: false, reason: "timeout" };
     }
     if (!resp.ok) {
       return { ok: false, reason: "failed" };
@@ -167,15 +170,17 @@ export function getSteps(fetchFn: Fetch, id: string): Promise<Result<Steps>> {
 
 // NeedsResult is a needs read's result. busy means both of the core's needs
 // slots were taken and it answered 503 at once; the read can be asked again.
-export type NeedsResult = Result<Needs> | { ok: false; reason: "busy" };
+// reading means it isn't done, by a 202 or by no answer in time: ask later.
+export type NeedsResult = Result<Needs> | { ok: false; reason: "busy" | "reading" };
 
 export function needsPath(id: string): string {
   return `/api/tasks/${encodeURIComponent(id)}/needs`;
 }
 
 // getNeeds reads the open needs of a top session's tree.
-export function getNeeds(fetchFn: Fetch, id: string): Promise<NeedsResult> {
-  return readOrBusy<Needs>(fetchFn, needsPath(id), "bunki.needs/v1", FETCH_TIMEOUT_MS, true);
+export async function getNeeds(fetchFn: Fetch, id: string): Promise<NeedsResult> {
+  const r = await readTimed<Needs>(fetchFn, needsPath(id), "bunki.needs/v1", FETCH_TIMEOUT_MS, true);
+  return r.ok || r.reason !== "timeout" ? r : { ok: false, reason: "reading" };
 }
 
 // WaitResult is a wait read's result. busy means every one of the core's
@@ -550,19 +555,23 @@ export interface StartRequest {
 
 // StartWarnings is what niwa warned of as it started a session: its own
 // lines, already escaped by the core, and how many more it printed, or parts
-// of them, that the core only counted.
+// of them, that the core only counted. cutShort is set when bunki stopped
+// waiting for the rest of niwa's output, so there may be more than these.
 export interface StartWarnings {
   lines: string[];
   leftOut: number;
+  cutShort?: true;
 }
 
-// startWarnings reads a start's warnings, or null when there are none.
-function startWarnings(lines: unknown, leftOut: unknown): StartWarnings | null {
-  const w = {
+// startWarnings reads a start's warnings, or null when there are none and
+// none may be missing.
+function startWarnings(lines: unknown, leftOut: unknown, cutShort: unknown): StartWarnings | null {
+  const w: StartWarnings = {
     lines: Array.isArray(lines) ? lines.filter((l): l is string => typeof l === "string") : [],
     leftOut: typeof leftOut === "number" && Number.isInteger(leftOut) && leftOut > 0 ? leftOut : 0,
+    ...(cutShort === true && { cutShort }),
   };
-  return w.lines.length === 0 && w.leftOut === 0 ? null : w;
+  return w.lines.length === 0 && w.leftOut === 0 && w.cutShort === undefined ? null : w;
 }
 
 export const START_WARNINGS_KEY = "bunki.start.warnings";
@@ -581,8 +590,8 @@ export function keptWarnings(): KeptWarnings[] {
   try {
     const doc: unknown = JSON.parse(window.localStorage.getItem(START_WARNINGS_KEY) ?? "[]");
     return (Array.isArray(doc) ? doc : []).flatMap((e: unknown) => {
-      const { id, lines, leftOut } = (typeof e === "object" && e !== null ? e : {}) as Record<string, unknown>;
-      const w = startWarnings(lines, leftOut);
+      const { id, lines, leftOut, cutShort } = (typeof e === "object" && e !== null ? e : {}) as Record<string, unknown>;
+      const w = startWarnings(lines, leftOut, cutShort);
       return typeof id === "string" && id !== "" && w !== null ? [{ id, ...w }] : [];
     });
   } catch {
@@ -604,7 +613,7 @@ export function keepWarnings(id: string, warnings: StartWarnings | null): void {
 }
 
 // StartTaskResult is what came of a start, read like a send's result. A start
-// carries warnings only when niwa printed some.
+// carries warnings only when niwa printed some, or may have.
 export type StartTaskResult =
   | { result: "started"; id: string; warnings?: StartWarnings }
   | { result: "refused"; reason: string; sentence: string; detail: string }
@@ -641,7 +650,7 @@ export async function startTask(fetchFn: Fetch, req: StartRequest): Promise<Star
     const str = (v: unknown) => (typeof v === "string" ? v : "");
     switch (d.result) {
       case "started": {
-        const warnings = startWarnings(d.warnings, d.warnings_left_out);
+        const warnings = startWarnings(d.warnings, d.warnings_left_out, d.warnings_cut_short);
         return { result: "started", id: str(d.id), ...(warnings !== null && { warnings }) };
       }
       case "refused":

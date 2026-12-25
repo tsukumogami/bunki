@@ -293,9 +293,14 @@ func TestLineageEndToEnd(t *testing.T) {
 			t.Fatalf("the hanging root answered after %s, want about %s", a.took, niwarun.LineageTimeout)
 		}
 		t.Logf("a lineage listing that doesn't answer: unreadable after %s", a.took.Round(10*time.Millisecond))
-		// The run bunki-core gave up on is ended, not left behind.
-		calls := lineageCalls(t, l)
-		hung := calls[len(calls)-1]
+		// The run bunki-core gave up on is ended, not left behind. It's the
+		// last one in the second workspace: the first has been read since.
+		var hung fixture.Call
+		for _, c := range lineageCalls(t, l) {
+			if sameDir(t, c.Dir, second) {
+				hung = c
+			}
+		}
 		waitFor(t, "the abandoned lineage listing ended", time.Now(), 5*time.Second, func() bool {
 			return errors.Is(syscall.Kill(hung.Pid, 0), syscall.ESRCH)
 		})
@@ -399,10 +404,21 @@ func TestLineageHangingReadAtShutdown(t *testing.T) {
 		defer close(answered)
 		_, _, _ = s.askLineage(cred, second)
 	}()
+	// bunki-core reads the first workspace's lineage by itself too, and that
+	// read doesn't hang.
+	var hung fixture.Call
 	waitFor(t, "the hanging lineage listing started", asked, 5*time.Second, func() bool {
-		return len(lineageCalls(t, l)) > 0
+		for _, c := range lineageCalls(t, l) {
+			if sameDir(t, c.Dir, second) {
+				hung = c
+				return true
+			}
+		}
+		return false
 	})
-	hung := lineageCalls(t, l)[0]
+	if err := syscall.Kill(hung.Pid, 0); err != nil {
+		t.Fatalf("the lineage listing meant to hang had ended before the interrupt: %v", err)
+	}
 
 	interrupted := time.Now()
 	stop()

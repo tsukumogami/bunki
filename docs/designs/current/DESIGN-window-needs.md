@@ -26,8 +26,8 @@ rationale: |
   store it can't read from a session with no records. A route per top
   session mirrors the steps read, whose guard work is known, and keeps every
   koto argument a validated value. Working out items in one pure function on
-  the page keeps the tree rule in one place. Batched koto reads, cached
-  answers, a server-side tree rule and matching dialog text against need
+  the page keeps the tree rule in one place. Batched koto reads, caching every
+  answer, a server-side tree rule and matching dialog text against need
   text were rejected: each either adds a second source of truth, lets a
   stale read stand in for a failed one, or infers needs from prose.
 upstream: docs/prds/PRD-window-needs.md
@@ -98,16 +98,16 @@ input of its last `AskUserQuestion` tool call.
 **Cost.** Each scoped read scans koto's whole local store: about 40 ms at 100
 sessions, under 5 seconds at 1,000 in koto's own tests. The window reads
 every tree each cycle of 5 to 7 seconds. With 20 trees, the requirements ask that a
-change still shows within 10 seconds, at most 2 koto needs reads run at once,
-each cut at 3 seconds, and the task list and conversation reads keep
-answering within the page's 4-second timeout. The step line already holds 2
-koto slots of its own.
+change still shows within 10 seconds while koto answers within 3, at most 2
+koto needs reads run at once, each cut at 30 seconds (bunki#358), and the task
+list and conversation reads keep answering within the page's 4-second timeout.
+The step line already holds 2 koto slots of its own.
 
-**Holding and failing per tree.** Until every tree has answered or failed
-once, the band shows "Reading needs..." and no count. A tree whose read fails
-keeps its heading and harness waits, shows the can't-be-read line, stays in
-the band even with nothing else, and makes the count end "· some can't be
-read". A read from an earlier cycle never stands in for a failed one.
+**Holding and failing per tree.** Until every tree has answered, failed or
+turned out slow once, the band shows "Reading needs..." and no count. A tree
+whose read fails keeps its harness waits and the needs of its last good read,
+with the can't-be-read line under its heading; one with nothing to show isn't
+drawn. Any failed read makes the heading end "· incomplete".
 
 The page's text rules stay: koto's text and choice labels are plain text,
 with control, bidirectional and invisible format characters escaped and a cut
@@ -135,8 +135,8 @@ with DESIGN-window-waits.
 - **No crowding.** Needs reads mustn't take the step line's slots or push the
   task list and conversation reads past the page's 4-second timeout.
 - **A failure is never empty.** A failed, timed-out, refused or
-  out-of-shape read is reported as such for its tree; nothing cached stands
-  in for it.
+  out-of-shape read is reported as such; the last good needs that stay on the
+  page are marked as not up to date.
 - **Fit the page's existing pieces.** The band, the home view, the
   permission card, the hand-off notice, the mark table and the text escaping
   exist; reuse them, and keep the rail's tree and role grouping as they are.
@@ -193,7 +193,7 @@ variable. The answer's `status` is `ok`, `unreadable` or `update_koto`:
 | exit 0, JSON in shape, with `covered` | `ok` | the entries waiting on `person:owner` with kind `open` or `carried` |
 | exit 0 without `covered`, or exit 2 | `update_koto` | none |
 | exit 1 with code `unknown_session` or `no_anchor` | `ok` | none |
-| exit 3, any other exit or code, the 3-second cut, past the answer cap, out of shape | `unreadable` | none |
+| exit 3, any other exit or code, the 30-second cut, past the answer cap, out of shape | `unreadable` | none |
 | a task with no harness session id | `ok` | none |
 
 `unread` is true when koto's `unread` list isn't empty. Each need carries
@@ -252,24 +252,34 @@ when its reads take long (bunki#215), at most 2 requests in flight per window. b
 apart from `StepSlots`, shared by every window. A request that finds both
 slots taken answers 503 at once, as the steps route does. Requests for one
 anchor share a single koto run and its answer, so windows on one workspace
-cost no more than one. Nothing is kept once it's answered.
+cost no more than one. The answer of a read that took under 3 seconds isn't
+kept once it's answered, unless the read waited in line (below).
+
+koto's read slows down as its store grows, so a read may take up to 30 seconds
+(bunki#358). After 3 its requests get 202, still reading, and the read goes on.
+Its answer is kept for the next request: every one gets it for 8 seconds after
+the read ended, in which koto isn't run for that tree, and the first one gets
+it up to 2 minutes later. A tree that found both slots taken also waits in line,
+and bunki-core starts its read itself when a slot frees and keeps its answer the
+same way, so slow or failing reads don't keep another tree from being read.
 
 The PRD's target for one read is 0.5 seconds at 1,000 sessions, which the
 demo measures. At that rate 20 trees fit one cycle over two slots. On a 503
 the page tries that tree again after 1 second, within the same cycle. A tree
-keeps its last answer while its next read is in flight. A tree not answered
-by the end of its cycle, and a tree whose read failed or came back
-`unreadable`, reads as can't-be-read. So no answer is shown for more than
-one cycle past its time, and a failed read never shows earlier needs. Two
-windows on different workspaces with 20 trees each can overrun the slots;
-their slowest trees then read as can't-be-read, never as empty, which
+keeps its last answer while its next read is in flight, slow or waiting for a
+slot, and once that answer came over 20 seconds ago the heading says it may be
+old. A tree whose read failed or came back `unreadable` keeps its last good
+needs with the can't-be-read line. Two windows on different workspaces with 20
+trees each can overrun the slots; their trees are then read less often, which
 Consequences records.
 
 *Alternative: a koto change that reads several anchors in one run.* It's a
 second koto change, and one failure would fail every tree at once. Rejected.
 
-*Alternative: bunki-core caches answers across cycles.* A cached answer would
-stand in for a failed read, which the requirements forbid. Rejected.
+*Alternative: bunki-core caches every answer across cycles.* A cached answer
+would stand in for a failed read. Rejected. The kept answer of a slow read is
+that read's own, a failure included, and isn't given again once its rest is
+over.
 
 ### Decision 5: working out trees and items on the page
 
@@ -279,10 +289,11 @@ Resolved inline.
 takes the arranged rail (trees as the rail draws them), each task's mark and
 `dialog_needs`, and each top session's needs answer. It returns the trees
 with items, the "Turn ended" list, the count and the read state (reading,
-some can't be read, all read). The state stays reading until each
+some can't be read, some still being read, some maybe out of date, all
+read). The state stays reading until each
 workspace root's lineage has answered once (as the band's `settled` hold
-does today) and every top session then named has had a needs answer, so
-reads don't fan out per task before lineage places them. `waitsOnPerson` is removed. `Band.tsx` draws
+does today) and every top session then named has had a needs answer or turned
+out slow, so reads don't fan out per task before lineage places them. `waitsOnPerson` is removed. `Band.tsx` draws
 the trees, the items and "Turn ended". `Home.tsx` draws the same object, so
 the two can't disagree.
 
@@ -318,11 +329,12 @@ question dialog into its need. It counts each koto identity once across
 trees, under the first tree that holds it, orders harness waits first and
 then needs oldest first, and lists top sessions at their turn with no item
 under "Turn ended". The band shows "Reading needs..." until every tree has
-answered or failed once. A failed tree keeps its heading and waits with
+answered, failed or turned out slow once. A failed tree that has items keeps them with
 "This session's needs can't be read.", or with "Update koto to read them."
 after it when the status is `update_koto`. The count and the home view's
-line end with "· some can't be read" while any tree has failed or reports
-`unread`.
+line end with "· incomplete" while any tree has failed or reports `unread`,
+and otherwise with "· reading" or "· may be old" while koto is slow to answer
+for one (R13 of the PRD).
 
 The requirements are met as follows. Reads are scoped per tree and never
 workspace-wide. Needs from working sessions show beside needs from stopped
@@ -361,8 +373,9 @@ first adds it, and the other adopts it.
 - `core/internal/kotorun`: a third shape, `Needs(ctx, anchor Anchor)
   (Result, error)`, runs `koto decisions open --person owner --at <anchor>
   --format v1` from `kotorun.RootDir` (the constant `/`, since `NewDir`
-  refuses `/` for the steps shapes), with the same environment rule, the same 3-second
-  `Timeout`, process-group kill and a 4 MiB cap (`NeedsMaxAnswer`). `Anchor`
+  refuses `/` for the steps shapes), with the same environment rule and
+  process-group kill, a 30-second limit of its own (`NeedsTimeout`) and a 4 MiB
+  cap (`NeedsMaxAnswer`). `Anchor`
   is a validated value type: `anchor-` followed by a harness session id that
   passes `niwarun.SessionID`'s check, built only by `kotorun.AnchorFor(id
   niwarun.SessionID)`.
@@ -379,7 +392,9 @@ first adds it, and the other adopts it.
   `touchesBunki` stay in `permreq`, which calls `shown`.
 - `core/internal/api/needs.go`: the route, `NeedsSlots = 2` with 503 at once
   when both are taken, single-flight per anchor, and cancellation in the
-  shutdown like the steps reads.
+  shutdown like the steps reads. A slow read's 202, kept answer and line are
+  Decision 4's, in `shared.go`; both the 202 and the 503 renew the names of the
+  tree's last raisers.
 - `core/internal/transcript/dialogtags.go` (new): `DialogTags(task)` reads
   backward to the last non-sidechain assistant line, decodes only an
   `AskUserQuestion` input of at most 64 KiB, and returns at most 16 tags that
@@ -511,8 +526,9 @@ the machine. Choices aren't controls, so the window settles nothing. The
 route needs the per-start credential, as every `/api/` read does.
 
 **Load.** Two shared slots, single-flight per anchor, a 503 at once and the
-3-second cut bound what busy pages can make koto do. Past that, trees read
-as can't-be-read, never as empty.
+30-second cut bound what busy pages can make koto do, and the 8-second rest
+after a slow read keeps koto from running all the time for one tree. Past
+that, trees read as still being read or maybe out of date, never as empty.
 
 ## Consequences
 
@@ -526,10 +542,10 @@ read scans the whole store. Until the koto change is released, every tree
 shows the update line, so the feature does nothing visible on a released
 koto. Top sessions at their turn move into an uncounted part, which some
 people may miss at first. Several windows on different workspaces with many
-trees can overrun the two shared slots, and their slowest trees then read as
-can't-be-read until the load falls.
+trees can overrun the two shared slots, and their trees are then read less
+often, with the heading saying they may be old, until the load falls.
 
-**Mitigations.** Separate slots and the 3-second cut keep the cost off other
+**Mitigations.** Separate slots and the 30-second cut keep the cost off other
 reads, and the demo records the real read time. The koto change lands first
 and is released before the window's change is marked ready. "Turn ended"
 stays in view until declared waits replace it.

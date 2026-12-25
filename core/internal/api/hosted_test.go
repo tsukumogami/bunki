@@ -69,8 +69,11 @@ func bash(command string) child.Request {
 	return child.Request{ID: "theirs", Tool: "Bash", Input: input}
 }
 
+// says posts the page's word on task, once niwa has answered a listing: no word
+// is taken before that.
 func (s *hostedStage) says(t *testing.T, state, task string) {
 	t.Helper()
+	s.srv.Tasks(context.Background())
 	if rec := postPresence(t, s.srv, `{"workspace":"/ws","task":"`+task+`","state":"`+state+`"}`); rec.Code != 200 {
 		t.Fatalf("%s %s: %d %s", state, task, rec.Code, rec.Body.String())
 	}
@@ -297,9 +300,9 @@ func TestHostedRequestStaysWhileItsConversationIsOpen(t *testing.T) {
 	}
 }
 
-// The holder hears that a conversation opened before niwa's listings are read:
-// they can take longer than a request waits for its conversation. A word that
-// isn't in shape doesn't reach it.
+// The holder hears that a conversation opened even while niwa has answered no
+// listing and the word itself is refused. A word that isn't in shape doesn't
+// reach it.
 func TestHostedHearsPresenceBeforeTheListings(t *testing.T) {
 	s := newHostedStage(t)
 	s.list.fail(true)
@@ -454,6 +457,10 @@ func (inOneSecond) ConversationWithCalls(context.Context, tasks.Task, pagedata.C
 	}}, nil
 }
 
+func (inOneSecond) CallsWithLater(_ context.Context, _ tasks.Task, _ pagedata.Conversation, calls []transcript.Call) ([]transcript.Call, error) {
+	return calls, nil
+}
+
 // A line that ended in the same second as its call comes after the call, and
 // before what followed.
 func TestHostedLineInTheSecondOfItsCall(t *testing.T) {
@@ -471,5 +478,38 @@ func TestHostedLineInTheSecondOfItsCall(t *testing.T) {
 	}
 	if want := []string{"call", "request", "reply"}; !slices.Equal(ids, want) {
 		t.Errorf("the items come as %q, want %q", ids, want)
+	}
+}
+
+// earlierPart is an earlier window whose one call still waits at its end. It
+// fails the test when the calls past that end are asked for.
+type earlierPart struct{ t *testing.T }
+
+func (earlierPart) ConversationWithCalls(context.Context, tasks.Task, pagedata.ConversationWindow) (pagedata.Conversation, []transcript.Call) {
+	return pagedata.Conversation{Schema: pagedata.ConversationSchema, Status: pagedata.StatusOK, EndTime: "2026-01-02T03:04:05.1Z", Items: []pagedata.Item{
+		{ID: "call", Kind: pagedata.KindBurst, Calls: 1, Tools: []string{"Bash"}},
+	}}, []transcript.Call{{Burst: "call", ID: "call", Tool: "Bash"}}
+}
+
+func (e earlierPart) CallsWithLater(_ context.Context, _ tasks.Task, _ pagedata.Conversation, calls []transcript.Call) ([]transcript.Call, error) {
+	e.t.Error("the calls past the part's end were asked for")
+	return calls, nil
+}
+
+// An earlier part of a session bunki runs has no second list, though a line
+// ended after it: that session's lines are placed by time alone.
+func TestHostedEarlierPartHasNoSecondList(t *testing.T) {
+	s := newHostedStage(t)
+	s.srv.conversations = earlierPart{t}
+	s.advance(500 * time.Millisecond)
+	s.says(t, "present", "d1")
+	answer := s.ask(bash("ls"))
+	s.answer(t, "d1", s.card(t).ID, allowIt, 200, applied)
+	answered(t, answer)
+	if ls := s.hosted.Lines("d1"); len(ls) != 1 {
+		t.Fatalf("the session has the lines %+v, want one", ls)
+	}
+	if doc := s.read(t, "d1"); doc.ItemsWithLines != nil || len(doc.Items) != 1 {
+		t.Errorf("the earlier part has %+v and the second list %+v, want its one item and no list", doc.Items, doc.ItemsWithLines)
 	}
 }

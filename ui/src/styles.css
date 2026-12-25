@@ -1376,6 +1376,13 @@ time,
   line-height: var(--lh-word);
 }
 
+/* The heading keeps one line, so an ending never moves the rows below it. */
+.band-heading {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .band-ending {
   letter-spacing: 0;
 }
