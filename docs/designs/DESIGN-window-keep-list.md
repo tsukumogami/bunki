@@ -560,12 +560,13 @@ a look counts as unread and is taken again. When the last look of a step was one
 fails, saying that bunki couldn't read the list or the conversation.
 
 **Time.** The clock starts at bunki-core's first start. The dispatch and the steps stop at
-seven minutes, whatever is running, and three are kept for the removal and bunki-core's last
-stop. A dispatch still going is told to end twelve seconds before that, so that the time it's
+seven minutes, whatever is running, and at least three are kept for the removal and bunki-core's
+last stop. A dispatch still going is told to end twelve seconds before that, so that the time it's
 given to end is over by seven minutes too. The removal ends twenty seconds before ten, which
 is what bunki-core is given to stop. One still going then is cut off and reported like one
 niwa refused, saying it didn't finish in time. That can happen to a cleanup that is only slow:
-bunki itself allows one five minutes, and here it has under three. The limit stays, because a
+bunki itself allows one five minutes, and here it can have under three, or little more than one
+when it's the last try of a wait. The limit stays, because a
 run nobody watches has to end; niwa may still have removed the session, so the tool says that
 the removal wasn't confirmed and prints the plain cleanup to run again. bunki allows a dispatch ten minutes, and source
 readings put a whole run at four to six. One real dispatch and removal, timed before the tool
@@ -612,17 +613,20 @@ starts sends what it still holds. When none is running after the removal, step 1
 checked: the tool says so, records the step as failed, and the run has to be repeated. A message
 still held then is removed with the run's folder.
 
-A program that starts with every session, such as one that archives it, can still be using
+A program of this machine's own setup that starts with every session can still be using
 the instance when the cleanup runs, and niwa then refuses. The tool waits for that one
 refusal and no other: `niwa stop` succeeded, the only reason niwa gives is
 `instance-in-use`, and the id and name have matched again. It then runs the same plain
-`niwa cleanup` about every ten seconds, for at most two minutes, inside the three kept for
-removal. One constant, `repeatCleanup`, turns this off, and the run then ends at that refusal
+`niwa cleanup` about every ten seconds, for at most four minutes. Such a program has been seen
+to run for 198 seconds, so two minutes were too few. The wait also ends a minute before the
+removal does, which leaves room for a last cleanup and for bunki's list to drop the session. The
+first cleanup is tried whatever the time. So the wait has its four minutes only when it begins by
+4:40 on the run's clock, and about a hundred seconds when the steps took all seven minutes. One constant, `repeatCleanup`, turns this off, and the run then ends at that refusal
 as at any other. The limit is read again after the list, so a list niwa was slow to give adds no try
 after it. It ends no process and adds no option. The record says when it had to wait. Any
 other reason, one beside it, or an answer the tool doesn't recognise stops it at once.
 
-When niwa refuses for good, or the two minutes run out, the tool prints the id, what niwa
+When niwa refuses for good, or the time for the wait runs out, the tool prints the id, what niwa
 says is in the way and the plain `niwa cleanup -- <id>`, and exits 2. It says the removal
 wasn't confirmed, not that the session is still there, because niwa may have removed it and
 been cut off before it answered. In its own words it never names

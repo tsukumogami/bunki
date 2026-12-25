@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // removal is what came of removing the session.
@@ -20,6 +21,10 @@ const (
 	stillInUse fault = "a program was still using the session's instance when the wait for it ended"
 	listUnseen fault = "niwa removed the session, but bunki-core wasn't running to show its list"
 )
+
+// removalEnd is when the removal is cut off: early enough for bunki-core's last
+// stop to be inside the run's limit too.
+func (h *hand) removalEnd() time.Time { return h.from.Add(h.lim.total - h.lim.coreStop) }
 
 // remove stops and removes this run's session, and no other: niwa stop and
 // niwa cleanup get only the id this run's own dispatch returned, and with none
@@ -58,7 +63,11 @@ func (h *hand) remove(ctx context.Context) removal {
 		return h.leave(ctx, "niwa refused to stop the session", why, false)
 	}
 
+	// Only another try has to begin before giveUp. The first is always made.
 	giveUp := h.clock.Now().Add(h.lim.retryFor)
+	if last := h.removalEnd().Add(-h.lim.afterRetries); last.Before(giveUp) {
+		giveUp = last
+	}
 	waited := false
 	var before refusal // of the last cleanup
 	for {
@@ -91,7 +100,8 @@ func (h *hand) remove(ctx context.Context) removal {
 		if !waited {
 			waited = true
 			h.notes = append(h.notes, "The removal had to wait for a program that was still using the session's instance.")
-			h.say("a program is still using the session's instance (%s): trying again for up to %s", programs(why), h.lim.retryFor)
+			h.say("a program is still using the session's instance (%s): trying again for up to %s", programs(why),
+				giveUp.Sub(h.clock.Now()).Truncate(time.Second))
 		}
 		if h.clock.Sleep(ctx, h.lim.retryEvery) != nil {
 			return h.leave(ctx, "the removal didn't finish in the time kept for it", why, true)

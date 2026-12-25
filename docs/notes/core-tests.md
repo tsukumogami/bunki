@@ -316,8 +316,10 @@ The program itself runs:
 - `niwa retask --json -- <id> PONG`, once, while bunki-core is stopped
 - `niwa stop --json -- <id>`, once
 - `niwa cleanup --json -- <id>`, and again only while niwa answers that a program
-  still uses the instance: every ten seconds, for two minutes at most.
-  `repeatCleanup` turns the repeat off.
+  still uses the instance: every ten seconds, for four minutes at most
+  (`retryFor`). The wait ends sooner when the removal's own end is near:
+  `afterRetries` keeps the last minute before 9:40 free, so no repeat begins
+  after 8:40. `repeatCleanup` turns the repeat off.
 - `koto version`, and `git status` and `git rev-parse HEAD` in the checkout
 - `go build -buildvcs=false -o <its folder>/bunki-core ./core/cmd/bunki-core`
 

@@ -43,7 +43,8 @@ type limits struct {
 	poll                  time.Duration // between two looks at bunki
 	coreStart, coreStop   time.Duration
 	repeat                bool          // cleanup is run again while a program still uses the instance
-	retryEvery, retryFor  time.Duration // how often then, and for how long
+	retryEvery, retryFor  time.Duration // how often then, and for how long at most
+	afterRetries          time.Duration // kept free after that, for the last cleanup and for drop
 	lookupEvery, lookupIn time.Duration // a list of sessions niwa couldn't give
 	drop                  time.Duration // bunki's list dropping the removed session
 	takeBack              time.Duration // taking back what bunki still holds for it
@@ -60,7 +61,7 @@ var defaults = limits{
 	prepare: 5 * time.Minute, steps: 7 * time.Minute, total: 10 * time.Minute,
 	reply: time.Minute, poll: 500 * time.Millisecond,
 	coreStart: 40 * time.Second, coreStop: 20 * time.Second,
-	retryEvery: 10 * time.Second, retryFor: 2 * time.Minute,
+	retryEvery: 10 * time.Second, retryFor: 4 * time.Minute, afterRetries: time.Minute,
 	lookupEvery: 2 * time.Second, lookupIn: 10 * time.Second,
 	drop: 30 * time.Second, takeBack: 15 * time.Second,
 }
@@ -246,9 +247,8 @@ func (h *hand) carryOut(ctx context.Context) int {
 	h.releaseAll()
 
 	// The removal has a context of its own: a signal ends the steps and not
-	// this. It's over early enough for bunki-core's last stop to be inside the
-	// limit too.
-	removing, cancel := h.clock.WithDeadline(context.WithoutCancel(ctx), h.from.Add(h.lim.total-h.lim.coreStop))
+	// this.
+	removing, cancel := h.clock.WithDeadline(context.WithoutCancel(ctx), h.removalEnd())
 	defer cancel()
 	claude, claudeErr := h.claudeVersion()
 	removed := h.remove(removing)

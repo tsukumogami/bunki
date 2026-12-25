@@ -632,14 +632,68 @@ func TestRemoval(t *testing.T) {
 		if r.clean || r.fault != "a program was still using the session's instance when the wait for it ended" {
 			t.Errorf("got %+v", r)
 		}
-		if took := clock.Now().Sub(from); took < 100*time.Second || took > 2*time.Minute {
-			t.Errorf("it kept trying for %s, want about two minutes at most", took)
+		// A try as the four minutes end would be one too late.
+		if took := clock.Now().Sub(from); took != 4*time.Minute-10*time.Second {
+			t.Errorf("it kept trying for %s, want the last try 10 seconds before four minutes", took)
 		}
-		left(t, b, "in the way, in niwa's words: instance-in-use", "still using its instance: node")
-		verbs(t, b, 1, len(b.verbs("cleanup")))
+		left(t, b, "in the way, in niwa's words: instance-in-use", "still using its instance: node", "trying again for up to 4m0s\n")
+		verbs(t, b, 1, 24)
 	})
 
-	// The list is read again five times after the eleventh wait, up to the two
+	t.Run("a program that lets go after 200 seconds", func(t *testing.T) {
+		b, h, clock := started(t)
+		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
+		b.answer("cleanup.exit.txt", "1")
+		clock.slept = func(n int) {
+			if n == 20 {
+				b.answer("cleanup.stdout.txt", `{"schema":"niwa.cleanup/v1"}`)
+				b.answer("cleanup.exit.txt", "0")
+			}
+		}
+		from := clock.Now()
+		if r := h.remove(context.Background()); !r.clean {
+			t.Errorf("not removed: %s\n%s", r.fault, b.out)
+		}
+		if took := clock.Now().Sub(from); took != 200*time.Second {
+			t.Errorf("it was removed after %s, want 200 seconds", took)
+		}
+		verbs(t, b, 1, 21)
+	})
+
+	// The steps took all their time, so the wait is cut shorter than four
+	// minutes: it ends at 8:40, a minute before the removal is cut off.
+	t.Run("a program that doesn't, after steps that took seven minutes", func(t *testing.T) {
+		b, h, clock := started(t)
+		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
+		b.answer("cleanup.exit.txt", "1")
+		clock.Advance(7 * time.Minute)
+		if r := h.remove(context.Background()); r.clean || r.fault != stillInUse {
+			t.Errorf("got %+v", r)
+		}
+		// The last try is the last thing done, and the next would begin at 8:40.
+		if at := clock.Now().Sub(h.from); at != 8*time.Minute+30*time.Second {
+			t.Errorf("the last cleanup began at %s, want 8m30s", at)
+		}
+		verbs(t, b, 1, 10)
+		left(t, b, "in the way, in niwa's words: instance-in-use", "trying again for up to 1m40s\n")
+	})
+
+	// With no time left for a wait, the cleanup is still tried once.
+	t.Run("a removal that begins in the minute kept free", func(t *testing.T) {
+		b, h, clock := started(t)
+		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
+		b.answer("cleanup.exit.txt", "1")
+		clock.Advance(9 * time.Minute)
+		if r := h.remove(context.Background()); r.clean || r.fault != stillInUse {
+			t.Errorf("got %+v", r)
+		}
+		verbs(t, b, 1, 1)
+		if at := clock.Now().Sub(h.from); at != 9*time.Minute || strings.Contains(b.out.String(), "trying again") {
+			t.Errorf("it ended at %s, want no wait; it printed:\n%s", at, b.out)
+		}
+	})
+
+	// The list is read again five times after the 23rd wait, up to the four
 	// minutes, so the cleanup that wait was for isn't tried.
 	t.Run("a program that doesn't, and a list slow to come", func(t *testing.T) {
 		b, h, clock := started(t)
@@ -647,9 +701,9 @@ func TestRemoval(t *testing.T) {
 		b.answer("cleanup.exit.txt", "1")
 		clock.slept = func(n int) {
 			switch n {
-			case 11:
+			case 23:
 				b.answer("stdout.txt", "advice niwa gives")
-			case 16:
+			case 28:
 				b.list(listedName(h))
 			}
 		}
@@ -657,11 +711,11 @@ func TestRemoval(t *testing.T) {
 		if r := h.remove(context.Background()); r.clean || r.fault != stillInUse {
 			t.Errorf("got %+v", r)
 		}
-		if took := clock.Now().Sub(from); took != 2*time.Minute {
-			t.Errorf("it kept trying for %s, want two minutes", took)
+		if took := clock.Now().Sub(from); took != 4*time.Minute {
+			t.Errorf("it kept trying for %s, want four minutes", took)
 		}
 		left(t, b, "in the way, in niwa's words: instance-in-use", "still using its instance: node")
-		verbs(t, b, 1, 11)
+		verbs(t, b, 1, 23)
 	})
 
 	for name, c := range map[string]struct {
