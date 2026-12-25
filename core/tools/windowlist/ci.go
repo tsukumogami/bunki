@@ -23,7 +23,9 @@ type job struct {
 	id      string
 	keys    map[string]string
 	workdir string // defaults.run.working-directory
+	needs   []string
 	steps   []step
+	unsure  string // why a failure in it wouldn't stop a pull request; see unsure
 }
 
 var (
@@ -77,6 +79,22 @@ func readJob(ci, id string) (job, error) {
 			}
 			section = m[1]
 			j.keys[section] = scalar(m[2])
+			if section == "needs" {
+				// One id, or several between brackets.
+				for _, id := range strings.Split(strings.Trim(j.keys[section], "[]"), ",") {
+					if id = scalar(id); id != "" {
+						j.needs = append(j.needs, id)
+					}
+				}
+			}
+			continue
+		}
+		if section == "needs" {
+			id, ok := strings.CutPrefix(trimmed, "- ")
+			if !ok {
+				return lost(fmt.Sprintf("what the job %q needs as one line or a list, and met %q", id, trimmed))
+			}
+			j.needs = append(j.needs, scalar(id))
 			continue
 		}
 		if section == "defaults" {
@@ -155,13 +173,90 @@ func scalar(v string) string {
 	return v
 }
 
-// off says why a failure in a job wouldn't stop a pull request, or is empty.
-func (j job) off() string {
+// unsure says why a failure in a job of ci.yml wouldn't stop a pull request,
+// or is empty. A job is skipped when one it needs is, so each of those is
+// asked too, and what they need in turn. below holds the jobs that led here.
+func unsure(ci string, j job, below ...string) string {
 	if v, ok := j.keys["if"]; ok {
 		return fmt.Sprintf("the job %q has if: %s", j.id, v)
 	}
 	if v, ok := j.keys["continue-on-error"]; ok && v != "false" {
 		return fmt.Sprintf("the job %q has continue-on-error: %s", j.id, v)
+	}
+	below = append(below, j.id)
+	for _, id := range j.needs {
+		if slices.Contains(below, id) {
+			return fmt.Sprintf("the job %q needs %q, which waits for it", j.id, id)
+		}
+		needed, err := readJob(ci, id)
+		if err != nil {
+			return fmt.Sprintf("the job %q needs %q, which can't be read: %v", j.id, id, err)
+		}
+		if why := unsure(ci, needed, below...); why != "" {
+			return fmt.Sprintf("the job %q needs %q, and %s", j.id, id, why)
+		}
+	}
+	return ""
+}
+
+// The step of ci.yml that runs this check.
+const (
+	ownStep    = "Window list"
+	ownCommand = "go run ./core/tools/windowlist"
+)
+
+// unguarded says why no step of ci.yml surely runs this check, or is empty.
+// The step has to be in a job that waits for no other, so that it still runs
+// when the job holding the listed tests doesn't. This check can't notice its
+// own step missing on a pull request, where it then doesn't run at all; its
+// tests, which run in another job, read the same ci.yml and do.
+func unguarded(ci string) string {
+	_, jobs, _ := strings.Cut("\n"+ci, "\njobs:\n")
+	why := "no job whose steps can be read has a step of that name"
+	for _, line := range strings.Split(jobs, "\n") {
+		m := jobKey.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		j, err := readJob(ci, m[1])
+		if err != nil {
+			continue
+		}
+		for i, s := range j.steps {
+			if s.keys["name"] != ownStep {
+				continue
+			}
+			if why = j.unguardedAt(i); why == "" {
+				return ""
+			}
+		}
+	}
+	return why
+}
+
+// unguardedAt says why the job's step i doesn't surely run this check.
+func (j job) unguardedAt(i int) string {
+	s := j.steps[i]
+	for _, key := range []string{"needs", "if", "continue-on-error"} {
+		if v, ok := j.keys[key]; ok {
+			return strings.TrimSpace(fmt.Sprintf("its job %q has %s: %s", j.id, key, v))
+		}
+	}
+	for _, key := range []string{"if", "continue-on-error", "working-directory"} {
+		if v, ok := s.keys[key]; ok {
+			return fmt.Sprintf("it has %s: %s", key, v)
+		}
+	}
+	if j.workdir != "" {
+		return fmt.Sprintf("its job %q runs its steps in %s", j.id, j.workdir)
+	}
+	if strings.TrimSpace(s.run) != ownCommand {
+		return fmt.Sprintf("it runs %q", strings.TrimSpace(s.run))
+	}
+	for _, before := range []string{"actions/checkout@", "actions/setup-go@"} {
+		if !slices.ContainsFunc(j.steps[:i], func(s step) bool { return strings.HasPrefix(s.keys["uses"], before) }) {
+			return fmt.Sprintf("no step before it in the job %q uses %s", j.id, strings.TrimSuffix(before, "@"))
+		}
 	}
 	return ""
 }
@@ -364,6 +459,7 @@ type ci struct {
 	desktopRuns       []npmRun
 	uiScripts         map[string]string
 	desktopScripts    map[string]string
+	unguarded         string // why no step surely runs this check; see unguarded
 }
 
 func readCI(read func(string) (string, error)) (ci, []fault) {
@@ -379,8 +475,11 @@ func readCI(read func(string) (string, error)) (ci, []fault) {
 	}{{"core", &c.core}, {"ui", &c.ui}, {"desktop", &c.desktop}} {
 		if *want.to, err = readJob(text, want.id); err != nil {
 			faults = append(faults, fault{0, ciFile + ": " + err.Error()})
+			continue
 		}
+		want.to.unsure = unsure(text, *want.to)
 	}
+	c.unguarded = unguarded(text)
 	for _, want := range []struct {
 		file string
 		to   *map[string]string
@@ -494,8 +593,8 @@ func (c ci) check(file, name, src string, needs []string) (why string, skipped b
 			}
 		}
 	}
-	if why := j.off(); why != "" {
-		return "no step surely runs it: " + why, false
+	if j.unsure != "" {
+		return "no step surely runs it: " + j.unsure, false
 	}
 	if len(envs) == 0 {
 		return "no step of " + ciFile + " runs it: looked for " + looked + "; " + notCounted, false

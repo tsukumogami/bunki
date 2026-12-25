@@ -488,6 +488,10 @@ func TestStepsThatRunATest(t *testing.T) {
 		{"the job never runs", ciFile, "  ui:\n", "  ui:\n    if: false\n", `the job "ui" has if: false`},
 		{"the job's failure is dropped", ciFile, "  ui:\n", "  ui:\n    continue-on-error: true\n", `the job "ui" has continue-on-error: true`},
 		{"the job's failure counts", ciFile, "  ui:\n", "  ui:\n    continue-on-error: false\n", ""},
+		{"the job it needs has a condition", ciFile, "  ui:\n", "  ui:\n    if: github.actor == 'x'\n", `the job "core" needs "ui", and the job "ui" has if: github.actor == 'x'`},
+		{"the job needs one that isn't there", ciFile, "  ui:\n", "  ui:\n    needs: gone\n", `the job "ui" needs "gone", which can't be read`},
+		{"the job needs one that needs it", ciFile, "  ui:\n", "  ui:\n    needs: [skeleton, core]\n", `the job "ui" needs "core", which waits for it`},
+		{"the job needs one that always runs", ciFile, "  ui:\n", "  ui:\n    needs: skeleton\n", ""},
 		{"the app's tests are picked by name", "desktop/package.json", "--test test/icon.test.mjs", "--test --test-name-pattern=icon test/icon.test.mjs", `an app test": no step`},
 		{"the page's script drops the failure", "ui/package.json", "node scripts/test.mjs", "node scripts/test.mjs || true", `a page test": no step`},
 		{"the page's script runs something else", "ui/package.json", "node scripts/test.mjs", "true", `a page test": no step`},
@@ -507,11 +511,77 @@ func TestStepsThatRunATest(t *testing.T) {
 			expect(t, dir, false, 1, c.want)
 		})
 	}
+	t.Run("a job two steps back has a condition", func(t *testing.T) {
+		dir := start(t)
+		change(t, dir, ciFile, "  ui:\n", "  ui:\n    needs:\n      - skeleton\n")
+		expect(t, dir, false, 0)
+		change(t, dir, ciFile, "  skeleton:\n", "  skeleton:\n    if: false\n")
+		expect(t, dir, false, 1, `the job "core" needs "ui", and the job "ui" needs "skeleton", and the job "skeleton" has if: false`)
+	})
 	t.Run("a page test on a variable only a piped run sets", func(t *testing.T) {
 		dir := scratch(t, listOf("a-b", proofLine(rail, "the rail draws the end-to-end task list's gone session last, as Session gone, and out of the band")))
 		write(t, dir, rail, ours(t, rail))
 		expect(t, dir, true, 1, "it needs BUNKI_TASK_LIST_DOC set")
 	})
+}
+
+// The repository's own ci.yml runs this check in a job that waits for no
+// other. On a pull request that took the step out nothing would run the check,
+// so this test, which the core job runs, is what notices.
+func TestTheStepThatRunsThisCheck(t *testing.T) {
+	const (
+		step = "      - name: Window list\n        run: go run ./core/tools/windowlist\n"
+		job  = "  snapshot:\n"
+	)
+	cut := func(ci string) string { return strings.Replace(ci, step, "", 1) }
+	// before puts the step ahead of the last step above it that uses action.
+	before := func(action string) func(string) string {
+		return func(ci string) string {
+			at := strings.LastIndex(ci[:strings.Index(ci, step)], "      - uses: "+action+"@")
+			if at < 0 {
+				t.Fatalf("no step above the check uses %s", action)
+			}
+			return ci[:at] + step + "\n" + cut(ci[at:])
+		}
+	}
+	with := func(old, new string) func(string) string {
+		return func(ci string) string { return strings.Replace(ci, old, new, 1) }
+	}
+	for _, c := range []struct {
+		name string
+		edit func(string) string
+		want string
+	}{
+		{"as it is", nil, ""},
+		{"taken out", cut, "no job whose steps can be read has a step of that name"},
+		{"renamed", with("- name: Window list\n", "- name: The list\n"), "no job whose steps can be read has a step of that name"},
+		{"commented out", with(step, "      # - name: Window list\n      #   run: go run ./core/tools/windowlist\n"), "no job whose steps can be read has a step of that name"},
+		{"another command", with(step, "      - name: Window list\n        run: go run ./core/tools/windowlist || true\n"), `it runs "go run ./core/tools/windowlist || true"`},
+		{"a refresh in its place", with(step, "      - name: Window list\n        run: go run ./core/tools/windowlist -refresh\n"), `it runs "go run ./core/tools/windowlist -refresh"`},
+		{"a condition", with(step, step+"        if: runner.os == 'Linux'\n"), "it has if: runner.os == 'Linux'"},
+		{"its failure dropped", with(step, step+"        continue-on-error: true\n"), "it has continue-on-error: true"},
+		{"another folder", with(step, step+"        working-directory: ui\n"), "it has working-directory: ui"},
+		{"its job waits for another", with(job, job+"    needs: ui\n"), `its job "snapshot" has needs: ui`},
+		{"its job waits for a list", with(job, job+"    needs:\n      - ui\n"), `its job "snapshot" has needs:`},
+		{"its job has a condition", with(job, job+"    if: github.ref == 'refs/heads/main'\n"), `its job "snapshot" has if:`},
+		{"its job's failure is dropped", with(job, job+"    continue-on-error: true\n"), `its job "snapshot" has continue-on-error: true`},
+		{"before Go is set up", before("actions/setup-go"), `no step before it in the job "snapshot" uses actions/setup-go`},
+		{"before the checkout", before("actions/checkout"), `no step before it in the job "snapshot" uses actions/checkout`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := settled(t, proofLine(goFile, "TestHeld"))
+			if c.edit == nil {
+				return
+			}
+			ci := read(t, dir, ciFile)
+			edited := c.edit(ci)
+			if edited == ci {
+				t.Fatal("ci.yml lacks what this case changes")
+			}
+			write(t, dir, ciFile, edited)
+			expect(t, dir, false, 1, `.github/workflows/ci.yml: a step named "Window list" has to run`, c.want)
+		})
+	}
 }
 
 // Every test of the page and the app that can be named has an end the reader

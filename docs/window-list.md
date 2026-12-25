@@ -7,7 +7,8 @@ the window: whatever is listed has to keep working, or its entry has to change w
 Continuous integration checks the list on every pull request, with
 `go run ./core/tools/windowlist`. It fails when an entry has no proof, when a test an entry
 names is gone, always skipped or run by no step, and when such a test has changed since
-somebody last read it against the entry.
+somebody last read it against the entry. The check has a step of its own, "Window list", in a
+job that waits for no other, and fails when that step has moved elsewhere.
 
 ## How to change an entry
 
@@ -44,7 +45,10 @@ Whoever writes or reviews a change has to watch for these:
 - A change in a helper that a listed test calls, or a skip made there. The digits cover the
   test's own lines alone.
 - A test that never really runs, because a condition or a list outside its own lines ends it
-  early or leaves it nothing to go through.
+  early or leaves it nothing to go through. A list that loses only some of its rows isn't
+  noticed either.
+- A workflow that starts for fewer changes, through a path filter under `on:`, or a `GOFLAGS`
+  that narrows which tests run.
 - Digits refreshed without rewording an entry that needed it.
 - An entry deleted together with its test.
 

@@ -212,12 +212,6 @@ jobs:
       - name: Module allowlist self-test
         run: go run ./core/tools/readonlycheck -self-test-deps
 
-      # Every entry of docs/window-list.md names a check that exists, runs here
-      # and hasn't changed since the entry was last read against it.
-      - name: Window list
-        if: runner.os == 'Linux'
-        run: go run ./core/tools/windowlist
-
       # The script that starts the hand run, with a stand-in command: nothing
       # here starts a session. The command's own tests are Go tests, below.
       - name: Hand-run script test
@@ -1059,6 +1053,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+
+      # Every entry of docs/window-list.md names a check that exists, runs in
+      # this workflow and hasn't changed since the entry was last read against
+      # it. It's here and not in core because this job waits for no other, so
+      # it still runs when the job holding the listed tests is skipped.
+      - name: Window list
+        run: go run ./core/tools/windowlist
 
       - name: goreleaser check
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0

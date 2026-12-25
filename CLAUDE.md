@@ -100,7 +100,6 @@ go run ./core/tools/lintfixture golangci-lint
 go run ./core/tools/readonlycheck
 go run ./core/tools/readonlycheck -self-test
 go run ./core/tools/readonlycheck -self-test-deps
-go run ./core/tools/windowlist
 scripts/hand-run_test.sh
 go run "golang.org/x/vuln/cmd/govulncheck@v1.1.4" ./...
 go test -race ./...
@@ -213,14 +212,15 @@ outside GitHub Actions, since it runs whatever the tools' main branches hold.
 Afterwards `node_modules/electron/dist` is gone; `node node_modules/electron/install.js`
 puts the host's runtime back.
 
-The release configuration, from the repository root with goreleaser v2 (Node 22
-and Go as above). The snapshot build runs the page's install and build itself,
+The window list's check, then the release configuration, from the repository
+root with goreleaser v2 (Node 22 and Go as above). The snapshot build runs the page's install and build itself,
 then builds the four embedded binaries into `dist/`. goreleaser writes no
 checksums file: `packaging/checksums.sh` writes one `checksums.txt` over a
 folder of assets, as the release does over all of them. The checks after it
 use `sha256sum`, as on Linux, and need `RUNNER_TEMP` set as for the core:
 
 ```bash
+go run ./core/tools/windowlist
 goreleaser check
 goreleaser release --snapshot --clean
 test "$(find dist -maxdepth 1 -name 'bunki-core_*.tar.gz' | wc -l)" -eq 4 || { echo "expected 4 archives in dist"; exit 1; }

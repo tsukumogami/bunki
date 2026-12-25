@@ -8,6 +8,9 @@
 // of that one test's source, so an edit elsewhere in its file changes
 // nothing, and a change in a helper it calls isn't noticed.
 //
+// It also holds ci.yml to running this check itself, in the step "Window
+// list" of a job that waits for no other.
+//
 // With -refresh it writes the digits anew, prints each entry it touched and
 // changes no other byte. Beside the list it opens only files under core/,
 // ui/test/ and desktop/test/, ci.yml and two package.json files, and it runs
@@ -76,6 +79,9 @@ func run(dir string, refresh bool, out io.Writer) int {
 	entries, faults := parseList(text)
 	runs, ciFaults := readCI(read)
 	faults = append(faults, ciFaults...)
+	if len(ciFaults) == 0 && runs.unguarded != "" {
+		faults = append(faults, fault{0, fmt.Sprintf("%s: a step named %q has to run %s in a job with no needs: and no if:, after actions/checkout and actions/setup-go: %s", ciFile, ownStep, ownCommand, runs.unguarded)})
+	}
 
 	sums := map[int]string{}
 	var touched []string
