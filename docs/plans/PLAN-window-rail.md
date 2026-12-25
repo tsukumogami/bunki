@@ -32,7 +32,8 @@ each window back at its size and place.
 
 No step edits the permission card, the question card or `ui/src/cardPlace.tsx`,
 and none changes the message box or the conversation's rows beyond type sizes
-and colours. No step draws a side pane. The frame only leaves room for one.
+and colours. No step draws a side pane. How one shares the window's width, and
+remembering whether it was open, come with the pane.
 
 ## Decomposition Strategy
 
@@ -46,6 +47,25 @@ the count needs a screen to open, or the folded list would hide the questions.
 So step 3 brings those, on today's rail, and step 4 the frame. Both can be
 started the day the store's step 16 is on `main`: step 4's
 `ui/src/frame.ts` and its tests touch nothing step 3 does.
+
+**The new list appears whole.** Step 4 brings the fold, the one-line rows and the
+search together, so nobody sees the new frame round the old rows. That makes it
+the biggest step, so its commits are in an order that lets each be read by
+itself. If its review finds it too big, there's one place to split it: the rows
+and the search, commits 7 and 8, go into a pull request of their own after the
+fold, and the Find icon goes with the search. Both parts are then in the same
+release.
+
+**Some of the code began as a trial.** Steps 3 and 4 start from
+`trial/folding-list` at 1c415eea, a trial of the folding list on the page as it
+was before the window store. It isn't in this repository's branches. Its code is
+moved over by hand, since the parts have to read the store, and gets the same
+tests and review as any other. Three things in it don't hold, and each needs a
+test that fails on the trial and passes here: a press outside the list laid over
+the conversation also presses what's under it, nothing guards against a press
+sent just after something moved, and the count is of questions, so it can differ
+from the rows. Those tests drive the whole page by its words and roles, so the
+same test runs on both, and the pull request says what each showed on the trial.
 
 **The window's size and place is a step of its own.** It draws nothing and
 changes only the desktop app, so it needn't wait for the list.
@@ -148,13 +168,15 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 **Acceptance Criteria**:
 - [ ] `ui/src/waiting.ts` gives the waiting sessions, the count's text and its sentences from `needsBand`, and the rows, the count and the Waiting screen all read it. The count equals the rows reading Waiting on you when one session has two questions, when a permission request is among them, and when a working session has one. A folded branch leaves the count as it is.
 - [ ] For each of a failed read, a partial one, needs from before a session was continued, a first read under way and an old answer, each with and without an open item in that session, the count reads "9+" beside nine others and "0+" beside none. Its accessible name and the Waiting screen name the session and say which case it is. With every read whole there's no plus sign, and with the connection lost there's no number.
+- [ ] When the session list comes back with a problem that could hide one of this window's sessions, the count reads "2+" with two waiting and "0+" with none, its accessible name and the Waiting screen say it may be short, and nothing on the page says that nobody waits. A problem about another workspace changes nothing. bunki#394 describes the case.
+- [ ] A page test with one session asking two questions, beside another asking one, finds a count of 2 and two rows reading Waiting on you. It fails on the trial.
 - [ ] From the conversation, Overview, Workspaces and the new-session form, one press on the count shows every open question and permission request, each in the words it has today, each with today's card, hand-off notice and answers. During the first read the screen shows what's been read so far and says the rest is coming.
 - [ ] The permission card's and `cardPlace.tsx`'s tests pass on the Waiting screen, and neither file changes.
 - [ ] The component from bunki#186 that opens a whole ask and answers it moves to the Waiting screen as it is, with its tests. An entry's opening moves the entries below it only on the person's own press. A half-typed answer is still there, in an entry still open, after going to another screen and back. Whoever starts this step reads that pull request first, and if it hasn't merged by then, settles the order with whoever has it.
 - [ ] With the pointer resting on a row, a question opens in one session and another closes elsewhere: every row's place and height is the same after each redraw. The test sends both through the store.
 - [ ] Each of the eight states shows the design's word and shape, no two share either, and gold is on Waiting on you alone. A session gone or refused keeps its state when it also has a wait, a wait on a question counted for another session reads Will resume, and "Unknown to niwa" reads Can't tell. The rail's own inks are kept.
 - [ ] Overview lists every session once, children included, in the design's six groups and their order, with the troubles and the notifications-off line above them. A test with a session in each of the eight states finds each in its group. The Waiting on you group holds exactly the sessions of the count's set. Its entries show no question, card or answer, and pressing one opens the session. A closing line arriving moves no entry.
-- [ ] A session on Overview that changes state is in its new group after one redraw. A press sent within 700 milliseconds on an entry that moved or arrived at the pointer or the focus opens nothing, and at 701 it does. With the connection lost no entry changes group.
+- [ ] A session on Overview that changes state is in its new group after one redraw. A press sent within 700 milliseconds on an entry that moved or arrived at the pointer or the focus opens nothing, and at 701 it does. That test fails on the trial. With the connection lost no entry changes group.
 - [ ] One `Screen` value says which screen shows, and going away from a half-written form or message and back loses nothing it keeps today.
 - [ ] `ui/src/settle.tsx` drops a click, an Enter and a Space sent within 700 milliseconds of a row, Waiting entry or Overview entry arriving or moving at the pointer or the focus, and lets them through at 701. Tests cover an entry added above, one removed, the setup band pushing the whole list down, and a scroll the page made. A scroll by the person drops nothing. Waiting entries keep their order while the screen is open.
 - [ ] A system notification still fires for what it does today, and pressing one opens its session.
@@ -167,12 +189,12 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 
 1. Read what the store's step 16 left. It keeps `needsBand` and `arrange`, and moves where their input comes from. Note which derived values it declares, how a test feeds it (`ui/test/feedfake.ts`), and whether the row still gets its data from `App.tsx`. Where this plan names a derived value that's there under another name, use the one that's there.
 2. `needsBand` gains the list of top sessions whose read has a trouble, with which one, by the design's table of what `needs/` says. `ui/test/band.test.tsx` gets each case with and without an open item.
-3. `waiting.ts`: `waitingOf(band)` is a plain function, tested by itself. A derived value wraps it, and a second one by session id says whether one row waits. Tests change the store with `apply` and check that an equal answer is the same object.
+3. `waiting.ts`: `waitingOf(band, problems, lost)` is a plain function, tested by itself. Which of the list's problems could hide a session of this window is the trial's `partlyListed`, unless the fix for bunki#394 has brought its own to `main` by then. A derived value wraps it, and a second one by session id says whether one row waits. Tests change the store with `apply` and check that an equal answer is the same object.
 4. The words and shapes, in `Mark.tsx` and `waits.ts`. One function, `stateOf(session, wait, waits, lost)`, gives one of eight names, and the table of words and shapes is keyed by it. Its test runs the design's order of rules over every mark, refusal reason and wait mark there is, so a new one without a rule fails. The word "Waiting on you" comes from `waitingOf` alone.
 5. `settle.tsx`, tested by itself on a made-up list, with element boxes set by the test. It measures after each redraw and resize, keeps what it last saw for each guarded element by key, and listens in the capture phase on the frame. It leaves alone anything inside a `CardPlace`.
 6. The `Screen` value in `App.tsx`: `selected`, `formOpen` and the chooser's condition become one value and one function that sets it. `goHome`, `openForm` and `show` keep what they do to the conversation and the drafts. The form stays mounted, as today.
-7. `Waiting.tsx`, from the parts of `Home.tsx` that draw the band's trees. The order the entries had when that screen opened is a list of keys the screen holds: a key that has gone is dropped, a new one goes to the end. `Overview.tsx` draws the groups from one plain function, `groupsOf`, that takes each session's state and the waiting set and gives each group's ids, and keeps the reader of closing lines from `Home.tsx`.
-8. The band leaves `TaskList.tsx`, and the count takes its place at the top, on today's rail and in its colours. The tests that name the band in the list move to the Waiting screen with their checks kept. The pull request lists each one that moved.
+7. `Waiting.tsx`, from the parts of `Home.tsx` that draw the band's trees, kept nearly whole, as the trial does. The order the entries had when that screen opened is a list of keys the screen holds: a key that has gone is dropped, a new one goes to the end. `Overview.tsx` draws the groups from one plain function, `groupsOf`, that takes each session's state and the waiting set and gives each group's ids, and keeps the reader of closing lines from `Home.tsx`.
+8. The band leaves `TaskList.tsx`, and the count takes its place at the top, on today's rail and in its colours. The tests that name the band in the list move to the Waiting screen with their checks kept, starting from the trial's moved tests and its helper `ui/test/homeview.ts`. The pull request lists each one that moved.
 9. The guides, `docs/window-list.md`, the design page and the pictures.
 
 **What to check first**: whether anything outside the page reads the words that change. `desktop/test/installed.test.mjs`, the README and `docs/install/` do today.
@@ -181,7 +203,7 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 
 **Type**: code
 
-**Files**: `ui/src/waiting.ts`, `ui/src/Waiting.tsx`, `ui/src/Overview.tsx`, `ui/src/settle.tsx`, `ui/src/lineage.ts`, `ui/src/App.tsx`, `ui/src/TaskList.tsx`, `ui/src/Band.tsx`, `ui/src/Home.tsx`, `ui/src/Mark.tsx`, `ui/src/waits.ts`, `ui/src/styles.css`, `ui/src/tokens.css`, `ui/scripts/lint-css.mjs`, `ui/contrast.json`, `ui/test/waitingscreen.test.tsx`, `ui/test/overview.test.tsx`, `ui/test/waiting.test.tsx`, `ui/test/settle.test.tsx`, `ui/test/band.test.tsx`, `ui/test/home.test.tsx`, `ui/test/mark.test.tsx`, `ui/test/answers.test.tsx`, `README.md`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
+**Files**: `ui/src/waiting.ts`, `ui/src/Waiting.tsx`, `ui/src/Overview.tsx`, `ui/src/settle.tsx`, `ui/src/lineage.ts`, `ui/src/App.tsx`, `ui/src/TaskList.tsx`, `ui/src/Band.tsx`, `ui/src/Home.tsx`, `ui/src/Mark.tsx`, `ui/src/waits.ts`, `ui/src/styles.css`, `ui/src/tokens.css`, `ui/scripts/lint-css.mjs`, `ui/contrast.json`, `ui/test/waitingscreen.test.tsx`, `ui/test/overview.test.tsx`, `ui/test/waiting.test.tsx`, `ui/test/settle.test.tsx`, `ui/test/band.test.tsx`, `ui/test/home.test.tsx`, `ui/test/mark.test.tsx`, `ui/test/homeview.ts`, `ui/test/answers.test.tsx`, `README.md`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
 
 ### Issue 4: feat(ui): fold the sessions list into a bar of icons
 
@@ -189,37 +211,47 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 
 **Group**: folding-list
 
-**Goal**: Add the frame: the title bar and the list in one colour, the list folding to a bar of six icons and laid over the conversation when there's no room, with the shape remembered.
+**Goal**: Add the frame and the new list in it: the title bar and the list in one colour, the list folding to a bar of six icons and laid over the conversation when there's no room, with the shape remembered, each session on one line with its state in a word, and a search by name.
 
 **Acceptance Criteria**:
-- [ ] `ui/src/frame.ts` is a pure function. Tests give its answer at every width where it changes, with the list at 240, 304 and 400: folded when the main area would be 399 wide, open at 400, and back when there's room unless the person folded it. With a stand-in pane, the pane narrows to 320, then goes, before the list folds, and its open state is remembered. Without one, nothing about a pane is on the page.
+- [ ] `ui/src/frame.ts` is a pure function. Tests give its answer at every width where it changes, with the list at 240, 304 and 400: folded when the main area would be 399 wide, open at 400, and back when there's room unless the person folded it.
 - [ ] Folding leaves only the bar and unfolding only the list. Both buttons have the same place on screen at 480, 712, 1024 and 1600 pixels wide, with the setup band showing, and while the list lies over the conversation. The title bar has neither. Focus goes from one to the other, and a double-click folds once.
 - [ ] The bar has New, Waiting, Chat, Overview, Workspaces and Find, each with its word. At 480 and 1200 wide, pressing each shows its screen and leaves the list folded. Find's has the focus in Overview's search field, and typing there leaves the sessions whose names hold the text, in any letter case, with words for no match. The search covers every session on Overview, those waiting and those not running included. Clearing the field brings back the groups, the troubles and the scroll place. Overview's hover text says it shows the sessions. Chat is off with no conversation to return to.
 - [ ] Waiting's badge shows step 3's count, plus sign included, and one press opens the full list with the list folded or not. After two replies in a session left for Overview, Chat's badge shows 2, and going back clears it. `docs/window-list.md` says that this badge counts only replies the page saw, and starts again from none at a reload.
 - [ ] With the list folded, a lost connection, a source that can't be read and a held message for a session no longer listed each put a mark on Overview's icon and are said on Overview. With none there's no mark. With the list open they're in its foot, outside the rows' scrolling area, and one arriving moves no row.
-- [ ] Laid over the conversation, the list goes away on picking a session, picking a menu item, a press outside and Escape, and what the person chose for a wider window is unchanged. With a settled permission card under it, a double-click on the open session's row and a press outside on Allow answer nothing. A press sent 701 milliseconds after the list has gone does.
+- [ ] Laid over the conversation, the list goes away on picking a session, picking a menu item, a press outside and Escape, and what the person chose for a wider window is unchanged. With a settled permission card under it, a double-click on the open session's row and a press outside on Allow answer nothing. A press sent 701 milliseconds after the list has gone does. The test of the press outside fails on the trial.
 - [ ] The list's edge drags from 240 to 400 and stops there, and the arrow keys move it too.
-- [ ] Quit and start again: for two workspaces with different settings, the fold the person chose and the list's width come back, together with step 2's size and place. A quit while folded for lack of room comes back open when there's room. A stored value that doesn't read gives the default.
+- [ ] Quit and start again: for two workspaces with different settings, the fold the person chose and the list's width come back, together with step 2's size and place. A quit while folded for lack of room comes back open when there's room. A stored value that doesn't read gives the default. One with a field this version doesn't know still gives its fold and width, and the field is still there after the next write.
 - [ ] At 480 by 320 the conversation's text is at least 360 wide, the page doesn't scroll sideways, and every control on every screen can be reached, with the list folded and with it laid over.
 - [ ] The title bar, the list and the bar have one background with no line between them, and the window's own buttons sit on the same colour in both modes. The main area is flat, with a line at the list's edge.
 - [ ] In the title bar, Refresh and New window are icon buttons, each with its accessible name and hover text, and a small down arrow, hidden from screen readers, follows the workspace's name inside its button. A long name is cut before the arrow, and all three work as they do today, by pointer and by keyboard.
 - [ ] The size check allows 12 pixels on the bar's words and badges alone, and a planted 12-pixel word elsewhere fails.
 - [ ] The list laid over the conversation has a shadow. Shadows are tokens that `ui/scripts/css.mjs` reads, and a planted shadow outside the tokens fails the lint.
 - [ ] A window with no workspace folds and drags like any other, and stores nothing.
-- [ ] `docs/window-list.md` has an entry for folding, and those for choosing a workspace, several windows and moving and sizing are changed.
+- [ ] At 1200 by 800 with twenty sessions, ten questions waiting and one notice in the foot, at least fifteen rows are wholly in view, all 30 pixels high, each with its mark, its name and its state word. A long name ends in an ellipsis and never pushes the word out, at 240 wide too. The row's hover text and accessible description hold the full name, age, who started it and what it waits for, until step 5's card.
+- [ ] With the pointer on a row, a question opening and another closing elsewhere changes no row's place or height.
+- [ ] Tree, Flat, folding a branch, `+n` and a folded branch's stuck count work as today.
+- [ ] "PORT" finds "import from file", children included, in one flat run, in the list's field and in Overview's. The two fields keep their own text. "zzz" shows words for no match. Clearing brings back the layout, the folded branches and the scroll place, and the count doesn't change while searching.
+- [ ] A click or Enter within 700 milliseconds of a search result or row moving to the pointer or focus opens nothing.
+- [ ] With the redraw count on and twenty sessions, a stop draws one row, and each letter typed after the first draws only the rows that come or go.
+- [ ] Workspaces marks the workspace this window shows.
+- [ ] `docs/window-list.md` has entries for folding and for finding a session by name, and those for choosing a workspace, several windows, moving and sizing, the rows' names and age, and what a session waits for are changed.
 - [ ] With the redraw count on, folding and unfolding draws no conversation item, and a commit that changes one row draws neither the bar nor the title bar.
 
 **Order of work**, each a commit with its tests:
 
-1. `frame.ts`, which can be built beside step 3. `frameOf(width, choice, over, pane)` is one table of widths, and its test goes through every width from 480 to 1600 for each list width, choice and pane, and holds four rules: the main area is never under 400 while something could still fold, the pane goes before the list, nothing the person folded comes back by itself, and the stored choice is never changed by a width. Reading and writing `bunki.frame` are two more plain functions there, tested with a value that doesn't read, a missing root, a 21st root, and storage that throws.
+1. `frame.ts`, which can be built beside step 3. `frameOf(width, choice, over)` is one table of widths, and its test goes through every width from 480 to 1600 for each list width and choice, and holds three rules: the main area is never under 400 while the list is open beside it, nothing the person folded comes back by itself, and the stored choice is never changed by a width. It stays one pure function that a pane can join as an argument. Reading and writing `bunki.frame` are two more plain functions there, tested with a value that doesn't read, one with an unknown field, a missing root, a 21st root, and storage that throws.
 2. `Frame.tsx` with today's list inside, always open: title bar, left column, main area, the setup band moved to the top of the main area. It holds the window's width and the choice, and is the only part that calls `frameOf`. Nothing looks different yet but the setup band's place, so the page's tests pass before anything folds.
-3. The panel's colours on the title bar, the list and the bar, with `titlebar.ts` in the same commit, the title bar's two icon buttons and the arrow beside the workspace's name, and `lint-css.mjs`'s and the size check's new allowances.
-4. `IconBar.tsx` and the fold. The fold and unfold buttons are one element that stays mounted in both shapes, which is what keeps its place and the focus. Chat's badge is a count the page keeps, by reading the mark of the conversation last open.
-5. The list laid over, with the clear layer. The layer is a plain element between the list and the main area, taken away by a timer of 700 milliseconds after the list has gone. Test it with a card that has settled, on the first press, on the second and at 701.
+3. The panel's colours on the title bar and the list, with `titlebar.ts` in the same commit, the title bar's two icon buttons and the arrow beside the workspace's name, and `lint-css.mjs`'s and the size check's new allowances.
+4. The menu, the bar and the fold, from the trial's `Menu.tsx` and `Icon.tsx`. One list of menu items, made once, draws both the list's menu and the bar, so an icon can't do anything its item doesn't. The fold and unfold buttons are one element that stays mounted in both shapes, which is what keeps its place and the focus. The list stays mounted while it's folded, so its open branches, search and scroll are kept. Chat's badge is new: a count the page keeps, by reading the mark of the conversation last open.
+5. The list laid over, with the clear layer. The layer is a plain element between the list and the main area, taken away by a timer of 700 milliseconds after the list has gone. The trial's way of closing on a press anywhere outside doesn't come over. Test it with a card that has settled, on the first press, on the second and at 701.
 6. The grip and its keys. A drag writes the width once, at its end.
-7. The foot, and the mark on Overview's icon, from the one derived list of notices. The notices leave the top of `TaskList.tsx` here.
-8. `find.ts` and Overview's field, which step 5 uses again.
-9. `docs/window-list.md`, the design page and the pictures.
+7. The rows. `SessionRow.tsx` is given a session's id, its level and what a folded branch hides, and reads its own entry, so `TaskList.tsx` and `SessionTree.tsx` no longer pass a row function down and only draw ids. The name, word and wait mark come from step 3's `stateOf`. One line of 30 pixels, from the trial's styles, with the branch lines drawn by the style sheet. The rows' height test measures it in a headless browser at 240, 304 and 400 wide, since the page's tests lay nothing out.
+8. The search, from the trial's `FindField.tsx`: one matching function in `find.ts` and one field, used by the list and by Overview. While there's text, the list draws one flat run in the rail's order. The folded branches and the scroll place are kept beside the text and put back when it's cleared.
+9. The notices: the foot, and the mark on Overview's icon, from the one derived list. They leave the top of `TaskList.tsx` here.
+10. `docs/window-list.md`, the design page and the pictures.
+
+The trial's `ui/test/fold.test.tsx` is where the tests of commits 4, 5, 7 and 8 start.
 
 **What to check first**: that nothing keeps its place by the page's own scrolling. `cardPlace.tsx` measures the area that scrolls round a card, so the main area stays the element that scrolls, with the same class.
 
@@ -227,37 +259,29 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 
 **Type**: code
 
-**Files**: `ui/src/frame.ts`, `ui/src/Frame.tsx`, `ui/src/IconBar.tsx`, `ui/src/find.ts`, `ui/src/settle.tsx`, `ui/src/App.tsx`, `ui/src/TaskList.tsx`, `ui/src/Home.tsx`, `ui/src/SetupBand.tsx`, `ui/src/styles.css`, `ui/src/tokens.css`, `ui/scripts/css.mjs`, `ui/scripts/lint-css.mjs`, `ui/contrast.json`, `ui/test/answers.test.tsx`, `ui/test/tokens.test.ts`, `desktop/src/shared/titlebar.ts`, `desktop/test/installed.test.mjs`, `ui/test/frame.test.ts`, `ui/test/iconbar.test.tsx`, `ui/test/overlist.test.tsx`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
+**Files**: `ui/src/frame.ts`, `ui/src/Frame.tsx`, `ui/src/Menu.tsx`, `ui/src/Icon.tsx`, `ui/src/SessionRow.tsx`, `ui/src/SessionTree.tsx`, `ui/src/find.ts`, `ui/src/FindField.tsx`, `ui/src/Overview.tsx`, `ui/src/Chooser.tsx`, `ui/src/settle.tsx`, `ui/src/App.tsx`, `ui/src/TaskList.tsx`, `ui/src/Home.tsx`, `ui/src/SetupBand.tsx`, `ui/src/styles.css`, `ui/src/tokens.css`, `ui/scripts/css.mjs`, `ui/scripts/lint-css.mjs`, `ui/contrast.json`, `ui/test/answers.test.tsx`, `ui/test/tokens.test.ts`, `desktop/src/shared/titlebar.ts`, `desktop/test/installed.test.mjs`, `ui/test/frame.test.ts`, `ui/test/fold.test.tsx`, `ui/test/overlist.test.tsx`, `ui/test/rows.test.tsx`, `ui/test/find.test.tsx`, `ui/test/rail.test.tsx`, `ui/test/listrest.test.tsx`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
 
-### Issue 5: feat(ui): show sessions one to a line and find them by name
+### Issue 5: feat(ui): show a session's card and move between sessions by key
 
 **Repo**: tsukumogami/bunki
 
 **Group**: rows-and-search
 
-**Goal**: Draw each session on one line of one height with its state in a word, put the rest on a card, and let the person find and move between sessions from the keyboard.
+**Goal**: Show what a row leaves out on a card beside it, and let the person find and move between sessions from the keyboard.
 
 **Acceptance Criteria**:
-- [ ] At 1200 by 800 with twenty sessions, ten questions waiting and one notice in the foot, at least fifteen rows are wholly in view, all 30 pixels high, each with its mark, its name and its state word. A long name ends in an ellipsis and never pushes the word out, at 240 wide too.
-- [ ] With the pointer on a row, a question opening and another closing elsewhere changes no row's place or height.
 - [ ] After 500 milliseconds under the pointer, and at once on keyboard focus, a card shows the full name, state, age, who started it and what it waits for. A press where it lies reaches what's under it, and it goes as soon as the pointer moves off the row.
-- [ ] Tree, Flat, folding a branch, `+n` and a folded branch's stuck count work as today.
-- [ ] "PORT" finds "import from file", children included, in one flat run. "zzz" shows words for no match. Clearing brings back the layout, the folded branches and the scroll place, and the count doesn't change while searching.
 - [ ] With no pointer events, a test goes to the search from the conversation, the message box and the folded list, finds a session by part of its name, opens it, opens the next one, folds a branch, and folds and unfolds the list, with a visible focus ring at each stop. The hover text of the field and the fold button names their keys.
 - [ ] Escape first closes the list laid over the conversation, then clears a search, then does what it does today.
-- [ ] A click or Enter within 700 milliseconds of a search result or row moving to the pointer or focus opens nothing.
-- [ ] `docs/window-list.md` has an entry for finding a session by name, and those for the keyboard, the rows' names and age, and what a session waits for are changed.
-- [ ] With the redraw count on and twenty sessions, a stop draws one row, and each letter typed after the first draws only the rows that come or go.
+- [ ] The rows' hover text from step 4 is gone once the card shows the same facts, so the two never show together.
+- [ ] The entries for the keyboard, the rows' names and age, and what a session waits for are changed in `docs/window-list.md`.
 
 **Order of work**, each a commit with its tests:
 
-1. `SessionRow.tsx`, given a session's id, its level and what a folded branch hides. It reads its own entry, so `TaskList.tsx` and `SessionTree.tsx` no longer pass a row function down and only draw ids. The name, word and wait mark come from step 3's `stateOf`.
-2. One line of 30 pixels, with the branch lines drawn by the style sheet. The rows' height test measures it in a headless browser at 240, 304 and 400 wide, since the page's tests lay nothing out.
-3. `RowCard.tsx`: one card for the whole list, placed beside the row it's for. It's drawn outside the rows' scrolling area, takes no pointer events, and is named by the row's `aria-describedby`.
-4. The keys. One row is a Tab stop, and which one is the list's state, by session id. When that row goes, the next one takes its place. What today's Tab order reaches, a branch's fold button included, stays reachable by Left and Right.
-5. The field in the list, over `find.ts`. While there's text, the list draws one flat run in the rail's order. The folded branches and the scroll place are kept beside the text and put back when it's cleared.
-6. Ctrl or Command with K and with B, listened for on the window in one place, and Escape's order, which is one function over what's open.
-7. `docs/window-list.md`, the design page and the pictures.
+1. `RowCard.tsx`: one card for the whole list, placed beside the row it's for. It's drawn outside the rows' scrolling area, takes no pointer events, and is named by the row's `aria-describedby`.
+2. The keys. One row is a Tab stop, and which one is the list's state, by session id. When that row goes, the next one takes its place. What today's Tab order reaches, a branch's fold button included, stays reachable by Left and Right.
+3. Ctrl or Command with K and with B, listened for on the window in one place, and Escape's order, which is one function over what's open.
+4. `docs/window-list.md`, the design page and the pictures.
 
 **What to check first**: which keys the message box, the forms and the browser already use, `ui/src/MessageBox.tsx` and Ctrl+O among them, and that Command with B does nothing else in the app's menu on a Mac.
 
@@ -265,7 +289,7 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 
 **Type**: code
 
-**Files**: `ui/src/SessionRow.tsx`, `ui/src/RowCard.tsx`, `ui/src/SessionTree.tsx`, `ui/src/TaskList.tsx`, `ui/src/find.ts`, `ui/src/App.tsx`, `ui/src/styles.css`, `ui/contrast.json`, `ui/test/rows.test.tsx`, `ui/test/find.test.tsx`, `ui/test/rail.test.tsx`, `ui/test/listrest.test.tsx`, `ui/test/answers.test.tsx`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
+**Files**: `ui/src/RowCard.tsx`, `ui/src/SessionRow.tsx`, `ui/src/SessionTree.tsx`, `ui/src/TaskList.tsx`, `ui/src/FindField.tsx`, `ui/src/Menu.tsx`, `ui/src/App.tsx`, `ui/src/styles.css`, `ui/contrast.json`, `ui/test/rowcard.test.tsx`, `ui/test/keys.test.tsx`, `ui/test/rail.test.tsx`, `ui/test/answers.test.tsx`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
 
 ### Gate: conversation-draws-from-the-store
 
@@ -306,8 +330,8 @@ graph TD
     I2["#2: the window's size and place"]
     G1{{"store step 16 on main"}}
     I3["#3: one count, the Waiting screen"]
-    I4["#4: the folding list"]
-    I5["#5: one-line rows, search, keys"]
+    I4["#4: the folding list, its rows and search"]
+    I5["#5: the card and the keys"]
     G2{{"store step 17 on main"}}
     I6["#6: the raised sheet"]
 
@@ -347,6 +371,6 @@ way from the start, so whichever lands second has less to change.
 |-------|--------------------|
 | 1 and 2 | today's window with better type, controls that answer, and its size and place kept |
 | 3 | today's rail with a count where the questions were |
-| 4 | a list that folds to icons, its rows still as today |
-| 5 | one line per session, search and keys, beside a flat main area |
+| 4 | a list that folds to icons, with one line per session and a search |
+| 5 | the same with a card beside a row and keys to move by, beside a flat main area |
 | 6 | the finished window |

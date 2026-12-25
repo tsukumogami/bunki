@@ -117,7 +117,8 @@ removed doesn't say plainly that one of its answers can't be undone.
 - **R9.** When any session's questions can't be read, or are only partly read,
   the count is followed by a plus sign, "9+" for nine others and "0+" for none,
   and its accessible name and the full list say which sessions' reads failed. The same holds while questions are first being read or may be out of
-  date, each with its own sentence.
+  date, and when the list of sessions came back with a problem that could hide
+  one of this window's, each with its own sentence.
 
 ### Folding
 
@@ -163,13 +164,10 @@ removed doesn't say plainly that one of its answers can't be undone.
 
 ### The window
 
-- **R18.** The title bar, the list or its bar, and the room for a side pane are
-  one colour with no line between them. The conversation, and every other
+- **R18.** The title bar and the list or its bar are one colour with no line
+  between them. The conversation, and every other
   screen, sits on them as a raised sheet with rounded corners, told apart from
   them in light and in dark.
-- **R19.** The frame has room for a side pane on the right, and the window can
-  remember whether it was open. Nothing about a pane is shown until there is
-  one.
 - **R20.** Quitting and reopening brings back each workspace window's size and
   place, whether the person had folded its list, and the list's width. A fold for
   lack of room isn't remembered. A place that no
@@ -232,7 +230,8 @@ dark.
   list and the bar read "9+" for nine others and "0+" for none, and the
   accessible name and the full list name the session. While the first read is
   under way or an answer is old, the plus sign shows with its own sentence.
-  (R9)
+  When a source of the session list can't be read, the count reads "2+" with two
+  waiting and "0+" with none, and nothing says that nobody waits. (R9)
 - [ ] Folding leaves only the bar and unfolding only the list. The two buttons
   have the same place on screen at 480, 712, 1024 and 1600 pixels wide, and
   the title bar has neither. (R10)
@@ -262,8 +261,6 @@ dark.
 - [ ] The title bar, the list and the bar have one background, the sheet another
   with an edge line or shadow round it, and pictures of both modes show it.
   (R18)
-- [ ] With a stand-in pane, its open state is remembered and the conversation
-  keeps its least width; without one, no pane control is on the page. (R19)
 - [ ] A window moved, resized, with its list narrowed and folded, comes back so
   after a quit, for two workspaces with different settings. A stored place off
   every screen comes back on one. One quit while folded for lack of room comes
@@ -295,7 +292,8 @@ dark.
 
 ## Out of Scope
 
-- What a side pane shows. Later work fills the room left for it.
+- A side pane: what it shows, how it shares the window's width, and whether the
+  window remembers it was open. All of that comes with the pane.
 - The conversation's messages and rows, its header's other controls and the
   message box. They take the new type sizes and colours and nothing else.
 - The permission and question cards. The full list shows them as they are.

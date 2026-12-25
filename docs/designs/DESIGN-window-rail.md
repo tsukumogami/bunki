@@ -81,14 +81,14 @@ the open conversation. Both edit the files named here.
 Resolved inline.
 
 The list is open, folded to the bar, or laid over the conversation. That depends
-on the window's width, the list's width, the person's choice and later a pane,
-and the choice has to survive a quit for each workspace.
+on the window's width, the list's width and the person's choice, and the choice has to survive a quit for each workspace.
 
 #### Chosen: one pure function over the width and a stored choice
 
-`ui/src/frame.ts` holds `frameOf(width, choice, over, pane)`, which returns what
-the left and right columns show and how wide they are. The page calls it when
-the window or the choice changes. The choice (`folded`, `width`, `paneOpen`) is
+`ui/src/frame.ts` holds `frameOf(width, choice, over)`, which returns what the
+left column shows and how wide it is. A side pane can join later as one more
+argument, without a second layout. The page calls it when the window or the
+choice changes. The choice (`folded`, `width`) is
 kept in `localStorage` under the workspace's root. The app's bunki-core listens
 on a fixed port, so the storage is there at the next start. Being over the
 conversation is never stored, so a fold for lack of room isn't either.
@@ -216,23 +216,22 @@ press more than today when the list is open.
 ### The frame
 
 `Frame.tsx` lays out a 44-pixel title bar, and under it a left column, the main
-area and an optional pane. The setup band moves to the top of the main area, so
+area. The setup band moves to the top of the main area, so
 the left column always starts right under the title bar.
 
 | Part | Size |
 |------|------|
 | List | 304 wide, dragged from 240 to 400 |
 | Icon bar | 80 wide |
-| Pane, when there is one | 352, narrowing to 320 |
-| Main area | never under 400 while the list or a pane is open |
+| Main area | never under 400 while the list is open |
 | Window | 480 by 320 at least, as today |
 
-`frameOf` folds the pane first, then the list, when the main area would be under
-400, and brings each back when there's room unless the person had folded it. An
+`frameOf` folds the list when the main area would be under 400, and brings it
+back when there's room unless the person had folded it. An
 8-pixel gutter at the window's right edge comes off first. In a 480-wide window
 the main area is then 392 beside the bar, under 400 because nothing is left to
-fold, and its text has 360 with 16 on each side. The pane argument is there from the start and is absent in the
-page; a test passes a stand-in (R19).
+fold, and its text has 360 with 16 on each side. How a side
+pane shares the width, and remembering whether it was open, come with the pane.
 
 The conversation's header keeps room at its right end for one more button of the
 header's usual size: the one that will hide the pane and fold the list together,
@@ -240,8 +239,10 @@ so the conversation takes everything but the bar. It comes with the pane, since
 without one it would only repeat the fold button.
 
 The person's choice is `bunki.frame` in `localStorage`: `{v: 1, roots: {<root>:
-{folded, width, paneOpen}}}`, for the 20 workspaces used last. A value that
-doesn't read gives the default. The value is read again before each write and
+{folded, width}}}`, for the 20 workspaces used last. A value that doesn't read
+gives the default. A field this version doesn't know is skipped when reading and
+kept when writing, so a later one, such as a pane's state, can join it without
+losing the rest. The value is read again before each write and
 only the window's own root is changed. Two windows on one workspace each keep
 their shape while open, and the last to change it is what's remembered.
 
@@ -329,7 +330,8 @@ stop; Up, Down, Home and End move, Enter opens, Left and Right fold and unfold a
 branch. A card beside the row, after 500 milliseconds or on keyboard focus,
 takes no presses, goes as soon as the pointer moves off the row, and holds the
 full name, state, age, who started it, what it waits for, and its workspace in
-Flat.
+Flat. Until step 5 brings the card, the row's hover text and accessible
+description hold the same facts.
 
 | Word | Shape | When |
 |------|-------|------|
@@ -360,12 +362,18 @@ A harness wait counts its own session. A need counts the listed session that
 raised it, or its top session when that one isn't listed or is gone. A wait
 merged with a need counts once.
 
+The session list itself can come back with `problems`: a source that couldn't be
+read, so that a waiting session may be missing (bunki#394). A problem that could
+hide one of this window's sessions ends `text` in a plus as well, with a sentence
+of its own in `why`. One about another workspace doesn't. Overview's counts line
+says the same.
+
 `needsBand` drops a tree with no open item, and says nothing in its state when
 only the needs from before a session was continued can't be read. So it gains a
 list of the top sessions whose read failed, was partial in either way, hasn't
 come yet or is old, whether they have items or not. `text` ends in a plus
-whenever that list isn't empty. `why` has one sentence for each kind, naming its
-sessions, and the count's accessible name includes them. While the connection is lost there's no number, and
+whenever that list isn't empty or the session list has such a problem. `why` has one sentence for each kind, naming its
+sessions where it knows them, and the count's accessible name includes them. While the connection is lost there's no number, and
 the lost line says so. `needsBand` stays the only place that decides what is
 open and what was read; `waiting.ts` only reads it.
 
@@ -381,7 +389,7 @@ down. That's what keeps a stop to one redraw of one row.
 | The order and nesting of the rows | `list`, each root's `lineage/`, and `created`, `parent`, `name`, `dispatch_role`, `workspace_root` and whether it's gone, of each `session/` |
 | One row | its own `session/`, its wait's mark, and whether its id is in `Waiting.ids` |
 | The card beside a row | the same session's entry in full, while the card is open |
-| The count and the bar's badge | `Waiting.text` and `Waiting.why` |
+| The count and the bar's badge | `Waiting.text` and `Waiting.why`, which are worked out from the needs, the connection and `list`'s `problems` |
 | The Waiting screen | `needsBand`'s trees, whose cards and notices come with each `session/` |
 | Overview | the ids of each group, one derived value over every session's state and `Waiting.ids`; each entry then reads its own session, with `closing` for a reply |
 | The foot, and the mark on Overview's icon | one derived list of notices: `list`'s `problems`, `out_of_date` and `stale_workspaces`, the lineage that failed, the connection, held messages, notifications off |
@@ -403,9 +411,8 @@ A tree's needs tell the count what it can rely on:
 | `read_failed` | an old answer, still shown |
 | none of these | read whole |
 
-A listing that's out of date leaves the count's plus sign alone. Its own line
-says so, in the foot and on Overview, since what's missing then is a session and
-not a question.
+A listing that's only out of date leaves the count's plus sign alone: it was read
+whole, and its own line says how old it is, in the foot and on Overview.
 
 ### Finding and keys
 
@@ -493,15 +500,18 @@ the question clear of a double-click stays (`remove-cover`).
    own inks until step 4. After the window store's step 16 is on `main` with its
    checks passed, above all the one that a stop changes its own row in one redraw
    and moves no other row.
-4. **The frame**: panel colours, title bar, folding list, icon bar, what's
-   remembered, and the guard over the list laid over the conversation. After 3.
-5. **One-line rows, search and keys.** After 4.
+4. **The frame and the new list**: panel colours, title bar, folding list, icon
+   bar, what's remembered, the guard over the list laid over the conversation,
+   one-line rows, search, and the foot for notices. After 3.
+5. **The card and the keys**: the card beside a row, moving by key, the two
+   shortcuts and Escape's order. After 4.
 6. **The sheet, the removal question and the finish.** After 5 and the window
    store's step 17.
 
 Between 1 and 3 the window is today's with better type. After 3 the list is
-today's rail with a count in place of the questions. After 4 the list folds and
-its rows are still two lines. After 5 the main area is still flat. Each is a
+today's rail with a count in place of the questions. After 4 the list folds,
+its rows are one line and it can be searched. After 5 the main area is still
+flat. Each is a
 whole look of its own.
 
 ## Security Considerations
