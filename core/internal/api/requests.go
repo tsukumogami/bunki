@@ -178,10 +178,10 @@ func placeLater(items, lines, later []pagedata.Item, calls, withLater []transcri
 // can be for that call, though one of the burst's fits it. A line left out
 // before the burst counts too: calls made together wait together.
 //
-// Only the items' part of the turn is seen here. Such a line past the items, or
-// before them in the message they start in, is over the caps of the reads there
-// (transcript's laterCaps and earlierCaps), so it ends that read and an Unsure
-// call stands for it. Those caps have to stay under the record's longest line.
+// Only the items' part of the turn is seen here. Such a line before or after
+// the items is over the caps of the reads there (transcript's earlierCaps and
+// laterCaps), so a read that gets to it ends, and an Unsure call stands for it.
+// Those caps have to stay under fsread.RecordCaps.MaxLine.
 func omittedInTurn(items []pagedata.Item, burst string, at time.Time) bool {
 	from := slices.IndexFunc(items, func(it pagedata.Item) bool { return it.ID == burst })
 	if from < 0 {

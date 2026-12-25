@@ -213,8 +213,8 @@ so a page that reads only `items` shows what it always did: the marked line stay
 where it is. `items_with_lines` is `items` with each such line whose call is in
 that part put right after the call, under the id it has ahead of the later window
 and without the mark. The field is left out when no line is added. To use it, a
-page draws that list for the part and takes out the line it holds under the same
-id. A line can end after the page loaded the part its call is in, so the page
+page draws that list for the part and hides the line it holds under the same id.
+A line can end after the page loaded the part its call is in, so the page
 reads that part again to get it. A session bunki runs itself never has the list:
 its lines are placed by time alone, and none is marked.
 
@@ -225,26 +225,29 @@ its lines are placed by time alone, and none is marked.
 - When another line cuts a piece again, that piece keeps its id with fewer
   calls, and only the new piece has a new id. So another added line takes no id
   away.
-- An added line can go again. When a later line fits the same call, neither is
-  surely that call's, so the part read again has neither, the pieces the first
-  one split are joined, and the field is absent if no added line is left. Each
-  line is then only in its own window, marked. So a page draws the part from its
+- An added line can go again. When a later line fits that call and no other,
+  neither is surely that call's, so the part read again has neither. It can go
+  too when the record grows past what the read on, below, reaches. The pieces the
+  line split are then joined, the field is absent if no added line is left, and
+  the line is only in its own window, marked. So a page draws the part from its
   newest answer, and hides its marked copy of a line only while that answer has
   the line; it doesn't throw the copy away.
 - Take out the added lines and join the pieces they split, and the list is
   `items`.
 
 A line is added only when exactly one call fits it and no other line fits that
-call. The part alone can't show that: its calls' results, and equal calls, can be
-past its end. `CallsWithLater` in `core/internal/transcript/later.go` reads on
-from there until every call that waited has its result or the turn ends, at most
-4 MB. When the 4 MB end first, no line that a call not reached could fit is
-added, and when the record can't be read none is; the page keeps the marked one.
-A line of the record too long to read (an `omitted` item) can hold a call beside
-a long text, so with one in the call's turn no line is added either, unless
-a message written after the request stands between the call and that item.
-One in an older message, before the part starts, doesn't count: its calls have
-their results by then, as the read back above takes it.
+call alone. The part alone can't show that: its calls' results, and equal calls,
+can be past its end. `CallsWithLater` in `core/internal/transcript/later.go`
+reads on from there until every call that waited has its result or the turn
+ends, at most 4 MB. When the 4 MB end first, no line that a call not reached
+could fit is added, and when the record can't be read none is; the page keeps
+the marked one. A line of the record too long to read (an `omitted` item) can
+hold a call beside a long text, so with one in the part, in the call's turn, no
+line is added either, unless a message written after the request stands between
+the call and that item. One earlier in that turn, before the part starts, can
+count too, but not when a readable line of an older message of the main agent
+stands between it and the part: the read back above ends there. One after the
+part can count only when the read on gets to it while a call still waits.
 
 A request that isn't the main conversation's own, a subagent's, or whose call
 isn't in the record yet, could still be put beside an equal call that is

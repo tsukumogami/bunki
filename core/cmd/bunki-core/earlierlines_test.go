@@ -87,6 +87,32 @@ func TestLineComesBesideItsCallInTheEarlierPart(t *testing.T) {
 	}
 }
 
+// An added line goes again when a second one fits only its call: the part read
+// again has neither, and both are ahead of the later window, marked.
+func TestAddedLineGoesWhenAnotherFitsItsCall(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	s.prompt("p1", "Tidy up.")
+	s.call("c1", "Bash", bash("make"))
+	s.call("c2", "Read", map[string]any{"file_path": "/ws/a.go"})
+	s.text("m1", "And a file.")
+	s.call("c3", "Read", map[string]any{"file_path": "/ws/b.go"})
+	s.raise("Bash", bash("make"))
+	s.allow()
+	start := s.read("?limit=2").Start
+	_, withLines, _ := s.lists("?before=" + start)
+	s.want("the earlier part", withLines, "Tidy up.", "1: Bash", "allowed make", "1: Read")
+
+	s.raise("Bash", bash("make"))
+	s.deny()
+	items, withLines, _ := s.lists("?before=" + start)
+	if withLines != nil {
+		t.Fatalf("two lines fit one call, and the answer has %q", drawn(withLines))
+	}
+	s.want("the earlier part's items", items, "Tidy up.", "2: Bash, Read")
+	s.want("the first answer", s.read("?limit=2").Items,
+		"allowed "+unidentified+"make", "denied "+unidentified+"make", "And a file.", "1: Read", "no closing")
+}
+
 // The earlier part's items, which a page that doesn't know items_with_lines
 // joins to what it holds, are the same bytes before the line's request as
 // after it. The other list differs from them only by the line and the group it
