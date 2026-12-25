@@ -19,10 +19,10 @@ var laterCaps = fsread.Caps{MaxBytes: 4 << 20, MaxLine: 4 << 20}
 // CallsWithLater is calls, which ConversationWithCalls gave with doc, an
 // earlier window of t's conversation, as the record past the window's end
 // tells them: each call that waited at the end has its Done set when its
-// result or the end of its turn is there. After them come the calls made since,
-// with no Burst, being counted in none of the window's items. Without those a
-// call of the window can look like the only one a request fits when it isn't.
-// calls itself isn't changed.
+// result or the end of its turn is there. After them come the calls made since
+// while one of calls still waited, with no Burst, being counted in none of the
+// window's items. Without those a call of the window can look like the only one
+// a request fits when it isn't. calls itself isn't changed.
 func (s Source) CallsWithLater(_ context.Context, t tasks.Task, doc pagedata.Conversation, calls []Call) ([]Call, error) {
 	end, err := strconv.ParseInt(doc.End, 10, 64)
 	if err != nil {

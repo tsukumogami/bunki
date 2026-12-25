@@ -701,6 +701,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 					all := s.requests.Lines(t.Entry.ID)
 					asked := s.requests.Asked(t.Entry.ID)
 					lines := linesWithin(all, doc.StartTime, doc.EndTime)
+					// Before Items gets its lines, which this list places again.
 					doc.ItemsWithLines = s.withLaterLines(r.Context(), t, doc, lines, all, calls, asked)
 					doc.Items = placeLines(doc.Items, lines, calls, asked)
 				}

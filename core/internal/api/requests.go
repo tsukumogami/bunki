@@ -106,7 +106,8 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 // gives nil when none does. later are lines of the windows after the items,
 // where such a line stands ahead of a window's items under the same id.
 // withLater is calls again, as the record past the items tells them, and then
-// the calls made since (transcript.Source.CallsWithLater).
+// the calls made since while one of them waited
+// (transcript.Source.CallsWithLater).
 //
 // A line that isn't surely one call's is left out: one that a call from before
 // or after the items fits too, or whose call another line claims. Nothing else
@@ -130,14 +131,16 @@ func placeLater(items, lines, later []pagedata.Item, calls, withLater []transcri
 
 // claims finds the call each of lines was for. claimed holds, by the call's
 // place in calls, the lines that claim it, and ahead the lines whose call is
-// from before the items, or could be, saying that it wasn't identified. A line
-// in neither has no call that can be told.
+// outside the items, or could be, saying that it wasn't identified. That's a
+// call from before them, or with CallsWithLater's calls also one from after
+// them, and placeLater doesn't use ahead then. A line in neither has no call
+// that can be told.
 func claims(items, lines []pagedata.Item, calls []transcript.Call, asked map[string]permreq.Asked) (claimed map[int][]pagedata.Item, ahead []pagedata.Item) {
 	claimed = map[int][]pagedata.Item{}
 	for _, l := range lines {
-		i, before := callFor(l, calls, asked[l.ID])
+		i, outside := callFor(l, calls, asked[l.ID])
 		switch {
-		case before || raisedBefore(items, asked[l.ID]):
+		case outside || raisedBefore(items, asked[l.ID]):
 			l.Text = notIdentified + l.Text
 			ahead = append(ahead, l)
 		case i >= 0:
@@ -228,13 +231,13 @@ func raisedBefore(items []pagedata.Item, asked permreq.Asked) bool {
 // request was raised. It gives that call's place in calls, or -1 when none or
 // several fit, or when one that was open then can't be compared: a line after
 // its burst is better than one beside the wrong call. An asked with no Input
-// can't be compared either, so every open call of the tool fits it. before says
-// that a call from before the window, or from after an earlier one, fits or
-// can't be ruled out, alone or with others, so the line is or could be that
-// call's; the place is then -1. It
-// can't tell a request whose own call isn't among calls, a subagent's or one
-// not recorded yet, from an equal call open then.
-func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (place int, before bool) {
+// can't be compared either, so every open call of the tool fits it. outside
+// says that a call from before the window, or from after an earlier one, fits
+// or can't be ruled out, alone or with others, so the line is or could be that
+// call's; the place is then -1. It can't tell a request whose own call isn't
+// among calls, a subagent's or one not recorded yet, from an equal call open
+// then.
+func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (place int, outside bool) {
 	// The record's times are cut to milliseconds, so this one is too.
 	at := asked.At.Truncate(time.Millisecond)
 	place = -1
@@ -295,7 +298,8 @@ func mergeLines(items, lines []pagedata.Item) []pagedata.Item {
 // linesWithin keeps the permission lines inside a conversation window's
 // time range: from start, when it's set, to before end, when it's set. A
 // line with no time that parses goes with the latest window, whose range
-// has no end. Each line so shows in exactly one window.
+// has no end. Each line so shows in exactly one window's items; an earlier
+// window's items_with_lines can show it too (placeLater).
 func linesWithin(lines []pagedata.Item, start, end string) []pagedata.Item {
 	if start == "" && end == "" {
 		return lines
