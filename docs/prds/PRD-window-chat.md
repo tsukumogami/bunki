@@ -96,8 +96,9 @@ uses. "The page" is what the window draws.
 - **R6.** No line of prose is wider than 700 pixels at 15-pixel text, about a hundred
   characters, however wide the window. A wide table or code block scrolls inside the
   column.
-- **R7.** The first message of a day has the day and time above it, as "Today, 9:12".
-  Each message's time, and a Copy button for its text, show when the pointer is on it
+- **R7.** The first message of a day has the day and time above it: "Today, 9:12",
+  "Yesterday, 9:12", then "12 March, 9:12", with the year when it isn't this one. Each
+  message's time, and a Copy button for its text, show when the pointer is on it
   or the focus is in it, in room that's always kept for them. No time is in machine
   form.
 - **R8.** Everything else the conversation says today (a permission request's
@@ -107,31 +108,36 @@ uses. "The page" is what the window draws.
 
 ### What the agent does
 
-- **R9.** While the session is working, one line after the newest message says what
-  it's doing: the words of the running call and how long it has run, as "Run the
-  import tests, 40 seconds so far", with "and 2 more" when others run too, or
-  "Working" when no call is running. The line is gone when the session isn't working.
-- **R10.** Each tool call has a row where it happened, saying what was run or which
-  file was read or changed. Calls next to each other that only read files share a row,
-  "Read 4 files", and so do those that change files, "Changed reader/rows, 2 files",
-  counting different files. A run of calls with more than six rows shows its last five
-  and a button for the earlier ones.
+- **R9.** While the session is Working, one line after the newest message says what
+  it's doing: the words of the call that started last and how long it has run, as "Run
+  the import tests, 40 seconds so far", with "and 2 more" when others run too, or
+  "Working" when no call is running. In any other state, Waiting on you among them,
+  there's no such line.
+- **R10.** Each tool call has a row where it happened. Calls next to each other, with no
+  message between, share a row when they all read files, "Read 4 files", or all change
+  files, "Changed reader/rows, 2 files": the deepest folder they share, then how many
+  different files. A run of calls with more than six rows shows its last five and "Show 25
+  earlier", which opens the others in place and then offers to hide them.
 - **R11.** A row says how its call stands: "Running", "Failed" when the record marks
   the result as an error, "Didn't finish", or "Can't tell how it ended". A call that
-  ended without an error says nothing more. A shared row says how many failed, as "1
-  failed", since there bunki counted them itself.
+  ended without an error says nothing more. A shared row says "Running" while any of its
+  calls runs, and otherwise how many didn't end well, each kind with its count, as "1
+  failed" or "1 failed, 1 didn't finish", since there bunki counted them itself.
 - **R12.** A call without a result is running only while its session is Working or
   Waiting on you. In any other state it reads "Didn't finish", from the moment the
   window shows that state. When the session's state can't be told, or its record
   can't be read far enough, the call reads "Can't tell how it ended".
-- **R13.** A row's words come from the agent's own description of the call, exactly as
-  written, up to 200 characters. Without one the row gives the tool's name or, for a
-  command, only the program's name, as "Ran npm". A row never holds a command's text or
-  its arguments. A file inside the session's folder shows by its path there, and any
-  other by its name alone.
+- **R13.** A row's words are, in this order: the agent's own description of the call,
+  exactly as written; for a call that reads or changes one file, "Read" or "Changed" and
+  the file; for a command, "Ran" and the command's first word, or "Ran a command" when that
+  word isn't a plain program name; and otherwise "Used" and the tool's name. Words over 200
+  characters are cut and end in an ellipsis. Apart from that first word a row never holds
+  a command's text or its arguments. A file inside the session's folder shows by its path
+  there, and any other by its name alone.
 - **R14.** The rows show when a conversation is opened. "Hide what it ran" in the
-  header's menu, and Ctrl+O, hide them and bring them back. Hiding them never hides a
-  permission request, a question or the line of R9. Remove session is in the same menu.
+  header's menu, and Ctrl+O, hide them and bring them back, in an agent's conversation too.
+  Hiding them never hides a permission request, a question or the line of R9. Remove
+  session is in the same menu.
 
 ### A call's output
 
@@ -141,8 +147,10 @@ uses. "The page" is what the window draws.
   drawn. A changed file shows the lines taken out and put in. A shared row lists its
   calls, each openable.
 - **R16.** bunki keeps the facts of a call (its words, files, state, times and the
-  size of its result) and reads the text only when a person opens the row. For a call
-  still running the pane says so, and shows the result within 2 seconds of its end.
+  size of its result) and reads the text only for a row a person opened. For a call
+  still running the pane says so and shows what was run. When the stream says the call
+  ended, the page reads the result once and shows it, within 2 seconds of the end. The
+  text itself never travels on the stream.
 - **R17.** The pane never shows one call's text as another's. When the text can't be
   had, it says which of these holds, and the row keeps its words and state:
   - the record is gone: "This session's record is no longer on this computer, so the
@@ -154,46 +162,58 @@ uses. "The page" is what the window draws.
     computer."
   - reading failed: "bunki couldn't read this output.", with "Try again".
 - **R18.** A call's command, input and output stay on the computer, and leave
-  bunki-core only as the answer to a person opening that call. They're in no log, no
+  bunki-core only as the answer for a call a person opened. They're in no log, no
   notification, no crash or error report, no window title or address, and no file or
   storage of bunki's. The words of a row are in none of those either. The page forgets
-  a call's text once the pane shows something else. All of it is shown as plain text,
-  so nothing in it becomes a link, formatting or a picture.
+  a call's text once the pane shows something else, is folded or belongs to another
+  conversation. It remembers, until the window closes, which call was open, and reads it
+  again when that comes back in view. All of it is shown as plain text, so nothing in it
+  becomes a link, formatting or a picture.
 
 ### The session's own agents
 
 - **R19.** The pane's Agents tab lists the agents the session started and those they
-  started in turn, each under its starter when that's known, the working ones first
-  and then the latest started. Up to 200 show, and a line says how many more there are.
-  An agent the session started also has a row in the conversation, where it was
-  started.
+  started in turn, each under its starter when that's known. Among those with the same
+  starter the working ones come first, then the latest started, and one counts as working
+  here while any agent below it is. Up to 200 show, and a line says how many more there
+  are. The call that started an agent has one row in the conversation, never shared, with
+  the agent's name and the agent's state in place of the call's. It opens the agent.
 - **R20.** An agent is Working, Finished, Failed, Stopped or Can't tell, by a shape and
   a word, worked out from the agent's own record and what the session was told of it,
-  never from the call that started it. An unfinished agent of a session that no longer
-  runs is Stopped.
+  never from the call that started it. An unfinished agent is Stopped once its session
+  is Not running or gone, and not when the session has only Replied.
 - **R21.** Opening an agent, from the list or its row, shows in the pane its name and
-  state, "Asked by" and the session's name with what it was asked, and its
-  conversation in the look of R5 to R13, which grows while it works and goes back to
-  its start. It has no message box; a line at its end says to write in the
-  conversation. The main conversation stays where it was.
+  state, a way back to all agents, "Asked by" and the name of the session or agent that
+  started it with what it was asked, or only what it was asked when the starter isn't
+  known, and its conversation in the look of R5 to R14, which grows while it works and
+  goes back to its start. There the agent's own state stands for the session's in R9 and
+  R12. It has no message box; a line at its end says to write in the conversation. The
+  main conversation stays where it was.
 
 ### The pane
 
 - **R22.** The pane stands at the right of a conversation, with the tabs Agents, Output
-  and Steps, and goes away on any other screen. A workspace opened for the first time
-  has it folded. Each tab with nothing to show says why in one sentence.
+  and Steps, and goes away on any other screen. What it shows is always of the
+  conversation beside it: choosing another session shows what was last open for that
+  one, or the tab with nothing opened. A workspace opened for the first time has the
+  pane folded. Each tab with nothing to show says why in one sentence.
 - **R23.** It's 352 pixels wide at first. Its edge can be dragged, or moved with the
   arrow keys, down to 320 and up to where the conversation would be under 400. The
   conversation rewraps during the drag, and the line being read stays in view.
-- **R24.** One button in the title bar, at one spot, folds the pane and brings it back.
-  A button in the pane gives it the conversation's room as well, and "Back to the
-  conversation" ends that.
-- **R25.** When there isn't room for all, the pane folds before the sessions list, and
-  it comes back when there's room unless the person had folded it. Opening something
-  where the pane has no room lays it over the conversation until the person goes back.
+- **R24.** One button in the title bar, at one spot, folds the pane, whose room the
+  conversation takes, and brings it back. Where the pane has no room, bringing it back
+  lays it over the conversation as R25 says. A button in the pane enlarges it over the
+  conversation's room, and "Back to the conversation" ends that.
+- **R25.** The conversation is never under 400 while something beside it can give way.
+  First the pane narrows, down to 320, then it folds, then the sessions list folds. Each
+  comes back when there's room, the pane at the width the person gave it, unless the
+  person had folded it. Opening something where the pane has no room lays the pane over
+  the conversation until the person goes back; if the window gets wide enough meanwhile,
+  the pane moves beside it.
 - **R26.** Quitting and reopening finds the pane open or folded, as wide and on the same
-  tab as the person left it, for each workspace. A fold for lack of room and the pane
-  taking the conversation's room aren't remembered.
+  tab as the person left it, for each workspace. A fold by the button of R28 counts as the
+  person's. A fold for lack of room, the pane enlarged or laid over, and which call or
+  agent was open aren't remembered.
 - **R27.** The Steps tab holds the workflow's step history, in today's words, and the
   header names the current step after the session's state. Nothing of it stands above
   the messages any more. When the step can't be read, both say so as today.
@@ -202,9 +222,9 @@ uses. "The page" is what the window draws.
 
 - **R28.** A button in the conversation's header folds the sessions list to its bar and
   the pane away, and then offers to go back, whichever way that arrangement came about.
-  Going back brings the last arrangement that had either of them; in a window opened
-  with both folded it brings back the list. The count of what waits stays in sight
-  throughout.
+  Going back brings the last arrangement that had either of them, less what has no room
+  now. When that leaves nothing, or the window was opened with both folded, it brings back
+  the list. The count of what waits stays in sight throughout.
 - **R29.** The button is there only when pressing it would change something: it's gone
   while neither the list nor the pane has room, and back when one has. Opening an agent
   or an output after expanding opens the pane, and the button offers to expand again.
@@ -217,11 +237,13 @@ uses. "The page" is what the window draws.
   nothing.
 - **R31.** Something new in an open conversation, a call's end, or an agent's start or
   end shows within 2 seconds, with a record of 256 MiB too. Opening a call's output
-  takes at most 1 second there. What this work adds to a conversation of 200 turns as
-  it opens is at most 100 KiB.
+  takes at most 1 second there, or 10 when the record was rewritten since and has to be
+  searched. What this work adds to a conversation of 200 turns as it opens is at most
+  100 KiB.
 - **R32.** Nothing that arrives or moves takes a click or a key press meant for what
-  was there. For 700 milliseconds after the pane opens, folds or changes width by
-  itself, a press on what it moved does nothing, except on the button that did it.
+  was there. For 700 milliseconds after the pane opens, folds or changes width in one
+  step, whether the person or bunki did it, a press on what it moved or covered does
+  nothing, except on the button that did it. Dragging the edge is not such a step.
 - **R33.** All of this holds for a session bunki didn't start. When a source is missing
   or can't be read, the part that needs it says so and every other part works.
 - **R34.** Every row, button, tab and edge can be reached and used from the keyboard,
@@ -239,7 +261,11 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
 
 - [ ] A session of 25 turns opens with its last message directly above the box and its
   first at the top once scrolled there. The box's position is the same at five scroll
-  positions and as items, a card and a notice arrive. (R1, R2, R8)
+  positions and as items, a card and a notice arrive. (R1, R2)
+- [ ] A record holding a permission's outcome, a part left out and an unknown command, of a
+  session no longer listed, shows each in today's words at its place in the order. A
+  permission request, a question and a hand-off notice each stand between the newest
+  message and the box. (R8)
 - [ ] Scrolled up, with ten items, a permission request and a question arriving, the
   line being read moves by less than a pixel, "Newest messages" shows and then reads
   "Waiting on you", and a press goes to the end. At the end, the view follows. (R3)
@@ -253,59 +279,85 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
 - [ ] Messages on three dates have three day headings. A message's time and Copy show on
   hover and on focus and nothing changes place; Copy gives the text as written. (R7)
 - [ ] With one call running for 40 seconds the line gives its words and the time; with
-  three, "and 2 more"; with none, "Working"; once the turn ends there's no line. (R9)
+  three, the words of the last started and "and 2 more"; with none, "Working"; once the
+  session waits on the person or its turn ends there's no line. (R9)
 - [ ] Rows for a command with a description, a command without one, one that failed, four
-  reads in a row, and three changes to two files read as R10, R11 and R13 say. A run of
+  reads in a row of which one failed, three changes to two files, and a description of
+  300 characters read as R10, R11 and R13 say, the shared row with "1 failed". A run of
   30 rows shows five and a button. (R10, R11, R13)
 - [ ] A call with no result reads "Running" while its session is Working or Waiting on
   you, and "Didn't finish" in the same draw that shows the session as Replied, Not
-  running or gone. With the state unknown it reads "Can't tell how it ended". (R12)
+  running or gone. With the state unknown, or a record that can't be read to its end, it
+  reads "Can't tell how it ended". (R12)
 - [ ] With the record holding `TOKEN=planted npm test`, `curl -H "Authorization: planted"`
   and a file outside the session's folder, the word "planted" and that file's folder are
   in no row and no message the core sends before the call is opened. (R13)
-- [ ] Ctrl+O and the menu each hide and show the rows, with a card, a question and the
-  line of R9 in view throughout. Remove session works from the menu. (R14)
+- [ ] Ctrl+O and the menu each hide and show the rows, in the conversation and in an open
+  agent's. A working session's line stays, and so do a waiting one's card and question. Remove session works from the menu. (R14)
 - [ ] Opening a call shows its whole command and result. One of 256 KiB shows whole; one
   of 2 MiB shows its two ends and the number of bytes between; an image is named; a
   changed file shows both sets of lines; a shared row lists its calls. (R15)
+- [ ] Until a row is opened, what the core sends holds a call's words, files, state, times
+  and size and none of its text. The pane opened on a running call says it's running, and
+  shows the result within 2 seconds of its being recorded with no press. (R16)
 - [ ] After the record is read and before a row is opened, the record is in turn deleted,
   replaced by one with a different call at the same place, cut short, and rewritten with
   the call further on. The first three give R17's sentences and never the other call's
   text; the last gives the right text. The same for a separate output file that's
-  removed or changed. An answer that comes after another row was opened isn't shown.
-  (R17)
+  removed or changed. With the record made unreadable the pane says bunki couldn't read
+  it, and "Try again" shows the text once it's readable. In each case the row keeps its
+  words and state. An answer that comes after another row was opened isn't shown. (R17)
 - [ ] With a planted word in a command, a description and an output, a session is opened,
   its output opened, a notification raised, and errors forced in the core, the page and
   the app. The word is in no log, notification, error report, file of bunki's, window
-  title, address or browser storage. Output holding markup and links shows as typed. (R18)
-- [ ] A session with 205 agents, some started by others, lists 200 in R19's order and says
-  "5 more". Each state shows for an agent whose files say so, with the call that started
-  it already ended. Stopping the session turns a working agent to Stopped. (R19, R20)
+  title, address or browser storage. Once a second output is opened, the first one's word
+  is nowhere in the page. Output holding markup and links shows as typed. (R18)
+- [ ] A session with 205 agents, some started by others, lists 200 in R19's order, a finished
+  one with a working one under it among the working, and says "5 more". Each state shows for
+  an agent whose files say so, with the call that started it already ended, on its row and
+  in the list. Ending the session's process turns a working agent to Stopped, and the
+  session's reply alone doesn't. (R19, R20)
 - [ ] An agent opened from the list and from its row shows what it was asked and its
   conversation, which gains an item within 2 seconds of its record, while the main
-  conversation's scroll place stays. There's no message box in the pane. (R21)
-- [ ] The pane drags to 320 and no narrower, and stops with the conversation at 400; the
-  conversation's lines rewrap before the pointer is let go; the arrow keys do the same.
-  (R23)
-- [ ] With list and pane open, narrowing folds the pane first and then the list, and
-  widening brings both back; one the person folded stays folded. An agent opened at 900
-  wide covers the conversation, and going back returns to the same place. (R24, R25)
+  conversation's scroll place stays. There's no message box in the pane. With the session
+  Replied and the agent Working, the agent's running call reads "Running" and its working
+  line shows. One agent was started by another, whose name follows "Asked by", and one's
+  starter isn't known. (R21)
+- [ ] Each empty tab gives its sentence. The pane is gone on every other screen. With an
+  output open in one session, choosing a second shows nothing of the first, and going back
+  shows that output again. (R22)
+- [ ] The pane is 352 wide at first, drags to 320 and no narrower, and stops with the
+  conversation at 400; the conversation's lines rewrap before the pointer is let go, with
+  the line being read in view; the arrow keys do the same. (R23)
+- [ ] The title bar's button folds the pane, the conversation takes its room, and a press at
+  the same spot brings it back. The pane's own button gives it the conversation's room, and
+  "Back to the conversation" brings back both widths and the place being read. (R24)
+- [ ] With list and pane open, narrowing takes the pane to 320, folds it and then folds the
+  list, and widening brings both back at their widths; one the person folded stays folded.
+  An agent opened at 900 wide with the list open covers the conversation, and going back
+  returns to the same place. (R25)
 - [ ] Two workspaces left with different panes find them again after a quit; one quit
-  while folded for lack of room or maximized comes back open beside. The first opening of
+  while folded for lack of room or enlarged comes back open beside. The first opening of
   a workspace has the pane folded. (R22, R26)
 - [ ] The Steps tab shows every case the step tests hold today, in the same words, and
-  nothing of it is above the messages. (R27)
-- [ ] The button's five cases hold: both open, pressed twice; both folded by hand; a
-  window opened with both folded; too narrow, then widened; expanded, then an output
-  opened. The count is in view in each. (R28, R29)
-- [ ] Over one minute with nothing changing, with the pane open on each tab in turn, the
-  page sends no request but its one open stream. (R30)
-- [ ] With a made-up record of 256 MiB, a new item, a call's end and an agent's end each
+  nothing of it is above the messages. The header gives the current step after the state.
+  (R27)
+- [ ] The button, with the count in view each time (R28, R29):
+  - both open: a press folds both and it offers to go back; a second press opens both
+  - both folded by hand after being open: it offers to go back, and a press opens both
+  - a window opened with both folded: it offers to go back, and a press opens the list
+  - narrowed until neither has room: no button; widened again: the button
+  - expanded, then an output opened: the pane is open, the list still folded, and it offers
+    to expand
+- [ ] Over one minute with nothing changing but a running call's time, with the pane open on
+  each tab in turn, the page asks for no session content. (R30)
+- [ ] On the CI runner, with a made-up record of 256 MiB, a new item, a call's end and an agent's end each
   show within 2 seconds and an output opens within 1. Opening 200 turns of ten calls each
-  sends at most 100 KiB more than before this work. (R31)
-- [ ] With the pointer resting on a row or on the focus of one, a second click or an
-  Enter within 700 milliseconds of the pane opening, folding or moving opens and answers
-  nothing, and the pane's own button still works. (R32)
+  sends at most 100 KiB more than the same session with its calls' facts left out. (R31)
+- [ ] With the pointer over a row, or a row focused, a click or an Enter within 700
+  milliseconds of the pane opening, folding or changing width in one step does nothing, and
+  after that it works; the button that did it works throughout. An item or a permission
+  request that arrives under the pointer just before a click isn't pressed by it. (R32)
 - [ ] Every criterion above runs on a session with no sign of having been started by
   bunki. With the agents' files, the separate outputs and the workflow engine each
   missing and unreadable in turn, the part concerned gives its sentence and the
