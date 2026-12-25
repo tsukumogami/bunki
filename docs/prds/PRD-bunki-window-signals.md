@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   Nothing tells bunki that a session has asked a question, declared a wait,
   changed its mode or moved to another workflow step. bunki starts koto every
@@ -24,7 +24,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-bunki-window-signals](docs/briefs/BRIEF-bunki-window-signals.md); carried in Absorbed Brief.
 
@@ -130,9 +130,9 @@ Words used below:
 - **On this computer**: made by a command that ran on the computer bunki runs on.
   R1 to R4 are about these changes only.
 - **The record**: the one record of what the window shows, which bunki-core is
-  being given in work of its own (tsukumogami/bunki#300). It already follows
-  waits and modes by looking at files, and asks for questions and steps every 5
-  to 7 seconds. **The record's timers** are those two.
+  being given in work of its own (tsukumogami/bunki#300). Its plan has
+  it follow waits and modes by looking at files, and ask for questions and steps
+  every 5 to 7 seconds. **The record's timers** are those two.
 - **A line**: the sign koto leaves for a change (R17).
 - **Hearing**: neither R11 (a) nor (b) holds.
 - **koto's first and second part**: the two parts R17 splits its ask into.
@@ -160,7 +160,9 @@ Words used below:
   change to something after a quiet spell is asked about at once. Further changes
   to the same thing are gathered, and asked about no sooner than 2 seconds after
   the last read of it began, so a change in the middle of a burst may take 2
-  seconds longer. R2 and R3 need no line, so they hold whether bunki hears or not.
+  seconds longer. R2 and R3 hold whether bunki hears or not, but for a wait on a
+  question: its end is known from the question, so while bunki isn't hearing it
+  follows the question on the record's timers.
 - **R6. Changes made by time alone** follow the record's own rules: a mode that
   turns 15 minutes after the person last used the session, a lease that ends and a
   wait's clock time falling due. This feature takes none of them away.
@@ -230,23 +232,26 @@ Words used below:
 
 ### What is asked of koto and niwa
 
-koto hasn't settled the shape of what R17 and R18 ask. They state what bunki
-assumes until it has.
+koto proposes the shape of what R17 and R18 ask in
+[koto#1310](https://github.com/tsukumogami/koto/issues/1310). They state what bunki
+assumes until that's settled.
 
 - **R17. koto leaves a line for every change.** Each koto command that changes an
-  answer about a question or a step on this computer leaves one line, after the
-  last thing it writes and before it returns, in one file for the whole koto home.
+  answer about a question or a step on this computer leaves a line for each kind
+  of change and session, once that change is on disk and before the command returns,
+  in one file for the whole koto home.
   The line says what kind of change it was and which koto session it was, by name
   and id. A question that's answered from another session gives the session that
-  raised it. A line for a session made also gives its folder. One for a link made
+  raised it as well. One for a link made
   or removed gives child and parent, and so does one for a session that moves in
   its tree with no link. In a first part koto does so for questions, steps, and
   sessions made, linked, moved in their tree and removed. In a second it does for
   moves of a session between stores, imports and records pulled from a shared
   store. A line that can't be written never fails the command.
-- **R18. What a reader can rely on.** koto's list of stable surfaces names the
-  file's place, its format and the first version that has each of the two parts. A line never holds
-  what a question or an answer says. A command that only reads leaves no line. A
+- **R18. What a reader can rely on.** koto tells a program where the file is and
+  which version its format has, and from that a reader knows which of the two parts
+  are there. koto's list of stable surfaces promises both. A line never holds what a
+  question or an answer says. A command that only reads leaves no line. A
   reader that kept the last line it read can tell that the file was cut. The file
   is readable by its owner alone and is never sent to a shared store. koto's answer
   about a tree's open questions also names every session it went through, so that a
@@ -340,7 +345,7 @@ one records how long the read took.
   starts no second read at the next look. A file that moved with no changed answer
   starts at most one read, and shows no words.
 - [ ] AC8 (R9, R26). With 100 lines in 10 seconds about sessions no window shows,
-  koto isn't started. With two workspaces and a window on one of them, a question
+  none of them about a session made, koto isn't started. With two workspaces and a window on one of them, a question
   in the other starts none either. With 100 lines in 10 seconds whose subject bunki
   can't tell, no tree's questions and no conversation's steps are read more than 3
   times, and each is read at least once after the last line.
@@ -379,18 +384,20 @@ one records how long the read took.
 - [ ] AC15 (R16). For each of the four kinds, the existing test of its failed read
   passes while hearing and while not. A step whose read fails isn't kept.
 - [ ] AC16 (R17). In koto's own tests, once each of these commands has returned
-  there's one line that wasn't there before: a question raised, answered, settled,
+  there's a line for it that wasn't there before: a question raised, answered, settled,
   withdrawn, passed up and passed on; a session made, moved to another step,
   finished, linked, unlinked and removed; an anchor moved under another dispatcher.
-  Each line gives the right kind and the session's name and id; the raiser when
-  another session answered; the folder of a session made; child and parent of a
-  link, an unlink and a move. A reader that asks koto as soon as the line appears
+  Each line gives the right kind and the session's name and id; the raiser as
+  well when another session answered; child and parent of a link, an unlink and a
+  move. A reader that asks koto as soon as the line appears
   gets the new answer. A command that only reads leaves no line. With the file
-  unwritable each command gives the same output and exit code. For the second part
+  unwritable each command gives the same answer and exit code, with one warning on
+  its error output. For the second part
   the same holds for a move between stores, an import and a record fetched from a
   shared store.
-- [ ] AC17 (R18). koto's list of stable surfaces names the place, the format and
-  the first version of each part. The file can be read and written by its owner
+- [ ] AC17 (R18). koto's own output gives the file's place and its format's
+  version, that version tells the two parts apart, and koto's list of stable surfaces
+  promises both. The file can be read and written by its owner
   alone, and a push to a shared store doesn't take it along. A reader that kept its
   last line finds out that the file was cut, also when it has grown past its old
   length since. A search of the lines of AC16 finds none of the words of its
@@ -420,7 +427,8 @@ one records how long the read took.
   other than bunki, and a workspace added and one removed. One handed on to another
   session runs the read of who started whom. Over an hour with none of them neither
   runs. While a workspace's files can't be looked at, the list marks it out of date
-  and the listing runs once a minute, and both end when they can. The six changes
+  and the listing runs once a minute, and both end with the first listing after they
+  can. The six changes
   are made once with a released niwa too, in a throwaway home, and each shows.
 - [ ] AC23 (R26). AC1, AC4 and AC7 are run once with a session started from a
   terminal, which bunki had no part in.
@@ -510,7 +518,7 @@ one records how long the read took.
 - **An answer that changed is what counts, not a file that moved.** koto rewrites
   files for its own reasons, and a file that moved with the same answer says
   nothing about an older koto.
-- **Waits and modes stay on the record's looks.** Those already follow them within
+- **Waits and modes stay on the record's looks.** The record's plan has them followed within
   two seconds from two files and a log. Lines for them could replace the looks
   later, but nothing here needs that.
 - **Questions raised while bunki couldn't hear notify as usual** when they're
