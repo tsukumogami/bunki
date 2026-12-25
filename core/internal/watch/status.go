@@ -226,12 +226,9 @@ func (l *Loop) refresh() {
 // Its error is the folder's.
 func (l *Loop) readRecords(p *place, read map[string]readFile) ([]marks.StatusRecord, error) {
 	if l.HarnessHome == "" {
-		if l.Status != nil && l.Status.HomeErr != nil {
-			// Not wrapped: a home that isn't there mustn't pass for a
-			// folder with no records, which says that nothing runs.
-			return nil, fmt.Errorf("the harness's folder couldn't be found: %v", l.Status.HomeErr)
-		}
-		return nil, errors.New("the harness's folder isn't known")
+		// Not wrapped: a home that isn't there mustn't pass for a folder with
+		// no records, which says that nothing runs.
+		return nil, fmt.Errorf("the harness's folder couldn't be found: %v", l.Status.HomeErr)
 	}
 	dir := filepath.Join(l.HarnessHome, "sessions")
 	if _, err := l.look(dir); err != nil {
@@ -275,13 +272,13 @@ func (l *Loop) readSessions(p *place, ts []tasks.Task, marked []marks.Marked, jo
 		switch id := t.Session.SessionID; {
 		case m.Idle != nil:
 			s := marks.SessionRecords{JobState: jobs[id].data}
-			if now.Sub(m.Idle.Since) < marks.IdleSettle && l.Status.LastLine != nil {
+			if now.Sub(m.Idle.Since) < marks.IdleSettle {
 				if line, err := l.Status.LastLine(t); err == nil {
 					s.LastLine = line
 				}
 			}
 			out[id] = s
-		case m.Wait != nil && m.Wait.Kind == pagedata.WaitQuestion && l.Status.DialogTags != nil:
+		case m.Wait != nil && m.Wait.Kind == pagedata.WaitQuestion:
 			got, ok := l.readTags(p, t)
 			if ok {
 				tags[id] = got

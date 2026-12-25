@@ -444,9 +444,13 @@ func TestTheLoopAndTheRequestTable(t *testing.T) {
 		t.Fatal("the request answered in its terminal is still held after 9 seconds")
 	}
 
-	at := <-question
-	if took := at.Sub(viewed); took < permreq.ViewedFor-100*time.Millisecond || took > permreq.ViewedFor+1500*time.Millisecond {
-		t.Errorf("the question was let go %v after its conversation was last open, want %v", took, permreq.ViewedFor)
+	select {
+	case at := <-question:
+		if took := at.Sub(viewed); took < permreq.ViewedFor-100*time.Millisecond || took > permreq.ViewedFor+1500*time.Millisecond {
+			t.Errorf("the question was let go %v after its conversation was last open, want %v", took, permreq.ViewedFor)
+		}
+	case <-time.After(permreq.ViewedFor + 5*time.Second):
+		t.Fatalf("the question is still held, and the loop said %d times that a conversation is open", w.table.views.Load())
 	}
 	w.until("the question to go from the store", func() bool { return w.entry("d2").Question == nil })
 	if n := w.table.views.Load(); n != 0 {

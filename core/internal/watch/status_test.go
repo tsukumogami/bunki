@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,10 +48,32 @@ func newMarking(t *testing.T, sessions ...string) *marking {
 		Own: func([]tasks.Task, []marks.Mark) Own {
 			c.mu.Lock()
 			defer c.mu.Unlock()
-			return c.facts
+			own := c.facts
+			own.Sessions, own.Held = maps.Clone(own.Sessions), maps.Clone(own.Held)
+			return own
 		},
 	}
 	return c
+}
+
+// stepWith is step while niwa or the harness hangs: each tick's other reads and
+// looks end before the next, so that the clock doesn't make them late as well.
+func (c *marking) stepWith(hung string, d time.Duration) {
+	c.t.Helper()
+	for ; d > 0; d -= Tick {
+		c.tick()
+		c.until("everything but "+hung, func() bool {
+			c.Loop.mu.Lock()
+			defer c.Loop.mu.Unlock()
+			for root, p := range c.places {
+				if p.busy && (root != harness || hung != "the harness") {
+					return false
+				}
+			}
+			return c.list.running == nil || hung == "niwa"
+		})
+		c.jump(Tick)
+	}
 }
 
 func (c *marking) set(change func()) {
@@ -172,16 +195,23 @@ func TestMarksWithTheListingHanging(t *testing.T) {
 	release := c.niwa.hold()
 	defer release()
 	lists, _ := c.niwa.counts("")
-	c.step(70*time.Second, true)
-	c.until("another listing to hang", func() bool { n, _ := c.niwa.counts(""); return n > lists })
+	c.until("another listing to hang", func() bool {
+		c.step(Tick, true)
+		n, _ := c.niwa.counts("")
+		return n > lists
+	})
 	for _, m := range []struct{ record, mark string }{
 		{questionRecord, pagedata.MarkWaiting}, {busyRecord, pagedata.MarkWorking}, {questionRecord, pagedata.MarkWaiting},
 	} {
+		// All three fit in the 10 seconds before the Loop gives the listing up.
 		c.says(1, "s-a", m.record)
-		c.until("a mark of "+m.mark, func() bool {
-			c.step(Tick, true)
-			return c.entry("d-a").Mark == m.mark
-		})
+		c.stepWith("niwa", 2*time.Second)
+		c.wantMark("with the listing hanging", "d-a", m.mark)
+	}
+	c.Loop.mu.Lock()
+	defer c.Loop.mu.Unlock()
+	if c.list.running == nil {
+		t.Error("the listing no longer hangs, so the marks weren't held to it")
 	}
 }
 
@@ -194,19 +224,19 @@ func TestMarksWithTheHarnessHanging(t *testing.T) {
 	c.says(2, "s-b", busyRecord)
 	c.step(3*time.Second, false)
 	release := hangAt(c.clocked, c.HarnessHome)
-	c.step(8*time.Second, true)
+	c.stepWith("the harness", 8*time.Second)
 	if stale := c.listEntry().StaleWorkspaces; len(stale) != 0 {
 		t.Errorf("inside 10 seconds, the workspaces out of date are %+v", stale)
 	}
 	c.set(func() { c.facts.Sessions["d-b"] = Fact{Card: &pagedata.Card{ID: "p1"}} })
-	c.step(4*time.Second, true)
+	c.stepWith("the harness", 4*time.Second)
 	if stale := c.listEntry().StaleWorkspaces; len(stale) != 2 {
 		t.Errorf("after 10 seconds, the workspaces out of date are %+v, want both", stale)
 	}
 	c.wantMark("with the folder hanging", "d-a", pagedata.MarkWaiting)
 	c.wantMark("with the folder hanging", "d-b", pagedata.MarkWorking)
 	c.until("the new card", func() bool {
-		c.step(Tick, true)
+		c.stepWith("the harness", Tick)
 		return c.entry("d-b").Card != nil
 	})
 	release()
@@ -220,13 +250,21 @@ func TestMarksWithTheHarnessHanging(t *testing.T) {
 // A slow record, or anything else a mark rests on, holds up no lookup and no
 // commit.
 func TestASlowRecordHoldsUpNothing(t *testing.T) {
-	for _, slow := range []string{"the marker", "a last line", "a question's tags", "what bunki knows"} {
+	for _, slow := range []string{"the record", "the marker", "a last line", "a question's tags", "what bunki knows"} {
 		t.Run(slow, func(t *testing.T) {
 			c := newMarking(t, "/ws:a", "/ws:b")
 			c.step(2*time.Second, false)
 			gate, entered := make(chan struct{}), make(chan struct{}, 100)
 			wait := func() { entered <- struct{}{}; <-gate }
 			switch st, was := c.Status, *c.Status; slow {
+			case "the record":
+				look := c.look
+				c.look = func(path string) (fs.FileInfo, error) {
+					if filepath.Base(path) == "1.json" {
+						wait()
+					}
+					return look(path)
+				}
 			case "the marker":
 				st.Mark = func(ts []tasks.Task, recs marks.Records, now time.Time) []marks.Marked {
 					wait()

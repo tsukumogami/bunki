@@ -493,8 +493,9 @@ func (m *Marker) MarkRecords(ts []tasks.Task, recs Records, now time.Time) []Mar
 }
 
 // markAll marks each task from one reading and hands each listed session's
-// Reading to Observe, but for those handOn, when there's one, refuses. idle gives the mark of the task at i, whose process
-// has been idle since since; like Observe, it's called without m.mu.
+// Reading to Observe, but for those handOn, when there's one, refuses. idle
+// gives the mark of the task at i, whose process has been idle since since;
+// like Observe, it's called without m.mu.
 //
 // The Readings go out before any call of idle, which may read a transcript:
 // they rest on the status records alone, and a slow transcript, any listed

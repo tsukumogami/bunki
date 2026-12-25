@@ -68,10 +68,11 @@ func newHolding(t *testing.T, loops bool, page time.Duration) *holding {
 	go func() { defer close(done); h.tb.Serve(ctx, ln) }()
 	t.Cleanup(func() { cancel(); <-done })
 
-	marker := marks.New(transcript.Source{Home: h.HarnessHome})
+	src := transcript.Source{Home: h.HarnessHome}
+	marker := marks.New(src)
 	marker.SetHeld(h.tb.Card)
 	marker.SetObserve(func(rd marks.Reading) { h.tb.Observe(rd.Session, rd.At, rd.Permission, rd.Out) })
-	h.Status = &Status{Mark: marker.MarkRecords, Own: func([]tasks.Task, []marks.Mark) Own {
+	h.Status = &Status{Mark: marker.MarkRecords, LastLine: src.LastTurnLine, DialogTags: src.DialogTags, Own: func([]tasks.Task, []marks.Mark) Own {
 		return Own{Sessions: map[string]Fact{"d-a": {Card: h.tb.Card("d-a"), Question: h.tb.Question("d-a")}}}
 	}}
 	h.reads(permissionRecord)
