@@ -1171,7 +1171,7 @@ there, which tells bunki-core something rather than asking it.
 | The first listing hasn't answered | `list` says it's waiting for niwa | the list says so |
 | The lineage read fails | `lineage/<root>` says so; who started whom stays | sessions keep their places |
 | A needs read fails | the needs stay, marked as not read | today's line that some can't be read |
-| A wait or mode read fails | the entry says it can't be read, at the first failure; it's asked again three times and then on a sign | today's words for it |
+| A wait or mode read fails | the entry says it can't be read, at the first failure; it's tried again after 5, 10, 30 and 60 seconds, then every 5 minutes until it succeeds, and a sign starts that over | today's words for it |
 | A workspace's or the harness's folder doesn't answer a look | `list` names that workspace, or every one, as out of date until it does; entries stay | the list says it's out of date |
 | koto's folder doesn't answer a look | the waits and modes say they can't be read until it does; the answers they had are kept | today's words for it, then those answers again |
 | A steps read fails | that answer says it can't be read, until the next cycle | today's words for it |
