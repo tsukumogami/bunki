@@ -1508,7 +1508,9 @@ func TestStopTimeoutMatchesDesktop(t *testing.T) {
 }
 
 // checkHookPath checks that hook-path in dataDir names bin, the running
-// bunki-core.
+// bunki-core, by an absolute path. Both are resolved first: on macOS
+// os.Executable, which hook-path comes from, keeps the symlinks in the path
+// the program was started by, and on Linux it doesn't.
 func checkHookPath(dataDir, bin string) error {
 	pointer, err := os.ReadFile(filepath.Join(dataDir, "hook-path"))
 	if err != nil {
@@ -1521,7 +1523,14 @@ func checkHookPath(dataDir, bin string) error {
 	if want, err = filepath.Abs(want); err != nil {
 		return err
 	}
-	if string(pointer) != want {
+	if !filepath.IsAbs(string(pointer)) {
+		return fmt.Errorf("hook-path names %q, want the absolute path of the running bunki-core %q", pointer, want)
+	}
+	got, err := filepath.EvalSymlinks(string(pointer))
+	if err != nil {
+		return fmt.Errorf("hook-path names %q, want the running bunki-core %q: %w", pointer, want, err)
+	}
+	if got != want {
 		return fmt.Errorf("hook-path names %q, want the running bunki-core %q", pointer, want)
 	}
 	return nil
