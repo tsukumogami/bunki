@@ -51,6 +51,51 @@ func TestLineGoesAfterAGroupThatEndsWithTheEqualCall(t *testing.T) {
 	s.want("the first answer", s.read("").Items, "Tidy up.", "", "2: Read, Bash", "allowed make", "no closing")
 }
 
+// A call made after the request ended can't be the request's, so a line placed
+// by time never goes after one, in its own call's group or in a later one.
+func TestLineNeverGoesAfterACallMadeSinceItsRequest(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	s.prompt("p1", "Tidy up.")
+	s.tooLong(longCall("c0", "Read", map[string]any{"file_path": "/ws/a.go"}))
+	s.ask("c1", "Bash", bash("make"))
+	s.call("c2", "Bash", bash("make"))
+	s.want("a line left out before the calls", s.read("").Items,
+		"Tidy up.", "", "1: Bash", "allowed make", "1: Bash", "no closing")
+	s.result("c2")
+	s.call("c3", "Read", map[string]any{"file_path": "/ws/a.go"})
+	s.want("with one more call", s.read("").Items,
+		"Tidy up.", "", "1: Bash", "allowed make", "2: Bash, Read", "no closing")
+}
+
+func TestLineOfACallWhoseResultIsTooLongStaysBeforeLaterCalls(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	s.prompt("p1", "Tidy up.")
+	s.call("c1", "Bash", bash("make"))
+	s.raise("Bash", bash("make"))
+	s.allow()
+	s.tooLong(resultLine("c1", stamp(), strings.Repeat("r", 8<<10)))
+	s.call("c2", "Bash", bash("make"))
+	s.want("a call after the result", s.read("").Items,
+		"Tidy up.", "1: Bash", "", "allowed make", "1: Bash", "no closing")
+}
+
+// A turn that ended without a closing message leaves its item for that in the
+// middle of the window. A later turn's line doesn't stop there.
+func TestLineStaysInItsTurnAfterOneWithNoClosing(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	s.prompt("p0", "First.")
+	s.call("c0", "Read", map[string]any{"file_path": "/ws/b.go"})
+	s.result("c0")
+	s.prompt("p1", "Tidy up.")
+	s.call("c1", "Bash", bash("make"))
+	s.call("c2", "Read", map[string]any{"file_path": "/ws/a.go"})
+	s.tooLong(longCall("c3", "Bash", bash("make")))
+	s.raise("Bash", bash("make"))
+	s.allow()
+	s.want("the first answer", s.read("").Items,
+		"First.", "1: Read", "no closing", "Tidy up.", "2: Bash, Read", "", "allowed make")
+}
+
 // A call's own result can be the line too long to read. Nothing says that it
 // was the result, so the line goes by its time, after what was left out.
 func TestLineOfACallWhoseResultIsTooLong(t *testing.T) {

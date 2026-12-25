@@ -185,18 +185,25 @@ was raised. When none or several fit, when an open call can't be compared (a
 relative `file_path` or `notebook_path`, say), or when two requests fit one
 call, the line goes after the item it follows.
 
-So does a line whose call fits when a line of the record too long to read (an
-`omitted` item) stands in that call's turn: it can hold an equal call beside a
-long text, so the request can be that one's. An omitted item doesn't count when
-a message written after the request stands between the call and it, because the
-item is then newer than the request (`omittedInTurn`). The line then stands where
-its time puts it, with its usual text. When the omitted item is before the calls,
-that's after their whole group. The group can end with the equal call, so the
-line can still stand right after a call that may not be its own, as a line that
-fits several calls can. A call's own result can be the line too long to read.
-Nothing says so, so the call's line moves from beside it to after that item.
-Every window's `items` follow this rule. The lines of a session bunki runs itself
-go by time alone, so this rule doesn't affect them.
+A line whose call fits isn't put beside it when a line of the record too long to
+read (an `omitted` item) stands in that call's turn: it can hold an equal call
+beside a long text, so the request can be that one's. An omitted item doesn't
+count when a message written after the request stands between the call and it,
+because the item is then newer than the request (`omittedInTurn`). One before the
+call always counts, so one early in a long turn keeps every later line of that
+turn from its call, however long after it the call was made.
+
+Such a line has its usual text and goes by its time (`laterPlace`): after its
+call, and before the first call or item later than the request's end, splitting
+a group when it has to. So it never stands after a call made since the request
+ended. An omitted item has no time, so the line goes after one that comes before
+any later call. A call's own result can be the line too long to read, and nothing
+says so: the call's line then moves from beside the call to after that item. The
+line can still stand right after an equal call that was made before the request
+ended and isn't its own, with nothing on it to say so, as a line that fits
+several calls can. Every window's `items` follow this rule. The lines of a session
+bunki runs itself go by their time alone (`mergeLines`), so this rule doesn't
+affect them.
 
 A call from before the window that may still wait counts too. A line that is
 its, or could be, goes ahead of the window's first item, beside none of the

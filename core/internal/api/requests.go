@@ -163,6 +163,8 @@ func placeLater(items, lines, later []pagedata.Item, calls, withLater []transcri
 	more, _ := claims(items, later, withLater, asked)
 	added := false
 	for i, ls := range more {
+		// layOut asks omittedInTurn again, but of every line: here the answer
+		// decides whether there's a line to add, so a list to give, at all.
 		if len(ls) == 1 && len(claimed[i]) == 0 && !omittedInTurn(items, calls[i].Burst, asked[ls[0].ID].At) {
 			claimed[i] = ls
 			added = true
@@ -233,20 +235,28 @@ func claims(items, lines []pagedata.Item, calls []transcript.Call, asked map[str
 
 // layOut puts the lines ahead before items, each line that alone claims a call
 // right after it, and the rest of lines among items as mergeLines does. A line
-// whose call could be in a line too long to read is one of the rest.
+// whose call could be in a line too long to read is held back from the call it
+// claims, and goes where laterPlace says. A line that's in claimed and not in
+// lines has to have passed omittedInTurn already, as placeLater's have.
 func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[int][]pagedata.Item, ahead []pagedata.Item, asked map[string]permreq.Asked) []pagedata.Item {
 	placed := map[string]bool{}
 	for _, l := range ahead {
 		placed[l.ID] = true
 	}
-	after := map[int]pagedata.Item{}
+	after := map[int][]pagedata.Item{} // the lines right after each call
+	held := map[string]string{}        // the burst of the call each line held back claims, by the line's id
 	for i, ls := range claimed {
 		// A call asks once, so with two lines at least one is another
 		// call's, a subagent's perhaps, and nothing says which.
-		if len(ls) == 1 && !omittedInTurn(items, calls[i].Burst, asked[ls[0].ID].At) {
-			after[i] = ls[0]
-			placed[ls[0].ID] = true
+		if len(ls) != 1 {
+			continue
 		}
+		if omittedInTurn(items, calls[i].Burst, asked[ls[0].ID].At) {
+			held[ls[0].ID] = calls[i].Burst
+		} else {
+			after[i] = ls
+		}
+		placed[ls[0].ID] = true
 	}
 	var rest []pagedata.Item
 	for _, l := range lines {
@@ -254,7 +264,21 @@ func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[i
 			rest = append(rest, l)
 		}
 	}
+	byBurst := map[string][]int{}
+	for i, c := range calls {
+		byBurst[c.Burst] = append(byBurst[c.Burst], i)
+	}
 	merged := mergeLines(items, rest)
+	for _, l := range lines {
+		if burst, ok := held[l.ID]; ok {
+			at, call := laterPlace(merged, l, burst, calls, byBurst)
+			if call >= 0 {
+				after[call] = append(after[call], l)
+			} else {
+				merged = slices.Insert(slices.Clone(merged), at, l)
+			}
+		}
+	}
 	if len(ahead) > 0 {
 		merged = append(ahead, merged...)
 	}
@@ -262,10 +286,6 @@ func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[i
 		return merged
 	}
 
-	byBurst := map[string][]int{}
-	for i, c := range calls {
-		byBurst[c.Burst] = append(byBurst[c.Burst], i)
-	}
 	out := make([]pagedata.Item, 0, len(merged)+2*len(after))
 	for _, it := range merged {
 		counted := byBurst[it.ID]
@@ -282,8 +302,8 @@ func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[i
 			if !slices.Contains(part.Tools, calls[i].Tool) {
 				part.Tools = append(part.Tools, calls[i].Tool)
 			}
-			if l, ok := after[i]; ok {
-				out = append(out, part, l)
+			if ls, ok := after[i]; ok {
+				out = append(append(out, part), ls...)
 				part = pagedata.Item{Kind: it.Kind}
 			}
 		}
@@ -292,6 +312,38 @@ func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[i
 		}
 	}
 	return out
+}
+
+// laterPlace finds where line l goes by its time, from the burst item with the
+// id burst on: before the first call or item with a later time, and otherwise
+// before the turn's no_closing item, or at the end. mergeLines can't tell this:
+// it knows no call's time, so it would put l under a call made after l's
+// request ended, and it stops at the no_closing item of an earlier turn. The
+// place is the one in items to put l at, with a call of -1, or, inside a burst,
+// the call in calls to put l right after. byBurst has the places in calls of
+// each burst's calls.
+func laterPlace(items []pagedata.Item, l pagedata.Item, burst string, calls []transcript.Call, byBurst map[string][]int) (at, call int) {
+	end, _ := itemTime(l)
+	from := slices.IndexFunc(items, func(it pagedata.Item) bool { return it.ID == burst })
+	for i := max(from, 0); i < len(items); i++ {
+		it := items[i]
+		if t, ok := itemTime(it); ok && t.After(end) || it.Kind == pagedata.KindNoClosing {
+			return i, -1
+		}
+		if it.Kind != pagedata.KindBurst {
+			continue
+		}
+		for n, c := range byBurst[it.ID] {
+			if !calls[c].At.After(end) {
+				continue
+			}
+			if n == 0 {
+				return i, -1
+			}
+			return 0, byBurst[it.ID][n-1]
+		}
+	}
+	return len(items), -1
 }
 
 // raisedBefore reports whether a request was raised before the first of items,
