@@ -563,8 +563,9 @@ niwa can put a line ahead of a message, so `NEXT` is looked for inside each prom
 that holds it twice counts as two. These reads ask bunki for up to 500 items, because the 40 the
 page asks for can leave out the first turns. More arrivals than sends, or fewer at the last read,
 fail step 2, each in its own words, and so does a last read that couldn't be made or that left
-out the start of the conversation. The other steps go on. A run that sent no `NEXT` has nothing
-to count.
+out the start of the conversation. The other steps go on. A `NEXT` that niwa refused isn't expected
+to arrive: the step that sent it fails and the run ends there. A run that sent no `NEXT` has
+nothing to count.
 
 Several steps pass because something is gone: a request, or the session itself at the end.
 bunki answers even when it couldn't read niwa's list, with a problem and no sessions, so such

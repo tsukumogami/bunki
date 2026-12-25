@@ -390,12 +390,14 @@ step and for the messages that are sent once more. It wants two looks in a row
 that find the end, so one first seen at the last look isn't confirmed.
 
 `NEXT` has to reach the session once each time it's sent. `next.go` counts it:
-`ready` at the person's turn after it, and `countNext` at the last read before
-`niwa stop`, so that a second delivery that comes late shows too. Both ask bunki
-for up to 500 items (`whole`), since the page's 40 can leave out the first turns.
-What is wrong goes to `answer-in-the-terminal`: too many, too few, or a last read
-that failed or left out the start. The step that sent `NEXT` goes on. With no
-`NEXT` sent nothing is counted. `TestNextArrivesOnce` takes each of these.
+`ready` right before it sends one and at the person's turn after it, and
+`countNext` at the last read before `niwa stop`, so that a second delivery that
+comes late shows too. All ask bunki for up to 500 items (`whole`), since the
+page's 40 can leave out the first turns. What is wrong goes to
+`answer-in-the-terminal`: too many, too few, or a last read that failed or left
+out the start. The step that sent `NEXT` goes on, unless niwa refused it: then
+that step fails, the run ends and no arrival is missed. With no `NEXT` sent
+nothing is counted. `TestNextArrivesOnce` takes each of these.
 
 ### What a removal has to show
 
@@ -408,8 +410,9 @@ hold the id under any name, and the folder niwa named at the start has to be
 gone. Neither lags behind niwa's answer, so only a list that can't be read is
 read again. Then bunki's list has to drop the session. The three share the 30
 seconds of `drop`; with a cleanup of up to 20 that is 50 of the 60 seconds
-`afterRetries` keeps free, so a change to one needs that sum read again. When
-one of the first two shows something left, or can't be made, the removal isn't
+`afterRetries` keeps free, so a change to one needs that sum read again. A niwa
+that takes most of the 30 to list its sessions leaves bunki's list one look, so
+a sound removal can then fail the step; it never passes an unsound one. When one of the first two shows something left, or can't be made, the removal isn't
 clean: the run says what may be left and exits 2, and doesn't look at bunki's
 list. `TestRemoval` takes each case. The tests' niwa is the stand-in behind a
 script (`removingNiwa`) that changes the list and removes the folder before a

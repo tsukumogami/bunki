@@ -374,6 +374,9 @@ func (h *hand) ready(ctx context.Context) fault {
 				h.next.before = before
 			}
 			declined = true
+			// Before one more is sent, since one too many of the last would
+			// make up for this one if it's lost.
+			h.tooMany(doc.Items)
 			h.next.sent++
 			f := h.send(ctx, next, decline)
 			if f == messageRefused {

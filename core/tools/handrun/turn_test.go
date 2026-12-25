@@ -31,6 +31,8 @@ type talk struct {
 	sent   []string
 	// take is what the session does with a message.
 	take func(text string)
+	// refusing, when set, is niwa's reason for refusing every message.
+	refusing string
 	// listing, when set, answers the next read of the list with the mark it
 	// returns, in place of mark, and may move the session on.
 	listing func() string
@@ -123,6 +125,10 @@ func (s *talk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		s.sent = append(s.sent, body.Text)
+		if s.refusing != "" {
+			answer = map[string]string{"result": refused, "reason": s.refusing}
+			break
+		}
 		s.take(body.Text)
 		answer = map[string]string{"result": delivered}
 	case strings.Contains(path, "/requests/"):
@@ -449,6 +455,54 @@ func TestNextArrivesOnce(t *testing.T) {
 		h.countNext(context.Background())
 		if got := h.results[questionStep]; got != notListed+"; "+nextMore {
 			t.Errorf("the question's step got %q, want both failures", got)
+		}
+	})
+
+	// The page's own read would show only the later of the two.
+	t.Run("twice, with a conversation longer than the page's read", func(t *testing.T) {
+		h, s := newTalk(t)
+		s.recent = 2
+		s.take = func(string) { twice(s) }
+		s.question()
+		if f := h.ready(context.Background()); f != "" || h.next.fault != nextMore {
+			t.Errorf("got %q and %q, want the session ready and %q", f, h.next.fault, nextMore)
+		}
+	})
+
+	// The total is right in the end, and yet neither arrived once.
+	t.Run("the first twice and the second lost", func(t *testing.T) {
+		h, s := newTalk(t)
+		s.take = func(string) {
+			if len(s.sent) == 1 {
+				once(s)
+			}
+		}
+		s.question()
+		if f := h.ready(context.Background()); f != "" || h.next.fault != "" {
+			t.Fatalf("got %q and %q, want the session ready", f, h.next.fault)
+		}
+		once(s)
+		s.question()
+		if f := h.ready(context.Background()); f != notReady {
+			t.Errorf("got %q, want %q", f, notReady)
+		}
+		h.countNext(context.Background())
+		if got := h.results[questionStep]; got != nextMore {
+			t.Errorf("the question's step got %q, want %q", got, nextMore)
+		}
+	})
+
+	// The step that sent it fails and ends the run; there's no arrival to miss.
+	t.Run("one niwa refuses", func(t *testing.T) {
+		h, s := newTalk(t)
+		s.refusing = "session-unreadable"
+		s.question()
+		if f := h.ready(context.Background()); f != messageRefused || h.over != messageRefused {
+			t.Errorf("got %q and the run over with %q, want %q for both", f, h.over, messageRefused)
+		}
+		h.countNext(context.Background())
+		if got := h.results[questionStep]; got != "" {
+			t.Errorf("the question's step got %q, want nothing", got)
 		}
 	})
 }
