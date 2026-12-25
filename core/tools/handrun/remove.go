@@ -13,13 +13,18 @@ type removal struct {
 	fault fault
 }
 
-const stillInUse fault = "a program was still using the session's instance when the wait for it ended"
+const (
+	stillInUse fault = "a program was still using the session's instance when the wait for it ended"
+	listUnseen fault = "niwa removed the session, but bunki-core wasn't running to show its list"
+)
 
 // remove stops and removes this run's session, and no other: niwa stop and
 // niwa cleanup get only the id this run's own dispatch returned, and with none
 // neither runs. Before each it reads the session back from niwa and goes on
 // only when the id and the name both match. A cleanup refused only because a
 // program still uses the instance is tried again for a while; nothing else is.
+// bunki-core is never started here, so with none running at the end the step
+// can't pass, and the run has to be repeated.
 func (h *hand) remove(ctx context.Context) removal {
 	if !h.dispatched {
 		return removal{clean: true, fault: "not tried: no session was started"}
@@ -88,12 +93,9 @@ func (h *hand) remove(ctx context.Context) removal {
 	}
 	h.say("niwa removed session %s", id)
 	if h.core == nil {
-		if h.startCore(ctx) != nil {
-			return removal{clean: true, fault: "niwa removed the session, but bunki-core wasn't running to show its list"}
-		}
-		// What it held when it was stopped is still there. The session is gone,
-		// so a message that stays can't wake it.
-		_ = h.takeBack(ctx)
+		// It isn't started again for this: it would send what it still holds,
+		// and nothing may be sent once the session was stopped.
+		return removal{clean: true, fault: listUnseen}
 	}
 	return removal{clean: true, fault: h.until(ctx, h.lim.drop, "bunki's list still holds the session niwa removed", func() (bool, fault) {
 		e, err := h.entry(ctx)

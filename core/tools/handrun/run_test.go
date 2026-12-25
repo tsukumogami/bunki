@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	bunkiheld "github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
 
@@ -47,6 +48,7 @@ func TestRun(t *testing.T) {
 			t.Errorf("exit %d, want %d; it printed:\n%s", code, want, b.out)
 		}
 		b.onlyOurs()
+		b.quietOnceStopped()
 		if len(b.verbs("stop")) != 1 || len(b.verbs("cleanup")) != 1 {
 			t.Errorf("the session was stopped %d times and cleaned up %d times, want one of each", len(b.verbs("stop")), len(b.verbs("cleanup")))
 		}
@@ -253,16 +255,53 @@ func TestRun(t *testing.T) {
 			strings.Contains(out, "wasn't taken back") {
 			t.Errorf("it printed:\n%s\nwant the held message taken back", out)
 		}
-		stopped := false
-		for _, c := range b.calls() {
-			switch c.Args[0] {
-			case "stop":
-				stopped = true
-			case "retask":
-				if stopped {
-					t.Errorf("niwa was run with %q after the session was stopped", c.Args)
-				}
-			}
+	})
+
+	// A third start would work here, and send the message. What is held when the
+	// second one fails is copied, since the run's folder is gone at the end.
+	t.Run("a message still held when bunki-core doesn't start again", func(t *testing.T) {
+		b := withCore(t)
+		starts, kept := filepath.Join(b.l.Root, "starts"), filepath.Join(b.l.Root, "kept")
+		b.coreBin = filepath.Join(b.l.Root, "core-that-fails-once")
+		b.write(b.coreBin, "#!/bin/sh\nprintf x >>'"+starts+"'\n"+
+			"if [ \"$(cat '"+starts+"')\" = xx ]; then\n  cp -R '"+filepath.Join(dataDir(b.work), bunkiheld.Dir)+"' '"+kept+"'\n  exit 1\nfi\n"+
+			"exec '"+bin+"' \"$@\"\n")
+		if err := os.Chmod(b.coreBin, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		b.play(&standIn{})
+		finished(t, b, b.run(context.Background()), 1)
+		if got, err := os.ReadFile(starts); err != nil || string(got) != "xx" {
+			t.Errorf("bunki-core was started %d times (%v), want twice", len(got), err)
+		}
+		files, _ := filepath.Glob(filepath.Join(kept, "*"))
+		if !slices.ContainsFunc(files, func(path string) bool {
+			data, _ := os.ReadFile(path)
+			return strings.Contains(string(data), "PING1")
+		}) {
+			t.Errorf("PING1 is in none of the held messages' files %q", files)
+		}
+		var sent []string
+		for _, call := range b.verbs("retask") {
+			sent = append(sent, call.Args[len(call.Args)-1])
+		}
+		if !slices.Equal(sent, []string{"RUN 1"}) {
+			t.Errorf("the messages were %q, want RUN 1 alone", sent)
+		}
+		const over = "bunki-core didn't start again"
+		want := map[string]string{"hold-a-message": over}
+		for _, id := range []string{"answer-a-permission-request", "send-a-message", "read-a-conversation", "interrupt-a-session",
+			"decline-with-a-message", "answer-in-the-terminal", "follow-workflow-steps", "keep-sessions-after-quitting"} {
+			want[id] = "not tried: " + over
+		}
+		const unseen = "niwa removed the session, but bunki-core wasn't running to show its list"
+		want["remove-a-session"] = unseen
+		failed(t, b, want)
+		if line := lineOf(b.record(), "- remove-a-session: "); line != "- remove-a-session: fail ("+unseen+")" {
+			t.Errorf("the record says %q", line)
+		}
+		if out := b.out.String(); !strings.Contains(out, "remove-a-session: failed: "+unseen) {
+			t.Errorf("it printed:\n%s\nwant the removal's step failed over bunki-core not running", out)
 		}
 	})
 

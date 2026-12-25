@@ -225,6 +225,24 @@ func (b *bench) onlyOurs() {
 	}
 }
 
+// quietOnceStopped fails when, after niwa was asked to stop the session, a
+// message went out or a bunki-core started. Asking niwa which form its list has
+// is the first thing a bunki-core does, and nothing this run asks of one that's
+// running has it ask again so late.
+func (b *bench) quietOnceStopped() {
+	b.t.Helper()
+	stopped := false
+	for _, c := range b.calls() {
+		switch {
+		case len(c.Args) == 0:
+		case c.Args[0] == "stop":
+			stopped = true
+		case stopped && (c.Args[0] == "retask" || c.Kind == "probe"):
+			b.t.Errorf("niwa was run with %q after it was asked to stop the session", c.Args)
+		}
+	}
+}
+
 func (b *bench) record() string {
 	data, err := os.ReadFile(filepath.Join(b.checkout, recordFile))
 	if err != nil {

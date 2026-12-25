@@ -589,10 +589,13 @@ it. It asks bunki the way the page does and only for a message the tool itself s
 to be sure that nothing is left: bunki's list was read and shows no undelivered message for the
 session, the tool's or anybody's, and bunki answered every message the tool sent. A send cut
 short can still become a held message later. When it isn't sure, it says why, stops its
-bunki-core before `niwa stop`, notes that in the record and still removes the session. After the
-removal it starts bunki-core again, to show that its list drops the session, and takes back what
-is left. When it is sure, the same bunki-core runs on to the end, since one that was there all
-along shows more.
+bunki-core before `niwa stop`, notes that in the record and still removes the session. When it is
+sure, the same bunki-core runs on to the end and shows that its list drops the session.
+
+The tool never starts bunki-core again once it has asked for the stop, because a bunki-core that
+starts sends what it still holds. When none is running after the removal, step 12 can't be
+checked: the tool says so, records the step as failed, and the run has to be repeated. A message
+still held then is removed with the run's folder.
 
 A program that starts with every session, such as one that archives it, can still be using
 the instance when the cleanup runs, and niwa then refuses. The tool waits for that one

@@ -390,9 +390,15 @@ still try the message again, as the same plain `niwa retask --json -- <id> <text
 when a withdrawal failed, the list or the held messages couldn't be read, a
 message this run didn't send is held for the session, or bunki never answered one
 of this run's own. The reason is printed, `remove` stops bunki-core before
-`niwa stop`, and the record notes that. After the cleanup `remove` starts
-bunki-core again and calls `takeBack` once more; the session is gone by then, so
-a message that stays can't wake it. When it's sure, bunki-core runs on.
+`niwa stop`, and the record notes that. When it's sure, bunki-core runs on.
+
+Once `niwa stop` has been asked for, bunki-core is never started again: it looks
+at its held messages every second, so a new start could send one after the stop.
+With none running after the cleanup, because `remove` stopped it or because it
+failed to start again in an earlier step, nothing can show that bunki's list
+drops the session. The run says so, `remove-a-session` is recorded as failed for
+that reason, and the run has to be repeated. A message still held then goes with
+the run's folder, which is removed as the run ends.
 
 A signal (`SIGINT`, `SIGTERM` or `SIGHUP`) ends the steps through `untilSignal`,
 and `carryOut` still removes the session, under a context the signal doesn't

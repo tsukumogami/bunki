@@ -23,12 +23,11 @@ import (
 // from the read just before.
 type holder struct {
 	holding
-	t        *testing.T
-	b        *bench
-	mu       sync.Mutex
-	reads    int
-	asked    int  // withdrawals
-	afterEnd bool // they come after the removal, not before the stop
+	t     *testing.T
+	b     *bench
+	mu    sync.Mutex
+	reads int
+	asked int // withdrawals
 }
 
 // holding is what a holder starts with.
@@ -37,7 +36,7 @@ type holding struct {
 	// replies are the answers to the first withdrawals; the ones after them
 	// succeed. The message is gone after a 404.
 	replies []statusError
-	noList  bool // the list can't be read until the session is removed
+	noList  bool // the list can't be read
 	message int  // the status a message is answered with, or cut for no answer
 }
 
@@ -47,7 +46,6 @@ const cut = -1
 func (s *holder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	removed := len(s.b.verbs("cleanup")) > 0
 	answer := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/api/session":
@@ -58,11 +56,12 @@ func (s *holder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(s.message)
 	case r.Method == http.MethodGet && r.URL.Path == "/api/tasks":
-		if removed {
-			s.list.Tasks = nil
-		} else if s.noList {
+		if s.noList {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
+		}
+		if len(s.b.verbs("cleanup")) > 0 {
+			s.list.Tasks = nil
 		}
 		s.reads++
 		n := 0
@@ -74,8 +73,8 @@ func (s *holder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(s.list)
 	case r.Method == http.MethodDelete:
 		s.asked++
-		if stopped := len(s.b.verbs("stop")) > 0; stopped != s.afterEnd {
-			s.t.Errorf("a message was withdrawn with the session stopped: %v, want %v", stopped, s.afterEnd)
+		if len(s.b.verbs("stop")) > 0 {
+			s.t.Error("a message was withdrawn after the session was stopped")
 		}
 		reply := statusError{code: http.StatusOK}
 		if len(s.replies) > 0 {
@@ -121,13 +120,15 @@ func (s *holder) each(keep func(task string, m *pagedata.Held) bool) {
 }
 
 // standInCore has the run start a program that prints base as bunki-core
-// prints its address, and ends when its input does. As it first ends it copies
-// the log of niwa's calls to the file whose path is returned.
+// prints its address, and ends when its input does. Each start shows in niwa's
+// calls, by the question bunki-core itself asks first. As it first ends it
+// copies the log of those calls to the file whose path is returned.
 func standInCore(t *testing.T, b *bench, h *hand, base string) string {
 	t.Helper()
 	ended := filepath.Join(b.l.Root, "calls-when-core-ended")
 	h.coreBin = filepath.Join(b.l.Root, "stand-in-core")
-	b.write(h.coreBin, "#!/bin/sh\necho '"+base+"#code'\ncat >/dev/null\n"+
+	b.write(h.coreBin, "#!/bin/sh\n'"+filepath.Join(b.l.NiwaDir, "niwa")+"' sessions --json bunki-version-probe >/dev/null 2>&1\n"+
+		"echo '"+base+"#code'\ncat >/dev/null\n"+
 		"[ -e '"+ended+"' ] || cat '"+b.l.CallsLog()+"' >'"+ended+"'\nexit 0\n")
 	if err := os.Chmod(h.coreBin, 0o700); err != nil {
 		t.Fatal(err)
@@ -139,7 +140,7 @@ func standInCore(t *testing.T, b *bench, h *hand, base string) string {
 // TestTakeBack removes a session bunki may still hold a message for. What
 // comes of the withdrawal never keeps the removal from following, and unless
 // it's sure that nothing is left to send, bunki-core has ended before niwa
-// stops the session.
+// stops the session, and isn't started again.
 func TestTakeBack(t *testing.T) {
 	const other = "d-0000someoneelse"
 	listed := func(task, state, text string) pagedata.TaskEntry {
@@ -186,12 +187,13 @@ func TestTakeBack(t *testing.T) {
 		b.out.forget()
 		return b, h, server.URL + "/"
 	}
-	removed := func(t *testing.T, b *bench, r removal) {
+	removed := func(t *testing.T, b *bench, r removal, want fault) {
 		t.Helper()
-		if !r.clean || r.fault != "" {
-			t.Errorf("got %+v, want the session removed; it printed:\n%s", r, b.out)
+		if !r.clean || r.fault != want {
+			t.Errorf("got %+v, want the session removed and the fault %q; it printed:\n%s", r, want, b.out)
 		}
 		b.onlyOurs()
+		b.quietOnceStopped()
 		if s, c := len(b.verbs("stop")), len(b.verbs("cleanup")); s != 1 || c != 1 || len(b.verbs("retask")) != 0 {
 			t.Errorf("niwa was asked for %v, want one stop and one cleanup", b.calls())
 		}
@@ -254,7 +256,11 @@ func TestTakeBack(t *testing.T) {
 				}
 			}
 			b.out.forget()
-			removed(t, b, h.remove(context.Background()))
+			want := listUnseen
+			if c.says == "" {
+				want = ""
+			}
+			removed(t, b, h.remove(context.Background()), want)
 			if s.asked != c.asked {
 				t.Errorf("bunki was asked to withdraw %d times, want %d", s.asked, c.asked)
 			}
@@ -268,8 +274,8 @@ func TestTakeBack(t *testing.T) {
 			if !strings.Contains(out, c.says) {
 				t.Errorf("it printed:\n%s\nwant %q", out, c.says)
 			}
-			if h.core == nil || h.core == first {
-				t.Error("bunki-core wasn't stopped and started again")
+			if h.core != nil {
+				t.Error("a bunki-core is running after the removal")
 			}
 			if len(h.notes) != 1 || !strings.Contains(h.notes[0], "was stopped before the session was") {
 				t.Errorf("the record's notes are %q, want one on bunki-core's stop", h.notes)
@@ -286,16 +292,15 @@ func TestTakeBack(t *testing.T) {
 		})
 	}
 
-	// It's asked once it runs, since its next start would send the message.
+	// Its next start would send the message, so there is none.
 	t.Run("a bunki-core that wasn't running", func(t *testing.T) {
-		s := &holder{afterEnd: true, holding: holding{list: pagedata.TaskList{
-			HeldElsewhere: apart(dispatchID, pagedata.HeldWaiting, "PING1"),
-		}}}
+		s := &holder{holding: holding{list: ownHeld}}
 		b, h, base := setUp(t, s)
 		standInCore(t, b, h, base)
-		removed(t, b, h.remove(context.Background()))
-		if s.asked != 1 || len(h.notes) != 0 {
-			t.Errorf("bunki was asked to withdraw %d times, want once; the notes are %q", s.asked, h.notes)
+		removed(t, b, h.remove(context.Background()), listUnseen)
+		if h.core != nil || s.reads != 0 || s.asked != 0 || len(h.notes) != 0 {
+			t.Errorf("bunki-core runs: %v; it was asked for %d lists and %d withdrawals, want none; the notes are %q",
+				h.core != nil, s.reads, s.asked, h.notes)
 		}
 	})
 }
