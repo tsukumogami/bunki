@@ -9,8 +9,8 @@
 #   failure, and the file left out for test-published-install.sh to name.
 #
 # The check itself refuses to run outside GitHub Actions. What it does with a
-# folder that lacks a file is tried here with a PATH that has no gh, before
-# anything it would install.
+# folder that lacks a file is tried here as if on Actions: it stops at the
+# missing file, before it installs anything.
 #
 # Usage: read-published-release_test.sh
 set -euo pipefail
@@ -125,7 +125,7 @@ checks() {
   mkdir -p "$work/temp"
   : > "$work/summary"
   code=0
-  env GITHUB_ACTIONS=true GH_TOKEN=not-real GITHUB_REPOSITORY=example/repo GITHUB_STEP_SUMMARY="$work/summary" \
+  env GITHUB_ACTIONS=true GH_TOKEN=not-real GITHUB_STEP_SUMMARY="$work/summary" \
     RUNNER_TEMP="$work/temp" "$here/test-published-install.sh" "$2" > "$work/out" 2>&1 || code=$?
   ends 1
   grep -Fq "$1" "$work/out" || fail "it doesn't say '$1': $(cat "$work/out")"

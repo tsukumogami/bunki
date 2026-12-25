@@ -9,7 +9,8 @@
 #   0  GitHub answered
 #   3  GitHub answered that there's no such thing (404), which no second try
 #      changes
-#   1  no try got an answer
+#   1  no try got an answer, or none that the caller's --jq filter took: a
+#      filter that calls error() has the read tried again
 #
 # Between tries it waits READ_GITHUB_WAITS seconds, one number per wait, so
 # there is one try more than there are numbers. A try is stopped after

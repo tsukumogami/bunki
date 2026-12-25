@@ -1,6 +1,6 @@
 # Releases
 
-Read this before cutting a release, or changing a release workflow, `install.sh`, the Homebrew cask, the apt repository or the tsuku recipe. The package commands are in [CLAUDE.md](../../CLAUDE.md#build-and-test), and what `install.sh` must keep the same as the app and the guides is in [install-docs.md](install-docs.md). Read the newest `Published install` run before the cut and again after publishing: [ci.md](ci.md) says why.
+Read this before cutting a release, or changing a release workflow, `install.sh`, the Homebrew cask, the apt repository or the tsuku recipe. The package commands are in [CLAUDE.md](../../CLAUDE.md#build-and-test), and what `install.sh` must keep the same as the app and the guides is in [install-docs.md](install-docs.md). Read the newest `Published install` run before the cut and again after publishing: [ci.md](ci.md) says how to read it.
 
 ## Cutting a release
 

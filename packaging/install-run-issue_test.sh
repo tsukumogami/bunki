@@ -73,7 +73,7 @@ if [ -n "$label" ]; then
   exit 0
 fi
 if [ -n "$body" ]; then
-  [ ! -e "$GH_STORE/refuse-writes" ] || { echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; }
+  [ ! -e "$GH_STORE/refuse-writes" ] || { printf '{"status":"403"}'; echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; }
   if [ -n "$title" ]; then
     echo "issue" >> "$GH_STORE/writes"
     jq --arg t "$title" --arg b "$body" --argjson n "$now" \

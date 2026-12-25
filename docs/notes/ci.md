@@ -91,7 +91,8 @@ be read, which it says in those words. A release or README that GitHub answers
 is missing isn't that; the install check then fails and names it.
 
 Whoever cuts a release reads the newest run of this workflow twice: before the
-release is cut, and again after it's published, when the run that follows the
+release is cut, since a broken installer or download would reach whoever installs
+the new one too, and again after it's published, when the run that follows the
 Release workflow has ended. No issue tells them about that second run, since only
 the daily run writes one.
 

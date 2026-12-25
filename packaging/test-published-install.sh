@@ -6,11 +6,12 @@
 # The command comes from the README at that release's tag, not from this
 # checkout: main's README names the next release from its version bump until
 # that release is out. read-published-release.sh reads both from GitHub first,
-# in a step of its own, so this never fails for want of those two. The command
-# makes downloads of its own, and one that fails is a failed install. When it
-# found no release, or no README at its tag, this fails naming that. The
-# command runs in an empty environment, so none of install.sh's BUNKI_
-# overrides can be set. The tools come through their own real installers.
+# in a step of its own, so this never fails because those reads did. When
+# GitHub answered that there's no release, or no README at its tag, the folder
+# lacks that file and this fails naming it. The README's command makes downloads
+# of its own, and one that fails is a failed install. It runs in an empty
+# environment, so none of install.sh's BUNKI_ overrides can be set. The tools
+# come through their own real installers.
 #
 # It passes when the command exits 0, reports the app at that release and
 # niwa, koto, shirabe and the plugin as installed, and the installed app opens
@@ -30,9 +31,9 @@
 # no duration fails the check.
 #
 # It installs bunki on the machine, so it runs on GitHub Actions only. It
-# needs gh, node 22 or later, and GH_TOKEN, a token that can read the
-# repository. The command gets that token as GITHUB_TOKEN: a runner's shared
-# address runs into GitHub's limit for release lookups made without one.
+# needs node 22 or later and GH_TOKEN, a read-only token, which the command
+# gets as GITHUB_TOKEN: a runner's shared address runs into GitHub's limit for
+# release lookups made without one.
 #
 # Usage: test-published-install.sh <the folder read-published-release.sh filled>
 set -euo pipefail

@@ -57,8 +57,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/install-run-issue.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
+# The empty line matters: gh prints GitHub's answer to a refused write with no
+# line end, and Actions reads ::error:: only at the start of a line.
 fail() {
-  echo "::error::$*"
+  printf '\n::error::%s\n' "$*"
   exit 1
 }
 
