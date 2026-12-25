@@ -49,8 +49,8 @@ there, one started since, in one fresh read, so a request is held without
 waiting for a whole niwa listing. The table counts every change to the set
 it holds (`Table.Changes`: a request or a question held, and one ended however
 it ends, answered, declined, replaced, dropped or closed by readings), and `GET
-/api/changes` answers that count as `{"schema":"bunki.changes/v1","seq":N}`,
-0 without a hook socket, reading nothing else. The page reads it every second
+/api/changes` answers that count, with `permreq.Hosted`'s added when there is one, as
+`{"schema":"bunki.changes/v1","seq":N}`, 0 with neither, reading nothing else. The page reads it every second
 (`CHANGE_CHECK_MS` in `ui/src/App.tsx`, one read at a time, a short read
 rather than one held open, since Chromium's six connections per host are
 shared by every window) and, when it
