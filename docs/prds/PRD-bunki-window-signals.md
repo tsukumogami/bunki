@@ -148,7 +148,9 @@ Words used below:
   koto answers each read within 1 second and no more than 20 trees are shown.
   When koto takes longer, a change that names a session bunki shows takes at most
   1 second plus the time of the reads it needs. The tree of a named session is
-  read before the others, those already queued included. A change whose
+  read before the others, those already queued included. When reads that are
+  already running hold up the one a change needs, the time they still take is
+  added. A change whose
   announcement names nothing bunki can place, such as a question from a session
   that has just been created, takes at most 5 seconds plus the time to read
   every tree shown, two at a time. While bunki isn't hearing, an announcement
@@ -163,7 +165,9 @@ Words used below:
   niwa to look for the four kinds only: after an announcement; to show something
   for the first time (a window or conversation opened, a session newly listed or
   newly stopped, a question's raiser newly named); when the person presses
-  Refresh; again after a read that failed, as today or less often; for the reads
+  Refresh; again after a read that failed, as today or less often; when a file
+  koto keeps for something shown has moved and no announcement accounts for it
+  within 10 seconds, at most once a minute for each thing; for the reads
   in R14 and R15; and for the slow check in R8. It also runs R18's command when
   bunki starts, and when the koto it would run has become another file. What bunki starts for something else
   (niwa's listing and lineage at most once a minute, the lease for a person who's
