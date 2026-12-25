@@ -266,7 +266,16 @@ type CallFact struct {
 
 `done` and `failed` never come from `Call.Done`, which `endCalls` also sets when the next
 turn starts with no result there. The reader keeps the result's own mark in a field of its
-own. A notice names its call by the harness's id. The page judges `running` by the
+own. An unknown command starts a turn as well, so a call still at work then becomes
+`unknown`. A result or a notice that comes later wins over `unknown`.
+
+One thing is open. In a session bunki hosts, a person's no goes to the harness as
+`user_reject`, and one given because nobody was there or time ran out as `config`. What mark
+either leaves in the record isn't known. If one leaves none, its call would read "Failed"
+beside bunki's own line that it was refused. The first step finds out and writes down what
+the row then says.
+
+A notice names its call by the harness's id. The page judges `running` by the
 session's mark, which it has from the same store, so the words change in the draw that
 changes the mark, and no fact has two origins. `origins.go` lists the new fields as the
 harness's.
@@ -334,6 +343,11 @@ the route changes that in `watch`. When a record is replaced the conversation is
 again and shows what the new one holds. The pane keeps the open row's words and state from
 the page's memory, beside the sentence that its output can't be had.
 
+Kept items last as long as some window has the conversation open. When none does, the
+store's entry goes, and the table of calls with it. A session that leaves the list while
+its conversation is open, removed or dismissed, keeps its items there under today's words
+for that.
+
 ### Agents
 
 The loop looks at a session's agents only while a window has its conversation open.
@@ -382,9 +396,9 @@ was last written more than 5 seconds after that end, by the times the files and 
 give and not by when bunki looked, it's `working` again. The files' layout and all these
 marks are the harness's own and undocumented, so each step that reads them first checks
 its rules against recorded sessions, and writes down what it found in
-`docs/notes/core-sessions.md`. Reading couldn't settle whether the record of a session
-bunki started itself gives calls the same ids. The first step checks that before anything
-rests on it.
+`docs/notes/core-sessions.md`. Every id used here comes from the record, for a session
+bunki started itself too, so nothing rests on the ids in such a session's stream. The first
+step looks up the fields in the record of a session that another program hosts.
 
 In the store, `agents/<session>` is a new kind of value with its own origins.
 `talk/<session>/<agent>` is a `Talk` like a session's. Both have to be known to `covered`,
