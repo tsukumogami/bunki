@@ -5,11 +5,22 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 )
+
+// setsArgs reports whether e, the left side of an assignment, is a command's
+// arguments or one of them.
+func setsArgs(e ast.Expr) bool {
+	if at, ok := e.(*ast.IndexExpr); ok {
+		e = at.X
+	}
+	of, ok := e.(*ast.SelectorExpr)
+	return ok && of.Sel.Name == "args"
+}
 
 // TestCommands goes through every niwa command this program can run or ask its
 // bunki-core to run. A new one, or a new option on one of these, fails here
@@ -60,6 +71,12 @@ func TestCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	found := map[string]bool{}
+	// These start a program: this run's bunki-core, go, git, niwa and koto.
+	// The two that read a niwa command's arguments give them on unchanged.
+	starts := map[string]int{}
+	knownStarts := map[string]int{"startCore": 1, "build": 1, "checkCheckout": 1, "call": 1, "readVersions": 1}
+	readsArgs := []string{"call", "act"}
+	starters := []string{"exec.Command", "exec.CommandContext", "os.StartProcess", "syscall.Exec", "syscall.ForkExec", "syscall.StartProcess"}
 	for _, file := range files {
 		if !strings.HasSuffix(file.Name(), ".go") || strings.HasSuffix(file.Name(), "_test.go") {
 			continue
@@ -74,9 +91,23 @@ func TestCommands(t *testing.T) {
 				name = fn.Name.Name
 			}
 			ast.Inspect(decl, func(n ast.Node) bool {
+				if set, ok := n.(*ast.AssignStmt); ok && file.Name() != "commands.go" && slices.ContainsFunc(set.Lhs, setsArgs) {
+					t.Errorf("%s changes a command's arguments in %q", file.Name(), name)
+				}
+				if of, ok := n.(*ast.SelectorExpr); ok {
+					if of.Sel.Name == "args" && file.Name() != "commands.go" && !slices.Contains(readsArgs, name) {
+						t.Errorf("%s uses a command's arguments in %q, which this test doesn't know", file.Name(), name)
+					}
+					if pkg, ok := of.X.(*ast.Ident); ok && slices.Contains(starters, pkg.Name+"."+of.Sel.Name) {
+						starts[name]++
+					}
+				}
 				made, ok := n.(*ast.CompositeLit)
 				if !ok {
 					return true
+				}
+				if of, ok := made.Type.(*ast.SelectorExpr); ok && of.Sel.Name == "Cmd" {
+					starts[name]++
 				}
 				kind := made.Type
 				if list, ok := kind.(*ast.ArrayType); ok {
@@ -94,6 +125,10 @@ func TestCommands(t *testing.T) {
 	}
 	if len(found) != len(known) {
 		t.Errorf("commands are built in %v, want each of the %d functions this test knows", found, len(known))
+	}
+
+	if !maps.Equal(starts, knownStarts) {
+		t.Errorf("programs are started in %v, want %v", starts, knownStarts)
 	}
 
 	// bunki's own code runs one of them, so what's printed for it is held to

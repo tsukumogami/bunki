@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	bunkiheld "github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
 
 // holder answers in bunki-core's place with messages held. Every read of the
@@ -36,7 +38,11 @@ type holding struct {
 	// succeed. The message is gone after a 404.
 	replies []statusError
 	noList  bool // the list can't be read until the session is removed
+	message int  // the status a message is answered with, or cut for no answer
 }
+
+// cut is a connection closed before the answer.
+const cut = -1
 
 func (s *holder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
@@ -46,6 +52,11 @@ func (s *holder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/api/session":
 		answer(map[string]string{"credential": "stand-in"})
+	case s.message != 0 && r.Method == http.MethodPost && r.URL.Path == "/api/tasks/"+dispatchID+"/messages":
+		if s.message == cut {
+			panic(http.ErrAbortHandler)
+		}
+		w.WriteHeader(s.message)
 	case r.Method == http.MethodGet && r.URL.Path == "/api/tasks":
 		if removed {
 			s.list.Tasks = nil
@@ -109,8 +120,26 @@ func (s *holder) each(keep func(task string, m *pagedata.Held) bool) {
 	}
 }
 
+// standInCore has the run start a program that prints base as bunki-core
+// prints its address, and ends when its input does. As it first ends it copies
+// the log of niwa's calls to the file whose path is returned.
+func standInCore(t *testing.T, b *bench, h *hand, base string) string {
+	t.Helper()
+	ended := filepath.Join(b.l.Root, "calls-when-core-ended")
+	h.coreBin = filepath.Join(b.l.Root, "stand-in-core")
+	b.write(h.coreBin, "#!/bin/sh\necho '"+base+"#code'\ncat >/dev/null\n"+
+		"[ -e '"+ended+"' ] || cat '"+b.l.CallsLog()+"' >'"+ended+"'\nexit 0\n")
+	if err := os.Chmod(h.coreBin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { h.stopCore() })
+	return ended
+}
+
 // TestTakeBack removes a session bunki may still hold a message for. What
-// comes of the withdrawal never keeps the removal from following.
+// comes of the withdrawal never keeps the removal from following, and unless
+// it's sure that nothing is left to send, bunki-core has ended before niwa
+// stops the session.
 func TestTakeBack(t *testing.T) {
 	const other = "d-0000someoneelse"
 	listed := func(task, state, text string) pagedata.TaskEntry {
@@ -172,7 +201,7 @@ func TestTakeBack(t *testing.T) {
 		name  string
 		serve holding
 		asked int    // withdrawals
-		says  string // "" for no word of a failure, or of a message left
+		says  string // why it isn't sure, or "" when it is
 	}{
 		{"one waiting for the turn's end", holding{list: ownHeld}, 1, ""},
 		{"one handed back, and one held beside it", holding{list: pagedata.TaskList{
@@ -208,25 +237,51 @@ func TestTakeBack(t *testing.T) {
 		{"one bunki can't let go of", holding{list: ownHeld, replies: []statusError{{500, "held-not-kept"}}}, 1, failed + "bunki-core answered 500"},
 		{"a list that can't be read", holding{list: ownHeld, noList: true}, 0, failed + "bunki's list of sessions couldn't be read"},
 		{"held messages bunki couldn't read", holding{list: pagedata.TaskList{HeldUnreadable: true}}, 0, failed + "bunki couldn't read its held messages"},
+		{"a message bunki never answered", holding{message: cut}, 0, "never answered"},
+		{"a message bunki answered with an error", holding{message: http.StatusInternalServerError}, 0, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := &holder{holding: c.serve}
 			b, h, base := setUp(t, s)
-			h.core = &core{base: base}
+			ended := standInCore(t, b, h, base)
+			if err := h.startCore(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			first := h.core
+			if c.serve.message != 0 {
+				if f := h.send(context.Background(), "PING2", now); f != notSent {
+					t.Errorf("sending gave %q, want %q", f, notSent)
+				}
+			}
+			b.out.forget()
 			removed(t, b, h.remove(context.Background()))
 			if s.asked != c.asked {
 				t.Errorf("bunki was asked to withdraw %d times, want %d", s.asked, c.asked)
 			}
 			out := b.out.String()
-			if c.says != "" && !strings.Contains(out, c.says) {
+			if c.says == "" {
+				if h.core != first || strings.Contains(out, "is stopped before") || len(h.notes) != 0 {
+					t.Errorf("it printed:\n%s\nand noted %q, want the same bunki-core running throughout", out, h.notes)
+				}
+				return
+			}
+			if !strings.Contains(out, c.says) {
 				t.Errorf("it printed:\n%s\nwant %q", out, c.says)
 			}
-			if c.says == "" && (strings.Contains(out, failed) || strings.Contains(out, "didn't send")) {
-				t.Errorf("it printed:\n%s\nwant no word of a failure", out)
+			if h.core == nil || h.core == first {
+				t.Error("bunki-core wasn't stopped and started again")
 			}
-			// A failure is in the record too.
-			if noted := strings.Contains(strings.Join(h.notes, "\n"), "couldn't be taken back"); noted != strings.HasPrefix(c.says, failed) {
-				t.Errorf("the record's notes are %q", h.notes)
+			if len(h.notes) != 1 || !strings.Contains(h.notes[0], "was stopped before the session was") {
+				t.Errorf("the record's notes are %q, want one on bunki-core's stop", h.notes)
+			}
+			calls, err := fixture.ReadCalls(ended)
+			if err != nil || len(calls) == 0 {
+				t.Fatalf("niwa's calls as bunki-core ended: %v, %v", calls, err)
+			}
+			for _, call := range calls {
+				if len(call.Args) > 0 && (call.Args[0] == "stop" || call.Args[0] == "cleanup") {
+					t.Errorf("niwa had been run with %q when bunki-core ended", call.Args)
+				}
 			}
 		})
 	}
@@ -237,15 +292,80 @@ func TestTakeBack(t *testing.T) {
 			HeldElsewhere: apart(dispatchID, pagedata.HeldWaiting, "PING1"),
 		}}}
 		b, h, base := setUp(t, s)
-		h.coreBin = filepath.Join(b.l.Root, "stand-in-core")
-		b.write(h.coreBin, "#!/bin/sh\necho '"+base+"#code'\nexec cat >/dev/null\n")
-		if err := os.Chmod(h.coreBin, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { h.stopCore() })
+		standInCore(t, b, h, base)
 		removed(t, b, h.remove(context.Background()))
 		if s.asked != 1 || len(h.notes) != 0 {
 			t.Errorf("bunki was asked to withdraw %d times, want once; the notes are %q", s.asked, h.notes)
 		}
 	})
+}
+
+// TestHoldEndsTheRun hands the held message back in each of the step's two
+// waits, before the command is let go and after.
+func TestHoldEndsTheRun(t *testing.T) {
+	const mine, beside, elsewhere = "with the session", "beside it", "of a session shown as gone"
+	for _, c := range []struct {
+		name, reason, place string
+		after               bool // the command was let go
+		want                fault
+		says                string
+	}{
+		{"refused at once", "session-unreadable", mine, false, messageRefused, ": session-unreadable\n"},
+		{"refused after the turn", "busy-at-turn-end", beside, true, messageRefused, ": busy-at-turn-end\n"},
+		{"unread at once", bunkiheld.ReasonUnreadable, elsewhere, false, answerUnread, ""},
+		{"unread after the turn", bunkiheld.ReasonUnreadable, mine, true, answerUnread, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBench(t)
+			b.clock = newHandClock()
+			h, err := newHand(b.tool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.session = session{task: dispatchID, id: sessionID, path: b.instancePath()}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				answer := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+				switch r.Method + " " + r.URL.Path {
+				case "POST /api/session":
+					answer(map[string]string{"credential": "stand-in"})
+				case "POST /api/tasks/" + dispatchID + "/messages":
+					answer(map[string]string{"result": held})
+				case "GET /api/tasks/" + dispatchID + "/conversation":
+					answer(pagedata.Conversation{Status: pagedata.StatusOK})
+				case "GET /api/tasks":
+					own := pagedata.TaskEntry{ID: dispatchID, Name: dispatchID, Mark: pagedata.MarkWorking}
+					back := pagedata.Held{ID: "m1", State: pagedata.HeldReturned, Text: "PING1", Reason: c.reason}
+					list := pagedata.TaskList{}
+					switch {
+					case c.after && !h.has("release", 1):
+						own.Held = &pagedata.Held{ID: "m1", State: pagedata.HeldWaiting, Text: "PING1"}
+					case c.place == mine:
+						own.Held = &back
+					case c.place == beside:
+						list.HeldBeside = []pagedata.HeldTask{{ID: dispatchID, Name: dispatchID, Held: back}}
+					default:
+						list.HeldElsewhere = []pagedata.HeldTask{{ID: dispatchID, Name: dispatchID, Held: back}}
+					}
+					list.Tasks = []pagedata.TaskEntry{own}
+					answer(list)
+				default:
+					t.Errorf("bunki-core was asked %s %s", r.Method, r.URL)
+				}
+			}))
+			t.Cleanup(server.Close)
+			standInCore(t, b, h, server.URL+"/")
+			if err := h.startCore(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if f := h.hold(context.Background()); f != c.want || h.over != c.want {
+				t.Errorf("the step gave %q and the run %q, want %q for both", f, h.over, c.want)
+			}
+			if h.has("release", 1) != c.after {
+				t.Errorf("the command was let go: %v, want %v", !c.after, c.after)
+			}
+			if out := b.out.String(); !strings.Contains(out, c.says) {
+				t.Errorf("it printed:\n%s\nwant bunki's reason", out)
+			}
+		})
+	}
 }

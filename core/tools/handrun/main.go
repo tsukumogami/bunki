@@ -7,8 +7,8 @@
 // folder of its own, dispatches one session through niwa with the arguments
 // bunki passes, and drives it through that bunki-core's own routes. Only the
 // session it started is ever sent to, stopped or removed, by the id niwa gave
-// it. Each niwa command is printed before it runs, and the first thing niwa
-// refuses ends the steps.
+// it. Each niwa command is printed before it first runs, and the first thing
+// niwa refuses ends the steps.
 //
 // Exit 0 is every step passed, 1 a step failed, and 2 anything else: it
 // couldn't run the steps, a signal ended them, it couldn't write the record, or

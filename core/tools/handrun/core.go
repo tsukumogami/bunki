@@ -254,6 +254,10 @@ func (h *hand) send(ctx context.Context, text, mode string) fault {
 		Reason string `json:"reason"`
 	}
 	if err := h.task(ctx, http.MethodPost, "/messages", map[string]string{"text": text, "mode": mode}, &answer); err != nil {
+		var status *statusError
+		if !errors.As(err, &status) {
+			h.unanswered = true
+		}
 		return notSent
 	}
 	switch {

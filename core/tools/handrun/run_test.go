@@ -99,6 +99,12 @@ func TestRun(t *testing.T) {
 			strings.Index(out, "named "+namePrefix) > strings.Index(out, "started session "+sessionID) {
 			t.Errorf("it printed:\n%s\nwant the name, then the id with the command that removes it, and never the calling session's id", out)
 		}
+		// Nothing was held at the end, so bunki-core ran on through the removal:
+		// each start prints what it reads with.
+		if _, removal, ok := strings.Cut(b.out.String(), "removing session "); !ok || strings.Contains(removal, "bunki-core reads with") ||
+			strings.Contains(removal, "bunki-core is stopped") {
+			t.Errorf("it printed:\n%s\nwant the same bunki-core running to the end", b.out)
+		}
 		for _, c := range b.calls() {
 			key := slices.Contains(c.Env, callerKey+"=stand-in-key")
 			ours := c.Args[0] == "dispatch" || c.Args[0] == "stop" || c.Args[0] == "cleanup"
@@ -169,6 +175,42 @@ func TestRun(t *testing.T) {
 			}
 			if out := b.out.String(); !strings.Contains(out, ": session-unreadable\n") {
 				t.Errorf("it printed:\n%s\nwant the reason niwa gave", out)
+			}
+		})
+	}
+
+	// bunki-core asks niwa for the held message by itself, once the command has
+	// ended. Its answer changes a second after RUN 1, as above.
+	for _, c := range []struct {
+		name, answer string
+		want         fault
+	}{
+		{"a held message niwa refuses", refusing("session-unreadable"), messageRefused},
+		{"a held message whose answer can't be read", "not an answer", answerUnread},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := withCore(t)
+			b.play(&standIn{takes: func(_ *standIn, text string) bool {
+				if text == "RUN 1" {
+					time.Sleep(time.Second)
+					b.answer("retask.stdout.txt", c.answer)
+					b.answer("retask.exit.txt", "1")
+				}
+				return text == "PING1"
+			}})
+			finished(t, b, b.run(context.Background()), 1)
+			want := map[string]string{"hold-a-message": string(c.want)}
+			for _, id := range []string{"answer-a-permission-request", "send-a-message", "read-a-conversation", "interrupt-a-session",
+				"decline-with-a-message", "answer-in-the-terminal", "follow-workflow-steps", "keep-sessions-after-quitting"} {
+				want[id] = "not tried: " + string(c.want)
+			}
+			failed(t, b, want)
+			var sent []string
+			for _, call := range b.verbs("retask") {
+				sent = append(sent, call.Args[len(call.Args)-1])
+			}
+			if !slices.Equal(sent, []string{"RUN 1", "PING1"}) {
+				t.Errorf("the messages were %q, want RUN 1 and then PING1 once", sent)
 			}
 		})
 	}

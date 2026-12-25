@@ -29,7 +29,13 @@ func (h *hand) remove(ctx context.Context) removal {
 	}
 	id := h.session.id
 	h.say("removing session %s", id)
-	h.takeBack(ctx)
+	if !h.takeBack(ctx) {
+		// Running on, it could send that message once the session is stopped,
+		// and niwa would wake the session for it.
+		h.say("this run's bunki-core is stopped before the session is")
+		h.notes = append(h.notes, "bunki may still have held a message for the session, so this run's bunki-core was stopped before the session was.")
+		h.stopCore()
+	}
 
 	if listed, err := h.confirmed(ctx); err != nil {
 		return h.leave(ctx, unlisted(err, "nothing was stopped"), refusal{}, false)
@@ -85,8 +91,9 @@ func (h *hand) remove(ctx context.Context) removal {
 		if h.startCore(ctx) != nil {
 			return removal{clean: true, fault: "niwa removed the session, but bunki-core wasn't running to show its list"}
 		}
-		// It wasn't there to be asked before.
-		h.takeBack(ctx)
+		// What it held when it was stopped is still there. The session is gone,
+		// so a message that stays can't wake it.
+		_ = h.takeBack(ctx)
 	}
 	return removal{clean: true, fault: h.until(ctx, h.lim.drop, "bunki's list still holds the session niwa removed", func() (bool, fault) {
 		e, err := h.entry(ctx)

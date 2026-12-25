@@ -66,6 +66,7 @@ type hand struct {
 	asked      []int
 	allowed    map[int]bool
 	sent       []string // every message bunki was asked to send or hold
+	unanswered bool     // bunki gave no answer to one of them
 	results    map[int]fault
 	over       fault // why no further step is tried
 	unread     fault // what the look being taken couldn't read, or ""
@@ -411,16 +412,25 @@ func prompts(items []pagedata.Item, text string) int {
 // waitReply waits for the session to answer text. A request that shows
 // meanwhile is one nobody asked for, so it's denied.
 func (h *hand) waitReply(ctx context.Context, text string) fault {
+	return h.waitReplyOr(ctx, text, func() fault { return "" })
+}
+
+// waitReplyOr is waitReply that also ends with the fault or gives, asked at
+// each look that finds no reply.
+func (h *hand) waitReplyOr(ctx context.Context, text string, or func() fault) fault {
 	return h.until(ctx, h.lim.reply, h.noReply(text), func() (bool, fault) {
 		doc, err := h.conversation(ctx)
 		if err != nil {
-			return false, ""
+			return false, or()
 		}
 		if doc.Card != nil && !h.known(doc.Card) {
 			h.answer(ctx, doc.Card.ID, "deny")
 			return false, strange
 		}
-		return got(doc.Items, text), ""
+		if got(doc.Items, text) {
+			return true, ""
+		}
+		return false, or()
 	})
 }
 
@@ -589,12 +599,15 @@ func (h *hand) hold(ctx context.Context) fault {
 	// until niwa answers that the session is busy.
 	if f := h.until(ctx, h.lim.reply/4, "the message wasn't still held after the restart", func() (bool, fault) {
 		e, err := h.entry(ctx)
-		return err == nil && e != nil && e.Held != nil && e.Held.State == pagedata.HeldWaiting && e.Held.Text == text && !h.has("ended", 1), ""
+		if err == nil && e != nil && e.Held != nil && e.Held.State == pagedata.HeldWaiting && e.Held.Text == text && !h.has("ended", 1) {
+			return true, ""
+		}
+		return false, h.handedBack(ctx, text)
 	}); f != "" {
 		return f
 	}
 	h.release(1)
-	return h.waitReply(ctx, text)
+	return h.waitReplyOr(ctx, text, func() fault { return h.handedBack(ctx, text) })
 }
 
 // restartCore stops bunki-core, runs between, and starts it again.
