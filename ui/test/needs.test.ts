@@ -562,6 +562,7 @@ test("a later read that's slow keeps the last needs, and marks them old only onc
   // Each cycle's request ends still reading.
   let marked = false;
   while (!marked) {
+    assert.ok(clock.now - answeredAt < 2 * NEEDS_OLD_MS, "the page stopped asking");
     await clock.advance(1000);
     if (!reads.pending().includes("a")) {
       continue;

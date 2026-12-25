@@ -183,8 +183,9 @@ read the window says so instead of showing an empty list.
   followed by each top session at its turn that has no item, newest first,
   with its mark, name and age, uncounted and selectable. A session at its
   turn that has a listed session above it shows nowhere in the band. A top
-  session at its turn with an item, or whose tree's read failed, shows as a
-  tree (R8, R13), never under "Turn ended" as well. The home view shows the same part after its list.
+  session at its turn with an item shows as a tree (R8), never under "Turn
+  ended" as well; one whose tree's read failed and that has no item shows under
+  "Turn ended" (R13). The home view shows the same part after its list.
 - **R11. Nothing is inferred.** No item comes from conversation text, a
   closing line, a session's name, or a mark other than Waiting on you.
 - **R12. Live.** The page reads every tree each cycle: every 5 seconds, or up
@@ -209,8 +210,8 @@ read the window says so instead of showing an empty list.
   incomplete", with "Some sessions' questions can't be read." as the hover
   text and in the heading's name. A read koto is still at isn't a failed one:
   while a tree's first read is, the ending is "· reading" ("Some sessions'
-  questions are still being read."), and once a tree's last answer is over 20
-  seconds old and its next is still being read, "· may be old" ("Some
+  questions are still being read."), and once a tree's last answer came over 20
+  seconds ago and its next is still being read, "· may be old" ("Some
   sessions' questions may be out of date."). Only the first of the three that
   holds shows, and the heading stays on one line. With nothing to count,
   there's no 0: the band says the ending's sentence. When a tree's next read
@@ -226,9 +227,9 @@ read the window says so instead of showing an empty list.
   A need raised on another machine is not shown and not counted, and no text
   in the window says it covers other machines.
 - **R17. Before the first answer.** Until every tree has had one read answer,
-  fail or run past 3 seconds, the band shows "Waiting on you" with no count
-  and the line "Reading needs...", and the home view's line shows only "N
-  working".
+  fail or turn out slow (it runs past 3 seconds, or finds both slots taken
+  twice), the band shows "Waiting on you" with no count and the line "Reading
+  needs...", and the home view's line shows only "N working".
 
 ### Non-functional
 
@@ -246,9 +247,9 @@ read the window says so instead of showing an empty list.
 - **R20. koto stays apart.** Any change koto needs is a general read any
   program can use; no file in koto's repository mentions bunki.
 - **R21. koto versions.** With a koto whose answer doesn't give R14's
-  distinction, every tree shows "This session's needs can't be read. Update
-  koto to read them." in place of R13's line, and the count carries R13's
-  ending.
+  distinction, every tree with an item shows "This session's needs can't be
+  read. Update koto to read them." in place of R13's line, and the heading
+  carries R13's ending.
 - **R22. Words and signals.** Every word a person reads says "session", never
   "task". Nothing reaches the person outside the window: no notification,
   sound or badge. Gold colours the band while it has an item, and its items;
@@ -280,17 +281,18 @@ read the window says so instead of showing an empty list.
 - [ ] AC7 (R10). A session at its turn with a listed session above it shows
   nowhere in the band or the home view's list; a top session at its turn with
   an open need shows as a tree with that need, not under "Turn ended".
-- [ ] AC8 (R13). With koto's session store made unreadable, every tree shows
-  "This session's needs can't be read.", the band doesn't show "Nothing is
-  waiting on you.", and the band count and the home view's line end with "·
-  incomplete". Restoring the store brings the needs back within 10
+- [ ] AC8 (R13). With koto's session store made unreadable, every tree with an
+  item shows "This session's needs can't be read.", the band doesn't show
+  "Nothing is waiting on you.", and the band's heading and the home view's line
+  end with "· incomplete". Restoring the store brings the needs back within 10
   seconds.
 - [ ] AC9 (R13). With a fake koto that, for one of two trees, exits
   unexpectedly, prints a non-JSON answer, or never ends (one run each, the
   last with a short limit), that tree shows the can't-be-read line and its harness wait, and the
   other tree's needs and count share are unchanged.
-- [ ] AC10 (R13). With no koto on the search path, every tree shows the
-  can't-be-read line.
+- [ ] AC10 (R13). With no koto on the search path, every tree with an item
+  shows the can't-be-read line, and with no item in any tree the band says
+  "Some sessions' questions can't be read." and shows no count.
 - [ ] AC11 (R14). With the store readable, a top session that never wrote to
   koto shows no needs and no error line.
 - [ ] AC12 (R2). A tree holding, all waiting on the person, one open ask, one
@@ -349,8 +351,8 @@ read the window says so instead of showing an empty list.
 - [ ] AC26 (R20). `git grep -i bunki` in koto's repository after any koto
   change this feature makes finds nothing.
 - [ ] AC27 (R21). With a fake koto answering the old way (the same refusal for
-  an unreadable store and an unknown session), every tree shows "This
-  session's needs can't be read. Update koto to read them."
+  an unreadable store and an unknown session), every tree with an item shows
+  "This session's needs can't be read. Update koto to read them."
 - [ ] AC28 (R22). The words test, the core word check, the notification lint
   and the gold lint pass over the new views.
 - [ ] AC29 (R23). A rendered band test tabs to every heading, item and "Turn

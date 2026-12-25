@@ -143,7 +143,7 @@ func (r *sharedReads[A]) start(l lined[A], waited bool) *sharedRead[A] {
 			delete(r.reads, key)
 			slow := time.Since(sr.began) >= r.slow
 			if slow {
-				// No request that joined the read was still waiting for it.
+				// The requests that joined it have had a 202, but for one just ending.
 				sr.given, sr.restUntil = false, time.Now().Add(r.rest)
 			}
 			if r.keep > 0 && (slow || waited) {

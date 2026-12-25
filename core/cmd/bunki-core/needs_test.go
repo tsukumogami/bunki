@@ -360,7 +360,7 @@ func TestNeedsFixtures(t *testing.T) {
 		began := time.Now()
 		f := <-e.fetchNeeds(context.Background(), e.ids[task])
 		if f.err != nil || f.status != http.StatusAccepted || f.took > 4*time.Second {
-			t.Fatalf("the first request = %d (%v) after %s, want 202 within 4s", f.status, f.err, f.took)
+			t.Fatalf("the first request = %d %q (%v) after %s, want 202 within 4s", f.status, f.doc.Status, f.err, f.took)
 		}
 		for f.status == http.StatusAccepted && time.Since(began) < 20*time.Second {
 			time.Sleep(100 * time.Millisecond)

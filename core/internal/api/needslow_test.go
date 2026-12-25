@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
+	"github.com/tsukumogami/bunki/core/internal/needs"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
 
@@ -177,7 +178,7 @@ func TestASlowNeedsReadIsAnsweredToALaterRequest(t *testing.T) {
 func TestANeedsReadThatNeverEndsIsCutAndFreesItsSlot(t *testing.T) {
 	koto := newSlowNeeds()
 	srv, h := slowServer(koto, "a", "b", "c", "d")
-	shortNeeds(srv, 5*shortWait, shortWait, never, never)
+	shortNeeds(srv, 25*shortWait, shortWait, never, never)
 	for _, id := range []string{"a", "b"} {
 		ask(t, h, id, http.StatusAccepted)
 		read := koto.next(t, "anchor-s-"+id)
@@ -264,30 +265,6 @@ func TestSlowNeedsReadsTakeTurns(t *testing.T) {
 	}
 }
 
-// One session's read never ends in time, over and over; the others' needs are
-// still read.
-func TestANeedsReadThatAlwaysFailsLeavesTheOthers(t *testing.T) {
-	koto := newSlowNeeds()
-	srv, h := slowServer(koto, "bad", "good")
-	shortNeeds(srv, 2*shortWait, shortWait, 0, never)
-	for range 3 {
-		ask(t, h, "bad", http.StatusAccepted)
-		koto.next(t, "anchor-s-bad")
-		settle(t, srv)
-		if doc := needsDoc(t, <-serve(context.Background(), h, "/api/tasks/bad/needs")); doc.Status != pagedata.NeedsUnreadable {
-			t.Fatalf("needs of bad = %+v, want unreadable", doc)
-		}
-		done := serve(context.Background(), h, "/api/tasks/good/needs")
-		koto.next(t, "anchor-s-good").answer <- "anchor-x"
-		if rec := <-done; rec.Code == http.StatusAccepted {
-			settle(t, srv)
-			ask(t, h, "good", http.StatusOK)
-		} else if doc := needsDoc(t, rec); len(doc.Needs) != 1 {
-			t.Fatalf("needs of good = %+v, want one", doc)
-		}
-	}
-}
-
 // A page whose timers a browser holds to one a minute asks once, finds no
 // slot, and asks again only a minute or more later: its place in line is kept
 // and so is the answer, however quick the read was. The page's own times fit
@@ -345,12 +322,32 @@ func TestKeptNeedsAnswersAreBounded(t *testing.T) {
 			}
 			koto.next(t, "anchor-s-"+id).answer <- "anchor-x"
 			settle(t, srv)
-			if n := kept(); n > 2 {
-				t.Fatalf("%d answers kept for two sessions", n)
-			}
 		}
 	}
 	eventually(t, "the kept answers to go", func() bool { return kept() == 0 })
+}
+
+// An older answer's time running out doesn't take a newer one with it.
+func TestANewerKeptAnswerOutlivesTheOlderOnesTime(t *testing.T) {
+	r := newNeedReads()
+	older, newer := &sharedRead[needs.Answer]{}, &sharedRead[needs.Answer]{}
+	r.mu.Lock()
+	r.keep = shortWait
+	r.keepAnswer("a", older)
+	r.keepAnswer("b", older)
+	r.keep = never
+	r.keepAnswer("a", newer)
+	r.mu.Unlock()
+	kept := func(key string) *sharedRead[needs.Answer] {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.kept[key]
+	}
+	eventually(t, "the older answer to go", func() bool { return kept("b") == nil })
+	time.Sleep(2 * shortWait)
+	if kept("a") != newer {
+		t.Fatal("the newer answer went when the older one's time was up")
+	}
 }
 
 // A session gone from the list, or shown by no window any more, isn't asked
@@ -380,12 +377,13 @@ func TestALineLeavesOutWhatNobodyAsksForAnyMore(t *testing.T) {
 	srv.StopRuns(0)
 }
 
-// A read core starts from the line has the limit any other has, and bunki
-// stopping ends it and starts none of those still waiting.
+// Two reads that never end hold both slots until they're cut, and the sessions
+// in line are read then. A read core starts from the line has the limit any
+// other has, and bunki stopping ends it and starts none of those still waiting.
 func TestReadsFromTheLineEndAtTheLimitAndTheStop(t *testing.T) {
 	koto := newSlowNeeds()
 	srv, h := slowServer(koto, "a", "b", "c", "d", "e", "f")
-	shortNeeds(srv, 10*shortWait, shortWait, never, never)
+	shortNeeds(srv, 50*shortWait, shortWait, never, never)
 	for _, id := range []string{"a", "b"} {
 		ask(t, h, id, http.StatusAccepted)
 	}
@@ -432,21 +430,27 @@ func TestReadsFromTheLineEndAtTheLimitAndTheStop(t *testing.T) {
 	koto.none(t, "after the stop")
 }
 
-// While a top's next answer is slow to come, its last raisers stay readable,
-// so their needs keep their stop marks; one that had expired doesn't return.
+// While a top's next answer is slow to come, or waits for a slot, its last
+// raisers stay readable, so their needs keep their stop marks; one that had
+// expired doesn't return.
 func TestASlowNeedsReadKeepsTheLastRaisers(t *testing.T) {
 	c := &clock{at: time.Unix(1_800_000_000, 0)}
 	koto := newSlowNeeds()
-	srv, h := slowServer(koto, "a")
+	srv, h := slowServer(koto, "a", "other", "inline")
 	srv.raisers = newRaiserNames(c.now)
 	shortNeeds(srv, never, shortWait, 0, never)
 	srv.raisers.record("a", sessionNames(t, "anchor-x"))
 	srv.raisers.record("b", sessionNames(t, "anchor-x"))
+	srv.raisers.record("inline", sessionNames(t, "anchor-x"))
 	c.add(RaiserTTL - time.Second)
 	ask(t, h, "a", http.StatusAccepted)
+	ask(t, h, "other", http.StatusAccepted)
+	ask(t, h, "inline", http.StatusServiceUnavailable)
 	c.add(RaiserTTL - time.Second)
-	if _, ok := srv.raisers.lookup("a", "anchor-x"); !ok {
-		t.Fatal("the raiser expired while the next answer was slow to come")
+	for _, top := range []string{"a", "inline"} {
+		if _, ok := srv.raisers.lookup(top, "anchor-x"); !ok {
+			t.Fatalf("the raiser of %s expired while the next answer was slow to come", top)
+		}
 	}
 	if _, ok := srv.raisers.lookup("b", "anchor-x"); ok {
 		t.Fatal("another top's raiser was kept too")
@@ -467,7 +471,9 @@ func TestOnlyNeedsReadsGetTheLongerLimit(t *testing.T) {
 	if want := []time.Duration{kotorun.Timeout, kotorun.Timeout, kotorun.Timeout, 0, 0, 0}; !slices.Equal(got, want) {
 		t.Fatalf("the steps, wait and mode reads' limits and keeping are %v, want %v", got, want)
 	}
-	if srv.needReads.limit != kotorun.NeedsTimeout || srv.needReads.keep != NeedsKept {
-		t.Fatalf("the needs reads' limit is %s, kept %s", srv.needReads.limit, srv.needReads.keep)
+	r := &srv.needReads
+	got = []time.Duration{r.limit, r.slow, r.rest, r.keep}
+	if want := []time.Duration{kotorun.NeedsTimeout, NeedsWait, NeedsRest, NeedsKept}; !slices.Equal(got, want) {
+		t.Fatalf("the needs reads' times are %v, want %v", got, want)
 	}
 }

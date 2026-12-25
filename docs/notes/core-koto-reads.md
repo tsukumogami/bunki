@@ -156,8 +156,9 @@ wrong one. The needs answer carries them as `needs.Answer.Raisers`, each
 once in koto's order, never in the document. The raiser-name map
 (`core/internal/api/raisers.go`) records, under the top's task id, each
 raiser name an `ok` needs read of that top returned, with the time, before
-the document is written; a needs read that isn't `ok` records nothing and
-renews nothing. The route looks `{name}` up by equality under that top and
+the document is written; a needs read that ended and isn't `ok` records
+nothing and renews nothing, while a 202 or a 503 renews the names not yet
+expired. The route looks `{name}` up by equality under that top and
 hands koto the stored `SessionName`, never the request's string; a name
 not recorded for that top, named under another top only, or last named 20
 seconds ago or more (`RaiserTTL`, over twice the page's longest needs cycle)

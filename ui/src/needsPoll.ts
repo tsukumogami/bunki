@@ -26,9 +26,8 @@ export const NEEDS_IN_FLIGHT = 2;
 // NEEDS_RETRY_MS is how long after a busy answer (503) a read is asked again,
 // once, within its cycle.
 export const NEEDS_RETRY_MS = 1000;
-// NEEDS_OLD_MS is how old a session's last answer gets, while its next one is
-// slow to come, before the page says it may be out of date. A koto that takes
-// 5 seconds answers more often than that, so the words don't come and go.
+// NEEDS_OLD_MS is how long ago a session's last answer came, while its next
+// one is slow, before the page says it may be out of date.
 export const NEEDS_OLD_MS = 20_000;
 
 // needsCycle is how long a cycle whose reads ran for readMs lasts, from its

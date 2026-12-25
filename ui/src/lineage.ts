@@ -672,8 +672,8 @@ const GROUP_RANK: Record<Stop, number> = { holding: 0, not_holding: 1, none: 2 }
 //
 // A tree is in the band when it has an item, and only then: a read that
 // failed, said update koto or left needs unread never puts a tree in the
-// band or takes one out (bunki#178). It ends the count with "some can't be
-// read" and is a note under a tree that is in the band; a failed tree keeps
+// band or takes one out (bunki#178). It ends the count with "incomplete"
+// and is a note under a tree that is in the band; a failed tree keeps
 // its harness waits, and a held read its last good needs. A top session at
 // its turn whose tree isn't in the band is under "Turn ended" when its
 // wait's kind is one of TURN_ENDED_KINDS; a session at its turn below a

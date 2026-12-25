@@ -353,7 +353,10 @@ test("a tree whose needs can't be read says so under its items, and the count an
   for (const [read, trouble] of [[{ state: "failed" }, TROUBLES.some_unreadable], [{ state: "reading" }, TROUBLES.some_reading], [old, TROUBLES.some_old]] as [TreeRead, { ending: string; why: string }][]) {
     await mounted(views(doc([task("lone")]), answered([WS]), new Map([["lone", read]])), async (root) => {
       const b = band(root);
-      assert.equal(one(byClass(b, "band-heading"), "heading").textContent, `Waiting on you · ${trouble.ending}`);
+      const h = one(byClass(b, "band-heading"), "heading");
+      const homeHeading = one(byClass(home(root), "home-heading"), "home heading");
+      assert.equal(h.textContent, `Waiting on you · ${trouble.ending}`);
+      assert.deepEqual([h.getAttribute("title"), h.getAttribute("aria-label"), homeHeading.getAttribute("aria-label")], [trouble.why, `Waiting on you. ${trouble.why}`, `Waiting on you. ${trouble.why}`]);
       assert.equal(part(b, "band-empty"), trouble.why);
       assert.equal(b.hasClass("band-waiting"), false);
       assert.equal(part(home(root), "home-counts"), `1 working · ${trouble.ending}`);

@@ -20,10 +20,13 @@ marked failed for that. A cycle lasts four times as long as its reads took,
 at least 5 seconds (`NEEDS_CYCLE_MS`) and at most 7 (`NEEDS_CYCLE_MAX_MS`),
 since each read runs koto over the whole session store: few trees are read
 every 5 seconds, many less often (bunki#215). A busy answer is asked again
-once in its cycle. A second one, or a 202 (koto is still reading, bunki#358),
-leaves a session with no answer yet `reading`, and marks a last good answer
-over 20 seconds old (`NEEDS_OLD_MS`) `held: "slow"`; a koto that takes 5
-seconds answers more often, so that mark doesn't come and go. A failed or
+once in its cycle. A second one, a 202 (koto is still reading, bunki#358), or
+no answer within the page's 4 seconds (bunki-core can wait for niwa's listing
+before its own 3 seconds begin) leaves a session with no answer yet `reading`,
+and marks a last good answer that came over 20 seconds ago (`NEEDS_OLD_MS`)
+`held: "slow"`. With a few sessions a koto that takes 5 seconds answers more
+often than that; with about nine or more, which share the two slots, the mark
+can come and go. A failed or
 `update_koto` read keeps the last good answer, marked `held`, and a partial
 one the last whole read's needs, so a read's trouble never moves a row
 (bunki#178). bunki-core answers a needs request from the last task-list
@@ -73,9 +76,12 @@ in `Band.tsx`): " · incomplete" while any tree failed or left needs unread, "
 · reading" while any tree's first read is still going, and " · may be old"
 while any tree's answer is held slow. The ending's full sentence is the
 heading's hover text and part of its accessible name. The heading keeps one
-line and ends in an ellipsis when it's too long, so the rows below never move
-as an ending comes or goes: each ending has to fit 240 px with a count of 12,
-the rail's room beside a 15 px scrollbar, and the widest take 238. A tree
+line and ends in an ellipsis when it's too long, so while there's a count the
+rows below don't move as an ending comes or goes: each ending has to fit 240 px
+with a count of 12, the rail's room beside a 15 px scrollbar, and the widest
+take 238. With no count, the sentence under the heading takes a second line (16
+px) in the rail for "reading" and "may be old", and beside a scrollbar for
+"incomplete", and what's below moves by it. A tree
 whose read is only slow gets no line of its own. Until every top session's
 needs have answered once, or are known to be slow, the band says "Reading
 needs..." and shows no count. With nothing to count it shows no count either,

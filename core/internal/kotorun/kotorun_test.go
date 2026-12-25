@@ -425,7 +425,7 @@ func TestEachReadKillsTheGroupAtTheTimeLimit(t *testing.T) {
 				// Its own limit is too long to wait for, so ctx ends first; the
 				// kill is the same.
 				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, time.Second)
+				ctx, cancel = context.WithTimeout(ctx, Timeout)
 				defer cancel()
 			}
 			_, err := read.run(Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}, ctx, mustDir(t, cleanTemp(t)))

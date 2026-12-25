@@ -127,10 +127,11 @@ can't be read."
 
 koto lists the questions waiting on you by going through its whole store, so
 that read slows down as the store grows. bunki-core lets it run for up to 30
-seconds, two at a time, and the window shows the questions once it ends. Until
-then "Waiting on you" ends with "reading", or with "may be old" when the last
-answer is over 20 seconds old; "incomplete" means a read failed. Every other
-koto read is cut at 3 seconds.
+seconds, two at a time, and the window shows the questions once it ends.
+"Waiting on you" ends with "reading" while a session's first read goes on, and
+with "may be old" when a later one does and the last answer came over 20
+seconds ago; "incomplete" means a read failed. Every other koto read is cut at
+3 seconds.
 
 It needs niwa 0.49.0 or later. With an older niwa, or none on its `PATH`, the
 page says so and doesn't offer to start a session. It needs koto 0.56.0 or

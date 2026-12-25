@@ -165,7 +165,7 @@ export function getSteps(fetchFn: Fetch, id: string): Promise<Result<Steps>> {
 
 // NeedsResult is a needs read's result. busy means both of the core's needs
 // slots were taken and it answered 503 at once; the read can be asked again.
-// reading means koto is still at it (a 202), and a later ask gets its answer.
+// reading means it isn't done, by a 202 or by no answer in time: ask later.
 export type NeedsResult = Result<Needs> | { ok: false; reason: "busy" | "reading" };
 
 export function needsPath(id: string): string {
@@ -180,8 +180,8 @@ export async function getNeeds(fetchFn: Fetch, id: string): Promise<NeedsResult>
     reading = resp.status === 202;
     return resp;
   };
-  const r = await readOrBusy<Needs>(noting, needsPath(id), "bunki.needs/v1", FETCH_TIMEOUT_MS, true);
-  return reading ? { ok: false, reason: "reading" } : r;
+  const r = await readTimed<Needs>(noting, needsPath(id), "bunki.needs/v1", FETCH_TIMEOUT_MS, true);
+  return reading || (!r.ok && r.reason === "timeout") ? { ok: false, reason: "reading" } : r;
 }
 
 // WaitResult is a wait read's result. busy means every one of the core's
