@@ -17,14 +17,18 @@ var answerable = []struct {
 	name     string
 	readings []seen
 	taken    bool
+	// cardOnly leaves out the question's card, which an unreadable reading
+	// starts counting again.
+	cardOnly bool
 }{
-	{"a miss", []seen{{1, left}}, false},
-	{"a miss, then a wait", []seen{{1, left}, {2, waits}}, true},
-	{"a miss, then a wait inside the gap", []seen{{1, left}, {1.5, waits}}, true},
-	{"a miss, then a late wait that started after it", []seen{{1, left}, {1.5, left}, {1.2, waits}}, true},
-	{"a miss, then a late wait that started before it", []seen{{2, left}, {1, waits}}, false},
-	{"a miss, a wait, then a miss", []seen{{1, left}, {2, waits}, {3, left}}, false},
-	{"a miss, a wait, a miss, then a wait", []seen{{1, left}, {2, waits}, {3, left}, {4, waits}}, true},
+	{"a miss", []seen{{1, left}}, false, false},
+	{"a miss, then an unreadable reading inside the gap", []seen{{1, left}, {1.5, unclear}}, false, true},
+	{"a miss, then a wait", []seen{{1, left}, {2, waits}}, true, false},
+	{"a miss, then a wait inside the gap", []seen{{1, left}, {1.5, waits}}, true, false},
+	{"a miss, then a late wait that started after it", []seen{{1, left}, {1.5, left}, {1.2, waits}}, true, false},
+	{"a miss, then a late wait that started before it", []seen{{2, left}, {1, waits}}, false, false},
+	{"a miss, a wait, then a miss", []seen{{1, left}, {2, waits}, {3, left}}, false, false},
+	{"a miss, a wait, a miss, then a wait", []seen{{1, left}, {2, waits}, {3, left}, {4, waits}}, true, false},
 }
 
 // observeAll hands rs, readings of session s1, to tb in their order.
@@ -72,6 +76,9 @@ func TestCardAnswerAfterReadings(t *testing.T) {
 func TestQuestionAnswerAfterReadings(t *testing.T) {
 	picks := []Pick{{Question: 0, Options: []int{0}}, {Question: 1, Options: []int{0}}}
 	for _, tc := range answerable {
+		if tc.cardOnly {
+			continue
+		}
 		t.Run(tc.name, func(t *testing.T) {
 			tb, path := table(t)
 			_, q := askTable(t, tb, path, twoAsked)
@@ -113,24 +120,26 @@ func TestClosedCardRefusesAnswer(t *testing.T) {
 	}
 }
 
-// A second request doesn't push out a card whose request a wait showed is still
-// open, and does replace it once a later reading sees it end.
-func TestReopenedCardKeepsItsPlace(t *testing.T) {
+// The record says a session waits, not on which request. A wait after a miss may
+// be the session's next request's, whose hook hasn't connected yet, so that
+// request still replaces the held one. The held one is then gone: an answer to
+// it is refused, and its hook is told nothing.
+func TestNextRequestReplacesReopenedCard(t *testing.T) {
 	tb, path := table(t)
 	first := raise(t, path, "s1", "Bash", `{"command":"ls"}`)
 	id := waitCard(t, tb, "d1")
-	at := gaps(time.Now())
-	tb.Observe("s1", at(1), false, true)
-	tb.Observe("s1", at(2), true, false)
-	waitConnClosed(t, raise(t, path, "s1", "Bash", `{"command":"pwd"}`))
-	if c := tb.Card("d1"); c == nil || c.ID != id {
-		t.Fatalf("card %+v, want the first request's still", c)
+	observeAll(tb, []seen{{1, left}, {2, waits}})
+	raise(t, path, "s1", "Bash", `{"command":"pwd"}`)
+	if got := readAnswer(t, first); got != "" {
+		t.Fatalf("the first hook read %q, want nothing", got)
 	}
-	tb.Observe("s1", at(3), false, true)
-	raise(t, path, "s1", "Bash", `{"command":"date"}`)
-	waitConnClosed(t, first)
-	waitCard(t, tb, "d1")
-	if c := tb.Card("d1"); c == nil || c.Text != "date" {
+	if c := tb.Card("d1"); c == nil || c.Text != "pwd" {
 		t.Fatalf("card %+v, want the next request's", c)
+	}
+	if got := tb.ApplyAnswer("d1", id, true, ""); got != AnswerEnded {
+		t.Fatalf("ApplyAnswer = %q, want %q", got, AnswerEnded)
+	}
+	if ls := tb.Lines("d1"); len(ls) != 1 || ls[0].Outcome != pagedata.OutcomeEndedInSession {
+		t.Fatalf("lines %+v, want the first ended in the session", ls)
 	}
 }

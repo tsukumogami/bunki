@@ -24,10 +24,11 @@
 // order, when one read is held up while a later one finishes: one that
 // started before the newest taken never counts toward the two, and a
 // permission wait that started before the last that counted sets nothing
-// back. A second request for a session replaces a held one marked ended,
-// closing the old connection unanswered; one arriving while the held request
-// isn't marked ended is closed unanswered, so a forged request can't push a
-// real card out.
+// back. A second request for a session replaces a held one that a counted
+// reading has seen out of waiting, closing the old connection unanswered, even
+// when a wait has cleared the mark since: that wait may be the second
+// request's own. One arriving before any such reading is closed unanswered, so
+// a forged request can't push out a card whose session never left waiting.
 //
 // A message niwa delivers to a session whose request bunki holds ends the
 // session's prompt; Decline then ends the request as declined, closing its
@@ -137,7 +138,7 @@ const (
 // The outcomes ApplyAnswer and AnswerQuestion give besides applied.
 const (
 	// AnswerEnded: the request isn't the task's current one any more, or
-	// a reading has marked it ended in the session.
+	// it's marked ended in the session.
 	AnswerEnded = "ended"
 	// AnswerNotDelivered: the write to the hook failed, so the request
 	// stands in the session.
@@ -178,11 +179,15 @@ type request struct {
 	// handed is when Card first handed the request out; readings started
 	// before it don't count.
 	handed time.Time
-	// ended is set once a counted reading saw the session's record out of
+	// ended is set when a counted reading saw the session's record out of
 	// waiting, and cleared when a permission wait sets misses back. While
-	// it's set, an answer is refused and a new request for the session may
-	// replace this one.
+	// it's set, an answer is refused.
 	ended bool
+	// seenOut is set with ended and never cleared, so a new request for the
+	// session may replace this one. A wait can't clear it, since the record
+	// doesn't say which request waits: it may be the new one, whose hook
+	// hasn't reached bunki yet.
+	seenOut bool
 	// misses counts the readings in a row with no permission wait.
 	misses int
 	// counted is when the last reading that counted toward an end started;
@@ -432,10 +437,11 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 		return
 	}
 	old := t.bySession[in.SessionID]
-	if old != nil && !old.ended {
-		// The harness asks one request at a time, and no reading has seen
-		// the held one end, so this one isn't the session's real next
-		// request; the held one keeps its card.
+	if old != nil && !old.seenOut {
+		// The harness asks one request at a time, and no counted reading has
+		// seen the session out of waiting since the held one's card was shown,
+		// so this one isn't the session's real next request; the held one
+		// keeps its card.
 		t.mu.Unlock()
 		return
 	}
@@ -563,7 +569,9 @@ func (t *Table) Observe(sessionID string, at time.Time, permission, out bool) {
 	if permission {
 		// A late wait still breaks the row when it started after the miss
 		// that counted: dropping it would close the card one reading early.
-		// The request still waits, so its card takes an answer again.
+		// The wait is taken as this request's, so its card can be answered
+		// again. It may be the session's next request's instead, which
+		// replaces this one once its hook connects (seenOut).
 		if !at.Before(r.counted) {
 			r.ended, r.misses = false, 0
 		}
@@ -576,7 +584,7 @@ func (t *Table) Observe(sessionID string, at time.Time, permission, out bool) {
 	}
 	r.counted = at
 	if out {
-		r.ended = true
+		r.ended, r.seenOut = true, true
 	}
 	r.misses++
 	if r.misses < closeMisses {
@@ -716,8 +724,8 @@ func (t *Table) Decline(taskID, id string) bool {
 
 // ApplyAnswer answers request id of task taskID, allowing it or denying it,
 // and gives "" when the answer reached the hook, AnswerEnded when id isn't
-// the task's current request or a reading has marked it ended in the
-// session, AnswerNotShown when it allows a shortened request and shown
+// the task's current request or it's marked ended in the session,
+// AnswerNotShown when it allows a shortened request and shown
 // isn't the ShownDigest of the request's whole text, or AnswerNotDelivered
 // when the write to the hook failed. A person allows only what they could
 // read in full, and the page sends the digest of the text it showed, so a
@@ -745,9 +753,9 @@ func (t *Table) ApplyAnswer(taskID, id string, allow bool, shown string) string 
 		}
 	}
 	if r == nil || r.ended {
-		// A request a reading saw end in the session is no longer
-		// standing, so it isn't answered; the next reading or the
-		// session's next request closes it.
+		// A request marked ended isn't answered. The next counted miss or
+		// the session's next request closes it, or a permission wait clears
+		// the mark.
 		t.mu.Unlock()
 		return AnswerEnded
 	}

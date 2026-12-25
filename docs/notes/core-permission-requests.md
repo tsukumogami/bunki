@@ -117,7 +117,7 @@ meant for it, warns when the request touches bunki's
 own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
 which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":...}`
 with reason `ended`, `not_delivered` or `not_shown`: `ended` when the request isn't the
-task's current one or a reading has marked it ended in the session,
+task's current one or is marked ended in the session,
 `not_delivered` when the write to the hook failed, `not_shown` when an
 allow for a shortened request doesn't carry `shown_sha256`, the SHA-256 in
 lowercase hex of the text the card showed, equal to the whole text's
@@ -150,11 +150,15 @@ two. One reading out of `waiting`
 marks the request ended in the session, and an answer to it is then
 refused as ended, with nothing written to the hook and no line. A permission
 wait that starts the count again clears the mark too, so a card that stays on
-the page takes an answer (bunki#333). Two in a row with no permission
+the page takes an answer (bunki#333). The record doesn't say which request
+waits, so that wait may be the session's next request's, raised after the held
+one was answered in the terminal: until the next one's hook connects, the old
+card takes an answer that settles nothing. Two in a row with no permission
 wait, an unreadable reading counting, close the card and the hook's
 connection unanswered. A second connection for a held session is closed
-unanswered unless the held request is marked ended at that moment; then it
-replaces it, closing the old connection unanswered. A request that ends leaves one line
+unanswered unless a counted reading has seen the held request's session out of
+`waiting`, whether or not a wait has cleared the mark since; then it replaces
+it, closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
 `outcome` `allowed`, `denied`, `declined`, `ended_in_session` or, for a question,
 `answered`, and time; three more outcomes, `refused` with a `reason`,
