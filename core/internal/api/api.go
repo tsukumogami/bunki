@@ -473,6 +473,12 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}})
 		return
 	}
+	release, ok := s.reserve(w, task.Entry.ID, body.Text)
+	if !ok {
+		done()
+		return
+	}
+	defer release()
 	pending := ""
 	if s.requests != nil {
 		pending = s.requests.Pending(task.Entry.ID)

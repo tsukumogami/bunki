@@ -1,24 +1,32 @@
 // Package held keeps the messages a person asked bunki to send when a task's
 // turn ends, and delivers them.
 //
-// Each held message is one owner-only JSON file, <data dir>/held/<task id>.json,
-// written through appdata: a temporary file, synced, renamed into place. A
-// task has at most one; a second message is appended to it after a blank
-// line. Every read-modify-write of a task's file holds that task's mutex for
-// the write only, never across a niwa call, so text added while a delivery is
-// in flight goes into the file's pending field and is never lost to it.
+// Each task's held messages are one owner-only JSON file, <data dir>/held/<task
+// id>.json, written through appdata: a temporary file, synced, renamed into
+// place. A task has at most two: one held for its turn's end, waiting, being
+// sent or delivered, and one bunki handed back, which it never sends by
+// itself. Each has an id. Text held while a message waits is appended to it
+// after a blank line, under the id it has. Text handed back while an earlier
+// one is still there joins it under a new id, so taking the earlier one out
+// by its id never takes text the asker hasn't seen. Every read-modify-write
+// of a task's file holds that task's mutex for the write only, never across a
+// niwa call, so text added while a delivery is in flight goes into the file's
+// pending field and is never lost to it.
 //
-// At start the store reads the directory. A file left in sending, by a crash
-// in the middle of an attempt, is returned with reason unreadable: niwa may
-// have delivered it, and bunki never sends a message twice on its own. A file
-// it can't read, or whose session id or target isn't a plain token, or whose
-// workspace isn't a root niwa lists, is left byte-for-byte as it was and
+// At start the store reads the directory. A message left in sending, by a
+// crash in the middle of an attempt, is returned with reason unreadable: niwa
+// may have delivered it, and bunki never sends a message twice on its own. A
+// file it can't read, or whose session id or target isn't a plain token, or
+// whose workspace isn't a root niwa lists, is left byte-for-byte as it was and
 // reported.
 package held
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -34,12 +42,30 @@ import (
 // Dir is the subdirectory of the data directory the files live in.
 const Dir = "held"
 
-// version is the file layout's version, its "v" field.
-const version = 1
+// version is the "v" field of a file with one message, and versionBoth of one
+// with a returned message beside the held one. A bunki from before there were
+// two reads the first as it always did, and leaves the second alone.
+const (
+	version     = 1
+	versionBoth = 2
+)
 
-// maxFile is the largest held file read: the text and pending text at their
-// longest, with room for the rest.
-const maxFile = 2*niwarun.MaxPrompt + 64<<10
+// maxReturned is the longest a returned message's text may be for bunki to
+// take new text for its task, held or sent straight. One already held is
+// still delivered. What's handed back can pass it: a send cut short has
+// nobody left to refuse it to, and a refused delivery was taken before.
+const maxReturned = 2 * niwarun.MaxPrompt
+
+// MaxOnTheWay is the most text one task's direct sends hold between them
+// while niwa has yet to answer them (see Reserve).
+const MaxOnTheWay = 1 << 20
+
+// maxFile is the largest held file read. At its longest a file has a returned
+// message of maxReturned, one held message that joined it or is beside it, and
+// every send on its way: under 1.25 MiB of text. JSON writes a byte of text in
+// at most six, which makes 7.5 MiB, and the rest is room for separators,
+// niwa's detail and declined calls.
+const maxFile = 16 << 20
 
 // separator joins appended text.
 const separator = "\n\n"
@@ -54,13 +80,21 @@ var (
 	// ErrUnreadable is returned for a task whose held file bunki couldn't
 	// read; the file is left as it is, so nothing replaces it.
 	ErrUnreadable = errors.New("bunki couldn't read this session's held message")
-	// ErrSending is returned when a withdraw meets a delivery in flight.
+	// ErrSending is returned when the message to take out is being sent.
 	ErrSending = errors.New("the held message is being sent")
-	// ErrTooLong is returned when appending would make the held text longer
-	// than niwa takes.
+	// ErrTooLong is returned when the held text would be longer than niwa
+	// takes, when text would make the returned one longer than maxReturned,
+	// and for any new text while the returned one is longer than that. The
+	// words are the first case's in each.
 	ErrTooLong = errors.New("the held text would be longer than 64 KiB")
+	// ErrOnTheWay is returned by Reserve when the task's direct sends would
+	// hold more than MaxOnTheWay.
+	ErrOnTheWay = errors.New("the messages on their way to this session would be longer than 1 MiB")
 	// ErrNone is returned by Withdraw when the task holds no message.
 	ErrNone = errors.New("no message is held for this session")
+	// ErrNoSuch is returned by WithdrawMessage when neither of the task's
+	// messages has the id.
+	ErrNoSuch = errors.New("no message with that id is held for this session")
 )
 
 // token is a task id, session id or target: letters, digits, '.', '_' and
@@ -71,9 +105,20 @@ func isToken(s string) bool {
 	return token.MatchString(s) && !strings.Contains(s, "..")
 }
 
-// Message is one held file, field for field.
+// messageID is a message's id, as newID makes it.
+var messageID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// newID makes a message's id.
+func newID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:]) // it never fails: it ends the program instead
+	return hex.EncodeToString(b[:])
+}
+
+// Message is one message as its file has it, field for field.
 type Message struct {
 	V           int                `json:"v"`
+	ID          string             `json:"id"`
 	SessionID   string             `json:"session_id"`
 	Target      string             `json:"target"`
 	Workspace   string             `json:"workspace"`
@@ -92,6 +137,26 @@ type Message struct {
 	BusySince string `json:"busy_since,omitempty"`
 }
 
+// There reports whether m is a message and not the empty value that stands
+// for none.
+func (m Message) There() bool { return m.State != "" }
+
+// Kept is what a task's file holds: the message held for its turn's end and
+// the one bunki handed back. Either may be the zero Message, for none. A file
+// always has one, so put removes the file of a Kept with neither.
+type Kept struct {
+	Held     Message
+	Returned Message
+}
+
+// file is a held file. Its own fields are the held message's, or the returned
+// one's when that's the only one; Returned is the returned message beside a
+// held one.
+type file struct {
+	Message
+	Returned *Message `json:"returned,omitempty"`
+}
+
 // Task is what holding a message needs to know of its task.
 type Task struct {
 	ID        string // the task id, which names the file
@@ -101,15 +166,24 @@ type Task struct {
 	Name      string // the task's name, shown if it leaves the list
 }
 
+func (t Task) valid() bool {
+	return isToken(t.ID) && isToken(t.SessionID) && isToken(t.Target) && filepath.IsAbs(t.Workspace)
+}
+
+// errBadTask is returned for a task that isn't valid.
+var errBadTask = errors.New("the session can't hold a message")
+
 // Store holds the held messages of one data directory. Build one with Load.
 type Store struct {
 	dir *appdata.Dir
 	now func() time.Time
 
-	// mu guards the maps; a task's own mutex guards its message and file.
+	// mu guards the maps; a task's own mutex guards its messages and file.
 	mu    sync.Mutex
-	msgs  map[string]Message
+	msgs  map[string]Kept
 	locks map[string]*sync.Mutex
+	// onTheWay is the bytes of text each task's direct sends hold.
+	onTheWay map[string]int
 	// bad holds the ids of files bunki couldn't read. Nothing writes them.
 	bad map[string]bool
 	// unreadable is set when any file couldn't be read, including one
@@ -129,11 +203,12 @@ func Load(dir *appdata.Dir, roots Roots) (*Store, error) {
 
 func load(dir *appdata.Dir, roots Roots, now func() time.Time) (*Store, error) {
 	s := &Store{
-		dir:   dir,
-		now:   now,
-		msgs:  map[string]Message{},
-		locks: map[string]*sync.Mutex{},
-		bad:   map[string]bool{},
+		dir:      dir,
+		now:      now,
+		msgs:     map[string]Kept{},
+		locks:    map[string]*sync.Mutex{},
+		onTheWay: map[string]int{},
+		bad:      map[string]bool{},
 	}
 	if err := dir.MakeDir(Dir); err != nil {
 		return nil, err
@@ -163,23 +238,39 @@ func load(dir *appdata.Dir, roots Roots, now func() time.Time) (*Store, error) {
 			rootsRead = true
 			listed = readRoots(roots)
 		}
-		m, ok := s.read(id, listed)
+		k, ok := s.read(id, listed)
 		if !ok {
 			s.bad[id] = true
 			s.unreadable = true
 			continue
 		}
-		if m.State == pagedata.HeldSending {
-			m.State = pagedata.HeldReturned
+		named := identify(&k.Held)
+		named = identify(&k.Returned) || named
+		if m := k.Held; m.State == pagedata.HeldSending {
 			m.Reason, m.Detail = ReasonUnreadable, ""
-			m = settle(m)
-			if err := s.write(id, m); err != nil {
+			k.Held, k.Returned = Message{}, joinReturned(k.Returned, m)
+			if err := s.write(id, k); err != nil {
 				return nil, err
 			}
+		} else if named {
+			// A write that fails here loses nothing: the file is as it was,
+			// and unless a later write keeps this id, the next start gives
+			// the message another.
+			_ = s.write(id, k)
 		}
-		s.msgs[id] = m
+		s.msgs[id] = k
 	}
 	return s, nil
+}
+
+// identify gives m an id when it's a message without a well-formed one, as in
+// a file from before messages had them, and reports whether it did.
+func identify(m *Message) bool {
+	if !m.There() || messageID.MatchString(m.ID) {
+		return false
+	}
+	m.ID = newID()
+	return true
 }
 
 // readRoots asks for the roots niwa lists, cleaned, or nil when it can't.
@@ -201,28 +292,44 @@ func readRoots(roots Roots) map[string]bool {
 }
 
 // read reads and checks the file of task id.
-func (s *Store) read(id string, roots map[string]bool) (Message, bool) {
+func (s *Store) read(id string, roots map[string]bool) (Kept, bool) {
 	data, err := s.dir.ReadFile(path(id), maxFile)
 	if err != nil {
-		return Message{}, false
+		return Kept{}, false
 	}
-	var m Message
-	if json.Unmarshal(data, &m) != nil {
-		return Message{}, false
+	var f file
+	if json.Unmarshal(data, &f) != nil || !readable(&f.Message, roots) {
+		return Kept{}, false
 	}
+	returned := f.State == pagedata.HeldReturned
 	switch {
-	case m.V != version,
-		!isToken(m.SessionID),
+	case f.V == version && f.Returned == nil && returned:
+		return Kept{Returned: settle(f.Message)}, true
+	case f.V == version && f.Returned == nil:
+		return Kept{Held: f.Message}, true
+	case f.V == versionBoth && f.Returned != nil && !returned &&
+		readable(f.Returned, roots) && f.Returned.State == pagedata.HeldReturned:
+		f.V = version // that's the file's; a message is always version's
+		return Kept{Held: f.Message, Returned: settle(*f.Returned)}, true
+	}
+	return Kept{}, false
+}
+
+// readable reports whether m, read from a file, is a message bunki can keep,
+// and gives it an empty list of declined calls when it has none.
+func readable(m *Message, roots map[string]bool) bool {
+	switch {
+	case !isToken(m.SessionID),
 		!isToken(m.Target),
 		!filepath.IsAbs(m.Workspace) || !roots[filepath.Clean(m.Workspace)],
 		!validState(m.State),
 		m.State != pagedata.HeldDelivered && strings.TrimSpace(m.Text+m.Pending) == "":
-		return Message{}, false
+		return false
 	}
 	if m.Declined == nil {
 		m.Declined = []niwarun.Declined{}
 	}
-	return m, true
+	return true
 }
 
 func validState(s string) bool {
@@ -239,13 +346,43 @@ func path(id string) string {
 	return filepath.Join(Dir, id+".json")
 }
 
-// write replaces task id's file with m. The caller holds the task's mutex.
-func (s *Store) write(id string, m Message) error {
-	data, err := json.Marshal(m)
+// write replaces task id's file with k. The caller holds the task's mutex.
+func (s *Store) write(id string, k Kept) error {
+	k.Held.V, k.Returned.V = version, version
+	f := file{Message: k.Held}
+	switch {
+	case !k.Held.There():
+		f.Message = k.Returned
+	case k.Returned.There():
+		f.V, f.Returned = versionBoth, &k.Returned
+	}
+	data, err := json.Marshal(f)
 	if err != nil {
 		return err
 	}
 	return s.dir.WriteFile(path(id), data)
+}
+
+// put replaces what's kept for task id with k, in its file and then in
+// memory, or removes both when k has no message. The caller holds the task's
+// mutex.
+func (s *Store) put(id string, k Kept) error {
+	if !k.Held.There() && !k.Returned.There() {
+		if err := s.dir.Remove(path(id)); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		delete(s.msgs, id)
+		s.mu.Unlock()
+		return nil
+	}
+	if err := s.write(id, k); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.msgs[id] = k
+	s.mu.Unlock()
+	return nil
 }
 
 // lock takes task id's mutex and returns its unlock.
@@ -261,151 +398,160 @@ func (s *Store) lock(id string) func() {
 	return l.Unlock
 }
 
-func (s *Store) get(id string) (Message, bool, bool) {
+// get is what's kept for task id, and whether its file couldn't be read.
+func (s *Store) get(id string) (Kept, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, ok := s.msgs[id]
-	return m, ok, s.bad[id]
+	return s.msgs[id], s.bad[id]
 }
 
-func (s *Store) set(id string, m Message) {
-	s.mu.Lock()
-	s.msgs[id] = m
-	s.mu.Unlock()
-}
-
-func (s *Store) drop(id string) {
-	s.mu.Lock()
-	delete(s.msgs, id)
-	s.mu.Unlock()
+// newMessage is a message for t with text, in state.
+func (s *Store) newMessage(t Task, text, state string) Message {
+	return Message{
+		V:         version,
+		ID:        newID(),
+		SessionID: t.SessionID,
+		Target:    t.Target,
+		Workspace: t.Workspace,
+		Name:      t.Name,
+		Text:      text,
+		State:     state,
+		Declined:  []niwarun.Declined{},
+		Created:   s.now().UTC().Format(time.RFC3339Nano),
+	}
 }
 
 // Hold holds text for t. A message already waiting gets text appended after
 // a blank line; while an attempt is in flight text goes into pending; a
-// delivered or returned message is replaced, since the page has already
-// shown it or handed its text back.
+// delivered message is replaced, since the page has already shown it. A
+// returned message keeps its text and id beside the held one, and while its
+// text is longer than maxReturned nothing more is held.
 func (s *Store) Hold(t Task, text string) (Message, error) {
 	return s.hold(t, text, false)
 }
 
 // HoldStopping holds text for t as Hold does while bunki-core is stopping,
-// except that a returned message isn't replaced: the page may not have shown
-// it yet, since HandBack may have made it moments ago. text joins its text,
-// after a blank line, and it stays returned.
+// except that with a returned message there and none waiting or being sent,
+// text joins the returned one after a blank line, under a new id, or is
+// refused when the two would be longer than maxReturned: that one may be a
+// send cut short moments ago, which text would otherwise be sent without.
 func (s *Store) HoldStopping(t Task, text string) (Message, error) {
 	return s.hold(t, text, true)
 }
 
-func (s *Store) hold(t Task, text string, keepReturned bool) (Message, error) {
-	if !isToken(t.ID) || !isToken(t.SessionID) || !isToken(t.Target) || !filepath.IsAbs(t.Workspace) {
-		return Message{}, errors.New("the session can't hold a message")
+func (s *Store) hold(t Task, text string, stopping bool) (Message, error) {
+	if !t.valid() {
+		return Message{}, errBadTask
 	}
 	unlock := s.lock(t.ID)
 	defer unlock()
-	cur, ok, bad := s.get(t.ID)
+	k, bad := s.get(t.ID)
 	if bad {
 		return Message{}, ErrUnreadable
 	}
+	if len(k.Returned.Text) > maxReturned {
+		return Message{}, ErrTooLong
+	}
+	if k.Returned.There() {
+		k.Returned.Name = t.Name
+	}
 
-	var m Message
+	m := k.Held
 	switch {
-	case ok && cur.State == pagedata.HeldWaiting:
-		m = cur
+	case m.State == pagedata.HeldWaiting:
 		m.Text = join(m.Text, text)
-	case ok && cur.State == pagedata.HeldSending:
-		m = cur
+	case m.State == pagedata.HeldSending:
 		m.Pending = join(m.Pending, text)
-	case keepReturned && ok && cur.State == pagedata.HeldReturned:
-		m = cur
-		m.Text = join(m.Text, text)
-	default:
-		m = Message{
-			V:         version,
-			SessionID: t.SessionID,
-			Target:    t.Target,
-			Workspace: t.Workspace,
-			Text:      text,
-			State:     pagedata.HeldWaiting,
-			Declined:  []niwarun.Declined{},
-			Created:   s.now().UTC().Format(time.RFC3339Nano),
+	case stopping && k.Returned.There():
+		m = k.Returned
+		m.ID, m.Text = newID(), join(m.Text, text)
+		if len(m.Text) > maxReturned {
+			return Message{}, ErrTooLong
 		}
+		k.Returned = m
+		if err := s.put(t.ID, k); err != nil {
+			return Message{}, err
+		}
+		return m, nil
+	default:
+		m = s.newMessage(t, text, pagedata.HeldWaiting)
 	}
 	m.Name = t.Name
 	// What niwa is sent is the text, then the pending text after a
-	// separator when there is any. A returned message is never sent, but
-	// it has to stay small enough for Load to read back.
-	size, limit := len(m.Text), niwarun.MaxPrompt
-	if m.Pending != "" {
-		size += len(separator) + len(m.Pending)
-	}
-	if m.State == pagedata.HeldReturned {
-		limit = 2 * niwarun.MaxPrompt
-	}
-	if size > limit {
+	// separator when there is any.
+	if len(join(m.Text, m.Pending)) > niwarun.MaxPrompt {
 		return Message{}, ErrTooLong
 	}
-	if err := s.write(t.ID, m); err != nil {
+	k.Held = m
+	if err := s.put(t.ID, k); err != nil {
 		return Message{}, err
 	}
-	s.set(t.ID, m)
 	return m, nil
 }
 
 // HandBack keeps text for t as a returned message with reason unreadable:
 // bunki sent it straight to niwa and can't tell whether niwa got it, because
 // bunki-core cut the retask short as it stopped. The page shows it after the
-// next start, and bunki never sends it again on its own. Text already
-// waiting or returned for t is handed back with it, before it after a blank
-// line, since sending that text later could put it after this one; a
-// delivered notice is replaced. While a held delivery is in flight, text
-// goes into pending, as Hold does. At shutdown none is: the delivery loop's
-// attempts are cancelled when bunki-core is told to stop, and end well
-// before a direct send's grace period does.
+// next start, and bunki never sends it again on its own. It joins a message
+// returned before, and takes with it, ahead of it, text still waiting for t,
+// since sending that text later could put it after this one. It takes text
+// added to a delivery in flight the same way, so that isn't sent if the
+// delivery succeeds; if the delivery is returned instead, its own text comes
+// after both. A delivered notice is dropped. Text is kept whatever its length:
+// its sender is gone, so there's nobody to refuse it to.
 func (s *Store) HandBack(t Task, text string) (Message, error) {
-	if !isToken(t.ID) || !isToken(t.SessionID) || !isToken(t.Target) || !filepath.IsAbs(t.Workspace) {
-		return Message{}, errors.New("the session can't hold a message")
+	if !t.valid() {
+		return Message{}, errBadTask
 	}
 	unlock := s.lock(t.ID)
 	defer unlock()
-	cur, ok, bad := s.get(t.ID)
+	k, bad := s.get(t.ID)
 	if bad {
 		return Message{}, ErrUnreadable
 	}
 
-	var m Message
+	m := s.newMessage(t, text, pagedata.HeldReturned)
+	m.Reason = ReasonUnreadable
 	switch {
-	case ok && cur.State == pagedata.HeldSending:
-		m = cur
-		m.Pending = join(m.Pending, text)
-	case ok && (cur.State == pagedata.HeldWaiting || cur.State == pagedata.HeldReturned):
-		m = cur
-		m.Text = join(m.Text, text)
-	default:
-		m = Message{
-			V:         version,
-			SessionID: t.SessionID,
-			Target:    t.Target,
-			Workspace: t.Workspace,
-			Text:      text,
-			Declined:  []niwarun.Declined{},
-			Created:   s.now().UTC().Format(time.RFC3339Nano),
-		}
+	case k.Held.State == pagedata.HeldSending && k.Held.Pending != "":
+		added := k.Held
+		added.Text, added.Pending = added.Pending, ""
+		k.Returned = joinReturned(k.Returned, added)
+		k.Held.Pending = ""
+	case k.Held.State == pagedata.HeldWaiting:
+		k.Returned = joinReturned(k.Returned, k.Held)
+		k.Held = Message{}
+	case k.Held.State == pagedata.HeldDelivered:
+		k.Held = Message{}
 	}
-	if m.State != pagedata.HeldSending {
-		m.State = pagedata.HeldReturned
-		m.Reason, m.Detail = ReasonUnreadable, ""
-	}
-	m.Name = t.Name
-	// A returned message is never sent, but it has to stay small enough
-	// for Load to read back.
-	if len(m.Text) > 2*niwarun.MaxPrompt || len(m.Pending) > niwarun.MaxPrompt {
-		return Message{}, ErrTooLong
-	}
-	if err := s.write(t.ID, m); err != nil {
+	k.Returned = joinReturned(k.Returned, m)
+	if err := s.put(t.ID, k); err != nil {
 		return Message{}, err
 	}
-	s.set(t.ID, m)
-	return m, nil
+	return k.Returned, nil
+}
+
+// joinReturned is the returned message m makes, joined to returned when
+// there's one: both texts, after a blank line, under a new id, so taking
+// returned out by its own id finds nothing and can't take m's text with it.
+// The reason and detail are m's, unless returned's reason was unreadable: then
+// the whole is unreadable.
+func joinReturned(returned, m Message) Message {
+	m = settle(m)
+	m.State, m.BusySince = pagedata.HeldReturned, ""
+	if !returned.There() {
+		return m
+	}
+	m.ID = newID()
+	m.Text = join(returned.Text, m.Text)
+	m.Created = returned.Created
+	if m.LastAttempt == "" {
+		m.LastAttempt = returned.LastAttempt
+	}
+	if returned.Reason == ReasonUnreadable {
+		m.Reason, m.Detail = ReasonUnreadable, ""
+	}
+	return m
 }
 
 // join appends b to a after a blank line, or is b when a is empty.
@@ -419,44 +565,98 @@ func join(a, b string) string {
 	return a + separator + b
 }
 
-// Withdraw removes task id's held message and answers its text. A waiting
-// message is withdrawn, a returned one taken back, and a delivered one's
-// notice cleared, answering no text. A message being sent can't be
-// withdrawn.
+// Reserve counts in text of n bytes about to be sent straight to task id, and
+// returns the function that counts it out once niwa has answered and what
+// came of it is kept. Were bunki-core to stop meanwhile, every such text could
+// be handed back, so one that would take the task's past MaxOnTheWay is
+// refused, and so is any while the returned text is longer than maxReturned.
+func (s *Store) Reserve(id string, n int) (func(), error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.msgs[id].Returned.Text) > maxReturned {
+		return nil, ErrTooLong
+	}
+	if s.onTheWay[id]+n > MaxOnTheWay {
+		return nil, ErrOnTheWay
+	}
+	s.onTheWay[id] += n
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.onTheWay[id] -= n; s.onTheWay[id] <= 0 {
+			delete(s.onTheWay, id)
+		}
+	}, nil
+}
+
+// Withdraw removes one of task id's messages and answers its text: the
+// returned one when there is one, as in the field the page reads, and
+// otherwise the held one. A waiting message is withdrawn, a returned one
+// taken back, and a delivered one's notice cleared, answering no text. A
+// message being sent can't be withdrawn.
 func (s *Store) Withdraw(id string) (string, error) {
+	text, err := s.withdraw(id, func(Message) bool { return true })
+	if errors.Is(err, ErrNoSuch) {
+		err = ErrNone
+	}
+	return text, err
+}
+
+// WithdrawMessage removes the one of task id's messages that has the id
+// message, as Withdraw does, and leaves the other.
+func (s *Store) WithdrawMessage(id, message string) (string, error) {
+	return s.withdraw(id, func(m Message) bool { return m.ID == message })
+}
+
+func (s *Store) withdraw(id string, wanted func(Message) bool) (string, error) {
 	if !isToken(id) {
-		return "", ErrNone
+		return "", ErrNoSuch
 	}
 	unlock := s.lock(id)
 	defer unlock()
-	cur, ok, bad := s.get(id)
+	k, bad := s.get(id)
+	var m Message
 	switch {
 	case bad:
 		return "", ErrUnreadable
-	case !ok:
-		return "", ErrNone
-	case cur.State == pagedata.HeldSending:
-		return "", ErrSending
+	case k.Returned.There() && wanted(k.Returned):
+		m, k.Returned = k.Returned, Message{}
+	case k.Held.There() && wanted(k.Held):
+		if k.Held.State == pagedata.HeldSending {
+			return "", ErrSending
+		}
+		m, k.Held = k.Held, Message{}
+	default:
+		return "", ErrNoSuch
 	}
-	if err := s.dir.Remove(path(id)); err != nil {
+	if err := s.put(id, k); err != nil {
 		return "", err
 	}
-	s.drop(id)
-	if cur.State == pagedata.HeldDelivered {
+	if m.State == pagedata.HeldDelivered {
 		return "", nil
 	}
-	return join(cur.Text, cur.Pending), nil
+	return join(m.Text, m.Pending), nil
 }
 
-// All returns every held message, by task id.
+// All returns one message of each task that has any, by task id: the one held
+// for the turn's end, or the returned one when that's the only one.
 func (s *Store) All() map[string]Message {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make(map[string]Message, len(s.msgs))
-	for id, m := range s.msgs {
-		out[id] = m
+	for id, k := range s.msgs {
+		if out[id] = k.Held; !k.Held.There() {
+			out[id] = k.Returned
+		}
 	}
 	return out
+}
+
+// Both returns what's kept for each task that has a message, by task id.
+func (s *Store) Both() map[string]Kept {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.msgs)
 }
 
 // Unreadable reports whether bunki found held files it couldn't read.
@@ -466,31 +666,33 @@ func (s *Store) Unreadable() bool {
 	return s.unreadable
 }
 
-// begin marks task id's waiting message sending, records the attempt's
-// time and returns the message to send. It returns false when the message
-// is no longer waiting.
-func (s *Store) begin(id string) (Message, bool, error) {
+// beginAsRead marks task id's waiting message sending, records the attempt's
+// time and returns the message to send. It returns false when that message
+// isn't the one the caller read, or has been tried or stopped waiting since:
+// what the caller decided on may no longer hold. Text added to the message
+// since it was read goes with it.
+func (s *Store) beginAsRead(id string, read Message) (Message, bool, error) {
 	unlock := s.lock(id)
 	defer unlock()
-	cur, ok, bad := s.get(id)
-	if !ok || bad || cur.State != pagedata.HeldWaiting {
+	k, bad := s.get(id)
+	if bad || k.Held.State != pagedata.HeldWaiting || k.Held.ID != read.ID || k.Held.LastAttempt != read.LastAttempt {
 		return Message{}, false, nil
 	}
-	m := cur
-	m.State = pagedata.HeldSending
-	m.LastAttempt = s.now().UTC().Format(time.RFC3339Nano)
-	if err := s.write(id, m); err != nil {
+	k.Held.State = pagedata.HeldSending
+	k.Held.LastAttempt = s.now().UTC().Format(time.RFC3339Nano)
+	if err := s.put(id, k); err != nil {
 		return Message{}, false, err
 	}
-	s.set(id, m)
-	return m, true, nil
+	return k.Held, true, nil
 }
 
 // finish records what came of an attempt on task id. A delivery sets
-// delivered with niwa's declined calls, a busy refusal sets waiting again,
-// any other refusal returns the message with its reason, and anything else
-// returns it as unreadable. Pending text becomes the held text after a
-// delivery and is appended after any other answer.
+// delivered with niwa's declined calls or, with pending text, leaves that text
+// waiting under a new id. A busy refusal sets waiting again. Any other refusal
+// returns the message with its reason, and anything else returns it as
+// unreadable; either way it joins one returned before, and joinReturned says
+// whose reason is kept. Pending text is appended after any answer but a
+// delivery.
 func (s *Store) finish(id string, a niwarun.Answer) error {
 	return s.finishAt(id, a, false)
 }
@@ -499,16 +701,17 @@ func (s *Store) finish(id string, a niwarun.Answer) error {
 // turn as ended, when turnEnded is set. A busy refusal then contradicts
 // bunki's reading: the first one starts BusySince, and one BusyTurnEnded or
 // more after it returns the message with reason refusal.BusyAtTurnEnd and
-// niwa's detail, so the message isn't held without end. A busy refusal
-// while the turn reads as running, and any other answer, clear BusySince.
+// niwa's detail, or joins one returned before as finish says, so the message
+// isn't held without end. A busy refusal while the turn reads as running, and
+// any other answer, clear BusySince.
 func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 	unlock := s.lock(id)
 	defer unlock()
-	cur, ok, _ := s.get(id)
-	if !ok || cur.State != pagedata.HeldSending {
+	k, _ := s.get(id)
+	if k.Held.State != pagedata.HeldSending {
 		return nil
 	}
-	m := cur
+	m := k.Held
 	m.Reason, m.Detail = "", ""
 	busySince := m.BusySince
 	m.BusySince = ""
@@ -519,6 +722,7 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 		if m.Pending != "" {
 			// The delivered text is gone; what was added meanwhile is
 			// the message that now waits.
+			m.ID = newID()
 			m.Text, m.Pending = m.Pending, ""
 			m.State = pagedata.HeldWaiting
 		}
@@ -544,12 +748,11 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 		m.State = pagedata.HeldReturned
 		m.Reason = ReasonUnreadable
 	}
-	m = settle(m)
-	if err := s.write(id, m); err != nil {
-		return err
+	k.Held = settle(m)
+	if m.State == pagedata.HeldReturned {
+		k.Held, k.Returned = Message{}, joinReturned(k.Returned, m)
 	}
-	s.set(id, m)
-	return nil
+	return s.put(id, k)
 }
 
 // settle moves pending text into the held text, after a blank line, unless

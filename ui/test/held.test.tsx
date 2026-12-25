@@ -23,7 +23,7 @@ function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-const waiting: Held = { state: "waiting", text: "please continue\n\nand add tests", declined: [], created: "2026-12-01T10:00:00Z" };
+const waiting: Held = { id: "m1", state: "waiting", text: "please continue\n\nand add tests", declined: [], created: "2026-12-01T10:00:00Z" };
 
 const list: TaskListDoc = {
   schema: "bunki.task-list/v1",
@@ -76,17 +76,17 @@ test("a held answer clears the box; a busy send says the task is still working",
   assert.ok(HELD_CHOSEN.length > 0);
 });
 
-test("withdrawHeld sends DELETE to the task's held path and reads the answer", async () => {
+test("withdrawHeld sends DELETE to the task's held path, names the message, and reads the answer", async () => {
   const asked: string[] = [];
   const r = await withdrawHeld(async (input, init) => {
     asked.push(`${init?.method} ${input}`);
     return reply(200, { text: "heron" });
-  }, "a/b");
+  }, "a/b", "m&1");
   assert.deepEqual(r, { ok: true, text: "heron" });
-  assert.deepEqual(asked, ["DELETE /api/tasks/a%2Fb/held"]);
-  assert.deepEqual(await withdrawHeld(async () => reply(409, { reason: "sending" }), "d1"), { ok: false, reason: "sending" });
-  assert.deepEqual(await withdrawHeld(async () => reply(404, {}), "d1"), { ok: false, reason: "gone" });
-  assert.deepEqual(await withdrawHeld(async () => reply(403, { reason: "credential-refused" }), "d1"), {
+  assert.deepEqual(asked, ["DELETE /api/tasks/a%2Fb/held?message=m%261"]);
+  assert.deepEqual(await withdrawHeld(async () => reply(409, { reason: "sending" }), "d1", "m1"), { ok: false, reason: "sending" });
+  assert.deepEqual(await withdrawHeld(async () => reply(404, {}), "d1", "m1"), { ok: false, reason: "gone" });
+  assert.deepEqual(await withdrawHeld(async () => reply(403, { reason: "credential-refused" }), "d1", "m1"), {
     ok: false,
     reason: "credential",
   });
@@ -159,7 +159,7 @@ test("a returned message comes back to the box with its sentence, and is taken b
   };
   const returned: Held = { ...waiting, state: "returned", text: "heron", reason: "unknown-target", sentence: "niwa no longer knows this session.", detail: "gone" };
   const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="your_turn" held={returned} />);
-  assert.deepEqual(asked, ["DELETE /api/tasks/d1/held"]);
+  assert.deepEqual(asked, ["DELETE /api/tasks/d1/held?message=m1"]);
   assert.equal(Reflect.get(textarea(container), "value"), "heron");
   assert.ok(container.textContent.includes("niwa no longer knows this session."), container.textContent);
   assert.ok(container.textContent.includes("gone"), container.textContent);
@@ -174,7 +174,7 @@ test("a delivered message is shown once with its declined calls and its notice c
   };
   const delivered: Held = { ...waiting, state: "delivered", declined: [{ tool: "Bash", label: "run tests" }] };
   const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} held={delivered} />);
-  assert.deepEqual(asked, ["DELETE /api/tasks/d1/held"]);
+  assert.deepEqual(asked, ["DELETE /api/tasks/d1/held?message=m1"]);
   assert.ok(container.textContent.includes("Sent: please continue"), container.textContent);
   assert.ok(container.textContent.includes("niwa declined a call to Bash"), container.textContent);
   await act(() => root.render(<MessageBox taskId="d1" fetchFn={fetchFn} held={delivered} />));
@@ -197,7 +197,7 @@ test("withdrawing puts the held text back in the box", async () => {
     button.dispatchEvent(new FakeEvent("click"));
   });
   await settle();
-  assert.deepEqual(asked, ["DELETE /api/tasks/d1/held"]);
+  assert.deepEqual(asked, ["DELETE /api/tasks/d1/held?message=m1"]);
   assert.equal(Reflect.get(textarea(container), "value"), waiting.text);
   await act(() => root.unmount());
 });
@@ -375,7 +375,7 @@ test("an unlisted task's returned message shows its sentence and text, and is cl
   assert.ok(container.textContent.includes("heron"), container.textContent);
   assert.ok(!container.textContent.includes("Waiting to be sent"), container.textContent);
   await clickButton(container, "Withdraw");
-  assert.deepEqual(asked, ["DELETE /api/tasks/d9/held"]);
+  assert.deepEqual(asked, ["DELETE /api/tasks/d9/held?message=m1"]);
   assert.equal(changed, 1);
   await act(() => root.unmount());
 });
@@ -404,9 +404,163 @@ test("an unlisted task's delivered message shows as sent with its declined calls
   assert.ok(container.textContent.includes("niwa declined a call to Bash"), container.textContent);
   assert.ok(!container.textContent.includes("Waiting to be sent"), container.textContent);
   await clickButton(container, "Clear");
-  assert.deepEqual(asked, ["DELETE /api/tasks/d9/held"]);
+  assert.deepEqual(asked, ["DELETE /api/tasks/d9/held?message=m1"]);
   assert.equal(changed, 1);
   await act(() => root.unmount());
+});
+
+// boxText is what the box holds; the tests' textarea has no value until one is
+// set.
+function boxText(container: FakeElement): unknown {
+  return Reflect.get(textarea(container), "value") ?? "";
+}
+
+// HeldCore keeps d1's held messages the way bunki-core does: one held for the
+// turn's end and one handed back, each with an id. A request that names a
+// message takes out that one or finds nothing; one that names none takes the
+// handed-back one, or the held one when there's no other.
+class HeldCore {
+  returned: Held | undefined;
+  held: Held | undefined;
+  asked: string[] = [];
+
+  // shown is the message the task list gives the page.
+  shown(): Held {
+    const h = this.returned ?? this.held;
+    assert.ok(h, "nothing is held");
+    return h;
+  }
+
+  // joinReturned hands more text back: it joins what's there under a new id
+  // and keeps the time.
+  joinReturned(id: string, text: string) {
+    assert.ok(this.returned);
+    this.returned = { ...this.returned, id, text: `${this.returned.text}\n\n${text}` };
+  }
+
+  readonly fetchFn: Fetch = async (input, init) => {
+    this.asked.push(`${init?.method} ${input}`);
+    const url = new URL(String(input), "http://bunki");
+    assert.equal(url.pathname, "/api/tasks/d1/held");
+    const named = url.searchParams.get("message");
+    const taken = [this.returned, this.held].find((h) => h !== undefined && (named === null || h.id === named));
+    if (taken === undefined) {
+      return reply(404, {});
+    }
+    if (taken.state === "sending") {
+      return reply(409, { reason: "sending" });
+    }
+    if (taken === this.returned) {
+      this.returned = undefined;
+    } else {
+      this.held = undefined;
+    }
+    return reply(200, { text: taken.state === "delivered" ? "" : taken.text });
+  };
+}
+
+const handedBack: Held = { ...waiting, id: "r1", state: "returned", text: "heron", reason: "unreadable", sentence: "bunki gave it back." };
+const next: Held = { ...waiting, id: "h1", text: "kestrel", created: "2026-12-01T10:05:00Z" };
+
+test("two windows both ask for the handed-back message, and the waiting one is still there afterwards", async () => {
+  const core = new HeldCore();
+  core.returned = handedBack;
+  core.held = next;
+  const shown = core.shown();
+  const first = await render(<MessageBox taskId="d1" fetchFn={core.fetchFn} held={shown} />);
+  const second = await render(<MessageBox taskId="d1" fetchFn={core.fetchFn} held={shown} />);
+  assert.equal(core.asked.length, 2);
+  assert.equal(core.returned, undefined);
+  assert.deepEqual(core.held, next, "the second window took the waiting message, which is then never sent");
+  assert.equal(boxText(first.container), "heron");
+  assert.equal(boxText(second.container), "");
+  await act(() => first.root.unmount());
+  await act(() => second.root.unmount());
+});
+
+test("an older list that still shows a handed-back message already taken takes nothing else out", async () => {
+  const core = new HeldCore();
+  core.returned = handedBack;
+  core.held = next;
+  const older = core.shown();
+  const before = await render(<MessageBox taskId="d1" fetchFn={core.fetchFn} held={older} />);
+  assert.equal(boxText(before.container), "heron");
+  await act(() => before.root.unmount());
+  // The person comes back to the session, so the box is a new one, and a list
+  // read before the message was taken arrives.
+  const again = await render(<MessageBox taskId="d1" fetchFn={core.fetchFn} held={older} />);
+  assert.equal(core.asked.length, 2);
+  assert.deepEqual(core.held, next, "the older list took the waiting message");
+  assert.equal(boxText(again.container), "");
+  await act(() => again.root.unmount());
+});
+
+test("a delivered notice cleared after the message changed leaves the new message where it is", async () => {
+  const core = new HeldCore();
+  core.held = { ...waiting, id: "h0", state: "delivered", text: "heron" };
+  const older = core.shown();
+  // Another window holds a new message, which takes the delivered one's place.
+  core.held = next;
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={core.fetchFn} held={older} />);
+  assert.equal(core.asked.length, 1);
+  assert.deepEqual(core.held, next, "clearing the notice took the new message, and its text is lost");
+  assert.ok(container.textContent.includes("Sent: heron"), container.textContent);
+  assert.equal(boxText(container), "");
+  await act(() => root.unmount());
+});
+
+test("a handed-back message that other text joined is shown as new", async () => {
+  const core = new HeldCore();
+  core.returned = handedBack;
+  const older = core.shown();
+  core.joinReturned("r2", "kestrel");
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={core.fetchFn} held={older} />);
+  assert.equal(boxText(container), "", "the older list's message is gone");
+  await act(async () => root.render(<MessageBox taskId="d1" fetchFn={core.fetchFn} held={core.shown()} />));
+  await settle();
+  assert.deepEqual(core.asked, ["DELETE /api/tasks/d1/held?message=r1", "DELETE /api/tasks/d1/held?message=r2"]);
+  assert.equal(boxText(container), "heron\n\nkestrel");
+  assert.equal(core.returned, undefined);
+  await act(() => root.unmount());
+});
+
+test("Withdraw takes out the message the strip shows, not one held since", async () => {
+  const core = new HeldCore();
+  core.held = { ...waiting, id: "h0" };
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={core.fetchFn} mark="working" held={core.shown()} />);
+  // Another window withdraws it and holds a new one before this one's press.
+  core.held = next;
+  await clickButton(container, "Withdraw");
+  assert.deepEqual(core.held, next, "Withdraw took a message this window doesn't show");
+  assert.equal(boxText(container), "");
+  await act(() => root.unmount());
+});
+
+test("the rail's row takes out the message it shows and leaves the waiting one", async () => {
+  const core = new HeldCore();
+  core.returned = handedBack;
+  core.held = next;
+  let changed = 0;
+  const rail = () => (
+    <TaskList
+      list={{ ...list, held_elsewhere: [{ id: "d1", name: "old task", held: handedBack }] }}
+      rail={railFor(list)}
+      selected={null}
+      failed={false}
+      onSelect={() => {}}
+      fetchFn={core.fetchFn}
+      onChanged={() => changed++}
+    />
+  );
+  const first = await render(rail());
+  const second = await render(rail());
+  await clickButton(first.container, "Withdraw");
+  await clickButton(second.container, "Withdraw");
+  assert.equal(core.returned, undefined);
+  assert.deepEqual(core.held, next, "the second window's row took the waiting message");
+  assert.equal(changed, 2, "both windows read the list again");
+  await act(() => first.root.unmount());
+  await act(() => second.root.unmount());
 });
 
 // "Decline and send" on a Waiting task posts the decline mode, never the

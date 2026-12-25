@@ -495,12 +495,14 @@ export type WithdrawResult =
   | { ok: true; text: string }
   | { ok: false; reason: "sending" | "gone" | "credential" | "failed" };
 
-// withdrawHeld removes the task's held message and answers its text: a
-// waiting message is withdrawn, a returned one taken back, and a delivered
-// one's notice cleared, with no text.
-export async function withdrawHeld(fetchFn: Fetch, id: string): Promise<WithdrawResult> {
+// withdrawHeld removes the task's held message with the id message, the one
+// the page shows, and answers its text: a waiting message is withdrawn, a
+// returned one taken back, and a delivered one's notice cleared, with no
+// text. When that message is gone the answer is "gone", and any other the
+// task has stays.
+export async function withdrawHeld(fetchFn: Fetch, id: string, message: string): Promise<WithdrawResult> {
   try {
-    const resp = await fetchFn(`/api/tasks/${encodeURIComponent(id)}/held`, {
+    const resp = await fetchFn(`/api/tasks/${encodeURIComponent(id)}/held?message=${encodeURIComponent(message)}`, {
       method: "DELETE",
       headers: { Accept: "application/json" },
       cache: "no-store",
