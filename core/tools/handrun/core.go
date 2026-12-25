@@ -47,6 +47,8 @@ func (h *hand) startCore(ctx context.Context) error {
 		}
 	}
 	ownGroup(cmd)
+	// It outlives the steps' context, so it's given none, and a command with
+	// no context but a Cancel is refused.
 	cmd.Cancel = nil
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

@@ -68,7 +68,8 @@ type hand struct {
 	notes      []string
 }
 
-// holds is how many commands the steps ask for.
+// holds is how many commands the steps ask for. holdScript names each number
+// it takes, so the two change together.
 const holds = 4
 
 // holdScript is the one command the session is asked to run. It says it runs
@@ -201,13 +202,23 @@ func (h *hand) until(ctx context.Context, limit time.Duration, late fault, look 
 
 // start dispatches the session and waits for bunki to list it. The name is
 // printed before niwa is asked, so that a session is never left with nothing
-// to find it by.
+// to find it by. A run stopped by then doesn't ask, and has nothing to remove.
 func (h *hand) start(ctx context.Context) fault {
+	if ctx.Err() != nil {
+		return "the run was stopped before the session was started"
+	}
 	h.say("starting one session, named %s", h.name)
 	h.dispatched = true
 	out, code, err := h.niwa.call(ctx, h.root, dispatchStdin(h.searchPath, h.data), dispatchArgs(h.name, h.firstPrompt())...)
 	if err != nil {
 		return "niwa didn't finish starting the session"
+	}
+	var no refusal
+	if json.Unmarshal(out, &no) == nil && no.Schema == "niwa.refusal/v1" {
+		if words := no.reasons(); len(words) > 0 {
+			h.say("niwa refused to start the session, in its words: %s", strings.Join(words, ", "))
+		}
+		return "niwa refused to start the session"
 	}
 	var doc struct {
 		Schema  string `json:"schema"`
@@ -272,7 +283,8 @@ func (h *hand) runAs(ctx context.Context) fault {
 
 // ready brings the session to the person's turn, whatever an earlier step
 // left: it lets go of every command asked for so far, denies a request that
-// still stands and declines a question. Each step that sends starts here.
+// still stands and declines a question. Each step that sends starts here but
+// hold, whose message has to be held behind a command that is still running.
 func (h *hand) ready(ctx context.Context) fault {
 	for _, n := range h.asked {
 		h.release(n)

@@ -14,8 +14,10 @@
 #   --instance a folder in the calling session's own niwa instance, when this
 #              checkout is in another one
 # Needs: go, git, niwa and koto; Claude Code signed in, with shirabe installed.
-# Exit: 0 every step passed; 1 a step failed, and the record says which; 2 the
-# steps couldn't be run, or the session couldn't be removed.
+# Exit: 0 every step passed; 1 a step failed, and the record says which; 2
+# anything else. After a 2 the record is new only when the session couldn't be
+# removed. When the steps couldn't be run, a signal ended them or the record
+# couldn't be written, the earlier one is left as it was.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)

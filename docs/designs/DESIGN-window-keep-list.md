@@ -194,8 +194,9 @@ session's, and niwa refuses to remove it.
 `core/tools/handrun` builds bunki-core from the checkout, starts it on a free port with a
 new data folder, and calls `niwa dispatch` from the workspace's root with the arguments
 bunki uses and the same short list of variables plus `NIWA_CALLER_KEY`. The session is then
-in the caller's own subtree, so `niwa stop` and `niwa cleanup` work. It drives everything
-between those through bunki-core's HTTP routes with a small client of its own.
+in the caller's own subtree, so `niwa stop` and `niwa cleanup` work. It drives what
+comes between those through bunki-core's HTTP routes with a small client of its own, but for
+the one message niwa carries while bunki-core is stopped.
 `fixture.Client` was first meant for that, but it belongs to the tests and would bring
 their stand-ins into a command that acts on real sessions. `scripts/hand-run.sh` builds and
 starts it, because `go run` reports every failure as exit 1.
@@ -231,10 +232,11 @@ named test is missing, ambiguous, always skipped or run by no step, or a test's 
 longer matches its fingerprint. The message carries the entry's words and says which of two
 things to do. With `-refresh`, the same command rewrites the fingerprints and nothing else.
 
-Before a release, a dispatched agent session runs `scripts/hand-run.sh <version>`. In a few minutes,
-and never more than ten, it dispatches one session, takes it through every hand step,
-removes it, and writes `docs/window-hand-run.md`: the date, five versions, the commit, and a
-result per hand step. That file goes in with a pull request.
+Before a release, a dispatched agent session runs `scripts/hand-run.sh <version>`. It builds
+what it needs, then dispatches one session, takes it through every hand step, removes it,
+and writes `docs/window-hand-run.md`: the date, five versions, the commit, and a result per
+hand step. From the dispatch to the end of the removal takes a few minutes, and never more
+than ten. That file goes in with a pull request.
 
 When the release starts, the preflight and then the `window-record` job run
 `scripts/check-window-record.sh`. It refuses when the record is behind the newest minor
@@ -376,10 +378,16 @@ are vouching for.
 `scripts/hand-run.sh <version> [--instance <folder>]` takes the bunki version being
 prepared, builds the command into a new private folder and replaces itself with it, so
 signals and the exit status reach the caller. Exit 0 is every step passed; 1 a step failed;
-2 it couldn't run or couldn't clean up. It writes `docs/window-hand-run.md` once the steps
-are over, whatever they gave. When its session can't be removed it still writes the record,
-with `remove-a-session` failed, and exits 2, so the owner has a result to waive. When it
-couldn't run the steps, it writes nothing. `scripts/hand-run_test.sh` checks the wrapper's
+2 it couldn't run, couldn't clean up or couldn't write the record. It writes
+`docs/window-hand-run.md` once the steps are over, whether they passed or failed. When its
+session can't be removed it still writes the record, with `remove-a-session` failed, and
+exits 2, so the owner has a result to waive.
+
+It writes nothing in three cases, and the earlier record stays as it was: when it couldn't
+run the steps, after a signal, and when it can't read which Claude Code ran the session. The
+last is always so when the dispatch gave no id and no session of the name was found, as when
+niwa refused it. A record has to name the Claude Code it was made with, and
+nothing was tried that could be waived. `scripts/hand-run_test.sh` checks the wrapper's
 exit statuses and signals with a stand-in command.
 
 A signal ends the steps, removes the session as any other end does, and exits 2 with no
@@ -406,7 +414,10 @@ niwa then answers `not-dispatched`, never a false `bound`, and the message says 
 `--instance` with a folder in the session's own instance.
 
 Any of these failing is exit 2 with nothing started. The message says what to put right, and
-holds neither the session's id nor what niwa printed.
+holds neither the session's id nor what niwa printed. The checks and bunki-core's build have
+five minutes together, so a program that hangs there can't hold a run nobody watches. That
+limit is apart from the ten minutes below, which count from the dispatch: the checks and the
+build normally take seconds, and only a first build on a machine takes longer.
 
 **What it starts.** It builds bunki-core without the page and starts it with `--port 0`, a
 new data folder of mode 0700 under a short path, `--exit-with-stdin` and `--workspace-root`.
@@ -483,7 +494,11 @@ time limit would kill it before it cleans up.
 **Removal.** The session's id is kept from the moment niwa prints it. niwa makes a slug of
 the name it's given, so `hand-run-5b35fb10` is listed as `hand_run_5b35fb10-` and the
 instance's own suffix. If the dispatch is cut short, the session is looked up by that form,
-the whole slug and one suffix, and only a single match is taken. On every way out, `SIGINT`,
+the whole slug and one suffix, and only a single match is taken. A dispatch that is cut short
+is told to end with `SIGTERM` and given twelve seconds before it's killed, because niwa takes
+back a half-made instance on that signal and allows itself ten. When niwa refuses the
+dispatch, the tool prints niwa's reasons and still looks for the name. A signal that comes
+before the dispatch starts no session, so there's none to remove. On every other way out, `SIGINT`,
 `SIGTERM` and `SIGHUP` included, the tool releases every `hold.sh`, runs `niwa stop` and
 `niwa cleanup` on that one id, closes bunki-core's input and removes its folder. Before
 either verb it reads the session back from niwa and goes on only when the id and the name
@@ -505,12 +520,14 @@ niwa's option that discards unpushed work, and it leaves out niwa's advice to en
 by hand. Tests against the stand-in niwa cover a refusal that clears, one that doesn't, a
 different refusal, and niwa's own form of the name.
 
-**Versions.** niwa's and koto's come from their `version` commands, shirabe's from the
-installed-plugins record bunki itself reads, which the tool opens at `skills.RecordPath` and
-parses itself, taking a user-scope install ahead of the rest and then the highest version,
-as bunki does, and Claude Code's from the
-`version` field in the session's own conversation record, so the version recorded is the one
-that ran. A version that can't be read, or isn't in a strict form, is exit 2.
+**Versions.** niwa's and koto's come from their `version` commands, shirabe's from
+the installed-plugins record, which the tool opens at `skills.RecordPath` and parses itself.
+It takes the install bunki itself takes its skills from: a user-scope one ahead of the rest,
+and then the highest version. A test gives both the same records and compares them. When
+that one is a development build the run is refused, even with a released one beside it, since
+the released one isn't what bunki would offer. Claude Code's comes from the `version` field
+in the session's own conversation record, so the version recorded is the one that ran. A
+version that can't be read, or isn't in a strict form, is exit 2.
 
 ### The record: `docs/window-hand-run.md`
 

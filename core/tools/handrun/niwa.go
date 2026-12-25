@@ -8,7 +8,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
@@ -21,13 +24,20 @@ const callerKey = "NIWA_CALLER_KEY"
 // the caller's key, so that the session this run starts is the calling
 // session's own to remove.
 type niwa struct {
-	path string
-	env  []string
+	path    string
+	env     []string
+	keyless []string // env without the caller's key, for what isn't niwa
 }
 
 func newNiwa(path string, environ, searchPath []string, key string) niwa {
-	return niwa{path, append(niwarun.Env(environ, searchPath), callerKey+"="+key)}
+	keyless := niwarun.Env(environ, searchPath)
+	return niwa{path: path, env: append(slices.Clone(keyless), callerKey+"="+key), keyless: keyless}
 }
+
+// rollback is how long a dispatch that is cut short is given to end by itself.
+// niwa takes back a session it has half made when it's told to stop, and
+// allows itself ten seconds for that.
+const rollback = 12 * time.Second
 
 // call runs niwa from dir and returns what it printed on standard output and
 // its exit code. What it prints on standard error can name things that don't
@@ -40,6 +50,10 @@ func (n niwa) call(ctx context.Context, dir string, stdin []byte, args ...string
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
 	ownGroup(cmd)
+	if args[0] == "dispatch" {
+		cmd.WaitDelay = rollback
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	}
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return nil, 0, ctx.Err()
@@ -186,7 +200,6 @@ type refusal struct {
 	Blockers []struct {
 		Reason    string `json:"reason"`
 		Processes []struct {
-			Pid     int    `json:"pid"`
 			Command string `json:"command"`
 		} `json:"processes"`
 	} `json:"blockers"`

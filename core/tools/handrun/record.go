@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
@@ -45,7 +47,7 @@ func (t *tool) readVersions(ctx context.Context) error {
 	t.versions.niwa = string(m[1])
 
 	cmd := exec.CommandContext(ctx, t.kotoPath, "version")
-	cmd.Dir, cmd.Env = t.root, t.niwa.env[:len(t.niwa.env)-1] // without the caller's key
+	cmd.Dir, cmd.Env = t.root, t.niwa.keyless
 	ownGroup(cmd)
 	out, err = cmd.Output()
 	if m = kotoVersion.FindSubmatch(out); err != nil || m == nil {
@@ -53,58 +55,88 @@ func (t *tool) readVersions(ctx context.Context) error {
 	}
 	t.versions.koto = string(m[1])
 
-	if t.versions.shirabe, t.versions.shirabePath = shirabe(t.claudeHome); t.versions.shirabe == "" {
-		return errors.New("no shirabe with a released version is in Claude Code's record of installed plugins: install shirabe first")
+	// bunki's own choice among the installs, so that the version recorded is
+	// the one whose skills it offers, a development one included.
+	chosen := shirabe(t.claudeHome)
+	if chosen.InstallPath == "" {
+		return errors.New("no shirabe is in Claude Code's record of installed plugins: install shirabe first")
 	}
+	if !plainVersion.MatchString(chosen.Version) {
+		return errors.New("the shirabe bunki takes its skills from has no released version, and the record needs one: " +
+			"install a released shirabe in its place")
+	}
+	t.versions.shirabe, t.versions.shirabePath = chosen.Version, chosen.InstallPath
 	return nil
 }
 
-// shirabe is the version and folder of the install bunki reads skills from: a
-// user-scope one ahead of the rest, and then the highest version.
-func shirabe(claudeHome string) (version, path string) {
+// install is one install of a plugin, as Claude Code records it.
+type install struct {
+	Scope       string `json:"scope"`
+	Version     string `json:"version"`
+	InstallPath string `json:"installPath"`
+}
+
+// shirabe is the install bunki takes its skills from, or an empty one. The
+// rule is the skills package's, which keeps it to itself: a user-scope install
+// ahead of the rest, then the higher version, then the path sorted first.
+// TestShirabeIsBunkisChoice compares the two.
+func shirabe(claudeHome string) install {
 	data, err := fsread.ReadSmall(skills.RecordPath(claudeHome), 4<<20)
 	if err != nil {
-		return "", ""
+		return install{}
 	}
 	var record struct {
-		Plugins map[string][]struct {
-			Scope       string `json:"scope"`
-			Version     string `json:"version"`
-			InstallPath string `json:"installPath"`
-		} `json:"plugins"`
+		Plugins map[string][]install `json:"plugins"`
 	}
 	if json.Unmarshal(data, &record) != nil {
-		return "", ""
+		return install{}
 	}
-	user := false
+	var best install
 	for key, installs := range record.Plugins {
 		if name, _, ok := strings.Cut(key, "@"); !ok || name != skills.Plugin {
 			continue
 		}
 		for _, in := range installs {
-			if !plainVersion.MatchString(in.Version) || !filepath.IsAbs(in.InstallPath) || user && in.Scope != "user" {
-				continue
+			if filepath.IsAbs(in.InstallPath) && (best.InstallPath == "" || in.ahead(best)) {
+				best = in
 			}
-			first := in.Scope == "user" && !user
-			if first || version == "" || lower(version, in.Version) || version == in.Version && in.InstallPath < path {
-				version, path = in.Version, in.InstallPath
-			}
-			user = user || in.Scope == "user"
 		}
 	}
-	return version, path
+	return best
 }
 
-// lower reports whether plain version a is lower than b.
-func lower(a, b string) bool {
-	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
-	for i := range pa {
-		x, y := strings.TrimLeft(pa[i], "0"), strings.TrimLeft(pb[i], "0")
-		if x != y {
-			return len(x) < len(y) || len(x) == len(y) && x < y
-		}
+// ahead reports whether bunki would take a over b.
+func (a install) ahead(b install) bool {
+	if a, b := a.Scope == "user", b.Scope == "user"; a != b {
+		return a
 	}
-	return false
+	if c := slices.Compare(numbers(a.Version), numbers(b.Version)); c != 0 {
+		return c > 0
+	}
+	return a.InstallPath < b.InstallPath
+}
+
+// numbers are the three of a version, without a leading "v" and anything from
+// the first "-" or "+". A version of another form gives none, and so sorts
+// below the rest.
+func numbers(version string) []int {
+	version = strings.TrimPrefix(version, "v")
+	if i := strings.IndexAny(version, "-+"); i >= 0 {
+		version = version[:i]
+	}
+	parts := strings.Split(version, ".")
+	if len(parts) != 3 {
+		return nil
+	}
+	out := make([]int, 3)
+	for i, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 0 {
+			return nil
+		}
+		out[i] = n
+	}
+	return out
 }
 
 // claudeVersion is the version of the Claude Code that ran the session, from

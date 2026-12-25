@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/skills"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
 
@@ -88,8 +90,8 @@ func TestRefusedBeforeAnythingStarts(t *testing.T) {
 			} else if len(calls) != 0 {
 				t.Errorf("niwa was run with %v, want no run", calls)
 			}
-			// bunki-core makes its data folder here and is the only thing
-			// that would; the folder goes at the end either way.
+			// The next thing the run would do is build or start bunki-core,
+			// and it says so.
 			if strings.Contains(out, "bunki-core") {
 				t.Errorf("it got as far as bunki-core:\n%s", out)
 			}
@@ -127,7 +129,14 @@ func TestVersionsHaveToBeReleased(t *testing.T) {
 		}, "koto version doesn't name a released version"},
 		{"no shirabe", func(b *bench) {
 			b.write(filepath.Join(b.l.ClaudeHome, "plugins", "installed_plugins.json"), `{"version":2,"plugins":{}}`)
-		}, "no shirabe with a released version is in"},
+		}, "no shirabe is in Claude Code's record of installed plugins"},
+		// bunki would offer the development one's skills, so the released one
+		// beside it isn't what the run would try.
+		{"a development shirabe beside a released one", func(b *bench) {
+			b.write(filepath.Join(b.l.ClaudeHome, "plugins", "installed_plugins.json"), `{"version":2,"plugins":{"shirabe@one":[
+				{"scope":"user","version":"0.70.0","installPath":"/p/0.70.0"},
+				{"scope":"user","version":"0.71.0-dev","installPath":"/p/dev"}]}}`)
+		}, "the shirabe bunki takes its skills from has no released version"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := newBench(t)
@@ -145,6 +154,61 @@ func TestVersionsHaveToBeReleased(t *testing.T) {
 	}
 }
 
+// TestShirabeIsBunkisChoice gives the command and bunki the same records. Each
+// install has one skill of its own, so what bunki lists says which it took.
+func TestShirabeIsBunkisChoice(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		installs []install // each InstallPath is the name of its one skill
+		want     string
+	}{
+		{"nothing installed", nil, ""},
+		{"a development one at user scope", []install{{"user", "0.70.0", "released"}, {"user", "0.71.0-dev", "dev"}}, "dev"},
+		{"user scope ahead of a higher version", []install{{"project", "0.80.0", "project"}, {"user", "0.9.0", "user"}}, "user"},
+		{"a user one of no known form", []install{{"project", "0.80.0", "project"}, {"user", "main", "user"}}, "user"},
+		{"ten above nine", []install{{"local", "0.9.0", "nine"}, {"project", "0.10.0", "ten"}}, "ten"},
+		{"a form not known below the rest", []install{{"local", "1.0", "short"}, {"local", "0.0.1", "low"}}, "low"},
+		{"a leading v", []install{{"local", "v0.10.0", "v"}, {"local", "0.9.0", "plain"}}, "v"},
+		{"one version twice", []install{{"local", "0.9.0", "b"}, {"local", "0.9.0+x", "a"}}, "a"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			installs := slices.Clone(c.installs)
+			for i := range installs {
+				name := installs[i].InstallPath
+				installs[i].InstallPath = filepath.Join(home, name)
+				skill := filepath.Join(home, name, "skills", name)
+				if err := os.MkdirAll(skill, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("# skill\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			data, err := json.Marshal(map[string]any{"plugins": map[string][]install{
+				"shirabe@one": installs,
+				"other@one":   {{"user", "9.0.0", filepath.Join(home, "other")}},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(skills.RecordPath(home)), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(skills.RecordPath(home), data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ours := ""
+			if path := shirabe(home).InstallPath; path != "" {
+				ours = filepath.Base(path)
+			}
+			if bunkis := strings.Join(skills.List(home), " "); ours != c.want || bunkis != c.want {
+				t.Errorf("this command takes %q and bunki %q, want %q", ours, bunkis, c.want)
+			}
+		})
+	}
+}
+
 // TestStoppedBeforeTheDispatch gives the reasons that show up after the first
 // checks: still exit 2, with niwa never asked to start a session.
 func TestStoppedBeforeTheDispatch(t *testing.T) {
@@ -154,7 +218,7 @@ func TestStoppedBeforeTheDispatch(t *testing.T) {
 		says string
 	}{
 		{"a folder in no listed workspace", func(b *bench) { b.instance = b.t.TempDir() }, "no workspace niwa lists holds the folder"},
-		{"a bunki-core that doesn't build", func(b *bench) { b.coreBin = "" }, "bunki-core didn't build, so nothing was started"},
+		{"a bunki-core that doesn't build", func(b *bench) { b.coreBin = "" }, "bunki-core didn't build: try go build"},
 		// The bench names a bunki-core that isn't there.
 		{"a bunki-core that doesn't start", func(*bench) {}, "bunki-core didn't start, so no session was started"},
 	} {
@@ -174,6 +238,111 @@ func TestStoppedBeforeTheDispatch(t *testing.T) {
 				t.Errorf("its folder is still there (%v)", err)
 			}
 		})
+	}
+}
+
+// TestChecksThatHang ends a run whose checks don't come back, long before
+// anything is started.
+func TestChecksThatHang(t *testing.T) {
+	b := newBench(t)
+	clock := newHandClock()
+	b.clock = clock
+	b.answer("authority.check.sleep.txt", "600")
+	code := make(chan int, 1)
+	go func() { code <- b.run(context.Background()) }()
+	waitFor(t, "niwa authority check", func() bool { return len(b.calls()) == 1 })
+	clock.Advance(b.lim.prepare)
+	if got := <-code; got != 2 {
+		t.Errorf("exit %d, want 2", got)
+	}
+	if out := b.out.String(); !strings.Contains(out, "the checks and the build weren't over in 5m0s") || !strings.Contains(out, "nothing was started") {
+		t.Errorf("it printed:\n%s", out)
+	}
+}
+
+// TestStoppedAsTheStepsBegin gives a run a signal between bunki-core's start
+// and the dispatch: no session is asked for, looked for or said to be left.
+func TestStoppedAsTheStepsBegin(t *testing.T) {
+	b := newBench(t)
+	if err := b.check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h, err := newHand(b.tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(b.calls())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if code := h.carryOut(ctx); code != 2 {
+		t.Errorf("exit %d, want 2", code)
+	}
+	if calls := b.calls()[before:]; len(calls) != 0 || b.record() != "" {
+		t.Errorf("it went on: %v\n%s", calls, b.record())
+	}
+	out := b.out.String()
+	if !strings.Contains(out, "no session was started") || !strings.Contains(out, "stopped by a signal, so no record was written") ||
+		strings.Contains(out, "wasn't removed") {
+		t.Errorf("it printed:\n%s", out)
+	}
+}
+
+// TestDispatchRefused passes on niwa's reason for not starting a session, and
+// nothing else niwa said.
+func TestDispatchRefused(t *testing.T) {
+	b := newBench(t)
+	if err := b.check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h, err := newHand(b.tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.answer("dispatch.stdout.txt", refusing("workspace-busy"))
+	b.answer("dispatch.exit.txt", "1")
+	if f := h.start(context.Background()); f != "niwa refused to start the session" {
+		t.Errorf("got %q", f)
+	}
+	if out := b.out.String(); !strings.Contains(out, "in its words: workspace-busy\n") || strings.Contains(out, "force") {
+		t.Errorf("it printed:\n%s", out)
+	}
+}
+
+// TestDispatchIsToldToStop ends a dispatch in a way niwa can clean up after.
+func TestDispatchIsToldToStop(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "niwa")
+	script := "#!/bin/sh\ntrap ': >\"" + dir + "/cleaned\"; exit 130' TERM\n: >\"" + dir + "/up\"\nwhile :; do sleep 0.05; done\n"
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	there := func(name string) bool {
+		_, err := os.Stat(filepath.Join(dir, name))
+		return err == nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() {
+		_, _, err := newNiwa(path, os.Environ(), nil, "stand-in-key").call(ctx, dir, nil, "dispatch")
+		ended <- err
+	}()
+	waitFor(t, "the dispatch to run", func() bool { return there("up") })
+	cancel()
+	if err := <-ended; err == nil {
+		t.Error("a dispatch that was cut short gave no error")
+	}
+	if !there("cleaned") {
+		t.Error("the dispatch was ended with no chance to take back what it had made")
+	}
+}
+
+// TestCallerKeyIsForNiwa keeps the caller's key out of what koto is given.
+func TestCallerKeyIsForNiwa(t *testing.T) {
+	n := newNiwa("niwa", []string{callerKey + "=stand-in-key", "HOME=/h"}, nil, "stand-in-key")
+	key := func(kv string) bool { return strings.HasPrefix(kv, callerKey+"=") }
+	if !slices.ContainsFunc(n.env, key) || slices.ContainsFunc(n.keyless, key) {
+		t.Errorf("niwa is given %q, and koto %q", n.env, n.keyless)
 	}
 }
 
@@ -592,28 +761,5 @@ func TestSignals(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Errorf("%v didn't end the steps", sig)
 		}
-	}
-}
-
-// TestShirabe reads the shirabe bunki reads its skills from.
-func TestShirabe(t *testing.T) {
-	const record = `{"version":2,"plugins":{"shirabe@one":[
-		{"scope":"project","version":"0.80.0","installPath":"/p/0.80.0"},
-		{"scope":"user","version":"0.9.0","installPath":"/p/0.9.0"},
-		{"scope":"user","version":"0.70.0","installPath":"/p/0.70.0"},
-		{"scope":"user","version":"0.71.0-dev","installPath":"/p/dev"}],
-		"other@one":[{"scope":"user","version":"9.0.0","installPath":"/p/9"}]}}`
-	home := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(home, "plugins"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, "plugins", "installed_plugins.json"), []byte(record), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if version, path := shirabe(home); version != "0.70.0" || path != "/p/0.70.0" {
-		t.Errorf("got %q at %q, want the highest released user-scope install", version, path)
-	}
-	if version, _ := shirabe(t.TempDir()); version != "" {
-		t.Errorf("got %q with no record", version)
 	}
 }

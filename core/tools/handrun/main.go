@@ -8,8 +8,10 @@
 // bunki passes, and drives it through that bunki-core's own routes. Only the
 // session it started is ever sent to, stopped or removed.
 //
-// Exit 0 is every step passed, 1 a step failed, 2 it couldn't run the steps or
-// couldn't remove its session.
+// Exit 0 is every step passed, 1 a step failed, and 2 anything else: it
+// couldn't run the steps, a signal ended them, it couldn't write the record, or
+// it couldn't remove its session. The last still writes the record; the others
+// leave the earlier one as it was.
 package main
 
 import (
@@ -32,6 +34,7 @@ import (
 
 // limits are how long each thing may take. Tests shorten them.
 type limits struct {
+	prepare               time.Duration // the checks, and bunki-core's build
 	steps, total          time.Duration // from the dispatch: the steps' end, and the removal's
 	reply                 time.Duration // a card, a reply, a change of mark
 	poll                  time.Duration // between two looks at bunki
@@ -42,7 +45,7 @@ type limits struct {
 }
 
 var defaults = limits{
-	steps: 7 * time.Minute, total: 10 * time.Minute,
+	prepare: 5 * time.Minute, steps: 7 * time.Minute, total: 10 * time.Minute,
 	reply: time.Minute, poll: 500 * time.Millisecond,
 	coreStart: 40 * time.Second, coreStop: 20 * time.Second,
 	retryEvery: 10 * time.Second, retryFor: 2 * time.Minute,
@@ -164,25 +167,10 @@ func (t *tool) say(format string, args ...any) {
 // run is the whole of it, and returns the exit code.
 func (t *tool) run(ctx context.Context) int {
 	defer func() { _ = os.RemoveAll(t.work) }()
-	if err := t.check(ctx); err != nil {
-		if ctx.Err() != nil {
-			err = errors.New("stopped by a signal")
-		}
+	if err := t.prepare(ctx); err != nil {
 		t.say("%v", err)
 		t.say("nothing was started")
 		return 2
-	}
-	if t.coreBin == "" {
-		t.say("building bunki-core")
-		t.coreBin = filepath.Join(t.work, "bunki-core")
-		cmd := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", t.coreBin, "./core/cmd/bunki-core")
-		cmd.Dir = t.checkout
-		cmd.Env = t.environ
-		ownGroup(cmd)
-		if err := cmd.Run(); err != nil {
-			t.say("bunki-core didn't build, so nothing was started: try go build ./core/cmd/bunki-core")
-			return 2
-		}
 	}
 	h, err := newHand(t)
 	if err != nil {
@@ -191,10 +179,49 @@ func (t *tool) run(ctx context.Context) int {
 	}
 	if err := h.startCore(ctx); err != nil {
 		h.stopCore()
+		if ctx.Err() != nil {
+			err = errSignal
+		}
 		t.say("%v, so no session was started", err)
 		return 2
 	}
 	return h.carryOut(ctx)
+}
+
+var errSignal = errors.New("stopped by a signal")
+
+// prepare makes the checks and builds bunki-core, inside a limit of their own:
+// a program that hangs here would hold a run nobody watches for good.
+func (t *tool) prepare(ctx context.Context) error {
+	limited, cancel := t.clock.WithDeadline(ctx, t.clock.Now().Add(t.lim.prepare))
+	defer cancel()
+	err := t.check(limited)
+	if err == nil && t.coreBin == "" {
+		err = t.build(limited)
+	}
+	switch {
+	case err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return errSignal
+	case limited.Err() != nil:
+		return fmt.Errorf("the checks and the build weren't over in %s", t.lim.prepare)
+	}
+	return err
+}
+
+// build builds bunki-core from the checkout.
+func (t *tool) build(ctx context.Context) error {
+	t.say("building bunki-core")
+	t.coreBin = filepath.Join(t.work, "bunki-core")
+	cmd := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", t.coreBin, "./core/cmd/bunki-core")
+	cmd.Dir = t.checkout
+	cmd.Env = t.environ
+	ownGroup(cmd)
+	if cmd.Run() != nil {
+		return errors.New("bunki-core didn't build: try go build ./core/cmd/bunki-core")
+	}
+	return nil
 }
 
 // carryOut runs the steps, removes the session whatever they gave, and writes
@@ -275,7 +302,7 @@ func (t *tool) check(ctx context.Context) error {
 			"run this from an agent session niwa dispatched")
 	}
 
-	resolved, err := appenv.Resolve(appenv.Options{DataDir: filepath.Join(t.work, "data"), PATH: t.env["PATH"]})
+	resolved, err := appenv.Resolve(appenv.Options{DataDir: dataDir(t.work), PATH: t.env["PATH"]})
 	if err != nil {
 		return errors.New("the search path can't be read")
 	}
