@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Accepted
+status: Planned
 problem: |
   bunki-core can tell from files when a session's turn ends, but not when koto's
   answer about a question, a wait, a mode or a workflow step would be different.
@@ -33,7 +33,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Accepted
+Planned
 
 ## Context and Problem Statement
 
