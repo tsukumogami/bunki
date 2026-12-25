@@ -112,7 +112,7 @@ type invocation struct {
 // Sessions runs `niwa sessions --json`. A run that starts and exits, with any
 // exit code, returns its output and exit code and a nil error; the caller
 // decides what the output means. An error means niwa couldn't be found or
-// started, was killed at the time limit, or printed too much.
+// started, was killed at the time limit, printed too much, or was cut short.
 func (r Runner) Sessions(ctx context.Context) (Result, error) {
 	return r.run(ctx, invocation{
 		args:    []string{subSessions, flagJSON},

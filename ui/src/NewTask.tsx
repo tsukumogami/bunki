@@ -994,7 +994,7 @@ function leftOutSentence(n: number): string {
 
 // CUT_SHORT is what a start's notice says when bunki stopped waiting for the
 // rest of niwa's output.
-export const CUT_SHORT =
+const CUT_SHORT =
   "This session started. bunki stopped waiting for the rest of niwa's output, so some of its warnings may be missing.";
 
 // StartWarningsView shows what niwa warned of as it started a session, and

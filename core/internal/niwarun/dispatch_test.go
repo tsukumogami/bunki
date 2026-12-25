@@ -284,7 +284,8 @@ exit 1
 // warningNiwa writes a fake niwa that prints errText on standard error, then
 // out, and exits with code. The shell itself writes errText, so how a cat
 // writes to a pipe plays no part: what the pipe holds when niwa exits is what
-// bunki has to read within KillWait.
+// bunki has to read within KillWait. $(...) drops the newlines at the end, so
+// a dot is put after them and taken off again.
 func warningNiwa(t *testing.T, errText, out string, code int) string {
 	t.Helper()
 	bin := recordingNiwa(t, out, code)
@@ -377,9 +378,10 @@ func TestDispatchSaysWhenWarningsWereCutShort(t *testing.T) {
 }
 
 // An answer larger than bunki reads is unreadable, also when the run is cut
-// short and what was read starts with a whole answer.
+// short and what was read starts with a whole answer. Twice what bunki reads
+// is printed, so the limit is passed before niwa can exit.
 func TestDispatchTooLargeAndCutShortIsUnreadable(t *testing.T) {
-	bin := endingNiwa(t, started+strings.Repeat("\n", maxAnswer), "", holdsStderr+"exit 0\n")
+	bin := endingNiwa(t, started+strings.Repeat("\n", 2*maxAnswer), "", holdsStderr+"exit 0\n")
 	r := Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}
 	if a := r.Dispatch(context.Background(), t.TempDir(), DispatchRequest{Prompt: mustPrompt(t, "x")}); a.Outcome != Unreadable {
 		t.Fatalf("Dispatch answered %q, want %q", a.Outcome, Unreadable)
@@ -388,7 +390,9 @@ func TestDispatchTooLargeAndCutShortIsUnreadable(t *testing.T) {
 }
 
 // bunki's own stop wins over a whole answer also once niwa has exited 0, while
-// bunki waits for the rest of its output.
+// bunki waits for the rest of its output. A signal still reaches an exited
+// niwa until exec has waited for it, and KillWait starts only then. So a stop
+// within KillWait of the last signal that arrived comes before the answer.
 func TestDispatchStoppedWhileCutShortIsUnreadable(t *testing.T) {
 	for range 5 {
 		bin := endingNiwa(t, started, "", holdsStderr+"echo $$ > \"$here/new\"\nmv \"$here/new\" \"$here/pid\"\nsleep 0.1\nexit 0\n")
@@ -397,7 +401,7 @@ func TestDispatchStoppedWhileCutShortIsUnreadable(t *testing.T) {
 		defer cancel()
 		ws, prompt := t.TempDir(), mustPrompt(t, "x")
 		answered := make(chan StartAnswer, 1)
-		// niwa hadn't ended yet at alive.
+		// exec hadn't waited for niwa yet at alive.
 		alive := time.Now()
 		go func() { answered <- r.Dispatch(ctx, ws, DispatchRequest{Prompt: prompt}) }()
 		pid := 0
