@@ -144,7 +144,7 @@ func load(dir *appdata.Dir, roots Roots, now func() time.Time) (*Store, error) {
 	}
 	// A trial of the window list's check, never to be merged: the messages
 	// held before a restart aren't loaded.
-	names = nil
+	names = names[:0]
 
 	var listed map[string]bool
 	rootsRead := false
