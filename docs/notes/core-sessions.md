@@ -101,7 +101,7 @@ another file (what a link leads to, its size and its time, an older time
 counting too), or the workspace listing the page or a start asks for couldn't be read or a
 start was refused as `usage` since (a make or a retry refused so doesn't count:
 the page's next listing or start shows the same fault). While niwa is ready, its file stays and those calls succeed,
-it runs no probe, and none runs on a timer. A niwa gone from the search path
+it runs no probe but the one before each removal, and none runs on a timer. A niwa gone from the search path
 reads missing at once, with no run. One probe runs at a time, and whoever asks
 meanwhile waits for it; within 2 seconds of its end (`ProbeGap`), or three
 times as long as it took while the file is the same, an ask gets the last
@@ -206,9 +206,9 @@ the same runs as a send, so shutdown cuts it off inside `ShutdownLimit`, and
 niwarun stops it after `RemoveTimeout` (five minutes); both answer
 `unreadable`. It answers `removed`, `refused` with niwa's reason, the
 sentence from `refusal.RemoveSentence` and niwa's detail, or `unreadable`.
-Before each removal `cannotRemove` puts niwa's version in doubt and reads it
-again (`ProbeGap` still holds, so a removal within 2 seconds of a probe takes that
-probe's answer), and only `ready` goes on. Any other reading answers `refused`
+Before each removal `cannotRemove` takes a version probe that began after the
+request (`Versions.ReadFresh`, which no rest between probes holds back), and only
+`ready` goes on. Any other reading answers `refused`
 without running `niwa cleanup`: `too-old`, `missing`, `unreadable` when niwa gave
 no answer, and `version-unknown` when it answered with no version bunki can read.
 That last one still lets a start, a make or a send go on. The lowest version is

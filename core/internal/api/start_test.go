@@ -292,9 +292,15 @@ func TestStartSaysItsWarningsWereCutShort(t *testing.T) {
 type versionReader struct {
 	niwarun.Version
 	doubts int
+	fresh  int
 }
 
 func (v *versionReader) Doubt() { v.doubts++ }
+
+func (v *versionReader) ReadFresh() niwarun.Version {
+	v.fresh++
+	return v.Version
+}
 
 // A niwa call that fails as another version's would puts the version reading
 // in doubt, and nothing is run a second time because of it.
@@ -357,6 +363,8 @@ func (v *changingVersion) Read() niwarun.Version {
 }
 
 func (*changingVersion) Doubt() {}
+
+func (v *changingVersion) ReadFresh() niwarun.Version { return v.Read() }
 
 // A make or a retry refused for the version isn't run by itself once a new
 // reading says niwa is ready, and one asked for then runs once, whatever

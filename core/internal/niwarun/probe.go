@@ -55,6 +55,9 @@ func (v Version) Read() Version { return v }
 // Doubt does nothing, as there's no reading to take again.
 func (v Version) Doubt() {}
 
+// ReadFresh is Read: a Version's reading never changes.
+func (v Version) ReadFresh() Version { return v }
+
 // Probe runs `niwa --version` from the filesystem root and says whether niwa
 // is missing, older than MinimumVersion, ready, of a version bunki can't
 // read, or gave no answer in time. Its own deadline isn't a second copy of run's timeout:
@@ -128,7 +131,7 @@ const probeRest = 3
 
 // Versions keeps what the last version probe found, and takes it again when
 // it may no longer hold. Nothing runs on a timer: a probe runs only when
-// Read is called and the reading isn't ready, niwa's file isn't the one the
+// ReadFresh is called, or when Read is called and the reading isn't ready, niwa's file isn't the one the
 // reading was taken from, or a niwa command has failed since (Doubt). While
 // niwa is ready, its file stays and its commands succeed, Read runs nothing.
 type Versions struct {
@@ -147,6 +150,8 @@ type Versions struct {
 	doubt bool
 	// running is the probe in flight, closed when it ends, or nil.
 	running chan struct{}
+	// starts counts the probes started.
+	starts int
 	// ended and took are when the last probe ended and how long it ran.
 	ended time.Time
 	took  time.Duration
@@ -198,6 +203,38 @@ func (v *Versions) Read() Version {
 	return v.kept
 }
 
+// ReadFresh returns the answer of a probe that began after the call, whatever
+// the last reading and however short a time ago it was taken: it's for a
+// removal, which an older niwa must never run. Calls made while one probe
+// waits to begin share it. It waits for the probe in flight, if any, and then
+// for its own, so for twice ProbeTimeout and KillWait at most. Once
+// bunki-core's context has ended no probe starts, and it answers
+// VersionUnread.
+func (v *Versions) ReadFresh() Version {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for asked := v.starts; ; {
+		if v.running == nil {
+			if v.starts > asked {
+				return v.kept
+			}
+			if v.ctx.Err() != nil {
+				return VersionUnread
+			}
+			file, err := v.stat()
+			if err != nil {
+				v.kept, v.file, v.doubt = VersionMissing, nil, false
+				return v.kept
+			}
+			v.start(file)
+		}
+		running := v.running
+		v.mu.Unlock()
+		<-running
+		v.mu.Lock()
+	}
+}
+
 // due says whether a probe of file should run now. The caller holds mu.
 func (v *Versions) due(file fs.FileInfo) bool {
 	same := sameFile(v.file, file)
@@ -218,6 +255,7 @@ func (v *Versions) due(file fs.FileInfo) bool {
 func (v *Versions) start(file fs.FileInfo) {
 	done := make(chan struct{})
 	v.running, v.doubt = done, false
+	v.starts++
 	began := v.now()
 	go func() {
 		found := v.probe(v.ctx)

@@ -320,3 +320,50 @@ func TestEndingTheContextEndsTheProbe(t *testing.T) {
 		t.Fatalf("a read after the end gave %s, want the last answer", answer)
 	}
 }
+
+// A removal's reading is never an earlier one: not one taken a moment ago, in
+// the time a Read answers from it, nor one whose probe began before the ask.
+func TestReadFreshAnswersOnlyFromALaterProbe(t *testing.T) {
+	dir := t.TempDir()
+	putNiwa(t, dir, "one", installed)
+	v := newVersionsTest(t, VersionReady, dir)
+	v.want(t, "at start", VersionReady, 1)
+	v.answer = VersionTooOld
+	v.want(t, "a read just after", VersionReady, 1)
+	if got := v.ReadFresh(); got != VersionTooOld || v.runs != 2 {
+		t.Fatalf("just after a ready reading, ReadFresh gave %s after %d probes, want too-old after 2", got, v.runs)
+	}
+	v.answer = VersionReady
+	if got := v.ReadFresh(); got != VersionReady || v.runs != 3 {
+		t.Fatalf("with a new enough niwa back, ReadFresh gave %s after %d probes, want ready after 3", got, v.runs)
+	}
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	v.during = func() {
+		close(entered)
+		<-release
+	}
+	first := make(chan Version, 1)
+	go func() { first <- v.ReadFresh() }()
+	<-entered
+	late := make(chan Version, 1)
+	go func() { late <- v.ReadFresh() }()
+	time.Sleep(20 * time.Millisecond)
+	// The probe in flight has what it will answer; the next one finds niwa
+	// too old.
+	v.testMu.Lock()
+	v.during, v.answer = nil, VersionTooOld
+	v.testMu.Unlock()
+	close(release)
+	if got := <-late; got != VersionTooOld || v.runs != 5 {
+		t.Fatalf("asked during a probe, ReadFresh gave %s after %d probes, want too-old from the next one, the fifth", got, v.runs)
+	}
+	<-first
+
+	if err := os.Remove(filepath.Join(dir, "niwa")); err != nil {
+		t.Fatal(err)
+	}
+	if got := v.ReadFresh(); got != VersionMissing || v.runs != 5 {
+		t.Fatalf("with niwa gone, ReadFresh gave %s after %d probes, want missing and no probe more", got, v.runs)
+	}
+}

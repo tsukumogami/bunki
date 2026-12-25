@@ -10,7 +10,7 @@
 // core/internal/child), on arguments that
 // aren't built from string literals, package constants and validated values'
 // Arg() (or the spread of RepoLines.Args()), on arguments whose leading words
-// aren't one of the runner's shapes (for niwa: sessions --json, workspace
+// aren't one of the runner's shapes (for niwa: --version, sessions --json, workspace
 // list --json, dispatch, retask --json, workspace make --json, workspace retry --json
 // and lineage list --json; for koto only nine exact shapes: session list
 // --steps --execution-dir and session list --execution-dir, each followed

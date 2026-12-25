@@ -72,10 +72,12 @@ type Starter interface {
 }
 
 // VersionReader says whether niwa is there and new enough. Read returns the
-// reading that holds now, which may take a version probe first, and Doubt has
-// the next Read take it again. niwarun.Versions is the real one.
+// reading that holds now, which may take a version probe first, ReadFresh one
+// taken after the call, and Doubt has the next Read take it again.
+// niwarun.Versions is the real one.
 type VersionReader interface {
 	Read() niwarun.Version
+	ReadFresh() niwarun.Version
 	Doubt()
 }
 

@@ -408,8 +408,8 @@ func TestRemoveNeedsANewEnoughNiwa(t *testing.T) {
 			if res.Result != "refused" || res.Reason != c.reason || res.Sentence != c.sentence {
 				t.Fatalf("got %+v, want refused, %s and %q", res, c.reason, c.sentence)
 			}
-			if v.doubts != 1 {
-				t.Fatalf("the version was put in doubt %d times, want once before the removal", v.doubts)
+			if v.fresh != 1 {
+				t.Fatalf("the version was read afresh %d times, want once before the removal", v.fresh)
 			}
 		})
 	}

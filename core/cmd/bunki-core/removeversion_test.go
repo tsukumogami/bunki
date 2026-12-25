@@ -6,17 +6,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/guard"
-	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
 
 // TestNoRemovalWithAnOlderNiwa: a niwa that turns too old, or gives no
-// version, while bunki-core runs and with its file unchanged removes nothing,
-// and the same request goes through once niwa is new enough.
+// version, while bunki-core runs, just after a reading and with its file
+// unchanged, removes nothing, and the same request goes through once niwa is new enough.
 func TestNoRemovalWithAnOlderNiwa(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
@@ -58,8 +56,6 @@ func TestNoRemovalWithAnOlderNiwa(t *testing.T) {
 		{fixture.OldNiwaVersion, "too-old", getIt},
 		{fixture.DevNiwaVersion, "version-unknown", "bunki can't read this niwa's version, so it won't remove a session with it. " + getIt},
 	} {
-		// Past the least time between probes, so the removal reads again.
-		time.Sleep(niwarun.ProbeGap + 200*time.Millisecond)
 		if err := l.SetNiwaVersion(c.answer); err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +67,6 @@ func TestNoRemovalWithAnOlderNiwa(t *testing.T) {
 			t.Fatalf("with %q, niwa ran %d cleanups, want none", c.answer, n)
 		}
 	}
-	time.Sleep(niwarun.ProbeGap + 200*time.Millisecond)
 	if err := l.SetNiwaVersion(fixture.NiwaVersion); err != nil {
 		t.Fatal(err)
 	}

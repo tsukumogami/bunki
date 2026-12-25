@@ -83,15 +83,14 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 }
 
 // cannotRemove returns the reason and sentence that keep niwa from removing a
-// session, or "" when niwa is new enough. It has the version read again
-// first: a niwa behind a script or a shim can change with no change to the
-// file bunki found.
+// session, or "" when niwa is new enough. The version is
+// read after the request came, never taken from an earlier reading, since
+// niwa can have changed in between.
 func (s *Server) cannotRemove() (string, string) {
 	if s.starting.Version == nil {
 		return StateMissing, NiwaMissingSentence
 	}
-	s.starting.Version.Doubt()
-	switch s.starting.Version.Read() {
+	switch s.starting.Version.ReadFresh() {
 	case niwarun.VersionReady:
 		return "", ""
 	case niwarun.VersionMissing:
