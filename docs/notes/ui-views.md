@@ -191,27 +191,45 @@ A permission card or a question never takes a click or a key press meant for
 what was there before (`CardPlace` in `ui/src/cardPlace.tsx`, around a
 permission card in the conversation and the home view alike, and around each
 question card, whose choices, answer field and buttons its `controls` name).
-When the card appears, or a change to the page moves it, so that Allow once or
-Deny, or one of a question's controls, would sit under the resting pointer, it
-leaves room above the card before the page is drawn, which stays, but for a
-question's, which goes once it's answered and gone.
-For 700 milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't
-the wheel's moves the card, it drops every click on the card, one a key makes
-included, judged by the time the press was made. A mouse press or a tap it
-drops doesn't move the focus either, or the next space typed would press the
-button. For half a second (`WHEEL_MS`) after a key press anywhere on the page
-no scroll counts as the wheel's, so one that Tab or PageDown makes right after a
-turn of the wheel starts the 700 milliseconds again, even while a trackpad still
-sends wheel events. No scroll changes the room, or the card would stick at the pointer as
-the person scrolls past it. It looks again when fonts finish loading, though the page may have
-been drawn with them by then. A question card sets `CardPlace`'s `arrows`,
-which the permission card leaves off and which changes two things for an arrow
-key on a choice. One that comes in that time is dropped whole, so the focus and
-the choice never part. And a scroll that one made holds up no further arrow key
-on a choice, though a click, Enter and Space still wait; a card that comes or
-changes holds up all of them. The conversation then notes its reading position again, so a refresh doesn't undo
-the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
+When the card appears, or anything moves it, so that Allow once or Deny, or one
+of a question's controls, would sit under the resting pointer, it leaves room
+above the card before the page is drawn, which stays, but for a question's,
+which goes once it's answered and gone. For 700 milliseconds
+(`SETTLE_MS`) after that, and after a scroll that isn't the wheel's moves the
+card, it drops every click on the card, one a key makes included, judged by the
+time the press was made. A mouse press or a tap it drops doesn't move the focus
+either, or the next space typed would press the button.
+It looks for a move when the page's elements change, when the window is resized,
+when the card or anything around it changes size (a font that arrives), once all
+the fonts are there, when the page is scrolled, and as each press begins. A press that's under way as the card moves is dropped too: the
+focus it brought to the button goes back to the text field it came from, or to
+nothing when it came from anywhere else. A key's press leaves the focus alone.
+For half a second (`WHEEL_MS`) after a key press anywhere on the page no scroll
+counts as the wheel's, so one that Tab or PageDown makes right after a turn of
+the wheel starts the 700 milliseconds again, even while a trackpad still sends
+wheel events. No scroll changes the room, or the card would stick at the pointer
+as the person scrolls past it, but a scroll accounts only for as far as it went,
+so a font that moves the card in the same moment still counts.
+Near the end of a page, less room above the card can make the page too short to
+stay where it was, so the buttons are measured again after the room changes. A
+finger's place is kept once it lifts, a mouse's only while it's on the page, and
+the buttons keep further from it (`TOUCH_CLEAR`), since Chrome gives a tap to a
+button less than 16 pixels away; the tests' tap does the same. The
+home view turns the browser's own scroll anchoring off, as the conversation does,
+since that could bring a button under a still pointer; so there the view moves as
+something arrives above what the person reads.
+A question card sets `CardPlace`'s `arrows`, which the permission card leaves
+off and which changes two things for an arrow key on a choice. One that comes in
+the 700 milliseconds is dropped whole, so the focus and the choice never part.
+And a scroll that one made holds up no further arrow key on a choice, though a
+click, Enter and Space still wait; a card that comes or changes holds up all of
+them.
+When the card moves, the conversation notes its reading position again, so a
+refresh doesn't undo the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
 covers it with a small layout of its own, since the tests' DOM has none.
+The Remove prompt's cover relies on `CardPlace` dropping presses for the first
+700 milliseconds with no buttons inside, so it must hold no button whose class
+starts with `permission-`, which would be measured as a card's.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click

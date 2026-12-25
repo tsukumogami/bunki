@@ -20,24 +20,38 @@ const WHEEL_MS = 500;
 // pixels.
 const CLEAR = 8;
 
+// TOUCH_CLEAR is the room kept from where a finger was. Chrome gives a tap that
+// lands on no button to one less than 16 pixels away.
+const TOUCH_CLEAR = 24;
+
+// ENDS are the events that end a press, wherever on the page they come.
+const ENDS = ["pointerup", "pointercancel", "keyup"] as const;
+
+const madeWith = (e: Event) => (e.type.startsWith("key") ? (e as KeyboardEvent).key : "pointer");
+
 interface Point {
   x: number;
   y: number;
 }
 
 // pointer is where the person's pointer was last seen; null before the first
-// move and once it leaves the page.
-let pointer: Point | null = null;
+// move and once it leaves the page. A finger's is kept. clear is the room the
+// buttons keep from it.
+let pointer: (Point & { clear: number }) | null = null;
 
 // usePointer follows the pointer, so a card that has just arrived knows where
 // it rests. App calls it, since a card's own listeners would start too late.
 export function usePointer(): void {
   useEffect(() => {
     const seen = (e: PointerEvent) => {
-      pointer = { x: e.clientX, y: e.clientY };
+      pointer = { x: e.clientX, y: e.clientY, clear: e.pointerType === "touch" ? TOUCH_CLEAR : CLEAR };
     };
-    const left = () => {
-      pointer = null;
+    // A finger leaves the page as it lifts, though its tap may be about to be
+    // followed by another in the same place.
+    const left = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") {
+        pointer = null;
+      }
     };
     document.addEventListener("pointermove", seen, true);
     document.addEventListener("pointerdown", seen, true);
@@ -46,7 +60,7 @@ export function usePointer(): void {
       document.removeEventListener("pointermove", seen, true);
       document.removeEventListener("pointerdown", seen, true);
       document.documentElement.removeEventListener("pointerleave", left);
-      left();
+      pointer = null;
     };
   }, []);
 }
@@ -80,14 +94,25 @@ function spots(controls: readonly HTMLElement[]): Spot[] {
     });
 }
 
-// under is which of the buttons the pointer is within near pixels of, up being
-// how far above their places they're looked for; -1 for none.
-function under(at: readonly Spot[], near: number, up = 0): number {
+// under is which of the buttons the pointer is within near pixels of, the room
+// they keep from it unless given, up being how far above their places they're
+// looked for. The buttons stand closer together than a finger's room, so it can
+// be near both.
+function under(at: readonly Spot[], up = 0, near = pointer?.clear ?? 0): number[] {
   const p = pointer;
   if (p === null) {
-    return -1;
+    return [];
   }
-  return at.findIndex((s) => p.x >= s.left - near && p.x <= s.right + near && p.y >= s.top - up - near && p.y <= s.bottom - up + near);
+  return at.flatMap((s, i) => (p.x >= s.left - near && p.x <= s.right + near && p.y >= s.top - up - near && p.y <= s.bottom - up + near ? [i] : []));
+}
+
+// strays says a click or a tap where the pointer rests could answer a button it
+// wasn't on before. On a button it answers that one; beside them, a tap could
+// answer any that's near.
+function strays(now: readonly Spot[], last: readonly Spot[]): boolean {
+  const on = under(now, 0, 0);
+  const was = under(last, 0, 0);
+  return (on.length > 0 ? on : under(now)).some((i) => !was.includes(i));
 }
 
 function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
@@ -103,8 +128,9 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 // and a button would then sit under the resting pointer, it leaves room above
 // the card so the buttons start below the pointer, before the page is drawn.
 // So a click made without moving the pointer, however late, lands on no
-// button. The room stays once the pointer has gone, since closing it would
-// move the buttons again.
+// button. No room is left when the card moves only a little and the pointer is
+// on the same button before and after. The room stays once the pointer has
+// gone, since closing it would move the buttons again.
 //
 // For SETTLE_MS after that, or after a scroll that isn't the wheel's moves it,
 // the card also takes no press: one already on its
@@ -121,9 +147,17 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 //
 // Moves are found by watching the page for changes. The watcher runs after
 // the change and the conversation's own scroll that goes with it, and before
-// they're drawn. Fonts that finish loading can move the card with no such
-// change, a long text that wraps differently for one, so it looks then too,
-// though the page may have been drawn with them by then.
+// they're drawn. A font that arrives or a window that's resized can move the
+// card with no such change, a long text that wraps differently for one, so
+// the sizes of the card and of what's around it are watched too, also before
+// they're drawn. It looks again once all the fonts are there, for sizes that
+// changed and made up for each other, and as each press on the card begins,
+// for a move the page hasn't drawn yet.
+//
+// The Remove prompt's cover relies on this too, with no buttons inside: all it
+// gets is that presses are dropped for SETTLE_MS after it appears. It must hold
+// no button whose class starts with "permission-", or that button would be
+// measured and given room like a card's.
 export function CardPlace({ className, controls = permissionButtons, arrows = false, children }: { className?: string; controls?: (place: HTMLElement) => HTMLElement[]; arrows?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const roomRef = useRef<HTMLDivElement | null>(null);
@@ -139,7 +173,10 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     if (place === null || above === null) {
       return;
     }
+    // last is where the buttons were when last looked at, and scrolledTo how far
+    // the page was scrolled then.
     let last: Spot[] = [];
+    let scrolledTo = 0;
     // since is when the card last moved, and arrowsSince the same for arrow
     // keys on a choice, which don't count a scroll that one of them made.
     let since = performance.now();
@@ -153,34 +190,90 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // the last one came that wasn't early. Neither is set without arrows.
     let byArrow = false;
     let arrowed = -Infinity;
+    // pressing is what a press on the card was made with, a key's name or
+    // "pointer", until that's let go; another key let go of doesn't end it. from
+    // is what had the focus before a pointer's press, which moves it; a key's
+    // doesn't.
+    let pressing: string | null = null;
+    let from: HTMLElement | null = null;
+    // settle starts the wait again: the card moved. A press that's under way
+    // began on what was there before the move, so the click that ends it is
+    // dropped. The focus it brought to the card goes back to the text field it
+    // was in, or else to nothing, so the next key pressed answers nothing.
+    // arrowsToo is false for a scroll that an arrow key on a choice made.
+    const settle = (arrowsToo = true) => {
+      since = performance.now();
+      if (arrowsToo) {
+        arrowsSince = since;
+      }
+      if (pressing === null) {
+        return;
+      }
+      early = true;
+      const on = document.activeElement as HTMLElement | null;
+      if (from === null || on === null || on === from || !place.contains(on)) {
+        return;
+      }
+      if (from.localName === "textarea" || from.localName === "input") {
+        from.focus({ preventScroll: true });
+      }
+      if (document.activeElement === on) {
+        on.blur();
+      }
+    };
+
+    // The card, what holds it and what stands beside those can move the buttons
+    // by changing size. Each is watched from when it's first seen. The tests'
+    // DOM has no ResizeObserver of its own.
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => check());
+    const watched = new WeakSet<Element>();
+    const around = () => {
+      for (let el = place.parentElement; sizes !== null && el; el = el.parentElement) {
+        for (const child of Array.from(el.children)) {
+          if (!watched.has(child)) {
+            watched.add(child);
+            sizes.observe(child);
+          }
+        }
+      }
+    };
+    const scrolled = () => {
+      let sum = 0;
+      for (let el = place.parentElement; el; el = el.parentElement) {
+        sum += el.scrollTop;
+      }
+      return sum;
+    };
 
     const check = () => {
+      around();
       const now = spots(find.current(place));
+      scrolledTo = scrolled();
       if (!moved(now, last)) {
         return;
       }
-      since = arrowsSince = performance.now();
-      const on = under(now, CLEAR);
-      if (on !== -1 && on !== under(last, 0)) {
+      settle();
+      if (strays(now, last)) {
         const p = pointer;
         const top = (now[0]?.top ?? 0) - room;
         // Without any room the buttons may be clear of it.
-        const next = p === null || under(now, CLEAR, room) === -1 ? 0 : p.y + CLEAR + 1 - top;
+        const next = p === null || under(now, room).length === 0 ? 0 : p.y + p.clear + 1 - top;
         if (next !== room) {
           room = next;
           above.style.height = `${room}px`;
+          // With less room a page near its end gets shorter and is scrolled
+          // back, which can leave the buttons where they were. The room to add
+          // then moves them by as much, since the page is no longer too short.
+          const after = spots(find.current(place));
+          if (p !== null && under(after).length > 0) {
+            room += p.y + p.clear + 1 - (after[0]?.top ?? 0);
+            above.style.height = `${room}px`;
+          }
         }
       }
       last = spots(find.current(place));
+      scrolledTo = scrolled();
       told.current();
-    };
-    // The person sees the card move as they turn the wheel or resize the
-    // window. Any other scroll may be theirs too, by the keyboard, or the
-    // browser's, making up for something that came or went above: the card
-    // then settles again. No scroll changes the room, which would hold the
-    // card at the pointer while the person scrolls past it.
-    const note = () => {
-      last = spots(find.current(place));
     };
     let wheeled = -Infinity;
     const wheel = (e: Event) => {
@@ -189,24 +282,37 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // Tab scrolls the next button into view and PageDown scrolls by a page,
     // wherever the focus is. A trackpad goes on sending wheel events once the
     // fingers are off it, so one that comes after the key doesn't make the
-    // scroll the wheel's.
+    // scroll the wheel's. A busy page hears of a key late and scrolls later
+    // still, so the time counts from when it heard.
     let keyed = -Infinity;
-    const key = (e: Event) => {
-      keyed = e.timeStamp;
+    const key = () => {
+      keyed = performance.now();
     };
-    const scroll = () => {
-      const now = performance.now();
-      const byWheel = now - wheeled < WHEEL_MS && now - keyed >= WHEEL_MS;
-      if (!byWheel && moved(spots(find.current(place)), last)) {
-        since = now;
-        if (now - arrowed >= WHEEL_MS) {
-          arrowsSince = now;
+    // look is for a time when the page may have been scrolled. The person sees
+    // the card move as they turn the wheel. Any other scroll may be theirs too,
+    // by the keyboard, or the browser's, making up for something that came or
+    // went above: the card then settles again. No scroll changes the room, which
+    // would hold the card at the pointer while the person scrolls past it. But
+    // it accounts only for as far as it went: what moved the card besides, a font
+    // that came as the wheel turned, counts as any other move. A card still in
+    // its place hasn't moved, however far the page was scrolled to keep it there.
+    const look = () => {
+      const by = scrolled() - scrolledTo;
+      if (by !== 0) {
+        const at = spots(find.current(place));
+        const now = performance.now();
+        const byWheel = now - wheeled < WHEEL_MS && now - keyed >= WHEEL_MS;
+        if (!byWheel && moved(at, last)) {
+          settle(now - arrowed >= WHEEL_MS);
         }
+        const expected = last.map((s) => ({ ...s, top: s.top - by, bottom: s.bottom - by }));
+        last = moved(at, last) && moved(at, expected) ? expected : at;
       }
-      note();
+      check();
     };
     const settling = (e: Event) => e.timeStamp < (byArrow ? arrowsSince : since) + SETTLE_MS;
     const press = (e: Event) => {
+      look();
       byArrow = arrows && e.type === "keydown" && (e as KeyboardEvent).key.startsWith("Arrow") && (e.target as HTMLInputElement).type === "radio";
       early = settling(e) || (e as KeyboardEvent).repeat === true;
       if (byArrow && !early) {
@@ -216,6 +322,13 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
         // With the click alone dropped, the focus would be on one choice and
         // another one chosen.
         e.preventDefault();
+      }
+      pressing = madeWith(e);
+      from = e.type === "pointerdown" ? (document.activeElement as HTMLElement | null) : null;
+    };
+    const ended = (e: Event) => {
+      if (pressing === madeWith(e)) {
+        pressing = null;
       }
     };
     // A mouse press moves the focus before its click comes, and a tap does so
@@ -233,7 +346,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       } else if (byArrow) {
         // The page hears of a scroll later than of the click, and a change the
         // click makes would be taken for what moved the card.
-        scroll();
+        look();
       }
       early = false;
       byArrow = false;
@@ -254,8 +367,11 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     fonts?.addEventListener("loadingdone", check);
     document.addEventListener("wheel", wheel, { capture: true, passive: true });
     document.addEventListener("keydown", key, true);
-    document.addEventListener("scroll", scroll, true);
-    window.addEventListener("resize", note);
+    document.addEventListener("scroll", look, true);
+    window.addEventListener("resize", check);
+    for (const end of ENDS) {
+      document.addEventListener(end, ended, true);
+    }
     place.addEventListener("pointerdown", press, true);
     place.addEventListener("keydown", press, true);
     place.addEventListener("mousedown", hold, true);
@@ -263,11 +379,15 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     return () => {
       gone = true;
       watcher.disconnect();
+      sizes?.disconnect();
       fonts?.removeEventListener("loadingdone", check);
       document.removeEventListener("wheel", wheel, true);
       document.removeEventListener("keydown", key, true);
-      document.removeEventListener("scroll", scroll, true);
-      window.removeEventListener("resize", note);
+      document.removeEventListener("scroll", look, true);
+      window.removeEventListener("resize", check);
+      for (const end of ENDS) {
+        document.removeEventListener(end, ended, true);
+      }
       place.removeEventListener("pointerdown", press, true);
       place.removeEventListener("keydown", press, true);
       place.removeEventListener("mousedown", hold, true);

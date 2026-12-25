@@ -565,7 +565,9 @@ document right after the tool call it was for. The harness gives the hook no
 call id, so that's the one call with the request's tool and whole input that
 was waiting when the request was raised. When none or several fit, when a
 waiting call can't be compared (a relative file path, say), or when two
-requests fit one call, the line goes after the item it follows. Beside each line bunki-core keeps when its
+requests fit one call, the line goes after the item it follows. A line whose
+call is, or could be, from before the window the page shows goes ahead of the
+window's first item and says "(call not identified)". Beside each line bunki-core keeps when its
 request was raised and a digest of its input, in memory too. They go when bunki quits. The data
 directory keeps holding only what it holds today plus the plugin
 directory, the pointer and, while running, the socket.
@@ -748,14 +750,22 @@ request bunki holds and a hand-off notice for any other wait.
   connection that closes before an answer gives one line, "answered or
   ended in the session": the hook can't tell bunki which it was. It builds the
   card's text: a command's text for `Bash`, with a line saying so when the
-  call asks to run outside the sandbox; the file path for `Write`, followed
+  call asks to run outside the sandbox, and, when the call has them, labelled
+  lines for whether it runs in the background, its timeout and its
+  description; the file path for `Write`, followed
   by its content; for `Edit`, the file, the replaced text and the new text,
   each under its own label; for `NotebookEdit`, the notebook, the cell, what
   happens to it and the new source; and the tool's input as indented JSON for
-  anything else. An `Edit` or `NotebookEdit` call holding a field bunki has
-  no label for says so on the first line and shows the field's name and value
-  last. The text is cut at 2,000 characters, and
-  control, bidirectional and other invisible format characters are shown
+  anything else. Those four tools' fields are read by their exact names, and a
+  call holding one bunki has no label for says so on the first line and shows
+  the field's name and value last; so does a `Bash` call whose sandbox,
+  background, timeout or description field holds another type than its own.
+  A call of theirs without a field its card is built from, or with one in
+  another type, shows as JSON too, every field in it.
+  On a card with labels every line of the call's own text starts with a
+  marker, and a command or a file with a line that would read as one of
+  bunki's gets a card with labels, so neither can pass for them. The text is cut at 2,000 characters, and
+  control, bidirectional and other invisible characters are shown
   as escapes. A shortened card says how much isn't shown yet and offers
   "Show all", and Allow once is enabled only once the whole text has been
   shown. A request whose text names
@@ -1074,9 +1084,12 @@ change what bunki's hook runs; that is named as residual risk below.
 
 **A request designed to mislead.** The agent writing a request can be
 steered, so a command could be built to look harmless on the card.
-Control, bidirectional and other invisible format characters are shown as
-escapes. A command asking to run outside the sandbox says so on its own
-line. An edit or write shows the content as well as the path. A text past
+Its lines can't stand in for bunki's: each starts with a marker wherever it
+could be taken for one. A field whose name differs from a known one only in
+case never takes that one's place, and shows as a field bunki doesn't know.
+Control, bidirectional and other invisible characters, those Unicode only
+reserves among them, are shown as escapes. A command asking to run outside
+the sandbox says so on its own line. An edit or write shows the content as well as the path. A text past
 2,000 characters says "(shortened)" and how much isn't shown yet, and offers
 "Show all", and Allow once stays disabled until the whole text has been
 shown, so the person can't allow what the page didn't show them. The line

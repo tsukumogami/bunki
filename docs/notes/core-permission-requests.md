@@ -68,23 +68,36 @@ task list always reads niwa, and a count that doesn't move reads no list.
 
 The card's text is a Bash call's
 command, after a "Runs outside the sandbox." line when the call sets
-`dangerouslyDisableSandbox`; a `Write` call's file path, then its content; an
+`dangerouslyDisableSandbox`, with labelled lines for whether it runs in the
+background (before the command, where a long one can't put it past the cut),
+its timeout and its description when the call has them; a `Write` call's file
+path, then its content; an
 `Edit` call's file, a line saying so when it replaces every match, then the
 replaced text and the new text (or the deleted text alone), and a
 `NotebookEdit` call's notebook, cell, what happens to the cell and the new
 source, each part under a label of bunki's; and any other call's input as
-indented JSON. An `Edit` or `NotebookEdit` call with a field bunki has no label
-for says so on the card's first line, before anything a cut could hide it
+indented JSON. Those four tools' fields are read by their exact names, since a
+key that differs only in case isn't the harness's. A call of theirs with a field
+bunki has no label for says so on the card's first line, before anything a cut could hide it
 behind, and shows each such field last, one per line, its name and value as
-JSON. Every line of an edit's own text starts with `- ` or `+ `, an unknown
-field's with `* `, and a path, cell or cell type shows its line breaks as `\n`,
-so no line of the call's starts as a label does
+JSON; a `Bash` call's sandbox, background, timeout or description field that
+holds another type than its own counts as one. A call of theirs without a field
+its card is built from (the command, the file, the texts), or with one in
+another type, shows as indented JSON too, with no such line. On a card with labels every line
+of a command starts with `$ `, of text that goes with `- `, of text that comes
+with `+ ` and of an unknown field with `* `, and a path, description, cell or
+cell type shows its line breaks as `\n`, so no line of the call's starts as a
+label does. A `Bash` or `Write` card with nothing to label shows the call's
+lines as they are, unless one of them reads as a line of bunki's (`imitates`),
+lookalike letters included: then it gets the labels and markers too. A new line
+of bunki's on those cards goes in `ownLines`, or a command could imitate it
 (`core/internal/permreq/text.go`). The piece of a long line that wraps has no
 marker, so the page draws each line as a block of its own and sets that piece
 in from the edge the labels stand at (`.text-line` in `ui/src/styles.css`).
 `core/internal/shown` owns the escaping and the cut, for the card and for a
 need's question and choices alike: control, bidirectional, zero-width and
-other invisible format characters show as escapes (`\u202e`), newlines and tabs excepted, and so do every
+other invisible characters, those Unicode only reserves among them, show as
+escapes (`\u202e`), newlines and tabs excepted, and so do every
 space separator but U+0020 (the no-break, fixed-width and ideographic
 spaces, which look like a space but aren't one to a shell) and every
 private-use character; a text past 2,000
@@ -106,7 +119,7 @@ meant for it, warns when the request touches bunki's
 own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
 which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":...}`
 with reason `ended`, `not_delivered` or `not_shown`: `ended` when the request isn't the
-task's current one or a reading has marked it ended in the session,
+task's current one or is marked ended in the session,
 `not_delivered` when the write to the hook failed, `not_shown` when an
 allow for a shortened request doesn't carry `shown_sha256`, the SHA-256 in
 lowercase hex of the text the card showed, equal to the whole text's
@@ -129,14 +142,38 @@ own state, before a held request marks the task Waiting, so a held session
 reading `busy` counts as out of `waiting`). Only readings started at
 least a second (`ReadingGap` in `core/internal/permreq`) after `Card`
 first handed the request out, and after the last reading that counted,
-count; one inside that gap changes nothing, but a permission wait still
-starts the count again whenever it comes. One reading out of `waiting`
+count; one inside that gap changes nothing, but a permission wait there still
+starts the count again. Readings can come out of order, when one read is held
+up while a later one finishes: one that started before the newest taken never
+counts, and a late permission wait starts the count again unless it started
+before the last reading that counted. A wait that's still held up when the
+second miss comes can't: the card closes, though that wait started between the
+two. One reading out of `waiting`
 marks the request ended in the session, and an answer to it is then
-refused as ended, with nothing written to the hook and no line; two in a row with no permission
+refused as ended, with nothing written to the hook and no line. A permission
+wait that starts the count again clears the mark too, so a card that stays on
+the page takes an answer (bunki#333). The record doesn't say which request
+waits, so that wait may be the session's next request's, raised after the held
+one was answered in the terminal. The old card can then be answered until the
+next request's hook connects (about 0.3 seconds after it was raised, as measured
+in the design doc, plus the session's lookup), or, if that hook never does, for
+as long as the session waits, up to the 45 minutes a request may stand. bunki
+writes such an answer only to the old request's own connection, never to the
+next request's (from reading the code); what the harness does with it while the
+next dialog stands isn't measured. If the old hook
+is gone, the answer is refused and leaves no `allowed` or `denied` line
+(measured, and held by `TestAnswerAfterHookGone`). If it's still connected, as it
+stays after an answer in the terminal (measured in the design doc), the page
+takes the answer and the conversation gets an `allowed` or `denied` line for a
+request already answered in the terminal (measured). When no reading catches the
+session out of `waiting` between the two requests, the old card can be answered
+the same way, and the next request, closed unanswered, doesn't replace it.
+Closing either case needs a record that names the request. Two misses in a row with no permission
 wait, an unreadable reading counting, close the card and the hook's
 connection unanswered. A second connection for a held session is closed
-unanswered unless the held request is marked ended; then it replaces it,
-closing the old connection unanswered. A request that ends leaves one line
+unanswered unless a counted reading has seen the held request's session out of
+`waiting`, whether or not a wait has cleared the mark since; then it replaces
+it, closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
 `outcome` `allowed`, `denied`, `declined`, `ended_in_session` or, for a question,
 `answered`, and time; three more outcomes, `refused` with a `reason`,
@@ -148,9 +185,32 @@ call id, so the call is the one of the request's tool and whole input
 (`transcript.InputDigest`) that was made and had no result yet when the request
 was raised. When none or several fit, when an open call can't be compared (a
 relative `file_path` or `notebook_path`, say), or when two requests fit one
-call, the line goes after the item it follows. A request that isn't the main
-conversation's own, a subagent's, or whose call isn't in the record yet or
-comes before the window, could still be put beside an equal call that is
+call, the line goes after the item it follows.
+
+A call from before the window that may still wait counts too. A line that is
+its, or could be, goes ahead of the window's first item, beside none of the
+window's calls. So does the line of a request raised before the window's first
+item: a request answered in the session leaves its line only when bunki notices,
+which can be after its call's result and the agent's next message. Once the
+earlier messages are loaded, a line ahead of the window follows the last item
+before it. That's usually its call's group, but the group can end with an equal
+call that isn't its own. So the text of every line ahead of a window starts with
+"(call not identified)", as in "Denied Bash: (call not identified) make". The
+words come first because the page cuts a long line at its end.
+
+Only a window that starts at a text line, in the middle of a turn, has such
+calls. `earlierCalls` in `core/internal/transcript/earlier.go` reads back from
+there to the start of the agent message that text is part of, at most 4 MB. It
+stops there because the model API takes all of a message's results together,
+right after it, and the harness was seen, in one session's record, to write them
+before the next message. If that's ever false, the older call is left out and its
+line can go beside an equal call in the window.
+When the 4 MB end first, that turn's lines all go ahead of the first item. The
+read back is made when a window opens and once more on its first poll, then not
+again while bunki-core keeps that window's reader.
+
+A request that isn't the main conversation's own, a subagent's, or whose call
+isn't in the record yet, could still be put beside an equal call that is
 running at that moment. The lines are
 kept per task in memory only and go when bunki-core stops. A request bunki holds 45 minutes is dropped
 unanswered with no line, and so is every one when bunki-core stops; one
@@ -159,8 +219,8 @@ cases, and with no bunki-core running or another holding the data
 directory's lock, the hook exits 0 with no output, so the request stands
 in the session and the page shows the hand-off notice. `permreq.Table`
 remembers, in memory only, the sessions whose request it dropped at the
-standing time, until a reading sees the session's record out of `waiting`
-or a new request for it is held; `marks.NoticeFor` asks it through a function,
+standing time, until a reading started since then sees the session's record
+out of `waiting` or a new request for it is held; `marks.NoticeFor` asks it through a function,
 so `marks` doesn't import `permreq`, and gives `stood_too_long` for those.
 When `WritePlugin` or `ListenHook` fails, bunki-core says so once and runs
 on, starting tasks without `plugin_dirs`; the task list's

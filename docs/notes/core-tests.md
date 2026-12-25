@@ -196,6 +196,51 @@ more than one read of its raiser in a wait cycle. A change to one session's
 wait must show within 10 seconds, and every task-list and conversation
 request must answer within 4 seconds. It takes about 40 seconds.
 
+## Changing one file and timing what follows
+
+`core/tools/fixture/signs.go` writes the files niwa, koto and the harness
+change as a session moves, each by a call of its own, so a test can change one
+and time what follows. `Create` writes none of them but the harness's status
+and conversation records.
+
+`Layout.Signed()` is the fixture's own session. For another, fill in a `Signed`
+with its id, its process and a copy of the layout whose `Instance` is its folder.
+`StopAtTurnEnd`, `StopAtKotoQuestion`, `StopAtQuestion` and `StopAtPermission`
+stop it at an ordinary turn's end, a koto question, a harness question and a
+permission request. The first two take a `TurnEndLine`, which has the harness's
+turn-end line written at once, late by the time given, or never. `Stop.At` is
+when the status record changed. `Stop.Wait` returns when the line was written,
+and a test that doesn't wait for a late one calls `Stop.Cancel`.
+
+`OpenAnchor`, `OpenWorkflow`, `RecordWait` and `WriteKotoMode` write koto's
+store under the fixture's home. `SetKotoMode` also has the fake koto answer in
+that mode. `testdata/koto/store/` holds a store koto 0.61.1 wrote, with
+made-up names, and `TestKotoStoreMatchesTheRecording` fails when the
+fixture's store and that one differ in a path or a file's shape; its README
+says how it was recorded. When koto changes its store, record again and make
+the fixture follow. The fixture leaves out what nothing in bunki watches, a
+closed anchor and a need's own decision files among them; the test's
+`unwritten` list names every path left out, and what changes inside one of
+those goes unseen. `WriteMapping`, `WriteLaunch`, `WriteSessionState` and
+`WriteLineage` write niwa's files, and `SetJob` the harness's job state. No
+recording holds those.
+
+`TroubleNiwa` and `TroubleKoto` make one kind of run (`RunListing`, `RunMode`
+and so on, or `EveryRun`) hang, fail, print something unreadable or answer
+late, and leave the other kinds and the other fake alone. The zero `Trouble`
+takes it away, which also ends a run that hangs. `NiwaRuns` and `KotoRuns`
+count the runs so far by kind, from the `kind` each line of the logs carries.
+A run reads its answer after a hang or a late wait, so to have one come back
+with old data, set the new answer once the run has ended. A lease run writes
+nothing to koto's store: to change the mode file as koto does on a renewal,
+call `WriteKotoMode` or `SetKotoMode`.
+
+The fake koto puts the time it answers in `read_at` in every v1 mode answer: a
+read, a lease, its renewal and release, and a launch. So two answers that say
+the same differ in `read_at`, as koto's do. `LeaseAnswer` and `LaunchAnswer`,
+the answers it gives until a test sets others, aren't in koto's v1 shape and
+get none; `SetKotoMode` sets ones that are.
+
 ## The terminal session test
 
 `TestEndToEndTerminalSession` (`core/cmd/bunki-core/terminal_test.go`, run
