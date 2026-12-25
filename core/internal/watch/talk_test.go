@@ -652,6 +652,52 @@ func TestAConversationThatNeverAnswered(t *testing.T) {
 	c.wantTexts("once it answered", "d-a", "Tidy up.")
 }
 
+// A read under way as the machine slept, or as the clock was set, hasn't taken
+// all that time.
+func TestAConversationReadAsTheClockJumps(t *testing.T) {
+	for _, by := range []time.Duration{time.Hour, -time.Hour} {
+		t.Run(by.String(), func(t *testing.T) {
+			c := newTalking(t, "/ws:a")
+			c.writes("s-a", asked("s-a", "p1", "Tidy up."))
+			c.run(time.Second)
+			release := c.holds("talk d-a")
+			c.open("d-a")
+			c.run(2*time.Second, "d-a")
+			c.until("the read", func() bool { return c.reads("talk d-a") == 1 })
+			c.jump(by)
+			c.run(5*time.Second, "d-a")
+			if _, ok := c.store.Get(store.TalkKey("d-a")); ok {
+				t.Error("the conversation has an entry 5 seconds after the clock jumped")
+			}
+			c.run(6*time.Second, "d-a")
+			if got := c.talk("d-a"); got.Error != noAnswer {
+				t.Errorf("10 seconds after the clock jumped, the entry says %q", got.Error)
+			}
+			release()
+			c.run(time.Second)
+			c.wantTexts("once it answered", "d-a", "Tidy up.")
+		})
+	}
+}
+
+// What windows show is said once, to the conversations and the koto reads alike.
+func TestShowReachesTheConversationsAndKoto(t *testing.T) {
+	c := newTalking(t, "/ws:a")
+	k := asksKoto(t, c.marking)
+	c.writes("s-a", asked("s-a", "p1", "Tidy up.")+says("s-a", "m1", "All tidy.")+turnEnd("s-a"))
+	c.says(1, "s-a", idleRecord)
+	c.run(5 * time.Second)
+	k.wantReads("with no window", 0, 0)
+	c.wantReads("with no window", "talk d-a", 0)
+	c.wantReads("with no window", "closing d-a", 0)
+
+	c.open("d-a")
+	c.run(5 * time.Second)
+	k.wantReads("in a window", 1, 1)
+	c.wantTexts("in a window", "d-a", "Tidy up.", "All tidy.")
+	c.wantClosing("in a window", "d-a", "All tidy.")
+}
+
 // With no window, no record is looked at or read.
 func TestNothingIsReadWithoutAWindow(t *testing.T) {
 	c := newTalking(t, "/ws:a")

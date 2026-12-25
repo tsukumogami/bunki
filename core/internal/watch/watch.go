@@ -255,6 +255,7 @@ func (l *Loop) tick() {
 				p.out = now
 			}
 			l.kotoJumped(now)
+			l.talksJumped(now)
 		}
 		if made != "" && made != l.made {
 			l.list.overtake()

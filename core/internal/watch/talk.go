@@ -330,6 +330,20 @@ func (l *Loop) lookTalks(now time.Time, slow bool) {
 	l.startTalks(now)
 }
 
+// talksJumped has the conversation reads go by a clock that was set: what was
+// under way hasn't been for all that time. The Loop's lock is held.
+func (l *Loop) talksJumped(now time.Time) {
+	if c := l.talks.closing; c != nil {
+		c.at = now
+	}
+	for _, t := range l.talks.by {
+		if t.reading != nil {
+			t.reading.at = now
+		}
+		t.lookedAt = now
+	}
+}
+
 // noAnswer has an open conversation with nothing to show say why. One that has
 // an entry keeps it. The Loop's lock is held.
 func (l *Loop) noAnswer(t *talk) {
