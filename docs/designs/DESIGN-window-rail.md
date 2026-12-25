@@ -269,6 +269,10 @@ follow the panel's.
   stop marks, then the sentences for reads that failed. While the first read is
   still going it draws what has been read, with a line that the rest is coming.
   Entries keep the order they had when the screen opened; new ones go to the end.
+  The layout leaves room for an entry that opens in place to show the whole ask
+  and its answers, one at a time or several (tsukumogami/bunki#186 and
+  tsukumogami/bunki#372 build that). The entries below it move only when the
+  person opens or closes it, and the guard covers the entries around it.
 - **Overview** has In progress, Replied (with each session's closing line) and
   Needs a look, then the troubles. While the list is folded it has a search field
   over every session.
