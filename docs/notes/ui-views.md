@@ -81,7 +81,8 @@ number of items, followed by the first ending that holds. While the session
 list has `problems` a session that waits may be missing from it, so the band is
 `listShort` and ends in " · incomplete", with "Some sessions may be missing."
 as its sentence (`LIST_SHORT` in `Band.tsx`), before the needs have answered
-too. With a whole list it's one of three (`TROUBLES`): " · incomplete" while any tree failed or left needs unread, "
+too. With a whole list it's one of three (`TROUBLES`): " · incomplete" while
+any tree failed or left needs unread, "
 · reading" while any tree's first read is still going, and " · may be old"
 while any tree's answer is held slow. The ending's full sentence is the
 heading's hover text and part of its accessible name. The heading keeps one
@@ -97,7 +98,8 @@ needs..." and shows no count. With nothing to count it shows no count either,
 never a 0: it says "Nothing is waiting on you." with the list whole and every
 tree read, and otherwise the ending's sentence. `BAND_LOST` and `LIST_SHORT`'s
 sentence each fit the rail's one line, as "Nothing is waiting on you." does, so
-what's below doesn't move as one takes its place. The rail's band reads no conversations: the permission card
+what's below doesn't move as one takes its place. The rail's band reads no
+conversations: the permission card
 and the hand-off notice show in the home view and the conversation.
 `ui/test/band.test.tsx` covers the drawing. Every tree node with children has
 a toggle that collapses and expands its whole subtree; a collapsed row shows
@@ -190,7 +192,8 @@ it draws exactly what the band does; its counts line reads "N working · M waiti
 you", with the band's ending and its sentence as hover text, and without the
 "waiting on you" part until the needs have answered, or while nothing was found
 and the list or some tree isn't read. A list with `problems` and no session
-reads "0 working · incomplete" rather than "No sessions yet.". This line may wrap in a narrow window. It reads the conversation of each
+reads "0 working · incomplete" rather than "No sessions yet.". This line may wrap in a narrow window. It
+reads the conversation of each
 waiting session and each Turn ended session on the page's 5-second timer,
 once the band has settled, one read at a time and those with no answer yet
 first, since bunki-core answers 503 to a conversation read past its two
