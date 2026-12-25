@@ -163,9 +163,9 @@ While this issue is open, each later scheduled run that fails adds a comment, an
 issue=$(gh api "$repo/issues" -f title="$title" -f body="$body" --jq .number) ||
   fail "the issue couldn't be opened"
 echo "Opened $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/issues/$issue"
-# The label lists the issue with other nightly failures. The issue matters and
-# its label doesn't, so it's put on afterwards, and only when the repository
-# still has it, since GitHub would make one it lacks.
+# The repository keeps this label for nightly runs that failed. The issue
+# matters and its label doesn't, so it's put on afterwards, and only when the
+# repository still has it, since GitHub would make one it lacks.
 if ! gh api "$repo/labels/$label" --silent || ! gh api "$repo/issues/$issue/labels" -f "labels[]=$label" --silent; then
   echo "::warning::the label $label couldn't be put on issue $issue"
 fi

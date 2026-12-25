@@ -7,10 +7,10 @@
 # checkout: main's README names the next release from its version bump until
 # that release is out. read-published-release.sh reads both from GitHub first,
 # in a step of its own, so this never fails for want of those two. The command
-# makes downloads of its own, and one that fails is a failed install. When it found no release, or no README at its tag, this fails naming
-# that. The command runs in an empty environment, so none of
-# install.sh's BUNKI_ overrides can be set. The tools come through their own
-# real installers.
+# makes downloads of its own, and one that fails is a failed install. When it
+# found no release, or no README at its tag, this fails naming that. The
+# command runs in an empty environment, so none of install.sh's BUNKI_
+# overrides can be set. The tools come through their own real installers.
 #
 # It passes when the command exits 0, reports the app at that release and
 # niwa, koto, shirabe and the plugin as installed, and the installed app opens
