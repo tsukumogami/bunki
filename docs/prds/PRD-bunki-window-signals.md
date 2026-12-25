@@ -11,12 +11,13 @@ goals: |
   window within two seconds of it happening. A window left open over quiet
   sessions starts no program to look for them. When bunki can't hear about
   changes any more, the window says so, and it comes right by itself.
-upstream: docs/briefs/BRIEF-bunki-window-signals.md
 motivating_context: |
   The work on one record of what the window shows takes the page's own timers
   away and leaves two in bunki-core, for questions and workflow steps, because
   no file koto writes says that either has changed. It names a sign from koto as
   what would replace them.
+absorbed:
+  - docs/briefs/BRIEF-bunki-window-signals.md
 ---
 
 # PRD: Changes that reach bunki's window when they happen
@@ -24,6 +25,31 @@ motivating_context: |
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-window-signals](docs/briefs/BRIEF-bunki-window-signals.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The feature exists because the only way bunki can learn about a question, a wait,
+a mode change or a workflow step is to ask koto, and asking is both late and
+wasteful. The brief drew two consequences that shape everything below. The first
+is that asking less often can't fix it, since a longer pause makes the window
+calmer and later at once. The second is that silence becomes dangerous once
+bunki stops asking: a change nobody announced shows as nothing at all.
+
+The outcome it set is a window the person can take as the current state of their
+sessions, leave open all day, and never wonder about. When bunki can no longer
+hear about changes, the window says so, keeps what it last knew and comes right
+by itself. Goals carries this.
+
+It drew four scenes: someone writing in another window when a question arrives,
+someone who settles a question from a terminal, someone who leaves the window
+open over quiet sessions, and someone whose koto stops telling bunki. The User
+Stories carry them. Its boundary leaves out the window's one record, the session
+list, permission requests, the speed of koto's own reads and changes made on
+another computer, and takes in the workflow step, because bunki asks for it on a
+timer for the same reason as the rest. Requirements and Out of Scope carry that
+boundary.
 
 ## Problem Statement
 
