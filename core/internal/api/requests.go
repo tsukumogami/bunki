@@ -149,7 +149,8 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 // (transcript.Source.CallsWithLater).
 //
 // A line that isn't surely one call's is left out: one that a call from before
-// or after the items fits too, or whose call another line claims. Nothing else
+// or after the items fits too, or whose call another line claims, or one whose
+// call could be in a line too long to read (omittedInTurn). Nothing else
 // changes, so without the lines it adds, and with the parts they split joined,
 // the list is placeLines'.
 func placeLater(items, lines, later []pagedata.Item, calls, withLater []transcript.Call, asked map[string]permreq.Asked) []pagedata.Item {
@@ -157,7 +158,7 @@ func placeLater(items, lines, later []pagedata.Item, calls, withLater []transcri
 	more, _ := claims(items, later, withLater, asked)
 	added := false
 	for i, ls := range more {
-		if len(ls) == 1 && len(claimed[i]) == 0 {
+		if len(ls) == 1 && len(claimed[i]) == 0 && !omittedInTurn(items, calls[i].Burst, asked[ls[0].ID].At) {
 			claimed[i] = ls
 			added = true
 		}
@@ -166,6 +167,36 @@ func placeLater(items, lines, later []pagedata.Item, calls, withLater []transcri
 		return nil
 	}
 	return layOut(items, lines, calls, claimed, ahead)
+}
+
+// omittedInTurn reports whether a line of the record too long to read was left
+// out in the turn of the burst with the id burst, unless it comes after an item
+// later than at. Such a line can hold a call beside a long text, so a request
+// raised at that time can be for that call, though one of the burst's fits it.
+// A line left out before the burst counts too: calls made together wait
+// together.
+func omittedInTurn(items []pagedata.Item, burst string, at time.Time) bool {
+	from := slices.IndexFunc(items, func(it pagedata.Item) bool { return it.ID == burst })
+	if from < 0 {
+		return true
+	}
+	opensTurn := func(it pagedata.Item) bool {
+		return it.Kind == pagedata.KindPrompt || it.Kind == pagedata.KindUnknownCommand
+	}
+	for i := from - 1; i >= 0 && !opensTurn(items[i]); i-- {
+		if items[i].Kind == pagedata.KindOmitted {
+			return true
+		}
+	}
+	for _, it := range items[from+1:] {
+		if t, ok := itemTime(it); opensTurn(it) || ok && t.After(at) {
+			return false
+		}
+		if it.Kind == pagedata.KindOmitted {
+			return true
+		}
+	}
+	return false
 }
 
 // claims finds the call each of lines was for. claimed holds, by the call's

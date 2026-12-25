@@ -215,7 +215,8 @@ that part put right after the call, under the id it has ahead of the later windo
 and without the mark. The field is left out when no line is added. To use it, a
 page draws that list for the part and takes out the line it holds under the same
 id. A line can end after the page loaded the part its call is in, so the page
-reads that part again to get it.
+reads that part again to get it. A session bunki runs itself never has the list:
+its lines are placed by time alone, and none is marked.
 
 - A line's id is made once, when its request arrives, and never changes.
 - A line that splits a group leaves the group's id to the first piece. A later
@@ -233,6 +234,9 @@ past its end. `CallsWithLater` in `core/internal/transcript/later.go` reads on
 from there until every call that waited has its result or the turn ends, at most
 4 MB. When the 4 MB end first, no line that a call not reached could fit is
 added, and when the record can't be read none is; the page keeps the marked one.
+A line of the record too long to read (an `omitted` item) can hold a call beside
+a long text, so with one in the call's turn no line is added either, unless
+something after the request was recorded between the call and that item.
 
 A request that isn't the main conversation's own, a subagent's, or whose call
 isn't in the record yet, could still be put beside an equal call that is

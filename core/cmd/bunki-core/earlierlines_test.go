@@ -201,46 +201,60 @@ func TestSplitBetweenTwoCallsOfOneRecordLine(t *testing.T) {
 	}
 }
 
-// tooLong records the result of the call with the id call in a line too long to
-// read, with the line cap lowered so it needn't be 16 MiB.
-func (s *lineSession) tooLong(call string) {
+// tooLong writes line, which is too long to read once the line cap is lowered
+// to 4 KiB, so it needn't be 16 MiB.
+func (s *lineSession) tooLong(line map[string]any) {
 	s.t.Helper()
 	caps := fsread.RecordCaps
 	fsread.RecordCaps.MaxLine = 4 << 10
 	s.t.Cleanup(func() { fsread.RecordCaps = caps })
-	s.write(resultLine(call, stamp(), strings.Repeat("r", 8<<10)))
+	s.write(line)
 }
 
-// A line of the record that's too long to read ends the group before it, so
-// its item is never inside one: a permission line goes between its call and
-// that item, and splits only the group its call is in.
-func TestLineComesBeforeAnItemLeftOut(t *testing.T) {
+// longCall is a line of the record with a long text and beside it a call with
+// the id id: the line is too long though its call is small.
+func longCall(id, tool string, input map[string]any) map[string]any {
+	return recordLine("assistant", id, stamp(), []any{
+		map[string]any{"type": "text", "text": strings.Repeat("t", 8<<10)},
+		map[string]any{"type": "tool_use", "id": "toolu_" + id, "name": tool, "input": input},
+	})
+}
+
+// A line too long to read ends the group before it, so its item is never
+// inside one. A request raised before that line, or in another turn, isn't for
+// a call in it, so its line is placed, and splits only the group its call is in.
+func TestLineIsPlacedNearAnItemLeftOut(t *testing.T) {
 	s := newLineSession(t, buildFake(t))
+	s.prompt("p0", "First.")
+	s.tooLong(longCall("c0", "Bash", bash("make test")))
 	s.prompt("p1", "Tidy up.")
 	s.call("c1", "Bash", bash("make"))
 	s.call("c2", "Bash", bash("make test"))
 	s.call("c3", "Bash", bash("make lint"))
-	s.tooLong("c3")
-	s.call("c4", "Read", map[string]any{"file_path": "/ws/a.go"})
+	s.raise("Bash", bash("make test"))
+	time.Sleep(3 * time.Millisecond)
 	s.text("m1", "And a file.")
-	s.call("c5", "Read", map[string]any{"file_path": "/ws/b.go"})
+	s.tooLong(longCall("c4", "Bash", bash("make test")))
+	s.call("c5", "Read", map[string]any{"file_path": "/ws/a.go"})
+	s.text("m2", "And another.")
+	s.call("c6", "Read", map[string]any{"file_path": "/ws/b.go"})
 	start := s.read("?limit=2").Start
-	items, _, before := s.lists("?before=" + start)
-	s.want("the items", items, "Tidy up.", "3: Bash", "", "1: Read")
-	if items[2].Kind != pagedata.KindOmitted {
-		t.Fatalf("the item between the groups is %+v, want one left out", items[2])
+	items, withLines, before := s.lists("?before=" + start)
+	s.want("the items", items, "First.", "", "Tidy up.", "3: Bash", "And a file.", "", "1: Read")
+	if items[1].Kind != pagedata.KindOmitted || items[5].Kind != pagedata.KindOmitted {
+		t.Fatalf("the items are %+v, want the second and the sixth left out", items)
 	}
-	for _, command := range []string{"make", "make lint"} {
-		s.raise("Bash", bash(command))
-		s.allow()
+	if withLines != nil {
+		t.Fatalf("no line has ended, and the answer has %q", drawn(withLines))
 	}
+	s.allow()
 	items, withLines, after := s.lists("?before=" + start)
 	if after != before {
 		t.Fatalf("the items changed:\n%s\nthey were:\n%s", after, before)
 	}
-	s.want("with the lines", withLines, "Tidy up.", "1: Bash", "allowed make", "2: Bash", "allowed make lint", "", "1: Read")
+	s.want("with the line", withLines, "First.", "", "Tidy up.", "2: Bash", "allowed make test", "1: Bash", "And a file.", "", "1: Read")
 	if got := without(items, withLines); !reflect.DeepEqual(got, items) {
-		t.Fatalf("without the lines and the split:\n  %+v\nthe items are:\n  %+v", got, items)
+		t.Fatalf("without the line and the split:\n  %+v\nthe items are:\n  %+v", got, items)
 	}
 }
 
@@ -270,10 +284,25 @@ func TestEarlierPartLeavesOutALineItCannotPlace(t *testing.T) {
 			s.raise("Bash", bash("make"))
 			s.allow()
 		},
+		// The line too long to read has the request's own call beside a text.
+		"an equal call in a line too long to read, after it": func(s *lineSession) {
+			s.call("c1", "Bash", bash("make"))
+			s.tooLong(longCall("c2", "Bash", bash("make")))
+			s.text("m1", "And again.")
+			s.raise("Bash", bash("make"))
+			s.allow()
+		},
+		"an equal call in a line too long to read, before it": func(s *lineSession) {
+			s.tooLong(longCall("c2", "Bash", bash("make")))
+			s.call("c1", "Bash", bash("make"))
+			s.text("m1", "And again.")
+			s.raise("Bash", bash("make"))
+			s.allow()
+		},
 		// The first call's result can't be read, so it could be waiting still.
 		"an equal call's result is too long to read": func(s *lineSession) {
 			s.call("c1", "Bash", bash("make"))
-			s.tooLong("c1")
+			s.tooLong(resultLine("c1", stamp(), strings.Repeat("r", 8<<10)))
 			s.call("c2", "Bash", bash("make"))
 			s.text("m1", "And again.")
 			s.raise("Bash", bash("make"))
