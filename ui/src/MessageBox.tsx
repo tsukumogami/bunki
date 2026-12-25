@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
+import { Drafts } from "./drafts";
 import type { Held, Mark } from "./types";
 
 // Notice is what the box shows about the last send.
@@ -87,10 +88,18 @@ export function withText(current: string, text: string): string {
   return current.trim() === "" ? text : `${current}\n\n${text}`;
 }
 
+// withoutSent is what the box keeps of its text once sent has left it, when
+// more was put after it during the send, as withText does.
+function withoutSent(current: string, sent: string): string {
+  const before = `${sent}\n\n`;
+  return current.startsWith(before) ? current.slice(before.length) : current;
+}
+
 // heldKey names one state of one held message, so the box handles a
-// delivered or returned message once.
+// delivered or returned message once. A returned one that other text joined
+// keeps its created time and may keep its last attempt, but has a new id.
 function heldKey(taskId: string, h: Held): string {
-  return `${taskId} ${h.state} ${h.created} ${h.last_attempt ?? ""}`;
+  return `${taskId} ${h.id} ${h.state} ${h.created} ${h.last_attempt ?? ""}`;
 }
 
 interface Props {
@@ -112,14 +121,21 @@ interface Props {
   // or null when it can. The box stays, read-only, with the sentence in
   // place of Send; the held strip's Withdraw still works.
   blocked?: string | null | undefined;
+  // drafts keeps the box's text while the person is elsewhere; without it
+  // the text goes with the box.
+  drafts?: Drafts | undefined;
 }
 
 // MessageBox sends a message to the selected task, or holds it for the
 // turn's end, and shows the task's held message above the box.
-export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null }: Props) {
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
+export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null, drafts: kept }: Props) {
+  const [own] = useState(() => new Drafts());
+  const drafts = kept ?? own;
+  const draft = () => drafts.get(taskId);
+  const { text, sending, warnings } = useSyncExternalStore(drafts.subscribe, draft, draft);
   const [withdrawing, setWithdrawing] = useState(false);
+  // notice is about something that left the box or couldn't be withdrawn. It
+  // goes when the person leaves; what's about the text is in the draft's warnings.
   const [notice, setNotice] = useState<Notice | null>(null);
   const [choice, setChoice] = useState<"hold" | "interrupt">("hold");
   // A choice is made under one mark: the same radio interrupts a Working
@@ -135,7 +151,11 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   const handled = useRef(new Set<string>());
 
   // A delivered message is shown once and its notice cleared; a returned
-  // one comes back to the box with its sentence, and is taken back.
+  // one comes back to the box with its sentence, and is taken back. handled
+  // goes with the view, so a box opened again before the answer is in can ask
+  // for the same message again. For a returned one, only the answer that
+  // carries the text changes the draft; a request that finds nothing, or
+  // fails, shows nothing.
   useEffect(() => {
     if (held === undefined || (held.state !== "delivered" && held.state !== "returned")) {
       return;
@@ -146,7 +166,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
     handled.current.add(key);
     void (async () => {
-      const r = await withdrawHeld(fetchFn, taskId);
+      const r = await withdrawHeld(fetchFn, taskId, held.id);
       if (!r.ok && r.reason === "credential") {
         onRefused?.();
         return;
@@ -154,12 +174,15 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       if (held.state === "delivered") {
         setNotice({ kind: "sent", text: held.text, declined: held.declined });
       } else if (r.ok) {
-        setText((current) => withText(current, r.text));
-        setNotice({ kind: "refused", sentence: held.sentence ?? "", detail: held.detail ?? "" });
+        drafts.change(taskId, (d) => ({
+          text: withText(d.text, r.text),
+          warnings: [...d.warnings, { kind: "refused", sentence: held.sentence ?? "", detail: held.detail ?? "" }],
+        }));
+        setNotice(null);
       }
       onChanged?.();
     })();
-  }, [taskId, held, fetchFn, onRefused, onChanged]);
+  }, [taskId, held, fetchFn, onRefused, onChanged, drafts]);
 
   const mode = sendMode(mark, choice);
   const isBlocked = blocked !== null;
@@ -170,30 +193,40 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       return;
     }
     const sent = text;
-    setSending(true);
+    drafts.change(taskId, () => ({ sending: true, warnings: [] }));
     setNotice(null);
     const r = await sendMessage(fetchFn, taskId, sent, mode);
-    setSending(false);
     const next = afterSend(sent, r, mode);
     if (next === null) {
+      drafts.change(taskId, () => ({ sending: false }));
       onRefused?.();
       return;
     }
-    // A delivery clears only what was sent; text typed while it ran stays.
-    setText((current) => (current === sent ? next.text : current));
-    setNotice(next.notice);
+    // A delivery clears only what was sent; text typed, or taken back, while
+    // it ran stays.
+    const left = r.result === "delivered" || r.result === "held";
+    // A failed send's notice is a warning only while there's text to warn about.
+    const warns = !left && drafts.get(taskId).text.trim() !== "";
+    drafts.change(taskId, (d) => ({
+      sending: false,
+      text: d.text === sent ? next.text : left ? withoutSent(d.text, sent) : d.text,
+      warnings: warns ? [...d.warnings, next.notice] : d.warnings,
+    }));
+    if (!warns) {
+      setNotice(next.notice);
+    }
     setChoice((current) => choiceAfterSend(current, r));
     if (r.result === "held" || (r.result === "delivered" && r.requestDeclined === true)) {
       onChanged?.();
     }
   };
 
-  const withdraw = async () => {
+  const withdraw = async (message: string) => {
     setWithdrawing(true);
-    const r = await withdrawHeld(fetchFn, taskId);
+    const r = await withdrawHeld(fetchFn, taskId, message);
     setWithdrawing(false);
     if (r.ok) {
-      setText((current) => withText(current, r.text));
+      drafts.change(taskId, (d) => ({ text: withText(d.text, r.text) }));
       setNotice(null);
       onChanged?.();
     } else if (r.reason === "credential") {
@@ -205,7 +238,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
 
   return (
     <>
-      {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw()} />}
+      {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw(held.id)} />}
       <form className="message-box" onSubmit={(e) => void send(e)}>
         <label className="label" htmlFor="message-text">
           Message
@@ -215,7 +248,11 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
           value={text}
           readOnly={isBlocked}
           aria-disabled={isBlocked ? "true" : undefined}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            const typed = e.target.value;
+            // Emptying the box drops its warnings.
+            drafts.change(taskId, (d) => ({ text: typed, warnings: typed.trim() === "" ? [] : d.warnings }));
+          }}
           rows={3}
         />
         {mark === "waiting" && !isBlocked && (
@@ -277,6 +314,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
             {sending ? "Sending..." : "Send"}
           </button>
         )}
+        {warnings.map((w, i) => (
+          <NoticeView key={i} notice={w} shown={isBlocked ? blocked : null} />
+        ))}
         {notice !== null && <NoticeView notice={notice} shown={isBlocked ? blocked : null} />}
       </form>
     </>

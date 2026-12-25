@@ -55,6 +55,8 @@ func laterCalls(path string, end int64, calls []Call) ([]Call, error) {
 	}
 	done := false
 	var last time.Time
+	// It isn't told of a skipped line: one that long is past laterCaps' byte
+	// cap too, so the read ends there and the Unsure call below stands for it.
 	_, err = fsread.LinesFrom(path, laterCaps, end, func(raw []byte, _ int64) bool {
 		l, ok := classify(raw)
 		if !ok || l.IsSidechain || l.IsMeta || l.IsCompactSummary {
@@ -91,7 +93,7 @@ func laterCalls(path string, end int64, calls []Call) ([]Call, error) {
 			}
 		}
 		return !done
-	})
+	}, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -281,7 +281,7 @@ export function HeldElsewhere({
     }
     setBusy(true);
     setFailed(false);
-    const r = await withdrawHeld(fetchFn, item.id);
+    const r = await withdrawHeld(fetchFn, item.id, h.id);
     setBusy(false);
     if (r.ok || r.reason === "gone") {
       onChanged?.();

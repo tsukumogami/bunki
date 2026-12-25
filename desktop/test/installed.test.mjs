@@ -2786,12 +2786,17 @@ test("the window opens on the home view, the keyboard reaches every control with
   }
 
   // Esc in the message box stays; the wordmark, by Enter and by Space, goes
-  // home, and what was typed and not sent is gone on coming back.
+  // home, and what was typed and not sent is still there on coming back: the
+  // box is empty the first time the session is selected and holds the text
+  // from then on, until this test's window closes.
   const box = win.locator("form.message-box textarea#message-text");
-  for (const key of ["Enter", "Space"]) {
+  for (const [key, before] of [
+    ["Enter", ""],
+    ["Space", "typed and not sent"],
+  ]) {
     await entry.first().click();
     await box.waitFor({ state: "visible", timeout: 10_000 });
-    assert.equal(await box.inputValue(), "", `the message box isn't empty on selecting the session (${key})`);
+    assert.equal(await box.inputValue(), before, `the message box on selecting the session, before ${key} on the wordmark`);
     await box.fill("typed and not sent");
     await box.focus();
     await win.keyboard.press("Escape");
@@ -2814,7 +2819,7 @@ test("the window opens on the home view, the keyboard reaches every control with
   ]) {
     await control.click();
     await conversation.waitFor({ state: "visible", timeout: 10_000 });
-    assert.equal(await box.inputValue(), "", `the message box kept unsent text (${name})`);
+    assert.equal(await box.inputValue(), "typed and not sent", `the message box didn't keep its unsent text (${name})`);
     await control.click();
     await home.waitFor({ state: "visible", timeout: 5_000 });
     assert.equal(await view(), "home", `a second click on the selected ${name}`);

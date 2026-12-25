@@ -109,12 +109,18 @@ type Server struct {
 	marker Marker
 
 	// requests holds the permission requests the tasks' hooks handed to
-	// bunki-core; without it, no card is shown and no answer applies.
+	// bunki-core; without it, sessions niwa runs show no card and no answer
+	// applies to them.
 	requests Requests
+
+	// hosted holds those of the sessions bunki runs itself; without it,
+	// every session's are requests'.
+	hosted Hosted
 
 	// requestsInTerminal is set when bunki-core couldn't make its plugin or
 	// its hook socket, so the task list says requests stay in each task's
-	// terminal.
+	// terminal. It's about the sessions niwa runs: hosted serves its own
+	// without the socket.
 	requestsInTerminal bool
 
 	// stepsKoto reads a task's workflow steps; without it, every steps read
@@ -470,6 +476,12 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}})
 		return
 	}
+	release, ok := s.reserve(w, task.Entry.ID, body.Text)
+	if !ok {
+		done()
+		return
+	}
+	defer release()
 	pending := ""
 	if s.requests != nil {
 		pending = s.requests.Pending(task.Entry.ID)
@@ -687,29 +699,39 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	for _, t := range found {
 		if t.Entry.ID == id {
-			if s.requests != nil && window.Mode == pagedata.WindowFrom && drawsQuestions(r.URL.Query()) {
+			h, owned := s.holder(id)
+			if s.requests != nil && !owned && window.Mode == pagedata.WindowFrom && drawsQuestions(r.URL.Query()) {
 				// Only the conversation on screen is read on from a window
 				// the page holds; the home view reads the latest one. A page
 				// that can't draw a question must not have one held for it.
 				s.requests.Viewed(t.Entry.ID, t.Session.SessionID)
 			}
 			doc, calls := s.conversations.ConversationWithCalls(r.Context(), t, window)
-			if s.requests != nil {
-				doc.Card = s.requests.Card(t.Entry.ID)
-				doc.Question = s.requests.Question(t.Entry.ID)
+			if h != nil {
+				doc.Card = h.Card(id)
+				doc.Question = h.Question(id)
 				if doc.Status == pagedata.StatusOK {
-					all := s.requests.Lines(t.Entry.ID)
-					asked := s.requests.Asked(t.Entry.ID)
+					all := h.Lines(id)
 					lines := linesWithin(all, doc.StartTime, doc.EndTime)
-					// Before Items gets its lines, which this list places again.
-					doc.ItemsWithLines = s.withLaterLines(r.Context(), t, doc, lines, all, calls, asked)
-					doc.Items = placeLines(doc.Items, lines, calls, asked)
+					if owned {
+						// Hosted doesn't say what its lines' requests
+						// asked, so they go in by time alone. Its times are
+						// to the millisecond for that: in whole seconds, a
+						// line would come before a call of the same second.
+						doc.Items = mergeLines(doc.Items, lines)
+					} else {
+						asked := s.requests.Asked(id)
+						// Before Items gets its lines, which this list places again.
+						doc.ItemsWithLines = s.withLaterLines(r.Context(), t, doc, lines, all, calls, asked)
+						doc.Items = placeLines(doc.Items, lines, calls, asked)
+					}
 				}
 			}
 			// A task waiting on something bunki holds no card for gets a
 			// hand-off notice saying where to answer it. A question keeps
-			// it: not every view of the conversation draws the question.
-			if doc.Card == nil && s.marker != nil {
+			// it: not every view of the conversation draws the question. A
+			// session bunki runs has no terminal to send the person to.
+			if doc.Card == nil && !owned && s.marker != nil {
 				if read := s.marker.Read([]tasks.Task{t}); len(read) == 1 {
 					doc.Notice = marks.NoticeFor(t, read[0], s.handOff())
 				}

@@ -482,7 +482,7 @@ func TestConversationSkipsAnOversizedLine(t *testing.T) {
 	if doc.Status != "ok" {
 		t.Fatalf("status=%q error=%q", doc.Status, doc.Error)
 	}
-	wantItems(t, doc.Items, []string{`prompt p1 request=true  "go"`, `closing t1  "after the long line"`})
+	wantItems(t, doc.Items, []string{`prompt p1 request=true  "go"`, fmt.Sprintf("omitted line@%d", len(userLine("p1", `"go"`))+1), `closing t1  "after the long line"`})
 }
 
 func TestRecordCaps(t *testing.T) {

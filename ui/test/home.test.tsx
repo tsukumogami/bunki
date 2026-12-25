@@ -722,7 +722,7 @@ test("the wordmark is a button named bunki, home that shows the home view from a
   });
 });
 
-test("text typed and not sent is gone after going home by each of the three ways and selecting the session again", async (t) => {
+test("text typed and not sent is kept after going home by each of the three ways and selecting the session again", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("turn", { mark: "your_turn" }), task("busy")];
   await withPage(t, core, async (root) => {
@@ -743,9 +743,8 @@ test("text typed and not sent is gone after going home by each of the three ways
       assert.equal(title(root), "turn");
       const after = messageBox(root);
       assert.notEqual(after, before, `${name}: the box is a new one`);
-      assert.equal(Reflect.get(after, "value") ?? "", "", `${name}: the box is empty`);
-      assert.equal(sendButton(root).hasAttribute("disabled"), true, `${name}: nothing to send`);
-      assert.ok(!main(root).textContent.includes("half a thought"), name);
+      assert.equal(Reflect.get(after, "value"), `half a thought, left by ${name}`);
+      assert.equal(sendButton(root).hasAttribute("disabled"), false, `${name}: the text can be sent`);
       await click(wordmark(root));
     }
     assert.deepEqual(core.changes(), [], "nothing typed was sent");
@@ -1767,6 +1766,8 @@ test("closingLine is the last line with words of the last closing message", () =
   assert.equal(closingLine(conv([{ id: "c", kind: "closing", text: "first" }, { id: "n", kind: "no_closing" }])), "first", "the last closing message there is");
   assert.equal(closingLine(conv([{ id: "c", kind: "closing", text: "first" }, { id: "d", kind: "closing", text: "  \n" }])), "first", "one with no words is passed over");
   assert.equal(closingLine(conv([{ id: "c", kind: "closing", text: "x" }], "unreadable")), "");
+  assert.equal(closingLine(conv([{ id: "c", kind: "closing", text: "first" }, { id: "line@9", kind: "omitted" }])), "", "a part left out after it may hold a later one");
+  assert.equal(closingLine(conv([{ id: "line@9", kind: "omitted" }, { id: "c", kind: "closing", text: "first" }])), "first", "one before it changes nothing");
 });
 
 // The line reads as the conversation shows the message, not as the agent

@@ -35,7 +35,8 @@ refused as `busy` for a minute (`held.BusyTurnEnded`) while every attempt
 was made with the mark reading `your_turn` or `not_running`, returned with
 bunki's reason `busy-at-turn-end` and niwa's detail, since niwa can read a
 session busy from a stale harness record after its turn ends, and a `busy`
-while the mark reads anything else starts that minute again), makes a workspace when the
+while the mark reads anything else starts that minute again; what that file
+can hold is under [Held messages](#held-messages)), makes a workspace when the
 person asks, with `niwa workspace make --json --repo <line> [--repo <line> ...]
 <name> <folder>` run from the folder's parent (a repository typed as
 `host/owner/repo`, the host a dotted one, goes to niwa with `https://` ahead of
@@ -63,7 +64,16 @@ stands beside its call), every text
 the agent writes (item kind `message` for text something else in the same turn
 follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
 `unknown_command`, which the page shows as a notice that nothing ran: a session
-started with a command its workspace doesn't have records nothing else). It
+started with a command its workspace doesn't have records nothing else). A line
+longer than 16 MiB (`fsread.RecordCaps`) is passed over without being held, and
+an item of kind `omitted`, with only an id made from the line's offset, says so
+at its place, one item for each such line. What the line was isn't known, so
+nothing is said that it could make wrong: text before it is a `message`, not the
+`closing` one, a turn that ends with it gets no `no_closing` item, a prompt after
+it isn't the request, and no window starts at it. A line with no newline yet is
+still being written and shows nothing. A read that starts before a line that
+doesn't end within the 256 MiB one read may take shows neither that line nor
+anything after it. It
 sends a window of that conversation, not the whole record: the latest 40 items
 (`pagedata.DefaultWindow`, `limit` up to 500), found by reading the record
 backward from its end (`fsread.LinesBack`) to a line a window can start at
@@ -106,6 +116,52 @@ session record files under each `--workspace-root` instead; that fallback lives 
 `core/internal/transcript` opens only that one file, and only when it's a regular
 file, not a symlink, under the harness's `projects/` directory.
 
+## Held messages
+
+A session's file under `held/` keeps up to two messages, each with an `id`
+(`held.Kept`): one held for the turn's end, waiting, being sent or delivered,
+and one bunki handed back. Only the first is ever sent. The file's own fields
+are the held one's, with the other in `returned`, and it says `v` 2; with one
+message it says `v` 1 and reads as it did before there were ids. An earlier
+bunki reads that one too, up to the 192 KiB it reads, and leaves a longer file
+or one with two messages alone, saying it can't read it. A message without an
+id gets one when bunki-core starts.
+
+Text held while a message waits is appended to it under the id it has. Text
+held while one is being sent goes in its `pending`, and is a message with a new
+id once that one is delivered. Text handed back while an earlier one is still
+there joins it under a new id, so taking the first out by its id finds nothing
+instead of taking text its reader never saw. A send cut off as bunki-core stops
+is handed back whatever its length, after what's handed back already and after
+a waiting message or text added to a delivery in flight, which it takes with
+it. That delivery's own text comes after both if it's returned as well: kept
+with the delivery, the send's text would go out a second time once the delivery
+succeeded. A message held as bunki-core stops joins the one handed back too,
+unless one is waiting or being sent, which it then joins, or the two would pass
+128 KiB, when it's refused.
+
+What bounds the file is `held.Reserve`, which counts a direct send in before
+niwa is asked: at most 1 MiB (`MaxOnTheWay`) per session, and none while more
+than 128 KiB (`maxReturned`) is handed back, when nothing more is held either.
+`maxFile` allows for all of it at the six bytes JSON takes for a `<`; raise
+it when either limit goes up.
+
+The page reads one message per session, `held` on its entry or in
+`held_elsewhere`. With two, that's the one handed back, and the other is in
+the list's `held_beside`: every field a session's entry has besides `held` has
+to be one of `store.Session` too (`TestSessionDeclaresItsFields`), and that
+type keeps no held message. `DELETE /api/tasks/{id}/held?message=<id>` takes
+out the one named, and the page always names the one it shows (`ui-views.md`);
+an id that's neither's is 404 and changes nothing. Without a query, as a page
+from before messages had ids asks, it takes the one handed back, else the held
+one, and any other query is 400 rather than a guess.
+
+A pass of the delivery loop acts on the message it read: `beginAsRead` lets it
+send that one or hand it back only while it still waits and hasn't been tried
+since. Text added to it meanwhile goes along.
+`core/internal/held/overlap_test.go` and `core/internal/api/heldoverlap_test.go`
+hold an older pass or request up while messages change under it.
+
 ## Session names
 
 A task is
@@ -132,7 +188,7 @@ bunki's own `removal-running`. When niwa answers, the task-list read in
 flight is detached so the next list request reads niwa afresh, and on
 `removed` the in-memory `can_message: false` entry for the task is dropped; a
 held message for it is left alone and shows under `held_elsewhere` once the
-session isn't listed. The page asks for it from the conversation header,
+session isn't listed (with two, one is under `held_beside`). The page asks for it from the conversation header,
 whose "Remove session" button every listed session has, gone ones included,
 and none while the connection is lost (`ui/src/Conversation.tsx`). It opens
 an in-page confirm (a `role="alertdialog"` naming the session as the rail

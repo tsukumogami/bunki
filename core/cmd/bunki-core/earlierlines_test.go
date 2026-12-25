@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
@@ -200,6 +201,49 @@ func TestSplitBetweenTwoCallsOfOneRecordLine(t *testing.T) {
 	}
 }
 
+// tooLong records the result of the call with the id call in a line too long to
+// read, with the line cap lowered so it needn't be 16 MiB.
+func (s *lineSession) tooLong(call string) {
+	s.t.Helper()
+	caps := fsread.RecordCaps
+	fsread.RecordCaps.MaxLine = 4 << 10
+	s.t.Cleanup(func() { fsread.RecordCaps = caps })
+	s.write(resultLine(call, stamp(), strings.Repeat("r", 8<<10)))
+}
+
+// A line of the record that's too long to read ends the group before it, so
+// its item is never inside one: a permission line goes between its call and
+// that item, and splits only the group its call is in.
+func TestLineComesBeforeAnItemLeftOut(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	s.prompt("p1", "Tidy up.")
+	s.call("c1", "Bash", bash("make"))
+	s.call("c2", "Bash", bash("make test"))
+	s.call("c3", "Bash", bash("make lint"))
+	s.tooLong("c3")
+	s.call("c4", "Read", map[string]any{"file_path": "/ws/a.go"})
+	s.text("m1", "And a file.")
+	s.call("c5", "Read", map[string]any{"file_path": "/ws/b.go"})
+	start := s.read("?limit=2").Start
+	items, _, before := s.lists("?before=" + start)
+	s.want("the items", items, "Tidy up.", "3: Bash", "", "1: Read")
+	if items[2].Kind != pagedata.KindOmitted {
+		t.Fatalf("the item between the groups is %+v, want one left out", items[2])
+	}
+	for _, command := range []string{"make", "make lint"} {
+		s.raise("Bash", bash(command))
+		s.allow()
+	}
+	items, withLines, after := s.lists("?before=" + start)
+	if after != before {
+		t.Fatalf("the items changed:\n%s\nthey were:\n%s", after, before)
+	}
+	s.want("with the lines", withLines, "Tidy up.", "1: Bash", "allowed make", "2: Bash", "allowed make lint", "", "1: Read")
+	if got := without(items, withLines); !reflect.DeepEqual(got, items) {
+		t.Fatalf("without the lines and the split:\n  %+v\nthe items are:\n  %+v", got, items)
+	}
+}
+
 // A line that can't be tied to one call of the earlier part isn't in its
 // answer, so the page keeps the marked one it holds.
 func TestEarlierPartLeavesOutALineItCannotPlace(t *testing.T) {
@@ -223,6 +267,15 @@ func TestEarlierPartLeavesOutALineItCannotPlace(t *testing.T) {
 			s.call("c1", "Bash", bash("make"))
 			s.text("m1", "And again.")
 			s.result("c1")
+			s.raise("Bash", bash("make"))
+			s.allow()
+		},
+		// The first call's result can't be read, so it could be waiting still.
+		"an equal call's result is too long to read": func(s *lineSession) {
+			s.call("c1", "Bash", bash("make"))
+			s.tooLong("c1")
+			s.call("c2", "Bash", bash("make"))
+			s.text("m1", "And again.")
 			s.raise("Bash", bash("make"))
 			s.allow()
 		},

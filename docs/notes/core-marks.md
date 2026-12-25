@@ -14,7 +14,10 @@ only to its first user or assistant line); any read it can't trust gives
 transcript's last turn-bearing line ends the turn or the process has been idle
 3 seconds, counted from the record's `statusUpdatedAt` (or from when
 bunki-core first saw it idle, when that time is missing or later than now), so
-the first list read after a cold start marks it as later reads do. An `idle`
+the first list read after a cold start marks it as later reads do. When a
+line too long to read (over 16 MiB) comes after that last turn-bearing line,
+`transcript.LastTurnLine` gives an error, not the earlier line, so the mark
+waits for the 3 seconds. An `idle`
 record reads `working` instead while the session's job state,
 `<harness home>/jobs/<short id>/state.json` (the record niwa reads to decide
 whether a session is busy, at most 256 KiB, its `sessionId` matching), reads
@@ -37,7 +40,7 @@ can't be messaged: the messages route answers `refused` with bunki's own
 reason `session-gone` in every mode, hold included, without running niwa;
 the held loop hands a waiting message for it back as `returned` with that
 reason, also without niwa; its held message is listed under
-`held_elsewhere`, not on its entry; and its conversation shows the
+`held_elsewhere`, not on its entry (with two, one is under `held_beside`); and its conversation shows the
 `cannot-message` paragraph where the message box would be. A record whose `status` is `waiting`
 gives `waiting`, and the entry's `wait` names its kind from `waitingFor`:
 `permission prompt` is `permission`, `input needed` is `question`, and any
@@ -50,11 +53,34 @@ session's record, backward to its last assistant line that isn't a
 sidechain's, from an `AskUserQuestion` call whose input is at most 64 KiB,
 keeping the first 16 distinct ones that match koto's identity grammar
 (`pagedata.NeedIdentityPattern`: the raiser's session id, a slash and a
-12-digit decision id). Only the task list reads them
+12-digit decision id). A line too long to read after that assistant line may be
+the question itself, and nothing says whether it was, so the read gives an
+error whatever the line held and the entry carries no `dialog_needs`: the wait keeps its own row and notice. Only the task list reads them
 (`marks.Marker.ReadWithTags`); the held loop, a send's mark and the
 conversation's notice use `Read`, which reads no record for them. A task whose
 permission request bunki holds is `waiting` with kind `permission` and
 `card: true` whatever its record says.
+
+## Two ways in, and looks that overlap
+
+`Read`, `ReadWithTags` and `Marks` read the harness's files themselves.
+`MarkRecords` takes records its caller has read, which must be the whole
+sessions folder, opens nothing, and also says what an idle session's mark rests
+on. Both share the table of when each process went idle. The marker's lock
+guards that table alone and is never held during a read, so looks overlap, and
+one that started earlier can finish later.
+
+A look that reads the files itself brings the table up to date and hands each
+reading to `permreq.Table.Observe` before it reads any job state or transcript.
+Keep that order: a reading held back by a slow transcript can lose the
+permission wait that keeps a card open. `MarkRecords` can't keep it for its
+caller, so the caller does: it calls once with the status records alone, reads
+the idle sessions' job states and transcripts, and calls again with those in and
+the same `At`.
+
+The request table goes by when each look started. The table of idle processes
+doesn't: it follows whichever look reached it last, so an older one can put an
+old idle time back (bunki#329).
 
 ## The hand-off notice, and sending to a waiting session
 
