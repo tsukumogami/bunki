@@ -121,17 +121,19 @@ file, not a symlink, under the harness's `projects/` directory.
 
 Once niwa has ended, bunki reads what it printed for at most `KillWait` (500
 ms, `core/internal/niwarun/niwarun.go`), because anything niwa left running can
-hold an output open. When that limit strikes after a niwa that exited 0 by
-itself, the run is cut short. A dispatch then keeps a whole answer that names
-its session and counts it as started (`Runner.dispatch` in
+hold an output open. That limit strikes then, and also when bunki doesn't get
+to the end of a long output in time. After a niwa that exited 0 by itself, the
+run is cut short. A dispatch then keeps a whole answer that names its session
+and counts it as started (`Runner.dispatch` in
 `core/internal/niwarun/dispatch.go`): called unreadable, it would invite the
 person to start the same session twice. The answer says that warnings may be
 missing (`Warnings.CutShort`), and a last warning line with no newline is
 dropped, since it may be half read. A broken answer, one with text after it or
 one that names no session is unreadable. So is a "started" answer from a niwa
-that exited with another code, was stopped from outside or ran into bunki's own
-time limit. Only a dispatch asks for a cut-short run (`keepCutShort`); every
-other command gets an error and none of the output.
+that exited with another code or was stopped from outside, that bunki stopped
+at its time limit or as it shut down, or that printed more than bunki reads.
+Only a dispatch asks for a cut-short run (`keepCutShort`); every other command
+gets an error and none of the output.
 
 ## Held messages
 

@@ -7,8 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // recordingNiwa writes a niwa that records its arguments one per line to
@@ -279,9 +282,9 @@ exit 1
 }
 
 // warningNiwa writes a fake niwa that prints errText on standard error, then
-// out, and exits with code. The shell itself writes errText: a cat may make
-// the pipe hold more than it does by default, and what the pipe holds when
-// niwa exits is what bunki has to read within KillWait.
+// out, and exits with code. The shell itself writes errText, so how a cat
+// writes to a pipe plays no part: what the pipe holds when niwa exits is what
+// bunki has to read within KillWait.
 func warningNiwa(t *testing.T, errText, out string, code int) string {
 	t.Helper()
 	bin := recordingNiwa(t, out, code)
@@ -371,4 +374,64 @@ func TestDispatchSaysWhenWarningsWereCutShort(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An answer larger than bunki reads is unreadable, also when the run is cut
+// short and what was read starts with a whole answer.
+func TestDispatchTooLargeAndCutShortIsUnreadable(t *testing.T) {
+	bin := endingNiwa(t, started+strings.Repeat("\n", maxAnswer), "", holdsStderr+"exit 0\n")
+	r := Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}
+	if a := r.Dispatch(context.Background(), t.TempDir(), DispatchRequest{Prompt: mustPrompt(t, "x")}); a.Outcome != Unreadable {
+		t.Fatalf("Dispatch answered %q, want %q", a.Outcome, Unreadable)
+	}
+	calledOnce(t, bin)
+}
+
+// bunki's own stop wins over a whole answer also once niwa has exited 0, while
+// bunki waits for the rest of its output.
+func TestDispatchStoppedWhileCutShortIsUnreadable(t *testing.T) {
+	for range 5 {
+		bin := endingNiwa(t, started, "", holdsStderr+"echo $$ > \"$here/new\"\nmv \"$here/new\" \"$here/pid\"\nsleep 0.1\nexit 0\n")
+		r := Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		ws, prompt := t.TempDir(), mustPrompt(t, "x")
+		answered := make(chan StartAnswer, 1)
+		// niwa hadn't ended yet at alive.
+		alive := time.Now()
+		go func() { answered <- r.Dispatch(ctx, ws, DispatchRequest{Prompt: prompt}) }()
+		pid := 0
+		for deadline := alive.Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			now := time.Now()
+			if now.After(deadline) {
+				t.Fatal("niwa didn't end within 10 seconds")
+			}
+			if pid == 0 {
+				data, err := os.ReadFile(filepath.Join(bin, "pid"))
+				if err != nil {
+					continue
+				}
+				if pid, err = strconv.Atoi(strings.TrimSpace(string(data))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if syscall.Kill(pid, 0) != nil {
+				break
+			}
+			alive = now
+		}
+		cancel()
+		inTime := time.Since(alive) < KillWait
+		a := <-answered
+		calledOnce(t, bin)
+		if !inTime {
+			// The machine was too slow for the stop to be sure to come first.
+			continue
+		}
+		if a.Outcome != Unreadable {
+			t.Fatalf("Dispatch answered %q, want %q", a.Outcome, Unreadable)
+		}
+		return
+	}
+	t.Fatal("no stop came within KillWait of niwa's end in 5 tries")
 }

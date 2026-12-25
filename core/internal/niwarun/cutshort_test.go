@@ -82,9 +82,10 @@ func TestDispatchKeepsACutShortAnswer(t *testing.T) {
 	}
 }
 
-// Every other end of a niwa whose output is held open answers as it does
-// when the output ends with it: only a whole answer that names its session,
-// from a niwa that exited 0 by itself, is kept when a run is cut short.
+// Only a whole answer that names its session, from a niwa that exited 0 by
+// itself, is kept when a run is cut short. A niwa that exited with another
+// code or was ended from outside answers as it does when its output ends with
+// it, since its exit is known.
 func TestDispatchKeepsNoOtherCutShortAnswer(t *testing.T) {
 	const refusal = `{"schema":"niwa.refusal/v1","reason":"disk-floor"}`
 	for _, c := range []struct {
