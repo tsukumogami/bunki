@@ -29,29 +29,42 @@ import { toSetupLine } from "../src/shared/toolcheck.ts";
 const realSetTimeout = setTimeout;
 const sleep = (ms) => new Promise((resolve) => realSetTimeout(resolve, ms));
 
-// Every process setup.ts has started since the last clean-up. Node reports each
-// one as it's made, so the clean-up needs no process id from a file, which a
-// stand-in may not have written yet when its test fails.
+// Every process setup.ts has started from this one since the last clean-up. Node
+// reports each as it's made, so the clean-up needs no process id from a file,
+// which a stand-in may not have written yet when its test fails. The tests that
+// run setup.ts in a second Node process aren't covered; their stand-ins end on
+// their own.
 let unended = [];
 subscribe("child_process", ({ process: child }) => unended.push(child));
 
+// Each test's folders, removed by the one hook its first newDir registers.
+const dirsOf = new WeakMap();
+
 function newDir(t) {
+  if (!dirsOf.has(t)) {
+    const dirs = [];
+    dirsOf.set(t, dirs);
+    // One hook for the processes and every folder: t.after hooks run in the
+    // order they're registered, and one that throws keeps the later ones from
+    // running.
+    t.after(async () => {
+      try {
+        await endStarted();
+      } finally {
+        for (const dir of dirs) {
+          rmSync(dir, { recursive: true, force: true });
+        }
+      }
+    });
+  }
   const dir = mkdtempSync(join(tmpdir(), "bunki-setup-test-"));
-  // One hook for both: t.after hooks run in the order they're registered, and
-  // one that throws keeps the later ones from running.
-  t.after(async () => {
-    try {
-      await endStarted();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  dirsOf.get(t).push(dir);
   return dir;
 }
 
 /** The command lines of what still runs in a process group; one that has ended and waits to be reaped isn't running. */
 function runningIn(group) {
-  return execFileSync("ps", ["-A", "-ww", "-o", "pgid=", "-o", "stat=", "-o", "args="], { encoding: "utf8" })
+  return execFileSync("ps", ["-A", "-ww", "-o", "pgid=", "-o", "stat=", "-o", "args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
     .split("\n")
     .map((line) => /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line))
     .filter((m) => m !== null && Number(m[1]) === group && !m[2].startsWith("Z"))
@@ -68,38 +81,46 @@ async function endStarted() {
   unended = [];
   const problems = [];
   for (const child of children) {
-    const group = child.pid;
-    if (group === undefined) {
-      continue; // It never started.
-    }
-    const exited = () => child.exitCode !== null || child.signalCode !== null;
-    const left = () => (alive(-group) ? runningIn(group) : []);
-    if (exited()) {
-      // The group's number is this test's own only while something of the
-      // test's is in it; once the group is empty another program can get it.
-      // So what's left is ended only when it was run from the stand-in's
-      // folder, as SLEEPING_CHILD is. One that is just ending may have lost
-      // its command line already, hence the wait.
-      const own = () => left().some((args) => args.includes(dirname(child.spawnfile)));
-      if (!(await waitFor(() => left().length === 0 || own(), 2000))) {
-        problems.push(`what ${child.spawnfile} left in group ${group} can't be shown to be the test's, so it was left running: ${left()}`);
-        continue;
-      }
-      if (!own()) {
-        continue; // Nothing is left.
-      }
-    }
     try {
-      process.kill(-group, "SIGKILL");
-    } catch {
-      // It ended just now, or setup.ts gave it no group of its own.
-      child.kill("SIGKILL");
-    }
-    if (!(await waitFor(() => exited() && left().length === 0, 4000))) {
-      problems.push(`what ${child.spawnfile} started is still running after the clean-up: ${left()}`);
+      await endGroupOf(child);
+    } catch (err) {
+      problems.push(err.message); // The others still have to be ended.
     }
   }
   assert.deepEqual(problems, []);
+}
+
+/** Ends a child and what it left in its process group. Throws when something is left, or can't be shown to be the test's. */
+async function endGroupOf(child) {
+  const group = child.pid;
+  if (group === undefined) {
+    return; // It never started.
+  }
+  const exited = () => child.exitCode !== null || child.signalCode !== null;
+  const left = () => (alive(-group) ? runningIn(group) : []);
+  if (exited()) {
+    // The group's number is this test's own only while something of the test's
+    // is in it; once the group is empty another program can get it. So what's
+    // left is ended only when it was run from the stand-in's folder, as
+    // SLEEPING_CHILD is. One that is just ending may have lost its command line
+    // already, hence the wait.
+    const own = () => left().some((args) => args.includes(dirname(child.spawnfile)));
+    if (!(await waitFor(() => left().length === 0 || own(), 2000))) {
+      throw new Error(`what ${child.spawnfile} left in group ${group} can't be shown to be the test's, so it was left running: ${left()}`);
+    }
+    if (!own()) {
+      return; // Nothing is left.
+    }
+  }
+  try {
+    process.kill(-group, "SIGKILL");
+  } catch {
+    // It ended just now, or setup.ts gave it no group of its own.
+    child.kill("SIGKILL");
+  }
+  if (!(await waitFor(() => exited() && left().length === 0, 4000))) {
+    throw new Error(`what ${child.spawnfile} started is still running after the clean-up: ${left()}`);
+  }
 }
 
 // A line of a stand-in's script that starts a child which outlives a short
@@ -191,7 +212,11 @@ test("whatever a test leaves running is ended with it: a slow stand-in, its chil
       const pidFile = join(dir, "pid");
       const kidFile = join(dir, "kid");
       const { path } = standIn(t, `echo $$ > '${pidFile}'\n${SLEEPING_CHILD}\necho $! > '${kidFile}'\n${end}`);
-      assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 300 }), end === "wait" ? "unknown" : "ok");
+      if (end === "wait") {
+        assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 300 }), "unknown");
+      } else {
+        assert.equal(await checkSignIn(env(dir), path), "ok");
+      }
       const [pid] = await pidsIn(pidFile, 1);
       const [kid] = await pidsIn(kidFile, 1);
       assert.ok(alive(kid), "the child had ended before the clean-up");
@@ -368,11 +393,11 @@ test("a claude that is signed in only through a variable of the app's own enviro
   // this process's own environment, as it would be in the app's, and in the
   // environment handed to the check; a session gets neither, so the answer
   // has to be the one without it.
-  const { dir, path } = standIn(t, '[ -n "$BUNKI_TEST_APP_TOKEN" ] && exit 0\n[ -n "$ANTHROPIC_API_KEY" ] && exit 0\nexit 1');
-  process.env.BUNKI_TEST_APP_TOKEN = "app-own-token";
   t.after(() => {
     delete process.env.BUNKI_TEST_APP_TOKEN;
   });
+  const { dir, path } = standIn(t, '[ -n "$BUNKI_TEST_APP_TOKEN" ] && exit 0\n[ -n "$ANTHROPIC_API_KEY" ] && exit 0\nexit 1');
+  process.env.BUNKI_TEST_APP_TOKEN = "app-own-token";
   assert.equal(
     await checkSignIn(env(dir, { BUNKI_TEST_APP_TOKEN: "app-own-token", ANTHROPIC_API_KEY: "sk-app-own" }), path),
     "missing",
@@ -698,12 +723,12 @@ test("a gh that refuses --no-refresh is asked once more without it", async (t) =
 });
 
 test("gh gets only PATH, HOME, USER, LOGNAME, TMPDIR, the locale and XDG_ variables, so a token only in the app's environment doesn't count", async (t) => {
-  const dump = join(newDir(t), "env");
-  const gh = standInGh(t, `/usr/bin/env > '${dump}'\n[ -n "$GH_TOKEN$GITHUB_TOKEN$GH_CONFIG_DIR$BUNKI_TEST_GH" ] && exit 0\nexit 1`);
-  process.env.BUNKI_TEST_GH = "made-up-0";
   t.after(() => {
     delete process.env.BUNKI_TEST_GH;
   });
+  const dump = join(newDir(t), "env");
+  const gh = standInGh(t, `/usr/bin/env > '${dump}'\n[ -n "$GH_TOKEN$GITHUB_TOKEN$GH_CONFIG_DIR$BUNKI_TEST_GH" ] && exit 0\nexit 1`);
+  process.env.BUNKI_TEST_GH = "made-up-0";
   const given = {
     ...gh.env,
     USER: "someone",
