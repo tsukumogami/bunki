@@ -132,6 +132,9 @@ function coreDataDir(): string {
 // making; closing the window that says so doesn't end the app early.
 let cleaning = false;
 
+// showCleaning opens the window that says so, while the quit waits.
+let showCleaning: (() => void) | null = null;
+
 /** How long niwa may take to clean up before a window says what bunki waits for, so a quick one flashes none. */
 const CLEANING_WINDOW_MS = 500;
 
@@ -150,10 +153,15 @@ function onWillQuit(event: Electron.Event): void {
   const onCleaning = (report: CoreStoppedReport): void => {
     cleaning = true;
     // The workspace windows have closed by now.
-    opening = setTimeout(() => openCoreStoppedWindow(report), CLEANING_WINDOW_MS);
+    showCleaning = () => {
+      clearTimeout(opening);
+      openCoreStoppedWindow(report);
+    };
+    opening = setTimeout(showCleaning, CLEANING_WINDOW_MS);
   };
   void stopping.stop(onCleaning).finally(() => {
     clearTimeout(opening);
+    showCleaning = null;
     coreStopped = true;
     app.quit();
   });
@@ -529,6 +537,10 @@ if (!app.requestSingleInstanceLock()) {
     const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
     if (win !== undefined) {
       bringForward(win);
+    } else {
+      // A quit is waiting for niwa, and the window that says so isn't open
+      // yet or was closed.
+      showCleaning?.();
     }
   });
   main();

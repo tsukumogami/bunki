@@ -10,7 +10,9 @@
 // through an os.Root handle on that directory, so none can follow a link out
 // of it, and files are created 0600. An advisory lock on the directory's
 // `lock` file keeps a second bunki-core off the same directory; the operating
-// system drops it when the process ends, so a crash leaves no stale lock.
+// system drops it when the process ends, so a crash leaves no stale lock. A
+// second lock, on `cleaning`, says that the bunki-core holding the first is only
+// waiting for niwa to clean up; it's dropped the same way.
 package appdata
 
 import (
@@ -22,6 +24,7 @@ import (
 	"path/filepath"
 	"sort"
 	"syscall"
+	"time"
 )
 
 // DirMode and FileMode are the modes of everything appdata creates.
@@ -33,14 +36,25 @@ const (
 // lockName is the file the advisory lock is taken on.
 const lockName = "lock"
 
+// cleaningName is the file whose advisory lock Cleaning takes. The lock is the
+// record, not the file, which stays behind empty and means nothing.
+const cleaningName = "cleaning"
+
 // ErrLocked is returned when another bunki-core holds the directory's lock.
 var ErrLocked = errors.New("another bunki-core is already using this data directory")
+
+// ErrCleaning is returned when the bunki-core holding the directory's lock has
+// been told to stop and waits only for niwa to clean up (Cleaning). The desktop
+// app knows it by this text (FINISHING_ERROR in desktop/src/main/core.ts).
+var ErrCleaning = errors.New("an earlier bunki-core is still waiting for niwa to clean up; start bunki-core again in a few seconds")
 
 // Dir is an open data directory, locked for this process.
 type Dir struct {
 	path string
 	root *os.Root
 	lock *os.File
+	// cleaning holds the lock Cleaning took, or is nil.
+	cleaning *os.File
 }
 
 // Open checks or creates the data directory at path, which must be absolute,
@@ -83,15 +97,67 @@ func Open(path string) (*Dir, error) {
 		_ = root.Close()
 		return nil, fmt.Errorf("can't open the lock file in %s: %w", path, err)
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	err = tryLock(lock, syscall.LOCK_EX)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		if isCleaning(root) {
+			err = ErrCleaning
+		} else if err = tryLock(lock, syscall.LOCK_EX); errors.Is(err, syscall.EWOULDBLOCK) {
+			// The holder may have ended its clean-up and gone between the
+			// two looks, so ErrLocked takes a second refusal.
+			err = ErrLocked
+		}
+	}
+	if err != nil {
 		_ = lock.Close()
 		_ = root.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, fmt.Errorf("%s: %w", path, ErrLocked)
+		if errors.Is(err, ErrLocked) || errors.Is(err, ErrCleaning) {
+			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		return nil, fmt.Errorf("can't lock the data directory %s: %w", path, err)
 	}
 	return &Dir{path: path, root: root, lock: lock}, nil
+}
+
+// tryLock takes f's advisory lock without waiting: syscall.EWOULDBLOCK means
+// another process holds one that excludes it.
+func tryLock(f *os.File, how int) error {
+	return syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB)
+}
+
+// isCleaning reports whether the process holding the directory's lock holds
+// the clean-up lock too. It asks for a shared lock, so two bunki-cores asking
+// at once don't take each other for the holder.
+func isCleaning(root *os.Root) bool {
+	f, err := root.OpenFile(cleaningName, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return errors.Is(tryLock(f, syscall.LOCK_SH), syscall.EWOULDBLOCK)
+}
+
+// Cleaning records, until Close or the end of the process, that this
+// bunki-core has been told to stop and only waits for niwa to clean up, so an
+// Open meanwhile is refused with ErrCleaning. Call it at most once.
+func (d *Dir) Cleaning() error {
+	f, err := d.root.OpenFile(cleaningName, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, FileMode)
+	if err != nil {
+		return fmt.Errorf("can't open %s in %s: %w", cleaningName, d.path, err)
+	}
+	// Another bunki-core looking at the lock (isCleaning) holds it for a
+	// moment, so a refusal is tried again, but never waited on for long.
+	for range 20 {
+		if err = tryLock(f, syscall.LOCK_EX); !errors.Is(err, syscall.EWOULDBLOCK) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err != nil {
+		_ = f.Close()
+		return fmt.Errorf("can't lock %s in %s: %w", cleaningName, d.path, err)
+	}
+	d.cleaning = f
+	return nil
 }
 
 // check refuses a data directory that is a symlink, isn't a directory, isn't
@@ -115,9 +181,14 @@ func check(path string, info fs.FileInfo) error {
 // Path is the directory Open was given.
 func (d *Dir) Path() string { return d.path }
 
-// Close releases the lock and the directory handle.
+// Close releases the locks and the directory handle, the directory's lock
+// first: an Open refused by it still finds the clean-up lock held.
 func (d *Dir) Close() error {
-	return errors.Join(d.lock.Close(), d.root.Close())
+	err := d.lock.Close()
+	if d.cleaning != nil {
+		err = errors.Join(err, d.cleaning.Close())
+	}
+	return errors.Join(err, d.root.Close())
 }
 
 // ErrTooLarge is returned by ReadFile for a file longer than its limit, and by
