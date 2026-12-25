@@ -218,7 +218,16 @@ func TestStoppedBeforeTheDispatch(t *testing.T) {
 		says string
 	}{
 		{"a folder in no listed workspace", func(b *bench) { b.instance = b.t.TempDir() }, "no workspace niwa lists holds the folder"},
-		{"a bunki-core that doesn't build", func(b *bench) { b.coreBin = "" }, "bunki-core didn't build: try go build"},
+		{"a bunki-core that doesn't build", func(b *bench) {
+			b.coreBin = ""
+			// A stand-in, since the real go leaves a program of its own behind
+			// that still writes to the test's home folder.
+			bin := b.t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+				b.t.Fatal(err)
+			}
+			b.t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		}, "bunki-core didn't build: try go build"},
 		// The bench names a bunki-core that isn't there.
 		{"a bunki-core that doesn't start", func(*bench) {}, "bunki-core didn't start, so no session was started"},
 	} {
