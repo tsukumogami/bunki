@@ -389,3 +389,38 @@ func TestRemovalAnswerIsFollowedByAFreshListRead(t *testing.T) {
 		t.Fatalf("the source ran %d times, want 4", n)
 	}
 }
+
+// Only a niwa known to be new enough removes a session: with any other the
+// page is told why, niwa isn't run, and the version is read again for each
+// try.
+func TestRemoveNeedsANewEnoughNiwa(t *testing.T) {
+	for _, c := range removalsHeldBack {
+		t.Run(string(c.version), func(t *testing.T) {
+			r := &remover{answer: niwarun.Answer{Outcome: niwarun.Removed}}
+			srv := removeServer(&source{}, r)
+			v := &versionReader{Version: c.version}
+			srv.SetStarting(Starting{Niwa: &starter{}, Version: v})
+			res := decodeRemove(t, postRemove(t, srv, "d1", ""))
+			if calls := r.ran(); len(calls) != 0 {
+				t.Fatalf("Remove never runs on a niwa whose version is %s, but it ran %q", c.version, calls)
+			}
+			if res.Result != "refused" || res.Reason != c.reason || res.Sentence != c.sentence {
+				t.Fatalf("got %+v, want refused, %s and %q", res, c.reason, c.sentence)
+			}
+			if v.doubts != 1 {
+				t.Fatalf("the version was put in doubt %d times, want once before the removal", v.doubts)
+			}
+		})
+	}
+}
+
+// removalsHeldBack are the readings that hold a removal back, and what the
+// page is told with each.
+var removalsHeldBack = []struct {
+	version          niwarun.Version
+	reason, sentence string
+}{
+	{niwarun.VersionTooOld, "too-old", NiwaTooOldSentence},
+	{niwarun.VersionMissing, "missing", NiwaMissingSentence},
+	{niwarun.VersionUnread, "unreadable", NiwaNoAnswer},
+}
