@@ -224,8 +224,16 @@ starts with `permission-`, which would be measured as a card's.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click
-on the selected session each go home, and leaving a session drops what was
-typed and not sent in its message box. The form stays mounted while another
+on the selected session each go home. Leaving a session keeps what was typed
+and not sent in its message box until the page is loaded again: `App.tsx` holds
+every session's draft (`drafts.ts`), and the box, drawn anew for each session,
+reads its own. A draft is the text, whether its send is still unanswered, and
+the warning that belongs to the text, such as why bunki handed it back, so text
+never comes back without it and a session opened again during its send doesn't
+offer the text a second time. Answers write to the draft of the session they
+were asked for, whichever is open; `ui/test/drafts.test.tsx` covers that. The
+choice between holding and interrupting, and notices about a message that left
+the box, go with the view. The form stays mounted while another
 view shows, under a `hidden` attribute, so its fields, a make's progress and
 the workspace names the rail reads from it are kept. The wordmark's two
 characters are written once, in `App.tsx`, and are the only characters the
