@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   Someone running many sessions can't take in bunki's window at a glance: few
   sessions fit in the list, waiting questions push its rows down, the text is
@@ -18,7 +18,7 @@ upstream: docs/briefs/BRIEF-window-rail.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
