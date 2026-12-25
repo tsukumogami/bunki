@@ -133,8 +133,11 @@ with "may be old" when a later one does and the last answer came over 20
 seconds ago; "incomplete" means a read failed. Every other koto read is cut at
 3 seconds.
 
-It needs niwa 0.49.0 or later. With an older niwa, or none on its `PATH`, the
-page says so and doesn't offer to start a session. It needs koto 0.56.0 or
+It needs niwa 0.71.0 or later. With an older niwa, or none on its `PATH`, the
+page says so and doesn't offer to start a session, and bunki-core refuses to
+remove one: a niwa older than that can remove a folder that a koto session still
+needs. It reads niwa's version again before each removal, and also refuses when
+it can't read a version number there, as with a development build of niwa. It needs koto 0.56.0 or
 later, the first with `wait show` and `session mode get`.
 
 ## Build and run it from a clone

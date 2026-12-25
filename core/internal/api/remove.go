@@ -36,6 +36,10 @@ func (s *Server) SetRemover(r Remover) {
 // niwa. The run is counted in runs like a send, so shutdown gives it
 // RunGrace and then cancels it, which answers unreadable; niwarun stops it
 // after RemoveTimeout, which answers unreadable too.
+//
+// niwa's version is read again before each removal, and only a niwa known to
+// be new enough removes anything: an older one can take a folder a koto
+// session still needs.
 func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	if !emptyBody(w, r) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
@@ -50,6 +54,11 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	root, errRoot := niwarun.NewFolder(task.Session.WorkspaceRoot)
 	if errID != nil || errRoot != nil || s.remover == nil {
 		writeJSON(w, unreadable)
+		return
+	}
+
+	if reason, sentence := s.cannotRemove(); reason != "" {
+		writeJSON(w, refused(reason, sentence).ActResult)
 		return
 	}
 
@@ -71,6 +80,28 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	done()
 	s.endRemoval(key, answer)
 	writeJSON(w, removeResult(answer))
+}
+
+// cannotRemove returns the reason and sentence that keep niwa from removing a
+// session, or "" when niwa is new enough. It has the version read again
+// first: a niwa behind a script or a shim can change with no change to the
+// file bunki found.
+func (s *Server) cannotRemove() (string, string) {
+	if s.starting.Version == nil {
+		return StateMissing, NiwaMissingSentence
+	}
+	s.starting.Version.Doubt()
+	switch s.starting.Version.Read() {
+	case niwarun.VersionReady:
+		return "", ""
+	case niwarun.VersionMissing:
+		return StateMissing, NiwaMissingSentence
+	case niwarun.VersionTooOld:
+		return StateTooOld, NiwaTooOldSentence
+	case niwarun.VersionUnread:
+		return StateUnreadable, NiwaNoAnswer
+	}
+	return reasonNiwaUnknown, NiwaUnknownSentence
 }
 
 // emptyBody reads the request's body and reports whether it's empty or a

@@ -301,7 +301,7 @@ describe("findToolkit", { concurrency: true }, () => {
     }
   });
 
-  const below = { niwa: "0.48.9", koto: "0.55.9", shirabe: "0.65.9", claude: "2.1.182" };
+  const below = { niwa: "0.70.9", koto: "0.55.9", shirabe: "0.65.9", claude: "2.1.182" };
   for (const [label, versionOf, problem] of [
     ["one patch below the minimum is too old", (n) => below[n], "too-old"],
     ["exactly the minimum is fine", (n) => MINIMUMS[n], "ok"],

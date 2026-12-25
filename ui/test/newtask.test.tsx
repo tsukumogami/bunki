@@ -165,7 +165,7 @@ test("without a ready niwa or a workspace, the box says why and offers nothing t
   const cases: [Workspaces | "failed", string, boolean][] = [
     [{ schema: "bunki.workspaces/v1", state: "none", sentence: "niwa has no workspace on this machine yet.", workspaces: [] }, "niwa has no workspace on this machine yet.", true],
     [{ schema: "bunki.workspaces/v1", state: "missing", sentence: "bunki can't find niwa.", workspaces: [] }, "bunki can&#x27;t find niwa.", false],
-    [{ schema: "bunki.workspaces/v1", state: "too-old", sentence: "bunki needs niwa v0.49.0 or later.", workspaces: [] }, "bunki needs niwa v0.49.0 or later.", false],
+    [{ schema: "bunki.workspaces/v1", state: "too-old", sentence: "bunki needs niwa v0.71.0 or later.", workspaces: [] }, "bunki needs niwa v0.71.0 or later.", false],
     [{ schema: "bunki.workspaces/v1", state: "unreadable", sentence: "bunki couldn't read niwa's answer.", workspaces: [] }, "bunki couldn&#x27;t read niwa&#x27;s answer.", false],
     ["failed", NOT_READ.replaceAll("'", "&#x27;"), false],
   ];
@@ -197,7 +197,7 @@ test("page: the box reads the workspaces and the make once and shows niwa's sent
   const fetchFn: Fetch = async (input) => {
     paths.push(input);
     if (input === "/api/workspaces") {
-      return reply(200, { schema: "bunki.workspaces/v1", state: "too-old", sentence: "bunki needs niwa v0.49.0 or later.", workspaces: [] });
+      return reply(200, { schema: "bunki.workspaces/v1", state: "too-old", sentence: "bunki needs niwa v0.71.0 or later.", workspaces: [] });
     }
     if (input === "/api/makes") {
       return reply(200, { schema: "bunki.makes/v1", current: null, last: null });
@@ -215,7 +215,7 @@ test("page: the box reads the workspaces and the make once and shows niwa's sent
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
   });
-  assert.ok(container.textContent.includes("bunki needs niwa v0.49.0 or later."), container.textContent);
+  assert.ok(container.textContent.includes("bunki needs niwa v0.71.0 or later."), container.textContent);
   assert.deepEqual(paths.sort(), ["/api/makes", "/api/run-as", "/api/workspaces"]);
   assert.ok(!container.textContent.includes("Make a workspace"), "too old a niwa offers no make");
   await act(() => root.unmount());

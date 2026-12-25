@@ -640,7 +640,7 @@ test("with niwa missing and koto too old, the installed app shows the tool check
   for (const want of [
     "niwa",
     "none found",
-    "0.49.0",
+    "0.71.0",
     "https://github.com/tsukumogami/niwa",
     "koto",
     join(tools, "koto"),

@@ -149,12 +149,12 @@ func TestStartTask(t *testing.T) {
 
 	t.Run("old niwa", func(t *testing.T) {
 		l := oldNiwa
-		if err := os.WriteFile(filepath.Join(l.NiwaDir, "sessions.bunki-version-probe.stdout.txt"), []byte(fixture.ProbeUsage+"\n"), 0o600); err != nil {
+		if err := l.SetNiwaVersion(fixture.OldNiwaVersion); err != nil {
 			t.Fatal(err)
 		}
 		s := start(t, l, l.NiwaDir)
 		cred := s.exchange(t)
-		if ws := s.workspaces(t, cred); ws.State != api.StateTooOld || ws.Sentence != "bunki needs niwa v0.49.0 or later." {
+		if ws := s.workspaces(t, cred); ws.State != api.StateTooOld || ws.Sentence != "bunki needs niwa v0.71.0 or later. To install or update it, run this in a terminal: curl -fsSL https://raw.githubusercontent.com/tsukumogami/niwa/main/install.sh | sh" {
 			t.Fatalf("workspaces = %+v, want the too-old sentence", ws)
 		}
 		res := s.start(t, cred, startBody(t, l.Workspace, "plain", "fix it", ""))

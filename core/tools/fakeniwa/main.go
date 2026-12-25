@@ -1,7 +1,7 @@
 // Command fakeniwa stands in for niwa in tests. Run as `fakeniwa --version`
-// it prints "niwa 0.49.0", the lowest version the desktop app accepts, and
-// exits 0 without logging, so the app's toolkit check adds no line to
-// calls.log for tests that count niwa runs to see. Any other run appends one
+// it logs the run and prints version.txt from beside its executable or, when
+// that file is missing, "niwa version" and the lowest version bunki-core
+// takes, and exits 0. Every run appends one
 // JSON line holding its arguments, environment, working directory, process
 // id and start time to calls.log beside its executable, waits the number of
 // seconds in sleep.txt when that file is there, prints stdout.txt and stderr.txt
@@ -117,17 +117,14 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
 )
 
 // wordRe is the shape of a last argument that picks its own files.
 var wordRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "--version" {
-		fmt.Println("niwa 0.49.0")
-		return
-	}
-
 	exe, err := os.Executable()
 	if err != nil {
 		fail(err)
@@ -177,6 +174,15 @@ func main() {
 			logEnd(filepath.Join(dir, logName))
 		}
 		os.Exit(code)
+	}
+
+	if kind == "probe" {
+		if out, err := os.ReadFile(filepath.Join(dir, "version.txt")); err == nil {
+			fmt.Print(string(out))
+		} else {
+			fmt.Println("niwa version " + niwarun.MinimumVersion)
+		}
+		return
 	}
 
 	sub := ""
@@ -326,10 +332,9 @@ func main() {
 // Run constants are these names.
 func niwaKind(args []string) string {
 	switch {
+	case slices.Equal(args, []string{"--version"}):
+		return "probe"
 	case startsWith(args, "sessions"):
-		if len(args) > 2 {
-			return "probe"
-		}
 		return "listing"
 	case startsWith(args, "workspace", "list"):
 		return "workspaces"

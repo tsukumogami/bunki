@@ -2,20 +2,27 @@ package niwarun
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
+	"regexp"
+	"slices"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 )
 
-// The probe's target, a session name no session has. niwa v0.49.0 and later
-// take a target after `sessions --json` and refuse this one; v0.48.2's
-// sessions takes no argument and refuses the command line with usage.
-const probeTarget = "bunki-version-probe"
+// MinimumVersion is the lowest niwa bunki works with, and the one place
+// bunki-core states it. The desktop app has its own copy, MINIMUMS in
+// desktop/src/main/toolkit.ts, and the guides name it too;
+// TestRequiredNiwaVersionAgrees fails when any of them differs.
+const MinimumVersion = "0.71.0"
+
+// flagVersion has niwa print its version, as "niwa version 0.71.0", and do
+// nothing else.
+const flagVersion = "--version"
 
 // probeDir is where the probe runs: the filesystem root, outside every
 // workspace.
@@ -27,15 +34,17 @@ const ReasonUsage = "usage"
 // Version is what the probe found out about niwa.
 type Version string
 
-// The probe's findings. VersionReady is also the answer when niwa ran but
-// gave something other than a usage refusal: only that refusal shows an old
-// niwa, and anything else is left to the commands that follow to report.
-// VersionUnread is a niwa that gave no answer within ProbeTimeout.
+// The probe's findings. VersionReady is a niwa at MinimumVersion or above.
+// VersionUnknown is one that ran but gave no version bunki can read, as a
+// development build may: a removal is refused, and anything else is left to
+// the commands that follow to report. VersionUnread is a niwa that gave no
+// answer within ProbeTimeout.
 const (
 	VersionReady   Version = "ready"
 	VersionTooOld  Version = "too-old"
 	VersionMissing Version = "missing"
 	VersionUnread  Version = "unread"
+	VersionUnknown Version = "unknown"
 )
 
 // Read returns v: a Version is a reading that never changes, which tests give
@@ -46,15 +55,15 @@ func (v Version) Read() Version { return v }
 // Doubt does nothing, as there's no reading to take again.
 func (v Version) Doubt() {}
 
-// Probe runs `niwa sessions --json bunki-version-probe` from the filesystem
-// root and says whether niwa is missing, older than v0.49.0, ready, or gave
-// no answer in time. Its own deadline isn't a second copy of run's timeout:
+// Probe runs `niwa --version` from the filesystem root and says whether niwa
+// is missing, older than MinimumVersion, ready, of a version bunki can't
+// read, or gave no answer in time. Its own deadline isn't a second copy of run's timeout:
 // run's error doesn't say that time ran out, and ctx.Err() does.
 func (r Runner) Probe(ctx context.Context) Version {
 	ctx, cancel := context.WithTimeout(ctx, ProbeTimeout)
 	defer cancel()
 	res, err := r.run(ctx, invocation{
-		args:    []string{subSessions, flagJSON, probeTarget},
+		args:    []string{flagVersion},
 		dir:     probeDir,
 		timeout: ProbeTimeout,
 		max:     maxAnswer,
@@ -64,23 +73,46 @@ func (r Runner) Probe(ctx context.Context) Version {
 		return VersionMissing
 	case ctx.Err() != nil:
 		return VersionUnread
-	case err != nil:
-		return VersionReady
+	case err != nil || res.ExitCode != 0:
+		return VersionUnknown
 	}
 	return readProbe(res.Stdout)
 }
 
-// readProbe reads the probe's answer: a niwa.refusal/v1 document with reason
-// usage means niwa is older than v0.49.0.
+// versionRe finds a version's major, minor and patch numbers.
+var versionRe = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
+
+// readProbe compares the first version in the probe's answer with
+// MinimumVersion, by major, minor and patch alone: like the desktop app's
+// check (compareVersions in toolkit.ts), it takes a release candidate of the
+// minimum as the minimum.
 func readProbe(out []byte) Version {
-	var doc struct {
-		Schema string `json:"schema"`
-		Reason string `json:"reason"`
+	got, ok := parseVersion(string(out))
+	if !ok {
+		return VersionUnknown
 	}
-	if json.Unmarshal(out, &doc) == nil && doc.Schema == refusalSchema && doc.Reason == ReasonUsage {
+	least, _ := parseVersion(MinimumVersion)
+	if slices.Compare(got, least) < 0 {
 		return VersionTooOld
 	}
 	return VersionReady
+}
+
+// parseVersion returns the numbers of the first version in s.
+func parseVersion(s string) ([]int, bool) {
+	m := versionRe.FindStringSubmatch(s)
+	if m == nil {
+		return nil, false
+	}
+	var v []int
+	for _, part := range m[1:] {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return nil, false
+		}
+		v = append(v, n)
+	}
+	return v, true
 }
 
 // ProbeGap is the least time between the end of one version probe and the

@@ -54,6 +54,7 @@ func (r *remover) ran() []string {
 func removeServer(src tasks.TaskSource, r *remover) *Server {
 	srv := testServer(nil, src, &conversations{}, nil)
 	srv.SetRemover(r)
+	srv.SetStarting(Starting{Niwa: &starter{}, Version: niwarun.VersionReady})
 	return srv
 }
 
@@ -423,4 +424,5 @@ var removalsHeldBack = []struct {
 	{niwarun.VersionTooOld, "too-old", NiwaTooOldSentence},
 	{niwarun.VersionMissing, "missing", NiwaMissingSentence},
 	{niwarun.VersionUnread, "unreadable", NiwaNoAnswer},
+	{niwarun.VersionUnknown, "version-unknown", NiwaUnknownSentence},
 }

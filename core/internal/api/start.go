@@ -23,7 +23,7 @@ const (
 // The sentences the new-task box shows.
 const (
 	NiwaMissingSentence   = "bunki can't find niwa."
-	NiwaTooOldSentence    = "bunki needs niwa v0.49.0 or later."
+	NiwaTooOldSentence    = "bunki needs niwa v" + niwarun.MinimumVersion + " or later. " + niwaUpdate
 	NoWorkspaceSentence   = "niwa has no workspace on this machine yet."
 	WorkspacesUnreadable  = "bunki couldn't read niwa's list of workspaces."
 	NiwaNoAnswer          = "niwa didn't answer in time. Try again in a moment."
@@ -35,6 +35,14 @@ const (
 	// unknown command.
 	SkillUnavailableSentence = "This workspace doesn't enable shirabe, so its sessions can't run that skill. Start a plain request, or add shirabe to the workspace's configuration."
 )
+
+// niwaUpdate says how to get the niwa bunki needs, with the command the
+// desktop app gives (INSTALL_COMMANDS in desktop/src/shared/toolcheck.ts).
+const niwaUpdate = "To install or update it, run this in a terminal: curl -fsSL https://raw.githubusercontent.com/tsukumogami/niwa/main/install.sh | sh"
+
+// NiwaUnknownSentence refuses a removal by a niwa whose version bunki can't
+// read, which may be one that removes too much.
+const NiwaUnknownSentence = "bunki can't read this niwa's version, so it won't remove a session with it. bunki needs niwa v" + niwarun.MinimumVersion + " or later. " + niwaUpdate
 
 // The states of the workspaces document. Only StateReady offers starting a
 // task.
@@ -51,6 +59,7 @@ const (
 	reasonNoWorkspace = "workspace-unknown"
 	reasonStopping    = "stopping"
 	reasonNoSkills    = "skill-unavailable"
+	reasonNiwaUnknown = "version-unknown"
 )
 
 // maxStartBody bounds a start request's body.
@@ -134,7 +143,9 @@ type RunAsList struct {
 
 // notReady returns the state and sentence that keep the page from offering
 // to start a task because of niwa itself, or "" when niwa is ready. It may
-// wait for a version probe, as long as niwarun.Versions.Read says at most.
+// wait for a version probe, as long as niwarun.Versions.Read says at most. A
+// niwa whose version can't be read counts as ready here: what it can't do,
+// the command that follows reports.
 func (s *Server) notReady() (string, string) {
 	if s.starting.Niwa == nil {
 		return StateMissing, NiwaMissingSentence

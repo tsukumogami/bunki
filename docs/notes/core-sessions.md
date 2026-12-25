@@ -91,8 +91,8 @@ its "Earlier messages" control, at the old end of the items, under them,
 asks `?before=<earliest start>` for the window before; a cursor that isn't a
 window start of the record gets the latest window, which the page takes in
 place of what it holds. Permission lines go into the window whose time range
-holds them. At start it runs `niwa sessions --json bunki-version-probe`
-from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then
+holds them. At start it runs `niwa --version`
+from `/` and compares the answer with `niwarun.MinimumVersion`: below it, the page
 offers no start, as it does when niwa isn't on the search path or gives no
 answer in 10 seconds. `niwarun.Versions` keeps that reading and takes it
 again, with no restart, when the page asks for the workspaces, the makes, a
@@ -184,6 +184,14 @@ the same runs as a send, so shutdown cuts it off inside `ShutdownLimit`, and
 niwarun stops it after `RemoveTimeout` (five minutes); both answer
 `unreadable`. It answers `removed`, `refused` with niwa's reason, the
 sentence from `refusal.RemoveSentence` and niwa's detail, or `unreadable`.
+Before each removal `cannotRemove` puts niwa's version in doubt and reads it
+again (`ProbeGap` still holds, so a removal within 2 seconds of a probe takes that
+probe's answer), and only `ready` goes on. Any other reading answers `refused`
+without running `niwa cleanup`: `too-old`, `missing`, `unreadable` when niwa gave
+no answer, and `version-unknown` when it answered with no version bunki can read.
+That last one still lets a start, a make or a send go on. The lowest version is
+`niwarun.MinimumVersion`; `TestRequiredNiwaVersionAgrees` holds the app's
+`MINIMUMS.niwa`, the install guides and `docs/bunki-core.md` to it.
 One removal per session runs at a time: a second answers `refused` with
 bunki's own `removal-running`. When niwa answers, the listing under way is
 cancelled, unless two in a row were, and whoever asks from then on gets a newer

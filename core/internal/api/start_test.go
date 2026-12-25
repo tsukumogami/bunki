@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -362,6 +363,24 @@ func TestAMakeAndARetryRunOnce(t *testing.T) {
 		retryOne()
 		if len(m.reqs) != 1 || len(m.retries) != 1 {
 			t.Fatalf("with %v: %d makes and %d retries, want one of each", failure, len(m.reqs), len(m.retries))
+		}
+	}
+}
+
+// The sentences for a niwa that's too old, or whose version can't be read, name
+// the version needed and give the app's own install command.
+func TestNiwaSentencesSayHowToGetIt(t *testing.T) {
+	app, err := os.ReadFile("../../../desktop/src/shared/toolcheck.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`INSTALL_COMMANDS[^}]*?\bniwa: "([^"]+)"`).FindSubmatch(app)
+	if m == nil {
+		t.Fatal("no install command for niwa in toolcheck.ts")
+	}
+	for _, s := range []string{NiwaTooOldSentence, NiwaUnknownSentence} {
+		if !strings.Contains(s, "bunki needs niwa v"+niwarun.MinimumVersion+" or later. ") || !strings.HasSuffix(s, "run this in a terminal: "+string(m[1])) {
+			t.Errorf("%q doesn't name the version needed and end with the app's command %q", s, m[1])
 		}
 	}
 }

@@ -342,7 +342,7 @@ type exactShape struct {
 }
 
 // runners are the packages that start programs. niwarun runs niwa in the
-// designs' seven shapes, the dispatch in two forms, with --interactive and,
+// designs' eight shapes, the dispatch in two forms, with --interactive and,
 // for the auto launch, without it, and the one exact removal, `cleanup
 // --json -- <session-id>` from the session's workspace root; kotorun runs
 // koto in nine exact shapes only, `session list --steps --execution-dir
@@ -370,6 +370,7 @@ type exactShape struct {
 // flags followed by a launch's checked arguments.
 var runners = []runner{
 	{pkg: niwaPkg, program: "niwa", shapes: [][]string{
+		{"--version"},
 		{"sessions", "--json"},
 		{"workspace", "list", "--json"},
 		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-"},

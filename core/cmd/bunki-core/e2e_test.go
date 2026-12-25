@@ -615,7 +615,7 @@ func TestEndToEnd(t *testing.T) {
 				if err := fixture.CheckCleanupCall(l, c); err != nil {
 					t.Error(err)
 				}
-			} else if slices.Equal(c.Args, []string{"sessions", "--json", "bunki-version-probe"}) {
+			} else if slices.Equal(c.Args, []string{"--version"}) {
 				if c.Dir != "/" {
 					t.Errorf("the version probe ran in %s, want /", c.Dir)
 				}
@@ -1972,8 +1972,8 @@ func straceArray(s string) ([]string, string, bool) {
 }
 
 // niwaShapes are the niwa command shapes bunki-core may run, the designs'
-// eight and the auto dispatch: the session listing (with the version
-// probe's one target), the workspace list, the dispatch with its optional
+// nine and the auto dispatch: the version probe, the session listing, the
+// workspace list, the dispatch with its optional
 // name and skill, the same without --interactive for the auto launch,
 // retask with its optional --interrupt, workspace make with one or more
 // repositories, workspace retry of one repository of one workspace, the
@@ -1986,7 +1986,8 @@ var niwaShapes = []struct {
 	name  string
 	words []string
 }{
-	{"sessions --json [target]", []string{"sessions", "--json", "[bunki-version-probe]"}},
+	{"--version", []string{"--version"}},
+	{"sessions --json", []string{"sessions", "--json"}},
 	{"workspace list --json", []string{"workspace", "list", "--json"}},
 	{"dispatch", []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "[--name]", "[<name>]", "[--skill]", "[<skill>]", "--", "<text>"}},
 	{autoDispatchShape, []string{"dispatch", "--detach", "--json", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "[--name]", "[<name>]", "[--skill]", "[<skill>]", "--", "<text>"}},
