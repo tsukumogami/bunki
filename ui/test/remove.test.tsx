@@ -487,6 +487,7 @@ for (const [name, remove] of [
   ["unreadable", async () => json({ result: "unreadable", sentence: "x", declined: [] })],
   ["a network failure", async () => Promise.reject(new Error("network"))],
   ["an answer the page can't read", async () => new Response("<html>", { status: 502 })],
+  ["a session list bunki couldn't read", async () => json({ reason: "sessions-unreadable" }, 503)],
 ] as [string, () => Promise<Response>][]) {
   test(`${name} says bunki can't tell, reads the list and offers the button again`, async () => {
     const core = new Core(task());
