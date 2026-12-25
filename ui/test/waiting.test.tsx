@@ -128,6 +128,22 @@ test("a hand-off notice names the wait, says the page can't answer it and shows 
   }
 });
 
+test("the notice after an answer that didn't get through doesn't say a request is still open", () => {
+  // The request may have been answered in the terminal already, which
+  // bunki-core can't tell, so the terminal is where to look, not to answer.
+  const lines = (notice: HandOff) =>
+    [...renderToStaticMarkup(<HandOffNotice notice={notice} />).matchAll(/<p[^>]*>(.*?)<\/p>/g)].map((m) => (m[1] ?? "").replace(/&#x27;/g, "'"));
+  const said = ["This session is waiting on a permission request.", "Your answer didn't reach the session, and you can't answer from this page now."];
+  assert.deepEqual(lines({ kind: "permission", reason: "not_delivered", attach: "claude attach 1a2b3c4d" }), [
+    ...said,
+    "A terminal attached to the session shows whether a request is still open:",
+  ]);
+  assert.deepEqual(lines({ kind: "permission", reason: "not_delivered" }), [
+    ...said,
+    "The session's own terminal shows whether a request is still open.",
+  ]);
+});
+
 test("a notice with no command says to use the task's own terminal and offers nothing to copy", () => {
   const html = renderToStaticMarkup(<HandOffNotice notice={{ kind: "question" }} />);
   assert.ok(html.includes(waitSentences.question), html);
