@@ -446,12 +446,12 @@ func TestListIsCovered(t *testing.T) {
 
 	// An entry two steps cover passes only when both did.
 	const both = "answer-a-permission-request"
-	for _, results := range []map[int]fault{{3: "no"}, {5: "no"}} {
+	for _, results := range []map[int]fault{{4: "no"}, {6: "no"}} {
 		if entryFault(results, both) != "no" {
 			t.Errorf("with %v, %s passed", results, both)
 		}
 	}
-	if f := entryFault(map[int]fault{4: "no"}, both); f != "" {
+	if f := entryFault(map[int]fault{5: "no"}, both); f != "" {
 		t.Errorf("%s failed over a step that doesn't cover it: %s", both, f)
 	}
 }
@@ -548,8 +548,9 @@ func TestRemoval(t *testing.T) {
 			t.Errorf("niwa was asked to stop %d times and clean up %d times, want %d and %d", s, c, stops, cleanups)
 		}
 	}
-	// left checks what is said of a session that stays: what is in the way,
-	// the plain command, and nothing niwa said beyond its reasons.
+	// left checks what is said of a session that stays: what is in the way and
+	// the plain command. niwa's advice stands only in a line that says it's
+	// niwa's, and its programs' arguments in none.
 	left := func(t *testing.T, b *bench, says ...string) {
 		t.Helper()
 		out := b.out.String()
@@ -558,11 +559,31 @@ func TestRemoval(t *testing.T) {
 				t.Errorf("it printed:\n%s\nwant %q", out, want)
 			}
 		}
-		for _, never := range []string{"force", "secret", "/opt/private", "4300", "kill", "advice"} {
+		for _, never := range []string{"secret", "/opt/private", "4300"} {
 			if strings.Contains(out, never) {
 				t.Errorf("it printed %q:\n%s", never, out)
 			}
 		}
+		for line := range strings.SplitSeq(out, "\n") {
+			if strings.HasPrefix(line, "hand-run: niwa stop said: ") || strings.HasPrefix(line, "hand-run: niwa cleanup said: ") {
+				continue
+			}
+			for _, never := range []string{"force", "kill", "advice"} {
+				if strings.Contains(line, never) {
+					t.Errorf("it printed %q as its own words: %s", never, line)
+				}
+			}
+		}
+	}
+	// said are the lines that quote niwa on verb.
+	said := func(b *bench, verb string) []string {
+		var lines []string
+		for line := range strings.SplitSeq(b.out.String(), "\n") {
+			if words, ok := strings.CutPrefix(line, "hand-run: niwa "+verb+" said: "); ok {
+				lines = append(lines, words)
+			}
+		}
+		return lines
 	}
 
 	t.Run("a program that lets go", func(t *testing.T) {
@@ -663,6 +684,77 @@ func TestRemoval(t *testing.T) {
 			left(t, b, c.says)
 		})
 	}
+
+	// Cleanup had begun to remove things, so it isn't tried again. The folder is
+	// said to be gone only when it was looked for and wasn't there.
+	const unfinished = `{"schema":"niwa.refusal/v1","reason":"cleanup-incomplete",` +
+		`"detail":"cleanup stopped at the session-record: the command didn't succeed",` +
+		`"records":[{"name":"instance","outcome":"removed"},{"name":"session-record","outcome":"failed","reason":"the command didn't succeed"},` +
+		`{"name":"lineage","outcome":"kept","reason":"it's still needed"}]}`
+	for name, c := range map[string]struct {
+		set   func(*testing.T, *bench, *hand)
+		fault fault
+	}{
+		"with the folder gone": {func(*testing.T, *bench, *hand) {}, "niwa removed the session's folder but couldn't finish the removal"},
+		"with the folder there": {func(t *testing.T, b *bench, _ *hand) {
+			if err := os.Mkdir(b.instancePath(), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, "niwa couldn't finish removing the session"},
+		"with no folder named": {func(_ *testing.T, _ *bench, h *hand) { h.session.path = "" }, "niwa couldn't finish removing the session"},
+	} {
+		t.Run("a cleanup that doesn't finish, "+name, func(t *testing.T) {
+			b, h, clock := started(t)
+			c.set(t, b, h)
+			b.answer("cleanup.stdout.txt", unfinished)
+			b.answer("cleanup.stderr.txt", "niwa: warning: exited with status 1: what the command said\n")
+			b.answer("cleanup.exit.txt", "1")
+			from := clock.Now()
+			if r := h.remove(context.Background()); r.clean || r.fault != c.fault {
+				t.Errorf("got %+v, want %q", r, c.fault)
+			}
+			if took := clock.Now().Sub(from); took != 0 {
+				t.Errorf("it waited %s, want no second try", took)
+			}
+			verbs(t, b, 1, 1)
+			left(t, b, "in the way, in niwa's words: cleanup-incomplete")
+			want := []string{"cleanup stopped at the session-record: the command didn't succeed", "lineage: kept: it's still needed",
+				"niwa: warning: exited with status 1: what the command said"}
+			if got := said(b, "cleanup"); !slices.Equal(got, want) {
+				t.Errorf("it quoted niwa with\n%q\nwant\n%q", got, want)
+			}
+		})
+	}
+
+	t.Run("a stop with error text, and an answer that can't be read", func(t *testing.T) {
+		b, h, _ := started(t)
+		b.answer("stop.stdout.txt", "not an answer")
+		b.answer("stop.stderr.txt", "why it stopped\n")
+		b.answer("sessions.stderr.txt", "of another command\n")
+		if r := h.remove(context.Background()); r.clean || r.fault != "niwa didn't answer that it stopped the session" {
+			t.Errorf("got %+v", r)
+		}
+		if got := said(b, "stop"); !slices.Equal(got, []string{"why it stopped"}) || strings.Contains(b.out.String(), "of another command") {
+			t.Errorf("it printed:\n%s\nwant the stop's error text and no other command's", b.out)
+		}
+	})
+	t.Run("a removal that is carried out", func(t *testing.T) {
+		b, h, _ := started(t)
+		b.answer("stderr.txt", "said in passing\n")
+		if r := h.remove(context.Background()); !r.clean || strings.Contains(b.out.String(), "said in passing") {
+			t.Errorf("got %+v, and it printed:\n%s", r, b.out)
+		}
+	})
+	t.Run("the same words at each try", func(t *testing.T) {
+		b, h, _ := started(t)
+		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
+		b.answer("cleanup.stderr.txt", "still in use\n")
+		b.answer("cleanup.exit.txt", "1")
+		h.remove(context.Background())
+		if got := said(b, "cleanup"); !slices.Contains(got, "still in use") || len(got) != len(slices.Compact(slices.Sorted(slices.Values(got)))) {
+			t.Errorf("it quoted niwa with %q, want each line once", got)
+		}
+	})
 
 	t.Run("a stop niwa refuses", func(t *testing.T) {
 		b, h, _ := started(t)
@@ -795,6 +887,35 @@ func TestRemoval(t *testing.T) {
 		}
 		verbs(t, b, 1, 0)
 	})
+}
+
+// TestNiwasWordsAreHarmless holds what is printed of niwa's own text.
+func TestNiwasWordsAreHarmless(t *testing.T) {
+	const cut = "(what came before this is left out)"
+	for _, c := range []struct {
+		name, text string
+		want       []string
+	}{
+		{"nothing", " \n\n", nil},
+		{"plain lines", "one\r\n\n  two\tthree\n", []string{"one", "two three"}},
+		{"the caller's key", "a stand-in-key b stand-in-key", []string{"a <the caller's key, not printed> b <the caller's key, not printed>"}},
+		{"characters a terminal acts on", "a\x1b[31mb\rc\a\u009bd\u202ee\u2028f\xffg", []string{"a?[31mb?c??d?e?f?g"}},
+		{"a long line", "start" + strings.Repeat("é", shownRunes), []string{cut, strings.Repeat("é", shownRunes)}},
+		{"many lines", "start\n" + strings.Repeat("x\n", shownLines), append([]string{cut}, slices.Repeat([]string{"x"}, shownLines)...)},
+	} {
+		if got := shown(c.text, "stand-in-key"); !slices.Equal(got, c.want) {
+			t.Errorf("%s: it prints %q, want %q", c.name, got, c.want)
+		}
+	}
+
+	var kept tail
+	for range 3 {
+		_, _ = kept.Write([]byte(strings.Repeat("x", keptBytes)))
+	}
+	_, _ = kept.Write([]byte("the end"))
+	if len(kept.kept) != keptBytes || !strings.HasSuffix(string(kept.kept), "xthe end") {
+		t.Errorf("it keeps %d bytes, want the last %d", len(kept.kept), keptBytes)
+	}
 }
 
 // listedName is what niwa lists h's session as.

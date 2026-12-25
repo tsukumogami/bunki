@@ -336,9 +336,9 @@ The bunki-core it starts, on a free port and never 7471, runs:
   workspace.
 - `niwa workspace list --json`, when it starts with a held message left from
   before
-- `niwa retask --json -- <id> <text>`, for `RUN <number>`, `QUESTION`, `NEXT`,
-  `PING1`, `PING2` and `PING4`, each only because this run sent or held that
-  message.
+- `niwa retask --json -- <id> <text>`, for `RUN <number>`, `NEXT`, `PING1`,
+  `PING2` and `PING4`, each only because this run sent or held that message.
+  `NEXT` declines a question that is still open when a step begins.
   `PING1` is held, so bunki-core tries it again after niwa answers that the
   session is busy: that's the feature the step is about, not another form of a
   refused command.
@@ -360,7 +360,33 @@ is there, and this run never does. `TestRun` reads the calls
 the fake niwa and koto were given, with other sessions in niwa's list, and fails
 when one writes to koto or names another session.
 
-Neither starts `claude`. niwa does, for the session.
+Neither starts `claude`. niwa does, for the session. Any niwa command can also
+start niwa's own session watcher, or replace one that's running. That's niwa's
+behaviour, not a command of this run.
+
+### The order, and the question
+
+The question comes right after the start, because only the first prompt asks for
+it. A hook on the machine can refuse the question tool in a turn that a delivered
+message starts, so no message asks for one. `question` sends nothing and tries
+once. It passes when bunki shows the session waiting on a question, with the
+notice and its attach command. It fails when the first turn ended without a
+question, or when the time ran out with neither, and says which. The run goes on
+after each of the three, and the next step's `ready` declines a question that is
+open by then with `NEXT`. `turn` decides that a turn has ended, for this step and
+for the messages that are sent once more.
+
+### What it prints of niwa's words
+
+`call` throws niwa's standard error away, since it can name things that don't
+belong in this command's output. The stop and the cleanup are the exception:
+when niwa doesn't carry one out, `end` has `quote` print niwa's error text and
+the words of its answer that say what failed, each line after
+`niwa stop said:` or `niwa cleanup said:`. `shown` keeps the last 4000
+characters and 40 lines, replaces the caller's key and turns every control
+character into a question mark. The output can therefore name folders and
+sessions of the machine. The record never holds any of it, which `TestRun` checks
+with a marker.
 
 ### How it keeps to its own session
 
@@ -378,7 +404,10 @@ that niwa refused, or whose answer bunki couldn't read, and ends the run too.
 Any other failure of the step `hold` also ends it, because the message may still
 be waiting: bunki gives one up only after a minute of busy answers.
 `remove` still runs then. It ends at the first refusal of its own, but for the
-cleanup's repeat, and `leave` says what is left to do.
+cleanup's repeat, and `leave` says what is left to do. `cleanup-incomplete` is
+niwa's reason for a cleanup that began and didn't finish. It isn't tried again and
+the run exits 2. The record says that the session's folder is gone only when
+`incomplete` looked for the folder niwa named and it wasn't there.
 
 bunki-core keeps a message niwa refuses as busy, and sends it again by itself, so
 a run that ended with one held would have niwa wake the session it had stopped.

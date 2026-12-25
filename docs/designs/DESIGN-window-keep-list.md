@@ -471,7 +471,8 @@ gives it. The environment document's path list names no folder twice, since niwa
 that does. The tool passes `--model opus`, the one argument bunki's own start doesn't have.
 A test runs bunki's start and the tool's against the stand-in niwa, compares arguments and
 environment and allows that one difference by name, so they can't drift apart. What niwa
-writes on standard error can carry identifiers, so the tool never prints or records it whole.
+writes on standard error can carry identifiers, so the tool never records it, and prints it
+only for a stop or a cleanup niwa didn't carry out, as "Removal" below says.
 
 **Every niwa command is printed before it first runs,** whole, with its options, whether the
 tool runs it or asks its bunki-core to. What the tool runs itself is printed each time.
@@ -498,27 +499,32 @@ target from there. A test lists a second session and checks nothing reaches it.
 **Making a session act on cue.** The tool writes one script, `hold.sh`, in its folder. Run
 with a number, it creates `started-<n>`, waits for `release-<n>`, for its folder to go or for
 120 seconds, creates `ended-<n>` and exits. `ended-<n>` tells a command that was cut off from
-one that came to its own end: without it, step 7 would pass when the message had only waited
+one that came to its own end: without it, step 8 would pass when the message had only waited
 for the command. The first prompt asks the session to run exactly that command when told
-`RUN` and a number, to put one question with two options when told `QUESTION`, and to answer
-any other message `GOT <message>`. It also says that niwa can put a line of its own ahead of a
-message it delivers, and that the line changes nothing about the answer. A bare number could be taken from inside other text, and
-step 9 needs a cue of its own. Running the command needs permission, its effect is a file
-the tool can see, and the turn lasts until the tool lets go. A person's own rules can allow
-a command with no request, so a `started-<n>` that appears before the tool allowed it ends
-the steps, says so, and goes to removal.
+`RUN` and a number, and to answer any other message `GOT <message>`. It also says that niwa
+can put a line of its own ahead of a message it delivers, and that the line changes nothing
+about the answer. The word is there because a bare number could be taken from inside other
+text. Running the command needs permission, its effect is a file the tool can see, and the
+turn lasts until the tool lets go. A person's own rules can allow a command with no request,
+so a `started-<n>` that appears before the tool allowed it ends the steps, says so, and goes
+to removal.
+
+The first prompt ends by asking for the one question of the run, with two options, there and
+then. A hook on the machine can refuse the question tool in a turn that a delivered message
+starts, so no message asks for one, and the step that looks for the question comes right after
+the start. A session whose tool is refused is told not to try again and to reply `REFUSED`.
 
 | Step | Entry | What happens | Passes when |
 |---|---|---|---|
 | 1 | start-a-session, see-workspace-sessions | dispatch with bunki's arguments | bunki lists it under its id and name |
-| 2 | choose-how-it-runs | `GET /api/run-as` | shirabe's skills are offered, read from the real install |
-| 3 | tell-session-state, answer-a-permission-request | ask for `hold.sh 1`; then allow | first waiting with a card and no `started-1`; after, the file exists and it reads working |
-| 4 | hold-a-message | hold `PING1`; restart bunki-core; release 1 | still held after the restart, then `GOT PING1` |
-| 5 | answer-a-permission-request | ask for `hold.sh 2`; deny | no `started-2`, and the turn ends |
-| 6 | send-a-message, read-a-conversation | send `PING2` at the person's turn | delivered, and prompt and `GOT PING2` read in order |
-| 7 | interrupt-a-session | allow `hold.sh 3`, then interrupt with `PING3` | `GOT PING3`, with 3 never released and no `ended-3` |
-| 8 | decline-with-a-message | ask for `hold.sh 4`; decline with `PING4` | card gone, no `started-4`, `GOT PING4` |
-| 9 | answer-in-the-terminal | send `QUESTION` | waiting on a question, with the hand-off notice and its attach command |
+| 2 | answer-in-the-terminal | send nothing; look at the first turn | waiting on a question, with the hand-off notice and its attach command |
+| 3 | choose-how-it-runs | `GET /api/run-as` | shirabe's skills are offered, read from the real install |
+| 4 | tell-session-state, answer-a-permission-request | ask for `hold.sh 1`; then allow | first waiting with a card and no `started-1`; after, the file exists and it reads working |
+| 5 | hold-a-message | hold `PING1`; restart bunki-core; release 1 | still held after the restart, then `GOT PING1` |
+| 6 | answer-a-permission-request | ask for `hold.sh 2`; deny | no `started-2`, and the turn ends |
+| 7 | send-a-message, read-a-conversation | send `PING2` at the person's turn | delivered, and prompt and `GOT PING2` read in order |
+| 8 | interrupt-a-session | allow `hold.sh 3`, then interrupt with `PING3` | `GOT PING3`, with 3 never released and no `ended-3` |
+| 9 | decline-with-a-message | ask for `hold.sh 4`; decline with `PING4` | card gone, no `started-4`, `GOT PING4` |
 | 10 | follow-workflow-steps | at the person's turn, `GET` steps, needs, wait and mode | koto answers each in the shape bunki reads |
 | 11 | keep-sessions-after-quitting | stop bunki-core; `niwa retask` with `PONG`; start it again | bunki-core exits 0, and `GOT PONG` shows |
 | 12 | remove-a-session | `niwa stop`, `niwa cleanup` | niwa removes it and bunki's list drops it |
@@ -531,9 +537,12 @@ An entry that two steps cover passes only when both do. A step that fails is rec
 fixed sentence for what was missing, and the run goes on where the next step doesn't depend
 on it, except after the held message, whose failure ends it; one that couldn't be tried is recorded as failed, naming the step it depended on. A
 prompt the session didn't follow is sent once more, and the record says so. That goes for
-`RUN`, `QUESTION` and `PING2`, sent at the person's turn. A held message, an interruption, a
+`RUN` and `PING2`, sent at the person's turn. A held message, an interruption, a
 decline and the message niwa carries aren't sent again, since a second one would show
-something else than the step is about. niwa can answer that a message is delivered before the
+something else than the step is about. The question isn't asked for again either. That step
+fails when the first turn ended with no question open, or when its time ran out with neither
+an end nor a question, and the record says which. A question that is open when the next step
+begins, however late it came, is declined through bunki with `NEXT`. niwa can answer that a message is delivered before the
 session has written it down, and until then the turn before still reads as the last one,
 ended. So a turn counts as over without what was asked for only once the conversation holds
 one more prompt with that message than before it was sent, and a read made after bunki showed
@@ -615,10 +624,22 @@ other reason, one beside it, or an answer the tool doesn't recognise stops it at
 When niwa refuses for good, or the two minutes run out, the tool prints the id, what niwa
 says is in the way and the plain `niwa cleanup -- <id>`, and exits 2. It says the removal
 wasn't confirmed, not that the session is still there, because niwa may have removed it and
-been cut off before it answered. It never prints
-niwa's option that discards unpushed work, and it leaves out niwa's advice to end a process
+been cut off before it answered. In its own words it never names
+niwa's option that discards unpushed work, or advises ending a process
 by hand. Tests against the stand-in niwa cover a refusal that clears, one that doesn't, a
 different refusal, and niwa's own form of the name.
+
+A cleanup can also begin and not finish, as when a command the workspace runs at the end of a
+removal fails. niwa's reason is then `cleanup-incomplete`. It's a failure like any other, exit
+2 and no second try. The record says that niwa removed the session's folder but couldn't finish
+the removal only when the tool looked for the folder niwa had named and it wasn't there.
+Otherwise it says that niwa couldn't finish removing the session.
+
+What went wrong is known only to niwa, so for a stop or a cleanup it didn't carry out, the tool
+prints niwa's own error text and what its answer says beyond the reason. Each line says that the
+words are niwa's, since they can hold the option and the advice above. The text is limited in
+length, its control characters are made harmless and the caller's key is replaced. None of it
+goes into the record, and no other command's error text is printed.
 
 **Versions.** niwa's and koto's come from their `version` commands, shirabe's from
 the installed-plugins record, which the tool opens at `skills.RecordPath` and parses itself.

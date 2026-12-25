@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -27,12 +28,14 @@ type niwa struct {
 	path    string
 	env     []string
 	keyless []string // env without the caller's key, for what isn't niwa
-	journal *journal // told of each command before it runs
+	key     string
+	journal *journal  // told of each command before it runs
+	stderr  io.Writer // given niwa's error text; nil throws it away
 }
 
 func newNiwa(path string, environ, searchPath []string, key string) niwa {
 	keyless := niwarun.Env(environ, searchPath)
-	return niwa{path: path, env: append(slices.Clone(keyless), callerKey+"="+key), keyless: keyless}
+	return niwa{path: path, env: append(slices.Clone(keyless), callerKey+"="+key), keyless: keyless, key: key}
 }
 
 // rollback is how long a dispatch that is cut short is given to end by itself.
@@ -42,12 +45,13 @@ const rollback = 12 * time.Second
 
 // call prints c, runs it from dir and returns what niwa printed on standard
 // output and its exit code. What it prints on standard error can name things
-// that don't belong in this command's output, so it's thrown away. An error
+// that don't belong in this command's output, so it's thrown away unless
+// n.stderr takes it, as only the stop and the cleanup have it do. An error
 // means it couldn't be started, or ctx ended first.
 func (n niwa) call(ctx context.Context, dir string, stdin []byte, c command) ([]byte, int, error) {
 	n.journal.add("running", c)
 	cmd := exec.CommandContext(ctx, n.path, c.args...)
-	cmd.Dir, cmd.Env = dir, n.env
+	cmd.Dir, cmd.Env, cmd.Stderr = dir, n.env, n.stderr
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
@@ -217,9 +221,14 @@ type refusal struct {
 			Command string `json:"command"`
 		} `json:"processes"`
 	} `json:"blockers"`
+
+	details []string // detailsIn the same answer
 }
 
-const instanceInUse = "instance-in-use"
+const (
+	instanceInUse     = "instance-in-use"
+	cleanupIncomplete = "cleanup-incomplete" // cleanup had begun to remove things, and a step of it failed
+)
 
 // refusalIn reads niwa's answer as a refusal, and reports whether it is one.
 func refusalIn(out []byte) (refusal, bool) {
@@ -227,6 +236,7 @@ func refusalIn(out []byte) (refusal, bool) {
 	if json.Unmarshal(out, &r) != nil || r.Schema != "niwa.refusal/v1" {
 		return refusal{}, false
 	}
+	r.details = detailsIn(out)
 	return r, true
 }
 

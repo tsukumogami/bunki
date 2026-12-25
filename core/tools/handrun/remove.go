@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 )
 
@@ -47,7 +50,7 @@ func (h *hand) remove(ctx context.Context) removal {
 	} else if !listed {
 		return h.leave(ctx, "niwa doesn't list a session with both the id and the name this run started, so nothing was stopped", refusal{}, false)
 	}
-	stopped, why, err := h.niwa.act(ctx, h.root, stopCommand(id))
+	stopped, why, err := h.end(ctx, "stop", stopCommand(id))
 	if err != nil || !stopped && why.Reason == "" {
 		return h.leave(ctx, "niwa didn't answer that it stopped the session", refusal{}, false)
 	}
@@ -68,12 +71,15 @@ func (h *hand) remove(ctx context.Context) removal {
 		if waited && !h.clock.Now().Before(giveUp) {
 			return h.leave(ctx, stillInUse, before, true)
 		}
-		done, why, err := h.niwa.act(ctx, h.root, cleanupCommand(id))
+		done, why, err := h.end(ctx, "cleanup", cleanupCommand(id))
 		if err != nil || !done && why.Reason == "" {
 			return h.leave(ctx, "niwa didn't answer that it removed the session", refusal{}, true)
 		}
 		if done {
 			break
+		}
+		if why.Reason == cleanupIncomplete {
+			return h.leave(ctx, h.incomplete(), why, true)
 		}
 		if !why.onlyInUse() || !h.lim.repeat {
 			return h.leave(ctx, "niwa refused to remove the session", why, true)
@@ -101,6 +107,31 @@ func (h *hand) remove(ctx context.Context) removal {
 		e, err := h.entry(ctx)
 		return err == nil && e == nil, ""
 	})}
+}
+
+// end runs c, the stop or the cleanup, as act does, and prints what niwa said
+// when it didn't carry it out.
+func (h *hand) end(ctx context.Context, verb string, c command) (bool, refusal, error) {
+	var said tail
+	n := h.niwa
+	n.stderr = &said
+	done, why, err := n.act(ctx, h.root, c)
+	if !done {
+		h.quote(verb, why.details, said.kept)
+	}
+	return done, why, err
+}
+
+// incomplete is the fault of a cleanup that began and didn't finish. That the
+// session's folder is gone is said only once it was looked for, under the path
+// niwa gave when it started the session, and wasn't there.
+func (h *hand) incomplete() fault {
+	if filepath.IsAbs(h.session.path) {
+		if _, err := os.Lstat(h.session.path); errors.Is(err, fs.ErrNotExist) {
+			return "niwa removed the session's folder but couldn't finish the removal"
+		}
+	}
+	return "niwa couldn't finish removing the session"
 }
 
 // nameless is the removal after a dispatch that gave no id. A name alone
@@ -164,7 +195,8 @@ func (h *hand) confirmed(ctx context.Context) (bool, error) {
 
 // leave gives up on the removal and tells the caller what is left to do. It
 // names the plain commands only: niwa's option that lets unpushed work go, and
-// its advice to end a process, are for a person to weigh.
+// its advice to end a process, are for a person to weigh. They can show in what
+// quote has printed, which says that they're niwa's words.
 func (h *hand) leave(ctx context.Context, why fault, r refusal, stopped bool) removal {
 	if ctx.Err() != nil {
 		why = "the removal didn't finish in the time kept for it"

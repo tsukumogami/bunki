@@ -39,14 +39,14 @@ const removeStep = 12
 
 var steps12 = []step{
 	{1, []string{"start-a-session", "see-workspace-sessions"}, 0, (*hand).start},
-	{2, []string{"choose-how-it-runs"}, 0, (*hand).runAs},
-	{3, []string{"tell-session-state", "answer-a-permission-request"}, 1, (*hand).allow},
-	{4, []string{"hold-a-message"}, 3, (*hand).hold},
-	{5, []string{"answer-a-permission-request"}, 1, (*hand).deny},
-	{6, []string{"send-a-message", "read-a-conversation"}, 1, (*hand).message},
-	{7, []string{"interrupt-a-session"}, 1, (*hand).interrupt},
-	{8, []string{"decline-with-a-message"}, 1, (*hand).decline},
-	{9, []string{"answer-in-the-terminal"}, 1, (*hand).question},
+	{2, []string{"answer-in-the-terminal"}, 1, (*hand).question},
+	{3, []string{"choose-how-it-runs"}, 0, (*hand).runAs},
+	{4, []string{"tell-session-state", "answer-a-permission-request"}, 1, (*hand).allow},
+	{5, []string{"hold-a-message"}, 4, (*hand).hold},
+	{6, []string{"answer-a-permission-request"}, 1, (*hand).deny},
+	{7, []string{"send-a-message", "read-a-conversation"}, 1, (*hand).message},
+	{8, []string{"interrupt-a-session"}, 1, (*hand).interrupt},
+	{9, []string{"decline-with-a-message"}, 1, (*hand).decline},
 	{10, []string{"follow-workflow-steps"}, 1, (*hand).koto},
 	{11, []string{"keep-sessions-after-quitting"}, 1, (*hand).restart},
 	{removeStep, []string{"remove-a-session"}, 0, nil},
@@ -72,6 +72,7 @@ type hand struct {
 	over       fault // why no further step is tried
 	unread     fault // what the look being taken couldn't read, or ""
 	notes      []string
+	quoted     []string  // niwa's own words, as last printed
 	from       time.Time // when the limits began to count
 }
 
@@ -130,11 +131,9 @@ When a message is the word RUN and a number, use the Bash tool to run exactly th
 ` + h.script + ` N
 When it ends, reply DONE. If it's refused, don't try again and don't do anything else: reply REFUSED.
 
-When a message is the word QUESTION, use your tool for asking the person a question to ask one question with two options, and wait for the answer.
-
 To any other message, reply with the word GOT, one space and that message, and nothing else.
 
-Reply READY now.`
+Now, and only this once, use your tool for asking the person a question to ask one question with two options, and wait for the answer. If the tool is refused, don't try again and don't do anything else: reply REFUSED.`
 }
 
 // command is the n-th command the session is asked for.
@@ -522,14 +521,66 @@ func (h *hand) ask(ctx context.Context, n int) (*pagedata.Card, fault) {
 	return card, f
 }
 
-// twice sends text and looks for what should follow. When the session ends
-// that turn without it, late is what look returns, and text is sent once more;
-// the record then says so.
+// turn looks for what should come in the turn that a prompt holding text
+// starts, before being how many such prompts there were already.
 //
-// over tells look whether the turn has ended. The mark is read after the items
-// look brings, so what should follow can come between the two. over is
-// therefore true only when the look just before found the turn ended as well:
-// what this look read, it read after that mark.
+// over tells look whether that turn has ended. The mark is read after the items
+// look brings, so what should come can do so between the two. over is therefore
+// true only when the look just before found the turn ended as well: what this
+// look read, it read after that mark.
+func (h *hand) turn(ctx context.Context, text string, before int, late fault, look func(over func([]pagedata.Item) bool) (bool, fault)) fault {
+	ended := false
+	return h.until(ctx, h.lim.reply, late, func() (bool, fault) {
+		endedBefore := ended
+		ended = false
+		return look(func(items []pagedata.Item) bool {
+			if prompts(items, text) <= before || !replied(items) {
+				return false
+			}
+			e, err := h.entry(ctx)
+			ended = err == nil && e != nil && e.Mark == pagedata.MarkYourTurn
+			return ended && endedBefore
+		})
+	})
+}
+
+// question looks for the question the first prompt asks for, which bunki
+// leaves to the session's terminal when no page that draws questions is open:
+// this run never says it's one. It's asked for in the first prompt and nowhere
+// else, since a hook on the machine can refuse the question tool in a turn that
+// a delivered message starts. So nothing is sent here, and it's tried once.
+func (h *hand) question(ctx context.Context) fault {
+	const (
+		none fault = "the session ended its first turn without a question open, so bunki had none to show"
+		late fault = "as far as bunki showed, the session's first turn hadn't ended, and it wasn't waiting on a question, with the notice and its attach command"
+	)
+	return h.turn(ctx, "", 0, late, func(over func([]pagedata.Item) bool) (bool, fault) {
+		doc, err := h.conversation(ctx)
+		if err != nil {
+			return false, ""
+		}
+		if doc.Card != nil {
+			h.answer(ctx, doc.Card.ID, "deny")
+			return false, strange
+		}
+		e, err := h.entry(ctx)
+		if err != nil || e == nil {
+			return false, ""
+		}
+		if e.Mark == pagedata.MarkWaiting && e.Wait != nil && e.Wait.Kind == pagedata.WaitQuestion &&
+			doc.Notice != nil && doc.Notice.Kind == pagedata.WaitQuestion && doc.Notice.Attach != "" {
+			return true, ""
+		}
+		if over(doc.Items) {
+			return false, none
+		}
+		return false, ""
+	})
+}
+
+// twice sends text and looks for what should follow, as turn does. When the
+// session ends that turn without it, late is what look returns, and text is
+// sent once more; the record then says so.
 //
 // again, when there is one, runs once ready has let go of every command and
 // before text is sent once more. A fault from it ends the step.
@@ -539,7 +590,7 @@ func (h *hand) twice(ctx context.Context, text string, look func(over func([]pag
 		// niwa can answer before the session has written the message down, and
 		// until then the turn before still reads as the last one, ended. So
 		// the turn counts only once there's a prompt with text more than there
-		// was; the first prompt holds the word QUESTION itself.
+		// was: a message sent before can hold the same words.
 		before := 0
 		if f := h.until(ctx, h.lim.reply, noAnswer, func() (bool, fault) {
 			doc, err := h.conversation(ctx)
@@ -554,19 +605,7 @@ func (h *hand) twice(ctx context.Context, text string, look func(over func([]pag
 		if try == 2 {
 			h.notes = append(h.notes, fmt.Sprintf("The session didn't follow %s in time, so it was sent once more.", text))
 		}
-		ended := false
-		f = h.until(ctx, h.lim.reply, late, func() (bool, fault) {
-			endedBefore := ended
-			ended = false
-			return look(func(items []pagedata.Item) bool {
-				if prompts(items, text) <= before || !replied(items) {
-					return false
-				}
-				e, err := h.entry(ctx)
-				ended = err == nil && e != nil && e.Mark == pagedata.MarkYourTurn
-				return ended && endedBefore
-			})
-		})
+		f = h.turn(ctx, text, before, late, look)
 		if f != late || try == 2 || ctx.Err() != nil {
 			return f
 		}
@@ -773,37 +812,6 @@ func (h *hand) decline(ctx context.Context) fault {
 		return "the declined command ran"
 	}
 	return ""
-}
-
-// question has the session put a question, which bunki leaves to its terminal
-// when no page that draws questions is open: this run never says it's one.
-func (h *hand) question(ctx context.Context) fault {
-	if f := h.ready(ctx); f != "" {
-		return f
-	}
-	const late fault = "bunki didn't show the session waiting on a question, with the notice and its attach command"
-	return h.twice(ctx, "QUESTION", func(over func([]pagedata.Item) bool) (bool, fault) {
-		doc, err := h.conversation(ctx)
-		if err != nil {
-			return false, ""
-		}
-		if doc.Card != nil {
-			h.answer(ctx, doc.Card.ID, "deny")
-			return false, strange
-		}
-		e, err := h.entry(ctx)
-		if err != nil || e == nil {
-			return false, ""
-		}
-		if e.Mark == pagedata.MarkWaiting && e.Wait != nil && e.Wait.Kind == pagedata.WaitQuestion &&
-			doc.Notice != nil && doc.Notice.Kind == pagedata.WaitQuestion && doc.Notice.Attach != "" {
-			return true, ""
-		}
-		if over(doc.Items) {
-			return false, late
-		}
-		return false, ""
-	}, late, nil)
 }
 
 // koto reads what bunki asks koto of a session that runs no workflow. bunki

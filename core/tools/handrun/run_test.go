@@ -151,6 +151,47 @@ func TestRun(t *testing.T) {
 		if !slices.Equal(over, []string{"PING3"}) {
 			t.Errorf("the session was interrupted with %q, want PING3 alone", over)
 		}
+		// The question of the first turn is asked for in no message, and the
+		// first message is the one that declines it.
+		if sent := messages(b); sent[0] != "NEXT" || slices.Contains(sent[1:], "NEXT") || slices.Contains(sent, "QUESTION") {
+			t.Errorf("the messages were %q, want NEXT first and only once, and never QUESTION", sent)
+		}
+	})
+
+	t.Run("a session that is refused its question", func(t *testing.T) {
+		b := withCore(t)
+		b.play(&standIn{first: func(s *standIn) { s.reply("REFUSED") }})
+		finished(t, b, b.run(context.Background()), 1)
+		failed(t, b, map[string]string{
+			"answer-in-the-terminal": "the session ended its first turn without a question open, so bunki had none to show"})
+		if sent := messages(b); sent[0] != "RUN 1" || slices.Contains(sent, "NEXT") || slices.Contains(sent, "QUESTION") {
+			t.Errorf("the messages were %q, want RUN 1 first, with nothing to decline and the question not asked for again", sent)
+		}
+		if strings.Contains(b.record(), "sent once more") {
+			t.Errorf("the record says something was sent again:\n%s", b.record())
+		}
+	})
+
+	// The stand-in makes no folder for the session, so the one niwa named isn't
+	// there. What niwa says of any other command is in its error text too.
+	t.Run("a removal niwa doesn't finish", func(t *testing.T) {
+		b := withCore(t)
+		b.play(&standIn{})
+		b.answer("stderr.txt", "marker-of-another-command\n")
+		b.answer("cleanup.stdout.txt", `{"schema":"niwa.refusal/v1","reason":"cleanup-incomplete","detail":"marker-in-the-answer"}`)
+		b.answer("cleanup.stderr.txt", "marker-in-the-error-text\n")
+		b.answer("cleanup.exit.txt", "1")
+		finished(t, b, b.run(context.Background()), 2)
+		failed(t, b, map[string]string{"remove-a-session": "niwa removed the session's folder but couldn't finish the removal"})
+		out := b.out.String()
+		for _, want := range []string{"niwa cleanup said: marker-in-the-answer\n", "niwa cleanup said: marker-in-the-error-text\n"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("it printed:\n%s\nwant %q", out, want)
+			}
+		}
+		if strings.Contains(out, "marker-of-another-command") || strings.Contains(b.record(), "marker") {
+			t.Errorf("it printed:\n%s\nand recorded:\n%s\nwant only the cleanup's own words printed, and none recorded", out, b.record())
+		}
 	})
 
 	// After a refusal nothing more is asked of the session but its removal.
@@ -165,11 +206,10 @@ func TestRun(t *testing.T) {
 		{"a message niwa refuses", "PING2", "RUN 3", map[string]string{
 			"interrupt-a-session":          string(messageRefused),
 			"decline-with-a-message":       "not tried: " + string(messageRefused),
-			"answer-in-the-terminal":       "not tried: " + string(messageRefused),
 			"follow-workflow-steps":        "not tried: " + string(messageRefused),
 			"keep-sessions-after-quitting": "not tried: " + string(messageRefused),
 		}},
-		{"a message niwa refuses while bunki-core is stopped", "NEXT", "PONG", map[string]string{
+		{"a message niwa refuses while bunki-core is stopped", "PING4", "PONG", map[string]string{
 			"keep-sessions-after-quitting": "niwa refused the message sent while bunki-core was stopped",
 		}},
 	} {
@@ -192,10 +232,7 @@ func TestRun(t *testing.T) {
 			}})
 			finished(t, b, b.run(context.Background()), 1)
 			failed(t, b, c.want)
-			var sent []string
-			for _, call := range b.verbs("retask") {
-				sent = append(sent, call.Args[len(call.Args)-1])
-			}
+			sent := messages(b)
 			if len(sent) < 2 || !slices.Equal(sent[len(sent)-2:], []string{c.after, c.next}) {
 				t.Errorf("the messages were %q, want them to end with %s and then %s once", sent, c.after, c.next)
 			}
@@ -230,19 +267,16 @@ func TestRun(t *testing.T) {
 			finished(t, b, b.run(context.Background()), 1)
 			want := map[string]string{"hold-a-message": string(c.want)}
 			for _, id := range []string{"answer-a-permission-request", "send-a-message", "read-a-conversation", "interrupt-a-session",
-				"decline-with-a-message", "answer-in-the-terminal", "follow-workflow-steps", "keep-sessions-after-quitting"} {
+				"decline-with-a-message", "follow-workflow-steps", "keep-sessions-after-quitting"} {
 				want[id] = "not tried: " + string(c.want)
 			}
 			failed(t, b, want)
-			var sent []string
-			for _, call := range b.verbs("retask") {
-				sent = append(sent, call.Args[len(call.Args)-1])
-			}
+			sent := messages(b)
 			if c.again {
 				sent = slices.Compact(sent)
 			}
-			if !slices.Equal(sent, []string{"RUN 1", "PING1"}) {
-				t.Errorf("the messages were %q, want RUN 1 and then PING1 alone", sent)
+			if !slices.Equal(sent, []string{"NEXT", "RUN 1", "PING1"}) {
+				t.Errorf("the messages were %q, want NEXT, RUN 1 and then PING1 alone", sent)
 			}
 			if out := b.out.String(); c.again && !strings.Contains(out, "taking back a message bunki still holds for the session") {
 				t.Errorf("it printed:\n%s\nwant the message held to the end, and then taken back", out)
@@ -300,17 +334,13 @@ func TestRun(t *testing.T) {
 		}) {
 			t.Errorf("PING1 is in none of the held messages' files %q", files)
 		}
-		var sent []string
-		for _, call := range b.verbs("retask") {
-			sent = append(sent, call.Args[len(call.Args)-1])
-		}
-		if !slices.Equal(sent, []string{"RUN 1"}) {
-			t.Errorf("the messages were %q, want RUN 1 alone", sent)
+		if sent := messages(b); !slices.Equal(sent, []string{"NEXT", "RUN 1"}) {
+			t.Errorf("the messages were %q, want NEXT and then RUN 1 alone", sent)
 		}
 		const over = "bunki-core didn't start again"
 		want := map[string]string{"hold-a-message": over}
 		for _, id := range []string{"answer-a-permission-request", "send-a-message", "read-a-conversation", "interrupt-a-session",
-			"decline-with-a-message", "answer-in-the-terminal", "follow-workflow-steps", "keep-sessions-after-quitting"} {
+			"decline-with-a-message", "follow-workflow-steps", "keep-sessions-after-quitting"} {
 			want[id] = "not tried: " + over
 		}
 		const unseen = "niwa removed the session, but bunki-core wasn't running to show its list"
@@ -380,21 +410,17 @@ func TestRun(t *testing.T) {
 	t.Run("a session that writes each message down late", func(t *testing.T) {
 		b := withCore(t)
 		b.play(&standIn{late: func(text string) time.Duration {
-			if text == "QUESTION" || text == "PING2" || strings.HasPrefix(text, "RUN ") {
+			if text == "NEXT" || text == "PING2" || strings.HasPrefix(text, "RUN ") {
 				return time.Second
 			}
 			return 0
 		}})
 		finished(t, b, b.run(context.Background()), 0)
 		failed(t, b, nil)
-		sent := 0
-		for _, c := range b.verbs("retask") {
-			if c.Args[len(c.Args)-1] == "QUESTION" {
-				sent++
-			}
-		}
-		if sent != 1 || strings.Contains(b.record(), "sent once more") {
-			t.Errorf("QUESTION was sent %d times, want once; the record:\n%s", sent, b.record())
+		sent := messages(b)
+		slices.Sort(sent)
+		if once := slices.Compact(slices.Clone(sent)); !slices.Equal(sent, once) || strings.Contains(b.record(), "sent once more") {
+			t.Errorf("the messages were %q, want each once; the record:\n%s", sent, b.record())
 		}
 	})
 
@@ -412,7 +438,7 @@ func TestRun(t *testing.T) {
 		for _, id := range covered() {
 			want[id] = "not tried: a command ran with no request"
 		}
-		for _, id := range []string{"start-a-session", "see-workspace-sessions", "choose-how-it-runs", "remove-a-session"} {
+		for _, id := range []string{"start-a-session", "see-workspace-sessions", "answer-in-the-terminal", "choose-how-it-runs", "remove-a-session"} {
 			delete(want, id)
 		}
 		want["tell-session-state"], want["answer-a-permission-request"] = "a command ran with no request", "a command ran with no request"
@@ -632,6 +658,19 @@ func TestRun(t *testing.T) {
 			t.Errorf("bunki-core was started with %q and listens on %s, want a free port", args[1:3], h.core.base)
 		}
 	})
+}
+
+// messages are the texts niwa was asked to send the session, in order.
+func messages(b *bench) []string {
+	b.t.Helper()
+	var sent []string
+	for _, c := range b.verbs("retask") {
+		sent = append(sent, c.Args[len(c.Args)-1])
+	}
+	if len(sent) == 0 {
+		b.t.Fatal("niwa was asked to send the session nothing")
+	}
+	return sent
 }
 
 // everyCommandIsRecorded holds each run of niwa, bunki-core's own included, to

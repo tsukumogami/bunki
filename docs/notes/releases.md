@@ -54,7 +54,10 @@ old a record may be. The five minutes stand just below, as `max_ahead_seconds`.
 The preflight asks the same question first, on the releaser's machine and
 before a draft exists, about the commit being released, so a record nobody has
 merged doesn't count. To make a new record, a dispatched agent session runs
-`scripts/hand-run.sh <version>`, and the file it writes is merged.
+`scripts/hand-run.sh <version>`, and the file it writes is merged. Keep what
+the run prints in a file outside the repository: when something fails, it says
+more than the record does. It can hold session ids, folders of the machine and
+niwa's own error text, so it's never committed.
 `.claude/shirabe-extensions/release.md` has what its exit statuses mean, how a
 waiver is written, how to run it in the background and which tools to update
 first. The run takes fifteen minutes at most: up to five for its checks and bunki-core's build, then

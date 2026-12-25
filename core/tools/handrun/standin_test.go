@@ -267,6 +267,9 @@ type standIn struct {
 	seen int
 	stop chan struct{}
 	done chan struct{}
+	// first is what the session does in its first turn; nil has it put its
+	// question there.
+	first func(s *standIn)
 	// takes, when set, is asked first about each message; true means it has
 	// dealt with it.
 	takes func(s *standIn, text string) bool
@@ -330,7 +333,11 @@ func (s *standIn) called(c fixture.Call) {
 			}
 		}
 		s.prompt(last)
-		s.reply("READY")
+		if s.first != nil {
+			s.first(s)
+		} else {
+			s.question()
+		}
 		s.b.list(s.name)
 	case "retask":
 		line := wokenLine
@@ -346,12 +353,9 @@ func (s *standIn) called(c fixture.Call) {
 			return
 		}
 		n, run := strings.CutPrefix(last, "RUN ")
-		switch {
-		case run:
+		if run {
 			s.request(n)
-		case last == "QUESTION":
-			s.status("waiting", "input needed")
-		default:
+		} else {
 			s.reply("GOT " + last)
 		}
 	case "stop":
@@ -431,6 +435,9 @@ func (s *standIn) run(command string) {
 		}
 	}()
 }
+
+// question has the session wait for an answer to a question.
+func (s *standIn) question() { s.status("waiting", "input needed") }
 
 func (s *standIn) status(status string, waitingFor any) {
 	if err := fixture.ProcessRecord(s.b.l.ClaudeHome, sessionPID, sessionID, status, waitingFor); err != nil {

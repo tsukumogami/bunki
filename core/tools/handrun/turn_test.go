@@ -26,7 +26,9 @@ type talk struct {
 	mark  string
 	items []pagedata.Item
 	card  *pagedata.Card
-	sent  []string
+	// notice stands in the conversation while a question is open.
+	notice *pagedata.Notice
+	sent   []string
 	// take is what the session does with a message.
 	take func(text string)
 	// listing, when set, answers the next read of the list with the mark it
@@ -38,7 +40,7 @@ type talk struct {
 
 // begin starts a turn. bunki closes the last turn it reads, ended or not.
 func (s *talk) begin(text string) {
-	s.mark = pagedata.MarkWorking
+	s.mark, s.notice = pagedata.MarkWorking, nil
 	s.items = append(s.items, pagedata.Item{ID: fmt.Sprintf("p%d", len(s.items)), Kind: pagedata.KindPrompt, Text: text},
 		pagedata.Item{Kind: pagedata.KindNoClosing})
 }
@@ -53,6 +55,12 @@ func (s *talk) end(reply string) {
 func (s *talk) request(n string) {
 	s.mark = pagedata.MarkWaiting
 	s.card = &pagedata.Card{ID: "request-1", Tool: "Bash", Text: s.h.script + " " + n}
+}
+
+// question stops the turn begun last on a question.
+func (s *talk) question() {
+	s.mark = pagedata.MarkWaiting
+	s.notice = &pagedata.Notice{Kind: pagedata.WaitQuestion, Attach: "attach to it"}
 }
 
 // arrive has the next read of the list say the person's turn, as before a
@@ -85,7 +93,7 @@ func (s *talk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		answer = pagedata.TaskList{Tasks: []pagedata.TaskEntry{e}}
 	case strings.HasSuffix(path, "/conversation"):
-		doc := pagedata.Conversation{Status: pagedata.StatusOK, Items: s.items, Card: s.card}
+		doc := pagedata.Conversation{Status: pagedata.StatusOK, Items: s.items, Card: s.card, Notice: s.notice}
 		if s.unread {
 			s.unread, doc = false, pagedata.Conversation{Status: "unreadable"}
 		}
@@ -108,8 +116,8 @@ func (s *talk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(answer)
 }
 
-// newTalk is a run and the session it talks to, at the person's turn after the
-// first prompt.
+// newTalk is a run and the session it talks to, at the person's turn after a
+// first prompt that ended with no question open.
 func newTalk(t *testing.T) (*hand, *talk) {
 	t.Helper()
 	b := newBench(t)
@@ -120,7 +128,7 @@ func newTalk(t *testing.T) (*hand, *talk) {
 	}
 	s := &talk{h: h}
 	s.begin("the first")
-	s.end("READY")
+	s.end("REFUSED")
 	server := httptest.NewServer(s)
 	t.Cleanup(server.Close)
 	h.core = &core{base: server.URL + "/"}
@@ -226,6 +234,88 @@ func TestNotAskedAgainOnceFree(t *testing.T) {
 	}
 }
 
+// TestQuestion takes the first turn to each of its ends, and then has the next
+// step make its clean start: a question that is open by then is declined once,
+// and nothing is sent otherwise.
+func TestQuestion(t *testing.T) {
+	const (
+		none = "the session ended its first turn without a question open, so bunki had none to show"
+		late = "as far as bunki showed, the session's first turn hadn't ended, and it wasn't waiting on a question, with the notice and its attach command"
+	)
+	for _, c := range []struct {
+		name  string
+		set   func(s *talk) // the first turn, just begun
+		want  fault
+		whole bool          // the step takes all the time it has
+		then  func(s *talk) // what comes before the next step
+		sent  []string      // by the next step
+	}{
+		{"a question that is open", (*talk).question, "", false, nil, []string{"NEXT"}},
+		{"a question that opens while it's looked for", func(s *talk) {
+			s.listing = func() string {
+				s.question()
+				return pagedata.MarkWorking
+			}
+		}, "", false, nil, []string{"NEXT"}},
+		// Until the prompt is there, the session reads as at the person's turn.
+		{"a first prompt that arrives late", func(s *talk) {
+			items := s.items
+			s.items, s.mark = nil, pagedata.MarkYourTurn
+			s.listing = func() string {
+				s.listing = func() string {
+					s.items = items
+					s.question()
+					return pagedata.MarkYourTurn
+				}
+				return pagedata.MarkYourTurn
+			}
+		}, "", false, nil, []string{"NEXT"}},
+		{"a turn that ends without one", func(s *talk) { s.end("REFUSED") }, none, false, nil, nil},
+		{"a turn that doesn't end", func(*talk) {}, late, true, func(s *talk) { s.end("REFUSED") }, nil},
+		{"a question that opens after the wait", func(*talk) {}, late, true, (*talk).question, []string{"NEXT"}},
+		{"a question that opens as the next step begins", func(*talk) {}, late, true, func(s *talk) {
+			s.listing = func() string {
+				s.question()
+				return pagedata.MarkWorking
+			}
+		}, []string{"NEXT"}},
+		{"a question with no attach command", func(s *talk) {
+			s.question()
+			s.notice.Attach = ""
+		}, late, true, nil, []string{"NEXT"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h, s := newTalk(t)
+			s.items = nil
+			s.begin("the first")
+			c.set(s)
+			s.take = func(text string) {
+				s.begin(text)
+				s.end("GOT " + text)
+			}
+			from := h.clock.Now()
+			if f := h.question(context.Background()); f != c.want {
+				t.Errorf("got %q, want %q", f, c.want)
+			}
+			if took := h.clock.Now().Sub(from); (took >= h.lim.reply) != c.whole {
+				t.Errorf("it looked for %s, with %s to look in", took, h.lim.reply)
+			}
+			if len(s.sent) != 0 || len(h.notes) != 0 || h.over != "" {
+				t.Errorf("it sent %q, noted %q and ended the run over %q, want none of these", s.sent, h.notes, h.over)
+			}
+			if c.then != nil {
+				c.then(s)
+			}
+			if f := h.ready(context.Background()); f != "" {
+				t.Errorf("the next step got %q, want the session ready", f)
+			}
+			if !slices.Equal(s.sent, c.sent) || s.mark != pagedata.MarkYourTurn {
+				t.Errorf("the next step sent %q and left the mark at %q, want %q and the person's turn", s.sent, s.mark, c.sent)
+			}
+		})
+	}
+}
+
 // TestReadyWaitsForTheTurn has a prompt arrive right after a mark that still
 // says the person's turn: the session isn't ready until that turn has ended.
 func TestReadyWaitsForTheTurn(t *testing.T) {
@@ -235,8 +325,9 @@ func TestReadyWaitsForTheTurn(t *testing.T) {
 			s.arrive("the first")
 		},
 		"the message that declines a question": func(s *talk) {
-			s.begin("QUESTION")
-			s.mark = pagedata.MarkWaiting
+			s.items = nil
+			s.begin("the first")
+			s.question()
 			s.take = func(text string) {
 				s.mark = pagedata.MarkYourTurn
 				s.arrive(text)

@@ -95,7 +95,7 @@ func (p *page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (p *page) open(t *testing.T, h *hand) {
 	t.Helper()
 	p.h = h
-	p.items = []pagedata.Item{{Kind: pagedata.KindPrompt, Text: "the first"}, {Kind: pagedata.KindClosing, Text: "READY"}}
+	p.items = []pagedata.Item{{Kind: pagedata.KindPrompt, Text: "the first"}, {Kind: pagedata.KindClosing, Text: "REFUSED"}}
 	server := httptest.NewServer(p)
 	t.Cleanup(server.Close)
 	h.core = &core{base: server.URL + "/"}
@@ -141,6 +141,29 @@ func TestUnreadIsNotGone(t *testing.T) {
 				}
 			})
 		}
+	}
+
+	// Unread, the first turn is neither said to have ended nor to be going on.
+	for name, c := range map[string]struct {
+		noList, noTalk int
+		want           fault
+	}{
+		"with the list unreadable":         {forever, 0, listUnread},
+		"with the conversation unreadable": {0, forever, talkUnread},
+	} {
+		t.Run("the question "+name, func(t *testing.T) {
+			b := newBench(t)
+			b.clock = newHandClock()
+			h, err := newHand(b.tool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := &page{noList: c.noList, noTalk: c.noTalk, early: true}
+			p.open(t, h)
+			if f := h.question(context.Background()); f != c.want {
+				t.Errorf("got %q, want %q", f, c.want)
+			}
+		})
 	}
 
 	for _, c := range []struct {
