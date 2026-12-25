@@ -19,8 +19,8 @@ Draft
 
 ## Context and Problem Statement
 
-The design of the window's record (`docs/designs/DESIGN-bunki-window-store.md`,
-which this one builds on) gives bunki-core one loop, `core/internal/watch`, that
+The design of the window's record (tsukumogami/bunki#300, which this
+one builds on) gives bunki-core one loop, `core/internal/watch`, that
 looks at files four times a second and starts niwa or koto only when a file it
 depends on has moved. It leaves two things on a timer, because it found nothing
 cheap to look at: the questions of each tree of sessions, and the workflow steps
