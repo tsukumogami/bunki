@@ -223,8 +223,14 @@ its lines are placed by time alone, and none is marked.
   piece takes the id of its first call: its record line's uuid, followed by
   `#1`, `#2` and so on for a block after the first in that line.
 - When another line cuts a piece again, that piece keeps its id with fewer
-  calls, and only the new piece has a new id. So every id a part was given with
-  is still there when it's read again.
+  calls, and only the new piece has a new id. So another added line takes no id
+  away.
+- An added line can go again. When a later line fits the same call, neither is
+  surely that call's, so the part read again has neither, the pieces the first
+  one split are joined, and the field is absent if no added line is left. Each
+  line is then only in its own window, marked. So a page draws the part from its
+  newest answer, and hides its marked copy of a line only while that answer has
+  the line; it doesn't throw the copy away.
 - Take out the added lines and join the pieces they split, and the list is
   `items`.
 
@@ -237,6 +243,8 @@ added, and when the record can't be read none is; the page keeps the marked one.
 A line of the record too long to read (an `omitted` item) can hold a call beside
 a long text, so with one in the call's turn no line is added either, unless
 a message written after the request stands between the call and that item.
+One in an older message, before the part starts, doesn't count: its calls have
+their results by then, as the read back above takes it.
 
 A request that isn't the main conversation's own, a subagent's, or whose call
 isn't in the record yet, could still be put beside an equal call that is

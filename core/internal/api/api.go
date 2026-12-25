@@ -57,7 +57,8 @@ const UnreadableSentence = "bunki couldn't read niwa's answer. Check the session
 
 // ConversationSource reads a window of one task's conversation, and the
 // calls its bursts count. CallsWithLater gives an earlier window's calls again
-// with what the record past its end says of them, and the calls made since.
+// with what the record past its end says of them, in the same order, and then
+// the calls made since, with no Burst.
 type ConversationSource interface {
 	ConversationWithCalls(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []transcript.Call)
 	CallsWithLater(ctx context.Context, t tasks.Task, doc pagedata.Conversation, calls []transcript.Call) ([]transcript.Call, error)

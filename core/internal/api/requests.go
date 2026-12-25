@@ -146,7 +146,9 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 // where such a line stands ahead of a window's items under the same id.
 // withLater is calls again, as the record past the items tells them, and then
 // the calls made since while one of them waited
-// (transcript.Source.CallsWithLater).
+// (transcript.Source.CallsWithLater). The first len(calls) of withLater have to
+// be calls, in their order, and the rest have no Burst: a place in withLater is
+// used in calls.
 //
 // A line that isn't surely one call's is left out: one that a call from before
 // or after the items fits too, or whose call another line claims, or one whose
@@ -175,6 +177,11 @@ func placeLater(items, lines, later []pagedata.Item, calls, withLater []transcri
 // a line can hold a call beside a long text, so a request raised at that time
 // can be for that call, though one of the burst's fits it. A line left out
 // before the burst counts too: calls made together wait together.
+//
+// Only the items' part of the turn is seen here. Such a line past the items, or
+// before them in the message they start in, is over the caps of the reads there
+// (transcript's laterCaps and earlierCaps), so it ends that read and an Unsure
+// call stands for it. Those caps have to stay under the record's longest line.
 func omittedInTurn(items []pagedata.Item, burst string, at time.Time) bool {
 	from := slices.IndexFunc(items, func(it pagedata.Item) bool { return it.ID == burst })
 	if from < 0 {
