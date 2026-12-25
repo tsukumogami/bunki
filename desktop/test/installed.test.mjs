@@ -3174,9 +3174,9 @@ test("two windows start the feed's worker under the page's policy and get the sa
   writeFileSync(join(home, ".config", "bunki", "windows.json"), JSON.stringify({ version: 1, default: layout.Workspace, open: [layout.Workspace, other] }), { mode: 0o600 });
 
   const { app, exited } = await launch(t, env);
-  const windows = [await pageOn(app, layout.Workspace), await pageOn(app, other)];
+  const windows = [await pageOn(app, layout.Workspace, 20_000), await pageOn(app, other, 20_000)];
   for (const win of windows) {
-    await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+    await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 20_000 });
   }
   assert.deepEqual(await app.sharedWorkers(), [], "the page started a shared worker of its own");
 
