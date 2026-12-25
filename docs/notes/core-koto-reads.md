@@ -135,10 +135,11 @@ with `armed`, `reason`, the wait (its `recorded_at`, `activity_hook`, items
 and `ended_at`), the needs and koto's session name. Only `ok` carries more
 than `status`. Every string from koto passes through `shown.Show`, and a
 `session` item's names are matched to listed tasks as a need's raiser is.
-A harness session has at most one koto read at a time, shared as the needs
-route's are, and at most four wait reads start koto at once (`WaitSlots` in
-`core/internal/api/waits.go`), the watch loop's included, counted apart from
-the steps and needs slots.
+The route has at most one koto read of a harness session at a time, shared as
+the needs route's are. The watch loop's reads aren't shared with it, and one the
+loop let go of can still run beside the next. At most four wait reads start koto
+at once (`WaitSlots` in `core/internal/api/waits.go`), the watch loop's included,
+counted apart from the steps and needs slots.
 
 ## A need's raiser's wait
 
@@ -247,8 +248,8 @@ session is part of a path only in koto's own form (`waits.Answer.Session`).
   asks nothing. Meanwhile signs are noted and no read is run.
 
 `core/internal/watch/koto_test.go` covers these on a clock the test moves, and
-`core/internal/api/koto_slots_test.go` counts koto's processes with the loop and
-the routes both asking.
+`core/internal/api/koto_slots_test.go` counts the reads that run at once, on a
+stand-in for koto, with the loop and the routes both asking.
 
 ## The documents' schemas
 

@@ -97,8 +97,12 @@ func TestLoopAndRoutesShareKotosSlots(t *testing.T) {
 	w.srv.watch.Show(store.Interest{Windows: []store.Window{{Workspace: "/ws"}}})
 	for _, kind := range []string{"wait", "mode"} {
 		limit := map[string]int{"wait": WaitSlots, "mode": ModeSlots}[kind]
-		w.until("the loop's reads", func() bool { n, _, _ := k.now(kind); return n > 0 })
-		loops, _, _ := k.now(kind)
+		// A read has its slot before koto counts it, so what the loop holds is
+		// told by the slots: what a window newly shows is filled in two waits
+		// and one mode at a time.
+		slots := map[string]chan struct{}{"wait": w.srv.waitReads.slots, "mode": w.srv.modeReads.slots}[kind]
+		loops := map[string]int{"wait": 2, "mode": 1}[kind]
+		w.until("the loop to hold its "+kind+" slots", func() bool { return len(slots) == loops })
 		codes := make(chan int, sessions)
 		for i := range sessions {
 			go func() { codes <- get(t, w.h, http.MethodGet, fmt.Sprintf("/api/tasks/d%d/%s", i+1, kind), nil).Code }()
@@ -118,6 +122,7 @@ func TestLoopAndRoutesShareKotosSlots(t *testing.T) {
 				t.Errorf("with every slot taken, a %s request got %d", kind, code)
 			}
 		}
+		w.until("every "+kind+" read that has a slot to run", func() bool { n, _, _ := k.now(kind); return n >= limit })
 		running, most, _ := k.now(kind)
 		if running != limit || most != limit {
 			t.Errorf("%d %s reads run at once and %d did at most, want %d", running, kind, most, limit)

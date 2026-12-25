@@ -29,8 +29,12 @@ type niwa struct {
 	trees    map[string]int
 
 	// running is how many listings are under way, and most the most there
-	// have been. held is how many of them wait at the gate.
-	running, most, held int
+	// have been.
+	running, most int
+
+	// held is how many listings wait at each gate. One that hold's function has
+	// opened counts no longer, though its listings have yet to run again.
+	held map[chan struct{}]int
 }
 
 func (n *niwa) list(context.Context, tasks.Roots) tasks.SourceResult {
@@ -40,13 +44,17 @@ func (n *niwa) list(context.Context, tasks.Roots) tasks.SourceResult {
 	n.most = max(n.most, n.running)
 	gate, res := n.gate, n.result
 	if gate != nil {
-		n.held++
+		n.held[gate]++
 	}
 	n.mu.Unlock()
 	if gate != nil {
 		n.entered <- struct{}{}
 		<-gate
-		n.set(func() { n.held-- })
+		n.set(func() {
+			if n.held[gate] > 0 {
+				n.held[gate]--
+			}
+		})
 	}
 	n.set(func() { n.running-- })
 	return res
@@ -89,7 +97,10 @@ func (n *niwa) hold() func() {
 	gate := make(chan struct{})
 	n.set(func() { n.gate = gate })
 	return sync.OnceFunc(func() {
-		n.set(func() { n.gate = nil })
+		n.set(func() {
+			n.gate = nil
+			delete(n.held, gate)
+		})
 		close(gate)
 	})
 }
@@ -139,7 +150,7 @@ func newClocked(t *testing.T, res tasks.SourceResult, roots ...string) *clocked 
 		store: store.New(),
 		at:    time.Now(),
 		niwa: &niwa{result: res, entered: make(chan struct{}, 100), links: map[string][]string{},
-			broken: map[string]bool{}, trees: map[string]int{}},
+			broken: map[string]bool{}, trees: map[string]int{}, held: map[chan struct{}]int{}},
 	}
 	c.Loop = New(Config{Roots: roots, List: c.niwa.list, Store: c.store, Now: c.now})
 	return c
@@ -246,7 +257,11 @@ func (c *clocked) stepWith(hung string, d time.Duration) {
 			}
 			c.niwa.mu.Lock()
 			defer c.niwa.mu.Unlock()
-			return hung == "niwa" && c.list.running.started && c.list.out == c.niwa.held
+			listings := 0
+			for _, n := range c.niwa.held {
+				listings += n
+			}
+			return hung == "niwa" && c.list.running.started && c.list.out == listings
 		})
 		c.jump(Tick)
 	}

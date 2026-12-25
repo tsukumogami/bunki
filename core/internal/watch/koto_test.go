@@ -2,13 +2,13 @@ package watch
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -199,12 +199,11 @@ func (c *stopping) file(path string, text string) {
 	file(c.t, filepath.Join(c.dir, path), text, c.now())
 }
 
-// answers are the wait answers in the store, by session.
-func (c *stopping) answers() map[string]string {
-	out := map[string]string{}
+// entries are the sessions' entries in the store.
+func (c *stopping) entries() map[string]store.Session {
+	out := map[string]store.Session{}
 	for _, id := range c.listEntry().Sessions {
-		text, _ := json.Marshal(c.entry(id).WaitAnswer)
-		out[id] = string(text)
+		out[id] = c.entry(id)
 	}
 	return out
 }
@@ -281,7 +280,7 @@ func TestKotoIdle(t *testing.T) {
 }
 
 // Each sign that a stopped session's wait may have changed has it read once,
-// and the answer changes that session's alone.
+// and the answer changes that session's entry alone.
 func TestWaitSigns(t *testing.T) {
 	const onB = `{"kind":"session","sessions":["anchor-s-b"],"met":false}`
 	// b stays in a workspace no window shows, so that only a is read.
@@ -364,19 +363,25 @@ func TestWaitSigns(t *testing.T) {
 			c.koto.wait["s-a"] = waiting("report-check", items...)
 			row.start(c)
 			before, _ := c.koto.counts("s-a")
-			was := c.answers()
+			was := c.entries()
 			row.sign(c)
 			c.step(10*time.Second, false)
 			after, _ := c.koto.counts("s-a")
 			if after-before != row.want {
 				t.Errorf("a's wait was read %d times, want %d", after-before, row.want)
 			}
-			now := c.answers()
-			for id, answer := range now {
+			for id, entry := range c.entries() {
+				old, there := was[id]
 				if id == "d-a" && row.want > 0 {
 					c.wantWait("after the sign", fmt.Sprint(after))
-				} else if old, there := was[id]; there && old != answer {
-					t.Errorf("%s's answer became %s", id, answer)
+					continue
+				}
+				if entry.Mark != old.Mark {
+					// b's own record changed, and with it what tells of that.
+					old.Mark, old.Wait, old.Question = entry.Mark, entry.Wait, entry.Question
+				}
+				if there && !reflect.DeepEqual(entry, old) {
+					t.Errorf("%s's entry became %+v, want %+v", id, entry, old)
 				}
 			}
 			if others, _ := c.koto.counts("s-b"); others != 0 {
@@ -837,6 +842,46 @@ func TestFailedReads(t *testing.T) {
 	c.wantWait("once koto answered for another", "9")
 }
 
+// A mode that can't be read says so and is tried again as a wait is, while the
+// session's wait stands.
+func TestFailedModeReads(t *testing.T) {
+	c := newStopping(t, "/ws:a")
+	good := false // Set while no read is under way.
+	c.koto.mode["s-a"] = func(int) string {
+		if good {
+			return noRecord
+		}
+		return `{"v":1}`
+	}
+	c.says(1, "s-a", idleRecord)
+	c.shows("/ws")
+	tries := func(when string) {
+		var at []time.Duration
+		start := c.now()
+		_, n := c.koto.counts("s-a")
+		for c.now().Sub(start) < 5*time.Minute {
+			c.step(Tick, false)
+			if _, now := c.koto.counts("s-a"); now != n {
+				n = now
+				at = append(at, c.now().Add(-Tick).Sub(start))
+				c.wantMode(when, pagedata.ModeUnreadable)
+				c.wantWait(when, pagedata.WaitOK)
+			}
+		}
+		if len(at) != 4 || at[1]-at[0] != 5*time.Second || at[2]-at[1] != 10*time.Second || at[3]-at[2] != 30*time.Second {
+			t.Fatalf("%s, a mode that can't be read was read at %v, want again after 5s, 10s and 30s", when, at)
+		}
+	}
+	tries("at first")
+	c.file(modeOfA, "{}")
+	tries("after a sign")
+	good = true
+	c.file(modeOfA, "{ }")
+	c.step(5*time.Second, false)
+	c.wantReads("once it can be read", 1, 9)
+	c.wantMode("once it can be read", pagedata.ModeInteractive)
+}
+
 // One session koto can't answer for has one more try as koto comes back, and
 // none for each answer after that.
 func TestOneSessionKeepsFailing(t *testing.T) {
@@ -1049,6 +1094,48 @@ func TestKotoFolderHangs(t *testing.T) {
 	c.wantReads("after it", 1, 1)
 	if n, _ := c.koto.counts("s-b"); n != 1 {
 		t.Errorf("after it, b's wait was read %d times, want 1", n)
+	}
+}
+
+// The Loop ends when it's told to, and leaves nothing to wait for, with a look
+// at koto's folder still out.
+func TestStopsWithKotosFolderHanging(t *testing.T) {
+	c := newStopping(t, "/ws:a")
+	c.says(1, "s-a", idleRecord)
+	c.shows("/ws")
+	c.step(5*time.Second, false)
+	out, gate := make(chan struct{}), make(chan struct{})
+	defer close(gate)
+	began := sync.OnceFunc(func() { close(out) })
+	c.look = func(path string) (fs.FileInfo, error) {
+		if strings.HasPrefix(path, c.dir+string(filepath.Separator)) {
+			began()
+			<-gate
+		}
+		return fsread.Lstat(path)
+	}
+	life, end := context.WithCancel(context.Background())
+	defer end()
+	ended := make(chan struct{})
+	go func() {
+		c.Run(life)
+		close(ended)
+	}()
+	for _, s := range []struct {
+		what string
+		come <-chan struct{}
+	}{{"a look at koto's folder", out}, {"the Loop to end with that look out", ended}} {
+		select {
+		case <-s.come:
+		case <-time.After(patience):
+			t.Fatalf("waited over %v for %s", patience, s.what)
+		}
+		end()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	if !c.WaitReads(ctx) {
+		t.Error("the look that hangs held up the stop")
 	}
 }
 

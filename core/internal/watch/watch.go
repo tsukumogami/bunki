@@ -491,9 +491,10 @@ func (r *runner[T]) due(now time.Time) bool {
 // can cost one more.
 const clockLag = 50 * time.Millisecond
 
-// writeLag is clockLag for koto's files. It's longer, since a file koto writes
-// is behind by more than the clock: koto writes it under another name, which
-// dates it, and only then puts it in place. It can afford to be longer: only the
+// writeLag is clockLag for koto's files. It's longer, since the mode file is
+// behind by more than the clock: koto writes it under another name, which dates
+// it, and only then puts it in place. The wait pointer and the log are written
+// in place, and go by the same margin. It can afford to be longer: only the
 // first look at a file goes by it, so it costs one more read for each file at
 // most, while clockLag counts each time a folder or a record changes.
 const writeLag = Tick

@@ -305,8 +305,9 @@ func parse(stdout []byte) Answer {
 	return out
 }
 
-// awaited are the sessions and the clock times that the items of a wait in
-// shape still wait for. A time that doesn't parse is left out.
+// awaited are the sessions that the items of a wait in shape name, met or not,
+// and the clock times of those not met yet. A time that doesn't parse is left
+// out.
 func awaited(raw json.RawMessage) (names []string, due []time.Time) {
 	var w struct {
 		Items []struct {

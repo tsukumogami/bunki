@@ -49,7 +49,9 @@ func (w leases) Lease(ctx context.Context, id niwarun.SessionID, h kotorun.Holde
 	if !ok || !next.Renews(kept, h) {
 		return res, err
 	}
-	// A file written after koto had answered holds more than its answer.
+	// A file dated after koto had ended holds more than its answer. One that
+	// something else wrote between koto's own write and its end isn't told
+	// apart: the next renewal's answer, or the release, tells of that.
 	file, ok = w.l.glance(path)
 	renewed = ok && file != nil && !file.ModTime().After(end)
 	return res, err
