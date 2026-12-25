@@ -221,7 +221,8 @@ them.
   request, a question, or another dialog), that the page can't answer it,
   and where to answer it: the command that attaches a terminal to the
   session, with the session's identifier filled in, and a control that
-  copies that command.
+  copies that command. After an answer that didn't reach the session, it
+  says instead that the terminal shows whether a request is still open.
 - **R14.** A toolkit question always gets a hand-off notice, never a card,
   including for tasks bunki started.
 - **R15.** A permission request raised while bunki wasn't running gets a

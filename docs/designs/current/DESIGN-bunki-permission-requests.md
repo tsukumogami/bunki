@@ -1041,8 +1041,9 @@ agent steered by what it reads: its tools run as the person too.
 naming any listed task's session. It can't get an allow out of that: the
 answer goes back down its own connection, and the harness holds no
 request for it. What it could do is show a decoy card. Three rules bound
-that. A session whose request bunki holds refuses a second connection, so
-a real card can't be pushed out (decision 4). A card that two readings
+that. A session whose request bunki holds refuses a second connection until
+a counted reading has seen the session out of `waiting`, so a card whose
+session never left waiting can't be pushed out (decision 4). A card that two readings
 taken after it appeared don't confirm as a permission wait is dropped,
 within 10 seconds. And a decoy that lands while the session really waits
 on a request bunki doesn't hold applies, if answered, to nothing. The cost
