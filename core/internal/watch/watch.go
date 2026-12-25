@@ -488,9 +488,16 @@ func (r *runner[T]) due(now time.Time) bool {
 // can cost one more.
 const clockLag = 50 * time.Millisecond
 
+// writeLag is clockLag for koto's files. It's longer, since a file koto writes
+// is behind by more than the clock: koto writes it under another name, which
+// dates it, and only then puts it in place. It can afford to be longer: only the
+// first look at a file goes by it, so it costs one more read for each file at
+// most, while clockLag counts each time a folder or a record changes.
+const writeLag = Tick
+
 // knows says whether cur, by the time written of a file, began after that file
-// was written. One whose time is less than clockLag before cur began may have
-// been written after.
+// was written. One whose time is at most clockLag before cur began may have been
+// written after.
 func (cur *run[T]) knows(written time.Time) bool {
 	return written.Before(cur.at.Add(-clockLag))
 }

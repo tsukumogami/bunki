@@ -26,10 +26,6 @@ const (
 	// openAge is how old a wait's answer has to be for a person who opens the
 	// session to have it read again.
 	openAge = time.Minute
-
-	// writeLag is how long before a read began a file may have been written
-	// and still be news to it: koto dates a file before it puts it in place.
-	writeLag = Tick
 )
 
 // retries is how long after each failure in a row a read is tried again. After
