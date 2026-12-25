@@ -76,9 +76,8 @@ type kotoState struct {
 	moves  int
 	moved  map[string]int
 
-	// asked and failed are, for each kind of read, whether koto was ever asked
-	// and whether the last answer was a failure.
-	asked, failed [kinds]bool
+	// failed is, for each kind of read, whether the last one failed.
+	failed [kinds]bool
 
 	// filling is how many reads of each kind run that no sign asked for.
 	filling [kinds]int
@@ -669,7 +668,7 @@ func (l *Loop) tookKoto(r *reading, kind int, run *kotoRun, good bool) {
 		}
 	}
 	failing := k.failing()
-	k.asked[kind], k.failed[kind] = true, !good
+	k.failed[kind] = !good
 	if !failing || !good {
 		return
 	}
@@ -682,15 +681,17 @@ func (l *Loop) tookKoto(r *reading, kind int, run *kotoRun, good bool) {
 	}
 }
 
-// failing says whether the last read of every kind koto was asked for failed,
-// so that one session's trouble isn't taken for koto's.
+// failing says whether the last read of any kind failed. A good read of the
+// other kind may be from before koto broke, so it doesn't count against that.
+// The trouble may also be one session's and not koto's; that costs one read at
+// most, since tried gives a failed read no second try until it succeeds.
 func (k *kotoState) failing() bool {
-	for kind, asked := range k.asked {
-		if asked && !k.failed[kind] {
-			return false
+	for _, failed := range k.failed {
+		if failed {
+			return true
 		}
 	}
-	return k.asked != [kinds]bool{}
+	return false
 }
 
 // program is the file kotorun starts: the first koto on the search path that

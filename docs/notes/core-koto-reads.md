@@ -235,8 +235,9 @@ session is part of a path only in koto's own form (`waits.Answer.Session`).
   place and the file as it is then counts as seen. Anything else is left for the
   next look to find.
 - A failed read says `unreadable` at once and is tried again after 5, 10 and 30
-  seconds, then waits for a sign. When koto answers after every kind of read had
-  failed, each read still failed has one more try. An `update_koto` answer isn't
+  seconds, then waits for a sign. When koto answers and the last read of either
+  kind had failed, each read still failed has one more try, and no other until it
+  succeeds: so one session's trouble costs one read. An `update_koto` answer isn't
   a failure: koto isn't asked again until the program on the search path is
   another file.
 - The loop takes its slots from the routes' own (`WaitSlots`, `ModeSlots`) and

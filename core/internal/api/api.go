@@ -282,12 +282,12 @@ func (s *Server) SetStatus(st watch.Status) {
 }
 
 // HTTPServer wraps the handler with the timeouts the core runs with. Every
-// request, and every task-list and lineage read with the niwa run it holds,
-// is cancelled when ctx ends; WaitReads then waits for those reads to end,
-// so a server told to stop leaves no listing niwa running. A
-// start's dispatch and a send's retask run apart from the request's
-// cancellation, so a page that goes away doesn't cut them short; StopRuns
-// gives them a grace period when the server stops and then ends them.
+// request, every task-list and lineage read with the niwa run it holds, and
+// every koto read of the watch loop's is cancelled when ctx ends; WaitReads then
+// waits for those reads to end, so a server told to stop leaves no niwa or koto
+// of theirs running. A start's dispatch and a send's retask run apart from the
+// request's cancellation, so a page that goes away doesn't cut them short;
+// StopRuns gives them a grace period when the server stops and then ends them.
 // Shutdown closes at once every connection that hasn't sent a request,
 // which it would otherwise wait on past ShutdownLimit (see unusedConns).
 func (s *Server) HTTPServer(ctx context.Context) *http.Server {

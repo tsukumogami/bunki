@@ -193,7 +193,7 @@ func (l *Loop) SetLife(ctx context.Context) {
 func (l *Loop) WaitReads(ctx context.Context) bool { return l.reads.wait(ctx) }
 
 // Run ticks until ctx ends. A look that hangs doesn't hold up its return; the
-// niwa reads it leaves are WaitReads's to wait for.
+// niwa and koto reads it leaves are WaitReads's to wait for.
 func (l *Loop) Run(ctx context.Context) {
 	t := time.NewTicker(Tick)
 	defer t.Stop()

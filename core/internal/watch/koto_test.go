@@ -882,24 +882,73 @@ func TestFailedModeReads(t *testing.T) {
 	c.wantMode("once it can be read", pagedata.ModeInteractive)
 }
 
-// One session koto can't answer for has one more try as koto comes back, and
-// none for each answer after that.
-func TestOneSessionKeepsFailing(t *testing.T) {
+// A wait that couldn't be read is tried once more when koto is back, though the
+// last mode was read well: that was before koto broke.
+func TestKotoBackAfterAGoodMode(t *testing.T) {
 	c := newStopping(t, "/ws:a", "/ws:b")
-	c.koto.wait["s-a"] = func(int) string { return `{"v":1}` }
+	c.koto.wait["s-a"] = waiting("report-check")
 	c.says(1, "s-a", questionRecord)
-	c.says(2, "s-b", questionRecord)
-	c.koto.set(func() { c.koto.broken = true })
+	c.says(2, "s-b", idleRecord)
 	c.shows("/ws")
-	c.step(2*time.Minute, false)
-	c.wantReads("with koto failing", 4, 0)
-	c.koto.set(func() { c.koto.broken = false })
-	for i := range 5 {
-		c.says(2, "s-b", questionRecord+fmt.Sprintf(`,"updatedAt":%d`, i))
-		c.step(time.Minute, false)
+	c.step(5*time.Second, false)
+	if _, modes := c.koto.counts("s-b"); modes != 1 {
+		t.Fatalf("b's mode was read %d times before koto broke, want 1", modes)
 	}
-	c.wantReads("with koto answering for the other", 5, 0)
-	c.wantWait("with koto answering for the other", pagedata.WaitUnreadable)
+	c.koto.set(func() { c.koto.broken = true })
+	c.says(1, "s-a", questionRecord+`,"updatedAt":2`)
+	c.step(2*time.Minute, false)
+	c.wantReads("with koto failing", 5, 0)
+	c.wantWait("with koto failing", pagedata.WaitUnreadable)
+	c.koto.set(func() { c.koto.broken = false })
+	c.says(2, "s-b", idleRecord+`,"updatedAt":3`)
+	c.step(2*time.Minute, false)
+	c.wantReads("once koto answered for the other", 6, 0)
+	c.wantWait("once koto answered for the other", "6")
+}
+
+// One session koto never answers for has one more try as koto answers for
+// another, and none for each answer after that, with both kinds of read asked.
+func TestOneSessionKeepsFailing(t *testing.T) {
+	bad := func(int) string { return `{"v":1}` }
+	for _, broken := range []bool{true, false} {
+		for kind, name := range []string{waitRead: "wait", modeRead: "mode"} {
+			t.Run(fmt.Sprintf("%s, koto broken at first %v", name, broken), func(t *testing.T) {
+				c := newStopping(t, "/ws:a", "/ws:b")
+				c.says(2, "s-b", idleRecord)
+				c.shows("/ws")
+				c.step(5*time.Second, false)
+				c.koto.set(func() {
+					c.koto.broken = broken
+					if kind == waitRead {
+						c.koto.wait["s-a"] = bad
+					} else {
+						c.koto.mode["s-a"] = bad
+					}
+				})
+				c.says(1, "s-a", idleRecord)
+				c.step(2*time.Minute, false)
+				c.koto.set(func() { c.koto.broken = false })
+				waitsOfB, modesOfB := c.koto.counts("s-b")
+				for i := range 5 {
+					c.says(2, "s-b", idleRecord+fmt.Sprintf(`,"updatedAt":%d`, i))
+					c.file("anchor-s-b/ctx/koto/anchor/mode", fmt.Sprint(i))
+					c.step(time.Minute, false)
+				}
+				if w, m := c.koto.counts("s-b"); w != waitsOfB+5 || m != modesOfB+5 {
+					t.Fatalf("koto answered for b's wait %d times and its mode %d, want 5 and 5", w-waitsOfB, m-modesOfB)
+				}
+				// The first read, three tries by the clock and the one more.
+				if w, m := c.koto.counts("s-a"); [kinds]int{w, m}[kind] != 5 {
+					t.Errorf("a's wait was read %d times and its mode %d, want 5 of its %s", w, m, name)
+				}
+				if kind == waitRead {
+					c.wantWait("in the end", pagedata.WaitUnreadable)
+				} else {
+					c.wantMode("in the end", pagedata.ModeUnreadable)
+				}
+			})
+		}
+	}
 }
 
 // A koto too old for waits isn't asked again until another one is there.
