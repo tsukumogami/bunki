@@ -14,7 +14,7 @@ outcome: |
 motivating_context: |
   bunki is moving to one record of what the window shows, kept by bunki-core.
   That work takes the listing, waits and modes off a timer where a file on disk
-  shows a change, by watching files koto never promised to keep. It leaves the
+  shows a change, by watching files koto never promised would move. It leaves the
   questions and the workflow steps on one, because no file koto writes today
   says that either has changed.
 ---
@@ -47,9 +47,9 @@ sessions that haven't moved all afternoon, keeps starting programs that each
 find nothing new.
 
 Waits and modes are a little better off. A change to one of them moves a file in
-koto's own store, and bunki can look at that file cheaply. But koto never
-promised where those files are or when they move, so a new koto can make bunki
-late again without anything failing.
+koto's own store, and bunki can look at that file cheaply. But koto promises
+only where a session's files are, never that such a change moves one, so a new
+koto can make bunki late again without anything failing.
 
 Asking less often would trade one cost for the other. A longer pause makes the
 window calmer and later. The two can't both be fixed while the only way to learn
