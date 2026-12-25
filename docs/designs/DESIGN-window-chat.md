@@ -344,10 +344,10 @@ the route changes that in `watch`. When a record is replaced the conversation is
 again and shows what the new one holds. The pane keeps the open row's words and state from
 the page's memory, beside the sentence that its output can't be had.
 
-Kept items last as long as some window has the conversation open. Once none
-counts as having it open, the store's entry goes, and the table of calls with it. A session that leaves the list while
-its conversation is open, removed or dismissed, keeps its items there under today's words
-for that.
+Kept items last as long as some window has the conversation open. Once none counts as
+having it open, the store's entry goes, and the table of calls with it. A session that
+leaves the list while its conversation is open, removed or dismissed, keeps its items
+there under today's words for that.
 
 ### Agents
 

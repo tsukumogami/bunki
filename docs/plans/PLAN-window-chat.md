@@ -223,7 +223,7 @@ also changes `core/internal/pagedata/pagedata.go`, which steps 1 to 3 meet,
 - [ ] A record of 500 items is walked back from the button at the top to its first with none missing or twice, and the line being read stays put at each load, also when an item arrives during one. (R4)
 - [ ] A permission's outcome, a part left out, an unknown command and a session no longer listed keep today's words, each at its place in the order. A request, a question and a hand-off notice stand after the newest message. (R8)
 - [ ] Every test of the permission card, the question card and the message box passes with its expectations of words, keys and dropped clicks as they were. A click sent just after a request arrives under the pointer answers nothing. (R32)
-- [ ] With the record deleted, and in a second case made unreadable, while the conversation is open, its messages stay with today's sentence after them. Opened after that, the sentence stands alone. (R17)
+- [ ] With the record deleted, and in a second case made unreadable, while the conversation is open, its messages stay with today's sentence after them. Opened after that, when no window had it open, the sentence stands alone. (R17)
 - [ ] The box takes the keys it took before, a growing draft pushes the conversation and not itself out of view, and at 480 by 320 at least one line of the conversation shows above it.
 - [ ] `read-a-conversation` and `read-back-to-the-start` say the new order in `docs/window-list.md`, and "Newest messages" has an entry.
 
