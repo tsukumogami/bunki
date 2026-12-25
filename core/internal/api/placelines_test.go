@@ -2,6 +2,7 @@ package api
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -121,5 +122,79 @@ func TestPlaceLinesWithNone(t *testing.T) {
 	calls := []transcript.Call{{Burst: "a", ID: "a", Tool: "Bash", Input: "x"}, {Burst: "a", ID: "b", Tool: "Read", Input: "y"}}
 	if got := placeLines(items, nil, calls, nil); !reflect.DeepEqual(got, items) {
 		t.Fatalf("got %+v, want %+v", got, items)
+	}
+}
+
+// A conversation with no items yet stays an empty list, which the page reads,
+// and not a null one.
+func TestPlaceLinesWithNoItems(t *testing.T) {
+	if got := placeLines([]pagedata.Item{}, nil, nil, nil); got == nil || len(got) != 0 {
+		t.Fatalf("got %#v, want an empty list that isn't nil", got)
+	}
+}
+
+// A call from before the window fits a request like any other, and a line
+// that is its, or could be, stands ahead of the window's items, beside no call
+// of theirs, and says that its call wasn't identified. No other line does.
+func TestPlaceLinesWithCallsBeforeTheWindow(t *testing.T) {
+	at := func(s int) time.Time { return time.Date(2026, 11, 30, 10, 0, s, 0, time.UTC) }
+	call := func(burst, id, tool, input string, made, done int) transcript.Call {
+		c := transcript.Call{Burst: burst, ID: id, Tool: tool, Input: input, At: at(made)}
+		if done > 0 {
+			c.Done = at(done)
+		}
+		return c
+	}
+	unread := func(done int) transcript.Call {
+		c := transcript.Call{Unsure: true}
+		if done > 0 {
+			c.Done = at(done)
+		}
+		return c
+	}
+	unsure := call("", "", "Bash", "y", 1, 0)
+	unsure.Unsure = true
+
+	for name, c := range map[string]struct {
+		earlier transcript.Call
+		input   string
+		want    string
+	}{
+		"an equal one waiting":         {call("", "", "Bash", "x", 1, 0), "x", "l t a"},
+		"an equal one that was done":   {call("", "", "Bash", "x", 1, 3), "x", "t a l b"},
+		"an equal one done since":      {call("", "", "Bash", "x", 1, 6), "x", "l t a"},
+		"the only one that fits":       {call("", "", "Bash", "z", 1, 0), "z", "l t a"},
+		"another input":                {call("", "", "Bash", "z", 1, 0), "x", "t a l b"},
+		"an input that can't be told":  {call("", "", "Bash", "x", 1, 0), "", "l t a"},
+		"no input, and it was done":    {call("", "", "Bash", "x", 1, 3), "", "t a l"},
+		"another tool":                 {call("", "", "Read", "x", 1, 0), "x", "t a l b"},
+		"one that can't be told":       {unsure, "x", "l t a"},
+		"ones that weren't read":       {unread(0), "x", "l t a"},
+		"ones not read, over by then":  {unread(3), "x", "t a l b"},
+		"ones not read, over since it": {unread(6), "x", "l t a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := []transcript.Call{c.earlier, call("a", "a", "Bash", "x", 2, 0), call("a", "b", "Bash", "y", 2, 0)}
+			items := []pagedata.Item{{ID: "t", Kind: pagedata.KindMessage, Time: at(2).Format(time.RFC3339Nano)}, {ID: "a", Kind: pagedata.KindBurst, Calls: 2, Tools: []string{"Bash"}}}
+			lines := []pagedata.Item{{ID: "l", Kind: pagedata.KindPermission, Tool: "Bash", Text: "make", Time: at(50).Format(time.RFC3339Nano)}}
+			text := "make"
+			if strings.HasPrefix(c.want, "l") {
+				text = "(call not identified) make"
+			}
+			got, n := "", 0
+			for _, it := range placeLines(items, lines, calls, map[string]permreq.Asked{"l": {At: at(5), Input: c.input}}) {
+				if got != "" {
+					got += " "
+				}
+				got += it.ID
+				n += it.Calls
+				if it.ID == "l" && it.Text != text {
+					t.Errorf("the line reads %q, want %q", it.Text, text)
+				}
+			}
+			if got != c.want || n != 2 {
+				t.Fatalf("got %q counting %d calls, want %q counting 2", got, n, c.want)
+			}
+		})
 	}
 }
