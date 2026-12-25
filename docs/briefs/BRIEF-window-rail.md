@@ -40,14 +40,15 @@ click was taken.
 The list always takes its share of the width. In a narrow window that leaves the
 conversation cramped, and there's no way to put the list away. Finding a session
 means reading the list from the top. After a restart the window opens at its
-default size and place, however the person had set it up.
+default size and place, however the person had set it up. And the question asked before a
+session is removed doesn't say plainly that one of its answers can't be undone.
 
 ## User Outcome
 
 A person glances at the window and knows where things stand: most of their
 sessions are in view, one line each, with the state in a word, and one count
-says how many wait on them. If part of that couldn't be read, the count says so,
-so a clean number can be believed.
+says how many wait on them. If some session's questions couldn't be read, the
+count says so, and a clean number can be believed.
 
 When they want only the conversation, they fold the list to a narrow bar that
 still shows the count, and unfold it from the same spot. Rows stay where they
@@ -70,7 +71,8 @@ answer the urgent one first.
 A developer in the middle of a long exchange folds the list away for room. The
 narrow bar left behind shows the count go from two to three. They open what
 waits from there, answer, go back to the conversation, and the list is still
-folded.
+folded. They quit for the night, and in the morning the window opens the same
+size, in the same place, with the list still folded.
 
 ### Finding one session among many
 
@@ -108,7 +110,8 @@ its two answers can't be undone, so tired hands don't pick the wrong one.
 
 - What a side pane shows; it's later work that fills the room left for it
 - The conversation's own messages and rows, and the message box
-- Permission and question cards: how they look and answer stays as it is
-- How the window learns about sessions, which is the window store's work
+- The permission and question cards themselves: the full list shows them, and how
+  they look and answer stays as it is
+- How the window learns about sessions, which is separate work already under way
 - New facts about a session that bunki doesn't read today, such as when it last
   did something
