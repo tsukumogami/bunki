@@ -115,6 +115,26 @@ function toolkit(dir, claudePath, claudeProblem, extraEnv = {}) {
   };
 }
 
+test("whatever a test leaves running is ended with it: a slow stand-in, its child, and a child whose stand-in has exited", async (t) => {
+  const pids = [];
+  for (const end of ["wait", "exit 0"]) {
+    await t.test(`a stand-in that starts a child and does "${end}"`, async (t) => {
+      const dir = newDir(t);
+      const pidFile = join(dir, "pid");
+      const kidFile = join(dir, "kid");
+      const { path } = standIn(t, `echo $$ > '${pidFile}'\nsleep 30 &\necho $! > '${kidFile}'\n${end}`);
+      killGroupAfter(t, pidFile);
+      assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 300 }), end === "wait" ? "unknown" : "ok");
+      const [pid] = await pidsIn(pidFile, 1);
+      const [kid] = await pidsIn(kidFile, 1);
+      assert.ok(alive(kid), "the child had ended before the clean-up");
+      pids.push(pid, kid);
+    });
+  }
+  assert.equal(pids.length, 4);
+  assert.ok(await waitFor(() => !pids.some(alive), 4000), "stand-ins stay behind after the test that started them");
+});
+
 test("the sign-in limits are five seconds to answer and one minute before the command is ended", () => {
   assert.equal(SIGN_IN_TIMEOUT_MS, 5000);
   assert.equal(SIGN_IN_KILL_AFTER_MS, 60_000);
