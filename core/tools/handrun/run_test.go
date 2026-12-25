@@ -73,6 +73,11 @@ func TestRun(t *testing.T) {
 
 	t.Run("every step passes", func(t *testing.T) {
 		b := withCore(t)
+		// The stand-in niwa makes no folder for the session it starts, and
+		// bunki-core asks koto for the steps only of a folder that's there.
+		if err := os.Mkdir(b.instancePath(), 0o700); err != nil {
+			t.Fatal(err)
+		}
 		s := b.play(&standIn{})
 		finished(t, b, b.run(context.Background()), 0)
 		failed(t, b, nil)
