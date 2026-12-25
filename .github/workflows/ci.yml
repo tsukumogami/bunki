@@ -55,6 +55,7 @@ jobs:
             core/tools/wordcheck/check.go core/tools/wordcheck/check_test.go ui/test/words.test.tsx \
             docs/window-list.md core/tools/windowlist/main.go core/tools/windowlist/windowlist_test.go \
             scripts/check-window-record.sh scripts/check-window-record_test.sh \
+            scripts/hand-run.sh scripts/hand-run_test.sh core/tools/handrun/main.go core/tools/handrun/run_test.go \
             schema/bunki.lineage.v1.json schema/bunki.steps.v1.json \
             ui/src/tokens.css ui/src/fonts.css ui/src/fonts/README.md ui/contrast.json ui/css-exceptions.json \
             ui/scripts/css.mjs ui/scripts/contrast.mjs ui/scripts/lint-css.mjs \
@@ -216,6 +217,11 @@ jobs:
       - name: Window list
         if: runner.os == 'Linux'
         run: go run ./core/tools/windowlist
+
+      # The script that starts the hand run, with a stand-in command: nothing
+      # here starts a session. The command's own tests are Go tests, below.
+      - name: Hand-run script test
+        run: scripts/hand-run_test.sh
 
       # The advisories are checked against the module graph, which is the
       # same on both OSes; one run is enough.

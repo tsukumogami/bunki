@@ -98,7 +98,8 @@ The fake niwa logs each run to `calls.log` beside it, and as `koto` to
 time it started; the steps route tests read `at` to check that no two koto
 runs for one folder overlap. A koto run that answers then appends a second
 line, its `pid` and `end`, which `fixture.ReadCalls` folds into the run's
-`End`; a run killed at the 3-second cut logs no end. As `koto`, a run with `--steps` answers from
+`End`; a run killed at the 3-second cut logs no end. An `authority check`
+without `--session` or `-C` exits 2, as niwa's does. As `koto`, a run with `--steps` answers from
 the `steps.`-prefixed files beside it (`steps.stdout.txt`, `steps.exit.txt`,
 `steps.stderr.txt`, `steps.sleep.txt`, `steps.ignore-term.txt`) when
 `steps.stdout.txt` is there, and otherwise refuses it as koto 0.51.0 does:
@@ -195,6 +196,30 @@ mode or a top's needs, or when the need listed in two trees' answers costs
 more than one read of its raiser in a wait cycle. A change to one session's
 wait must show within 10 seconds, and every task-list and conversation
 request must answer within 4 seconds. It takes about 40 seconds.
+
+## The hand run
+
+`scripts/hand-run.sh <version> [--instance <folder>]` builds
+`core/tools/handrun` and starts one real Claude Code session, so no test and no
+CI step runs it for real. It's for an agent session niwa dispatched, before a
+release. It takes the session through every `hand:` line of
+`docs/window-list.md`, removes it and writes `docs/window-hand-run.md`. When
+the checkout is in another instance than the calling session's, `--instance`
+names a folder in the session's own.
+
+`steps12` in `core/tools/handrun/steps.go` says which entries each step covers.
+`TestListIsCovered` fails when the list gains or loses a `hand:` line and the
+steps don't. A failure's text goes into a public file, so every `fault` is a
+fixed sentence, never a path, a name or something a program printed.
+
+`TestRun` runs all of it against the fake niwa and koto, a bunki-core built
+from the checkout and the plugin's own hook. `standIn` in `standin_test.go`
+plays the session: it watches `calls.log`, and writes the conversation and
+status records and raises the requests a session would. One subtest compares
+the dispatch with the one bunki's own start makes, so a change to bunki's
+arguments or environment has to be made in `dispatchArgs` too. A change to a
+step needs its line in the list, `standIn` and the design's table read with it.
+`scripts/hand-run_test.sh` tests the script with a stand-in `go` and command.
 
 ## The terminal session test
 
