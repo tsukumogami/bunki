@@ -12,7 +12,8 @@
 // check never stops a bunki-core that runs. When bunki-core can't start,
 // or stops while its page shows, every window shows the stopped-core page
 // and nothing else starts. Only one copy runs: a second launch brings the
-// first one's window forward and exits. Every permission a page asks for is denied
+// first one's window forward, or opens the one that says a quit waits for
+// niwa when none is open, and exits. Every permission a page asks for is denied
 // but bunki-core's page writing text to the clipboard (permissionGranted).
 //
 // The one desktop notification: bunki-core's pages send, through their
@@ -530,7 +531,8 @@ function startNotify(origin: string): void {
 // The single-instance lock is taken before the toolkit check starts, so a
 // second launch never reads the login shell or starts a bunki-core. It
 // brings the first copy's focused window, else one of them, forward, whichever page that window shows,
-// and quits.
+// and quits. With none open while a quit waits for niwa, the first copy opens
+// the window that says so (onOpenedAgain).
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
