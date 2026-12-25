@@ -127,6 +127,9 @@ const (
 	statusIdle    = "idle"
 )
 
+// statusWords are all of them. Any other is Unknown.
+var statusWords = []string{statusBusy, statusShell, statusWaiting, statusIdle}
+
 // claudeAgent is the only agent whose processes keep these records.
 const claudeAgent = "claude"
 
@@ -167,8 +170,11 @@ type HandOff func(sessionID string) string
 // Your turn, Not running or Gone), neither, which is another wait, or that its
 // status couldn't be told (Unread), which says nothing of what the session does.
 // Unread goes with the mark Unknown, and with a record that stands as an earlier
-// look read it. At is when the read started, or, from MarkRecords, its caller's
-// Records.At.
+// look read it or that is known to be the session's and can't be read. A session
+// with several records is Unknown too, but when all of them read and none waits
+// on a permission its Reading is neither: a crashed process can leave its record
+// for hours, and the request table has to see that a request was answered. At is
+// when the read started, or, from MarkRecords, its caller's Records.At.
 type Reading struct {
 	At         time.Time
 	Session    string
@@ -304,6 +310,8 @@ type reading struct {
 	// torn is set when some record is Torn and was never read: it might be any
 	// session's too, but no mark goes by it yet.
 	torn bool
+	// lost are the sessions a record that can't be read is known to be of.
+	lost map[string]bool
 	// bySession holds each session's live records.
 	bySession map[string][]live
 }
@@ -439,6 +447,9 @@ type StatusRecord struct {
 	// Err is why the file couldn't be read, a file over MaxRecordBytes
 	// included. fs.ErrNotExist means the process ended since the listing.
 	Err error
+	// Session is the session an earlier look read the file as, "" when none
+	// has. It's looked at only beside an Err.
+	Session string
 	// Torn is set when this look couldn't read the file and the caller has the
 	// record stand for now: Data is as an earlier look read it, or nil when none
 	// has, which marks as if the file weren't there. Either way the Reading of a
@@ -542,8 +553,10 @@ func (m *Marker) markAll(ts []tasks.Task, r reading, at, now time.Time, handOn f
 			// Idle is Working or Your turn, whichever idle says below.
 			rd := Reading{At: at, Session: t.Session.SessionID}
 			switch mark := out[i].Mark; {
-			case mark == pagedata.MarkUnknown, r.tornFor(rd.Session):
+			case r.unreadFor(t, mark):
 				rd.Unread = true
+			case mark == pagedata.MarkUnknown:
+				// Several records, none of them waiting on a permission.
 			case mark == pagedata.MarkWaiting:
 				rd.Permission = out[i].Wait != nil && out[i].Wait.Kind == pagedata.WaitPermission
 			default:
@@ -595,11 +608,25 @@ func (m *Marker) statuses(ts []tasks.Task, r reading, at, now time.Time) ([]Mark
 	return out, since
 }
 
-// tornFor reports whether what the reading says of session rests on a Torn
-// record: its own or, when it has none, one that might be its.
-func (r reading) tornFor(session string) bool {
-	recs := r.bySession[session]
-	return len(recs) == 0 && r.torn || slices.ContainsFunc(recs, func(l live) bool { return l.torn })
+// unreadFor reports whether the reading says nothing of what t's session, marked
+// mark by it, does. That's so when a record of the session's, or with none one
+// that might be its, is Torn or can't be read, and when it's Unknown, but for a
+// session with several records that all read and don't wait on a permission.
+//
+// A file no look has read might be any session's. A session with a good record of
+// its own goes by that all the same: otherwise a single stray file would keep
+// every session's requests on the page.
+func (r reading) unreadFor(t tasks.Task, mark string) bool {
+	recs := r.bySession[t.Session.SessionID]
+	if len(recs) == 0 && r.torn || r.lost[t.Session.SessionID] || slices.ContainsFunc(recs, func(l live) bool { return l.torn }) {
+		return true
+	}
+	if mark != pagedata.MarkUnknown {
+		return false
+	}
+	return !keepsRecords(t) || len(recs) < 2 || slices.ContainsFunc(recs, func(l live) bool {
+		return !l.known || !slices.Contains(statusWords, l.status) || l.status == statusWaiting && l.wait == pagedata.WaitPermission
+	})
 }
 
 // idle reports whether the reading holds p's record with status idle.
@@ -811,7 +838,7 @@ func newReading(n int, err error) reading {
 	if (err != nil && !errors.Is(err, fs.ErrNotExist)) || n > MaxRecords {
 		return reading{failed: true}
 	}
-	return reading{bySession: map[string][]live{}}
+	return reading{lost: map[string]bool{}, bySession: map[string][]live{}}
 }
 
 // add takes the file f into the reading. A file that isn't named as a record is
@@ -826,6 +853,9 @@ func (r *reading) add(f StatusRecord) {
 	}
 	if f.Err != nil {
 		r.stray = true
+		if f.Session != "" {
+			r.lost[f.Session] = true
+		}
 		return
 	}
 	if f.Torn && f.Data == nil {

@@ -298,19 +298,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		// A card whose text names the data directory, in any spelling,
 		// warns that it touches bunki's own files.
 		requests.SetDataDir(dataDirSpellings(env.DataDir)...)
-		server.SetRequests(requests)
-		// A held request marks its task Waiting, in the list and for the
-		// delivery loop alike. The loop asks for one again right before a
-		// send, since the mark may be out of date by then.
-		marker.SetHeld(requests.Card)
-		// Each reading of a session's status record goes to the table. One
-		// out of waiting that started since its request was handed back
-		// forgets why it was. For a held request, only readings started since
-		// its card was shown matter: one out of waiting marks it ended in the
-		// session, a permission wait clears that, and two in a row with no
-		// permission wait close the card. Observe says which ones count. One
-		// that couldn't be read tells the table nothing.
-		marker.SetObserve(marks.WhenRead(requests.Observe))
+		holdRequests(server, marker, requests)
 		serving, stopServing := context.WithCancel(ctx)
 		requestsDone := make(chan struct{})
 		// Serve owns the listener from here and closes it when it ends;
@@ -475,6 +463,23 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return 1
 	}
 	return 0
+}
+
+// holdRequests has the server and its marker go by the request table.
+func holdRequests(server *api.Server, marker *marks.Marker, requests *permreq.Table) {
+	server.SetRequests(requests)
+	// A held request marks its task Waiting, in the list and for the
+	// delivery loop alike. The loop asks for one again right before a
+	// send, since the mark may be out of date by then.
+	marker.SetHeld(requests.Card)
+	// Each reading of a session's status record goes to the table. One
+	// out of waiting that started since its request was handed back
+	// forgets why it was. For a held request, only readings started since
+	// its card was shown matter: one out of waiting marks it ended in the
+	// session, a permission wait clears that, and two in a row with no
+	// permission wait close the card. Observe says which ones count. One
+	// that couldn't be read tells the table nothing.
+	marker.SetObserve(marks.WhenRead(requests.Observe))
 }
 
 // newServer wires the real sources: niwa's listing, falling back to niwa's

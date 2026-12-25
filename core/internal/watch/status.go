@@ -117,7 +117,10 @@ type lull struct {
 // What's held is as the last look left it. The table itself drops this look's
 // reading for a request that came since: it's from before the table handed that
 // one out.
-func (l *Loop) handOn(p *place) func(marks.Reading) bool {
+//
+// The look had read the records at read. A time without the wait starts there:
+// the look began earlier, and while it hung the wait may still have stood.
+func (l *Loop) handOn(p *place, read time.Time) func(marks.Reading) bool {
 	holds := map[string]asking{}
 	l.mu.Lock()
 	for _, s := range l.statuses {
@@ -151,7 +154,7 @@ func (l *Loop) handOn(p *place) func(marks.Reading) bool {
 			case !lasts:
 				*at = time.Time{}
 			case at.IsZero():
-				*at = rd.At
+				*at = read
 			default:
 				*at = at.Add(unread)
 			}
@@ -277,7 +280,7 @@ func (l *Loop) readRecords(p *place, read map[string]readFile) ([]marks.StatusRe
 		}
 		// One that's new and half written has no data yet: until the next look
 		// it's as if the process hadn't started.
-		out = append(out, marks.StatusRecord{Name: name, Data: f.data, Err: f.err, Torn: f.torn})
+		out = append(out, marks.StatusRecord{Name: name, Data: f.data, Err: f.err, Session: f.field, Torn: f.torn})
 	}
 	return out, nil
 }

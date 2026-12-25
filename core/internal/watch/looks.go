@@ -233,7 +233,7 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 		// The request table gets its readings from this call, ahead of the
 		// job states and transcripts, which can be slow.
 		first := k.recs
-		first.HandOn = l.handOn(p)
+		first.HandOn = l.handOn(p, k.now)
 		marked = l.Status.Mark(ts, first, k.now)
 	}
 	jobs := map[string]job{}

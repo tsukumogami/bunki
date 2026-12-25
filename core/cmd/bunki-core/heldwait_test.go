@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +16,6 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/hookclient"
-	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
@@ -165,9 +167,7 @@ func TestTheLastLookBesideTheWatchLoop(t *testing.T) {
 	path := niwaDir(t, buildFake(t), sessionListing(t, e), nil, 0)
 	srv, loop, marker := newServer(g, nil, niwarun.Runner{SearchPath: []string{path}}, niwarun.VersionReady, nil)
 	table, raise := hookedTable(t, e.sessionID)
-	srv.SetRequests(table)
-	marker.SetHeld(table.Card)
-	marker.SetObserve(marks.WhenRead(table.Observe))
+	holdRequests(srv, marker, table)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	watching := make(chan struct{})
@@ -201,11 +201,12 @@ func TestTheLastLookBesideTheWatchLoop(t *testing.T) {
 	look("the request closed", false, 100*time.Millisecond)
 }
 
-// TestHeldMessageKeepsARequestItsRecordCantShow runs the watch loop and the
-// delivery loop bunki-core wires, with a permission request held whose session's
-// record can't be read. A message held for the session is due 10 seconds after it
-// was written, and sending it would decline the request, which still stands in
-// the terminal.
+// TestHeldMessageKeepsARequestItsRecordCantShow has a page's list, the watch
+// loop and the delivery loop bunki-core wires read the record of a session whose
+// permission request is held, and which can't be read. A message held for the
+// session is due 10 seconds after it was written, and sending it would decline
+// the request, which still stands in the terminal. Once the request is gone the
+// message is sent, so the request is all that kept it.
 func TestHeldMessageKeepsARequestItsRecordCantShow(t *testing.T) {
 	e := newConvEnv(t)
 	t.Setenv("CLAUDE_CONFIG_DIR", e.home)
@@ -228,9 +229,7 @@ func TestHeldMessageKeepsARequestItsRecordCantShow(t *testing.T) {
 	path := niwaDir(t, buildFake(t), sessionListing(t, e), nil, 0)
 	srv, loop, marker := newServer(g, nil, niwarun.Runner{SearchPath: []string{path}}, niwarun.VersionReady, store)
 	table, raise := hookedTable(t, e.sessionID)
-	srv.SetRequests(table)
-	marker.SetHeld(table.Card)
-	marker.SetObserve(marks.WhenRead(table.Observe))
+	holdRequests(srv, marker, table)
 	niwa := &deliveredTexts{}
 	loop.Niwa = niwa
 
@@ -242,13 +241,52 @@ func TestHeldMessageKeepsARequestItsRecordCantShow(t *testing.T) {
 	if _, err := store.Hold(held.Task{ID: convTaskID, SessionID: e.sessionID, Target: e.sessionID, Workspace: e.workspace, Name: fixture.TaskName}, "heron"); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), held.Retry+4*time.Second)
+	written := time.Now()
+	// A page's list reads it first, more often than the table needs to close a
+	// request. The watch loop drops such readings itself, and would hide it if
+	// they reached the table from here.
+	_, code, _ := strings.Cut(g.Link(), "#")
+	cred, ok := g.Exchange(code)
+	if !ok {
+		t.Fatal("the start code wasn't accepted")
+	}
+	for i := range 3 {
+		if i > 0 {
+			time.Sleep(permreq.ReadingGap + 100*time.Millisecond)
+		}
+		req := httptest.NewRequest("GET", "http://"+fixtureAddr+"/api/tasks", nil)
+		req.Header.Set(guard.CredentialHeader, cred)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("the list answers %d: %s", rec.Code, rec.Body)
+		}
+	}
+	if got := table.Pending(convTaskID); got == "" || got != id {
+		t.Fatalf("after a page's readings the request held is %q, want %q still", got, id)
+	}
+
+	// Both loops run until the delivery loop has gone over the message three
+	// times since it was due, however slow the machine is.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	readMark, passes := loop.Mark, 0
+	loop.Mark = func(task tasks.Task) string {
+		if time.Since(written) > held.Retry {
+			if passes++; passes == 3 {
+				cancel()
+			}
+		}
+		return readMark(task)
+	}
 	watching := make(chan struct{})
 	go func() { defer close(watching); srv.Watch(ctx) }()
 	loop.Run(ctx)
 	<-watching
 
+	if passes < 3 {
+		t.Fatalf("the delivery loop went over the message %d times since it was due, want 3", passes)
+	}
 	if len(niwa.texts) != 0 {
 		t.Errorf("the message was sent with the request still open: %q", niwa.texts)
 	}
@@ -257,6 +295,17 @@ func TestHeldMessageKeepsARequestItsRecordCantShow(t *testing.T) {
 	}
 	if got := table.Pending(convTaskID); got == "" || got != id {
 		t.Errorf("the request held is %q, want %q still", got, id)
+	}
+
+	for _, after := range []time.Duration{2, 4} {
+		table.Observe(e.sessionID, time.Now().Add(after*permreq.ReadingGap), false, true)
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	loop.Mark, loop.Sent = readMark, cancel
+	loop.Run(ctx)
+	if len(niwa.texts) != 1 || niwa.texts[0] != "heron" {
+		t.Errorf("with the request gone niwa got %q, want the message", niwa.texts)
 	}
 }
 
