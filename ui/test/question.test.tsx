@@ -338,8 +338,12 @@ test("what came of a reply stays once the question is gone, with the focus on it
   ] as const) {
     await mounted(question([database]), async (m) => {
       await m.type("MariaDB");
-      await m.click(control);
       const said = m.all().find((e) => e.getAttribute("role") === "status");
+      assert.ok(said);
+      let focused = 0;
+      Reflect.set(said, "focus", () => focused++);
+      await m.click(control);
+      assert.equal(focused, 1, "the focus goes to what came of it");
       await m.render(undefined);
       assert.equal(m.text(), words);
       assert.equal(m.all().find((e) => e.getAttribute("role") === "status"), said, "the same element, so the focus stays on it");
@@ -589,6 +593,8 @@ test("a reply to a question that's over, or that didn't reach the session, says 
     ["gone", UNLISTED],
   ] as const) {
     assert.ok(words.startsWith("Nothing was sent"), words);
+    // The core says "ended" of a question it left to the terminal too.
+    assert.doesNotMatch(words, /\bover\b/);
     await mounted(question([database]), async (m) => {
       m.answer = async () => ({ ok: false, reason });
       await m.tick("SQLite");
@@ -600,6 +606,7 @@ test("a reply to a question that's over, or that didn't reach the session, says 
 });
 
 test("no answer from bunki-core says the page can't tell, and the person may try again", async () => {
+  assert.match(UNSURE, /can't tell whether that was sent/);
   await mounted(question([database]), async (m) => {
     m.answer = async () => ({ ok: false, reason: "failed" });
     await m.tick("SQLite");
@@ -611,6 +618,7 @@ test("no answer from bunki-core says the page can't tell, and the person may try
 
 test("a question answered in the session's terminal shows in full with nothing to click and says why", async () => {
   assert.notEqual(FOR_RECORD, STOOD_TOO_LONG);
+  assert.match(FOR_RECORD, /can't be given here\. Answer it there\.$/);
   for (const [why, words] of [
     ["for_record", FOR_RECORD],
     ["stood_too_long", STOOD_TOO_LONG],
