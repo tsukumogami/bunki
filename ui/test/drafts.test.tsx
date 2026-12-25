@@ -22,16 +22,26 @@ function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
+let made = 0;
+
+// message is a held message with an id of its own, as each has in bunki-core.
 function message(state: Held["state"], text: string, over: Partial<Held> = {}): Held {
-  return { state, text, declined: [], created: "2026-12-01T10:00:00Z", ...over };
+  made++;
+  return { id: `m${made}`, state, text, declined: [], created: "2026-12-01T10:00:00Z", ...over };
 }
 
-// Core lists two sessions at their turn, a and b, keeps at most one held
-// message for each and answers the page's sends. A test holds up the answer
-// to a take-out or a send by setting takeOut or send to a promise; the core
-// has done what was asked by then, as bunki-core has.
+// Core lists two sessions at their turn, a and b, keeps the messages a test
+// holds for each and answers the page's sends. It lists a session's first
+// message, so a test holds the handed-back one before one that waits beside
+// it. A request that names a message takes out that one or finds nothing; one
+// that names none takes the first. A test holds up the answer to a take-out
+// or a send by setting takeOut or send to a promise; the core has done what
+// was asked by then, as bunki-core has. missing is the answer to a take-out
+// that finds nothing.
 class Core {
-  held = new Map<string, Held>();
+  held = new Map<string, Held[]>();
+  asked: string[] = [];
+  missing = 404;
   sent: string[] = [];
   takeOut: Promise<void> | null = null;
   send: Promise<void> | null = null;
@@ -48,11 +58,13 @@ class Core {
       return reply(200, { schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: [] });
     }
     if (method === "DELETE" && url.pathname.endsWith("/held")) {
-      const taken = this.held.get(id);
+      const named = url.searchParams.get("message");
+      this.asked.push(`${id}: ${named}`);
+      const taken = this.held.get(id)?.find((h) => named === null || h.id === named);
       if (taken === undefined) {
-        return reply(404, {});
+        return reply(this.missing, {});
       }
-      this.held.delete(id);
+      this.held.set(id, this.left(id, taken));
       await this.takeOut;
       return reply(200, { text: taken.state === "delivered" ? "" : taken.text });
     }
@@ -64,9 +76,18 @@ class Core {
     return reply(404, {});
   };
 
+  hold(id: string, ...messages: Held[]) {
+    this.held.set(id, [...(this.held.get(id) ?? []), ...messages]);
+  }
+
+  // left are the session's messages, without one that's taken out.
+  left(id: string, taken?: Held): Held[] {
+    return (this.held.get(id) ?? []).filter((h) => h !== taken);
+  }
+
   private list(): TaskListDoc {
     const tasks = ["a", "b"].map((id): TaskEntry => {
-      const held = this.held.get(id);
+      const held = this.left(id)[0];
       return { id, name: id, created: null, agent: "claude", workspace_root: "/work/ws", mark: "your_turn", ...(held === undefined ? {} : { held }) };
     });
     return { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks };
@@ -153,6 +174,17 @@ async function type(root: FakeElement, text: string): Promise<void> {
   await dispatch(el, new FakeEvent("input"));
 }
 
+// poll lets the page's next timed read of the list happen.
+async function poll(t: TestContext): Promise<void> {
+  await act(async () => t.mock.timers.tick(POLL_MS));
+  await settle();
+}
+
+// warnings counts how often the open box shows the handed-back warning.
+function warnings(root: FakeElement): number {
+  return form(root).textContent.split(HANDED_BACK).length - 1;
+}
+
 function form(root: FakeElement): FakeElement {
   const el = elements(root).find((e) => e.localName === "form" && e.hasClass("message-box"));
   assert.ok(el, "the message box is there");
@@ -195,12 +227,12 @@ test("a session's unsent text is still in its box after Overview", async (t) => 
 
 test("a handed-back message whose answer comes after the person left goes into its own session's text", async (t) => {
   const core = new Core();
-  core.held.set("a", message("returned", "heron", { reason: "unreadable", sentence: HANDED_BACK }));
+  core.hold("a", message("returned", "heron", { reason: "unreadable", sentence: HANDED_BACK }));
   const late = heldUp();
   core.takeOut = late.until;
   await withPage(t, core, async (root) => {
     await open(root, "a");
-    assert.equal(core.held.size, 0, "bunki-core has let the message go");
+    assert.deepEqual(core.left("a"), [], "bunki-core has let the message go");
     await open(root, "b");
     await late.answer();
     assert.equal(boxText(root), "", "the open box took another session's message");
@@ -211,9 +243,85 @@ test("a handed-back message whose answer comes after the person left goes into i
   });
 });
 
+test("a message handed back while another session is open goes into its own session's box once, with its warning", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    await type(root, "wren");
+    await open(root, "b");
+    const back = message("returned", "heron", { reason: "unreadable", sentence: HANDED_BACK });
+    const waits = message("waiting", "kestrel");
+    core.hold("a", back, waits);
+    await poll(t);
+    assert.equal(boxText(root), "", "the open box took another session's message");
+    assert.equal(warnings(root), 0, "the open box shows another session's warning");
+    assert.deepEqual(core.left("a"), [back, waits], "the message left bunki before its session was open");
+
+    await open(root, "a");
+    const once = () => {
+      assert.equal(boxText(root), "wren\n\nheron");
+      assert.equal(warnings(root), 1);
+    };
+    once();
+    await poll(t);
+    once();
+    await open(root, "b");
+    assert.equal(boxText(root), "");
+    await open(root, "a");
+    once();
+    assert.deepEqual(core.asked, [`a: ${back.id}`]);
+    assert.deepEqual(core.left("a"), [waits], "the waiting message was taken out too");
+  });
+});
+
+// The box's memory of the messages it has dealt with goes with it, so a
+// session opened again before the answer is in asks for the same one again.
+// bunki-core has let it go by then, so the second request finds nothing, or
+// fails some other way.
+for (const [name, missing] of [
+  ["finds nothing", 404],
+  ["fails", 500],
+] as const) {
+  test(`a session opened again while a handed-back message is on its way gets it once, when the second request ${name}`, async (t) => {
+    const core = new Core();
+    const back = message("returned", "heron", { reason: "unreadable", sentence: HANDED_BACK });
+    const waits = message("waiting", "kestrel");
+    core.hold("a", back, waits);
+    core.missing = missing;
+    const late = heldUp();
+    core.takeOut = late.until;
+    await withPage(t, core, async (root) => {
+      await open(root, "a");
+      assert.deepEqual(core.left("a"), [waits], "bunki-core has let the message go");
+      await open(root, "b");
+      await open(root, "a");
+      assert.deepEqual(core.asked, [`a: ${back.id}`, `a: ${back.id}`], "the box opened again asks for the same message");
+      assert.equal(boxText(root), "", "nothing is in the box before the answer");
+      const notices = () => elements(form(root)).filter((e) => e.hasClass("notice"));
+      assert.equal(notices().length, 0, "the second request left a notice");
+
+      await late.answer();
+      const once = () => {
+        assert.equal(boxText(root), "heron");
+        assert.equal(warnings(root), 1);
+        assert.equal(notices().length, 1, "something besides the warning shows");
+      };
+      once();
+      await poll(t);
+      once();
+      await open(root, "b");
+      assert.equal(boxText(root), "");
+      assert.equal(warnings(root), 0);
+      await open(root, "a");
+      once();
+      assert.deepEqual(core.left("a"), [waits], "the second request took the waiting message");
+    });
+  });
+}
+
 test("a withdrawn message whose answer comes after the person left goes into its own session's text", async (t) => {
   const core = new Core();
-  core.held.set("a", message("waiting", "heron"));
+  core.hold("a", message("waiting", "heron"));
   const late = heldUp();
   core.takeOut = late.until;
   await withPage(t, core, async (root) => {
@@ -253,7 +361,7 @@ test("sending clears only its own session's text, whenever its answer comes", as
 
 test("handed-back text comes back with its warning, also once another message was delivered", async (t) => {
   const core = new Core();
-  core.held.set("a", message("returned", "heron", { reason: "unreadable", sentence: HANDED_BACK }));
+  core.hold("a", message("returned", "heron", { reason: "unreadable", sentence: HANDED_BACK }));
   await withPage(t, core, async (root) => {
     await open(root, "a");
     assert.equal(boxText(root), "heron");
@@ -261,9 +369,8 @@ test("handed-back text comes back with its warning, also once another message wa
     await open(root, "b");
     assert.ok(!form(root).textContent.includes(HANDED_BACK));
 
-    core.held.set("a", message("delivered", "kestrel"));
-    await act(async () => t.mock.timers.tick(POLL_MS));
-    await settle();
+    core.hold("a", message("delivered", "kestrel"));
+    await poll(t);
     await open(root, "a");
     assert.equal(boxText(root), "heron");
     assert.ok(form(root).textContent.includes("Sent: kestrel"));
@@ -316,9 +423,8 @@ test("a message taken back during a send stays once the sent text is delivered, 
     await open(root, "a");
     await type(root, "heron");
     await send(root);
-    core.held.set("a", message("returned", "kestrel", { reason: "unreadable", sentence: HANDED_BACK }));
-    await act(async () => t.mock.timers.tick(POLL_MS));
-    await settle();
+    core.hold("a", message("returned", "kestrel", { reason: "unreadable", sentence: HANDED_BACK }));
+    await poll(t);
     assert.equal(boxText(root), "heron\n\nkestrel");
     await late.answer();
     assert.equal(boxText(root), "kestrel", "the delivered text is offered to be sent again");
@@ -332,9 +438,8 @@ test("two texts in one box each keep their warning, whichever came first", async
   core.sendAnswer = { result: "refused", reason: "busy", sentence: "niwa turned this down.", detail: "" };
   await withPage(t, core, async (root) => {
     const handBack = async () => {
-      core.held.set("a", message("returned", "kestrel", { reason: "unreadable", sentence: HANDED_BACK }));
-      await act(async () => t.mock.timers.tick(POLL_MS));
-      await settle();
+      core.hold("a", message("returned", "kestrel", { reason: "unreadable", sentence: HANDED_BACK }));
+      await poll(t);
     };
     const bothShow = () => {
       assert.ok(form(root).textContent.includes("niwa turned this down."));
@@ -355,9 +460,8 @@ test("two texts in one box each keep their warning, whichever came first", async
     const late = heldUp();
     core.send = late.until;
     await send(root);
-    core.held.set("a", message("returned", "kestrel", { created: "2026-12-01T11:00:00Z", reason: "unreadable", sentence: HANDED_BACK }));
-    await act(async () => t.mock.timers.tick(POLL_MS));
-    await settle();
+    core.hold("a", message("returned", "kestrel", { created: "2026-12-01T11:00:00Z", reason: "unreadable", sentence: HANDED_BACK }));
+    await poll(t);
     await late.answer();
     assert.equal(boxText(root), "heron\n\nkestrel");
     bothShow();

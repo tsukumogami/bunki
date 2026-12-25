@@ -26,6 +26,11 @@ func (k LineKind) TurnEnded() bool {
 // turn-bearing line of the session, or doesn't exist yet.
 var ErrNoTurnLine = errors.New("the record has no turn-bearing line")
 
+// errLineSkipped is returned by a read back from the record's end that meets a
+// line too long to read before the one it looks for. That line may have been
+// the one, so an earlier line can't stand for it.
+var errLineSkipped = errors.New("the record's end has a line too long to read")
+
 // turnLine is the part of a record line LastTurnLine looks at.
 type turnLine struct {
 	Type        string `json:"type"`
@@ -51,7 +56,9 @@ func parseTurnLine(raw []byte) (turnLine, bool) {
 // LastTurnLine returns the kind of the last turn-bearing line in the record
 // of the session t points at: the last user, assistant or system line that
 // isn't a sidechain's. The record is found and checked as Conversation finds
-// it, and a record that begins with another session's line has none.
+// it, and a record that begins with another session's line has none. When a
+// line too long to read comes after the last turn-bearing line, it returns an
+// error: that line may have begun or ended a turn, so the kind isn't known.
 //
 // The task list reads every listed session's mark every few seconds, so the
 // read doesn't grow with the record: it goes backward from the record's end
@@ -83,6 +90,7 @@ func (s Source) LastTurnLine(t tasks.Task) (LineKind, error) {
 		at         int64
 		laterOther bool
 		laterSeen  bool
+		skipped    bool
 	)
 	err := fsread.LinesBack(real, fsread.RecordCaps, -1, func(raw []byte, lineAt int64) bool {
 		l, ok := parseTurnLine(raw)
@@ -101,15 +109,21 @@ func (s Source) LastTurnLine(t tasks.Task) (LineKind, error) {
 		}
 		found, at = true, lineAt
 		return false
+	}, func(int64) bool {
+		skipped = true
+		return false
 	})
 	switch {
 	case err != nil:
 		return LineKind{}, err
+	case skipped:
+		return LineKind{}, errLineSkipped
 	case !found:
 		return LineKind{}, ErrNoTurnLine
 	}
 
 	checked, other := false, false
+	// A skipped line doesn't say whose record this is, so the next one is asked.
 	_, err = fsread.LinesFrom(real, fsread.RecordCaps, 0, func(raw []byte, lineAt int64) bool {
 		if lineAt > at {
 			return false
@@ -120,7 +134,7 @@ func (s Source) LastTurnLine(t tasks.Task) (LineKind, error) {
 		}
 		checked, other = true, l.SessionID != t.Session.SessionID
 		return false
-	})
+	}, nil)
 	if err != nil {
 		return LineKind{}, err
 	}

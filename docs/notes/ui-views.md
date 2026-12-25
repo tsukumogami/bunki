@@ -164,7 +164,9 @@ message (`closingLine` in `Home.tsx`), as plain text: `lastLineText` in
 `ui/src/markdown.tsx` reads the message with the conversation's own Markdown
 reader and takes the text of its last block with words, so no Markdown mark
 shows (a table row's cells are joined with a middle dot, a code block gives
-its last line of code). A conversation opens with its tool
+its last line of code). It shows no line when an `omitted` item comes after that
+message. In the conversation that item is a plain notice, in the `notice` class
+and with no role, saying something is left out there. A conversation opens with its tool
 calls hidden: one control above the items, and Ctrl+O on Linux and macOS
 alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
 lines of tool calls, never the permission card or the hand-off notice, and a
@@ -242,3 +244,16 @@ the workspace names the rail reads from it are kept. The wordmark's two
 characters are written once, in `App.tsx`, and are the only characters the
 display face is subset for beyond its Latin; the fonts test sets them aside
 by name. `ui/test/home.test.tsx` covers these.
+
+The message box, and the rail's row for a session no longer listed, take a held
+message out by the `id` of the one they show (`withdrawHeld`). A list can be
+older than what bunki-core holds, and another window can have taken that
+message already: the answer is then "gone", and whatever else is held stays.
+The box knows a delivered or handed-back message it has dealt with by that id
+too (`heldKey`), since one that other text joined keeps its time.
+`ui/test/held.test.tsx` covers it with a fake that keeps messages by id.
+What the box has dealt with goes with the view, unlike the draft: a session
+opened again while a handed-back message is on its way can ask for that id
+once more. The answer that carries the text puts it, with its warning, in the
+session's draft; the other finds nothing and shows nothing.
+`ui/test/drafts.test.tsx` covers that through the whole page.
