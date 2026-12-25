@@ -640,8 +640,8 @@ func TestLoadWaits(t *testing.T) {
 		}
 	}
 	for id, n := range read["content"] {
-		// Its needs are under a minute old and have no content, so each is owed
-		// one second look and nothing more.
+		// Its needs have no content, so each is owed one second look and nothing
+		// more.
 		if n > 2 {
 			t.Errorf("koto read the content of %s %d times, want at most twice", id, n)
 		}

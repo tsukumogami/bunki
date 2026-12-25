@@ -11,10 +11,9 @@ import (
 )
 
 const (
-	// ContentSecondLook is how long after koto had no content for an ask
-	// raised less than this ago it's looked for once more. The tool that
-	// raises an ask stores its content in a second koto run, so an ask read
-	// between the two has none yet.
+	// ContentSecondLook is how long after koto had no content for an ask it's
+	// looked for once more. The tool that raises an ask stores its content in a
+	// second koto run, so an ask read between the two has none yet.
 	ContentSecondLook = time.Minute
 	// ContentRetry is how long after a failed content read the next needs
 	// answer that lists the ask may start another.
@@ -39,10 +38,10 @@ const (
 // for a content and many asks never start many kotos. After that:
 //
 //   - read and not_shown are final;
-//   - none is final, but for an ask raised less than ContentSecondLook
-//     before the read: that one stays reading and is read once more, on this
-//     type's own timer, and none is
-//     final then;
+//   - none is read once more ContentSecondLook later, on this type's own
+//     timer, and is final then. Until that second look an ask raised less than
+//     ContentSecondLook before the read stays reading, since its content may
+//     still be on its way, and an older one says it has none;
 //   - unreadable is read again by the first needs answer that lists the ask
 //     ContentRetry or later after the failure.
 //
@@ -220,9 +219,11 @@ func (c *needContents) read(ctx context.Context, id kotorun.NeedID) (content pag
 // holds mu.
 func (c *needContents) took(life context.Context, e *askContent, content pagedata.NeedContent) {
 	now := c.now()
-	if content.Status == pagedata.ContentNone && !e.looked && now.Sub(e.raised) < c.second {
+	if content.Status == pagedata.ContentNone && !e.looked {
 		e.looked = true
-		e.content = pagedata.NeedContent{Status: pagedata.ContentReading}
+		if now.Sub(e.raised) >= c.second {
+			e.content = content
+		}
 		e.again = time.AfterFunc(c.second, func() {
 			c.mu.Lock()
 			defer c.mu.Unlock()

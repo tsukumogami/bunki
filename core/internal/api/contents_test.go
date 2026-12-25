@@ -170,8 +170,8 @@ func (r *contentsRig) want(id, status string, runs int) {
 	}
 }
 
-// A content koto gave, one bunki can't show, and an old ask's lack of one are
-// each read once, however often the ask is listed and however long that goes on.
+// A content koto gave and one bunki can't show are each read once, however often
+// the ask is listed and however long that goes on.
 func TestAContentIsReadOncePerAsk(t *testing.T) {
 	for _, c := range []struct {
 		name   string
@@ -180,7 +180,6 @@ func TestAContentIsReadOncePerAsk(t *testing.T) {
 	}{
 		{"read", saysSomething, pagedata.ContentRead},
 		{"not shown", mustNotShow, pagedata.ContentNotShown},
-		{"none, on an old ask", saysNothing, pagedata.ContentNone},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newContentsRig(t, &contentKoto{answers: []any{c.answer}})
@@ -194,20 +193,23 @@ func TestAContentIsReadOncePerAsk(t *testing.T) {
 	}
 }
 
-// An ask just raised may be listed before its content is stored, so having
-// none is looked at once more, and what that finds is final.
-func TestAFreshAskWithNoContentGetsOneSecondLook(t *testing.T) {
+// An ask may be listed before its content is stored, so having none is looked at
+// once more, however old the ask, and what that finds is final.
+func TestAnAskWithNoContentGetsOneSecondLook(t *testing.T) {
 	for _, c := range []struct {
 		name   string
+		age    time.Duration
 		second kotorun.Result
 		want   string
 	}{
-		{"it's there by then", saysSomething, pagedata.ContentRead},
-		{"still none", saysNothing, pagedata.ContentNone},
+		{"it's there by then", 0, saysSomething, pagedata.ContentRead},
+		{"still none", 0, saysNothing, pagedata.ContentNone},
+		{"an old ask's is there by then", time.Hour, saysSomething, pagedata.ContentRead},
+		{"an old ask still has none", time.Hour, saysNothing, pagedata.ContentNone},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newContentsRig(t, &contentKoto{answers: []any{saysNothing, c.second}})
-			r.hears(treeA, askList{ids: []string{askOne}})
+			r.hears(treeA, askList{ids: []string{askOne}, age: c.age})
 			r.settled()
 			eventually(t, "the second look", func() bool { return r.koto.ran(askOne) == 2 })
 			r.settled()
@@ -222,13 +224,16 @@ func TestAFreshAskWithNoContentGetsOneSecondLook(t *testing.T) {
 	}
 }
 
-// Between the two looks the ask says it's being read, not that it has none.
-func TestAnAskAwaitingItsSecondLookIsReading(t *testing.T) {
+// Between the two looks an ask just raised says it's being read, since its
+// content may be on its way, and an older one that it has none.
+func TestAnAskAwaitingItsSecondLook(t *testing.T) {
 	r := newContentsRig(t, &contentKoto{answers: []any{saysNothing}})
 	r.second = time.Hour
 	r.hears(treeA, askList{ids: []string{askOne}})
+	r.hears(treeB, askList{ids: []string{askTwo}, age: time.Hour})
 	r.settled()
 	r.want(askOne, pagedata.ContentReading, 1)
+	r.want(askTwo, pagedata.ContentNone, 1)
 }
 
 // A failed read is tried again by the first answer five minutes or more after

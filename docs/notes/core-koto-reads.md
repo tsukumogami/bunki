@@ -141,18 +141,19 @@ there because a koto name may start with `-`. The needs parse and
 `needContents` in `core/internal/api/contents.go` is the one place that decides
 when a content is read. The rule it keeps: once koto has given a content, no
 page load or refresh reads it again while its ask is listed. The needs answer
-starts the reads, one at a time in the background, so no request waits for
-one, and the page gets the content with a later needs answer. `read` and
-`not_shown` are final. `none` is read once more a minute later when the ask
-was raised less than a minute before, since the tool that raises an ask stores
-its content in a second koto run, and a `none` then is final. `unreadable` is
-read again by the first needs answer five minutes or more after it failed. An
-ask is forgotten once every tree that listed it has had a complete answer
-without it, so an answer with `unread` or `family_unread` forgets nothing. The
-tree of a session that left the list is never read again, so when 512 are held
-and a new ask comes, those no answer has listed for an hour go first.
-Nothing is written down: a restarted bunki-core reads each ask once again.
-`contents_test.go` beside it counts the reads.
+starts the reads, one at a time in the background, so no request waits for one,
+and the page gets the content with a later needs answer. `read` and `not_shown`
+are final. `none` is read once more a minute later, since the tool that raises
+an ask stores its content in a second koto run, and a `none` then is final.
+Until that second look an ask raised less than a minute before the read stays
+`reading`, and an older one is `none`. `unreadable` is read again by the first
+needs answer five minutes or more after it failed. An ask is forgotten once
+every tree that listed it has had a complete answer without it, so an answer
+with `unread` or `family_unread` forgets nothing. The tree of a session that
+left the list is never read again, so when 512 are held and a new ask comes,
+those no answer has listed for an hour go first. Nothing is written down: a
+restarted bunki-core reads each ask once again. `contents_test.go` beside it
+counts the reads.
 
 Every text goes through `shown.Show`, as a question does, with `shortened` and
 `full_text`. The command doesn't: it's sent whole, for copying, or not at all.
