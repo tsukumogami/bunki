@@ -70,7 +70,8 @@ at its place, one item for each such line. What the line was isn't known, so
 nothing is said that it could make wrong: text before it is a `message`, not the
 `closing` one, a turn that ends with it gets no `no_closing` item, a prompt after
 it isn't the request, and no window starts at it. A line with no newline yet is
-still being written and shows nothing. It
+still being written and shows nothing, and neither does one that doesn't end
+within the 256 MiB one read may take, nor anything after it. It
 sends a window of that conversation, not the whole record: the latest 40 items
 (`pagedata.DefaultWindow`, `limit` up to 500), found by reading the record
 backward from its end (`fsread.LinesBack`) to a line a window can start at

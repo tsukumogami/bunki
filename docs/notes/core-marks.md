@@ -54,8 +54,8 @@ sidechain's, from an `AskUserQuestion` call whose input is at most 64 KiB,
 keeping the first 16 distinct ones that match koto's identity grammar
 (`pagedata.NeedIdentityPattern`: the raiser's session id, a slash and a
 12-digit decision id). A line too long to read after that assistant line may be
-the question itself, so the read gives an error and the entry carries no
-`dialog_needs`: the wait keeps its own row and notice. Only the task list reads them
+the question itself, and nothing says whether it was, so the read gives an
+error whatever the line held and the entry carries no `dialog_needs`: the wait keeps its own row and notice. Only the task list reads them
 (`marks.Marker.ReadWithTags`); the held loop, a send's mark and the
 conversation's notice use `Read`, which reads no record for them. A task whose
 permission request bunki holds is `waiting` with kind `permission` and

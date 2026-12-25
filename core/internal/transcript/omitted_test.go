@@ -91,8 +91,7 @@ func TestASkippedLineShowsAtItsPlace(t *testing.T) {
 }
 
 // Windows walked back from the latest one hold the items a read of the whole
-// record gives, each skipped line's exactly once, and a poll of any of them
-// answers what a fresh read does.
+// record gives, each skipped line's exactly once.
 func TestSkippedLinesInWindows(t *testing.T) {
 	shortLines(t, testLimit)
 	var ls []string
@@ -135,6 +134,52 @@ func TestSkippedLinesInWindows(t *testing.T) {
 			win = pagedata.ConversationWindow{Mode: pagedata.WindowBefore, At: cursorOf(t, doc.Start), Limit: limit}
 		}
 		same(t, got, all.Items, fmt.Sprintf("windows of %d", limit))
+	}
+}
+
+// Polls of a window that starts past the record's start, made as skipped lines
+// are written in pieces, answer what a fresh read does.
+func TestSkippedLinesInPolls(t *testing.T) {
+	shortLines(t, testLimit)
+	var ls []string
+	for i, l := range strings.Split(strings.TrimSuffix(string(bigRecord(40)), "\n"), "\n") {
+		if i%7 == 5 {
+			ls = append(ls, textLine("long", tooLong))
+		}
+		ls = append(ls, l)
+	}
+	half := len(lines(ls[:len(ls)/2]...))
+	record := lines(ls...)
+	src, task, path := setupBytes(t, record[:half])
+	polled := src
+	polled.polls = newPollCache()
+	latest := src.Conversation(t.Context(), task, pagedata.ConversationWindow{Limit: 10})
+	if latest.Status != pagedata.StatusOK || !latest.Earlier {
+		t.Fatalf("latest window: status %s, earlier %v", latest.Status, latest.Earlier)
+	}
+	from := pagedata.ConversationWindow{Mode: pagedata.WindowFrom, At: cursorOf(t, latest.Start)}
+
+	omitted := func(items []pagedata.Item) (n int) {
+		for _, it := range items {
+			if it.Kind == "omitted" {
+				n++
+			}
+		}
+		return n
+	}
+	for at, step := half, 997; ; at += step {
+		got := polled.Conversation(t.Context(), task, from)
+		want := src.Conversation(t.Context(), task, from)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("poll at %d bytes of %d:\n got %+v\nwant %+v", at, len(record), got, want)
+		}
+		if at >= len(record) {
+			if first, last := omitted(latest.Items), omitted(got.Items); last < first+5 {
+				t.Fatalf("the polls showed %d skipped lines, up from %d; want at least 5 more", last, first)
+			}
+			return
+		}
+		appendTo(t, path, record[at:min(at+step, len(record))])
 	}
 }
 
