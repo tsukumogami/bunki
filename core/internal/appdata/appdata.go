@@ -182,7 +182,9 @@ func check(path string, info fs.FileInfo) error {
 func (d *Dir) Path() string { return d.path }
 
 // Close releases the locks and the directory handle, the directory's lock
-// first: an Open refused by it still finds the clean-up lock held.
+// first: the other way round, an Open in between would find the clean-up over
+// and the directory still in use. When both go between Open's two looks, its
+// second try gets the directory.
 func (d *Dir) Close() error {
 	err := d.lock.Close()
 	if d.cleaning != nil {
