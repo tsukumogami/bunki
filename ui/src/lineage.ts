@@ -440,9 +440,11 @@ export function arrange(
 // read that failed (refused, unreadable or a failed request). An ok read
 // with held set is the last good answer, kept because the latest read
 // failed (or said update koto): the tree keeps the place that answer gave
-// it, and the failure is only a note.
+// it, and the failure is only a note. One held slow is old, and the read
+// after it isn't done. reading is a first read that isn't done.
 export type TreeRead =
-  | { state: "ok"; needs: Need[]; unread: boolean; familyUnread: boolean; held?: "failed" | "update_koto" }
+  | { state: "ok"; needs: Need[]; unread: boolean; familyUnread: boolean; held?: "failed" | "update_koto" | "slow" }
+  | { state: "reading" }
   | { state: "update_koto" }
   | { state: "failed" };
 
@@ -496,16 +498,18 @@ export interface BandTree {
 }
 
 // BandState is how far the band's reads have got: reading until each root's
-// lineage has answered once and every top session has had a needs answer,
-// then some_unreadable while any tree is failed or unread, else read.
-export type BandState = "reading" | "some_unreadable" | "read";
+// lineage has answered once and every top session has had a needs answer or
+// is known to be slow; then the first that holds of some_unreadable, while any
+// tree is failed or unread, some_reading, while any tree's first read isn't
+// done, and some_old, while any tree's answer is held slow; else read.
+export type BandState = "reading" | "some_unreadable" | "some_reading" | "some_old" | "read";
 
 // NeedsBand is what waits on the person: the trees with items, newest
 // first; the top sessions at their turn with nothing else, under "Turn ended"; the one count, the number of
-// items; and the read state. counted says the count shows: the reads are
-// done and there's an item, or some tree's needs can't be read. empty says
-// the reads are done and nothing shows a count, so the band and the home
-// view say nothing waits.
+// items; and the read state. counted says the count shows: there's an item.
+// empty says every tree was read and there's none, so the band and the home
+// view say nothing waits. With neither, no item was found but some tree isn't
+// read, and a sentence says that rather than a count of 0.
 export interface NeedsBand {
   trees: BandTree[];
   turnEnded: Placed[];
@@ -519,8 +523,7 @@ export interface NeedsBand {
 // working out the count and what it shows.
 function bandOf(trees: BandTree[], turnEnded: Placed[], state: BandState): NeedsBand {
   const count = trees.reduce((n, t) => n + t.items.length, 0);
-  const counted = state !== "reading" && (count > 0 || state === "some_unreadable");
-  return { trees, turnEnded, count, state, counted, empty: state !== "reading" && !counted };
+  return { trees, turnEnded, count, state, counted: state !== "reading" && count > 0, empty: state === "read" && count === 0 };
 }
 
 // Tree is a top session and every session drawn below it, top first, in
@@ -669,8 +672,8 @@ const GROUP_RANK: Record<Stop, number> = { holding: 0, not_holding: 1, none: 2 }
 //
 // A tree is in the band when it has an item, and only then: a read that
 // failed, said update koto or left needs unread never puts a tree in the
-// band or takes one out (bunki#178). It ends the count with "some can't be
-// read" and is a note under a tree that is in the band; a failed tree keeps
+// band or takes one out (bunki#178). It ends the count with "incomplete"
+// and is a note under a tree that is in the band; a failed tree keeps
 // its harness waits, and a held read its last good needs. A top session at
 // its turn whose tree isn't in the band is under "Turn ended" when its
 // wait's kind is one of TURN_ENDED_KINDS; a session at its turn below a
@@ -688,6 +691,8 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
   const turnEnded: Placed[] = [];
   let reading = !arranged.settled;
   let troubled = false;
+  let first = false;
+  let old = false;
   for (const tree of ownedNeeds(arranged, needs)) {
     const read = tree.read;
     if (read === undefined) {
@@ -741,7 +746,10 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
         return item;
       });
     const items = [...waits, ...asked];
-    const failure = read === undefined ? undefined : read.state === "ok" ? read.held : read.state;
+    const trouble = read?.state === "ok" ? read.held : read?.state;
+    first ||= trouble === "reading";
+    old ||= trouble === "slow";
+    const failure = trouble === "reading" || trouble === "slow" ? undefined : trouble;
     const failed = failure !== undefined;
     const unread = read?.state === "ok" && read.unread;
     const familyUnread = read?.state === "ok" && read.familyUnread;
@@ -756,7 +764,7 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
       turnEnded.push(place(tree.top));
     }
   }
-  const state: BandState = reading ? "reading" : troubled ? "some_unreadable" : "read";
+  const state: BandState = reading ? "reading" : troubled ? "some_unreadable" : first ? "some_reading" : old ? "some_old" : "read";
   return bandOf(shown, turnEnded, state);
 }
 

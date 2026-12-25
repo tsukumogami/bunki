@@ -4,6 +4,7 @@ import {
   dismissMake,
   FETCH_TIMEOUT_MS,
   getConversation,
+  getNeeds,
   getTasks,
   retryRepo,
   TASKS_TIMEOUT_MS,
@@ -59,9 +60,12 @@ function nextTurn(): Promise<void> {
 
 // A conversation read waits FETCH_TIMEOUT_MS and then fails; a task-list
 // read waits TASKS_TIMEOUT_MS, longer than the core's own niwa listing, and
-// then answers timeout, which the page tells apart from a failure.
+// then answers timeout, which the page tells apart from a failure. A needs
+// read out of time is still being read: bunki-core can wait for niwa's listing
+// before its own 3 seconds begin (bunki#358).
 const hungReads = [
   { name: "conversation", read: (f: Fetch) => getConversation(f, "t-a"), waits: FETCH_TIMEOUT_MS, reason: "failed" },
+  { name: "needs", read: (f: Fetch) => getNeeds(f, "t-a"), waits: FETCH_TIMEOUT_MS, reason: "reading" },
   { name: "task list", read: getTasks, waits: TASKS_TIMEOUT_MS, reason: "timeout" },
 ] as const;
 

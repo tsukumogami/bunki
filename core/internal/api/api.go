@@ -244,7 +244,7 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		page:          page,
 		convSlots:     make(chan struct{}, ConversationSlots),
 		stepReads:     newSharedReads(StepSlots, steps.Answer{Status: pagedata.StepsUnreadable}),
-		needReads:     newSharedReads(NeedsSlots, needs.Answer{Status: pagedata.NeedsUnreadable}),
+		needReads:     newNeedReads(),
 		waitReads:     newSharedReads(WaitSlots, waits.Of(pagedata.WaitUnreadable)),
 		raisers:       newRaiserNames(time.Now),
 		modeReads:     newSharedReads(ModeSlots, pagedata.ModeDoc{Status: pagedata.ModeUnreadable}),
