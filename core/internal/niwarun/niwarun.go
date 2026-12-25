@@ -27,9 +27,9 @@ import (
 // it's killed, how long it reads on once niwa has ended by itself with an
 // output still open (a streaming run reads on for leftoverWait more), and how
 // long a streaming run waits for the pipe its group holds once niwa, sent
-// SIGKILL, has been waited for; RunGrace, ShutdownLimit
-// and MakeShutdownLimit in core/internal/api/runs.go and STOP_TIMEOUT_MS and
-// MAKE_STOP_TIMEOUT_MS in desktop/src/main/core.ts count on it.
+// SIGKILL, has been waited for; RunGrace, ShutdownLimit and MakeShutdownLimit
+// in core/internal/api/runs.go and STOP_TIMEOUT_MS and MAKE_STOP_TIMEOUT_MS in
+// desktop/src/main/core.ts count on it.
 const KillWait = 500 * time.Millisecond
 
 // Time limits, per command. bunki-core runs the version probe, and the
@@ -104,7 +104,8 @@ type invocation struct {
 	// can keep bunki waiting for the end of it.
 	warnings *warningLines
 	// keepCutShort asks for the Result of a run that was cut short. Without
-	// it such a run is an error, and what it printed is dropped.
+	// it such a run is an error, and what it printed is dropped. A command
+	// that sets it passes the answer it read through Result.ifWhole.
 	keepCutShort bool
 	// grace is, for a streaming run, the longest time between the SIGTERM
 	// sent to niwa's process group when ctx ends and the SIGKILL that

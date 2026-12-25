@@ -446,8 +446,9 @@ var ErrNoLaunch = errors.New("no session or time to launch")
 // <at> --label dispatch` from RootDir: it records that the person started
 // the session in auto mode at the time at. It returns what List does, the
 // same way, with the answer capped at LeaseMaxAnswer. An empty id or at
-// returns ErrNoLaunch and starts nothing. Nothing in bunki-core calls it
-// yet.
+// returns ErrNoLaunch and starts nothing. An error once koto ran doesn't mean
+// that it recorded nothing: a koto that exited 0 with its standard output held
+// open is an error too. Nothing in bunki-core calls it yet.
 func (r Runner) Launch(ctx context.Context, id niwarun.SessionID, at LaunchTime) (Result, error) {
 	if id.Arg() == "" || at.Arg() == "" {
 		return Result{}, ErrNoLaunch
