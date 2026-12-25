@@ -117,6 +117,13 @@ run, the step line reads "The workflow step can't be read." When koto gives a
 run's step but not the steps before it, its history reads "The step history
 can't be read."
 
+koto lists the questions waiting on you by going through its whole store, so
+that read slows down as the store grows. bunki-core lets it run for up to 30
+seconds, two at a time, and the window shows the questions once it ends. Until
+then "Waiting on you" ends with "reading", or with "may be old" when the last
+answer is over 20 seconds old; "incomplete" means a read failed. Every other
+koto read is cut at 3 seconds.
+
 It needs niwa 0.49.0 or later. With an older niwa, or none on its `PATH`, the
 page says so and doesn't offer to start a session. It needs koto 0.56.0 or
 later, the first with `wait show` and `session mode get`.

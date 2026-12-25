@@ -2,79 +2,134 @@ package api
 
 import (
 	"context"
+	"slices"
 	"sync"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 )
 
 // sharedReads runs koto reads that requests share: every request for a key
 // made while its read runs waits for the same answer, and nothing is kept
-// once it's answered. The steps route keys its reads by instance folder and
-// the needs route by anchor, each with its own sharedReads, so the two
-// never hold up each other. The zero value refuses every read that would
-// start koto, as it has no slots.
+// once it's answered, unless keep is set. The steps route keys its reads by
+// instance folder and the needs route by anchor, each with its own
+// sharedReads, so the two never hold up each other. The zero value refuses
+// every read that would start koto, as it has no slots.
 type sharedReads[A any] struct {
 	// slots bounds the reads that start koto at once.
 	slots chan struct{}
 	// failed is the answer every waiter gets when a read panics.
 	failed A
+	// limit is the longest a read may take.
+	limit time.Duration
 
-	// mu guards reads, the read in flight for each key, and stopping, set
-	// once stop has begun ending them, after which no new one starts.
+	// The rest is for the needs reads (newNeedReads) and 0 for the others. A
+	// read that takes slow or longer outlives its requests, so its answer is
+	// kept: every request gets it for rest after the read ended, and the first
+	// one however late, up to keep; no new read of the key starts before that.
+	// A key that finds every slot taken waits in line, and its read starts by
+	// itself once a slot is free, so reads that are always slow can't keep
+	// another from ever running. One not asked for within keep leaves the
+	// line: its session is gone, or no window shows it.
+	slow, rest, keep time.Duration
+
+	// mu guards the reads in flight, the answers kept and the reads waiting in
+	// line, each with at most one for a key, and stopping, set once stop has
+	// begun ending the reads in flight, after which no new one starts.
 	// running counts the reads in flight, for stop to wait on.
 	mu       sync.Mutex
 	reads    map[string]*sharedRead[A]
+	kept     map[string]*sharedRead[A]
+	line     []lined[A]
 	stopping bool
 	running  sync.WaitGroup
 }
 
-// sharedRead is one read in flight. Its answer is set before done is
-// closed and never after.
+// sharedRead is one read, in flight or kept. Its answer is set before done
+// is closed and never after.
 type sharedRead[A any] struct {
 	done   chan struct{}
 	answer A
 	// cancel ends the read; stop calls it.
 	cancel context.CancelFunc
+	began  time.Time
+	// restUntil is when a kept read's rest ends, and given whether a request
+	// has its answer. mu guards both.
+	restUntil time.Time
+	given     bool
+}
+
+// lined is a read waiting for a slot, last asked for at asked.
+type lined[A any] struct {
+	life  context.Context
+	key   string
+	read  func(context.Context) A
+	asked time.Time
 }
 
 func newSharedReads[A any](slots int, failed A) sharedReads[A] {
-	return sharedReads[A]{slots: make(chan struct{}, slots), failed: failed}
+	return sharedReads[A]{slots: make(chan struct{}, slots), failed: failed, limit: kotorun.Timeout}
 }
 
 // get returns the read of key in flight, calling joined when it's set, or
-// starts one that answers with read when there's none and a slot is free;
-// false means every slot is taken or the reads are stopping. The read runs
+// the kept one, or starts one that answers with read when there's neither
+// and a slot is free; false means every slot is taken, and with keep set that
+// the key now waits in line, or that the reads are stopping. The read runs
 // apart from the request that starts it, under life (the server's own
 // context, or none), so a starter whose client goes away doesn't end it for
 // the others, and life ending cancels it, as does stop, which kills koto's
-// process group. It's bounded by kotorun.Timeout. Once it's done its slot
-// is released and it's cleared before done is closed, so a request
-// arriving after that starts a new read: no answer outlives its read.
+// process group. It's bounded by limit. Once it's done its slot is released
+// and it's cleared before done is closed, so a request arriving after that
+// starts a new read unless the answer is kept.
 func (r *sharedReads[A]) get(life context.Context, key string, joined func(), read func(context.Context) A) (*sharedRead[A], bool) {
 	r.mu.Lock()
 	if sr := r.reads[key]; sr != nil {
+		sr.given = true
 		r.mu.Unlock()
 		if joined != nil {
 			joined()
 		}
 		return sr, true
 	}
-	if r.stopping || !take(r.slots) {
-		r.mu.Unlock()
+	defer r.mu.Unlock()
+	if r.stopping {
 		return nil, false
 	}
+	if sr := r.kept[key]; sr != nil && (!sr.given || time.Now().Before(sr.restUntil)) {
+		sr.given = true
+		return sr, true
+	}
+	l := lined[A]{life, key, read, time.Now()}
+	if take(r.slots) {
+		return r.start(l, false), true
+	}
+	if i := slices.IndexFunc(r.line, func(l lined[A]) bool { return l.key == key }); i >= 0 {
+		r.line[i] = l
+	} else if r.keep > 0 {
+		r.line = append(r.line, l)
+	}
+	return nil, false
+}
+
+// start runs l's read in the slot just taken for it. waited says it waited
+// in line, so no request may be waiting for its answer, which is kept then
+// however quick the read is. The caller holds mu.
+func (r *sharedReads[A]) start(l lined[A], waited bool) *sharedRead[A] {
+	life, key, read := l.life, l.key, l.read
 	r.running.Add(1)
+	// The key's last answer goes as its next read starts, so an older answer
+	// never follows a newer one.
+	delete(r.kept, key)
 	ctx := context.Background()
 	if life != nil {
 		ctx = life
 	}
-	ctx, cancel := context.WithTimeout(ctx, kotorun.Timeout)
-	sr := &sharedRead[A]{done: make(chan struct{}), cancel: cancel}
+	ctx, cancel := context.WithTimeout(ctx, r.limit)
+	sr := &sharedRead[A]{done: make(chan struct{}), cancel: cancel, began: time.Now()}
 	if r.reads == nil {
 		r.reads = map[string]*sharedRead[A]{}
 	}
 	r.reads[key] = sr
-	r.mu.Unlock()
 
 	go func() {
 		defer cancel()
@@ -87,20 +142,47 @@ func (r *sharedReads[A]) get(life context.Context, key string, joined func(), re
 			}
 			r.mu.Lock()
 			delete(r.reads, key)
+			slow := time.Since(sr.began) >= r.slow
+			if slow {
+				// No request that joined the read was still waiting for it.
+				sr.given, sr.restUntil = false, time.Now().Add(r.rest)
+			}
+			if r.keep > 0 && (slow || waited) {
+				r.keepAnswer(key, sr)
+			}
 			release(r.slots)
-			r.mu.Unlock()
+			r.line = slices.DeleteFunc(r.line, func(l lined[A]) bool { return time.Since(l.asked) >= r.keep })
+			if len(r.line) > 0 && !r.stopping && take(r.slots) {
+				next := r.line[0]
+				r.line = r.line[1:]
+				r.start(next, true)
+			}
 			close(sr.done)
+			r.mu.Unlock()
 			r.running.Done()
 		}()
 		sr.answer = read(ctx)
 	}()
-	return sr, true
+	return sr
+}
+
+// keepAnswer keeps the answer of key's read, just ended, for keep. The caller
+// holds mu.
+func (r *sharedReads[A]) keepAnswer(key string, sr *sharedRead[A]) {
+	r.kept[key] = sr
+	time.AfterFunc(r.keep, func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.kept[key] == sr {
+			delete(r.kept, key)
+		}
+	})
 }
 
 // stop refuses new reads, cancels those in flight and waits for them to
 // end. kotorun bounds that wait: a cancel kills the read's koto process
 // group, kotorun stops waiting for it shortly after, and no read outlives
-// kotorun.Timeout in any case. It cancels them itself rather than count on
+// its limit in any case. It cancels them itself rather than count on
 // the server's context having ended, which it hasn't when the server
 // failed. Without the wait a waiter's request, cancelled as the server
 // stops, would return at once and bunki-core could exit with koto still

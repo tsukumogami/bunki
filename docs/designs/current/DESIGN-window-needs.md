@@ -279,7 +279,8 @@ Resolved inline.
 takes the arranged rail (trees as the rail draws them), each task's mark and
 `dialog_needs`, and each top session's needs answer. It returns the trees
 with items, the "Turn ended" list, the count and the read state (reading,
-some can't be read, all read). The state stays reading until each
+some can't be read, some still being read, some maybe out of date, all
+read). The state stays reading until each
 workspace root's lineage has answered once (as the band's `settled` hold
 does today) and every top session then named has had a needs answer, so
 reads don't fan out per task before lineage places them. `waitsOnPerson` is removed. `Band.tsx` draws
@@ -321,8 +322,9 @@ under "Turn ended". The band shows "Reading needs..." until every tree has
 answered or failed once. A failed tree keeps its heading and waits with
 "This session's needs can't be read.", or with "Update koto to read them."
 after it when the status is `update_koto`. The count and the home view's
-line end with "· some can't be read" while any tree has failed or reports
-`unread`.
+line end with "· incomplete" while any tree has failed or reports `unread`,
+and otherwise with "· reading" or "· may be old" while koto is slow to answer
+for one (R13 of the PRD).
 
 The requirements are met as follows. Reads are scoped per tree and never
 workspace-wide. Needs from working sessions show beside needs from stopped

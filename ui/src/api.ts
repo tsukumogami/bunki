@@ -165,15 +165,23 @@ export function getSteps(fetchFn: Fetch, id: string): Promise<Result<Steps>> {
 
 // NeedsResult is a needs read's result. busy means both of the core's needs
 // slots were taken and it answered 503 at once; the read can be asked again.
-export type NeedsResult = Result<Needs> | { ok: false; reason: "busy" };
+// reading means koto is still at it (a 202), and a later ask gets its answer.
+export type NeedsResult = Result<Needs> | { ok: false; reason: "busy" | "reading" };
 
 export function needsPath(id: string): string {
   return `/api/tasks/${encodeURIComponent(id)}/needs`;
 }
 
 // getNeeds reads the open needs of a top session's tree.
-export function getNeeds(fetchFn: Fetch, id: string): Promise<NeedsResult> {
-  return readOrBusy<Needs>(fetchFn, needsPath(id), "bunki.needs/v1", FETCH_TIMEOUT_MS, true);
+export async function getNeeds(fetchFn: Fetch, id: string): Promise<NeedsResult> {
+  let reading = false;
+  const noting: Fetch = async (input, init) => {
+    const resp = await fetchFn(input, init);
+    reading = resp.status === 202;
+    return resp;
+  };
+  const r = await readOrBusy<Needs>(noting, needsPath(id), "bunki.needs/v1", FETCH_TIMEOUT_MS, true);
+  return reading ? { ok: false, reason: "reading" } : r;
 }
 
 // WaitResult is a wait read's result. busy means every one of the core's
