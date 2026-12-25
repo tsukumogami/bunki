@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Accepted
 problem: |
   A conversation reaches the page as items in which a run of tool calls is a
   count and a list of tool names. bunki-core reads each call's input and result
@@ -34,7 +34,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Draft
+Accepted
 
 ## Context and Problem Statement
 
