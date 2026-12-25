@@ -195,8 +195,8 @@ Words used below:
   - (a) the koto it runs is too old to announce, whether it was when bunki
     started or was put in place since: within 5 seconds;
   - (b) the place where changes are announced exists and can't be read, isn't the
-    kind of thing koto promises, or can't be written by the person running bunki:
-    within 5 seconds;
+    kind of thing koto promises, or can't be written by the person running bunki,
+    or koto fails to say where that place is: within 5 seconds;
   - (c) a read gives an answer that changed for another reason than time, and no
     announcement that could account for it came between the last read of the same
     thing and 10 seconds after this one: when those 10 seconds are over. An
@@ -253,6 +253,8 @@ Words used below:
   mode changed with niwa always moves that session's published state file, and
   the file is replaced whole. And a mode set with niwa reaches koto's record
   before niwa's command returns, in a workspace where koto answers for the mode.
+  The exception is a mode an agent sets where passing it on would take settings
+  from that agent's own environment; that one arrives as it does today.
   With a niwa that does neither, a mode set with niwa shows within 2 seconds of
   koto's record getting it, which may be much later, and R12's line isn't shown
   for it.
