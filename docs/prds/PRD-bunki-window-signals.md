@@ -70,6 +70,9 @@ hours.
   don't open it a second time to check.
 - As a developer following an open conversation, I want the step line above it to
   move on when the session's workflow does, so that I know where it stands.
+- As a developer with a stopped session in the list, I want the line under it to
+  say what it waits for now, and to change when I switch the session between
+  working alone and working with me, so that I know whether it's my turn.
 - As a person who leaves bunki open on a laptop over twenty stopped sessions, I
   want it to do no work while nothing changes, so that I never close it to save
   the battery.
@@ -84,16 +87,18 @@ hours.
 
 Words used below:
 
-- **The four kinds**: questions waiting on the person; the wait a stopped session
-  declared; a session's mode, which the window shows only through what it says
-  under a stopped session with nothing armed; and the workflow steps of an open
-  conversation.
+- **The four kinds**: questions waiting on the person; the wait declared by a
+  stopped session, or by the session that raised a shown question; a session's
+  mode, which the window shows only through what it says under a stopped session
+  with nothing armed; and the workflow steps of an open conversation.
+- **Shown**: in a window that's open, minimised or hidden windows included. With
+  no window open bunki reads none of the four kinds, as today.
 - **Change**: anything that makes koto's answer to one of bunki's reads of the
-  four kinds different, apart from an age or the time of the read.
+  four kinds different, apart from an age, the time of the read, or the end of a
+  lease that moves while the mode stays the same.
 - **Announce**: leave a sign, where any program on the computer can look at it
   without starting koto, that a change was made.
-- **Hearing**: bunki can look at that sign, and has no reason to believe a change
-  was made without one.
+- **Hearing**: none of the cases in R11 holds.
 
 ### What the window does
 
@@ -111,59 +116,70 @@ Words used below:
   koto runs in that session's folder, one just started included, within 2
   seconds of the command returning.
 - **R5. The two seconds and a slow koto.** R1 to R4 hold while bunki is hearing,
-  koto answers a read within 1 second and no more than 20 trees are shown. When
-  koto takes longer, a change shows within 1 second plus the time the reads it
-  needs take. When a change names a session bunki shows, the read of that
-  session's own tree goes first.
+  koto answers each read within 1 second and no more than 20 trees are shown.
+  When koto takes longer, a change that names a session bunki shows takes at most
+  1 second plus the time of the reads it needs. The tree of a named session is
+  read before the others. While bunki isn't hearing, R13's time holds instead.
 - **R6. Changes made by time alone.** When an answer turns because a moment
   passes (a lease on a mode ends, a person hasn't used a session for 15 minutes,
   a wait's clock time falls due), the window follows within 2 seconds of that
-  moment, though no command ran.
-- **R7. Quiet when nothing changes.** While none of the four kinds changes and
-  bunki is hearing, bunki starts no koto and no niwa process to look for them,
-  however many sessions are listed or have been waiting, except the slow check
-  of R8. Processes bunki starts for something else (niwa's listing and lineage
-  at most once a minute, the lease for a person who's present, held messages)
-  stay as they are and don't count.
+  moment, hearing or not and however slow koto is, though no command ran. koto's
+  answers already carry those times, so bunki needs nothing more for it.
+- **R7. Quiet when nothing changes.** While bunki is hearing, it starts koto or
+  niwa to look for the four kinds only: after an announcement; to show something
+  for the first time (a window or conversation opened, a session newly listed or
+  newly stopped, a question's raiser newly named); when the person presses
+  Refresh; again after a read that failed, as today or less often; for the reads
+  in R15; and for the slow check in R8. What bunki starts for something else
+  (niwa's listing and lineage at most once a minute, the lease for a person who's
+  present, held messages) stays as it is.
 - **R8. A slow check behind it.** While some window is open, bunki reads all it
-  shows of the four kinds again every 30 minutes, spread so that no more reads
-  run at once than for a change.
-- **R9. A busy store costs no more than today.** Changes to sessions no window
-  shows never make bunki start koto more often than its timers do today: at most
-  one read of a tree's questions, and one of a folder's steps, every 5 seconds.
-  Several changes close together are read once. A change made while a read runs
-  is followed by another read.
+  shows of the four kinds again once 30 minutes have passed since it last read
+  all of it.
+- **R9. A busy store costs no more than today.** At most two reads of each of the
+  four kinds run at once, four for waits. Several changes close together are
+  read once, and a change made while a read runs is followed by another read. An
+  announcement that names no session bunki shows starts a read of one tree's
+  questions, or one folder's steps, at most every 5 seconds.
 - **R10. What the window says stays.** The order, grouping, hold, merging and
   count of what waits on the person, every mark and its words, and when a
-  notification is sent stay as they are. Rules that rest on reads being repeated
-  are kept without the repeats: the raiser of a shown question can be read for as
+  notification is sent stay as they are. Four rules that rest today on reads
+  being repeated are kept without the repeats: the raiser of a shown question can be read for as
   long as the question is shown, a question's age keeps counting, and an answer
-  isn't called old only because nothing has changed since.
+  isn't called old only because nothing has changed since, and a notification is
+  sent for a question found by any read.
 
 ### When bunki can't hear
 
 - **R11. bunki knows it can't hear.** bunki isn't hearing in each of these
   cases, and finds out within the time given:
-  - (a) the koto it runs is too old to announce, or was replaced by one that is:
-    5 seconds after the replacement;
-  - (b) the place where changes are announced can't be read, isn't what koto
-    promises, or can't be written by koto: 5 seconds;
-  - (c) a read finds a change that nothing announced within 10 seconds of the
-    read: at once. It covers a session that runs an older koto than bunki does.
-- **R12. The window says so.** While bunki isn't hearing, the "Waiting on you"
-  heading ends in "may be old", and one line in the window says: "bunki can't hear
-  about changes from koto. Questions, waits and workflow steps may be out of
-  date." In case (a) it adds "Update koto to fix this." In case (c) it adds "A
-  session is using an older koto." What was last read stays on the page.
-- **R13. It asks slowly instead.** While it isn't hearing, bunki reads each of
-  the four kinds about once a minute, and no more often, for what the window
-  shows. The person's Refresh reads them at once.
+  - (a) the koto it runs is too old to announce, whether it was when bunki
+    started or was put in place since: within 5 seconds;
+  - (b) the place where changes are announced exists and can't be read, isn't the
+    kind of thing koto promises, or can't be written by the person running bunki:
+    within 5 seconds;
+  - (c) a read gives an answer that changed for another reason than time, and no
+    announcement that could account for it came between the last read of the same
+    thing and 10 seconds after this one: when those 10 seconds are over. It
+    covers a session that runs an older koto than bunki does.
+- **R12. The window says so.** While bunki isn't hearing, one line in the window
+  says: "bunki can't hear about changes from koto. Questions, waits and workflow
+  steps may be out of date." In case (a) it adds "Update koto to fix this." In
+  case (c) it adds "A session may be using an older koto." The "Waiting on you"
+  heading ends in "may be old", unless it already ends in "incomplete" or
+  "reading", which come first as they do today. What was last read stays on the
+  page.
+- **R13. It asks slowly instead.** While it isn't hearing, bunki reads each thing
+  shown once every 60 seconds, counted from the end of the last read of it, so a
+  change shows within 70 seconds while koto answers as in R5. The person's
+  Refresh reads at once.
 - **R14. It comes right by itself.** When the reason in (a) or (b) is gone, bunki
   hears again within 5 seconds, reads everything it shows, and takes the line
   away once those reads have answered, with nothing restarted. In case (c) the
   line goes once 30 minutes have passed with every change found announced.
 - **R15. Doubt means reading again.** bunki reads everything it shows once when
-  it starts, when the computer wakes from sleep, and when the signs it was
+  it starts, when the time of day has moved more than 5 seconds, either way, from
+  what bunki expected (the computer woke from sleep, or its clock was set), and when the signs it was
   following were cut short, replaced or can't be understood. None of these by
   itself makes R12's line show.
 - **R16. A read that fails is still said where it is today.** Each of the four
@@ -175,11 +191,13 @@ Words used below:
 
 - **R17. koto announces every change.** Every koto command that makes a change on
   this computer announces it, after the last thing it writes and before it
-  returns, whether it ends well or with an error. It covers sessions that are
+  returns, whether it ends well or with an error. A command that brings records
+  from another computer into this one's store is one of them. It covers sessions that are
   created, renamed, replaced, removed or pruned, decisions copied from another
   session, records repaired later, and a mode written while reading one. A change
   to a file that leaves every answer the same, such as renewing a lease, needn't
-  be announced. A failed announcement never fails or slows the command.
+  be announced. An announcement that fails never changes a command's result, and
+  no command waits on another program to announce.
 - **R18. koto says whether it announces and where.** One koto command, which
   writes nothing, says that this koto announces changes, in what version of the
   format, and where, so that bunki holds no path of koto's by heart. An
@@ -190,106 +208,139 @@ Words used below:
   mode changed with niwa always moves that session's published state file, and
   the file is replaced whole. And a mode set with niwa reaches koto's record
   before niwa's command returns, in a workspace where koto answers for the mode.
+  With a niwa that does neither, a mode set with niwa shows when it does today,
+  and R12's line isn't shown for it.
 - **R20. The asks are general.** Each ask is written for any reader and names no
   bunki behaviour. bunki's part that depends on an ask starts only once the
-  repository's maintainer has accepted it.
+  repository's maintainer has accepted it in the issue that holds it. If koto
+  refuses, this feature isn't built as written and comes back to its
+  requirements. If niwa refuses, only the second half of R3 is dropped.
 
 ### Non-functional
 
 - **R21. Looking is cheap.** What bunki-core does to notice changes, on 50 listed
-  sessions with none changing, stays under 1% of one processor core on average,
-  as the record's own requirement says, this feature's looks included.
+  sessions with none changing, takes under 1% of one processor core on average.
+  That is one limit for all its looks together, the record's own and this
+  feature's.
 - **R22. bunki stays a reader.** bunki writes, shortens or removes nothing in
   koto's or niwa's folders for this, follows no link out of them, adds no module
   outside the standard library, and shows no text it found in an announcement.
-- **R23. Delivered in steps.** Each step passes every check the repository has
-  then. With a koto that doesn't announce, a step before the last leaves bunki
-  working as it did.
+- **R23. Delivered in steps.** The work can land as several pull requests, each
+  of which passes every check the repository has then. Until the pull request
+  that takes the timers for questions and steps away, bunki works as it did with
+  any koto.
 - **R24. Earlier bounds are amended.** The documents that set a cycle or a 10
   second bound for questions and steps say what replaced it.
 
 ## Acceptance Criteria
 
-"Fake koto" is the repository's scripted one, whose log counts every start.
-"Announce" in a criterion with the fake koto means the fake writes what the design
-says a koto announces.
+"Fake koto" and "fake niwa" are the repository's scripted ones, whose logs count
+every start. The fake koto announces, unless a criterion says otherwise, by
+leaving what the design says koto leaves. "The line" is R12's sentence. Time in a
+criterion with fakes is the test's own clock: moving it on step by step isn't a
+jump, and a jump is moving it at once.
 
-- [ ] AC1 (R1, R3, R4). With a real koto that announces, in a throwaway home: a
-  question raised for the person, one passed up to them, a mode set with koto on
-  a stopped session with nothing armed, and a workflow started and moved on in an
-  open conversation's folder each show in the window within 2 seconds of the
-  command returning. The question answered, settled or withdrawn from a terminal
-  leaves the list and the count within 2 seconds.
-- [ ] AC2 (R2). With the same koto, a wait declared and one cleared on a stopped
-  session each show within 2 seconds, and so does the end of a wait on another
-  session when that session finishes, and of a wait on a question when it's
-  answered.
-- [ ] AC3 (R5). With 20 trees and a fake koto that takes 0.5 seconds a read, an
-  announced question naming a session of any one tree shows within 2 seconds.
-  With one that takes 4 seconds, it shows within 5.
-- [ ] AC4 (R6). A mode lease that ends and a wait on a clock time that falls due
-  each change the window within 2 seconds of the moment, with no announcement.
-- [ ] AC5 (R7). With 20 sessions listed, 10 of them stopped and 5 waiting, two
-  conversations open and nothing changing for 10 minutes, the fakes' logs show
-  no koto read of questions, waits, modes or steps, and no niwa run but the
-  listing and lineage, each at most once a minute for a workspace.
-- [ ] AC6 (R8). With the clock moved on 30 minutes, each kind shown is read once
-  more, and at most two question reads run at once.
-- [ ] AC7 (R9). With 100 announcements in 10 seconds for sessions no window
-  shows, the fake koto's log shows no tree's questions and no folder's steps read
-  more than 3 times. An announcement that comes while a read of the same thing
-  runs is followed by one more read, and what that read answers is shown.
-- [ ] AC8 (R10). The existing tests of order, hold, merging, count, words and
-  notifications pass with only their timing changed. With nothing changing for
-  10 minutes, the stop mark of a shown question's raiser is still told, the
-  question's age has gone up, and no heading says "may be old".
-- [ ] AC9 (R11, R12). With bunki running, replacing the fake koto with one that
-  doesn't announce makes the line and its "Update koto to fix this." show within
-  5 seconds, while the questions last read stay. Making the place unreadable,
-  putting a link or a folder there, or making it read-only does the same without
-  that addition.
-- [ ] AC10 (R11, R12). A question, a wait or a step that changes with no
-  announcement, found by a read bunki makes for another reason, makes the line
-  show with "A session is using an older koto."
-- [ ] AC11 (R13). While the line shows, a change made with no announcement shows
-  within 70 seconds, no kind is read more than once in 55 seconds for one session,
-  tree or folder, and Refresh reads at once.
-- [ ] AC12 (R14). After AC9, putting the announcing koto or the place back takes
-  the line away within 5 seconds plus the time the reads take, and a question
-  raised in between shows, with no restart. After AC10, the line goes 30 minutes
-  after the last change found with no announcement.
-- [ ] AC13 (R15). Each of these makes one read of everything shown and no line:
-  bunki-core starting, the clock jumping by more than 5 seconds, and the signs
-  being emptied, removed and made again, replaced by another file, or holding a
-  line that can't be read.
-- [ ] AC14 (R16). With a fake koto that fails one kind of read, the page says
-  what it says today for that kind, whether bunki hears or not, and a step whose
-  read fails isn't kept on the page.
-- [ ] AC15 (R17). In koto's own tests, each of these leaves an announcement that
-  can be read once the command has returned, and after which the matching read
-  gives the new answer: a question raised, answered, settled, withdrawn, passed
-  up and repaired; a wait set, cleared, replaced and ended by the session going
-  on; a mode set, leased, released and written by a read; a session created,
-  moved to another state, finished, renamed, replaced, removed and pruned; an
-  anchor closed. A command refused after it had written announces too. With the
-  place unwritable, the command's result and exit code are the same.
-- [ ] AC16 (R18). The koto command that says where changes are announced leaves
-  the store as it was, and a search of what's announced in AC15 finds no text of
-  a question or an answer.
-- [ ] AC17 (R19). niwa's published guide states the promise about the state file,
-  with a test that `niwa mode set` moves it. After `niwa mode set` returns in a
-  workspace whose mode question koto answers, koto's own read gives the new mode.
-- [ ] AC18 (R20). A search for "bunki" in koto's and niwa's repositories after
-  these changes finds nothing the changes added, and each ask is accepted in
-  writing before bunki's step that needs it is merged.
-- [ ] AC19 (R21). The repository's idle benchmark covers this feature's looks and
-  fails above 1% of a core.
-- [ ] AC20 (R22). The repository's guard checks and its trace of what bunki-core
-  opens pass, with no write under koto's or niwa's folders, and an announcement
-  holding odd names or control characters puts none of them on the page.
-- [ ] AC21 (R23, R24). Before the last step, the window with a koto that doesn't
-  announce passes the tests it passed before. The questions and step-line
-  requirements each say which of their bounds this feature replaced.
+- [ ] AC1 (R1). With a real koto that announces, in a throwaway home: a question
+  raised for the person, and one passed up to them, each show within 2 seconds of
+  the command returning. One answered, one settled, one withdrawn and one passed
+  on to somebody else each leave the list and the count within 2 seconds.
+- [ ] AC2 (R2, R3, R4). With the same koto, each of these shows within 2 seconds
+  of the command returning: a wait declared and one cleared on a stopped session;
+  the end of a wait on another session, when that session finishes; the end of a
+  wait on a question, when it's answered; a mode set with koto on a stopped
+  session with nothing armed; a workflow started, and one moved to another step,
+  in an open conversation's folder.
+- [ ] AC3 (R3, R19). With a koto and a niwa that both do what's asked of them, a
+  mode set with `niwa mode set` on such a session shows within 2 seconds of the
+  command returning. With a niwa that doesn't, it shows when it did before, and
+  the line doesn't show.
+- [ ] AC4 (R5). With 20 trees and a fake koto that takes 0.5 seconds a read, an
+  announced question naming a session of any one tree shows within 2 seconds,
+  and so does each of three announced together in three trees. With a fake that
+  takes 4 seconds, one shows within 5. One that names no session bunki knows shows
+  within the time it takes to read all 20 trees two at a time, plus 5 seconds.
+- [ ] AC5 (R6). A lease on a mode that ends, a person's last use of a session
+  reaching 15 minutes and a wait's clock time falling due each change the window
+  within 2 seconds of the moment, with no announcement, and none makes the line
+  show.
+- [ ] AC6 (R7). With 20 sessions listed, 10 stopped and 5 of those waiting, two
+  conversations open, two questions shown and nobody touching the window, 10
+  minutes start no koto at all apart from the lease of a person who's present,
+  and no niwa but the listing and each workspace's lineage at most once a minute.
+- [ ] AC7 (R8, R9). In AC6's set-up, the 31st minute after the last full read has
+  each thing shown read once more, with never more than two reads of a kind
+  running, four for waits. With no window open, nothing is read then.
+- [ ] AC8 (R9). With 100 announcements in 10 seconds that name no session a
+  window shows, no tree's questions and no folder's steps are read more than 3
+  times. An announcement that comes while a read of the same thing runs is
+  followed by one more read, and the page shows that read's answer.
+- [ ] AC9 (R10). The repository's tests of the band, the needs list, raisers,
+  waits, modes, steps and notifications pass. Those whose subject is the timer
+  are the only ones changed, and the pull request lists each with what replaced
+  it. After 10 minutes with nothing changing, the page still tells whether a
+  shown question's raiser is stopped on it, the question's age has gone up by 10
+  minutes, and the heading doesn't end in "may be old".
+- [ ] AC10 (R11, R12). Both when bunki starts with a fake koto that doesn't
+  announce and within 5 seconds of one being put in place while it runs, the
+  line shows with "Update koto to fix this.", the heading ends in "may be old",
+  and the questions last read stay. With a tree that can't be read the heading
+  ends in "incomplete" instead.
+- [ ] AC11 (R11, R12). Taking away the permission to read the place, taking away
+  the permission to write it, and putting something there that the design says
+  isn't valid each show the line, with no addition, within 5 seconds.
+- [ ] AC12 (R11). A step that changed with no announcement, found when the person
+  presses Refresh, shows at once, and the line shows 10 seconds later with "A
+  session may be using an older koto." The line doesn't show when the
+  announcement comes 5 seconds after that read, when only a lease's end moved, or
+  when a read found nothing changed.
+- [ ] AC13 (R13). While the line shows, a question raised with no announcement
+  shows within 70 seconds, no thing is read twice within 60 seconds, and Refresh
+  reads at once.
+- [ ] AC14 (R14). After AC10 and after each case of AC11, putting things back
+  makes bunki read everything it shows within 5 seconds. A question raised in
+  between shows, and the line goes when those reads have answered and not before,
+  with no restart. After AC12, the line goes 30 minutes after the last change
+  found with no announcement.
+- [ ] AC15 (R15). Each of these makes one read of everything shown and no line:
+  bunki-core starting, a jump of the clock of 6 seconds forward, one of 6 seconds
+  back, and the announcements bunki had followed being cut short, removed, put
+  back as a new file, or followed by one whose kind bunki doesn't know.
+- [ ] AC16 (R16). For each of the four kinds, the existing test of its failed read
+  passes while hearing and while not. A step whose read fails isn't kept.
+- [ ] AC17 (R17). In koto's own tests, once each of these commands has returned
+  there's an announcement that wasn't there before, and a read made after it gives
+  the new answer: a question raised, answered, settled, withdrawn, passed up,
+  copied into another session and repaired; a wait set, cleared, replaced and
+  ended by its session going on; a mode set, leased, released and written by a
+  read; a session created, moved to another state, finished, renamed, replaced,
+  removed and pruned; an anchor closed; records pulled from a shared store. A
+  command refused after it had written announces too. With the place unwritable,
+  each command's output on stdout and exit code are the same.
+- [ ] AC18 (R18). koto's command prints the place and the version of the format,
+  and leaves every file of the store as it was. bunki finds the announcements in
+  a store whose place that command moved. A search of everything AC17 announced
+  finds none of the words of its questions and answers.
+- [ ] AC19 (R19). niwa's published guide states the promise, and niwa's tests show
+  that `niwa mode set` replaces the state file with a new one. After it returns in
+  a workspace whose mode question koto answers, koto's own read gives the new
+  mode.
+- [ ] AC20 (R20). Neither the change nor the ask in koto's and niwa's repositories
+  holds the word "bunki", outside a line that says who asked, and the pull
+  request for each of bunki's parts that needs an ask links the issue where a
+  maintainer accepted it.
+- [ ] AC21 (R21). A benchmark of an idle bunki-core with 50 listed sessions, 20 of
+  them stopped, covers every look it makes, and a test fails when its processor
+  time is 1% of one core or more, averaged over the looks of one minute.
+- [ ] AC22 (R22). The repository's guard checks pass, among them the one on modules
+  and the trace of files bunki-core opens, with no write under koto's or niwa's
+  folders. A link in the place of the announcements isn't followed. An
+  announcement whose session name holds a slash, a newline, a control character
+  or 10,000 letters puts none of it on the page and makes bunki open no other
+  file.
+- [ ] AC23 (R23, R24). Every pull request of this work passes the repository's
+  checks when it's merged. Before the one that takes the timers away, bunki's
+  tests pass unchanged with a fake koto that doesn't announce. The questions and
+  step-line requirements each say which of their bounds this feature replaced.
 
 ## Out of Scope
 
