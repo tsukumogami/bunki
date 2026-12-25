@@ -289,7 +289,11 @@ answer differently, or a minute after the last run. Once a second it looks at
 `.niwa-lineage` in each workspace (the last for the lineage alone), and at the
 harness's status records and the listed sessions' job state files: a record of a
 session niwa hasn't listed has one listing run, a job state that came, went or
-names the session differently another. A clock that jumped is a sign too. A run only a
+names the session differently another. A file dated up to 50 milliseconds
+(`clockLag`) before a run began counts as written after it, since Linux dates
+files by a clock that's a little behind; without that, a session's record could
+pass for one the listing had left out, and niwa wasn't asked again for a minute.
+It costs a record one more listing at most. A clock that jumped is a sign too. A run only a
 sign asks for starts 2 seconds or more after the last one ended; what bunki
 itself did and a make's end don't wait for that. The folder looks are one
 goroutine per place, since a look at a volume that doesn't answer never returns;
