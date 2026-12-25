@@ -228,13 +228,13 @@ The page still reads the routes after this step, not the store.
 **Goal**: Add `koto.go` with the waits and the modes: each read is set off by a sign that its answer may have changed, and the loop and the old routes take koto's slots from one place.
 
 **Acceptance Criteria**:
-- [ ] Over ten idle minutes with every session covered by an interest, no koto process runs for a wait or a mode.
+- [ ] Over ten idle minutes with every session covered by an interest and no failed read, no koto process runs for a wait or a mode.
 - [ ] A table test has one row for each sign that a stopped session's wait may have changed, and each row sets off exactly one read of that wait, whose answer changes one entry. The rows are: the session's status record changing; its job state changing; bunki-core's cold start; a window coming to show the workspace; a listing that first names a session already stopped; a session the wait names stopping; one starting; one ending; a clock time in the wait falling due; the wait pointer moving; the log of the koto session last named moving; and a person opening the session when the answer is over a minute old. Opening it when the answer is younger sets off none. The rows for the tree's needs, a message, Refresh and a held stop come with steps 8, 10, 11 and 12.
 - [ ] A read whose sign moved while it ran is run again, and its first answer isn't kept. After two in a row were thrown away the third is kept, so a log that moves all the time can't keep every answer from showing, and another read always follows it: once the log stops moving, the entry ends on the right answer. A test moves the log through three reads, stops, and finds the last answer in the entry.
 - [ ] A mode that turns because a person last used the session 15 minutes ago turns at that moment on the fake clock, with no koto and no niwa run. The person using the session again moves the moment.
 - [ ] bunki's own renewal of its lease on a session, which changes only the lease in the mode file, starts no mode read, checked over ten minutes of renewals while a person is there. koto's answers to them differ in `read_at` too, and that doesn't count as a change. The lease's first take, its release, and a renewal that finds anything else in the file changed each start one.
 - [ ] A new anchor in the session's family starts a mode read, and a move of an older anchor's mode doesn't.
-- [ ] A failed read marks the entry as unreadable at the first failure, is tried again after 5, 10 and 30 seconds, and then waits for a sign. When koto answers again after failing, it's tried once more.
+- [ ] A failed read marks the entry as unreadable at the first failure, is tried again 5, 10, 30 and 60 seconds after each failure in a row, then every 5 minutes until it succeeds. A sign starts it over from 5 seconds. What another read does changes nothing, and only sessions a window shows are read. A test goes through every order of a break and its end, overlapping reads included, and counts what the retries cost.
 - [ ] A koto session's name from a wait answer is held to koto's name form before it's part of a path. A name with a separator, or off the form in any other way, is never looked at. No file under koto's folder is opened, and the folder isn't listed.
 - [ ] With the old routes and the loop both asking, at most four waits and two modes run at once in total, held by a test that counts koto's processes.
 - [ ] A session no interest covers has nothing asked of koto. With no feed yet, nothing here runs outside tests.
@@ -360,7 +360,7 @@ Until step 6 is merged, this step is built on top of its branch and its pull req
 - [ ] End to end on the stream, a reply arrives within 2 seconds. The same limit holds with six readers on six workspaces, and with 20 windows named, each gets every change. The limits for a stop come with step 12. The check that a sent message arrives within 1 second moved to step 10, which comes after this one: this step doesn't show it, and its pull request says so.
 - [ ] While six readers are receiving changes, a send, a selection and an answered request each reach bunki-core within 1 second.
 - [ ] The benchmark from step 5, run again with every look in place on 50 unchanged sessions, stays under 1% of one processor core.
-- [ ] Over ten idle minutes, with a feed open and every session covered, no niwa or koto process runs for state or turns, listing runs at most ten times in all, and lineage at most ten times per workspace.
+- [ ] Over ten idle minutes, with a feed open, every session covered and no failed read, no niwa or koto process runs for state or turns, listing runs at most ten times in all, and lineage at most ten times per workspace.
 - [ ] With three windows on one workspace, the count of niwa and koto processes over five minutes is within one per question of the count with one window.
 - [ ] A feed or an interest without the credential, or from another origin, is refused. A 33rd feed is answered 503. An interest over 20 windows or 64 KiB is refused. A 33rd open conversation reads as busy and is read with no click when a place is free.
 - [ ] The stream's tests cover a conversation that gains an item, one whose middle changes, a new whole commit, a second window with an earlier start, an entry dropped and made again, a start that names another record, and a reader that fell behind.
@@ -370,7 +370,7 @@ Until step 6 is merged, this step is built on top of its branch and its pull req
 - [ ] When a feed ends, what its windows had open counts as open for 15 seconds more. A new feed inside them that names the same conversation keeps it open throughout.
 - [ ] A closed window's place is given up at once, and needs, steps and conversations no window covers stop being read 30 seconds later. The wait and mode answers of a workspace no window shows are dropped then too, and a window that shows it again gets none until koto has answered anew.
 - [ ] Every kind of line the feed writes is checked against `schema/bunki.feed.v1.json`.
-- [ ] `POST /api/refresh` runs a listing and a lineage read of the workspace and reads the open session's wait again.
+- [ ] `POST /api/refresh` runs a listing and a lineage read of the workspace and reads the open session's wait again. It's also a sign for each failed wait or mode read of the sessions that window shows, so nobody has to wait out the 5 minutes between tries. Pressed again and again, it starts no second read of a session while one is under way.
 
 **Dependencies**: Blocked by <<ISSUE:8>>, <<ISSUE:9>>
 
