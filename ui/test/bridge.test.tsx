@@ -10,6 +10,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
+import { NEEDS_CYCLE_MAX_MS } from "../src/needsPoll";
 import { NOTIFICATIONS_OFF, type Batch, type Bridge } from "../src/notify";
 import type { Need, TaskEntry, WaitDoc } from "../src/types";
 import { WAIT_CYCLE_MS } from "../src/waits";
@@ -118,8 +119,9 @@ interface Page {
 // withPage renders App with bridge against a fake core listing tasks: top
 // at the root of the window's workspace, r below it at its turn on the
 // need, and one session of another workspace the window filters out.
+// While slow says so, top's needs are still being read (a 202).
 // The test's timers are mocked once, by mockTimers, before the first page.
-async function withPage(t: TestContext, bridge: FakeBridge, body: (page: Page) => Promise<void>): Promise<void> {
+async function withPage(t: TestContext, bridge: FakeBridge, body: (page: Page) => Promise<void>, slow: () => boolean = () => false): Promise<void> {
   const asked: string[] = [];
   const page = {
     asked,
@@ -164,8 +166,10 @@ async function withPage(t: TestContext, bridge: FakeBridge, body: (page: Page) =
       .filter((e) => e.localName === "section" && e.getAttribute("aria-label") === "Waiting on you")
       .flatMap((band) => elements(band).filter((e) => e.localName === "p"))
       .map((e) => e.textContent);
+  const answered = withNeeds(fetchFn, (id) => (id === "top" ? [NEED] : undefined));
+  const withSlow: Fetch = async (input, init) => (input === "/api/tasks/top/needs" && slow() ? new Response(null, { status: 202 }) : answered(input, init));
   await act(async () => {
-    root.render(<App fetchFn={withNeeds(fetchFn, (id) => (id === "top" ? [NEED] : undefined))} workspace={workspace} bridge={bridge} />);
+    root.render(<App fetchFn={withSlow} workspace={workspace} bridge={bridge} />);
   });
   try {
     await settle();
@@ -219,6 +223,34 @@ test("at the end of each wait cycle the page sends a snapshot of the band it dre
     await page.tick(WAIT_CYCLE_MS);
     assert.equal(page.bridge.observed.length, 2, "a whole snapshot each cycle, not a change");
   });
+});
+
+test("a need koto was slow to list shows and goes out in the snapshot once its read has ended, and stays through the next slow one", async (t) => {
+  mockTimers(t);
+  let slow = true;
+  await withPage(
+    t,
+    new FakeBridge(),
+    async (page) => {
+      const shown = () => page.container.textContent.includes(NEED.text);
+      await page.tick(WAIT_CYCLE_MS);
+      assert.equal(shown(), false);
+      assert.ok(page.lines().includes("Some sessions' questions are still being read."), "neither nothing waiting nor a failure");
+      assert.deepEqual(page.bridge.observed.flatMap((b) => b.needs), []);
+      // The read has ended, and the next request gets its answer.
+      slow = false;
+      await page.tick(NEEDS_CYCLE_MAX_MS);
+      assert.equal(shown(), true);
+      await page.tick(WAIT_CYCLE_MS);
+      assert.deepEqual(page.bridge.observed.at(-1)?.needs.map((n) => n.identity), [IDENTITY]);
+      slow = true;
+      await page.tick(NEEDS_CYCLE_MAX_MS);
+      await page.tick(WAIT_CYCLE_MS);
+      assert.equal(shown(), true, "a second slow read leaves the first one's needs");
+      assert.deepEqual(page.bridge.observed.at(-1)?.needs.map((n) => n.identity), [IDENTITY]);
+    },
+    () => slow,
+  );
 });
 
 test("a click on a notification selects the session it names", async (t) => {

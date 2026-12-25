@@ -6,7 +6,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { getNeeds, needsPath, type Fetch, type NeedsResult } from "../src/api";
 import { arrange, needsBand, needsTops, railOrder, type LineageByRoot, type NeedsBand, type NeedsByTop, type RootLineage, type TreeNode, type TreeRead } from "../src/lineage";
-import { NEEDS_CYCLE_MAX_MS, NEEDS_CYCLE_MS, NEEDS_IN_FLIGHT, NEEDS_RETRY_MS, NeedsPoller, treeRead, type Clock } from "../src/needsPoll";
+import { NEEDS_CYCLE_MAX_MS, NEEDS_CYCLE_MS, NEEDS_IN_FLIGHT, NEEDS_OLD_MS, NEEDS_RETRY_MS, NeedsPoller, treeRead, type Clock } from "../src/needsPoll";
 import type { Need, Needs, TaskEntry } from "../src/types";
 
 const WS = "/ws";
@@ -166,7 +166,25 @@ test("counted and empty say whether the count shows and whether nothing waits", 
   const one = band(tasks, [], new Map([["a", ok(need("n", 3))]]));
   assert.deepEqual([one.counted, one.empty], [true, false]);
   const failed = band(tasks, [], new Map<string, TreeRead>([["a", { state: "failed" }]]));
-  assert.deepEqual([failed.count, failed.counted, failed.empty], [0, true, false], "a failed read shows the count with its ending");
+  assert.deepEqual([failed.count, failed.counted, failed.empty], [0, false, false], "a failed read is neither a count of 0 nor nothing waiting");
+});
+
+test("the state says the first that holds of a failed read, a first read still going and an old answer", () => {
+  const tasks = [task("a"), task("b"), task("c", { created: ago(1) }), task("d", { created: ago(2) })];
+  const old: TreeRead = { state: "ok", needs: [need("n", 3)], unread: false, familyUnread: false, held: "slow" };
+  const reads = new Map<string, TreeRead>([["a", { state: "failed" }], ["b", { state: "reading" }], ["c", old], ["d", ok(need("m", 1))]]);
+  for (const [state, without] of [["some_unreadable", "a"], ["some_reading", "b"], ["some_old", "c"], ["read", ""]] as const) {
+    const b = band(tasks.filter((x) => reads.has(x.id)), [], reads);
+    assert.equal(b.state, state);
+    assert.equal(b.counted, true, "one tree's trouble never hides the others' needs");
+    assert.deepEqual(shape(b), without === "" ? [["d", "need m"]] : [["c", "need n"], ["d", "need m"]], "a slow read isn't a failed one");
+    reads.delete(without);
+  }
+  // With nothing found, a slow read is never a 0 nor nothing waiting.
+  for (const read of [{ state: "reading" }, { ...old, needs: [] }] as TreeRead[]) {
+    const b = band([task("a")], [], new Map([["a", read]]));
+    assert.deepEqual([b.counted, b.empty], [false, false]);
+  }
 });
 
 test("one koto identity in two trees' answers with no listed raiser counts once, under the tree that comes first", () => {
@@ -239,12 +257,12 @@ test("a failed, update_koto or unread tree keeps its harness waits and makes the
   assert.equal(unread.state, "some_unreadable");
 
   // An unread or failed tree with nothing open isn't in the band; only the
-  // count's ending says some can't be read.
+  // heading says something is incomplete.
   for (const read of [{ state: "ok", needs: [], unread: true, familyUnread: false }, { state: "failed" }, { state: "update_koto" }] as TreeRead[]) {
     const empty = band([task("top")], [], new Map<string, TreeRead>([["top", read]]));
     assert.deepEqual(shape(empty), []);
     assert.equal(empty.count, 0);
-    assert.equal(empty.counted, true);
+    assert.deepEqual([empty.counted, empty.empty], [false, false]);
     assert.equal(empty.state, "some_unreadable");
   }
 });
@@ -255,7 +273,7 @@ test("a tree koto read only as the session's own is read, not unreadable: counte
   const own = band(tasks, links, new Map<string, TreeRead>([["top", { state: "ok", needs: [need("n", 1)], unread: false, familyUnread: true }]]));
   assert.deepEqual(shape(own), [["top", "wait child", "need n"]]);
   assert.equal(own.count, 2);
-  assert.equal(own.state, "read", "the count doesn't end with some can't be read");
+  assert.equal(own.state, "read", "the count has no ending");
   assert.equal(own.trees[0]?.familyUnread, true);
   assert.equal(own.trees[0]?.failed, false);
 
@@ -498,7 +516,82 @@ test("treeRead keeps ok, update_koto and failed apart, and a document for anothe
   assert.equal(read.state === "ok" ? read.needs[0]?.need_kind : undefined, "ask", "a kind the page doesn't know reads ask");
 });
 
-test("getNeeds asks for the session's own path and reads a 503 as busy", async () => {
+test("a first read that's slow, or finds no slot twice, reads as reading until it answers; one that failed stays failed", async () => {
+  const clock = new FakeClock();
+  const reads = new FakeReads();
+  const { p, last } = poller(reads, clock);
+  p.start();
+  p.setTops(["a", "b"]);
+  await flush();
+  reads.answer("a", { ok: false, reason: "reading" });
+  reads.answer("b", { ok: false, reason: "busy" });
+  await flush();
+  assert.deepEqual(last().get("a"), { state: "reading" });
+  assert.equal(last().get("b"), undefined, "b is asked again before anything is said");
+  await clock.advance(NEEDS_RETRY_MS);
+  reads.answer("b", { ok: false, reason: "busy" });
+  await flush();
+  assert.deepEqual(last().get("b"), { state: "reading" });
+
+  // The next cycle a's need comes, and b's read ends at its limit.
+  await clock.advance(NEEDS_CYCLE_MAX_MS);
+  reads.answer("a", doc("a", { needs: [need("n", 3)] }));
+  reads.answer("b", doc("b", { status: "unreadable" }));
+  await flush();
+  assert.deepEqual(last().get("a"), ok(need("n", 3)));
+  assert.deepEqual(last().get("b"), { state: "failed" });
+  await clock.advance(NEEDS_CYCLE_MAX_MS);
+  reads.answer("b", { ok: false, reason: "reading" });
+  await flush();
+  assert.deepEqual(last().get("b"), { state: "failed" }, "a new try doesn't take back what the last one said");
+  p.stop();
+});
+
+test("a later read that's slow keeps the last needs, and marks them old only once they're over 20 seconds old", async () => {
+  assert.equal(NEEDS_OLD_MS, 20_000);
+  const clock = new FakeClock();
+  const reads = new FakeReads();
+  const { p, last } = poller(reads, clock);
+  p.start();
+  p.setTops(["a"]);
+  await flush();
+  const fresh = ok(need("n", 3));
+  reads.answer("a", doc("a", { needs: [need("n", 3)] }));
+  await flush();
+  const answeredAt = clock.now;
+  // Each cycle's request ends still reading.
+  let marked = false;
+  while (!marked) {
+    assert.ok(clock.now - answeredAt < 2 * NEEDS_OLD_MS, "the page stopped asking");
+    await clock.advance(1000);
+    if (!reads.pending().includes("a")) {
+      continue;
+    }
+    reads.answer("a", { ok: false, reason: "reading" });
+    await flush();
+    marked = clock.now - answeredAt >= NEEDS_OLD_MS;
+    assert.deepEqual(last().get("a"), marked ? { ...fresh, held: "slow" } : fresh, `${clock.now - answeredAt} ms after the last answer`);
+  }
+  assert.ok(clock.now - answeredAt < NEEDS_OLD_MS + NEEDS_CYCLE_MAX_MS, "said within a cycle of the 20 seconds");
+
+  // A failed read says so at once, and an answer clears both.
+  await clock.advance(NEEDS_CYCLE_MAX_MS);
+  reads.answer("a", { ok: false, reason: "failed" });
+  await flush();
+  assert.deepEqual(last().get("a"), { ...fresh, held: "failed" });
+  await clock.advance(NEEDS_CYCLE_MAX_MS);
+  reads.answer("a", { ok: false, reason: "reading" });
+  await flush();
+  assert.deepEqual(last().get("a"), { ...fresh, held: "failed" }, "still what the last read that ended said");
+  await clock.advance(NEEDS_CYCLE_MAX_MS);
+  reads.answer("a", doc("a", { needs: [need("n", 9)] }));
+  await flush();
+  assert.deepEqual(last().get("a"), ok(need("n", 9)));
+  p.stop();
+});
+
+test("getNeeds asks for the session's own path and reads a 503 as busy and a 202 as reading", async () => {
+  assert.deepEqual(await getNeeds(async () => new Response(null, { status: 202 }), "a"), { ok: false, reason: "reading" });
   let asked = "";
   const fetchFn: Fetch = async (input) => {
     asked = input;

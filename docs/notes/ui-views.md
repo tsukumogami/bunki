@@ -19,9 +19,16 @@ its end, so one a cycle didn't reach goes first in the next, and it's never
 marked failed for that. A cycle lasts four times as long as its reads took,
 at least 5 seconds (`NEEDS_CYCLE_MS`) and at most 7 (`NEEDS_CYCLE_MAX_MS`),
 since each read runs koto over the whole session store: few trees are read
-every 5 seconds, many less often (bunki#215). A busy answer changes nothing; a failed or
+every 5 seconds, many less often (bunki#215). A busy answer is asked again
+once in its cycle. A second one, a 202 (koto is still reading, bunki#358), or
+no answer within the page's 4 seconds (bunki-core can wait for niwa's listing
+before its own 3 seconds begin) leaves a session with no answer yet `reading`,
+and marks a last good answer that came over 20 seconds ago (`NEEDS_OLD_MS`)
+`held: "slow"`. With a few sessions a koto that takes 5 seconds answers more
+often than that; with about nine or more, which share the two slots, the mark
+can come and go. A failed or
 `update_koto` read keeps the last good answer, marked `held`, and a partial
-one the last whole read's needs, so a read's trouble never moves a row
+one the last whole read's needs, so a read's trouble takes no row away
 (bunki#178). bunki-core answers a needs request from the last task-list
 read that gave a list while it's at most `RecentList` (10 s) old and no list
 read failed and niwa answered no removal since, rather than
@@ -64,11 +71,22 @@ isn't drawn, uncounted and with no gold beyond their Your turn mark, each
 with the mark its row has, there and in the home view, so a stop with nothing
 declared reads Unarmed; a
 session at its turn under a listed session is in neither. The count is the
-number of items, with " · some can't be read" after it while any tree
-failed or left needs unread; until every top session's needs have answered
-once the band says "Reading needs..." and shows no count, and with every
-tree read and nothing to count it says "Nothing is waiting on you." and
-shows none. The rail's band reads no conversations: the permission card
+number of items, followed by the first of three endings that holds (`TROUBLES`
+in `Band.tsx`): " · incomplete" while any tree failed or left needs unread, "
+· reading" while any tree's first read is still going, and " · may be old"
+while any tree's answer is held slow. The ending's full sentence is the
+heading's hover text and part of its accessible name. The heading keeps one
+line and ends in an ellipsis when it's too long, so while there's a count the
+rows below don't move as an ending comes or goes: each ending has to fit 240 px
+with a count of 12, the rail's room beside a 15 px scrollbar, and the widest
+take 238. With no count, the sentence under the heading takes a second line (16
+px) in the rail for "reading" and "may be old", and beside a scrollbar for
+"incomplete", and what's below moves by it. A tree
+whose read is only slow gets no line of its own. Until every top session's
+needs have answered once, or are known to be slow, the band says "Reading
+needs..." and shows no count. With nothing to count it shows no count either,
+never a 0: it says "Nothing is waiting on you." with every tree read, and
+otherwise the ending's sentence. The rail's band reads no conversations: the permission card
 and the hand-off notice show in the home view and the conversation.
 `ui/test/band.test.tsx` covers the drawing. Every tree node with children has
 a toggle that collapses and expands its whole subtree; a collapsed row shows
@@ -151,8 +169,9 @@ warnings over the home view, in that load only, until the next such start.
 The home view takes its count of working sessions and
 its trees, items, lines and Turn ended from the `Rail` the band draws, so
 it draws exactly what the band does; its counts line reads "N working · M waiting on
-you", with the band's ending while some needs can't be read, and only "N
-working" until the needs have answered. It reads the conversation of each
+you", with the band's ending and its sentence as hover text, and without the
+"waiting on you" part until the needs have answered, or while nothing was found
+and some tree isn't read. This line may wrap in a narrow window. It reads the conversation of each
 waiting session and each Turn ended session on the page's 5-second timer,
 once the band has settled, one read at a time and those with no answer yet
 first, since bunki-core answers 503 to a conversation read past its two

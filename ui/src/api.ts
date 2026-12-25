@@ -40,7 +40,7 @@ async function readOrBusy<T>(
 }
 
 // readTimed is readOrBusy, but a read cut off by its own timer answers
-// timeout rather than failed.
+// timeout rather than failed, as does a 202: the core is still at the read.
 async function readTimed<T>(
   fetchFn: Fetch,
   path: string,
@@ -70,6 +70,9 @@ async function readTimed<T>(
     }
     if (busy && resp.status === 503) {
       return { ok: false, reason: "busy" };
+    }
+    if (resp.status === 202) {
+      return { ok: false, reason: "timeout" };
     }
     if (!resp.ok) {
       return { ok: false, reason: "failed" };
@@ -165,15 +168,17 @@ export function getSteps(fetchFn: Fetch, id: string): Promise<Result<Steps>> {
 
 // NeedsResult is a needs read's result. busy means both of the core's needs
 // slots were taken and it answered 503 at once; the read can be asked again.
-export type NeedsResult = Result<Needs> | { ok: false; reason: "busy" };
+// reading means it isn't done, by a 202 or by no answer in time: ask later.
+export type NeedsResult = Result<Needs> | { ok: false; reason: "busy" | "reading" };
 
 export function needsPath(id: string): string {
   return `/api/tasks/${encodeURIComponent(id)}/needs`;
 }
 
 // getNeeds reads the open needs of a top session's tree.
-export function getNeeds(fetchFn: Fetch, id: string): Promise<NeedsResult> {
-  return readOrBusy<Needs>(fetchFn, needsPath(id), "bunki.needs/v1", FETCH_TIMEOUT_MS, true);
+export async function getNeeds(fetchFn: Fetch, id: string): Promise<NeedsResult> {
+  const r = await readTimed<Needs>(fetchFn, needsPath(id), "bunki.needs/v1", FETCH_TIMEOUT_MS, true);
+  return r.ok || r.reason !== "timeout" ? r : { ok: false, reason: "reading" };
 }
 
 // WaitResult is a wait read's result. busy means every one of the core's

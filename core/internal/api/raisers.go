@@ -74,6 +74,21 @@ func (m *raiserNames) record(top string, names []kotorun.SessionName) {
 	}
 }
 
+// renew keeps the names still readable under top readable for another
+// RaiserTTL. The needs route calls it when top's next answer isn't there yet,
+// since a page goes on showing the last one's needs, and their raisers'
+// waits, until it is.
+func (m *raiserNames) renew(top string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	for k, s := range m.byTop[top] {
+		if now.Sub(s.at) < RaiserTTL {
+			m.byTop[top][k] = raiserSeen{name: s.name, at: now}
+		}
+	}
+}
+
 // lookup returns the SessionName recorded under top whose name equals name,
 // while it was last named less than RaiserTTL ago. A name recorded only
 // under another top isn't found: a page reads a raiser under the tree that

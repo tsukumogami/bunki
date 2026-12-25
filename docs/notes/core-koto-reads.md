@@ -53,8 +53,9 @@ session id>`, built from the listed task's own session id, never from the
 request (`core/internal/needs`). bunki-core reads it by running `koto
 decisions open --person owner --at <anchor> --format v1` from `/`
 (`kotorun.RootDir`), through `kotorun`'s `Needs`, under the same environment
-rule, 3-second `Timeout` and process-group kill as the listings, with an
-answer cap of 4 MiB (`kotorun.NeedsMaxAnswer`). An answer in shape is
+rule and process-group kill as the listings, with a limit of its own, 30
+seconds (`kotorun.NeedsTimeout`; every other koto read keeps the 3-second
+`Timeout`), and an answer cap of 4 MiB (`kotorun.NeedsMaxAnswer`). An answer in shape is
 `ok`, with the items whose `waiting_on` is `person:owner` and whose kind is
 `open` or `carried`, in koto's order; `unread` is true when koto's unread
 list isn't empty. One in shape with no `covered`, or a null one, comes from
@@ -66,7 +67,7 @@ any answer's are and `family_unread: true` (left out when false). A
 the koto there refuses the read's flags and can't read the tree at all. Exit 1 refusing with `unknown_session` or `no_anchor` is `ok` with no
 needs, as is a task with no harness session id, which runs no koto; a
 listed task whose session id fails niwarun's check (`NewSessionID`) answers
-`unreadable` without running koto. Exit 3, any other exit or refusal, the 3-second cut, an answer past the cap and an
+`unreadable` without running koto. Exit 3, any other exit or refusal, the 30-second cut, an answer past the cap and an
 answer out of shape are `unreadable`. Each need carries its identity, its
 `need_kind` (a missing or unknown one reads `ask`), the question and each
 choice's label and meaning passed through `shown.Show` as a permission
@@ -79,11 +80,35 @@ never matched by a display name. An identity off koto's identity grammar
 its pattern), or a raiser name holding any character `shown.Show` would
 escape, or a newline or tab (`shown.Plain`, the same check the steps read
 holds ids and states to), makes the answer `unreadable`. An anchor has at most one koto read at a
-time, shared by every request made while it runs, and nothing is kept once
-it's answered. At most two needs reads start koto at once (`NeedsSlots` in
+time, shared by every request made while it runs, and the answer of a read
+that took under 3 seconds isn't kept, unless it waited in line (below). At most two needs reads start koto at once (`NeedsSlots` in
 `core/internal/api/needs.go`), counted apart from `StepSlots`, the two
 routes each one `sharedReads` (`core/internal/api/shared.go`); a read that
 finds both taken answers 503 at once.
+
+koto goes through its whole store for this read, so with a large one it takes
+longer than the page's 4-second request (bunki#358). A read that has run for
+`NeedsWait` (3 s) goes on without its requests: they get 202 with no body,
+which the page takes as still reading, never as a failure. Its answer is kept
+(`sharedReads.keep`), one for each anchor: every request gets it for
+`NeedsRest` (8 s) after the read ended, in which koto isn't run for that
+anchor, and the first request gets it however late, up to `NeedsKept` (2
+minutes), after which it's dropped. The rest is over the page's longest cycle,
+so each open window or reload gets the answer; `NeedsKept` is for a browser
+that holds a hidden page's timers to one a minute. Once a
+kept answer has been given and its rest is over, it isn't served again, and
+the next read's answer replaces it, so an older answer never follows a newer
+one.
+
+A read that finds both slots taken also waits in line, once for each anchor,
+and core starts the first in line itself when a slot frees and keeps its
+answer, so reads that are always slow, or always cut at the limit, don't keep
+another session's from running. An anchor nobody asks for within `NeedsKept`
+leaves the line. bunki stopping cancels the reads that run and starts none in
+line. The 202 and the 503 both renew the raiser names of the task's last
+answer (`raiserNames.renew`), so the needs a page goes on showing keep their
+stop marks. `core/internal/api/needslow_test.go` covers all of it with a koto
+held by channels and short times set on the reads.
 
 ## A stopped session's wait
 
@@ -131,8 +156,9 @@ wrong one. The needs answer carries them as `needs.Answer.Raisers`, each
 once in koto's order, never in the document. The raiser-name map
 (`core/internal/api/raisers.go`) records, under the top's task id, each
 raiser name an `ok` needs read of that top returned, with the time, before
-the document is written; a needs read that isn't `ok` records nothing and
-renews nothing. The route looks `{name}` up by equality under that top and
+the document is written; a needs read that ended and isn't `ok` records
+nothing and renews nothing, while a 202 or a 503 renews the names not yet
+expired. The route looks `{name}` up by equality under that top and
 hands koto the stored `SessionName`, never the request's string; a name
 not recorded for that top, named under another top only, or last named 20
 seconds ago or more (`RaiserTTL`, over twice the page's longest needs cycle)
