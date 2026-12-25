@@ -261,7 +261,8 @@ A `Screen` value replaces the three separate ones: `conversation`, `overview`,
 `waiting`, `workspaces` or `new`. Menu items, the bar's icons and the title bar
 set it. The title bar has the wordmark (Overview), the workspace's name
 (Workspaces, cut with an ellipsis where the window's own controls leave little
-room), Refresh and New window. Its colour and `desktop/src/shared/titlebar.ts`'s
+room) with a small down arrow after it, and Refresh and New window as icons,
+each with its accessible name and hover text. Its colour and `desktop/src/shared/titlebar.ts`'s
 follow the panel's.
 
 - **Waiting** is the full list: a heading per top session, then its questions and
