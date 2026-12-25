@@ -17,7 +17,11 @@ name: Prepare Release
 # github.token starts no workflow, so release.yml would never run. The token
 # must be able to push to this repository.
 #
-# Before any of that, the readme-version job checks that the README of the
+# The commit job settles first which commit is released, and every later job
+# takes it from there. A merge while this runs changes nothing: what was
+# checked is what is tagged.
+#
+# Before the tag, the readme-version job checks that the README of the
 # commit being released covers this version, and the release job waits on it: a
 # README that doesn't pushes no tag. A minor or major release and a prerelease
 # need the README to name exactly that version. A patch release also passes on
@@ -63,10 +67,46 @@ on:
 permissions: {}
 
 jobs:
+  # The one commit this run is about: the commit input, or else the tip of ref,
+  # read here and nowhere later. It gives out a full sha or fails, since the
+  # release job would take an empty one for "the tip". The tag has to be the
+  # version's own, because the README and the record are checked for the version.
+  commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.settle.outputs.sha }}
+    steps:
+      - name: Settle the commit to release
+        id: settle
+        env:
+          VERSION: ${{ inputs.version }}
+          TAG: ${{ inputs.tag }}
+          REF: ${{ inputs.ref }}
+          COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::the tag has to be v and the version: run this again with the two agreeing"
+            exit 1
+          fi
+          sha=$COMMIT
+          if [ -z "$sha" ]; then
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$REF" --jq .object.sha) || sha=""
+          fi
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::there's no commit to release: give a full 40-digit sha as commit, or a branch of this repository as ref"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "releasing $sha"
+
   # The README's Status section names the release it describes. release.yml
-  # checks it again on the tagged commit, which covers a branch that moved
-  # between this job and the tag.
+  # checks it again on the tagged commit, which covers a tag pushed by hand.
   readme-version:
+    needs: commit
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -74,7 +114,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.commit || inputs.ref }}
+          ref: ${{ needs.commit.outputs.sha }}
           persist-credentials: false
 
       - name: The README covers this version
@@ -86,6 +126,7 @@ jobs:
   # record in docs/window-hand-run.md covers this minor version of bunki and
   # Claude Code's newest one. A newer niwa, koto or shirabe is a warning.
   window-record:
+    needs: commit
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -93,7 +134,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.commit || inputs.ref }}
+          ref: ${{ needs.commit.outputs.sha }}
           persist-credentials: false
 
       - name: The window's hand part is current
@@ -103,7 +144,7 @@ jobs:
         run: bash scripts/check-window-record.sh "$VERSION"
 
   release:
-    needs: [readme-version, window-record]
+    needs: [commit, readme-version, window-record]
     # github.token is used only by the release's required-checks step: it
     # reads the release commit's check runs and statuses, and re-runs a
     # required check that failed there (actions: write). The tag and the push
@@ -118,7 +159,7 @@ jobs:
       version: ${{ inputs.version }}
       tag: ${{ inputs.tag }}
       ref: ${{ inputs.ref }}
-      commit: ${{ inputs.commit }}
+      commit: ${{ needs.commit.outputs.sha }}
       dry-run: ${{ inputs.dry-run }}
       # Each must be green on the release commit. These are every job of
       # ci.yml, which runs on each push to main with no path filter, so every

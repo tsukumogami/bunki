@@ -10,8 +10,10 @@ name: Release required checks
 # one that names no release fails its own pull request rather than the next
 # release. The last test is check-window-record.sh's, which refuses a release
 # whose hand-run record is missing, too old, or made for an older minor version
-# of bunki or on an older one of Claude Code; a change to the window's list or
-# to that record runs this too.
+# of bunki or on an older one of Claude Code. A change to the window's list or
+# to that record runs this too, but the test writes records of its own: the
+# record a pull request changes isn't checked here. prepare-release.yml checks
+# it when a release is cut.
 
 on:
   pull_request:
