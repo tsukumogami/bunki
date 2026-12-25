@@ -12,7 +12,8 @@
 // check never stops a bunki-core that runs. When bunki-core can't start,
 // or stops while its page shows, every window shows the stopped-core page
 // and nothing else starts. Only one copy runs: a second launch brings the
-// first one's window forward and exits. Every permission a page asks for is denied
+// first one's window forward, or opens the one that says a quit waits for
+// niwa when none is open, and exits. Every permission a page asks for is denied
 // but bunki-core's page writing text to the clipboard (permissionGranted).
 //
 // The one desktop notification: bunki-core's pages send, through their
@@ -31,6 +32,7 @@ import { clickWindow, NotifyState, type Shown } from "../shared/notify.ts";
 import {
   CLOSE_GRACE_MS,
   EMPTY_RECORD,
+  onOpenedAgain,
   OpenWindows,
   parseRecord,
   RECORD_FILE,
@@ -132,6 +134,9 @@ function coreDataDir(): string {
 // making; closing the window that says so doesn't end the app early.
 let cleaning = false;
 
+// showCleaning opens the window that says so, while the quit waits.
+let showCleaning: (() => void) | null = null;
+
 /** How long niwa may take to clean up before a window says what bunki waits for, so a quick one flashes none. */
 const CLEANING_WINDOW_MS = 500;
 
@@ -150,10 +155,15 @@ function onWillQuit(event: Electron.Event): void {
   const onCleaning = (report: CoreStoppedReport): void => {
     cleaning = true;
     // The workspace windows have closed by now.
-    opening = setTimeout(() => openCoreStoppedWindow(report), CLEANING_WINDOW_MS);
+    showCleaning = () => {
+      clearTimeout(opening);
+      openCoreStoppedWindow(report);
+    };
+    opening = setTimeout(showCleaning, CLEANING_WINDOW_MS);
   };
   void stopping.stop(onCleaning).finally(() => {
     clearTimeout(opening);
+    showCleaning = null;
     coreStopped = true;
     app.quit();
   });
@@ -521,15 +531,16 @@ function startNotify(origin: string): void {
 // The single-instance lock is taken before the toolkit check starts, so a
 // second launch never reads the login shell or starts a bunki-core. It
 // brings the first copy's focused window, else one of them, forward, whichever page that window shows,
-// and quits.
+// and quits. With none open while a quit waits for niwa, the first copy opens
+// the window that says so (onOpenedAgain).
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-    if (win !== undefined) {
-      bringForward(win);
-    }
+  onOpenedAgain(app, {
+    openWindow: () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0],
+    bringForward,
+    // Set only while a quit waits for niwa.
+    showCleaning: () => showCleaning?.(),
   });
   main();
 }

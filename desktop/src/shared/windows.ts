@@ -219,3 +219,38 @@ export class OpenWindows {
     return { version: 1, default: this.defaultRoot, open: unique(roots).slice(0, MAX_OPEN) };
   }
 }
+
+/** What the app does when someone opens it while it already runs. */
+export interface OpenedAgain<W> {
+  /** The focused window, else any open one. */
+  openWindow: () => W | undefined;
+  bringForward: (win: W) => void;
+  /** Opens the window that says a quit waits for niwa's clean-up; does nothing when none waits. */
+  showCleaning: () => void;
+}
+
+/**
+ * Handles both ways Electron says bunki was opened again. A second process
+ * gives "second-instance". On macOS the Dock, Finder and `open` start no second
+ * process, and give "activate" instead. With no window open, a quit may be
+ * waiting for niwa with its window not open yet, or closed, so that window
+ * opens. macOS brings open windows forward by itself.
+ */
+export function onOpenedAgain<W>(
+  app: { on(event: "second-instance", listener: () => void): unknown; on(event: "activate", listener: () => void): unknown },
+  does: OpenedAgain<W>,
+): void {
+  app.on("second-instance", () => {
+    const win = does.openWindow();
+    if (win === undefined) {
+      does.showCleaning();
+    } else {
+      does.bringForward(win);
+    }
+  });
+  app.on("activate", () => {
+    if (does.openWindow() === undefined) {
+      does.showCleaning();
+    }
+  });
+}

@@ -3,12 +3,14 @@
 // the window controls' colours, run under plain Node with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CLOSE_GRACE_MS,
   EMPTY_RECORD,
+  onOpenedAgain,
   OpenWindows,
   parseRecord,
   serializeRecord,
@@ -165,5 +167,34 @@ test("the bundled pages draw a drag strip in the top bar's colours", () => {
     assert.match(html, /<header class="titlebar"><\/header>/, page);
     assert.match(css, new RegExp(`\\.titlebar \\{[^}]*height: ${TOP_BAR_HEIGHT}px;[^}]*background: ${TOP_BAR_COLOURS.light.color};[^}]*-webkit-app-region: drag;`), page);
     assert.ok(css.includes(`background: ${TOP_BAR_COLOURS.dark.color};`), page);
+  }
+});
+
+test("opening bunki again with no window open shows what a quit waits for, on macOS too", () => {
+  for (const event of ["second-instance", "activate"]) {
+    const app = new EventEmitter();
+    const did = [];
+    onOpenedAgain(app, {
+      openWindow: () => undefined,
+      bringForward: () => did.push("forward"),
+      showCleaning: () => did.push("cleaning"),
+    });
+    app.emit(event);
+    assert.deepEqual(did, ["cleaning"], event);
+  }
+});
+
+test("opening bunki again with a window open opens no other window", () => {
+  // macOS brings the windows forward by itself on activate.
+  for (const [event, expected] of [["second-instance", ["forward a"]], ["activate", []]]) {
+    const app = new EventEmitter();
+    const did = [];
+    onOpenedAgain(app, {
+      openWindow: () => "a",
+      bringForward: (win) => did.push(`forward ${win}`),
+      showCleaning: () => did.push("cleaning"),
+    });
+    app.emit(event);
+    assert.deepEqual(did, expected, event);
   }
 });
