@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   bunki-core can tell from files when a session's turn ends, but not when koto's
   answer about a question, a wait, a mode or a workflow step would be different.
@@ -8,14 +8,32 @@ problem: |
   of them without touching a session's log, and says nowhere that it did. So
   bunki-core runs koto every 5 seconds for each tree and each open conversation,
   and has no way to tell a quiet store from one it has stopped seeing.
+decision: |
+  koto appends one line to a single file in its session store after a command's
+  last write. The line names the changed sessions, the kinds of change, the anchors
+  that hold them and their folder, and never what a question says. bunki-core looks
+  at that file four times a second and asks koto only for what a line names. When
+  koto can't announce, the file can't be used, or an answer changed with no line to
+  explain it, the window says so and each thing is read once a minute. A read of
+  everything after 30 minutes stands behind it all. niwa passes a mode it sets on
+  to koto before its command returns.
+rationale: |
+  One file costs one look however many sessions there are, and the names in a line
+  keep a slow store to one read for most changes. A file for each session, a
+  promise about existing files, a counter and a socket each cost more looks, say
+  too little or lose what nobody was listening for. A line can be lost and an older
+  koto writes none, so a line only ever makes bunki ask, answers are compared with
+  what was announced, and a slow check stays. The price is a rule koto has to keep
+  at every new write path.
 upstream: docs/prds/PRD-bunki-window-signals.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: Changes that reach bunki's window when they happen
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
