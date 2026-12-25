@@ -525,6 +525,7 @@ func TestAnOlderReadDoesntReplaceANewer(t *testing.T) {
 	c.until("both reads", func() bool { return c.reads("talk d-a") == 1 && c.reads("closing d-a") == 1 })
 	c.writes("s-a", text+said("s-a", "m2", "All tidy."))
 	c.run(80*time.Second, "d-a")
+	r := c.reader("d-a")
 	for _, what := range []string{"after the newer reads", "after the older ones"} {
 		c.wantTexts(what, "d-a", "Tidy up.", "I'll look.", "All tidy.")
 		c.wantClosing(what, "d-a", "All tidy.")
@@ -537,6 +538,10 @@ func TestAnOlderReadDoesntReplaceANewer(t *testing.T) {
 			defer c.Loop.mu.Unlock()
 			return c.talks.by["d-a"].out == 0
 		})
+	}
+	// Not even for a moment, until the record is read again.
+	if got := change(t, r); got != nil {
+		t.Errorf("the older reads changed %q", got)
 	}
 }
 

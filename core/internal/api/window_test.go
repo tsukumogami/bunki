@@ -20,8 +20,15 @@ func TestTheRouteSharesTheLoopsSlots(t *testing.T) {
 	w.srv.SetInterest(store.Interest{Windows: []store.Window{{Open: "d1"}, {Open: "d2"}}})
 	<-conv.started
 	<-conv.started
-	if rec := get(t, w.h, "GET", "/api/tasks/d1/conversation", nil); rec.Code != 503 {
-		t.Errorf("with two reads under way, the route answers %d, want 503", rec.Code)
+	code := make(chan int, 1)
+	go func() { code <- get(t, w.h, "GET", "/api/tasks/d1/conversation", nil).Code }()
+	select {
+	case got := <-code:
+		if got != 503 {
+			t.Errorf("with two reads under way, the route answers %d, want 503", got)
+		}
+	case <-conv.started:
+		t.Error("with two reads under way, the route began a third")
 	}
 	close(conv.hold)
 	w.until("both conversations", func() bool {
