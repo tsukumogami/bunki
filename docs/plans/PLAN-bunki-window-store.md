@@ -312,6 +312,7 @@ Each step is one pull request and one group. A step that changes behaviour updat
 - [ ] `DELETE /api/tasks/{id}/sent/{message}` takes out a refused message or one bunki can't tell about, and refuses for one on its way or taken.
 - [ ] An id that isn't 32 hexadecimal digits is refused. A send with no id is answered as today.
 - [ ] A session keeps at most 50 messages on their way or taken, and 1 MiB of text over all it keeps. One more is refused before niwa is asked. A message niwa took goes after an hour if the record never holds it.
+- [ ] A known limit step 4 left: each message cut off as bunki-core stops rewrites its session's file, so 128 messages of 8 KiB on their way to one session took 5 to 12 seconds to keep, against the 3 seconds a stop allows, and some could be lost. With the bound of 50 above and 1 MiB of text, a stop at that moment keeps every message within the 3 seconds, by writing the file once for all of them if that's what it takes. A test cuts off 50 sends to one session at a stop and finds each text once afterwards; the time is measured and named in the pull request.
 - [ ] A held message becomes a sent one, already taken, only when niwa takes it, and then shows once. While niwa calls the session busy, it stays a held message.
 
 **Dependencies**: Blocked by <<ISSUE:4>>, <<ISSUE:7>>, <<ISSUE:9>>
