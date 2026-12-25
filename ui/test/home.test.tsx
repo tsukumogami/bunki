@@ -722,7 +722,7 @@ test("the wordmark is a button named bunki, home that shows the home view from a
   });
 });
 
-test("text typed and not sent is gone after going home by each of the three ways and selecting the session again", async (t) => {
+test("text typed and not sent is kept after going home by each of the three ways and selecting the session again", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("turn", { mark: "your_turn" }), task("busy")];
   await withPage(t, core, async (root) => {
@@ -743,9 +743,8 @@ test("text typed and not sent is gone after going home by each of the three ways
       assert.equal(title(root), "turn");
       const after = messageBox(root);
       assert.notEqual(after, before, `${name}: the box is a new one`);
-      assert.equal(Reflect.get(after, "value") ?? "", "", `${name}: the box is empty`);
-      assert.equal(sendButton(root).hasAttribute("disabled"), true, `${name}: nothing to send`);
-      assert.ok(!main(root).textContent.includes("half a thought"), name);
+      assert.equal(Reflect.get(after, "value"), `half a thought, left by ${name}`);
+      assert.equal(sendButton(root).hasAttribute("disabled"), false, `${name}: the text can be sent`);
       await click(wordmark(root));
     }
     assert.deepEqual(core.changes(), [], "nothing typed was sent");
