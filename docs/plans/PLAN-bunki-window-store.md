@@ -397,6 +397,7 @@ These hold whatever the timing turns out to be:
 - [ ] A stop in a workspace no interest covers asks koto nothing. When the last window leaves during a hold, the mark is committed as soon as the stop is settled.
 - [ ] The held-message loop and a send work out the mark afresh and don't wait for a held stop.
 - [ ] A held message never goes to a session that has just started waiting on a person (bunki#342). Once the mark says the message is due, the session's status record and its held permission request are read once more, with no transcript or job state read after them, and it's sent only if neither shows a wait. Otherwise it stays held, with no try counted and no look counted by the request table. A test has the session start waiting while its transcript is read, once by the status record and once by a held request, and finds nothing sent. So does one where the 10-second retry is due and the session starts waiting. If a fix of its own has already done this, its tests pass unchanged here.
+- [ ] A held message isn't sent on bunki's own account while its session's status can't be read (bunki#369). Today it goes out after 10 seconds and can decline a prompt that stands only in the terminal. The person sees that it waits because bunki can't tell what the session is doing, and can send it anyway from there. Once the status can be read, the usual rules apply. Tests cover each, one of them with a status that never becomes readable.
 - [ ] The list route's marks keep the times they have today.
 
 This one is about a claim, and holds from the start:
