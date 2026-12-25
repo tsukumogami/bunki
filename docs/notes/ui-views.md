@@ -250,3 +250,8 @@ message already: the answer is then "gone", and whatever else is held stays.
 The box knows a delivered or handed-back message it has dealt with by that id
 too (`heldKey`), since one that other text joined keeps its time.
 `ui/test/held.test.tsx` covers it with a fake that keeps messages by id.
+What the box has dealt with goes with the view, unlike the draft: a session
+opened again while a handed-back message is on its way asks for that id once
+more. The answer that carries the text puts it, with its warning, in the
+session's draft; the other finds nothing and shows nothing.
+`ui/test/drafts.test.tsx` covers that through the whole page.

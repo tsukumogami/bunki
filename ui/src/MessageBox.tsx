@@ -151,7 +151,10 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   const handled = useRef(new Set<string>());
 
   // A delivered message is shown once and its notice cleared; a returned
-  // one comes back to the box with its sentence, and is taken back.
+  // one comes back to the box with its sentence, and is taken back. handled
+  // goes with the view, so a box opened again before the answer is in asks for
+  // the same message again. Only the answer that carries the text puts it in
+  // the draft; one that finds nothing, or fails, says nothing.
   useEffect(() => {
     if (held === undefined || (held.state !== "delivered" && held.state !== "returned")) {
       return;
