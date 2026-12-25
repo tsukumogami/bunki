@@ -118,6 +118,8 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 - [ ] A place on a display that's no longer there comes back wholly on one that is. A place larger than its display is cut to it, and none is under 480 by 320.
 - [ ] `parseRecord` drops a place that has a missing, fractional or out-of-range number, keeps the others, and takes the last of two with the same root. When `places` isn't a list it's read as empty. The open windows survive every one of these. A record without `places` reads as today, and one with it still reads as version 1. At most 20 are kept, the last used.
 - [ ] Where the system doesn't give an app its window's place, the size alone comes back, and a test covers that branch.
+- [ ] Only workspace windows are remembered. The chooser, the tool-check page, the stopped-core page and the window that says a quit waits for niwa open at the sizes they have today and write no place. When a chooser window turns to a workspace, its place is that workspace's from then on.
+- [ ] Reading, pruning and fitting a place are plain functions in `desktop/src/shared/windows.ts`, tested without Electron. The last places are written before the quit starts to wait for niwa.
 - [ ] `docs/window-list.md` has an entry for the remembered size and place, and "move and size the window" is changed.
 - [ ] The step merges only once bunki#286 is on `main` and this branch has taken `main` in.
 
