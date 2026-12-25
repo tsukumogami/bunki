@@ -255,6 +255,7 @@ Each step is one pull request and one group. A step that changes behaviour updat
 - [ ] A raiser is read by today's rule and by no other: not one that's stopped in the same tree and whose own wait names the same koto session, and not a listed one that's Not running, Unknown or gone.
 - [ ] Needs and steps are read no more often than the page reads them today, and only for trees an interest covers.
 - [ ] A failed needs read keeps the needs and marks them as not read; a failed steps read says so until the next cycle. Neither touches any other entry, and both clear at the next answer.
+- [ ] What bunki#358 gives the needs read stays when it moves into the loop, with its tests: a time limit of its own, while waits, modes and steps keep 3 seconds; at most one needs read for each session and two in all; a rest counted from the end of a slow read; and an end to a running read when bunki stops. The entry tells a first read that's still going from needs that can't be read, and neither counts as 0. While koto takes longer than the first criterion's 10 seconds to answer, the need shows once that read ends, and a slow read holds up no other entry.
 - [ ] The shared cases run in a Go test and in a page test over the page's present code. Changing the expected answer of one case fails both.
 - [ ] A raiser's name as koto wrote it is in no entry, held by the test that walks the entry types, and `core/tools/readonlycheck` still finds that only the needs read makes that type.
 
