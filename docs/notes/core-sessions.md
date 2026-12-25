@@ -117,6 +117,22 @@ session record files under each `--workspace-root` instead; that fallback lives 
 `core/internal/transcript` opens only that one file, and only when it's a regular
 file, not a symlink, under the harness's `projects/` directory.
 
+## A start whose output is cut short
+
+Once niwa has ended, bunki reads what it printed for at most `KillWait` (500
+ms, `core/internal/niwarun/niwarun.go`), because anything niwa left running can
+hold an output open. When that limit strikes after a niwa that exited 0 by
+itself, the run is cut short. A dispatch then keeps a whole answer that names
+its session and counts it as started (`Runner.dispatch` in
+`core/internal/niwarun/dispatch.go`): called unreadable, it would invite the
+person to start the same session twice. The answer says that warnings may be
+missing (`Warnings.CutShort`), and a last warning line with no newline is
+dropped, since it may be half read. A broken answer, one with text after it or
+one that names no session is unreadable. So is a "started" answer from a niwa
+that exited with another code, was stopped from outside or ran into bunki's own
+time limit. Only a dispatch asks for a cut-short run (`keepCutShort`); every
+other command gets an error and none of the output.
+
 ## Held messages
 
 A session's file under `held/` keeps up to two messages, each with an `id`

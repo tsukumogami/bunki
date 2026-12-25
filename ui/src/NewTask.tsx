@@ -992,19 +992,25 @@ function leftOutSentence(n: number): string {
   return `niwa printed ${what}. bunki doesn't show ${them}, because a warning may hold an address or a credential, or there were too many; niwa prints its warnings in full when it runs in a terminal.`;
 }
 
-// StartWarningsView shows what niwa warned of as it started a session, until
-// the person dismisses it. Each line is a text child, so nothing in it is
+// CUT_SHORT is what a start's notice says when bunki stopped waiting for the
+// rest of niwa's output.
+export const CUT_SHORT =
+  "This session started. bunki stopped waiting for the rest of niwa's output, so some of its warnings may be missing.";
+
+// StartWarningsView shows what niwa warned of as it started a session, and
+// that some of it may be missing, until the person dismisses it. Each line is a text child, so nothing in it is
 // markup or a link. It takes the look of the notice a removal leaves.
 export function StartWarningsView({ warnings, onDismiss }: { warnings: StartWarnings; onDismiss: () => void }) {
   return (
     <section className="remove-notice" aria-label="Warnings from the start">
-      <p>niwa printed warnings as it started this session.</p>
+      {(warnings.lines.length > 0 || warnings.leftOut > 0) && <p>niwa printed warnings as it started this session.</p>}
       {warnings.lines.map((line, i) => (
         <p key={i} className="detail">
           {line}
         </p>
       ))}
       {warnings.leftOut > 0 && <p>{leftOutSentence(warnings.leftOut)}</p>}
+      {warnings.cutShort && <p>{CUT_SHORT}</p>}
       <button type="button" onClick={onDismiss}>
         Dismiss
       </button>

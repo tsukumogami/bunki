@@ -279,7 +279,9 @@ exit 1
 }
 
 // warningNiwa writes a fake niwa that prints errText on standard error, then
-// out, and exits with code.
+// out, and exits with code. The shell itself writes errText: a cat may make
+// the pipe hold more than it does by default, and what the pipe holds when
+// niwa exits is what bunki has to read within KillWait.
 func warningNiwa(t *testing.T, errText, out string, code int) string {
 	t.Helper()
 	bin := recordingNiwa(t, out, code)
@@ -287,7 +289,7 @@ func warningNiwa(t *testing.T, errText, out string, code int) string {
 		t.Fatal(err)
 	}
 	path := filepath.Join(bin, "niwa")
-	script := strings.Replace(readBeside(t, bin, "niwa"), "#!/bin/sh\n", "#!/bin/sh\n/bin/cat \"${0%/*}/err\" >&2\n", 1)
+	script := strings.Replace(readBeside(t, bin, "niwa"), "#!/bin/sh\n", "#!/bin/sh\nerr=$(/bin/cat \"${0%/*}/err\"; echo .)\nprintf '%s' \"${err%.}\" >&2\n", 1)
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +298,8 @@ func warningNiwa(t *testing.T, errText, out string, code int) string {
 
 func TestDispatchKeepsNiwasOwnWarnings(t *testing.T) {
 	const noAuthority = "niwa dispatch: warning: the dispatch holds no authority, and its parent session is recorded as stripped: no caller"
-	// Longer than a pipe holds, so a reader that stopped would stall niwa.
+	// Longer than a pipe holds, so a reader that stopped would stall niwa. A
+	// warning with this much after it was read before niwa could exit.
 	noise := strings.Repeat("niwa: cloned a folder\n", 20_000)
 	long := "niwa: warning: " + strings.Repeat("é", maxWarningLine)
 	many := strings.Repeat("niwa: warning: again\n", maxWarnings+3)
@@ -312,7 +315,7 @@ func TestDispatchKeepsNiwasOwnWarnings(t *testing.T) {
 			[]string{noAuthority, "niwa: warning: could not mark /w/x to be kept"}, 0},
 		{"a last line with no newline", "applied\n" + noAuthority, []string{noAuthority}, 0},
 		{"after more than a pipe holds", noise + noAuthority + "\n" + noise, []string{noAuthority}, 0},
-		{"one line longer than a pipe holds", strings.Repeat("x", 1<<20) + "\n" + noAuthority + "\n", []string{noAuthority}, 0},
+		{"one line longer than a pipe holds", strings.Repeat("x", 1<<20) + "\n" + noAuthority + "\n" + noise, []string{noAuthority}, 0},
 		{"a line git printed, with a token in its address",
 			"warning: fatal: unable to access 'https://git.test/x.git?access_token=FAKESECRET/': no route\nwarning: a hint without one\n", nil, 2},
 		{"an address in a warning of niwa's own", "niwa: warning: could not refresh https://u:FAKESECRET@git.test/x\n" + noAuthority + "\n", []string{noAuthority}, 1},
@@ -346,4 +349,26 @@ func TestDispatchKeepsNiwasOwnWarnings(t *testing.T) {
 			t.Fatalf("Dispatch = %+v, want a refusal with no warnings", a)
 		}
 	})
+}
+
+// Warnings say that a run was cut short only when it was.
+func TestDispatchSaysWhenWarningsWereCutShort(t *testing.T) {
+	for _, c := range []struct {
+		what, end string
+		lines     []string
+		cutShort  bool
+	}{
+		{"read to the end", "", []string{"niwa: warning: one", "niwa: warning: two"}, false},
+		{"standard error held open", holdsStderr, []string{"niwa: warning: one"}, true},
+		{"standard output held open", holdsStdout, []string{"niwa: warning: one"}, true},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			bin := endingNiwa(t, started, "niwa: warning: one\nniwa: warning: two", c.end+"exit 0\n")
+			r := Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}
+			a := r.Dispatch(context.Background(), t.TempDir(), DispatchRequest{Prompt: mustPrompt(t, "x")})
+			if a.Outcome != Started || a.Warnings.CutShort != c.cutShort || !slices.Equal(a.Warnings.Lines, c.lines) {
+				t.Fatalf("Dispatch = %+v, want started, cut short %t and lines %q", a, c.cutShort, c.lines)
+			}
+		})
+	}
 }
