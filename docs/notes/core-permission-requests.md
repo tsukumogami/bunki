@@ -117,7 +117,7 @@ meant for it, warns when the request touches bunki's
 own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
 which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":...}`
 with reason `ended`, `not_delivered` or `not_shown`: `ended` when the request isn't the
-task's current one or a reading has marked it ended in the session,
+task's current one or is marked ended in the session,
 `not_delivered` when the write to the hook failed, `not_shown` when an
 allow for a shortened request doesn't carry `shown_sha256`, the SHA-256 in
 lowercase hex of the text the card showed, equal to the whole text's
@@ -144,13 +144,34 @@ count; one inside that gap changes nothing, but a permission wait there still
 starts the count again. Readings can come out of order, when one read is held
 up while a later one finishes: one that started before the newest taken never
 counts, and a late permission wait starts the count again unless it started
-before the last reading that counted. One reading out of `waiting`
+before the last reading that counted. A wait that's still held up when the
+second miss comes can't: the card closes, though that wait started between the
+two. One reading out of `waiting`
 marks the request ended in the session, and an answer to it is then
-refused as ended, with nothing written to the hook and no line; two in a row with no permission
+refused as ended, with nothing written to the hook and no line. A permission
+wait that starts the count again clears the mark too, so a card that stays on
+the page takes an answer (bunki#333). The record doesn't say which request
+waits, so that wait may be the session's next request's, raised after the held
+one was answered in the terminal. The old card can then be answered until the
+next request's hook connects (about 0.3 seconds after it was raised, as measured
+in the design doc, plus the session's lookup), or, if that hook never does, for
+as long as the session waits, up to the 45 minutes a request may stand. bunki
+writes such an answer only to the old request's own connection, never to the
+next request's (from reading the code); what the harness does with it while the
+next dialog stands isn't measured. If the old hook
+is gone, the answer is refused and leaves no `allowed` or `denied` line
+(measured, and held by `TestAnswerAfterHookGone`). If it's still connected, as it
+stays after an answer in the terminal (measured in the design doc), the page
+takes the answer and the conversation gets an `allowed` or `denied` line for a
+request already answered in the terminal (measured). When no reading catches the
+session out of `waiting` between the two requests, the old card can be answered
+the same way, and the next request, closed unanswered, doesn't replace it.
+Closing either case needs a record that names the request. Two misses in a row with no permission
 wait, an unreadable reading counting, close the card and the hook's
 connection unanswered. A second connection for a held session is closed
-unanswered unless the held request is marked ended; then it replaces it,
-closing the old connection unanswered. A request that ends leaves one line
+unanswered unless a counted reading has seen the held request's session out of
+`waiting`, whether or not a wait has cleared the mark since; then it replaces
+it, closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
 `outcome` `allowed`, `denied`, `declined`, `ended_in_session` or, for a question,
 `answered`, and time; three more outcomes, `refused` with a `reason`,

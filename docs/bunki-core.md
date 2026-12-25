@@ -59,9 +59,11 @@ you choose between interrupting it and holding the message until its turn
 ends, the default. A send that finds the session still working is held too.
 bunki keeps one held message per session, survives its own restart with it,
 delivers it once the turn ends, and gives the text back whenever niwa refuses
-it or bunki can't tell whether niwa got it. A message it gave back stays until
-you take it back, beside one you hold after it, and bunki never sends it again
-by itself; the page shows it first, and the held one once it's gone. bunki
+it or bunki can't tell whether niwa got it. A message it gave back stays, beside
+one you hold after it, until its session is open in the page, which puts it in
+the message box; for a session that was removed or is no longer listed, the
+list of sessions shows it until you remove it. bunki never sends it again by
+itself, and the page shows it first, and the held one once it's gone. bunki
 refuses a new message to a session, without asking niwa, while more than 128
 KiB of text it gave back for that session waits for you. It also refuses one
 sent right away when the messages on their way to the session would come to

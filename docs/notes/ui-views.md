@@ -189,25 +189,54 @@ it is, never undone by the next refresh. `ui/test/order.test.tsx`,
 `ui/test/earlier.test.tsx` cover it.
 A permission card never takes a click or a key press meant for what was there
 before (`CardPlace` in `ui/src/cardPlace.tsx`, around the card in the
-conversation and the home view alike). When the card appears, or a change to
-the page moves it, so that Allow once or Deny would sit under the resting
-pointer, it leaves room above the card before the page is drawn, which stays.
-For 700 milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't
-the wheel's moves the card, it drops every click on the card, one a key makes
-included, judged by the time the press was made. A mouse press or a tap it
-drops doesn't move the focus either, or the next space typed would press the
-button. For half a second (`WHEEL_MS`) after a key press anywhere on the page
-no scroll counts as the wheel's, so one that Tab or PageDown makes right after a
-turn of the wheel starts the 700 milliseconds again, even while a trackpad still
-sends wheel events. No scroll changes the room, or the card would stick at the pointer as
-the person scrolls past it. The conversation then notes its reading position again, so a refresh doesn't undo
-the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
+conversation and the home view alike). When the card appears, or anything moves
+it, so that Allow once or Deny would sit under the resting pointer, it leaves
+room above the card before the page is drawn, which stays. For 700 milliseconds
+(`SETTLE_MS`) after that, and after a scroll that isn't the wheel's moves the
+card, it drops every click on the card, one a key makes included, judged by the
+time the press was made. A mouse press or a tap it drops doesn't move the focus
+either, or the next space typed would press the button.
+It looks for a move when the page's elements change, when the window is resized,
+when the card or anything around it changes size (a font that arrives), once all
+the fonts are there, when the page is scrolled, and as each press begins. A press that's under way as the card moves is dropped too: the
+focus it brought to the button goes back to the text field it came from, or to
+nothing when it came from anywhere else. A key's press leaves the focus alone.
+For half a second (`WHEEL_MS`) after a key press anywhere on the page no scroll
+counts as the wheel's, so one that Tab or PageDown makes right after a turn of
+the wheel starts the 700 milliseconds again, even while a trackpad still sends
+wheel events. No scroll changes the room, or the card would stick at the pointer
+as the person scrolls past it, but a scroll accounts only for as far as it went,
+so a font that moves the card in the same moment still counts.
+Near the end of a page, less room above the card can make the page too short to
+stay where it was, so the buttons are measured again after the room changes. A
+finger's place is kept once it lifts, a mouse's only while it's on the page, and
+the buttons keep further from it (`TOUCH_CLEAR`), since Chrome gives a tap to a
+button less than 16 pixels away; the tests' tap does the same. The
+home view turns the browser's own scroll anchoring off, as the conversation does,
+since that could bring a button under a still pointer; so there the view moves as
+something arrives above what the person reads.
+When the card moves, the conversation notes its reading position again, so a
+refresh doesn't undo the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
 covers it with a small layout of its own, since the tests' DOM has none.
+The Remove prompt's cover relies on `CardPlace` dropping presses for the first
+700 milliseconds with no buttons inside, so it must hold no button whose class
+starts with `permission-`, which would be measured as a card's.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click
-on the selected session each go home, and leaving a session drops what was
-typed and not sent in its message box. The form stays mounted while another
+on the selected session each go home. Leaving a session keeps what was typed
+and not sent in its message box until the page is loaded again or its
+credential is refused, as after a bunki-core restart: `App.tsx` holds every
+session's draft (`drafts.ts`), and the box, drawn anew for each session, reads
+its own. A draft is the text, whether its send is still unanswered, and the
+warnings that belong to the text, such as why bunki handed it back. So the text
+comes back with them, and a session opened again during its send doesn't offer
+the text a second time. Emptying the box drops its warnings, and so does
+pressing Send, which the person does having read them: a send that then fails
+puts its own there. Answers write to the draft of the session they were asked
+for, whichever is open; `ui/test/drafts.test.tsx` covers that. The choice
+between holding and interrupting, and notices about a message that left the
+box, go with the view. The form stays mounted while another
 view shows, under a `hidden` attribute, so its fields, a make's progress and
 the workspace names the rail reads from it are kept. The wordmark's two
 characters are written once, in `App.tsx`, and are the only characters the
@@ -221,3 +250,8 @@ message already: the answer is then "gone", and whatever else is held stays.
 The box knows a delivered or handed-back message it has dealt with by that id
 too (`heldKey`), since one that other text joined keeps its time.
 `ui/test/held.test.tsx` covers it with a fake that keeps messages by id.
+What the box has dealt with goes with the view, unlike the draft: a session
+opened again while a handed-back message is on its way can ask for that id
+once more. The answer that carries the text puts it, with its warning, in the
+session's draft; the other finds nothing and shows nothing.
+`ui/test/drafts.test.tsx` covers that through the whole page.
