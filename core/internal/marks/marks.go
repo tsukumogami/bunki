@@ -25,11 +25,12 @@
 // reach the session, which it learns through a HandOff function, or it never
 // held it.
 //
-// Each reading hands an Observe function one Reading per listed session:
-// whether its record showed a permission wait, or the session out of
-// waiting. bunki-core's permission table ends the memory of a request it
-// handed back to the session there, and ends a held request answered in the session,
-// whose hook the harness leaves running. The reading is the record's,
+// Every look hands an Observe function one Reading per listed session, or two
+// of the same time from a caller that calls MarkRecords twice: whether its
+// record showed a permission wait, or the session out of waiting. By these,
+// bunki-core's permission table forgets a request it handed back to the
+// session, and closes a held one that was answered in the session, whose hook
+// the harness leaves running. The reading is the record's,
 // before a held request marks the task Waiting, so a held session whose
 // record reads busy counts as out of waiting.
 //
@@ -66,7 +67,9 @@
 // table at the time its record says its status last changed, statusUpdatedAt,
 // so the first read of a cold bunki-core judges an idle process the way a
 // later read does. A record with no usable time, or one later than now,
-// enters at the time the marker first saw it idle.
+// enters at the time the marker first saw it idle. Looks overlap, so the table
+// follows the one that started last: one that started before it reads the
+// table and changes nothing in it.
 //
 // There are two ways in. Read, ReadWithTags and Marks read the harness's
 // files themselves. MarkRecords takes records its caller has read, opens
@@ -206,6 +209,8 @@ type Marker struct {
 
 	mu        sync.Mutex
 	idleSince map[process]time.Time
+	// newest is when the look that last set idleSince started.
+	newest time.Time
 }
 
 // process names one live process of one session: the session id and the
@@ -244,8 +249,9 @@ func (m *Marker) SetPending(pending PendingRequest) {
 	m.pending = pending
 }
 
-// SetObserve has the marker hand observe each listed session's Reading,
-// once per read. Set it before the marker is shared.
+// SetObserve has the marker hand observe each listed session's Reading, once
+// for each Read and, where its HandOn agrees, each call of MarkRecords. Set it
+// before the marker is shared.
 func (m *Marker) SetObserve(observe Observe) {
 	m.observe = observe
 }
@@ -326,7 +332,7 @@ func (m *Marker) Read(ts []tasks.Task) []Mark {
 	at := m.now()
 	r := m.read()
 	now := m.now()
-	return m.markAll(ts, r, at, now, func(i int, since time.Time) string {
+	return m.markAll(ts, r, at, now, nil, func(i int, since time.Time) string {
 		return idleMark(now.Sub(since), workRunning(ts[i], m.readJobState(ts[i])), func() bool {
 			if m.lastLine == nil {
 				return false
@@ -349,20 +355,39 @@ func (m *Marker) Read(ts []tasks.Task) []Mark {
 // false, and the caller goes by the mark it has. Reporting true would hold a
 // message for as long as such a record stays.
 func (m *Marker) IsWaiting(t tasks.Task) bool {
-	if t.Session.Agent == "" || t.Session.Agent == claudeAgent {
-		recs := m.read().bySession[t.Session.SessionID]
-		if len(recs) == 1 && recs[0].known && recs[0].status == statusWaiting {
+	if keepsRecords(t) {
+		if _, waits := m.read().waitOf(t); waits {
 			return true
 		}
 	}
 	return m.pending != nil && m.pending(t.Entry.ID) != ""
 }
 
+// keepsRecords reports whether t's agent is one whose processes keep status
+// records. One niwa doesn't name is taken for it.
+func keepsRecords(t tasks.Task) bool {
+	return t.Session.Agent == "" || t.Session.Agent == claudeAgent
+}
+
+// waitOf is the kind of wait t's status record shows, and whether it shows one.
+// It's the one rule for that, for the mark and for IsWaiting: a session with
+// one record, of the known shape, whose status is waiting. waitingFor counts
+// for nothing beside another status, since it can go stale while a subagent
+// runs.
+func (r reading) waitOf(t tasks.Task) (kind string, waits bool) {
+	recs := r.bySession[t.Session.SessionID]
+	if !keepsRecords(t) || len(recs) != 1 || !recs[0].known || recs[0].status != statusWaiting {
+		return "", false
+	}
+	return recs[0].wait, true
+}
+
 // Records is what a caller of MarkRecords has read.
 type Records struct {
 	// At is when the caller started the look the records stand for: the
 	// read itself, or the latest look that found nothing changed since. It
-	// becomes each Reading's At.
+	// becomes each Reading's At, and tells an older look from a newer one, so
+	// it should carry the machine's own clock, as time.Now gives it.
 	At time.Time
 	// Err is why the harness home's sessions folder couldn't be listed, nil
 	// when it was. fs.ErrNotExist means the folder isn't there, so no process
@@ -379,6 +404,10 @@ type Records struct {
 	// So their marks come from the second of the two calls MarkRecords asks
 	// for.
 	Sessions map[string]SessionRecords
+	// HandOn is asked of each Reading whether Observe gets it; nil hands every
+	// one on. A caller that looks more often than the page does decides here
+	// which of its looks count.
+	HandOn func(Reading) bool
 }
 
 // StatusRecord is one file of the sessions folder.
@@ -437,9 +466,9 @@ type Idle struct {
 // only then read any job state or transcript. Observe gets the Readings from
 // that call: one that waited for a slow transcript could bring a permission
 // wait too late to keep its card open. Then call it again with Sessions in
-// and the same At, for the marks of the idle sessions. That second call sets
-// the table of idle processes by these records again, so where a newer look
-// has changed it in between, the older idle time comes back (bunki#329).
+// and the same At, for the marks of the idle sessions. Where a newer look has
+// set the table of idle processes in between, that second call leaves it
+// alone.
 func (m *Marker) MarkRecords(ts []tasks.Task, recs Records, now time.Time) []Marked {
 	r := newReading(len(recs.Status), recs.Err)
 	if !r.failed {
@@ -448,7 +477,7 @@ func (m *Marker) MarkRecords(ts []tasks.Task, recs Records, now time.Time) []Mar
 		}
 	}
 	idles := make([]*Idle, len(ts))
-	marks := m.markAll(ts, r, recs.At, now, func(i int, since time.Time) string {
+	marks := m.markAll(ts, r, recs.At, now, recs.HandOn, func(i int, since time.Time) string {
 		s := recs.Sessions[ts[i].Session.SessionID]
 		idles[i] = &Idle{Since: since, TurnEnded: s.LastLine.TurnEnded(), WorkRunning: workRunning(ts[i], s.JobState)}
 		return idleMark(now.Sub(since), idles[i].WorkRunning, func() bool { return idles[i].TurnEnded })
@@ -464,21 +493,21 @@ func (m *Marker) MarkRecords(ts []tasks.Task, recs Records, now time.Time) []Mar
 }
 
 // markAll marks each task from one reading and hands each listed session's
-// Reading to Observe. idle gives the mark of the task at i, whose process
+// Reading to Observe, but for those handOn, when there's one, refuses. idle gives the mark of the task at i, whose process
 // has been idle since since; like Observe, it's called without m.mu.
 //
 // The Readings go out before any call of idle, which may read a transcript:
 // they rest on the status records alone, and a slow transcript, any listed
 // session's, would otherwise let a newer look's Readings pass them. A
 // permission wait passed that way comes too late to keep a card open.
-func (m *Marker) markAll(ts []tasks.Task, r reading, at, now time.Time, idle func(i int, since time.Time) string) []Mark {
+func (m *Marker) markAll(ts []tasks.Task, r reading, at, now time.Time, handOn func(Reading) bool, idle func(i int, since time.Time) string) []Mark {
 	held := make([]bool, len(ts))
 	if m.held != nil {
 		for i, t := range ts {
 			held[i] = m.held(t.Entry.ID) != nil
 		}
 	}
-	out, since := m.statuses(ts, r, now)
+	out, since := m.statuses(ts, r, at, now)
 	if m.observe != nil {
 		for i, t := range ts {
 			if t.Session.SessionID == "" {
@@ -494,7 +523,9 @@ func (m *Marker) markAll(ts []tasks.Task, r reading, at, now time.Time, idle fun
 			case pagedata.MarkWaiting:
 				rd.Permission = out[i].Wait != nil && out[i].Wait.Kind == pagedata.WaitPermission
 			}
-			m.observe(rd)
+			if handOn == nil || handOn(rd) {
+				m.observe(rd)
+			}
 		}
 	}
 	for i := range ts {
@@ -512,17 +543,19 @@ func (m *Marker) markAll(ts []tasks.Task, r reading, at, now time.Time, idle fun
 
 // statuses returns each task's mark by its status record alone or, for a
 // session whose one record reads idle, since when, which the mark is then
-// worked out from. It brings the table of idle processes up to date, and is
-// all that's done under m.mu.
-func (m *Marker) statuses(ts []tasks.Task, r reading, now time.Time) ([]Mark, []*time.Time) {
+// worked out from. It brings the table of idle processes up to date, unless a
+// look that started after at has set it, and is all that's done under m.mu.
+func (m *Marker) statuses(ts []tasks.Task, r reading, at, now time.Time) ([]Mark, []*time.Time) {
 	out := make([]Mark, len(ts))
 	since := make([]*time.Time, len(ts))
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	late := at.Before(m.newest)
 	for i, t := range ts {
-		out[i], since[i] = m.status(t, r, now)
+		out[i], since[i] = m.status(t, r, now, late)
 	}
-	if !r.failed {
+	if !r.failed && !late {
+		m.newest = at
 		// Forget processes that are gone or no longer idle, so the table
 		// holds only what the reading last marked from shows idle.
 		for p := range m.idleSince {
@@ -544,14 +577,15 @@ func (r reading) idle(p process) bool {
 	return false
 }
 
-// status is statuses for one task. Call it with m.mu held.
-func (m *Marker) status(t tasks.Task, r reading, now time.Time) (Mark, *time.Time) {
+// status is statuses for one task. A late look puts nothing in the table. Call
+// it with m.mu held.
+func (m *Marker) status(t tasks.Task, r reading, now time.Time, late bool) (Mark, *time.Time) {
 	plain := func(mark string) (Mark, *time.Time) { return Mark{Mark: mark}, nil }
-	if r.failed {
+	if r.failed || !keepsRecords(t) {
 		return plain(pagedata.MarkUnknown)
 	}
-	if t.Session.Agent != "" && t.Session.Agent != claudeAgent {
-		return plain(pagedata.MarkUnknown)
+	if kind, waits := r.waitOf(t); waits {
+		return Mark{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: kind}}, nil
 	}
 	recs := r.bySession[t.Session.SessionID]
 	switch {
@@ -572,10 +606,6 @@ func (m *Marker) status(t tasks.Task, r reading, now time.Time) (Mark, *time.Tim
 		return plain(pagedata.MarkUnknown)
 	}
 	switch rec.status {
-	case statusWaiting:
-		// waitingFor counts only beside status waiting from this reading:
-		// it can go stale while a subagent runs.
-		return Mark{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: rec.wait}}, nil
 	case statusBusy, statusShell:
 		return plain(pagedata.MarkWorking)
 	case statusIdle:
@@ -592,7 +622,9 @@ func (m *Marker) status(t tasks.Task, r reading, now time.Time) (Mark, *time.Tim
 				since = at
 			}
 		}
-		m.idleSince[p] = since
+		if !late {
+			m.idleSince[p] = since
+		}
 	}
 	return Mark{}, &since
 }

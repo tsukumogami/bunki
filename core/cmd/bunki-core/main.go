@@ -65,6 +65,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
 	"github.com/tsukumogami/bunki/core/internal/tasks/records"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 	"github.com/tsukumogami/bunki/ui"
 )
 
@@ -491,8 +492,14 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 	marker := marks.New(conv)
 	srv := api.New(g, roots, src, conv, niwa, ui.Page())
 	srv.SetMarks(marker)
-	// Asked through the server, which gets its request table later, so the
-	// loop's last check is wired here, where a test can run it.
+	srv.SetStatus(watch.Status{
+		HomeErr:    conv.HomeErr,
+		Mark:       marker.MarkRecords,
+		LastLine:   conv.LastTurnLine,
+		DialogTags: conv.DialogTags,
+	})
+	// The marker asks the server, not the request table, for a held request:
+	// the table is only made after this, and the server knows it by then.
 	marker.SetPending(srv.PendingRequest)
 	srv.SetLineage(niwa)
 	srv.SetRemover(niwa)
