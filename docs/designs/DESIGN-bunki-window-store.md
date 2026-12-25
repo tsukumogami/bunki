@@ -294,13 +294,13 @@ If every read took koto's whole 3 seconds, that's 75 seconds for the waits and
 150 for the modes.
 
 A wait or mode read that fails says so at once, as a koto failure does today,
-and is asked again after 5, 10 and 30 seconds. That's the only wait or mode
-read a timer starts. After those three it waits for a sign. When koto answers
-again after failing, it's tried once more. koto counts as failing when the last
-read of any kind it was asked for had failed, needs and steps included. A good
-read of one kind may date from before koto broke, so it doesn't show that koto
-answers. A session gets that one try, and no other until its own read succeeds,
-so one session's trouble costs one read at most. A mode that failed for want of niwa's facts
+and is tried again 5, 10, 30 and 60 seconds after each failure in a row, then
+every 5 minutes until it succeeds. A sign starts it over from 5 seconds. What
+another read does changes nothing, and only sessions a window shows are read.
+That's the only wait or mode read a timer starts, so a window with no failed
+read still runs none while idle. An earlier rule stopped after three tries and
+guessed from other reads when koto was back. Overlapping reads always left
+another case in which a session stayed unreadable. A mode that failed for want of niwa's facts
 needs no koto run: every listing's answer works out again the mode of each
 session koto had no record of. The next good answer clears the words. An answer
 that koto is too old isn't a failure, and isn't asked again until the koto on
@@ -1099,7 +1099,8 @@ show. Nothing is written to disk that isn't today.
 
 **`core/internal/api/feed.go`** serves the feed, the interest and
 `POST /api/refresh`, which runs a listing and a lineage read for a workspace
-and reads the open session's wait again, for the Refresh control.
+and reads the open session's wait again, for the Refresh control. It's a sign
+for the failed wait and mode reads of the sessions that window shows as well.
 
 - All three need the credential and the page's exact origin, like every request
   that changes something.
