@@ -94,11 +94,11 @@ retry that clones it. The sentinel then interrupts the core and fails unless it
 exits within `ShutdownLimit`; the end-to-end test also replays the recorded
 make in both orders niwa may report the repositories in.
 
-A test whose own shell script stands in for niwa starts the script's
-background child before it sets a SIGTERM handler, since a child forked with
-one set loses a SIGTERM that lands before its exec, and then loops over short
-sleeps instead of a `wait`, around which macOS's bash 3.2 can miss the signal
-or crash.
+A shell script that stands in for niwa and handles SIGTERM starts its
+background child before it sets the handler, since a child forked with one set
+loses a SIGTERM that lands before its exec. It then loops over short sleeps
+instead of a `wait`, around which macOS's bash 3.2 can miss the signal or
+crash, and counts them, so it ends by itself when nothing stops it.
 
 The fake niwa logs each run to `calls.log` beside it, and as `koto` to
 `koto-calls.log`, one JSON line per run with its arguments and `at`, the

@@ -27,8 +27,9 @@ func TestTimeLimitWaitsForNiwasCleanup(t *testing.T) {
 	// first all the same, so one that ignores SIGTERM doesn't hold it either.
 	//
 	// The loop isn't a wait: a SIGTERM that lands around one can go untaken until
-	// the child ends, or crash the shell, in macOS's bash 3.2.
-	script := "#!/bin/sh\nsleep 60 &\ntrap 'kill -KILL $! 2>/dev/null; sleep 5; echo done > " + cleaned + "; exit 1' TERM\necho ready > " + ready + "\nwhile :; do sleep 0.05; done\n"
+	// the child ends, or crash the shell, in macOS's bash 3.2. It's counted so a
+	// script nobody stops ends by itself, after a minute or so.
+	script := "#!/bin/sh\nsleep 60 &\ntrap 'kill -KILL $! 2>/dev/null; sleep 5; echo done > " + cleaned + "; exit 1' TERM\necho ready > " + ready + "\ni=0; while [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done\n"
 	if err := os.WriteFile(filepath.Join(dir, "niwa"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
