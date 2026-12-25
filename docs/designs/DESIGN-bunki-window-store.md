@@ -297,8 +297,11 @@ A wait or mode read that fails says so at once, as a koto failure does today,
 and is tried again 5, 10, 30 and 60 seconds after each failure in a row, then
 every 5 minutes until it succeeds. A sign starts it over from 5 seconds. What
 another read does changes nothing, and only sessions a window shows are read.
-That's the only wait or mode read a timer starts, so a window with no failed
-read still runs none while idle. An earlier rule stopped after three tries and
+Retries take their turns in the order they fell due, after what a sign or an
+opened session asks for, so with very many failing reads a turn can take longer
+than 5 minutes but every read gets one. bunki's own renewal of a lease is no
+sign, for a failing read either. These retries are the only wait or mode reads
+a timer starts, so a window with no failed read still runs none while idle. An earlier rule stopped after three tries and
 guessed from other reads when koto was back. Overlapping reads always left
 another case in which a session stayed unreadable. A mode that failed for want of niwa's facts
 needs no koto run: every listing's answer works out again the mode of each
