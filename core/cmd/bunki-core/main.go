@@ -61,6 +61,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
 	"github.com/tsukumogami/bunki/core/internal/presence"
+	"github.com/tsukumogami/bunki/core/internal/signals"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
 	"github.com/tsukumogami/bunki/core/internal/tasks/records"
@@ -345,6 +346,20 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		cancelRun()
 		<-watching
 	}()
+
+	// koto's change signal is followed whether or not a page is open: it's a
+	// look at one file four times a second, and starts nothing.
+	if home, err := os.UserHomeDir(); err == nil {
+		following := make(chan struct{})
+		go func() {
+			defer close(following)
+			server.FollowSignals(ctx, signals.PathUnder(home))
+		}()
+		defer func() {
+			cancelRun()
+			<-following
+		}()
+	}
 
 	// The delivery loop runs whether or not a page is open, and stops
 	// before the data directory is closed. It stops ticking when ctx ends,

@@ -103,7 +103,7 @@ func TestEndToEndExitWithStdinEndsTheListingNiwa(t *testing.T) {
 		asked := make(chan struct{})
 		go func() {
 			defer close(asked)
-			req, err := http.NewRequest("GET", base+"api/tasks", nil)
+			req, err := http.NewRequest("GET", base+"api/tasks?fresh=1", nil)
 			if err != nil {
 				return
 			}

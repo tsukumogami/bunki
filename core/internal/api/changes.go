@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
@@ -20,10 +21,18 @@ const changesSchema = "bunki.changes/v1"
 // and, when it moved, reads the task list again from the recent read (GET
 // /api/tasks?recent=1), so a session it doesn't have open is marked Waiting
 // about a second after it asks rather than at the next 5-second refresh
-// (bunki#121). Answering reads two counters: no niwa run, no file read.
+// (bunki#121). Answering reads counters: no niwa run, no file read.
+//
+// Reads is the same for what koto is asked: how many times koto's change signal
+// touched a needs, wait or mode answer. When it moved the page asks for those
+// again at once; the ones the change didn't touch are answered as they stand.
+// ReadsOutOfDate says the signal was followed and can't be any more, so those
+// parts may be old.
 type Changes struct {
-	Schema string `json:"schema"`
-	Seq    uint64 `json:"seq"`
+	Schema         string           `json:"schema"`
+	Seq            uint64           `json:"seq"`
+	Reads          uint64           `json:"reads"`
+	ReadsOutOfDate *store.OutOfDate `json:"reads_out_of_date,omitempty"`
 }
 
 func (s *Server) changes(w http.ResponseWriter, _ *http.Request) {
@@ -34,7 +43,7 @@ func (s *Server) changes(w http.ResponseWriter, _ *http.Request) {
 	if s.hosted != nil {
 		seq += s.hosted.Changes()
 	}
-	writeJSON(w, Changes{Schema: changesSchema, Seq: seq})
+	writeJSON(w, Changes{Schema: changesSchema, Seq: seq, Reads: s.touched.Load(), ReadsOutOfDate: s.readsOutOfDate()})
 }
 
 // TaskForSession is the id of the listed task whose harness session is

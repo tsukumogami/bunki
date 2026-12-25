@@ -1,7 +1,7 @@
 // Package watch notices what changes about the sessions niwa lists and puts it
 // in the store. One Loop looks at files once a second and runs niwa when it's
-// asked to, on a sign that it could answer differently, or a minute after the
-// last run without one.
+// asked to, on a sign that it could answer differently, or a quarter of an hour
+// after the last run without one.
 //
 // The Loop also answers bunki-core's own lookups of a session. ForAct and
 // BySession find one the last listing had at once, so a niwa that hangs doesn't
@@ -40,7 +40,10 @@ const (
 	retryGap = 5 * time.Second
 
 	// idleGap is how long after a niwa read ended it's run again with no sign.
-	idleGap = time.Minute
+	// Everything the page shows of niwa's answer leaves a sign but the time a
+	// person was last active in a session, so this is a check on the signs, not
+	// how a change is found.
+	idleGap = 15 * time.Minute
 
 	// limit is how long a listing or a look may take before what it was for
 	// is said to be out of date. The reason tick gives names it in words.
@@ -114,6 +117,9 @@ type Loop struct {
 	list  *runner[Listing]
 	known known
 	trees map[string]*tree
+
+	// parents are the listed sessions' parents, by the page's ids.
+	parents map[string]string
 
 	places map[string]*place
 

@@ -47,13 +47,20 @@ func (l *Loop) SetLineage(read func(ctx context.Context, root string) (niwarun.R
 	l.readLineage = read
 }
 
-// Lineage reads who started whom in the workspace at root, sharing the read
+// Lineage reads who started whom in the workspace at root, from
+// the last read while nothing says it could be different, or else sharing the read
 // under way when it began after everything bunki did so far. read is false when
 // it failed, and ok when ctx ended first. The folder is the one niwa runs in,
 // so root has to be one niwa itself listed.
 func (l *Loop) Lineage(ctx context.Context, root string) (entries []lineage.Entry, read, ok bool) {
 	l.mu.Lock()
 	t := l.tree(root)
+	if last := t.run.last; last != nil && last.reason == "" && !t.run.signed && t.run.running == nil &&
+		last.began == t.run.acts && l.ticking() && l.now().Sub(t.run.ended) <= RecentList {
+		// The Loop has looked at its folder since and it hasn't moved.
+		l.mu.Unlock()
+		return last.answer, true, true
+	}
 	l.mu.Unlock()
 	cur := t.run.get(ctx, false)
 	if cur == nil {
@@ -61,6 +68,10 @@ func (l *Loop) Lineage(ctx context.Context, root string) (entries []lineage.Entr
 	}
 	return cur.answer, cur.reason == "", true
 }
+
+// ticking says the Loop is running, so a sign would have been seen. Its lock is
+// held.
+func (l *Loop) ticking() bool { return l.ticks > 0 && l.now().Sub(l.last) <= jump }
 
 // tree is the workspace's, made when it's first asked for. The Loop's lock is
 // held.

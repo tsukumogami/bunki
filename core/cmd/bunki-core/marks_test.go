@@ -76,10 +76,10 @@ func listSessions(t *testing.T, l fixture.Layout, listed []fixture.Listed) {
 	}
 }
 
-// entriesByName reads the task list and returns each task's entry by name.
+// entriesByName has niwa list its sessions, as the Refresh control does, and returns each task's entry by name.
 func (s started) entriesByName(t *testing.T, cred string) map[string]pagedata.TaskEntry {
 	t.Helper()
-	status, body := do(t, "GET", s.base+"api/tasks", "", map[string]string{guard.CredentialHeader: cred})
+	status, body := do(t, "GET", s.base+"api/tasks?fresh=1", "", map[string]string{guard.CredentialHeader: cred})
 	if status != 200 {
 		t.Fatalf("task list = %d %s", status, body)
 	}

@@ -135,6 +135,16 @@ export class KeyedPoller<R, A> {
     this.pump();
   }
 
+  // now asks every key again within the current cycle, which goes on. One whose
+  // read is in flight isn't asked twice: bunki-core moves the count again when
+  // a change came in the middle of a read.
+  now(): void {
+    for (const id of this.keys.keys()) {
+      this.enqueue(id);
+    }
+    this.pump();
+  }
+
   // boundary ends one cycle and starts the next: every key asked at the last
   // cycle's start and not answered since reads failed, and every key is
   // asked again unless its read is still in flight, in which case that

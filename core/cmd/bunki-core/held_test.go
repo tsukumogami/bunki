@@ -45,7 +45,7 @@ func (s started) message(t *testing.T, cred, id, text, mode string) map[string]a
 // list reads the task list.
 func (s started) list(t *testing.T, cred string) pagedata.TaskList {
 	t.Helper()
-	status, body := do(t, "GET", s.base+"api/tasks", "", map[string]string{guard.CredentialHeader: cred})
+	status, body := do(t, "GET", s.base+"api/tasks?fresh=1", "", map[string]string{guard.CredentialHeader: cred})
 	var list pagedata.TaskList
 	if err := json.Unmarshal(body, &list); status != 200 || err != nil {
 		t.Fatalf("task list = %d %s", status, body)

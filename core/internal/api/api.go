@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
@@ -31,6 +32,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
+	"github.com/tsukumogami/bunki/core/internal/signals"
 	"github.com/tsukumogami/bunki/core/internal/steps"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -162,7 +164,7 @@ type Server struct {
 	// each harness session's read among the requests for it and bounds the
 	// reads that start koto at once, apart from every other read.
 	modesKoto waits.ModeReader
-	modeReads sharedReads[pagedata.ModeDoc]
+	modeReads sharedReads[waits.ModeAnswer]
 
 	// modeJoined, when set, is called each time a request joins a mode
 	// read in flight. Only tests set it, before any request is served.
@@ -228,6 +230,11 @@ type Server struct {
 	// sets it.
 	now func() time.Time
 
+	// signals follows koto's change signal, and touched counts the times it
+	// had an answer the page may have drawn asked for again (signalled.go).
+	signals signals.Watcher
+	touched atomic.Uint64
+
 	// presence takes the page's word on whether the owner is in a task;
 	// without it, every word is refused (presence.go).
 	presence Presence
@@ -247,10 +254,11 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		needReads:     newNeedReads(),
 		waitReads:     newSharedReads(WaitSlots, waits.Of(pagedata.WaitUnreadable)),
 		raisers:       newRaiserNames(time.Now),
-		modeReads:     newSharedReads(ModeSlots, pagedata.ModeDoc{Status: pagedata.ModeUnreadable}),
+		modeReads:     newSharedReads(ModeSlots, waits.ModeAnswer{ModeDoc: pagedata.ModeDoc{Status: pagedata.ModeUnreadable}}),
 		lookAt:        fsread.Stat,
 		now:           time.Now,
 	}
+	s.followable()
 	s.watch = watch.New(watch.Config{
 		Roots: roots,
 		List: func(ctx context.Context, roots tasks.Roots) tasks.SourceResult {
@@ -644,11 +652,15 @@ func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
 	// recent=1 takes the list from the recent read, up to RecentList old,
 	// when there is one: the page asks so when the change count moved
 	// (GET /api/changes), and only the marks, read afresh below, can have
-	// changed since. Any other request reads niwa's list, or joins the read
-	// in flight.
-	read := s.sharedRead
-	if r.URL.Query().Get("recent") == "1" {
+	// changed since. fresh=1, the page's Refresh control, reads niwa's list or
+	// joins the read in flight. Any other request does so only when something
+	// about the sessions moved.
+	read := s.watch.Current
+	switch q := r.URL.Query(); {
+	case q.Get("recent") == "1":
 		read = s.recentRead
+	case q.Get("fresh") == "1":
+		read = s.sharedRead
 	}
 	found, list, _, ok := s.listFrom(read(r.Context()))
 	if !ok {

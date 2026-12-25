@@ -1412,7 +1412,7 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 
 	// The task list waits on the hanging niwa.
 	go func() {
-		req, err := http.NewRequest("GET", base+"api/tasks", nil)
+		req, err := http.NewRequest("GET", base+"api/tasks?fresh=1", nil)
 		if err != nil {
 			return
 		}

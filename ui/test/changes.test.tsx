@@ -40,6 +40,8 @@ class FakeCore {
   tasks: TaskEntry[] = [];
   cards = new Map<string, Card>();
   seq = 7;
+  reads: number | undefined = 3;
+  readsOld: { since: string; reason: string } | undefined;
   calls: string[] = [];
   // held, while set, keeps a plain list read from answering until it's
   // released; the list it answers is the one the core holds when it began.
@@ -53,7 +55,7 @@ class FakeCore {
       return reply(200, doc);
     }
     if (input === "/api/changes") {
-      return reply(200, { schema: "bunki.changes/v1", seq: this.seq });
+      return reply(200, { schema: "bunki.changes/v1", seq: this.seq, reads: this.reads, reads_out_of_date: this.readsOld });
     }
     if (input === "/api/tasks" || input === "/api/tasks?recent=1") {
       const doc: TaskListDoc = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks };
@@ -232,4 +234,83 @@ test("a change seen while a refresh is in flight reads the list once more after 
     });
     container.remove();
   }
+});
+
+// shown draws the page over core and runs body, with the page's timers by hand.
+async function shown(t: TestContext, core: FakeCore, fetchFn: Fetch, body: (container: FakeElement) => Promise<void>): Promise<void> {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  core.tasks = [task("p1-one", "your_turn")];
+  const container = dom.document.createElement("div");
+  dom.document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  await act(async () => {
+    root.render(<App fetchFn={fetchFn} />);
+  });
+  await settle();
+  try {
+    await tick(t, 1000);
+    await body(container);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  }
+}
+
+test("needs and waits are asked again as soon as the count of koto's changes moves, and not while it stands", async (t) => {
+  const core = new FakeCore();
+  // The needs reads are answered before core.fetch sees them.
+  const asked: string[] = [];
+  const fetchFn: Fetch = (input, init) => {
+    asked.push(input);
+    return core.fetch(input, init);
+  };
+  await shown(t, core, fetchFn, async () => {
+    const reads = () => ["needs", "wait"].map((kind) => asked.filter((c) => c.endsWith(`/${kind}`)).length);
+    const before = reads();
+    await tick(t, 1000);
+    assert.deepEqual(reads(), before, "a second in which nothing moved");
+    core.reads = 4;
+    await tick(t, 1000);
+    assert.deepEqual(
+      reads(),
+      before.map((n) => n + 1),
+      "the check that saw the count move",
+    );
+  });
+});
+
+test("the rail says when the band and the waits may be out of date, and stops when they aren't", async (t) => {
+  const core = new FakeCore();
+  await shown(t, core, core.fetch, async (container) => {
+    const said = () => container.textContent.includes("may be out of date since");
+    assert.equal(said(), false);
+    core.readsOld = { since: "2026-12-20T10:00:00Z", reason: "gone" };
+    await tick(t, 1000);
+    assert.equal(said(), true, container.textContent);
+    core.readsOld = undefined;
+    await tick(t, 1000);
+    assert.equal(said(), false, container.textContent);
+  });
+});
+
+test("only the Refresh control has niwa run whatever moved", async (t) => {
+  const core = new FakeCore();
+  // withNeeds, inside core.fetch, drops the difference, so it's seen here.
+  const asked: string[] = [];
+  const fetchFn: Fetch = (input, init) => {
+    asked.push(input);
+    return core.fetch(input, init);
+  };
+  await shown(t, core, fetchFn, async (container) => {
+    await tick(t, 5000);
+    assert.equal(asked.includes("/api/tasks?fresh=1"), false, asked.join(", "));
+    const button = elements(container).find((e) => e.hasClass("refresh"));
+    await act(async () => {
+      button?.dispatchEvent(new FakeEvent("click"));
+    });
+    await settle();
+    assert.equal(asked.filter((c) => c === "/api/tasks?fresh=1").length, 1, asked.join(", "));
+  });
 });

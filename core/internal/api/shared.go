@@ -10,8 +10,10 @@ import (
 )
 
 // sharedReads runs koto reads that requests share: every request for a key
-// made while its read runs waits for the same answer, and nothing is kept
-// once it's answered, unless keep is set. The steps route keys its reads by
+// made while its read runs waits for the same answer. While koto's change
+// signal can be followed, an answer then stands until a change touches it
+// (touch); without it nothing is kept once it's answered, unless keep is set.
+// The steps route keys its reads by
 // instance folder and the needs route by anchor, each with its own
 // sharedReads, so the two never hold up each other. The zero value refuses
 // every read that would start koto, as it has no slots.
@@ -35,6 +37,20 @@ type sharedReads[A any] struct {
 	// line: its session is gone, or no window shows it.
 	slow, rest, keep time.Duration
 
+	// until, when set, is when an answer stops being true with nothing
+	// written, zero for never; readable says koto gave one. Without readable
+	// every answer counts as one. now is time.Now unless a test sets it.
+	until    func(A) time.Time
+	readable func(A) bool
+	now      func() time.Time
+
+	// follows is set while answers stand, standing holds them, and overrun,
+	// when set, is called as a read ends that a change came in the middle of:
+	// its answer may be from before the change.
+	follows  bool
+	standing map[string]*sharedRead[A]
+	overrun  func()
+
 	// mu guards the reads in flight, the answers kept and the reads waiting in
 	// line, each with at most one for a key, and stopping, set once stop has
 	// begun ending the reads in flight, after which no new one starts.
@@ -55,10 +71,14 @@ type sharedRead[A any] struct {
 	// cancel ends the read; stop calls it.
 	cancel context.CancelFunc
 	began  time.Time
+	// asked is began by the reads' own clock, which stands counts from.
+	asked time.Time
 	// restUntil is when a kept read's rest ends, and given whether a request
 	// has its answer. mu guards both.
 	restUntil time.Time
 	given     bool
+	// touched is set when a change came while the read ran. mu guards it.
+	touched bool
 }
 
 // lined is a read waiting for a slot, last asked for at asked.
@@ -71,6 +91,69 @@ type lined[A any] struct {
 
 func newSharedReads[A any](slots int, failed A) sharedReads[A] {
 	return sharedReads[A]{slots: make(chan struct{}, slots), failed: failed, limit: kotorun.Timeout}
+}
+
+// How long an answer stands with no change touching it: SlowCheck for one koto
+// gave, in case a signal was lost, and FailedCheck for one it didn't.
+const (
+	SlowCheck   = 15 * time.Minute
+	FailedCheck = time.Minute
+)
+
+// follow says whether answers stand from now on.
+func (r *sharedReads[A]) follow(on bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.follows != on {
+		r.follows, r.standing = on, map[string]*sharedRead[A]{}
+	}
+}
+
+// touch lets go of every answer that hit says a change could have changed and
+// returns how many. A read under way began before the change and has no answer
+// yet, so hit gets nil for it; when it says so, the answer won't stand.
+func (r *sharedReads[A]) touch(hit func(key string, answer *A) bool) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, held := range []map[string]*sharedRead[A]{r.standing, r.kept} {
+		for key, sr := range held {
+			if hit(key, &sr.answer) {
+				delete(held, key)
+				n++
+			}
+		}
+	}
+	for key, sr := range r.reads {
+		if hit(key, nil) {
+			sr.touched = true
+		}
+	}
+	return n
+}
+
+// stands says whether sr's answer still does. The caller holds mu.
+func (r *sharedReads[A]) stands(sr *sharedRead[A]) bool {
+	now, limit := r.clock(), SlowCheck
+	if r.readable != nil && !r.readable(sr.answer) {
+		limit = FailedCheck
+	}
+	if now.Sub(sr.asked) >= limit {
+		return false
+	}
+	if r.until != nil {
+		if until := r.until(sr.answer); !until.IsZero() && !now.Before(until) {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *sharedReads[A]) clock() time.Time {
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now()
 }
 
 // get returns the read of key in flight, calling joined when it's set, or
@@ -96,6 +179,13 @@ func (r *sharedReads[A]) get(life context.Context, key string, joined func(), re
 	defer r.mu.Unlock()
 	if r.stopping {
 		return nil, false
+	}
+	if sr := r.standing[key]; sr != nil {
+		if r.stands(sr) {
+			sr.given = true
+			return sr, true
+		}
+		delete(r.standing, key)
 	}
 	if sr := r.kept[key]; sr != nil && (!sr.given || time.Now().Before(sr.restUntil)) {
 		sr.given = true
@@ -124,7 +214,7 @@ func (r *sharedReads[A]) start(l lined[A], waited bool) *sharedRead[A] {
 		ctx = life
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.limit)
-	sr := &sharedRead[A]{done: make(chan struct{}), cancel: cancel, began: time.Now()}
+	sr := &sharedRead[A]{done: make(chan struct{}), cancel: cancel, began: time.Now(), asked: r.clock()}
 	if r.reads == nil {
 		r.reads = map[string]*sharedRead[A]{}
 	}
@@ -146,7 +236,11 @@ func (r *sharedReads[A]) start(l lined[A], waited bool) *sharedRead[A] {
 				// The requests that joined it have had a 202, but for one just ending.
 				sr.given, sr.restUntil = false, time.Now().Add(r.rest)
 			}
-			if r.keep > 0 && (slow || waited) {
+			overrun := r.follows && sr.touched
+			switch {
+			case r.follows && !sr.touched && !r.stopping:
+				r.standing[key] = sr
+			case r.keep > 0 && (slow || waited):
 				r.keepAnswer(key, sr)
 			}
 			release(r.slots)
@@ -158,6 +252,9 @@ func (r *sharedReads[A]) start(l lined[A], waited bool) *sharedRead[A] {
 			}
 			close(sr.done)
 			r.mu.Unlock()
+			if overrun && r.overrun != nil {
+				r.overrun()
+			}
 			r.running.Done()
 		}()
 		sr.answer = read(ctx)

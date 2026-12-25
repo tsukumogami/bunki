@@ -720,8 +720,9 @@ export class ModePoller extends KeyedPoller<ModeResult, ModeRead> {
 }
 
 // useModes keeps a ModePoller running while the view is mounted, reading
-// the modes of the sessions named, and gives the answers it holds.
-export function useModes(fetchFn: Fetch, ids: string[], onRefused?: () => void): ModesBySession {
+// the modes of the sessions named, and gives the answers it holds. Each new value
+// of moved has them all asked again at once.
+export function useModes(fetchFn: Fetch, ids: string[], onRefused?: () => void, moved = 0): ModesBySession {
   const [answers, setAnswers] = useState<ModesBySession>(() => new Map());
   const latest = useRef({ fetchFn, onRefused });
   latest.current = { fetchFn, onRefused };
@@ -745,6 +746,12 @@ export function useModes(fetchFn: Fetch, ids: string[], onRefused?: () => void):
   useEffect(() => {
     poller.current?.setKeys(key === "" ? [] : key.split("\n"));
   }, [key]);
+
+  useEffect(() => {
+    if (moved > 0) {
+      poller.current?.now();
+    }
+  }, [moved]);
 
   return answers;
 }
@@ -777,8 +784,9 @@ export function splitAnswers(answers: ReadonlyMap<string, WaitRead>): WaitAnswer
 // (waitTargets) from the harness answers held, so a raiser whose harness
 // answer just came in is dropped or added in the same draw, not one draw
 // late. It reads with the fetchFn of the latest draw. onCycle, when given,
-// hears the end of each 5-second cycle.
-export function useWaits(fetchFn: Fetch, targetsFor: (waits: WaitsBySession) => string[], onRefused?: () => void, onCycle?: () => void): WaitAnswers {
+// hears the end of each 5-second cycle. Each new value of moved has every
+// target asked again at once.
+export function useWaits(fetchFn: Fetch, targetsFor: (waits: WaitsBySession) => string[], onRefused?: () => void, onCycle?: () => void, moved = 0): WaitAnswers {
   const [answers, setAnswers] = useState<ReadonlyMap<string, WaitRead>>(() => new Map());
   const latest = useRef({ fetchFn, onRefused, onCycle });
   latest.current = { fetchFn, onRefused, onCycle };
@@ -806,6 +814,12 @@ export function useWaits(fetchFn: Fetch, targetsFor: (waits: WaitsBySession) => 
   useEffect(() => {
     poller.current?.setKeys(key === "" ? [] : key.split("\n"));
   }, [key]);
+
+  useEffect(() => {
+    if (moved > 0) {
+      poller.current?.now();
+    }
+  }, [moved]);
 
   return split;
 }

@@ -187,7 +187,7 @@ func (c Client) tasks() ([]scriptTask, error) {
 	var list struct {
 		Tasks []scriptTask `json:"tasks"`
 	}
-	err := c.Do("GET", "api/tasks", "", &list)
+	err := c.Do("GET", "api/tasks?fresh=1", "", &list)
 	return list.Tasks, err
 }
 

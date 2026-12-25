@@ -30,7 +30,7 @@ can come and go. A failed or
 `update_koto` read keeps the last good answer, marked `held`, and a partial
 one the last whole read's needs, so a read's trouble takes no row away
 (bunki#178). bunki-core answers a needs request from the last task-list
-read that gave a list while it's at most `RecentList` (10 s) old and no list
+read that gave a list while it's at most `RecentList` (16 minutes) old and no list
 read failed and niwa answered no removal since, rather than
 waiting for niwa each time;
 while the connection is lost or a root's lineage hasn't answered, App keeps

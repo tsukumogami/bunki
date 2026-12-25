@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -112,4 +113,12 @@ func (m *raiserNames) lookup(top, name string) (kotorun.SessionName, bool) {
 // never share a key across that boundary.
 func raiserKey(top, name string) string {
 	return "raiser\x00" + top + "\x00" + name
+}
+
+// raiserOf is the session name in a raiserKey, and false for any other key.
+func raiserOf(key string) (string, bool) {
+	if !strings.HasPrefix(key, "raiser\x00") {
+		return "", false
+	}
+	return key[strings.LastIndexByte(key, 0)+1:], true
 }

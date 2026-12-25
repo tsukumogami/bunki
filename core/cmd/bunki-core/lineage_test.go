@@ -46,6 +46,22 @@ func setLineage(t *testing.T, l fixture.Layout, root string, a fixture.LineageAn
 	if err := fixture.SetLineage(l.NiwaDir, root, a); err != nil {
 		t.Fatal(err)
 	}
+	signLineage(t, root)
+}
+
+// signLineage writes a file into root's lineage folder, as niwa does when it
+// records who started whom.
+func signLineage(t *testing.T, root string) {
+	t.Helper()
+	dir := filepath.Join(root, ".niwa-lineage")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.CreateTemp(dir, "sign-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
 }
 
 // twoWorkspaces lists A and B in the fixture's workspace and C and D in a
@@ -79,21 +95,27 @@ func (s started) lineage(t *testing.T, cred, root string) (int, []byte) {
 // that matches the committed schema and says status with exactly links.
 func (s started) wantLineage(t *testing.T, cred, root, status string, links ...pagedata.LineageLink) {
 	t.Helper()
-	code, body := s.lineage(t, cred, root)
-	if code != 200 {
-		t.Fatalf("the lineage of %s = %d %s, want 200", root, code, body)
-	}
-	checkLineageSchema(t, body)
-	var doc pagedata.Lineage
-	if err := json.Unmarshal(body, &doc); err != nil {
-		t.Fatal(err)
-	}
 	if links == nil {
 		links = []pagedata.LineageLink{}
 	}
 	want := pagedata.Lineage{Schema: pagedata.LineageSchema, WorkspaceRoot: root, Status: status, Links: links}
-	if !reflect.DeepEqual(doc, want) {
-		t.Fatalf("the lineage of %s is %s, want %+v", root, body, want)
+	// niwa runs again once bunki-core has seen its folder move.
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		code, body := s.lineage(t, cred, root)
+		if code != 200 {
+			t.Fatalf("the lineage of %s = %d %s, want 200", root, code, body)
+		}
+		var doc pagedata.Lineage
+		if err := json.Unmarshal(body, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if reflect.DeepEqual(doc, want) {
+			checkLineageSchema(t, body)
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("the lineage of %s is %s, want %+v", root, body, want)
+		}
 	}
 }
 
@@ -233,6 +255,7 @@ func TestLineageEndToEnd(t *testing.T) {
 			if err := fixture.ClearLineage(l.NiwaDir, second); err != nil {
 				t.Fatal(err)
 			}
+			signLineage(t, second)
 		}},
 		{"not a lineage document", func() { setLineage(t, l, second, fixture.LineageAnswer{Stdout: "lineage: 1 entry"}) }},
 		{"another schema name", func() {
@@ -267,16 +290,17 @@ func TestLineageEndToEnd(t *testing.T) {
 			took   time.Duration
 		}
 		slow := make(chan answer, 1)
+		// Once niwa is running for the second workspace, which its folder's
+		// moving has it do, the first still answers and so does the task list.
 		asked := time.Now()
+		waitFor(t, "the hanging lineage listing started", asked, 5*time.Second, func() bool {
+			return len(lineageCalls(t, l)) > before
+		})
+		asked = time.Now()
 		go func() {
 			code, status, err := s.askLineage(cred, second)
 			slow <- answer{code, status, err, time.Since(asked)}
 		}()
-		// Once niwa is running for the second workspace, the first still
-		// answers and so does the task list.
-		waitFor(t, "the hanging lineage listing started", asked, 5*time.Second, func() bool {
-			return len(lineageCalls(t, l)) > before
-		})
 		s.wantLineage(t, cred, l.Workspace, pagedata.StatusOK, bUnderA)
 		listed := time.Now()
 		if list := s.list(t, cred); len(list.Tasks) != 4 {

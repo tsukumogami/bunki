@@ -106,10 +106,10 @@ export const TASKS_TIMEOUT_MS = 15_000;
 export type TaskListResult = Result<TaskList> | { ok: false; reason: "timeout" };
 
 // getTasks reads the task list. With recent, the core may answer from its
-// last list read, up to ten seconds old, with every mark read afresh: the
-// page asks so when the change count moved, since only marks have changed.
-export async function getTasks(fetchFn: Fetch, recent = false): Promise<TaskListResult> {
-  const r = await readTimed<TaskList>(fetchFn, recent ? "/api/tasks?recent=1" : "/api/tasks", "bunki.task-list/v1", TASKS_TIMEOUT_MS, false);
+// last list read with every mark read afresh. With fresh it runs niwa whether or not
+// anything about the sessions moved.
+export async function getTasks(fetchFn: Fetch, recent = false, fresh = false): Promise<TaskListResult> {
+  const r = await readTimed<TaskList>(fetchFn, recent ? "/api/tasks?recent=1" : fresh ? "/api/tasks?fresh=1" : "/api/tasks", "bunki.task-list/v1", TASKS_TIMEOUT_MS, false);
   return r.ok || r.reason !== "busy" ? r : { ok: false, reason: "failed" };
 }
 
@@ -126,6 +126,11 @@ export const CHANGES_TIMEOUT_MS = 1000;
 export interface Changes {
   schema: "bunki.changes/v1";
   seq: number;
+  // reads is how many times koto's change signal touched an answer about a
+  // session's needs, wait or mode.
+  reads?: number;
+  // reads_out_of_date is there while bunki-core has lost that signal.
+  reads_out_of_date?: { since: string; reason: string };
 }
 
 // getChanges reads the change count. Any failure, 404 from a core without

@@ -14,10 +14,25 @@ import (
 )
 
 // RecentList is how long a finished listing may stand in for a new one when
-// the page asks for something of a session: twice the page's 5-second refresh.
-// While a page is open its own refresh brings a new listing well before that,
-// so such a request never starts one, even when a refresh runs a little late.
-const RecentList = 10 * time.Second
+// the page refreshes or asks for something of a session. The Loop runs niwa on
+// a sign, and idleGap after the last run without one, so a listing older than
+// this means the Loop isn't ticking; the minute is for a run that's slow.
+const RecentList = idleGap + time.Minute
+
+// Above are the harness ids of the listed session whose harness id is session
+// and of every session above it, as niwa's lineage has them, and none when it
+// isn't listed.
+func (l *Loop) Above(session string) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t, ok := l.known.bySession[session]
+	var out []string
+	for ok && !slices.Contains(out, t.Session.SessionID) {
+		out = append(out, t.Session.SessionID)
+		t, ok = l.known.byID[l.parents[t.Entry.ID]]
+	}
+	return out
+}
 
 // Listing is one answer to which sessions there are, a failed one included,
 // and the workspaces it was held to.
@@ -260,6 +275,18 @@ func (l *Loop) List(ctx context.Context) *Listing {
 		return nil
 	}
 	return &cur.answer
+}
+
+// Current is Newest while the Loop is ticking and nothing has moved, since niwa
+// would then answer the same; else it's List.
+func (l *Loop) Current(ctx context.Context) *Listing {
+	l.mu.Lock()
+	quiet := l.ticking() && !l.list.signed
+	l.mu.Unlock()
+	if quiet {
+		return l.Newest(ctx)
+	}
+	return l.List(ctx)
 }
 
 // Recent is the last listing while it's at most RecentList old, none has
@@ -529,6 +556,7 @@ func (l *Loop) publish() {
 		}
 	}
 	put[store.ListKey] = list
+	l.parents = parents
 
 	var drop []store.Key
 	for key := range l.put {

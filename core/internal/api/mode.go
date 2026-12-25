@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/waits"
@@ -18,6 +20,17 @@ const ModeSlots = 2
 // SetModes has the server read a stopped session's mode through koto.
 func (s *Server) SetModes(koto waits.ModeReader) {
 	s.modesKoto = koto
+}
+
+// modeKey is the key of harness session h's mode read. niwa's facts are part of
+// it, since the answer goes by them: a listing that gives others has koto asked
+// again. A NUL is in neither a HarnessID nor a mode.
+func modeKey(h string, niwa waits.NiwaFacts) string {
+	key := h + "\x00" + niwa.Mode + "\x00" + strconv.FormatBool(niwa.Activity.Known)
+	if niwa.Activity.At != nil {
+		key += niwa.Activity.At.UTC().Format(time.RFC3339Nano)
+	}
+	return key
 }
 
 // taskMode answers the bunki.mode/v1 document of a listed task: whether
@@ -45,7 +58,7 @@ func (s *Server) taskMode(w http.ResponseWriter, r *http.Request) {
 	}
 	niwa := waits.NiwaFacts{Mode: task.Session.NiwaMode, Activity: task.Session.Activity}
 	now := s.now()
-	read, ok := s.modeReads.get(s.life, h.Arg(), s.modeJoined, func(ctx context.Context) pagedata.ModeDoc {
+	read, ok := s.modeReads.get(s.life, modeKey(h.Arg(), niwa), s.modeJoined, func(ctx context.Context) waits.ModeAnswer {
 		return waits.ReadMode(ctx, s.modesKoto, h, niwa, now)
 	})
 	if !ok {
@@ -57,5 +70,5 @@ func (s *Server) taskMode(w http.ResponseWriter, r *http.Request) {
 	case <-r.Context().Done():
 		return
 	}
-	writeJSON(w, read.answer)
+	writeJSON(w, read.answer.ModeDoc)
 }

@@ -9,7 +9,10 @@ import type { Need, Needs } from "../src/types";
 const NEEDS_PATH = /^\/api\/tasks\/([^/]+)\/needs$/;
 
 export function withNeeds(fetchFn: Fetch, needs?: (id: string) => Need[] | Partial<Needs> | undefined): Fetch {
-  return async (input, init) => {
+  return async (asked, init) => {
+    // The Refresh control's own read of the list (changes.test.tsx tests its
+    // address) is any other to these fakes.
+    const input = asked === "/api/tasks?fresh=1" ? "/api/tasks" : asked;
     const m = NEEDS_PATH.exec(input);
     if (m === null || m[1] === undefined) {
       return fetchFn(input, init);

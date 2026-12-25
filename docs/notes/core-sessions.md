@@ -284,7 +284,7 @@ and answers bunki-core's lookups. At most one listing, and one lineage read per
 workspace, runs at a time; whoever needs one joins it.
 
 With no page open the loop still runs niwa, but only on a sign that it could
-answer differently, or a minute after the last run. Once a second it looks at
+answer differently, or 15 minutes after the last run. Once a second it looks at
 `.niwa/sessions`, `.niwa-launch`, `.niwa-launch/session-state` and
 `.niwa-lineage` in each workspace (the last for the lineage alone), and at the
 harness's status records and the listed sessions' job state files: a record of a
@@ -338,8 +338,8 @@ Who looks a session up decides how long it may wait:
   off one listing, not one per look.
 - A request that only reads something of a session (its conversation, steps,
   wait, raiser's wait and mode, the lineage) takes the
-  listing under way, else the last one while it's at most `RecentList` (10 s,
-  twice the page's refresh) old and nothing was started or sent since, else a new
+  listing under way, else the last one while it's at most `RecentList` (a minute
+  over the loop's 15) old and nothing was started or sent since, else a new
   one (bunki#215). After a listing that failed, a conversation read gets the same
   503 as an act, so the page keeps what it shows; the steps, needs, wait,
   raiser's wait and mode reads still get 404, since most of them use a 503 for
@@ -347,7 +347,11 @@ Who looks a session up decides how long it may wait:
   once more each time. `recent=1` and the needs reads go on
   with the last one after a
   start or a message too, since both only need the session to be listed.
-- The page's list takes a new listing, or the one under way.
+- The page's 5-second list takes the last listing while the loop is ticking and
+  has seen no sign since (`Current`), else a new one or the one under way; a
+  workspace's lineage goes by the same rule. The Refresh control (`fresh=1`)
+  always takes a new one, or the one under way. A test that changes what the fake
+  niwa prints has to leave the sign real niwa would, or ask with `fresh=1`.
 
 The workspaces a presence word may name, and the ones the default folder for a
 new workspace is worked out from, are the last listing's too (`Workspaces`), so

@@ -150,6 +150,14 @@ export class NeedsPoller {
     this.pump();
   }
 
+  // now asks every top session again within the current cycle, which goes on.
+  now(): void {
+    for (const id of this.tops.keys()) {
+      this.enqueue(id);
+    }
+    this.pump();
+  }
+
   // boundary ends one cycle and starts the next: every top session not
   // already queued or in flight joins the queue's end, so one the last cycle
   // didn't reach keeps its place ahead of the rest. Nothing reads failed
@@ -378,8 +386,9 @@ function choice(v: unknown): NeedChoice[] {
 
 // useNeeds keeps a NeedsPoller running while the view is mounted, reading
 // the needs of tops, and gives the answers it holds. It reads with the
-// fetchFn of the latest draw.
-export function useNeeds(fetchFn: Fetch, tops: string[], onRefused?: () => void): NeedsByTop {
+// fetchFn of the latest draw. Each new value of moved has them all asked again
+// at once.
+export function useNeeds(fetchFn: Fetch, tops: string[], onRefused?: () => void, moved = 0): NeedsByTop {
   const [answers, setAnswers] = useState<NeedsByTop>(() => new Map());
   const latest = useRef({ fetchFn, onRefused });
   latest.current = { fetchFn, onRefused };
@@ -403,6 +412,12 @@ export function useNeeds(fetchFn: Fetch, tops: string[], onRefused?: () => void)
   useEffect(() => {
     poller.current?.setTops(key === "" ? [] : key.split("\n"));
   }, [key]);
+
+  useEffect(() => {
+    if (moved > 0) {
+      poller.current?.now();
+    }
+  }, [moved]);
 
   return answers;
 }

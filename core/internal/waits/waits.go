@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/needs"
@@ -91,6 +92,45 @@ func (a Answer) Status() string { return a.doc.Status }
 // Of is the answer that carries only status.
 func Of(status string) Answer {
 	return Answer{doc: pagedata.WaitDoc{Status: status}}
+}
+
+// Names reports whether the answer is about koto's session name, or waits on
+// it.
+func (a Answer) Names(session string) bool {
+	if a.doc.Session != nil && *a.doc.Session == session {
+		return true
+	}
+	if a.doc.Wait == nil {
+		return false
+	}
+	return slices.ContainsFunc(a.doc.Wait.Items, func(it pagedata.WaitItem) bool {
+		return slices.ContainsFunc(it.Sessions, func(s pagedata.WaitSession) bool { return s.Name == session })
+	})
+}
+
+// HoldsNeeds reports whether the answer says anything of a need, one the
+// session raised or one it waits on.
+func (a Answer) HoldsNeeds() bool {
+	return len(a.doc.Needs) > 0 || a.doc.Wait != nil &&
+		slices.ContainsFunc(a.doc.Wait.Items, func(it pagedata.WaitItem) bool { return it.Kind == kindNeed })
+}
+
+// Until is when the answer stops being true with nothing written: the first
+// time still to come that the wait names. Zero for none.
+func (a Answer) Until(now time.Time) time.Time {
+	var first time.Time
+	if a.doc.Wait == nil {
+		return first
+	}
+	for _, it := range a.doc.Wait.Items {
+		if it.At == nil {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339, *it.At); err == nil && at.After(now) && (first.IsZero() || at.Before(first)) {
+			first = at
+		}
+	}
+	return first
 }
 
 // Doc is the wait document, each session a session item names matched

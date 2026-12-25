@@ -659,6 +659,15 @@ func TestPromptness(t *testing.T) {
 			t.Fatal("the link is reported for a session niwa doesn't list")
 		}
 		listSessions(t, l, append(append([]fixture.Listed{}, listed...), writeMarkSession(t, l, child)))
+		// niwa keeps a file for each session it starts, which is what has
+		// bunki-core list them again.
+		mapping := filepath.Join(l.Workspace, ".niwa", "sessions")
+		if err := os.MkdirAll(mapping, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(mapping, child.id+".json"), []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		recorded := time.Now()
 		waitFor(t, "session reported under its parent", recorded, lineageLimit, has)
 	})

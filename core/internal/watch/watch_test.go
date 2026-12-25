@@ -218,16 +218,22 @@ func (c *clocked) wantSessions(when string, ids ...string) {
 	}
 }
 
-// Ten idle minutes run ten listings at most and ten lineage reads a
-// workspace.
+// Ten idle minutes run niwa once, as the Loop starts, whoever asks for the
+// lineage meanwhile, and an idle hour checks on the signs four times at most.
 func TestIdle(t *testing.T) {
 	root := workspace(t)
 	c := newClocked(t, listed(root+":a"))
 	c.SetLineage(c.niwa.lineage)
 	c.step(10*time.Minute, false)
-	lists, trees := c.niwa.counts(root)
-	if lists < 9 || lists > 10 || trees < 9 || trees > 10 {
-		t.Errorf("ten idle minutes ran %d listings and %d lineage reads, want 9 or 10 of each", lists, trees)
+	if _, read, ok := c.Lineage(context.Background(), root); !read || !ok {
+		t.Error("the lineage wasn't answered")
+	}
+	if lists, trees := c.niwa.counts(root); lists != 1 || trees != 1 {
+		t.Errorf("ten idle minutes ran %d listings and %d lineage reads, want 1 of each", lists, trees)
+	}
+	c.step(50*time.Minute, false)
+	if lists, trees := c.niwa.counts(root); lists != 4 || trees != 4 {
+		t.Errorf("an idle hour ran %d listings and %d lineage reads, want 4 of each", lists, trees)
 	}
 }
 

@@ -154,6 +154,10 @@ function inHidden(element: Element): boolean {
 export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence, checkOnOpen = false }: Props) {
   usePointer();
   const [fullList, setList] = useState<TaskListDoc | null>(null);
+  // readsMoved goes up each time koto's change signal touched something these
+  // reads hold, and readsOld is when bunki-core lost that signal, if it has.
+  const [readsMoved, setReadsMoved] = useState(0);
+  const [readsOld, setReadsOld] = useState<string | null>(null);
   // The window's workspace root; undefined when the page has no window
   // workspace and lists every workspace's sessions.
   const [root, setRoot] = useState<string | null | undefined>(workspace?.root);
@@ -292,7 +296,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   if (arranged.settled && !arranged.lost) {
     settledTops.current = needsTops(arranged);
   }
-  const needs = useNeeds(fetchFn, settledTops.current, onRefused);
+  const needs = useNeeds(fetchFn, settledTops.current, onRefused, readsMoved);
   // Each stopped session's wait and each need's raiser, read on the wait
   // poller's own 5-second cycle, four at a time in all. Only a session
   // marked Your turn or Waiting has its harness read; a need's raiser is
@@ -312,13 +316,13 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
       latestBridge.current?.observe(notifyBatch(drawnBand.current));
     }
   }, []);
-  const { waits, raisers } = useWaits(fetchFn, targetsFor, onRefused, sendBatch);
+  const { waits, raisers } = useWaits(fetchFn, targetsFor, onRefused, sendBatch, readsMoved);
   // Each session whose wait answer has nothing armed is asked whether it's
   // interactive, on the mode poller's 5-second cycle, two at a time: a
   // session at its turn with no hold whose wait is ok and not armed, null
   // or ended. No other session's mode is read.
   const modeSessions = useMemo(() => (listFailed ? [] : modeIds(list?.tasks ?? [], waits)), [list, listFailed, waits]);
-  const modes = useModes(fetchFn, modeSessions, onRefused);
+  const modes = useModes(fetchFn, modeSessions, onRefused, readsMoved);
   // The time the wait lines are worked out at, moved on every
   // WAIT_CLOCK_MS.
   const [clock, setClock] = useState(() => Date.now());
@@ -374,9 +378,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // The ids last sent to the bridge, unfiltered, so each list read whose ids
   // changed sends them once.
   const sentIds = useRef<string[] | null>(null);
-  const loadList = useCallback(async (recent: boolean) => {
+  const loadList = useCallback(async (recent: boolean, fresh: boolean) => {
     const asked = performance.now();
-    const r = await getTasks(fetchFn, recent);
+    const r = await getTasks(fetchFn, recent, fresh);
     if (!r.ok && r.reason === "timeout" && ++listTimeouts.current < LOST_AFTER_TIMEOUTS) {
       // A slow read keeps whatever the page shows: the last list, or the
       // first read's wait.
@@ -554,9 +558,10 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // that joins one in flight still reads the step, unless a step read for
   // this selection is still running.
   // With recent, the list comes from the core's recent read with its marks
-  // read afresh (see CHANGE_CHECK_MS); the timer and the Refresh control
-  // read niwa's list.
-  const refresh = useCallback((recent = false): Promise<void> => {
+  // read afresh (see CHANGE_CHECK_MS); with fresh, the Refresh control's,
+  // from niwa itself. For any other the core runs niwa when something about
+  // the sessions moved.
+  const refresh = useCallback((recent = false, fresh = false): Promise<void> => {
     const { id, generation } = selection.current;
     const running = inFlight.current;
     if (running !== null) {
@@ -565,7 +570,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
       }
       return running;
     }
-    const listRead = loadList(recent);
+    const listRead = loadList(recent, fresh);
     if (id !== null) {
       void loadSteps(id, generation, listRead);
     }
@@ -635,6 +640,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   useEffect(() => {
     let live = true;
     let seen: number | null = null;
+    let seenReads: number | null = null;
     let checking = false;
     const check = async () => {
       if (checking) {
@@ -650,6 +656,12 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
         changedNow.current();
       }
       seen = r.value.seq;
+      const reads = r.value.reads ?? 0;
+      if (seenReads !== null && reads !== seenReads) {
+        setReadsMoved((n) => n + 1);
+      }
+      seenReads = reads;
+      setReadsOld(r.value.reads_out_of_date?.since ?? null);
     };
     void check();
     const timer = setInterval(() => void check(), CHANGE_CHECK_MS);
@@ -938,7 +950,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             {NEW_WINDOW}
           </button>
         )}
-        <button type="button" className="refresh" onClick={() => void refresh()}>
+        <button type="button" className="refresh" onClick={() => void refresh(false, true)}>
           Refresh
         </button>
       </header>
@@ -955,6 +967,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
           onChanged={started}
           rail={rail}
           waits={shownWaits}
+          readsOld={readsOld}
           notificationsOff={notifyOff}
           viewStore={viewStore}
           top={

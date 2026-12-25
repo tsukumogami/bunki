@@ -54,6 +54,45 @@ func (f NiwaFacts) unattended(now time.Time) bool {
 	return age < -personAhead || age >= PersonWindow
 }
 
+// ModeAnswer is a mode read's document, and when it stops being true with
+// nothing written: when a lease ends, or a person has been away for
+// PersonWindow. koto writes nothing then, so no change signal comes. Until is
+// zero for an answer time alone doesn't change.
+type ModeAnswer struct {
+	pagedata.ModeDoc
+	Until time.Time
+}
+
+// modeUntil is the first moment after now that one of the things koto or niwa
+// counted runs out. koto's own answer names each.
+func modeUntil(raw map[string]json.RawMessage, niwa NiwaFacts, now time.Time) time.Time {
+	var ends []time.Time
+	var leases []struct {
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+	if json.Unmarshal(raw["leases"], &leases) == nil {
+		for _, l := range leases {
+			ends = append(ends, l.ExpiresAt)
+		}
+	}
+	var activity *struct {
+		At time.Time `json:"at"`
+	}
+	if json.Unmarshal(raw["activity"], &activity) == nil && activity != nil {
+		ends = append(ends, activity.At.Add(PersonWindow))
+	}
+	if niwa.Activity.At != nil {
+		ends = append(ends, niwa.Activity.At.Add(PersonWindow))
+	}
+	var first time.Time
+	for _, end := range ends {
+		if end.After(now) && (first.IsZero() || end.Before(first)) {
+			first = end
+		}
+	}
+	return first
+}
+
 // ReadMode reads whether koto counts harness session h as interactive, and
 // answers from koto's exit code and answer:
 //
@@ -75,8 +114,8 @@ func (f NiwaFacts) unattended(now time.Time) bool {
 // doesn't tell koto the mode. niwa's facts decide that answer alone: a mode
 // set by hand, a lease, recent activity and a launch record each give another
 // because, and koto's answer stands.
-func ReadMode(ctx context.Context, koto ModeReader, h kotorun.HarnessID, niwa NiwaFacts, now time.Time) pagedata.ModeDoc {
-	bad := pagedata.ModeDoc{Status: pagedata.ModeUnreadable}
+func ReadMode(ctx context.Context, koto ModeReader, h kotorun.HarnessID, niwa NiwaFacts, now time.Time) ModeAnswer {
+	bad := ModeAnswer{ModeDoc: pagedata.ModeDoc{Status: pagedata.ModeUnreadable}}
 	res, err := koto.Mode(ctx, h)
 	if err != nil || res.ExitCode != 0 {
 		return bad
@@ -96,12 +135,15 @@ func ReadMode(ctx context.Context, koto ModeReader, h kotorun.HarnessID, niwa Ni
 	if isNull(raw["interactive"]) || json.Unmarshal(raw["interactive"], &interactive) != nil {
 		return bad
 	}
+	answer := func(status string) ModeAnswer {
+		return ModeAnswer{ModeDoc: pagedata.ModeDoc{Status: status}, Until: modeUntil(raw, niwa, now)}
+	}
 	if interactive {
 		var because string
 		if json.Unmarshal(raw["because"], &because) == nil && because == becauseNoRecord && niwa.unattended(now) {
-			return pagedata.ModeDoc{Status: pagedata.ModeNotInteractive}
+			return answer(pagedata.ModeNotInteractive)
 		}
-		return pagedata.ModeDoc{Status: pagedata.ModeInteractive}
+		return answer(pagedata.ModeInteractive)
 	}
-	return pagedata.ModeDoc{Status: pagedata.ModeNotInteractive}
+	return answer(pagedata.ModeNotInteractive)
 }

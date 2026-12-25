@@ -81,7 +81,18 @@ export function TaskListHeader({
   );
 }
 
+// readsOldLine says the band and the wait lines may be old, and since when: bunki
+// can't tell any more when koto changes one.
+export function readsOldLine(since: string): string {
+  const at = new Date(since);
+  const time = Number.isNaN(at.getTime()) ? "" : ` since ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  return `Questions, waits and modes may be out of date${time}: bunki stopped hearing from koto.`;
+}
+
 interface Props {
+  // readsOld is when bunki-core stopped hearing of koto's changes, null while
+  // it hears of them.
+  readsOld?: string | null;
   list: TaskListDoc | null;
   selected: string | null;
   // failed says the last conversation read got no answer.
@@ -134,6 +145,7 @@ export function TaskList({
   onChanged,
   rail,
   waits,
+  readsOld = null,
   notificationsOff,
   viewStore,
   top,
@@ -236,6 +248,11 @@ export function TaskList({
       {list?.requests_in_terminal === true && <p className="problem">{REQUESTS_IN_TERMINAL}</p>}
       {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No sessions yet.</p>
+      )}
+      {list !== null && readsOld !== null && (
+        <p className="problem" role="status">
+          {readsOldLine(readsOld)}
+        </p>
       )}
       {list !== null && <Band band={band} waits={waits} selected={selected} onSelect={onSelect} now={at} notificationsOff={notificationsOff} />}
       {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
