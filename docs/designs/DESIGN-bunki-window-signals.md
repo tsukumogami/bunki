@@ -580,7 +580,53 @@ Deliverables:
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+Everything here stays on one computer, inside one person's account. Nothing is
+downloaded and no library is added. The new surfaces are a file that several
+programs append to and bunki reads, and a command niwa runs sooner than before.
+
+**Lines are untrusted text.** Any program of this person can append to the file,
+an agent's included. bunki compares the names in a line with names it already
+holds and does nothing else with them: none reaches the page, a log, a path or a
+command's arguments. A line over 4096 bytes, one that isn't JSON and one with an
+unknown kind only cause reads. A forged line can make bunki ask koto something it
+would ask anyway, and can't change what the page shows.
+
+**Too many lines.** A program that appends without pause could keep bunki reading.
+A look reads at most 256 KiB, more than that counts as one lost place, reads of
+everything are held to once in 5 seconds for each tree and folder, and the slots
+cap the processes. Lines naming one shown tree can keep one read after another
+running. That's what's left, and it's bounded by the slots.
+
+**What stands in the file's place.** koto opens it without following a link and
+without blocking, refuses anything but a regular file, and creates it readable
+and writable by its owner alone. bunki checks the file it opened, not the name,
+for the same: no link followed, regular, owned by this person. It never writes,
+cuts or removes it. The path comes from koto's answer, so bunki takes it only if
+it's absolute and lies directly in the sessions directory the same answer names.
+That koto is the one bunki already runs, found the way it's found today.
+
+**What the file tells.** It holds session names and folder paths, as the logs
+beside it do, and never a question, an answer or a context key. One thing is new:
+the name of a removed session stays until the file is next cut. koto's
+documentation has to say so. The file isn't pushed to a shared bucket.
+
+**Silence as an attack.** A program of this person that cuts the file, or an older
+koto, can keep a question from showing. A cut makes bunki read everything. A
+change nobody announces is found by the 30-minute check at the latest, and the
+window then says that it may be out of date. A program with those rights could
+change koto's records themselves, so this adds no power.
+
+**niwa's call.** An agent that may set a session's mode with niwa now makes niwa
+run the workspace's mode command at once. The command, its fixed environment and
+its time limit are the ones the watcher uses, and niwa's check of who may set
+which session's mode comes first. koto refuses some mode changes from inside an
+agent session, and a mode passed on by niwa comes from outside one. That's so
+today whenever the watcher asks. It now happens sooner, and niwa's own check is
+what holds it. The ask to niwa has to say this, so that its maintainers judge it.
+
+What's left is a late question when an older koto raises it in silence. The
+window says so once it's found, and nothing in this design can find it sooner
+without going back to asking on a timer.
 
 ## Consequences
 
