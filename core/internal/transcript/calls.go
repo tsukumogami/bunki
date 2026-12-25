@@ -10,23 +10,24 @@ import (
 )
 
 // Call is one tool call of a conversation's window, or one made before it that
-// may still have waited where it starts, with what tells which permission
-// request was for it: the harness gives the request's hook the call's tool
-// and input, but not its id.
+// may still have waited where it starts, or one made after it (CallsWithLater),
+// with what tells which permission request was for it: the harness gives the
+// request's hook the call's tool and input, but not its id.
 type Call struct {
 	// Burst is the id of the burst item the call is counted in, and ID the
 	// id a burst starting at this call has. Both are empty for a call made
-	// before the window.
+	// before the window, or after an earlier one (CallsWithLater).
 	Burst, ID string
 	// Tool is the call's tool, as the burst names it. It's empty for a call
-	// that stands for ones before the window that weren't read, which could
+	// that stands for ones outside the window that weren't read, which could
 	// be any tool's.
 	Tool string
 	// Input is the call's InputDigest.
 	Input string
 	// At is when the call was made, and Done when its result came or the
 	// next prompt or unknown command ended its turn; Done is zero while
-	// neither has, and when either came past the window's end.
+	// neither has, and when either came past the window's end, which only
+	// CallsWithLater reads.
 	At, Done time.Time
 	// Unsure is set when the record doesn't say enough to tell the call
 	// from another of its tool.

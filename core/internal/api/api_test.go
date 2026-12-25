@@ -215,6 +215,10 @@ func (c *conversations) ConversationWithCalls(ctx context.Context, t tasks.Task,
 	}, nil
 }
 
+func (c *conversations) CallsWithLater(_ context.Context, _ tasks.Task, _ pagedata.Conversation, calls []transcript.Call) ([]transcript.Call, error) {
+	return calls, nil
+}
+
 func get(t *testing.T, h http.Handler, method, path string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 	return send(t, h, method, path, "", headers)
