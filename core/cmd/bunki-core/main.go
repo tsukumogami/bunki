@@ -466,6 +466,7 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 	marker := marks.New(conv)
 	srv := api.New(g, roots, src, conv, niwa, ui.Page())
 	srv.SetMarks(marker)
+	marker.SetPending(srv.PendingRequest)
 	srv.SetLineage(niwa)
 	srv.SetRemover(niwa)
 	srv.SetHeld(store)
@@ -482,6 +483,9 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		Niwa:  niwa,
 		Tasks: srv.Tasks,
 		Mark:  func(t tasks.Task) string { return marker.Marks([]tasks.Task{t})[0] },
+		// The session may start waiting on a person while its mark is
+		// worked out, so this is asked again right before a send.
+		Waiting: marker.IsWaiting,
 		// A delivery refused because the task can't take messages any more
 		// takes the message box away, as a refused send does.
 		Refused: srv.NoteRefusal,

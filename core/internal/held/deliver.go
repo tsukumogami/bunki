@@ -44,6 +44,11 @@ type Deliverer struct {
 	Tasks func(ctx context.Context) ([]tasks.Task, bool)
 	// Mark marks one task, through the Marker the task list uses.
 	Mark func(t tasks.Task) string
+	// Waiting, when set, says whether a task's session is waiting on a
+	// person now. It's asked once a message is due, right before it's sent:
+	// working out the mark can take a while, and the session may have
+	// stopped on a request or a question since.
+	Waiting func(t tasks.Task) bool
 	// Refused, when set, is told each refusal niwa gives a delivery, by
 	// task id and reason word, so the task list can stop offering to send
 	// to a task that can't take messages.
@@ -117,6 +122,12 @@ func (d *Deliverer) tick(ctx context.Context) {
 			continue
 		}
 		if !due(m, mark, now) {
+			continue
+		}
+		if d.Waiting != nil && d.Waiting(t) {
+			// Sending now would decline what the session has stopped on.
+			// Nothing was tried, so the message stays due and goes out once
+			// the wait is over.
 			continue
 		}
 		d.attempt(ctx, id, m, mark == pagedata.MarkYourTurn || mark == pagedata.MarkNotRunning)

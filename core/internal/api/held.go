@@ -54,6 +54,16 @@ func (s *Server) Tasks(ctx context.Context) ([]tasks.Task, bool) {
 	return found, ok
 }
 
+// PendingRequest is the id of the permission request held for the task with
+// id taskID, "" when there's none or the server holds no requests. Asking
+// doesn't count as showing the request's card.
+func (s *Server) PendingRequest(taskID string) string {
+	if s.requests == nil {
+		return ""
+	}
+	return s.requests.Pending(taskID)
+}
+
 // hold holds text for t. busy is niwa's answer when a send met a busy task:
 // if the message can't be held, that answer goes back as it is. Once
 // bunki-core is stopping, the store's HoldStopping says where the text goes.
