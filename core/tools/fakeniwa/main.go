@@ -92,6 +92,16 @@
 // being the first 16 hex characters of the SHA-256 of the working directory
 // with its symlinks resolved. With no such folder it exits 2 and prints
 // nothing, as a niwa without the command does.
+//
+// Each logged run carries its kind: listing, probe, lineage, workspaces,
+// make, retry, dispatch, retask or cleanup for niwa; steps, needs, wait,
+// mode, lease, release or launch for koto; other for anything else. When
+// trouble/<kind>.json is beside the executable, or trouble/all.json, the run
+// does what it says (see trouble) right after it's logged, before any file
+// above is looked at.
+//
+// As koto, a mode answer in koto's v1 shape is printed with read_at set to
+// the time it's printed at (see stampReadAt).
 package main
 
 import (
@@ -138,20 +148,21 @@ func main() {
 		}
 		stdin = string(in)
 	}
+	logName, kind := "calls.log", niwaKind(os.Args[1:])
+	if filepath.Base(exe) == "koto" {
+		logName, kind = "koto-calls.log", kotoKind(os.Args[1:])
+	}
 	call, err := json.Marshal(struct {
 		Args  []string  `json:"args"`
+		Kind  string    `json:"kind"`
 		Env   []string  `json:"env"`
 		Dir   string    `json:"dir"`
 		Stdin string    `json:"stdin,omitempty"`
 		Pid   int       `json:"pid"`
 		At    time.Time `json:"at"`
-	}{os.Args[1:], os.Environ(), cwd, stdin, os.Getpid(), time.Now()})
+	}{os.Args[1:], kind, os.Environ(), cwd, stdin, os.Getpid(), time.Now()})
 	if err != nil {
 		fail(err)
-	}
-	logName := "calls.log"
-	if filepath.Base(exe) == "koto" {
-		logName = "koto-calls.log"
 	}
 	log, err := os.OpenFile(filepath.Join(dir, logName), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
@@ -162,6 +173,12 @@ func main() {
 	}
 	if err := log.Close(); err != nil {
 		fail(err)
+	}
+	if code, ended := meetTrouble(dir, kind); ended {
+		if logName == "koto-calls.log" {
+			logEnd(filepath.Join(dir, logName))
+		}
+		os.Exit(code)
 	}
 
 	sub := ""
@@ -288,6 +305,9 @@ func main() {
 	if err != nil && !os.IsNotExist(err) {
 		fail(err)
 	}
+	if logName == "koto-calls.log" && slices.Contains(modeKinds, kind) {
+		out = stampReadAt(out, time.Now())
+	}
 	if pauses, err := os.ReadFile(file("pauses.txt")); err == nil {
 		replay(out, pauses, filepath.Join(dir, "stream.log"))
 	} else if _, err := os.Stdout.Write(out); err != nil {
@@ -311,6 +331,128 @@ func main() {
 		logEnd(filepath.Join(dir, logName))
 	}
 	os.Exit(code)
+}
+
+// niwaKind and kotoKind name what a run asks for, by its arguments: the kind
+// it's logged under and the name its trouble is set by. The fixture package's
+// Run constants are these names.
+func niwaKind(args []string) string {
+	switch {
+	case startsWith(args, "sessions"):
+		if len(args) > 2 {
+			return "probe"
+		}
+		return "listing"
+	case startsWith(args, "workspace", "list"):
+		return "workspaces"
+	case startsWith(args, "workspace", "make"):
+		return "make"
+	case startsWith(args, "workspace", "retry"):
+		return "retry"
+	case startsWith(args, "lineage"), startsWith(args, "dispatch"), startsWith(args, "retask"), startsWith(args, "cleanup"):
+		return args[0]
+	}
+	return "other"
+}
+
+// kotoKind: see niwaKind.
+func kotoKind(args []string) string {
+	switch {
+	case startsWith(args, "session", "list"):
+		return "steps"
+	case startsWith(args, "decisions", "open"):
+		return "needs"
+	case startsWith(args, "wait", "show"):
+		return "wait"
+	case startsWith(args, "session", "mode", "get"):
+		return "mode"
+	case startsWith(args, "session", "mode", "lease"):
+		if slices.Contains(args, "--release") {
+			return "release"
+		}
+		return "lease"
+	case startsWith(args, "session", "mode", "launch"):
+		return "launch"
+	}
+	return "other"
+}
+
+// startsWith reports whether args begins with words.
+func startsWith(args []string, words ...string) bool {
+	return len(args) >= len(words) && slices.Equal(args[:len(words)], words)
+}
+
+// modeKinds are koto's runs that answer with a session's mode.
+var modeKinds = []string{"mode", "lease", "release", "launch"}
+
+// trouble is what fixture.Trouble writes in trouble/<kind>.json.
+type trouble struct {
+	Hang       bool          `json:"hang"`
+	Late       time.Duration `json:"late"`
+	Fail       bool          `json:"fail"`
+	Unreadable bool          `json:"unreadable"`
+}
+
+// hangPoll is how often a hung run looks whether its trouble was taken away.
+const hangPoll = 10 * time.Millisecond
+
+// meetTrouble does what the trouble set for a run of kind says: the file of
+// that kind, or else the one for every run. It reports the code to exit with
+// and true when the run ends there, having printed all it will. With no
+// trouble set, or once a hang or a late answer is over, the run answers as
+// it would have.
+func meetTrouble(dir, kind string) (int, bool) {
+	read := func() (trouble, bool) {
+		for _, name := range []string{kind, "all"} {
+			b, err := os.ReadFile(filepath.Join(dir, "trouble", name+".json"))
+			if os.IsNotExist(err) {
+				continue
+			}
+			var t trouble
+			if err != nil {
+				fail(err)
+			}
+			if err := json.Unmarshal(b, &t); err != nil {
+				fail(err)
+			}
+			return t, true
+		}
+		return trouble{}, false
+	}
+	t, set := read()
+	// Polling lets a test end a hang by changing the trouble, and ends a run
+	// nobody killed once the fixture's folder is gone.
+	for set && t.Hang {
+		time.Sleep(hangPoll)
+		t, set = read()
+	}
+	time.Sleep(t.Late)
+	switch {
+	case t.Fail:
+		fmt.Fprintln(os.Stderr, "error: the fixture has this run fail")
+		return 1, true
+	case t.Unreadable:
+		fmt.Println(`{"v":1,"cut off`)
+		return 0, true
+	}
+	return 0, false
+}
+
+// stampReadAt gives a mode answer in koto's v1 shape the time it's printed
+// at, in read_at, as koto does for a read, a lease, a release and a launch.
+// Anything else is printed as it was set: an answer that isn't an object, or
+// one with no "v":1, which koto never writes and a test compares whole.
+func stampReadAt(out []byte, now time.Time) []byte {
+	var answer map[string]json.RawMessage
+	if json.Unmarshal(out, &answer) != nil || string(answer["v"]) != "1" {
+		return out
+	}
+	answer["read_at"] = json.RawMessage(now.UTC().Format(`"2006-01-02T15:04:05.000Z"`))
+	stamped, err := json.Marshal(answer)
+	if err != nil {
+		fail(err)
+	}
+	return append(stamped, '\n')
 }
 
 // logEnd appends this run's end line to the log at path: its process id
