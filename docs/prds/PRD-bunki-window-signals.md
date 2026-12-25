@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   Nothing tells bunki that a session has asked a question, declared a wait,
   changed its mode or moved to another workflow step. bunki starts koto every
@@ -24,7 +24,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-bunki-window-signals](docs/briefs/BRIEF-bunki-window-signals.md); carried in Absorbed Brief.
 
