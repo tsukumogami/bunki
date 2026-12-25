@@ -58,24 +58,381 @@ the open conversation. Both edit the files named here.
 
 ## Considered Options
 
-Not written yet: a later /design phase replaces this line.
+### Decision 1: What decides the frame's shape
+
+Resolved inline.
+
+The list is open, folded to the bar, or laid over the conversation. That depends
+on the window's width, the list's width, the person's choice and later a pane,
+and the choice has to survive a quit for each workspace.
+
+#### Chosen: one pure function over the width and a stored choice
+
+`ui/src/frame.ts` holds `frameOf(width, choice, over, pane)`, which returns what
+the left and right columns show and how wide they are. The page calls it when
+the window or the choice changes. The choice (`folded`, `width`, `paneOpen`) is
+kept in `localStorage` under the workspace's root. The app's bunki-core listens
+on a fixed port, so the storage is there at the next start. Being over the
+conversation is never stored, so a fold for lack of room isn't either.
+
+#### Alternatives Considered
+
+**CSS media queries**: the stylesheet folds the list at a width. Rejected
+because the width depends on how wide the person dragged the list, and because
+the page has to know the shape anyway, for focus, Escape and which search field
+is there.
+
+**State inside the list's component**: Rejected because the bar, Overview's
+field and later the pane need the same answer.
+
+### Decision 2: What is counted, and where the questions live
+
+Resolved inline.
+
+Today the questions sit above the rows and are counted one by one.
+
+#### Chosen: one set of waiting sessions, and a screen for the questions
+
+`ui/src/waiting.ts` works out from `needsBand` the set of sessions that wait on
+the person. The rows' marks, the count, the bar's badge and the full list all
+read that one set, so they can't disagree. The questions leave the list for a
+Waiting screen in the main area, drawn as the home view draws them today.
+
+#### Alternatives Considered
+
+**Keep counting questions**: matches today's number. Rejected because it can't be
+checked against the rows, and one session asking twice looks like two sessions.
+
+**Keep the band in the list at a fixed height, scrolling inside**: rows would
+stay put. Rejected because it takes the room of six rows from every window, and
+the folded list would need a second place for the questions anyway.
+
+### Decision 3: How a stray press does nothing
+
+Resolved inline.
+
+`cardPlace.tsx` already keeps a permission card's buttons still and drops a press
+for 700 milliseconds after they move. Rows, full-list entries and the list laid
+over the conversation need the same promise.
+
+#### Chosen: one guard round the frame
+
+`ui/src/settle.tsx` wraps the frame's parts, not the cards. After each redraw or
+resize it compares where each guarded element is within its own scrolling area.
+One that moved or arrived at the pointer or the focus is stamped, and a click or
+key press on it within 700 milliseconds is dropped. The person's own scrolling
+changes no place within the area, so it stamps nothing.
+
+#### Alternatives Considered
+
+**Wrap every row and entry in `CardPlace`**: one mechanism. Rejected because it
+also makes room above a card to keep its buttons clear, which would move rows,
+and it belongs to the cards' work.
+
+**No guard, since rows no longer move for a question**: Rejected because rows
+still move when a session starts, stops or is removed, and the list still
+arrives over the conversation.
+
+### Decision 4: Where a window's size and place are kept
+
+Resolved inline.
+
+#### Chosen: an optional field in `windows.json`
+
+The record stays at version 1 and gains `places`, one entry per workspace root.
+Today's reader takes a record with a field it doesn't know, so an older bunki
+still opens the same windows. A place that doesn't read is dropped alone.
+
+#### Alternatives Considered
+
+**Version 2 of the record**: Rejected because today's reader treats any other
+version as empty, so going back a version would forget the open windows.
+
+**A file of its own**: safe for older versions too. Rejected because it's a
+second file to write whole and prune for the same windows at the same moments.
+
+### Decision 5: The order the look changes in
+
+Resolved inline.
+
+#### Chosen: type and answers on today's surfaces, then one surface at a time
+
+First the sizes, typeface, contrast, and hover and pressed looks change, with
+the same areas in the same places. The panel's colours arrive with the folding
+list, and the sheet's with the last step. Between them the main area stays flat
+with a line at the panel's edge, as it is today.
+
+#### Alternatives Considered
+
+**All colours first**: Rejected because the raised sheet would be drawn round a
+conversation still fed by timers, which breaks the rule that a new surface waits
+for the store.
+
+**One change with everything**: Rejected because it couldn't start until the
+conversation draws from the store, and would be too much to review at once.
 
 ## Decision Outcome
 
-Not written yet: a later /design phase replaces this line.
+The page gets one frame whose shape is worked out in one place, one set of
+sessions that wait on the person, and one guard against stray presses. The
+desktop app remembers each window's size and place in the record it already
+keeps. The look changes in four moves: type and answers now, the count and full
+list, the panel with its folding list and rows once those parts draw from the
+store, and the sheet once the conversation does.
+
+The pieces hold each other up. Questions leaving the list is what lets rows be
+one line and stay still, and it's what the count needs, since the count then has
+a screen to open. The frame's one function is what lets the buttons share a
+spot, the bar's icons never fold anything, and a pane join later without
+another layout. The price is a new screen between the count and an answer, one
+press more than today when the list is open.
 
 ## Solution Architecture
 
-Not written yet: a later /design phase replaces this line.
+### The frame
+
+`Frame.tsx` lays out: a 44-pixel title bar, the setup band's row as today, then a
+left column, the main area and an optional pane.
+
+| Part | Size |
+|------|------|
+| List | 304 wide, dragged from 240 to 400 |
+| Icon bar | 80 wide |
+| Pane, when there is one | 352, narrowing to 320 |
+| Main area | never under 400 while the list or a pane is open |
+| Window | 480 by 320 at least, as today |
+
+`frameOf` folds the pane first, then the list, when the main area would be under
+400, and brings each back when there's room unless the person had folded it. In
+a 480-wide window the main area is 392 beside the bar, so its text has 360 with
+16 on each side. The pane argument is there from the start and is absent in the
+page; a test passes a stand-in (R19).
+
+The person's choice is `bunki.frame` in `localStorage`: `{v: 1, roots: {<root>:
+{folded, width, paneOpen}}}`, for the 20 workspaces used last. A value that
+doesn't read gives the default. Two windows never show one workspace, so nothing
+else writes a root's entry.
+
+Unfolding without room lays the list over the main area, with a shadow, and
+picking a session or menu item, pressing outside or Escape puts it away. Escape
+closes the list laid over first, then clears a search, then does what it does
+today.
+
+The fold button and the unfold button are 64 by 34, 8 from the window's left and
+4 under the title bar, in every shape (R10). Focus goes from one to the other
+when pressed. The guard keeps the second press of a double-click from undoing
+the first. The list's edge has a 9-pixel grip, also moved with the arrow keys.
+
+### Screens
+
+A `Screen` value replaces the three separate ones: `conversation`, `overview`,
+`waiting`, `workspaces` or `new`. Menu items, the bar's icons and the title bar
+set it. The title bar has the wordmark (Overview), the workspace's name
+(Workspaces, cut with an ellipsis where the window's own controls leave little
+room), Refresh and New window. Its colour and `desktop/src/shared/titlebar.ts`'s
+follow the panel's.
+
+- **Waiting** is the full list: a heading per top session, then its questions and
+  permission requests in today's words, with today's card, hand-off notice and
+  stop marks, then the sentences for reads that failed. Entries keep the order
+  they had when the screen opened; new ones go to the end.
+- **Overview** has In progress, Replied (with each session's closing line) and
+  Needs a look, then the troubles. While the list is folded it has a search field
+  over every session.
+- **Workspaces** is today's chooser, and **new** today's form.
+
+### The list and the bar
+
+The list, from the top: the fold button and New session; Waiting on you with its
+count, Overview, Workspaces; the search field; the Sessions heading with Tree and
+Flat; the rows; and a foot for notices (connection lost, sources that can't be
+read, held messages, notifications off). The foot is outside the rows'
+scrolling area, takes at most 80 pixels and scrolls inside, so a
+notice arriving moves no row. At 1200 by 800 that leaves room for 17 rows with
+no notice and 15 with one.
+
+The bar has six icons of 72 by 52 with 12-pixel words: New, Waiting, Chat,
+Overview, Workspaces, Find. Icons only set the screen. Overview carries a mark
+while the foot would have a notice.
+
+Chat returns to the conversation last open. Its badge counts how often that
+session has gone from Working to a stopped state since the person left it, as
+the page saw it; a reload starts again from none.
+
+### Rows
+
+`SessionRow.tsx` draws one 30-pixel line: mark, name, word. Children are indented
+with branch lines. A folded branch keeps today's `+n` and its count of stuck
+sessions. Rows keep today's order, which no question changes. One row is a Tab
+stop; Up, Down, Home and End move, Enter opens, Left and Right fold and unfold a
+branch. A card beside the row, after 500 milliseconds or on keyboard focus,
+takes no presses and holds the full name, state, age, who started it, what it
+waits for, and its workspace in Flat.
+
+| Word | Shape | When |
+|------|-------|------|
+| Waiting on you | gold diamond with an exclamation mark | in the waiting set |
+| Stuck | triangle | today's Unarmed |
+| Replied | blue speech bubble | today's Your turn, outside the waiting set |
+| Working | turning ring | as today |
+| Will resume | ring with a hand | today's Waiting |
+| Not running | hollow circle | as today |
+| Can't tell | dotted circle | today's Unknown, and refusals that don't say why |
+| Session gone | dashed circle with a slash | gone, and refusals saying a part of it is gone |
+
+The first row that holds wins, but while the connection is lost every row says
+Can't tell. The reason behind a refusal moves to the card and the conversation.
+
+### The count
+
+```ts
+interface Waiting {
+  ids: ReadonlySet<string>;   // sessions that wait on the person
+  text: string;               // "9", "9+", "0+", or "" for none
+  why: string[];              // a sentence per kind of trouble, naming sessions
+}
+```
+
+A harness wait counts its own session. A need counts the listed session that
+raised it, or its top session when that one isn't listed or is gone. A wait
+merged with a need counts once. `text` ends in a plus whenever the band's state
+isn't `read`: a tree failed or was partly read, is still being read, or its
+answer is old. `why` carries the sentence each case has today, and the count's
+accessible name includes it. While the connection is lost there's no number, and
+the lost line says so. `needsBand` stays the only place that decides what is
+open; `waiting.ts` only reads it.
+
+### Finding and keys
+
+`matches(name, text)` compares without letter case. Typing in the list's field
+shows a flat run and keeps what Tree, folded branches and scroll were, for when
+the field is cleared. Ctrl or Command with K goes to the search field from
+anywhere, through Find when the list is folded. Ctrl or Command with B folds and
+unfolds. Down from the field goes to the first match. Both keys are named in
+hover text.
+
+### Look
+
+`tokens.css` gets these sizes, with nothing under 12: 20/28 screen titles, 17/24
+session name, 15/24 conversation, 14/20 rows and buttons, 13/18 state words and
+notes, 13/20 machine values, 12/16 for the bar's words and badges alone, and
+16/24 for the wordmark. `--f-ui` becomes the system's typeface, and the bundled
+interface typeface goes; the wordmark's and the machine values' stay.
+
+Buttons and rows share one pair of rules: `:hover` paints `--hover` and
+`:active` paints `--press`, each surface naming its own pair. Filled buttons
+have a hover and a press of their own. No rule changes a size, a border's width
+or a place. The shared rule reaches the cards' buttons without an edit to them.
+
+| Token | Dark | Light |
+|-------|------|-------|
+| `--panel` | `#0A1022` | `#E8ECF5` |
+| `--panel-line` | `#27335A` | `#C5CEDF` |
+| `--panel-hover` / `--panel-press` | `#182242` / `#121B38` | `#DAE0EE` / `#CCD5E7` |
+| `--panel-selected` | `#2B3A6E` | `#FFFFFF`, edged `#B4BFD6` |
+| `--sheet` | `#19233F` | `#FFFFFF` |
+| `--sheet-line` | `#2C3961` | `#BFC9DB` |
+| `--sheet-hover` / `--sheet-press` | `#222E52` / `#141D37` | `#EFF2F9` / `#E0E6F2` |
+| `--sunken` | `#111932` | `#F1F4F9` |
+| `--ink` / `--ink-2` / `--ink-3` | `#E8ECF5` / `#B9C4DD` / `#A0ACC8` | `#131F3A` / `#404C66` / `#55617A` |
+| `--waiting` / `--waiting-mark` | `#F6C453` / `#F6C453` | `#704700` / `#A56C00` |
+| `--idle` / `--off` | `#C6CFEA` / `#A3AEC8` | `#4B5A86` / `#5A667E` |
+
+Accent, danger and filled-gold colours stay as they are. State words use
+`--ink-2`, since the light `--ink-3` and `--off` fall under 4.5 to 1 on a pressed
+row (4.22 and 3.92). Panel and sheet differ by only about 1.2 to 1, so the sheet
+is told apart by its 12-pixel corners, its edge line and a shadow, in both
+modes. Shadows are tokens too, so `ui/scripts/css.mjs` learns to read them.
+Pressed and hovered pairs go into `ui/contrast.json`. Motion stops under
+`prefers-reduced-motion`.
+
+`docs/wireframes/visual-design/index.html` is brought up to each step's look in
+that step, since the page's test holds the tokens to it.
+
+### The desktop app
+
+`windows.json` gains `places: [{root, x, y, width, height, maximized}]`, whole
+numbers within bounds, for the 20 workspaces used last, whether their windows
+are open or not. `openWindow` takes a place. `fitPlace(place, areas)` keeps the
+size within the display that holds most of the window, moves it wholly onto that
+display, and centres it on the first display when none does. The app writes
+places half a second after a move or resize ends and when a window closes, from
+the window's unmaximized bounds. Where the system doesn't tell an app its
+window's place, or let it set one, as under Wayland, only the size comes back.
+
+### The removal question
+
+The question is "Remove this session?", then what today's sentence says is
+removed, kept and refused. **Keep it** is outlined and has the focus. **Remove
+session** is filled in the danger colour, with "This can't be undone." beside
+it. Tab stays between the two, Escape keeps the session, and the room that keeps
+the question clear of a double-click stays (`remove-cover`).
 
 ## Implementation Approach
 
-Not written yet: a later /design phase replaces this line.
+1. **Sizes, typeface, contrast and answers** on today's surfaces. No store, no
+   layout change.
+2. **The window's size and place**, in the desktop app alone. No store.
+3. **The count, the Waiting screen, Overview and the state words.** After the
+   window store's step 16 is on `main` with its checks passed, above all the one
+   that a stop changes its own row in one redraw and moves no other row.
+4. **The frame**: panel colours, title bar, folding list, icon bar, what's
+   remembered. After 3.
+5. **One-line rows, search and keys.** After 4.
+6. **The sheet, the removal question and the finish.** After 5 and the window
+   store's step 17.
+
+Between 1 and 3 the window is today's with better type. After 3 the list is
+today's rail with a count in place of the questions. After 4 the list folds and
+its rows are still two lines. After 5 the main area is still flat. Each is a
+whole look of its own.
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+This work adds no network call, no route, no dependency and no new process, and
+gives the page no permission it lacks today. The rest is what can go wrong
+inside those limits.
+
+- **A press that answers something else.** Allowing a permission request by
+  accident is the worst outcome here. The Waiting screen shows the same card
+  under the same `CardPlace`, which this work doesn't edit, and entries around it
+  keep their order. The card's own tests run against the new screen too. The
+  guard covers what isn't a card. It only ever drops presses, so a fault in it
+  can lose a press but not send one.
+- **A count that hides a request.** A count that reads clean while a session's
+  request went unread would leave that session stopped. The plus sign, its
+  sentence and the rule that the count reads the same set as the rows cover it,
+  with tests for a failed, partial, first and old read.
+- **Text from sessions.** Names and questions are drawn as text by React, as
+  today, on rows, cards, hover text and labels. The search compares strings and
+  builds no pattern from what's typed.
+- **Stored values.** `localStorage` and `windows.json` get numbers, flags and
+  workspace paths, which both already hold. A stored value is read field by
+  field, with bounds, and one that doesn't fit gives the default. `windows.json`
+  stays readable by its owner alone. Neither gets a name or a word a session
+  wrote, or what was searched for.
+- **A window off screen.** A stored place could put a window where nobody sees
+  it, asking for an answer. `fitPlace` brings it onto a display.
+
+What's left: within the 700 milliseconds after an entry moves away from the
+pointer, a person may press again and find the first press did nothing. That's
+the safe way round.
 
 ## Consequences
 
-Not written yet: a later /design phase replaces this line.
+**Better:** most sessions are in view and stay still; the count and rows agree;
+the layout has one owner; later work gets a frame, sizes and surfaces to build
+on; the page ships one typeface less.
+
+**Worse, and what's done about it:**
+
+- Answering takes one press more than from today's list. The count is there from
+  every screen, so it's always the same press.
+- What a session waits for leaves its row. The card has it, and the Waiting
+  screen has it in full.
+- Text looks different on macOS and Linux, since it's each system's own
+  typeface. Heights are fixed by the line heights, so the layout holds.
+- The window store's later steps edit `App.tsx`, `styles.css` and the list too.
+  Steps 3 to 6 each start from `main` after the store step they wait for.
+- Many page tests name the band inside the list. They move to the Waiting screen
+  with their checks kept.
