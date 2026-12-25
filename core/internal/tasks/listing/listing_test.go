@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,10 @@ func TestListingDocument(t *testing.T) {
 	if len(r.Problems) != 1 || r.Problems[0].Subject != "/broken" || !r.Problems[0].Workspace ||
 		!strings.Contains(r.Problems[0].Error, "unreadable") {
 		t.Fatalf("problems = %+v, want one naming /broken as unreadable", r.Problems)
+	}
+	want := []tasks.Workspace{{Root: "/ws", State: tasks.WorkspaceOK}, {Root: "/broken", State: tasks.WorkspaceSessionsUnreadable}}
+	if !slices.Equal(r.Workspaces, want) {
+		t.Fatalf("workspaces = %+v, want %+v", r.Workspaces, want)
 	}
 }
 

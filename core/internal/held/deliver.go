@@ -38,9 +38,9 @@ type Retasker interface {
 type Deliverer struct {
 	Store *Store
 	Niwa  Retasker
-	// Tasks is the task list as niwa last reported it, up to
-	// api.RecentList ago, false when it couldn't be read. Each task's mark
-	// is read afresh, through Mark.
+	// Tasks is the task list as niwa last reported it, however long ago,
+	// false when it never has. Each task's mark is read afresh, through
+	// Mark.
 	Tasks func(ctx context.Context) ([]tasks.Task, bool)
 	// Mark marks one task, through the Marker the task list uses.
 	Mark func(t tasks.Task) string
@@ -49,7 +49,7 @@ type Deliverer struct {
 	// to a task that can't take messages.
 	Refused func(id, reason string)
 	// Sent, when set, is told of each delivery niwa didn't refuse, once its
-	// answer is recorded, so the next lookup of a task lists sessions again.
+	// answer is recorded, so the sessions are listed again.
 	Sent func()
 	// Begin, when set, counts an attempt in with bunki-core's other niwa
 	// runs, as api.Server.BeginRun does, so that shutdown gives its retask

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -124,10 +125,23 @@ func (s *source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceRe
 	if id == "" {
 		id = "s1"
 	}
-	return tasks.SourceResult{Mode: tasks.ModeListing, Sessions: []tasks.Session{{
+	sessions := []tasks.Session{{
 		DispatchID: "d1", SessionID: id, SessionName: "fix the report", CurrentName: s.currentName,
 		InstancePath: "/ws/inst", WorkspaceRoot: "/ws", Agent: "claude",
-	}}}
+	}}
+	return tasks.SourceResult{Mode: tasks.ModeListing, Sessions: sessions, Workspaces: workspacesOf(sessions)}
+}
+
+// workspacesOf are the workspaces of sessions, each once and ok, as niwa's
+// listing names them.
+func workspacesOf(sessions []tasks.Session) []tasks.Workspace {
+	var out []tasks.Workspace
+	for _, s := range sessions {
+		if w := (tasks.Workspace{Root: s.WorkspaceRoot, State: tasks.WorkspaceOK}); !slices.Contains(out, w) {
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 // stats reports the calls so far, whether two were ever in flight at once,
@@ -144,7 +158,7 @@ func heldServer() (*source, http.Handler, chan struct{}) {
 	src := &source{hold: make(chan struct{}), started: make(chan struct{})}
 	srv := testServer(nil, src, &conversations{}, nil)
 	joined := make(chan struct{})
-	srv.joined = func() { joined <- struct{}{} }
+	srv.watch.Joined = func() { joined <- struct{}{} }
 	return src, srv.Handler(), joined
 }
 
@@ -771,6 +785,20 @@ func TestCanMessage(t *testing.T) {
 	s.NoteRefusal("d1", "transcript-gone")
 	if e := canMessage(t, h); e.CanMessage || e.MessageReason != "transcript-gone" {
 		t.Fatalf("a held delivery's transcript-gone: %+v", e)
+	}
+
+	// The refusal was about the session the message went to. Once niwa lists
+	// the task with another, as after a resume in a terminal, it can take
+	// messages again.
+	src := &changingSource{sessions: map[string]string{"d1": "s-old"}}
+	h = testServer(nil, src, &conversations{}, &messenger{answer: niwarun.Answer{Outcome: niwarun.Refused, Reason: "unknown-target"}}).Handler()
+	canMessage(t, h)
+	src.add("d1", "s-new")
+	if rec := send(t, h, "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"now"}`, own); rec.Code != 200 {
+		t.Fatalf("send %d %s", rec.Code, rec.Body.String())
+	}
+	if e := canMessage(t, h); !e.CanMessage || e.MessageReason != "" {
+		t.Fatalf("listed with another session since the refusal: %+v, want can_message true", e)
 	}
 }
 

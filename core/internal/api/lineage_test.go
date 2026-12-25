@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,20 +18,26 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
-// listing is a task source that reports the sessions it holds. failing makes
-// it report none, a problem and an unread list, as a niwa run that failed
-// does.
+const LineageSlots = watch.LineageSlots
+
+// listing is a task source that reports the sessions it holds, and their
+// workspaces unless it holds others. failing makes it report none, a problem
+// and an unread list, as a niwa run that failed does.
 type listing struct {
-	mu       sync.Mutex
-	sessions []tasks.Session
-	failing  bool
+	mu         sync.Mutex
+	sessions   []tasks.Session
+	workspaces []tasks.Workspace
+	failing    bool
+	calls      int
 }
 
 func (l *listing) Sessions(context.Context, tasks.Roots) tasks.SourceResult {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.calls++
 	if l.failing {
 		return tasks.SourceResult{
 			Mode:     tasks.ModeListing,
@@ -38,7 +45,24 @@ func (l *listing) Sessions(context.Context, tasks.Roots) tasks.SourceResult {
 			Unread:   true,
 		}
 	}
-	return tasks.SourceResult{Mode: tasks.ModeListing, Sessions: append([]tasks.Session{}, l.sessions...)}
+	workspaces := slices.Clone(l.workspaces)
+	if workspaces == nil {
+		workspaces = workspacesOf(l.sessions)
+	}
+	return tasks.SourceResult{Mode: tasks.ModeListing, Sessions: append([]tasks.Session{}, l.sessions...), Workspaces: workspaces}
+}
+
+// name has the next listings name workspaces.
+func (l *listing) name(workspaces ...tasks.Workspace) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.workspaces = workspaces
+}
+
+func (l *listing) count() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.calls
 }
 
 // fail switches the source between failing and answering.
@@ -388,7 +412,7 @@ func TestLineageSharedRead(t *testing.T) {
 	n.set("/ws/alpha", lineageOut("s-b", "s-a"))
 	srv, _ := lineageServer(n, session("/ws/alpha", "", "s-a"), session("/ws/alpha", "", "s-b"))
 	joined := make(chan struct{})
-	srv.lineageReads.joined = func() { joined <- struct{}{} }
+	srv.watch.LineageJoined = func() { joined <- struct{}{} }
 	h := srv.Handler()
 
 	first, leave := context.WithCancel(context.Background())
@@ -436,7 +460,7 @@ func TestLineageSlots(t *testing.T) {
 		sessions = append(sessions, session(root, "", "s-a-"+root[4:]), session(root, "", "s-b-"+root[4:]))
 	}
 	srv, _ := lineageServer(n, sessions...)
-	srv.lineageReads.limit = time.Second
+	srv.watch.LineageLimit = time.Second
 	h := srv.Handler()
 
 	answers := map[string]chan *httptest.ResponseRecorder{}

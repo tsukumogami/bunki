@@ -27,7 +27,7 @@ func (l *lingeringList) Sessions(ctx context.Context, _ tasks.Roots) tasks.Sourc
 	<-ctx.Done()
 	time.Sleep(endLag)
 	l.ended.Store(true)
-	return readFailed()
+	return tasks.SourceResult{Mode: tasks.ModeListing, Unread: true}
 }
 
 // lingeringLineage is the same for the lineage read.
@@ -106,32 +106,5 @@ func TestWaitReadsWithNothingInFlight(t *testing.T) {
 	}
 	if took := time.Since(began); took > 100*time.Millisecond {
 		t.Fatalf("WaitReads with no read in flight took %v", took)
-	}
-}
-
-// TestWaitReadsStopsAtItsLimit shows a read that doesn't end can't hold the
-// shutdown past the wait's own context, and that a read counted in while a
-// wait is under way is waited for too.
-func TestWaitReadsStopsAtItsLimit(t *testing.T) {
-	var r niwaReads
-	r.begin()
-	waited := make(chan bool, 1)
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-	defer cancel()
-	go func() { waited <- r.wait(ctx) }()
-	time.Sleep(50 * time.Millisecond)
-	r.begin()
-	r.end()
-	select {
-	case ok := <-waited:
-		if ok {
-			t.Fatal("the wait said every read ended while one was still in flight")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("the wait ran past its context")
-	}
-	r.end()
-	if !r.wait(context.Background()) {
-		t.Fatal("the wait gave up with nothing in flight")
 	}
 }

@@ -489,7 +489,7 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
 	}
-	task, ok := s.findTask(w, r)
+	task, ok := s.findToAct(w, r)
 	if !ok {
 		return
 	}
