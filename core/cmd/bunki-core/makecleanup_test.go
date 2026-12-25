@@ -26,7 +26,7 @@ import (
 // first all the same, so one that ignores SIGTERM doesn't hold it either. The
 // script then loops over short sleeps: in macOS's bash 3.2 a signal that lands
 // around a wait can go untaken until the child ends, or crash the shell. A
-// short sleep that misses the signal delays the handler by its length at most.
+// short sleep that misses the signal delays the handler by about its length.
 func slowCleanup(t *testing.T, l fixture.Layout, cleanup string) (dir string) {
 	t.Helper()
 	dir = t.TempDir()
