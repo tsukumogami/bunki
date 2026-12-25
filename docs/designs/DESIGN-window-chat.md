@@ -477,7 +477,7 @@ What's raised is what the person came to read, and the rest is one panel round i
 | Pane | Surface |
 |------|---------|
 | beside | the panel's, `--panel`, as the left column has. No edge line, corners or shadow of its own, so the two read as one panel that the conversation's sheet floats on. Rows and tabs take the panel's hover, pressed and selected colours |
-| enlarged | the raised sheet's: `--sheet`, its edge line, 12-pixel corners and shadow, in the place where the conversation's sheet was, which isn't drawn. Rows and tabs take the sheet's hover and pressed colours |
+| enlarged | the raised sheet's: `--sheet`, its edge line, 12-pixel corners and shadow, in the place where the conversation's sheet was, which isn't drawn. Rows and tabs take the sheet's hover and pressed colours, and the selected tab the accent's tint |
 | laid over, for lack of room | the same as enlarged, with the same room. The left column stays as it is |
 
 The names are the tokens the rail's plan brings, in light and dark, and the choice between
@@ -517,7 +517,7 @@ folding both would change its answer, and `canGoBack` whether bringing something
 would. The button is there when either holds, and offers to expand when either part shows.
 The last arrangement with a part showing is kept in the page's memory: after the pane and
 then the list are folded by hand, that's the list alone. The button is hidden while the
-pane is over the conversation, whose header can't be seen.
+pane is enlarged or lies over the conversation, whose header can't be seen then.
 
 ### When a source is missing
 

@@ -255,8 +255,8 @@ page" is what the window draws.
   now. When that leaves nothing, or the window was opened with both folded, it brings back
   the list. The count of what waits stays in sight throughout.
 - **R29.** The button is there only when pressing it would change something: it's gone
-  while neither the list nor the pane has room, and back when one has. While the pane lies
-  over the conversation it's gone too, with the header it stands in. Opening an agent or
+  while neither the list nor the pane has room, and back when one has. While the pane is
+  enlarged or lies over the conversation it's gone too, with the header it stands in. Opening an agent or
   an output after expanding opens the pane, and the button offers to expand again.
 
 ### Limits every part holds
