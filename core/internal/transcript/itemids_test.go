@@ -32,7 +32,7 @@ func noIDTwice(t *testing.T, items []pagedata.Item) {
 }
 
 // commandTurns holds turns that start at an unknown command and end with no
-// closing text, beside every other way a turn starts and ends.
+// closing text, beside turns that start and end in other ways.
 var commandTurns = []string{
 	toolLine("a0"),
 	commandLine("s1"),
@@ -120,7 +120,7 @@ func TestWindowsGiveTheWholeRecordsIDs(t *testing.T) {
 // Lines added to a record end its open turn and leave the items read before as
 // they were, ids included, for a poll that reads on and for a read afresh.
 func TestIDsStayWhenTheOpenTurnEnds(t *testing.T) {
-	for _, next := range []string{commandLine("s2"), userLine("p1", `"go"`)} {
+	for name, next := range map[string]string{"a command": commandLine("s2"), "a prompt": userLine("p1", `"go"`)} {
 		src, task, path := setupBytes(t, []byte(strings.Join([]string{commandLine("s1"), toolLine("a1")}, "\n")+"\n"))
 		polled := src
 		polled.polls = newPollCache()
@@ -133,7 +133,7 @@ func TestIDsStayWhenTheOpenTurnEnds(t *testing.T) {
 			items := whole(t, s, task).Items
 			noIDTwice(t, items)
 			if len(items) != len(first)+3 || !reflect.DeepEqual(items[:len(first)], first) {
-				t.Errorf("%s has the ids %v, want %v and three more", what, ids(items), ids(first))
+				t.Errorf("after %s, %s has the ids %v, want %v and three more", name, what, ids(items), ids(first))
 			}
 		}
 	}

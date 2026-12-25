@@ -413,10 +413,11 @@ count and the tool names in first-use order) and the pending text. A tool event
 turns pending text into a message item, since text followed by more calls was
 said mid-turn, and joins the burst. A text event closes any open burst into a
 burst item, turns any earlier pending text into a message item, and becomes the
-pending text. A prompt, or the end of the record, closes the turn: an
+pending text. A prompt, an unknown command, or the end of the record, closes the turn: an
 open burst becomes an item, then the pending text becomes the closing message, or
-the turn gets a "no closing message yet" item. Events before the first prompt form
-a turn with no prompt. Prompts and closing messages carry the time of the line
+the turn gets a "no closing message yet" item. Events before the first prompt, or after
+an unknown command, form a turn with no prompt, which gets that item only if
+something happened in it. Prompts and closing messages carry the time of the line
 they came from, and so do messages. Every item has a stable id: a prompt's,
 message's or closing message's line
 `uuid`, a burst's first tool line `uuid`, and for a "no closing message yet" item

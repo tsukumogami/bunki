@@ -555,7 +555,7 @@ type block struct {
 }
 
 // reader turns record lines into items. It holds the turn being read until a
-// prompt or the end of the record closes it.
+// prompt, an unknown command or the end of the record closes it.
 //
 // startAt is the offset of the window's first line; past 0 that line must be
 // a cut (stale otherwise), and a text cut opens the reader in the middle of
@@ -584,10 +584,11 @@ type reader struct {
 }
 
 // turn is the turn being read. prompt is the id of the prompt that opened it,
-// and command the id of the unknown command line that did; both are empty for
-// the turn before the first of either. events records whether anything happened
-// in it, since a turn with no prompt in which nothing happened shows nothing at
-// all. omitted says the last thing in it was a line too long to read, which may
+// or of the window's first line when the window opens in the middle of the turn,
+// and command the id of the unknown command line that opened it; both are empty
+// for the turn before the first of either. events records whether anything
+// happened in it, since a turn with no prompt in which nothing happened shows
+// nothing at all. omitted says the last thing in it was a line too long to read, which may
 // have been its closing message.
 type turn struct {
 	prompt  string
