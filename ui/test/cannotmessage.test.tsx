@@ -79,7 +79,7 @@ async function opened(t: TaskEntry, run: (container: FakeElement) => void): Prom
 }
 
 test("a gone session shows the cannot-message paragraph and no message box", async () => {
-  const held = { state: "waiting" as const, text: "heron", declined: [], created: "2026-11-30T10:00:00Z" };
+  const held = { id: "m1", state: "waiting" as const, text: "heron", declined: [], created: "2026-11-30T10:00:00Z" };
   await opened(task("t-gone", "gone", { held }), (container) => {
     const paragraph = elements(container).find((e) => e.localName === "p" && e.hasClass("cannot-message"));
     assert.ok(paragraph, container.textContent);

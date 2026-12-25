@@ -52,9 +52,14 @@ type TaskList struct {
 	Problems []Problem   `json:"problems"`
 	Tasks    []TaskEntry `json:"tasks"`
 
-	// HeldElsewhere are the held messages of tasks the list no longer
-	// shows, each under the task's last known name.
+	// HeldElsewhere has one held message of each task that has any and
+	// isn't listed or is listed as gone, under the task's last known name.
 	HeldElsewhere []HeldTask `json:"held_elsewhere"`
+
+	// HeldBeside are the messages held for the turn's end of tasks, listed
+	// or not, that also have one bunki handed back, which is then the one in
+	// the task's Held or in HeldElsewhere. It's absent when there's none.
+	HeldBeside []HeldTask `json:"held_beside,omitempty"`
 
 	// HeldUnreadable is set when bunki found held-message files it couldn't
 	// read. It leaves them as they are.
@@ -67,18 +72,21 @@ type TaskList struct {
 	RequestsInTerminal bool `json:"requests_in_terminal"`
 }
 
-// HeldTask is a held message whose task isn't listed.
+// HeldTask is a held message with the task it's for: its id, and the name
+// bunki last kept with the message, or the id when it kept none.
 type HeldTask struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Held Held   `json:"held"`
 }
 
-// Held is a task's held message as the page shows it. Text is everything
-// held, the text added during an attempt included. A delivered message
-// carries the calls niwa declined; a returned one its reason word, bunki's
-// sentence for it and niwa's detail.
+// Held is a task's held message as the page shows it. ID names it to the
+// route that takes it out, and changes when other text joins a message bunki
+// handed back. Text is everything held, the text added during an attempt
+// included. A delivered message carries the calls niwa declined; a returned
+// one its reason word, bunki's sentence for it and niwa's detail.
 type Held struct {
+	ID          string     `json:"id"`
 	State       string     `json:"state"`
 	Text        string     `json:"text"`
 	Reason      string     `json:"reason,omitempty"`
@@ -144,7 +152,9 @@ type TaskEntry struct {
 	// or kind of wait, and when the dialog has none.
 	DialogNeeds []string `json:"dialog_needs,omitempty"`
 
-	// Held is the task's held message; absent when it has none.
+	// Held is the task's held message; absent when it has none. With one
+	// handed back and another held, it's the one handed back, and the other
+	// is in the list's HeldBeside.
 	Held *Held `json:"held,omitempty"`
 
 	// CanMessage is false once niwa refused a message to the task with a

@@ -59,7 +59,13 @@ you choose between interrupting it and holding the message until its turn
 ends, the default. A send that finds the session still working is held too.
 bunki keeps one held message per session, survives its own restart with it,
 delivers it once the turn ends, and gives the text back whenever niwa refuses
-it or bunki can't tell whether niwa got it.
+it or bunki can't tell whether niwa got it. A message it gave back stays until
+you take it back, beside one you hold after it, and bunki never sends it again
+by itself; the page shows it first, and the held one once it's gone. bunki
+refuses a new message to a session, without asking niwa, while more than 128
+KiB of text it gave back for that session waits for you. It also refuses one
+sent right away when the messages on their way to the session would come to
+more than 1 MiB.
 
 Every refusal reads as a sentence for niwa's reason word, with niwa's own
 detail under it. Once niwa says a session can't take messages any more (it no
@@ -138,7 +144,7 @@ owner-only if missing, and bunki refuses one that's a symlink, someone else's,
 or readable by others. It holds:
 
 - `lock`, held while bunki-core runs;
-- `held/`, one file per held message;
+- `held/`, one file per session with a held message or one given back;
 - `makes/`, the record of a workspace make while niwa runs it, kept afterwards
   when the make didn't finish, until a retry clones every repository or you
   dismiss it;

@@ -88,9 +88,10 @@ export function withText(current: string, text: string): string {
 }
 
 // heldKey names one state of one held message, so the box handles a
-// delivered or returned message once.
+// delivered or returned message once. A returned one that other text joined
+// keeps its created time and may keep its last attempt, but has a new id.
 function heldKey(taskId: string, h: Held): string {
-  return `${taskId} ${h.state} ${h.created} ${h.last_attempt ?? ""}`;
+  return `${taskId} ${h.id} ${h.state} ${h.created} ${h.last_attempt ?? ""}`;
 }
 
 interface Props {
@@ -146,7 +147,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
     handled.current.add(key);
     void (async () => {
-      const r = await withdrawHeld(fetchFn, taskId);
+      const r = await withdrawHeld(fetchFn, taskId, held.id);
       if (!r.ok && r.reason === "credential") {
         onRefused?.();
         return;
@@ -188,9 +189,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
   };
 
-  const withdraw = async () => {
+  const withdraw = async (message: string) => {
     setWithdrawing(true);
-    const r = await withdrawHeld(fetchFn, taskId);
+    const r = await withdrawHeld(fetchFn, taskId, message);
     setWithdrawing(false);
     if (r.ok) {
       setText((current) => withText(current, r.text));
@@ -205,7 +206,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
 
   return (
     <>
-      {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw()} />}
+      {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw(held.id)} />}
       <form className="message-box" onSubmit={(e) => void send(e)}>
         <label className="label" htmlFor="message-text">
           Message
