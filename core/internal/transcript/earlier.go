@@ -42,7 +42,7 @@ func earlierCalls(path string, start int64) ([]Call, error) {
 			message = l.Message.ID
 		}
 		return false
-	})
+	}, nil)
 	if err != nil || !textual {
 		return nil, err
 	}
@@ -87,7 +87,9 @@ func earlierCalls(path string, start int64) ([]Call, error) {
 			}
 		}
 		return true
-	})
+		// A line past earlierCaps' line cap is past its byte cap too, which
+		// ends the read with whole unset: there's nothing to be told.
+	}, nil)
 	if err != nil {
 		return nil, err
 	}

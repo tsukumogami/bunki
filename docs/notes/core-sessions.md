@@ -63,7 +63,14 @@ stands beside its call), every text
 the agent writes (item kind `message` for text something else in the same turn
 follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
 `unknown_command`, which the page shows as a notice that nothing ran: a session
-started with a command its workspace doesn't have records nothing else). It
+started with a command its workspace doesn't have records nothing else). A line
+longer than 16 MiB (`fsread.RecordCaps`) is passed over without being held, and
+an item of kind `omitted`, with only an id made from the line's offset, says so
+at its place, one item for each such line. What the line was isn't known, so
+nothing is said that it could make wrong: text before it is a `message`, not the
+`closing` one, a turn that ends with it gets no `no_closing` item, a prompt after
+it isn't the request, and no window starts at it. A line with no newline yet is
+still being written and shows nothing. It
 sends a window of that conversation, not the whole record: the latest 40 items
 (`pagedata.DefaultWindow`, `limit` up to 500), found by reading the record
 backward from its end (`fsread.LinesBack`) to a line a window can start at

@@ -14,7 +14,10 @@ only to its first user or assistant line); any read it can't trust gives
 transcript's last turn-bearing line ends the turn or the process has been idle
 3 seconds, counted from the record's `statusUpdatedAt` (or from when
 bunki-core first saw it idle, when that time is missing or later than now), so
-the first list read after a cold start marks it as later reads do. An `idle`
+the first list read after a cold start marks it as later reads do. When a
+line too long to read (over 16 MiB) comes after that last turn-bearing line,
+`transcript.LastTurnLine` gives an error, not the earlier line, so the mark
+waits for the 3 seconds. An `idle`
 record reads `working` instead while the session's job state,
 `<harness home>/jobs/<short id>/state.json` (the record niwa reads to decide
 whether a session is busy, at most 256 KiB, its `sessionId` matching), reads
@@ -50,7 +53,9 @@ session's record, backward to its last assistant line that isn't a
 sidechain's, from an `AskUserQuestion` call whose input is at most 64 KiB,
 keeping the first 16 distinct ones that match koto's identity grammar
 (`pagedata.NeedIdentityPattern`: the raiser's session id, a slash and a
-12-digit decision id). Only the task list reads them
+12-digit decision id). A line too long to read after that assistant line may be
+the question itself, so the read gives an error and the entry carries no
+`dialog_needs`: the wait keeps its own row and notice. Only the task list reads them
 (`marks.Marker.ReadWithTags`); the held loop, a send's mark and the
 conversation's notice use `Read`, which reads no record for them. A task whose
 permission request bunki holds is `waiting` with kind `permission` and

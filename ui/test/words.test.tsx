@@ -144,6 +144,7 @@ function conversation(status: ConversationStatus): ConversationDoc {
       { id: "b2", kind: "burst", calls: 3, tools: ["Read", "Edit"] },
       { id: "c1", kind: "closing", time: "2026-11-30T10:01:00Z", text: "Done." },
       { id: "n1", kind: "no_closing" },
+      { id: "line@9", kind: "omitted" },
     ],
   };
 }

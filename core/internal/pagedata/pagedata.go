@@ -257,6 +257,9 @@ const (
 	// was a slash command it doesn't know, as a skill whose plugin the
 	// workspace doesn't enable is; the session ran nothing for it.
 	KindUnknownCommand = "unknown_command"
+	// KindOmitted stands where the record holds a line too long to read,
+	// which may have been anything: a prompt, a text, a call or its result.
+	KindOmitted = "omitted"
 )
 
 // How a permission request bunki held ended, as its line in the
@@ -441,7 +444,8 @@ type ConversationTask struct {
 // kind. A permission line carries Time, Tool, Text (the card's text, or what
 // a question asked, shortened as a card's is) and Outcome, one of the Outcome constants, with Reason
 // beside a refused one, one of the Refused constants. An unknown_command item
-// carries Time and Text, the command, slash included.
+// carries Time and Text, the command, slash included. An omitted item carries
+// nothing but its ID, one item for each line left out.
 type Item struct {
 	ID      string   `json:"id"`
 	Kind    string   `json:"kind"`
