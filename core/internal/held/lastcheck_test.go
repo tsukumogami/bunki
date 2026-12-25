@@ -177,7 +177,11 @@ func TestOverlappingPassesInTheLastCheck(t *testing.T) {
 				defer close(older)
 				dl.tick(context.Background())
 			}()
-			<-entered
+			select {
+			case <-entered:
+			case <-older:
+				t.Fatal("the older pass ended without its last check")
+			}
 			if c.replace {
 				if _, err := s.Withdraw("d1"); err != nil {
 					t.Error(err)

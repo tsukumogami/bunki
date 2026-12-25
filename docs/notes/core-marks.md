@@ -122,8 +122,8 @@ on a person while its transcript is read. So once a message is due, by the mark
 or by the 10-second retry, the held loop asks `marks.Marker.IsWaiting` last,
 right before the send. It reads the status records, then asks for a held
 request, and opens nothing after that. When either shows a wait the message
-stays held, and no try is counted, so it goes out on the first pass after the
-wait. A record bunki can't read or trust doesn't show a wait: the message goes
+stays held and no try is counted, so once the wait ends it goes under the usual
+rules, with no delay added. A record bunki can't read or trust doesn't show a wait: the message goes
 by its mark, as it would without the check, since holding it could hold it for
 as long as such a record stays. The check asks `permreq.Table.Pending`, never
 `Card`, and hands nothing to `Observe`: the table counts looks from when a card

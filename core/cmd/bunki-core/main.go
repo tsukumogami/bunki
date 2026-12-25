@@ -299,7 +299,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		requests.SetDataDir(dataDirSpellings(env.DataDir)...)
 		server.SetRequests(requests)
 		// A held request marks its task Waiting, in the list and for the
-		// delivery loop alike, so no held message is sent over it.
+		// delivery loop alike. The loop asks for one again right before a
+		// send, since the mark may be out of date by then.
 		marker.SetHeld(requests.Card)
 		// Each reading of a session's status record goes to the table. One
 		// out of waiting that started since its request was handed back
@@ -476,6 +477,8 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 	marker := marks.New(conv)
 	srv := api.New(g, roots, src, conv, niwa, ui.Page())
 	srv.SetMarks(marker)
+	// Asked through the server, which gets its request table later, so the
+	// loop's last check is wired here, where a test can run it.
 	marker.SetPending(srv.PendingRequest)
 	srv.SetLineage(niwa)
 	srv.SetRemover(niwa)

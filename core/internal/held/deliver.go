@@ -126,8 +126,8 @@ func (d *Deliverer) tick(ctx context.Context) {
 		}
 		if d.Waiting != nil && d.Waiting(t) {
 			// Sending now would decline what the session has stopped on.
-			// Nothing was tried, so the message stays due and goes out once
-			// the wait is over.
+			// Nothing was tried, so once the wait is over the message goes
+			// under the usual rules, with no delay added.
 			continue
 		}
 		d.attempt(ctx, id, m, mark == pagedata.MarkYourTurn || mark == pagedata.MarkNotRunning)

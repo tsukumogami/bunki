@@ -39,7 +39,8 @@ func TestIsWaiting(t *testing.T) {
 		{"another session waiting", map[string]string{"1.json": busy, "2.json": `{"sessionId":"s2","status":"waiting"}`}, "claude", false},
 		{"a record that isn't whole", map[string]string{"1.json": `{"sessionId":"s1","status":"wai`}, "claude", false},
 		{"a waitingFor of no known shape", map[string]string{"1.json": `{"sessionId":"s1","status":"waiting","waitingFor":7}`}, "claude", false},
-		{"two records", map[string]string{"1.json": busy, "2.json": `{"sessionId":"s1","status":"waiting"}`}, "claude", false},
+		{"two records, the second waiting", map[string]string{"1.json": busy, "2.json": `{"sessionId":"s1","status":"waiting"}`}, "claude", false},
+		{"two records, the first waiting", map[string]string{"1.json": `{"sessionId":"s1","status":"waiting"}`, "2.json": busy}, "claude", false},
 		{"another agent", map[string]string{"1.json": `{"sessionId":"s1","status":"waiting"}`}, "codex", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -72,6 +73,16 @@ func TestIsWaiting(t *testing.T) {
 			}
 		})
 	}
+
+	// The job state isn't asked: one that waits on a person doesn't make an
+	// idle session's record a wait.
+	t.Run("a job state that waits on a person", func(t *testing.T) {
+		h := settled(t)
+		h.writeJob(t, idleShort, `{"sessionId":"`+idleID+`","state":"blocked","tempo":"blocked","needs":"an answer"}`)
+		if lookless(t, h.home, nil).IsWaiting(idleTask(idleShort)) {
+			t.Error("with an idle record: true, want false")
+		}
+	})
 
 	t.Run("a home that can't be read", func(t *testing.T) {
 		m := lookless(t, "", os.ErrPermission)
