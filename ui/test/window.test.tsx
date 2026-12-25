@@ -175,6 +175,33 @@ for (const { what, workspace, subject, short } of [
   });
 }
 
+test("another workspace's problem before the window's own doesn't hide it: the count still ends in incomplete", async (t) => {
+  const core = new FakeCore();
+  core.problems = [OTHER, WS].map((subject) => ({ subject, error: "it can't be read" }));
+  await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(WS)} />, async (root) => {
+    assert.equal(byClass(root, "band-heading")[0]?.textContent, "Waiting on you · incomplete");
+    assert.equal(byClass(root, "home-counts")[0]?.textContent, "1 working · incomplete");
+  });
+});
+
+for (const { opened, subject, heading } of [
+  { opened: WS, subject: OTHER, heading: "Waiting on you · incomplete" },
+  { opened: WS, subject: WS, heading: "Waiting on you" },
+  { opened: null, subject: WS, heading: "Waiting on you" },
+]) {
+  test(`a window opened on ${opened ?? "no workspace"} that picks ${OTHER} reads "${heading}" with a problem in ${subject}`, async (t) => {
+    const core = new FakeCore();
+    core.problems = [{ subject, error: "it can't be read" }];
+    // niwa no longer lists the first workspace, so a window on it asks again.
+    core.workspaces = { ...READY, workspaces: READY.workspaces.filter((w) => w.root !== WS) };
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(opened)} />, async (root) => {
+      await click(byClass(root, "chooser-choice").find((b) => b.textContent.includes(OTHER)));
+      assert.deepEqual(rowNames(root), ["in-other"]);
+      assert.equal(byClass(root, "band-heading")[0]?.textContent, heading);
+    });
+  });
+}
+
 test("a window with no workspace shows the chooser, and a pick shows that workspace", async (t) => {
   const core = new FakeCore();
   const ws = new FakeWorkspace(null);
