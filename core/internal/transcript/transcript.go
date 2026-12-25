@@ -7,8 +7,9 @@
 // person's prompt, so lines are classified by whitelist: only person prompts,
 // assistant text and tool calls count, and the harness's own "Unknown
 // command: /<command>" line, which is all a session started with a command
-// it doesn't know records; everything else is left out. A small turn
-// assembler then turns those events into the items the page shows.
+// it doesn't know records; everything else is left out. A line too long to
+// read can't be classified, so an item says something was left out there. A
+// small turn assembler then turns those events into the items the page shows.
 package transcript
 
 import (
@@ -326,6 +327,13 @@ func findStart(path string, end int64, limit int) (int64, error) {
 			}
 		}
 		return true
+	}, func(at int64) bool {
+		// It makes one item, between the calls on either side of it. What it
+		// held isn't known, so it's no cut.
+		first = at
+		later = false
+		count++
+		return true
 	})
 	switch {
 	case err != nil:
@@ -352,7 +360,7 @@ func assemble(path, sessionID string, start, before int64) (window, bool, error)
 		win.otherSession = true
 		return win, true, nil
 	}
-	end, err := fsread.LinesFrom(path, fsread.RecordCaps, start, r.line)
+	end, err := fsread.LinesFrom(path, fsread.RecordCaps, start, r.line, r.omit)
 	switch {
 	case err != nil:
 		return win, false, err
@@ -387,9 +395,7 @@ func openReader(path, sessionID string, start, before int64) (reader, bool, erro
 			return r, other, err
 		}
 		r.checked = true
-		if prompted {
-			r.prompts = 1
-		}
+		r.prompted = prompted
 		if r.calls, err = earlierCalls(path, start); err != nil {
 			return r, false, err
 		}
@@ -399,8 +405,9 @@ func openReader(path, sessionID string, start, before int64) (reader, bool, erro
 
 // beforeWindow reads the record forward from its start up to its first
 // prompt or the window's start at, whichever comes first. It says whether
-// the record's first line is another session's, and whether a prompt comes
-// before the window, which makes the window's first prompt not the request.
+// the record's first line is another session's, and whether a prompt, or a
+// line too long to read that may have been one, comes before the window,
+// which makes the window's first prompt not the request.
 func beforeWindow(path, sessionID string, at int64) (other, prompted bool, err error) {
 	checked := false
 	_, err = fsread.LinesFrom(path, fsread.RecordCaps, 0, func(raw []byte, lineAt int64) bool {
@@ -420,9 +427,15 @@ func beforeWindow(path, sessionID string, at int64) (other, prompted bool, err e
 		}
 		if c, _, _ := countLine(l, false); c == promptCut {
 			prompted = true
+		}
+		return !prompted
+	}, func(lineAt int64) bool {
+		if lineAt >= at {
 			return false
 		}
-		return true
+		prompted = true
+		// It doesn't say whose record this is, so read on for that.
+		return !checked
 	})
 	return other, prompted, err
 }
@@ -553,9 +566,11 @@ type reader struct {
 	sessionID    string
 	checked      bool
 	otherSession bool
-	prompts      int
-	turn         turn
-	items        []pagedata.Item
+	// prompted says a prompt was read, or a line too long to read that may
+	// have been one, so the next prompt isn't the request.
+	prompted bool
+	turn     turn
+	items    []pagedata.Item
 	// calls are the calls of the items' bursts and the open one, the open
 	// turn's from turnCalls on. A window that opens in the middle of a turn
 	// starts with that turn's earlierCalls.
@@ -571,10 +586,12 @@ type reader struct {
 // turn is the turn being read. prompt is the id of the prompt that opened it,
 // empty for the turn before the first prompt. events records whether anything
 // happened in it, since a turn before the first prompt in which nothing
-// happened shows nothing at all.
+// happened shows nothing at all. omitted says the last thing in it was a line
+// too long to read, which may have been its closing message.
 type turn struct {
 	prompt  string
 	events  bool
+	omitted bool
 	burst   *burst
 	pending *pagedata.Item
 }
@@ -647,8 +664,8 @@ func (r *reader) line(raw []byte, at int64) bool {
 		}
 		r.endCalls(l.Timestamp)
 		r.closeTurn()
-		first := r.prompts == 0
-		r.prompts++
+		first := !r.prompted
+		r.prompted = true
 		r.items = append(r.items, pagedata.Item{
 			ID:      id,
 			Kind:    pagedata.KindPrompt,
@@ -709,12 +726,37 @@ func (r *reader) stop(raw []byte, at int64) bool {
 	return false
 }
 
+// omit puts an item where the line that starts at offset at, too long to read,
+// was left out. The line may have been anything, so nothing is taken from it,
+// and nothing said that it could make wrong: the text before it isn't called
+// the turn's closing message, a turn that ends with it isn't said to have
+// none, and a prompt after it isn't called the first. Like a line that isn't a
+// cut, it can't start a window or come right after one: at a window's start it
+// leaves startSeen unset, which makes the window stale.
+func (r *reader) omit(at int64) bool {
+	if r.stopAt > 0 && at >= r.stopAt {
+		r.stopped, r.stale = true, true
+		return false
+	}
+	r.flushBurst()
+	r.flushPending()
+	r.turn.omitted = true
+	r.prompted = true
+	r.items = append(r.items, pagedata.Item{ID: placeID(at), Kind: pagedata.KindOmitted})
+	return true
+}
+
 // lineID is the id of the line l that starts at offset at: its uuid, or for
 // a line with none its place in the record, which is the same on every read.
 func lineID(l line, at int64) string {
 	if l.UUID != "" {
 		return l.UUID
 	}
+	return placeID(at)
+}
+
+// placeID is the id of the line that starts at offset at, by its place alone.
+func placeID(at int64) string {
 	return "line@" + strconv.FormatInt(at, 10)
 }
 
@@ -723,6 +765,7 @@ func lineID(l line, at int64) string {
 // turn's closing message.
 func (r *reader) tool(id, at string, c block) {
 	r.turn.events = true
+	r.turn.omitted = false
 	r.flushPending()
 	if r.turn.burst == nil {
 		r.turn.burst = &burst{id: id}
@@ -743,6 +786,7 @@ func (r *reader) tool(id, at string, c block) {
 // Nothing the agent writes is dropped.
 func (r *reader) text(id, at, text string) {
 	r.turn.events = true
+	r.turn.omitted = false
 	r.flushBurst()
 	r.flushPending()
 	r.turn.pending = &pagedata.Item{ID: id, Kind: pagedata.KindClosing, Time: at, Text: text}
@@ -771,12 +815,13 @@ func (r *reader) flushBurst() {
 
 // closeTurn ends the turn being read: its open burst becomes an item, then
 // its pending text becomes the closing message, or the turn gets a
-// no_closing item.
+// no_closing item, unless it ended with a line too long to read.
 func (r *reader) closeTurn() {
 	r.flushBurst()
 	switch {
 	case r.turn.pending != nil:
 		r.items = append(r.items, *r.turn.pending)
+	case r.turn.omitted:
 	case r.turn.prompt != "":
 		r.items = append(r.items, pagedata.Item{ID: r.turn.prompt + ":no-closing", Kind: pagedata.KindNoClosing})
 	case r.turn.events:

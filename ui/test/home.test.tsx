@@ -1766,6 +1766,8 @@ test("closingLine is the last line with words of the last closing message", () =
   assert.equal(closingLine(conv([{ id: "c", kind: "closing", text: "first" }, { id: "n", kind: "no_closing" }])), "first", "the last closing message there is");
   assert.equal(closingLine(conv([{ id: "c", kind: "closing", text: "first" }, { id: "d", kind: "closing", text: "  \n" }])), "first", "one with no words is passed over");
   assert.equal(closingLine(conv([{ id: "c", kind: "closing", text: "x" }], "unreadable")), "");
+  assert.equal(closingLine(conv([{ id: "c", kind: "closing", text: "first" }, { id: "line@9", kind: "omitted" }])), "", "a part left out after it may hold a later one");
+  assert.equal(closingLine(conv([{ id: "line@9", kind: "omitted" }, { id: "c", kind: "closing", text: "first" }])), "first", "one before it changes nothing");
 });
 
 // The line reads as the conversation shows the message, not as the agent

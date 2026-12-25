@@ -28,8 +28,8 @@ type fakeNiwa struct {
 	retries []string
 }
 
-// testGrace is the grace these tests give a run: api.RunGrace, the one
-// bunki-core passes, which makes can't import.
+// testGrace is the grace these tests give a run, shorter than the
+// api.MakeGrace bunki-core passes so they don't take as long.
 const testGrace = 2 * time.Second
 
 func newFake() *fakeNiwa {

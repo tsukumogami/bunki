@@ -266,7 +266,9 @@ interrupt: it shuts the server down, which cancels any running
 `niwa sessions --json`, whose cancel already kills niwa's whole process group.
 A task start's dispatch or a send's retask runs apart from the request, so it
 gets 2 seconds to finish and is then cancelled the same way, which kills its
-process group too; the whole shutdown takes at most 3 seconds.
+process group too; the whole shutdown takes at most 3 seconds. A workspace
+make or a retry gets longer, and the app waits longer for it: see Decision 4
+in [DESIGN-bunki-make-workspace.md](DESIGN-bunki-make-workspace.md).
 The app starts bunki-core with a pipe on standard input and never writes to
 it. On quit it closes the pipe and waits up to 3.5 seconds for bunki-core to
 exit, longer than bunki-core's own shutdown, then kills
@@ -570,7 +572,8 @@ app changes its own. The options exist for tests; the app passes none.
    bunki-core exits within 3 seconds. If bunki-core is somehow still
    there after 3.5 seconds, the app stops it, kills the process group of
    each niwa or koto run it started, then kills it and exits, so the kill
-   can't leave a run behind.
+   can't leave a run behind. Both limits are longer when a workspace make or
+   a retry is running.
 
 No state is written besides Chromium's own files, the app log and
 bunki-core's data folder (`core/`, its lock and held messages) under the

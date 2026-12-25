@@ -1,5 +1,6 @@
-// Why bunki-core isn't running, as data the main process hands the
-// stopped-core page, and the words the page shows for it.
+// Why bunki-core isn't running, or what a quit is waiting for it to do, as
+// data the main process hands the stopped-core page, and the words the page
+// shows for it.
 //
 // Like toolcheck.ts, this file imports nothing, Node or DOM, and uses only
 // erasable TypeScript syntax: the main process and the page bundle it, and
@@ -12,8 +13,9 @@
  * - `start-failed`: it couldn't be started, or exited before printing its address.
  * - `start-timeout`: it printed nothing within the start limit and was killed.
  * - `exited`: it was running, the window showed its page, and it exited.
+ * - `cleaning`: bunki is quitting, and niwa is still cleaning up a workspace it was making.
  */
-export type CoreStopKind = "busy-port" | "start-failed" | "start-timeout" | "exited";
+export type CoreStopKind = "busy-port" | "start-failed" | "start-timeout" | "exited" | "cleaning";
 
 export interface CoreStoppedReport {
   kind: CoreStopKind;
@@ -67,6 +69,13 @@ export function describeCoreStopped(report: CoreStoppedReport): CoreStoppedText 
         `bunki-core couldn't start because another program is already listening on 127.0.0.1 port ${report.port}.`,
       );
       return { heading, lines, errorLine, footer: "Close that program, then open bunki again." };
+    case "cleaning":
+      return {
+        heading: "Waiting for niwa to clean up",
+        lines: ["niwa was still working on a workspace when you quit, so bunki is giving it a few seconds to stop and clean up."],
+        errorLine: null,
+        footer: "bunki closes by itself when niwa is done.",
+      };
     case "start-failed":
       heading = "bunki-core didn't start";
       break;

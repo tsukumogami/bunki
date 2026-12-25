@@ -49,8 +49,10 @@ every repository is cloned or the person dismisses it, and removed at once when
 niwa refuses the make; a make is ended after 60 minutes and a retry after 30,
 and reads as unreadable; a record found still running at start, or a run bunki
 ends because it is quitting, reads as cut off; either way niwa's process group
-gets SIGTERM, then SIGKILL 2 seconds later or once niwa's output ends, both
-sent before bunki-core reaps niwa, so the group's number can't be another's yet
+gets SIGTERM, then SIGKILL 11 seconds later (`api.MakeGrace`; niwa cleans up on
+SIGTERM and ends by itself after 10) or once niwa's output ends; until niwa has
+ended the run stays current, with `cleaning` set, so the page says niwa is
+cleaning up and offers no retry; both signals are sent before bunki-core reaps niwa, so the group's number can't be another's yet
 (`endGroup` in `core/internal/niwarun/make.go`); at most 100 records are read, any that
 doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
 agent's own record: every prompt (a slash command a person ran, a skill start
@@ -64,7 +66,16 @@ stands beside its call), every text
 the agent writes (item kind `message` for text something else in the same turn
 follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
 `unknown_command`, which the page shows as a notice that nothing ran: a session
-started with a command its workspace doesn't have records nothing else). It
+started with a command its workspace doesn't have records nothing else). A line
+longer than 16 MiB (`fsread.RecordCaps`) is passed over without being held, and
+an item of kind `omitted`, with only an id made from the line's offset, says so
+at its place, one item for each such line. What the line was isn't known, so
+nothing is said that it could make wrong: text before it is a `message`, not the
+`closing` one, a turn that ends with it gets no `no_closing` item, a prompt after
+it isn't the request, and no window starts at it. A line with no newline yet is
+still being written and shows nothing. A read that starts before a line that
+doesn't end within the 256 MiB one read may take shows neither that line nor
+anything after it. It
 sends a window of that conversation, not the whole record: the latest 40 items
 (`pagedata.DefaultWindow`, `limit` up to 500), found by reading the record
 backward from its end (`fsread.LinesBack`) to a line a window can start at

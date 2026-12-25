@@ -113,7 +113,9 @@ nothing within 25 seconds (longer than its niwa version probe and its
 `niwa workspace list`, 10 seconds each, which can run back to back before it
 prints), finds port 7471 taken, or exits while its page
 shows, the window shows the other bundled page, `desktop/src/pages/core-stopped`,
-with its exit status and last error line, and nothing else starts. Only one
+with its exit status and last error line, and nothing else starts. A quit
+during a make or a retry shows that page too, saying it waits for niwa
+([desktop-windows.md](desktop-windows.md)). Only one
 copy of the app runs: the single-instance lock is taken before the toolkit
 check, and a second launch brings the focused window, else the first,
 forward and exits. Each
