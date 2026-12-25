@@ -45,7 +45,7 @@ const GONE_MS = 30_000;
 
 // SILENCE_MS without a line means the connection is broken; a beat comes every
 // 5 seconds. A feed asked for has OPEN_MS to say its first word, and as long
-// again until its first commit.
+// again after each until its first commit.
 const SILENCE_MS = 12_000;
 const OPEN_MS = 5_000;
 
@@ -366,8 +366,8 @@ export class Hub {
   }
 
   // interest is what the windows show now, and a name for it that stays the
-  // same while only the seconds of silence go on: bunki-core is told the
-  // seconds once and counts on from there. Windows that show the same
+  // same while only the seconds of silence go on: bunki-core counts on
+  // from the ones it was last told. Windows that show the same
   // are named once, as the one that answered last. When there are more than
   // bunki-core takes, those that answer go first, and then the latest.
   private interest(): { windows: ShownWindow[]; name: string } {
@@ -477,7 +477,7 @@ export class Hub {
     this.clock.after(due - from, () => {
       const now = this.clock.now();
       if (now < from || now > due + JUMP_MS) {
-        this.slept(now);
+        this.slept(now, now < from);
       } else {
         this.act(now);
       }
@@ -526,16 +526,17 @@ export class Hub {
 
   // slept starts every count over: no window answered because nothing ran.
   // The feed is as good as broken and is opened again first, unless a line
-  // came lately: then only the timer was late.
-  private slept(now: number): void {
+  // came lately: then only the timer was late. When the clock went back every
+  // time the feed holds is wrong, so it's always opened again.
+  private slept(now: number, back: boolean): void {
     for (const window of this.windows) {
       window.answered = now;
       window.asked = false;
       window.silent = false;
     }
     this.askAt = now + ASK_MS;
-    const heard = this.feed?.whole === true ? now - this.feed.heard : -1;
-    if (this.state === "refused" || (heard >= 0 && heard < SILENCE_MS)) {
+    const heard = !back && this.feed?.whole === true && now - this.feed.heard < SILENCE_MS;
+    if (this.state === "refused" || heard) {
       return;
     }
     this.end();

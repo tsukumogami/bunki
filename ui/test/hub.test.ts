@@ -455,6 +455,16 @@ test("a clock set back is like a sleep", async () => {
   assert.deepEqual(window.said, ["connecting", "connected"]);
 });
 
+test("a clock set back opens the feed again even when a line comes before the hub's timer", async () => {
+  const { clock, core, open } = start();
+  open(A);
+  await clock.pass(6_000);
+  clock.sleep(-3_600_000);
+  core.commit({ "session/a2": session("a2", A) });
+  await clock.pass(1_000);
+  assert.equal(core.opens.length, 2);
+});
+
 test("no more windows are named than bunki-core takes, those that answer and the latest first", async () => {
   const { clock, core, hub } = start();
   const all = Array.from({ length: MAX_WINDOWS + 2 }, (_, i) => new TestWindow(hub, clock, { workspace: `/w/${i}` }));

@@ -23,7 +23,8 @@ export interface Shown {
 // ShownWindow is what the interest says of a window: what it shows and, for
 // one that doesn't answer, for how many seconds it hasn't.
 export interface ShownWindow extends Shown {
-  // bunki-core counts on from it: it isn't sent again while the silence lasts.
+  // bunki-core counts on from it: the silence going on is no reason to send it
+  // again, and an interest sent for another reason has it as it is then.
   silent?: number;
 }
 
