@@ -130,6 +130,7 @@ for (const [when, first, then] of [
           }),
       });
       assert.ok(a.ask());
+      assert.ok(a.ask(), "a quit before the app had read the line wasn't held back");
     });
     await endsAtLimit(t, a, MAKE_STOP_TIMEOUT_MS);
     assert.deepEqual(a.did, ["window cleaning", "quit"]);
