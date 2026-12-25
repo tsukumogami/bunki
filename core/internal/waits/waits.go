@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/needs"
@@ -80,10 +81,36 @@ func HarnessOf(task tasks.Task) (kotorun.HarnessID, bool) {
 }
 
 // Answer is what one read of a harness session found. Requests that share a
-// read share one Answer, each getting its own document from Doc.
+// read share one Answer, each getting its own document from Doc. Beside the
+// document it keeps what the answer rests on, which the document doesn't say
+// of an unconfirmed wait and only says as the page may show it.
 type Answer struct {
-	doc pagedata.WaitDoc
+	doc     pagedata.WaitDoc
+	session string
+	names   []string
+	due     []time.Time
+	unarmed bool
 }
+
+// kotoName is koto's form for a session name.
+var kotoName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9._~-]*$`)
+
+// Session is the koto session the answer named last, just as koto wrote it, or
+// empty when there's none or its name is off koto's form. So it's safe as one
+// part of a path: it starts with a letter and holds no separator.
+func (a Answer) Session() string { return a.session }
+
+// Names are the koto sessions that a wait in effect waits for, as koto wrote
+// them.
+func (a Answer) Names() []string { return a.names }
+
+// Due are the clock times that a wait in effect still waits for.
+func (a Answer) Due() []time.Time { return a.due }
+
+// Unarmed reports whether koto said that nothing will wake the session: its
+// wait isn't armed, or there's none, or it has ended. Then its mode says what
+// the stop means.
+func (a Answer) Unarmed() bool { return a.unarmed }
 
 // Status is the answer's status.
 func (a Answer) Status() string { return a.doc.Status }
@@ -233,6 +260,7 @@ func parse(stdout []byte) Answer {
 	if isNull(a.Armed) || json.Unmarshal(a.Armed, &armed) != nil {
 		return bad
 	}
+	var out Answer
 	var session *string
 	if _, ok := raw["session"]; !ok {
 		return bad
@@ -244,28 +272,64 @@ func parse(stdout []byte) Answer {
 		}
 		t := text(s)
 		session = &t
+		if len(s) <= kotorun.MaxSessionName && kotoName.MatchString(s) {
+			out.session = s
+		}
 	}
 	if _, ok := raw["wait"]; !ok {
 		return bad
 	}
 	var w *pagedata.WaitRecord
-	unconfirmed := false
+	unconfirmed, waiting := false, false
 	if !isNull(a.Wait) {
 		rec, inEffect, ok := parseWait(a.Wait)
 		if !ok {
 			return bad
 		}
-		w = &rec
+		w, waiting = &rec, inEffect
 		unconfirmed = inEffect && rec.ActivityHook == pagedata.HookUnseen
+		if inEffect {
+			out.names, out.due = awaited(a.Wait)
+		}
 	}
 	ns, ok := parseNeeds(a.Needs)
 	if !ok {
 		return bad
 	}
 	if unconfirmed {
-		return Of(pagedata.WaitUnconfirmed)
+		out.doc = pagedata.WaitDoc{Status: pagedata.WaitUnconfirmed}
+		return out
 	}
-	return Answer{doc: pagedata.WaitDoc{Status: pagedata.WaitOK, Armed: &armed, Reason: reason, Wait: w, Needs: ns, Session: session}}
+	out.unarmed = !armed || !waiting
+	out.doc = pagedata.WaitDoc{Status: pagedata.WaitOK, Armed: &armed, Reason: reason, Wait: w, Needs: ns, Session: session}
+	return out
+}
+
+// awaited are the sessions and the clock times that the items of a wait in
+// shape still wait for. A time that doesn't parse is left out.
+func awaited(raw json.RawMessage) (names []string, due []time.Time) {
+	var w struct {
+		Items []struct {
+			Kind     string          `json:"kind"`
+			Met      any             `json:"met"`
+			Sessions json.RawMessage `json:"sessions"`
+			At       json.RawMessage `json:"at"`
+		} `json:"items"`
+	}
+	if json.Unmarshal(raw, &w) != nil {
+		return nil, nil
+	}
+	for _, it := range w.Items {
+		var sessions []string
+		var at time.Time
+		switch {
+		case it.Kind == kindSession && json.Unmarshal(it.Sessions, &sessions) == nil:
+			names = append(names, sessions...)
+		case it.Kind == kindTime && it.Met != true && json.Unmarshal(it.At, &at) == nil:
+			due = append(due, at)
+		}
+	}
+	return names, due
 }
 
 // parseWait reads koto's wait and says whether it's still in effect.

@@ -3,6 +3,7 @@ package waits
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
@@ -26,8 +27,14 @@ const PersonWindow = 900 * time.Second
 // time further ahead can't be trusted, so it counts as no activity.
 const personAhead = 60 * time.Second
 
-// becauseNoRecord is koto's reason for a session nothing told it the mode of.
-const becauseNoRecord = "no-record"
+// The reasons koto gives for its answer that change with the clock:
+// becauseNoRecord, for a session nothing told it the mode of, does by niwa's
+// facts, and the other two until the last lease or the person's window ends.
+const (
+	becauseNoRecord = "no-record"
+	becauseLease    = "lease"
+	becauseActivity = "activity"
+)
 
 // niwaAuto is the mode niwa holds for a session that runs unattended.
 const niwaAuto = "auto"
@@ -76,32 +83,134 @@ func (f NiwaFacts) unattended(now time.Time) bool {
 // set by hand, a lease, recent activity and a launch record each give another
 // because, and koto's answer stands.
 func ReadMode(ctx context.Context, koto ModeReader, h kotorun.HarnessID, niwa NiwaFacts, now time.Time) pagedata.ModeDoc {
-	bad := pagedata.ModeDoc{Status: pagedata.ModeUnreadable}
-	res, err := koto.Mode(ctx, h)
+	m, ok := RunMode(ctx, koto, h)
+	if !ok {
+		return pagedata.ModeDoc{Status: pagedata.ModeUnreadable}
+	}
+	return m.doc(niwa, now)
+}
+
+// Mode is koto's answer about one harness session's mode. It holds all that
+// koto's own rule goes by, so the answer at a later moment needs no koto run.
+type Mode struct {
+	interactive bool
+	because     string
+
+	// recorded is set when koto has a mode on record for the session.
+	recorded bool
+
+	// leases are when each holder's lease ends, and active is when a person
+	// last used the session, zero when koto gives no time.
+	leases map[string]time.Time
+	active time.Time
+
+	// rest is everything else in the answer but the time it was given.
+	rest string
+}
+
+// RunMode reads the mode of harness session h, and is false for each of the
+// answers ReadMode calls unreadable.
+func RunMode(ctx context.Context, koto ModeReader, h kotorun.HarnessID) (Mode, bool) {
+	return ModeOf(koto.Mode(ctx, h))
+}
+
+// ModeOf reads koto's answer to a mode read or to a lease, which has the same
+// form.
+func ModeOf(res kotorun.Result, err error) (Mode, bool) {
 	if err != nil || res.ExitCode != 0 {
-		return bad
+		return Mode{}, false
 	}
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(res.Stdout, &raw); err != nil || raw == nil {
-		return bad
+		return Mode{}, false
 	}
 	if _, ok := raw["error"]; ok {
-		return bad
+		return Mode{}, false
 	}
 	var v json.Number
 	if !decodeNumber(raw["v"], &v) || v.String() != formatVersion {
-		return bad
+		return Mode{}, false
 	}
-	var interactive bool
-	if isNull(raw["interactive"]) || json.Unmarshal(raw["interactive"], &interactive) != nil {
-		return bad
+	var m Mode
+	if isNull(raw["interactive"]) || json.Unmarshal(raw["interactive"], &m.interactive) != nil {
+		return Mode{}, false
 	}
-	if interactive {
-		var because string
-		if json.Unmarshal(raw["because"], &because) == nil && because == becauseNoRecord && niwa.unattended(now) {
-			return pagedata.ModeDoc{Status: pagedata.ModeNotInteractive}
+	// What bunki can't make out of the rest leaves koto's answer to stand.
+	var because string
+	if json.Unmarshal(raw["because"], &because) == nil {
+		m.because = because
+	}
+	m.recorded = !isNull(raw["record"])
+	var active struct {
+		At time.Time `json:"at"`
+	}
+	if json.Unmarshal(raw["activity"], &active) == nil {
+		m.active = active.At
+	}
+	delete(raw, "read_at")
+	var leases []struct {
+		Holder string    `json:"holder"`
+		Kind   string    `json:"kind"`
+		Until  time.Time `json:"expires_at"`
+	}
+	if json.Unmarshal(raw["leases"], &leases) == nil {
+		delete(raw, "leases")
+		m.leases = map[string]time.Time{}
+		for _, l := range leases {
+			if who := l.Kind + " " + l.Holder; l.Until.After(m.leases[who]) {
+				m.leases[who] = l.Until
+			}
 		}
-		return pagedata.ModeDoc{Status: pagedata.ModeInteractive}
 	}
-	return pagedata.ModeDoc{Status: pagedata.ModeNotInteractive}
+	rest, _ := json.Marshal(raw)
+	m.rest = string(rest)
+	return m, true
+}
+
+// doc is the document for what koto answered, at the moment it did.
+func (m Mode) doc(niwa NiwaFacts, now time.Time) pagedata.ModeDoc {
+	if !m.interactive || m.because == becauseNoRecord && niwa.unattended(now) {
+		return pagedata.ModeDoc{Status: pagedata.ModeNotInteractive}
+	}
+	return pagedata.ModeDoc{Status: pagedata.ModeInteractive}
+}
+
+// At is the document at now, which may be long after the read. A session koto
+// counted as interactive for a lease, or for a person's use of it, is so until
+// the last of those ends. Then koto goes by the mode on record, and without one
+// it says no-record. Whatever else could change the answer is written to koto's
+// files.
+func (m Mode) At(niwa NiwaFacts, now time.Time) pagedata.ModeDoc {
+	if m.interactive && (m.because == becauseLease || m.because == becauseActivity) {
+		var until time.Time
+		if !m.active.IsZero() {
+			until = m.active.Add(PersonWindow)
+		}
+		for _, end := range m.leases {
+			if end.After(until) {
+				until = end
+			}
+		}
+		if !until.IsZero() && !now.Before(until) {
+			m.interactive, m.because = !m.recorded, becauseNoRecord
+		}
+	}
+	return m.doc(niwa, now)
+}
+
+// leaseKind is the kind koto gives a lease a program takes, as bunki's is.
+const leaseKind = "program"
+
+// Renews reports whether m, koto's answer to holder's lease, says the same as
+// kept but for when that lease ends. A first take doesn't: kept has no lease of
+// holder's then.
+func (m Mode) Renews(kept Mode, holder kotorun.Holder) bool {
+	who := leaseKind + " " + holder.Arg()
+	until, held := m.leases[who]
+	if _, before := kept.leases[who]; !held || !before {
+		return false
+	}
+	leases := maps.Clone(kept.leases)
+	leases[who] = until
+	return maps.EqualFunc(leases, m.leases, time.Time.Equal) && m.rest == kept.rest
 }

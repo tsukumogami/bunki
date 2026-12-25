@@ -1,7 +1,8 @@
 // Package watch notices what changes about the sessions niwa lists and puts it
 // in the store. One Loop looks at files once a second and runs niwa when it's
 // asked to, on a sign that it could answer differently, or a minute after the
-// last run without one.
+// last run without one. It runs koto for what the stopped sessions some window
+// shows wait for, and for their modes, only on a sign (koto.go).
 //
 // The Loop also answers bunki-core's own lookups of a session. ForAct and
 // BySession find one the last listing had at once, so a niwa that hangs doesn't
@@ -9,7 +10,8 @@
 // gets it from the Loop's one runner.
 //
 // The Loop's lock is held for as long as it takes to compare and commit what's
-// in memory, never while a file is looked at, niwa runs or a session is marked.
+// in memory, never while a file is looked at, niwa or koto runs or a session is
+// marked.
 // Only the store's lock and the run counter's are taken under it, and neither
 // takes another.
 package watch
@@ -103,7 +105,7 @@ type Loop struct {
 	cfg  Config
 	look func(path string) (fs.FileInfo, error)
 
-	// life is what niwa runs under. reads counts the runs under way.
+	// life is what niwa and koto run under. reads counts the runs under way.
 	life  context.Context
 	reads counter
 
@@ -142,6 +144,8 @@ type Loop struct {
 	statuses map[string]status
 	own      Own
 
+	koto kotoState
+
 	// put are the keys the Loop has in the store.
 	put map[store.Key]bool
 }
@@ -172,14 +176,15 @@ func New(cfg Config) *Loop {
 	return l
 }
 
-// SetLife has every niwa read end when ctx does.
+// SetLife has every niwa and koto read end when ctx does.
 func (l *Loop) SetLife(ctx context.Context) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.life = ctx
 }
 
-// WaitReads waits until no niwa read is under way, true, or ctx ends, false.
+// WaitReads waits until no niwa or koto read is under way, true, or ctx ends,
+// false.
 func (l *Loop) WaitReads(ctx context.Context) bool { return l.reads.wait(ctx) }
 
 // Run ticks until ctx ends. A look that hangs doesn't hold up its return; the
@@ -228,6 +233,7 @@ func (l *Loop) tick() {
 			for _, p := range l.places {
 				p.out = now
 			}
+			l.kotoJumped(now)
 		}
 		if made != "" && made != l.made {
 			l.list.overtake()
@@ -252,6 +258,7 @@ func (l *Loop) tick() {
 	if looks {
 		l.lookAll(now)
 	}
+	l.askKoto(now)
 }
 
 // runner runs one kind of niwa read, at most one at a time, for whoever asks.

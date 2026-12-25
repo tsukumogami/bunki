@@ -15,7 +15,7 @@ import (
 )
 
 // harness is the place that's the harness's folder. Every other one is a
-// workspace, by its root.
+// workspace, by its root, or kotoPlace.
 const harness = ""
 
 // folders are what's looked at in a workspace, each a folder whose entries
@@ -107,6 +107,9 @@ func (l *Loop) lookAll(now time.Time) {
 	if l.HarnessHome != "" || l.Status != nil {
 		want[harness] = true
 	}
+	if len(l.koto.stops) > 0 {
+		want[kotoPlace] = true
+	}
 	for root, p := range l.places {
 		// A look that hangs keeps its place, so that none is sent after it.
 		if !want[root] && !p.busy {
@@ -130,9 +133,12 @@ func (l *Loop) lookAll(now time.Time) {
 			continue
 		}
 		p.busy, p.out = true, now
-		if root == harness {
+		switch root {
+		case harness:
 			go l.lookHarness(p, l.known.tasks, l.jobLooks())
-		} else {
+		case kotoPlace:
+			go l.lookKoto(p, l.kotoLooks(), l.koto.Koto, l.koto.tooOld)
+		default:
 			go l.lookWorkspace(p, root)
 		}
 	}
@@ -216,6 +222,7 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 	// After the read, as the marker's own has it: a session can go idle while a
 	// slow look is out, and mustn't count as idle since the look began.
 	k.now = l.cfg.Now()
+	says := sayings(read)
 	records := map[string]time.Time{}
 	for _, f := range read {
 		if f.info == nil {
@@ -259,6 +266,7 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 	was := p.jobs
 	p.jobs = jobs
 	l.lastLook, l.statuses, l.own = k, statuses, own
+	l.koto.said = says
 	failed := p.failed
 	p.failed = since{}
 	if err := k.recs.Err; err != nil && !errors.Is(err, fs.ErrNotExist) {

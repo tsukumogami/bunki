@@ -366,7 +366,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// releases every lease it holds or has queued, side by side with the
 	// server's drain, within presence.ShutdownBound and niwarun.KillWait,
 	// which fit inside api.ShutdownLimit.
-	present := presence.New(kotorun.Runner{SearchPath: niwa.SearchPath}, server.Tasks)
+	present := presence.New(server.Leases(kotorun.Runner{SearchPath: niwa.SearchPath}), server.Tasks)
 	server.SetPresence(present)
 	presenceDone := make(chan struct{})
 	go func() {
@@ -462,7 +462,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		reads, cancelReads := context.WithTimeout(context.Background(), api.ShutdownLimit)
 		defer cancelReads()
 		if !server.WaitReads(reads) {
-			fmt.Fprintf(stderr, "bunki-core: a niwa read was still running %v after the stop\n", api.ShutdownLimit)
+			fmt.Fprintf(stderr, "bunki-core: a niwa or koto read was still running %v after the stop\n", api.ShutdownLimit)
 		}
 	}()
 	shutdown, cancel := context.WithTimeout(context.Background(), api.ShutdownLimit)
@@ -510,6 +510,7 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 	// Without a home directory, the page leaves a new workspace's folder
 	// for the person to fill.
 	home, _ := os.UserHomeDir()
+	srv.WatchKoto(home, niwa.SearchPath)
 	srv.SetStarting(api.Starting{Niwa: niwa, Version: versions, HarnessHome: conv.Home, Home: home})
 	d := &held.Deliverer{
 		Store: store,

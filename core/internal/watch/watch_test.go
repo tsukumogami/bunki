@@ -156,7 +156,7 @@ func (c *clocked) settle() {
 	c.until("the reads and looks to end", func() bool {
 		c.Loop.mu.Lock()
 		defer c.Loop.mu.Unlock()
-		if c.list.running != nil {
+		if c.list.running != nil || c.koto.out > 0 {
 			return false
 		}
 		for _, t := range c.trees {
