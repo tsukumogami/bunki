@@ -472,6 +472,18 @@ The title bar gains a button at its right end that folds the pane and brings it 
 pane's own header has "Maximize the pane": it then covers the sheet, 15/24, and its button
 reads "Back to the conversation". Escape does the same.
 
+What's raised is what the person came to read, and the rest is one panel round it:
+
+| Pane | Surface |
+|------|---------|
+| beside | the panel's, `--panel`, as the left column has. No edge line, corners or shadow of its own, so the two read as one panel that the conversation's sheet floats on. Rows and tabs take the panel's hover, pressed and selected colours |
+| enlarged | the raised sheet's: `--sheet`, its edge line, 12-pixel corners and shadow, in the place where the conversation's sheet was, which isn't drawn. Rows and tabs take the sheet's hover and pressed colours |
+| laid over, for lack of room | the same as enlarged, with the same room. The left column stays as it is |
+
+The names are the tokens the rail's plan brings, in light and dark, and the choice between
+them follows `place` in what `frameOf` answers. When the pane goes back beside, the
+conversation's sheet is drawn again and the pane is panel again, in one draw.
+
 `shown` is whether the screen is a conversation, `large` that the person enlarged it,
 which gives `large` wherever the pane isn't folded, and `forced` that they opened
 something where it has no room. With the left column's width, the pane stands beside when
@@ -497,8 +509,8 @@ then the list folds, and widening runs the same way back since only choices are 
   a field a version doesn't know stays. `large`, `forced`, what was open and the text are
   never stored. What was open, an id, is kept in the page's memory for each conversation;
   the text only while it's shown.
-- The guard in `settle.tsx` covers the pane and the rows. The pane laid over uses the
-  clear layer the list has.
+- The guard in `settle.tsx` covers the pane and the rows. A pane laid over has all of the
+  conversation's room, so nothing of the conversation can be pressed beside it.
 
 **The expand button** works on the frame's choices. `canExpand` asks `frameOf` whether
 folding both would change its answer, and `canGoBack` whether bringing something back
@@ -612,8 +624,8 @@ and no network call.
   at 200 calls and 200 agents.
 - **A press that lands elsewhere.** A pane that opens moves the conversation, and with it
   the buttons of a permission card. The guard and the card's own `CardPlace` drop a press
-  on anything moved for 700 milliseconds, and the clear layer takes the one that closes a
-  pane laid over a card.
+  on anything moved for 700 milliseconds, and so does a card that comes back into view when
+  a pane that lay over it closes.
 
 What's left: any program running as this user can read the same files, as it can today. A
 separate output file replaced by another of the same size would be shown as that call's.

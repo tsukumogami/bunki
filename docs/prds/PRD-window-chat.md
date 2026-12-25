@@ -228,7 +228,10 @@ page" is what the window draws.
 - **R24.** One button in the title bar, at one spot, folds the pane, whose room the
   conversation takes, and brings it back. Where the pane has no room, bringing it back
   lays it over the conversation as R25 says. A button in the pane enlarges it over the
-  conversation's room, and "Back to the conversation" ends that.
+  conversation's room, and "Back to the conversation" ends that. Beside the conversation
+  the pane has the panel's surface, so that it and the left column read as one panel with
+  the conversation raised on it. Enlarged, or laid over the conversation, the pane is what's
+  raised: it has the conversation's sheet, with its colour, corners and shadow.
 - **R25.** The conversation is never under 400 while something beside it can give way.
   First the pane narrows, down to 320, then it folds, then the sessions list folds. Each
   comes back when there's room, the pane at the width the person gave it, unless the
@@ -364,7 +367,10 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
   the line being read in view; the arrow keys do the same. (R23)
 - [ ] The title bar's button folds the pane, the conversation takes its room, and a press
   at the same spot brings it back. The pane's own button gives it the conversation's room,
-  and "Back to the conversation" brings back both widths and the place being read. (R24)
+  and "Back to the conversation" brings back both widths and the place being read. In light
+  and dark, the pane beside the conversation has the panel's surface, with no edge, corners
+  or shadow of its own; enlarged or laid over, it has the raised sheet's surface, corners
+  and shadow. (R24)
 - [ ] With list and pane open, narrowing takes the pane to 320, folds it and then folds
   the list, and widening brings both back at their widths; one the person folded stays
   folded. An agent opened at 900 wide with the list open covers the conversation, and
