@@ -12,23 +12,20 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
-// Requests holds the permission requests the tasks' hooks handed to
-// bunki-core. permreq.Table is the real one.
-type Requests interface {
+// Holder holds permission requests and questions until something answers or
+// ends them. Requests and Hosted are the two, each for sessions of its own.
+type Holder interface {
 	// Card is the request held for task taskID, or nil.
 	Card(taskID string) *pagedata.Card
 	// ApplyAnswer answers request id of task taskID and gives "" when the
-	// answer reached the request's hook, or why it didn't:
-	// permreq.AnswerEnded when the request isn't the task's current one or
-	// has ended in the session, permreq.AnswerNotShown when it allows a
+	// answer reached what waits for it, or why it didn't:
+	// permreq.AnswerEnded when the request isn't one of the task's that can
+	// be answered now, permreq.AnswerNotShown when it allows a
 	// shortened request and shown isn't the digest of the whole text
-	// (permreq.ShownDigest), permreq.AnswerNotDelivered when the write to
-	// the hook failed.
+	// (permreq.ShownDigest), permreq.AnswerNotChosen when it allows a
+	// question. Only Requests gives permreq.AnswerNotDelivered, when the
+	// write to the hook failed.
 	ApplyAnswer(taskID, id string, allow bool, shown string) string
-	// Viewed notes that a page that draws questions read the open
-	// conversation of task taskID, whose session is sessionID. A question is
-	// held only while one does.
-	Viewed(taskID, sessionID string)
 	// Question is the question shown for task taskID, or nil.
 	Question(taskID string) *pagedata.Question
 	// AnswerQuestion answers question id of task taskID with the person's
@@ -36,13 +33,26 @@ type Requests interface {
 	// when the picks aren't an answer to it. ApplyAnswer's deny closes a
 	// question.
 	AnswerQuestion(taskID, id string, picks []permreq.Pick) string
-	// HandOff is why the session's last request was left to the session,
-	// "stood_too_long" or "not_delivered", or "".
-	HandOff(sessionID string) string
 	// Lines are the lines of task taskID's ended requests, oldest first,
 	// as conversation items of kind permission.
 	Lines(taskID string) []pagedata.Item
-	// Asked says of each of those lines, by its id, what its request asked
+	// Changes counts the changes to what the holder shows since it started
+	// (GET /api/changes).
+	Changes() uint64
+}
+
+// Requests holds the requests the tasks' hooks handed to bunki-core, those of
+// the sessions niwa runs. permreq.Table is the real one.
+type Requests interface {
+	Holder
+	// Viewed notes that a page that draws questions read the open
+	// conversation of task taskID, whose session is sessionID. A question is
+	// held only while one does.
+	Viewed(taskID, sessionID string)
+	// HandOff is why the session's last request was left to the session,
+	// "stood_too_long" or "not_delivered", or "".
+	HandOff(sessionID string) string
+	// Asked says of each of Lines' lines, by its id, what its request asked
 	// and when.
 	Asked(taskID string) map[string]permreq.Asked
 	// Pending is the id of the request held for task taskID, or "".
@@ -51,15 +61,44 @@ type Requests interface {
 	// niwa delivered, closing its hook's connection unanswered, and
 	// reports whether it changed anything.
 	Decline(taskID, id string) bool
-	// Changes counts the changes to the set of held requests since the
-	// table started (GET /api/changes).
-	Changes() uint64
+}
+
+// Hosted holds the requests of the sessions whose process bunki runs itself.
+// permreq.Hosted is the real one.
+type Hosted interface {
+	Holder
+	// Owns reports whether taskID is one of those sessions. Its requests are
+	// then held here and never in Requests.
+	Owns(taskID string) bool
+	// Viewed says that a workspace's window has taskID's conversation open,
+	// in place of any other, or that it no longer has. The holder goes by it
+	// to tell that the person left; the API has no rule of its own.
+	Viewed(workspace, taskID string, open bool)
 }
 
 // SetRequests has the server show the requests r holds as cards and apply
 // the page's answers to them.
 func (s *Server) SetRequests(r Requests) {
 	s.requests = r
+}
+
+// SetHosted has the server do the same with the requests h holds, for the
+// sessions h owns. Set it before the server is shared.
+func (s *Server) SetHosted(h Hosted) {
+	s.hosted = h
+}
+
+// holder is what holds task taskID's requests, nil when nothing does, and
+// whether that's Hosted, bunki running the session itself. A caller asks once:
+// a session can come to Hosted, or go, between two asks.
+func (s *Server) holder(taskID string) (h Holder, owned bool) {
+	if s.hosted != nil && s.hosted.Owns(taskID) {
+		return s.hosted, true
+	}
+	if s.requests == nil {
+		return nil, false
+	}
+	return s.requests, false
 }
 
 // SetRequestsInTerminal has the task list say that bunki-core can't receive
@@ -346,11 +385,12 @@ type AnswerResult struct {
 // answerRequest applies the person's Allow once or Deny to request
 // {request} of task {id}, as the page posted it. It's the one place in
 // bunki-core that answers a request, which readonlycheck holds to. The
-// answer is applied only when the request is the listed task's current one
-// and its hook is still waiting; otherwise nothing is applied and the
-// answer is 409, the request having ended. An answer whose write to the
-// hook failed is 409 too, with reason not_delivered: the request stands in
-// the session and the task gets a hand-off notice. An allow for a
+// answer goes to what holds the listed task's requests, and is applied only
+// when the request is one of that task's still waiting; otherwise nothing is
+// applied and the answer is 409, the request having ended. For a session niwa
+// runs, an answer whose write to the hook failed is 409 too, with reason
+// not_delivered: the request stands in the session and the task gets a
+// hand-off notice. An allow for a
 // shortened request carries shown_sha256, the digest of the text the page
 // showed when the person clicked; one that isn't the whole text's digest
 // is 409 not_shown and the request keeps waiting. A deny needs none.
@@ -368,7 +408,8 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if s.requests == nil {
+	h, _ := s.holder(task.Entry.ID)
+	if h == nil {
 		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: permreq.AnswerEnded})
 		return
 	}
@@ -382,9 +423,9 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 			}
 			picks = append(picks, pick)
 		}
-		why = s.requests.AnswerQuestion(task.Entry.ID, id, picks)
+		why = h.AnswerQuestion(task.Entry.ID, id, picks)
 	} else {
-		why = s.requests.ApplyAnswer(task.Entry.ID, id, body.Answer == answerAllow, body.Shown)
+		why = h.ApplyAnswer(task.Entry.ID, id, body.Answer == answerAllow, body.Shown)
 	}
 	switch why {
 	case "":

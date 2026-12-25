@@ -475,7 +475,7 @@ func (h *Hosted) Lines(taskID string) []pagedata.Item {
 			out = append(out, pagedata.Item{
 				ID:      "request-" + l.ID,
 				Kind:    pagedata.KindPermission,
-				Time:    l.At.UTC().Format(time.RFC3339),
+				Time:    l.At.UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano),
 				Tool:    l.Tool,
 				Text:    l.text,
 				Outcome: l.Outcome,
