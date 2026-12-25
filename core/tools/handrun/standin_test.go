@@ -232,6 +232,8 @@ type standIn struct {
 	takes func(s *standIn, text string) bool
 	// ask is the command a RUN message has it ask for; nil for the right one.
 	ask func(n string) string
+	// unnamed leaves Claude Code's version out of the conversation record.
+	unnamed bool
 
 	name    string // what niwa lists it as, once started
 	script  string // the command it was told of
@@ -391,7 +393,10 @@ func (s *standIn) add(line map[string]any) {
 	path := transcript.RecordPath(s.b.l.ClaudeHome, s.b.instancePath(), sessionID)
 	s.lines++
 	line["uuid"] = fmt.Sprintf("b0000000-0000-4000-8000-%012d", s.lines)
-	line["sessionId"], line["isSidechain"], line["version"] = sessionID, false, claudeRan
+	line["sessionId"], line["isSidechain"] = sessionID, false
+	if !s.unnamed {
+		line["version"] = claudeRan
+	}
 	line["timestamp"] = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	data, _ := json.Marshal(line)
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)

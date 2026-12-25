@@ -103,6 +103,48 @@ func TestRefusedBeforeAnythingStarts(t *testing.T) {
 	}
 }
 
+// TestVersionsHaveToBeReleased refuses a run whose record couldn't name what
+// was tried.
+func TestVersionsHaveToBeReleased(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  func(*bench)
+		says string
+	}{
+		{"a development niwa", func(b *bench) {
+			// The fixture's answers its version itself, so another stands in
+			// for it, ahead on the search path.
+			bin := b.t.TempDir()
+			path := filepath.Join(bin, "niwa")
+			b.write(path, "#!/bin/sh\n[ \"$1\" = --version ] && { echo 'niwa dev'; exit; }\nexec '"+filepath.Join(b.l.NiwaDir, "niwa")+"' \"$@\"\n")
+			if err := os.Chmod(path, 0o700); err != nil {
+				b.t.Fatal(err)
+			}
+			b.setenv("PATH", bin+string(os.PathListSeparator)+strings.TrimPrefix(b.environ[0], "PATH="))
+		}, "niwa --version doesn't name a released version"},
+		{"a development koto", func(b *bench) {
+			b.write(filepath.Join(b.l.KotoDir, "version.stdout.txt"), "koto 0.61.1-dev (5e9474c6)\n")
+		}, "koto version doesn't name a released version"},
+		{"no shirabe", func(b *bench) {
+			b.write(filepath.Join(b.l.ClaudeHome, "plugins", "installed_plugins.json"), `{"version":2,"plugins":{}}`)
+		}, "names no shirabe with a released version"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBench(t)
+			c.set(b)
+			if code := b.run(context.Background()); code != 2 {
+				t.Errorf("exit %d, want 2", code)
+			}
+			if out := b.out.String(); !strings.Contains(out, c.says) || !strings.Contains(out, "nothing was started") {
+				t.Errorf("it printed:\n%s\nwant %q", out, c.says)
+			}
+			if len(b.verbs("dispatch", "retask", "stop", "cleanup")) != 0 || b.record() != "" {
+				t.Errorf("it went on: %v\n%s", b.calls(), b.record())
+			}
+		})
+	}
+}
+
 // TestListIsCovered holds the steps to the "hand:" lines of the list.
 func TestListIsCovered(t *testing.T) {
 	root, err := fixture.RepoRoot()

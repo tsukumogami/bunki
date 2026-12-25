@@ -107,9 +107,21 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("a session that doesn't answer an interruption", func(t *testing.T) {
+	t.Run("a session whose record names no Claude Code", func(t *testing.T) {
+		b := withCore(t)
+		b.play(&standIn{unnamed: true})
+		finished(t, b, b.run(context.Background()), 2)
+		if b.record() != "" || !strings.Contains(b.out.String(), "doesn't say which Claude Code ran it, so no record was written") {
+			t.Errorf("it printed:\n%s\nand wrote:\n%s", b.out, b.record())
+		}
+	})
+
+	t.Run("a session koto doesn't know, and that doesn't answer an interruption", func(t *testing.T) {
 		b := withCore(t)
 		b.lim.reply = 5 * time.Second
+		if err := fixture.SetWait(b.l.KotoDir, fixture.NeedsReply{Exit: 2}); err != nil {
+			t.Fatal(err)
+		}
 		b.play(&standIn{takes: func(s *standIn, text string) bool {
 			if text != "PING3" {
 				return false
@@ -118,7 +130,8 @@ func TestRun(t *testing.T) {
 			return true
 		}})
 		finished(t, b, b.run(context.Background()), 1)
-		failed(t, b, map[string]string{"interrupt-a-session": "no reply to PING3 within 5 seconds"})
+		failed(t, b, map[string]string{"interrupt-a-session": "no reply to PING3 within 5 seconds",
+			"follow-workflow-steps": "as when koto doesn't know the session"})
 	})
 
 	t.Run("a prompt that isn't followed is sent once more", func(t *testing.T) {
