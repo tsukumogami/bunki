@@ -411,26 +411,36 @@ func TestSignDuringARead(t *testing.T) {
 	}
 }
 
-// Signs that keep coming don't keep an answer from coming: after two reads let
-// go of, the third stands, and one more follows it.
-func TestSignsThatKeepComing(t *testing.T) {
+// A log that keeps moving doesn't keep an answer from coming: after two reads let
+// go of, the third stands. A fourth always follows it, so once the log stops the
+// entry ends on what koto says then.
+func TestALogThatKeepsMoving(t *testing.T) {
 	c := newStopping(t, "/ws:a")
 	c.koto.wait["s-a"] = waiting("report-check")
+	c.file(logOfA, "at first")
 	c.says(1, "s-a", questionRecord)
+	c.jump(time.Minute)
 	c.shows("/ws")
+	c.step(5*time.Second, false)
+	c.wantReads("before the log moves", 1, 0) // It names the log to look at.
+	c.wantWait("before the log moves", "1")
+
 	release := c.koto.hold(waitRead)
-	c.stepWith("koto", 3*time.Second)
 	for i := range 6 {
-		c.file(pointerOfA, fmt.Sprint(i))
+		c.file(logOfA, fmt.Sprint(i))
 		c.stepWith("koto", time.Second)
 	}
-	c.wantReads("with a sign each second", 3, 0)
+	c.stepWith("koto", time.Second)
+	c.wantReads("with the log moving each second", 1+3, 0)
+	c.wantWait("with the log moving each second", "1")
+
+	// The log has stopped, and the three come back.
 	release()
 	c.settle()
-	c.wantWait("as the third comes back", "3")
-	c.step(5*time.Second, false)
-	c.wantReads("after it", 4, 0)
-	c.wantWait("after it", "4")
+	c.wantWait("as the third comes back", "4")
+	c.step(10*time.Second, false)
+	c.wantReads("with the log still", 1+4, 0)
+	c.wantWait("with the log still", "5")
 }
 
 // A person last in a session 15 minutes ago is there no longer at that moment,
