@@ -236,7 +236,7 @@ from there until every call that waited has its result or the turn ends, at most
 added, and when the record can't be read none is; the page keeps the marked one.
 A line of the record too long to read (an `omitted` item) can hold a call beside
 a long text, so with one in the call's turn no line is added either, unless
-something after the request was recorded between the call and that item.
+a message written after the request stands between the call and that item.
 
 A request that isn't the main conversation's own, a subagent's, or whose call
 isn't in the record yet, could still be put beside an equal call that is

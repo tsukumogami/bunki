@@ -36,11 +36,12 @@ func (s Source) CallsWithLater(_ context.Context, t tasks.Task, doc pagedata.Con
 }
 
 // laterCalls reads the record at path on from the cut at end. It stops once no
-// call of calls waits: what's asked after that can't be for one of them. It
-// reads nothing when none waits at end, as when a prompt is there. When
-// laterCaps end the read first, the calls it didn't reach stand as one that
-// could be any, made when the last line it read was written: Unsure, with no
-// Tool.
+// call of calls waits: what's asked after that can't be for one of them. That
+// takes a call to be in the record before any result with a later time, as the
+// harness writes them. It reads nothing when none waits at end, as when a
+// prompt is there. When laterCaps end the read first, the calls it didn't
+// reach stand as one that could be any, made when the last line it read was
+// written: Unsure, with no Tool.
 func laterCalls(path string, end int64, calls []Call) ([]Call, error) {
 	out := slices.Clone(calls)
 	settled := func() bool {

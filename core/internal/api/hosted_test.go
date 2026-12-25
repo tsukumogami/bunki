@@ -477,3 +477,36 @@ func TestHostedLineInTheSecondOfItsCall(t *testing.T) {
 		t.Errorf("the items come as %q, want %q", ids, want)
 	}
 }
+
+// earlierPart is an earlier window whose one call still waits at its end. It
+// fails the test when the calls past that end are asked for.
+type earlierPart struct{ t *testing.T }
+
+func (earlierPart) ConversationWithCalls(context.Context, tasks.Task, pagedata.ConversationWindow) (pagedata.Conversation, []transcript.Call) {
+	return pagedata.Conversation{Schema: pagedata.ConversationSchema, Status: pagedata.StatusOK, EndTime: "2026-01-02T03:04:05.1Z", Items: []pagedata.Item{
+		{ID: "call", Kind: pagedata.KindBurst, Calls: 1, Tools: []string{"Bash"}},
+	}}, []transcript.Call{{Burst: "call", ID: "call", Tool: "Bash"}}
+}
+
+func (e earlierPart) CallsWithLater(_ context.Context, _ tasks.Task, _ pagedata.Conversation, calls []transcript.Call) ([]transcript.Call, error) {
+	e.t.Error("the calls past the part's end were asked for")
+	return calls, nil
+}
+
+// An earlier part of a session bunki runs has no second list, though a line
+// ended after it: that session's lines are placed by time alone.
+func TestHostedEarlierPartHasNoSecondList(t *testing.T) {
+	s := newHostedStage(t)
+	s.srv.conversations = earlierPart{t}
+	s.advance(500 * time.Millisecond)
+	s.says(t, "present", "d1")
+	answer := s.ask(bash("ls"))
+	s.answer(t, "d1", s.card(t).ID, allowIt, 200, applied)
+	answered(t, answer)
+	if ls := s.hosted.Lines("d1"); len(ls) != 1 {
+		t.Fatalf("the session has the lines %+v, want one", ls)
+	}
+	if doc := s.read(t, "d1"); doc.ItemsWithLines != nil || len(doc.Items) != 1 {
+		t.Errorf("the earlier part has %+v and the second list %+v, want its one item and no list", doc.Items, doc.ItemsWithLines)
+	}
+}

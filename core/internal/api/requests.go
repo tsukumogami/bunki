@@ -170,11 +170,11 @@ func placeLater(items, lines, later []pagedata.Item, calls, withLater []transcri
 }
 
 // omittedInTurn reports whether a line of the record too long to read was left
-// out in the turn of the burst with the id burst, unless it comes after an item
-// later than at. Such a line can hold a call beside a long text, so a request
-// raised at that time can be for that call, though one of the burst's fits it.
-// A line left out before the burst counts too: calls made together wait
-// together.
+// out in the turn of the burst with the id burst, unless a message later than
+// at stands between the two: the line was then written after the request. Such
+// a line can hold a call beside a long text, so a request raised at that time
+// can be for that call, though one of the burst's fits it. A line left out
+// before the burst counts too: calls made together wait together.
 func omittedInTurn(items []pagedata.Item, burst string, at time.Time) bool {
 	from := slices.IndexFunc(items, func(it pagedata.Item) bool { return it.ID == burst })
 	if from < 0 {
