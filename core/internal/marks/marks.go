@@ -171,9 +171,10 @@ type HandOff func(sessionID string) string
 // status couldn't be told (Unread), which says nothing of what the session does.
 // Unread goes with the mark Unknown, and with a record that stands as an earlier
 // look read it or that is known to be the session's and can't be read. A session
-// with several records is Unknown too, but when all of them read and none waits
-// on a permission its Reading is neither: a crashed process can leave its record
-// for hours, and the request table has to see that a request was answered. At is
+// with several records is Unknown too, but its Reading is Permission when one that
+// was read waits on a permission, whatever the others are, and neither when all of
+// them read and none does: a crashed process can leave its record for hours, and
+// the request table has to see that a request was answered. At is
 // when the read started, or, from MarkRecords, its caller's Records.At.
 type Reading struct {
 	At         time.Time
@@ -553,12 +554,12 @@ func (m *Marker) markAll(ts []tasks.Task, r reading, at, now time.Time, handOn f
 			// Idle is Working or Your turn, whichever idle says below.
 			rd := Reading{At: at, Session: t.Session.SessionID}
 			switch mark := out[i].Mark; {
+			case r.permissionFor(t):
+				rd.Permission = true
 			case r.unreadFor(t, mark):
 				rd.Unread = true
-			case mark == pagedata.MarkUnknown:
-				// Several records, none of them waiting on a permission.
-			case mark == pagedata.MarkWaiting:
-				rd.Permission = out[i].Wait != nil && out[i].Wait.Kind == pagedata.WaitPermission
+			case mark == pagedata.MarkUnknown, mark == pagedata.MarkWaiting:
+				// Several records or another wait, and no permission wait.
 			default:
 				// The record reads a state other than waiting, so whatever
 				// stood in the session isn't standing now.
@@ -608,10 +609,20 @@ func (m *Marker) statuses(ts []tasks.Task, r reading, at, now time.Time) ([]Mark
 	return out, since
 }
 
+// permissionFor reports whether a record of t's session that this look read waits
+// on a permission, whatever others the session has. The mark is Unknown beside
+// others, but the request table must hear of the wait: it may be the held
+// request's, and moments without it would add up if none was heard in between.
+func (r reading) permissionFor(t tasks.Task) bool {
+	return keepsRecords(t) && slices.ContainsFunc(r.bySession[t.Session.SessionID], func(l live) bool {
+		return !l.torn && l.known && l.status == statusWaiting && l.wait == pagedata.WaitPermission
+	})
+}
+
 // unreadFor reports whether the reading says nothing of what t's session, marked
-// mark by it, does. That's so when a record of the session's, or with none one
-// that might be its, is Torn or can't be read, and when it's Unknown, but for a
-// session with several records that all read and don't wait on a permission.
+// mark by it and with no permission wait by permissionFor, does. That's so when a
+// record of the session's, or with none one that might be its, is Torn or can't be
+// read, and when it's Unknown, but for a session with several records that all read.
 //
 // A file no look has read might be any session's. A session with a good record of
 // its own goes by that all the same: otherwise a single stray file would keep
@@ -625,7 +636,7 @@ func (r reading) unreadFor(t tasks.Task, mark string) bool {
 		return false
 	}
 	return !keepsRecords(t) || len(recs) < 2 || slices.ContainsFunc(recs, func(l live) bool {
-		return !l.known || !slices.Contains(statusWords, l.status) || l.status == statusWaiting && l.wait == pagedata.WaitPermission
+		return !l.known || !slices.Contains(statusWords, l.status)
 	})
 }
 
