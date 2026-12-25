@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # check-window-record_test.sh - tests for check-window-record.sh
 # Runs the check in scratch folders, each with a list and a record of its own,
-# with a stand-in gh that reads releases from files. Nothing here reaches the
-# network or starts a session.
+# with a stand-in gh that reads releases from files and a stand-in date that
+# gives a fixed time. Nothing here reaches the network or starts a session.
 #
 # Usage: bash scripts/check-window-record_test.sh (from anywhere)
 # Needs: jq, which the stand-in gh runs the check's own filter with; git.
@@ -44,8 +44,38 @@ if [ ! -f "$file" ]; then
 fi
 exec jq -r "$4" "$file"
 EOF
-chmod +x "$work/bin/gh"
+# The stand-in date answers one call, the time now, from <data>/now, so a record
+# can be a minute past the limit whatever the time is.
+cat >"$work/bin/date" <<'EOF'
+#!/usr/bin/env bash
+if [ "$*" != "-u +%Y-%m-%dT%H:%M:%SZ" ]; then
+  echo "the stand-in date was run another way: $*" >&2
+  exit 64
+fi
+printf '%s\n' "$(<"$GH_DATA/now")"
+EOF
+chmod +x "$work/bin/gh" "$work/bin/date"
 path="$work/bin:$PATH"
+
+# now <time>: what the check takes the time to be.
+now() {
+  echo "$1" >"$work/data/now"
+}
+now 2026-12-22T09:30:00Z
+
+# commit <dir> <message>: commit what's in its docs folder; prints the commit.
+commit() {
+  git -C "$1" add -A docs
+  git -C "$1" -c user.name=test -c user.email=test@example.com \
+    -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m "$2"
+  git -C "$1" rev-parse HEAD
+}
+# The folder the cases are made in is a clone with one commit, the one released
+# when a case names none.
+git init -q "$work"
+mkdir "$work/docs"
+echo "Nothing to see." >"$work/docs/README.md"
+head=$(commit "$work" first)
 
 # releases <owner/repo> <tag>[=draft|=prerelease]...: what gh lists for it, in
 # the order given.
@@ -108,7 +138,7 @@ EOF
 
 Written by scripts/hand-run.sh.
 
-- date: 2026-12-20
+- date: 2026-12-20T09:30:00Z
 - bunki commit: 0123456789abcdef0123456789abcdef01234567
 - niwa: 0.72.3
 - koto: 0.57.0
@@ -165,22 +195,29 @@ covers='^check-window-record: the hand part covers '
 
 # What stops a release today. A change to the table is a change of rule, and
 # this makes it one on purpose.
-rows=$(sed -n "/^policy='/,/^'/p" "$script" | grep '|')
-if [ "$(grep -c '|stop$' <<<"$rows")" -eq 5 ] && [ "$(wc -l <<<"$rows")" -eq 5 ]; then
-  pass "all five rows of the table stop a release"
+rows=$(sed -n "/^policy='/,/^'/p" "$script" | sed -n 's/^\([^|]*\)|.*|/\1: /p')
+if [ "$rows" = "niwa: warn
+koto: warn
+shirabe: warn
+claude code: stop
+bunki: stop" ]; then
+  pass "claude code and bunki stop a release, and the other three warn"
 else
-  fail "the table's rows aren't five that stop: $rows"
+  fail "the table's rows are $rows"
 fi
-if grep -qx 'max_age_days=0' "$script"; then
-  pass "the age limit is off"
+if grep -qx 'max_age_days=7' "$script"; then
+  pass "the age limit is 7 days"
 else
-  fail "the age limit isn't 0"
+  fail "the age limit isn't 7"
 fi
 
 # The version of bunki.
 d=$(fresh)
 expect "a whole record of this version" 0 "${covers}0\.12\.0$" "$d" 0.12.0
 lacks "an entry with only an eye line or a test is asked for nothing" 'looks-right|read-a-reason'
+lacks "nothing is behind, and nothing warns" 'warning'
+made=0123456789abcdef0123456789abcdef01234567
+expect "the record's commit beside the one released" 0 "it was done on commit $made, and the commit being released is $head$" "$d" 0.12.0
 expect "a patch release" 0 "${covers}0\.12\.1$" "$d" 0.12.1
 expect "the next minor release" 1 "bunki: the hand part was done on 0\.12\.0 and this release is 0\.13\.0\. .*scripts/hand-run\.sh 0\.13\.0" "$d" 0.13.0
 expect "a prerelease of the next minor" 1 "bunki: .* 0\.12\.0 and this release is 0\.13\.0-rc\.1\." "$d" 0.13.0-rc.1
@@ -218,9 +255,11 @@ done
 d=$(fresh)
 edit "$d" 's/^- niwa: .*/- niwa: 0.72.3-rc.1/'
 expect "a tool's prerelease" 1 "\"niwa\" isn't in its form" "$d" 0.12.0
-d=$(fresh)
-edit "$d" 's/^- date: .*/- date: 2026-13-01/'
-expect "a month that isn't one" 1 "\"date\" isn't in its form" "$d" 0.12.0
+for bad in 2026-12-20 2026-13-20T09:30:00Z 2026-12-20T24:00:00Z 2026-12-20T09:30Z 2026-12-20T09:30:00 2026-12-20T09:30:00+00:00; do
+  d=$(fresh)
+  edit "$d" "s/^- date: .*/- date: $bad/"
+  expect "the date $bad" 1 "\"date\" isn't in its form" "$d" 0.12.0
+done
 d=$(fresh)
 edit "$d" 's/^- koto: .*/&%- niwo: 1.2.3/'
 tr '%' '\n' <"$d/docs/window-hand-run.md" >"$d/edited"
@@ -246,59 +285,96 @@ for bad in '$(touch ran)' '`touch ran`' '0.72.3; touch ran' 'a[$(touch ran)]' '%
   [ ! -e "$d/ran" ] || fail "a result named $(printf %q "$bad") was run"
 done
 
-# Each tool a minor version behind is refused by itself, and the reason names
-# it, both versions and the command to run.
-behind() {
+# Claude Code a minor version behind is refused, and the reason names it, both
+# versions and the command to run.
+claude=anthropics/claude-code
+d=$(fresh)
+releases $claude v2.2.0
+expect "claude code a minor version behind" 1 "claude code: the hand part was done on 2\.1\.300 and 2\.2\.0 is out\. .*scripts/hand-run\.sh 0\.12\.0 with claude code 2\.2\.0 installed" "$d" 0.12.0
+if [ "$(wc -l <<<"$out")" -eq 1 ]; then
+  pass "claude code is the one reason given"
+else
+  fail "claude code behind gives other reasons too: $out"
+fi
+releases $claude v2.1.309
+expect "claude code a patch behind" 0 "$covers" "$d" 0.12.0
+lacks "a patch isn't worth a warning" 'warning'
+current
+
+# Each of the other three behind, or unread, is a warning that names it and both
+# versions, asks for no new run and holds nothing up.
+warns() {
   local tool=$1 repo=$2 had=$3 newer=$4
-  current
   releases "$repo" "v$newer"
   d=$(fresh)
-  expect "$tool a minor version behind" 1 "$tool: the hand part was done on ${had//./\\.} and ${newer//./\\.} is out\. .*scripts/hand-run\.sh 0\.12\.0 with $tool ${newer//./\\.} installed" "$d" 0.12.0
-  if [ "$(wc -l <<<"$out")" -eq 1 ]; then
-    pass "$tool is the one reason given"
+  expect "$tool a minor version behind" 0 "warning: $tool: the hand part was done on ${had//./\\.} and ${newer//./\\.} is out$" "$d" 0.12.0
+  if [ "$(grep -c 'warning: ' <<<"$out")" -eq 1 ] && grep -qE "$covers" <<<"$out"; then
+    pass "$tool is the one warning, and the record covers the release"
   else
-    fail "$tool behind gives other reasons too: $out"
+    fail "$tool behind gives something else: $out"
   fi
+  lacks "$tool behind asks for no new run" 'hand-run\.sh'
+  rm "$work/data/${repo/\//_}.json"
+  expect "$tool's releases unread" 0 "warning: $tool: its newest version can't be read from $repo's releases, so nothing says whether .* an old one$" "$d" 0.12.0
   current
 }
-behind niwa tsukumogami/niwa 0.72.3 0.73.0
-behind koto tsukumogami/koto 0.57.0 0.58.1
-behind shirabe tsukumogami/shirabe 0.78.0 1.0.0
-behind "claude code" anthropics/claude-code 2.1.300 2.2.0
+warns niwa tsukumogami/niwa 0.72.3 0.73.0
+warns koto tsukumogami/koto 0.57.0 0.58.1
+warns shirabe tsukumogami/shirabe 0.78.0 1.0.0
 
+# How versions compare.
 d=$(fresh)
-releases tsukumogami/niwa v0.72.9
-expect "a tool a patch behind" 0 "$covers" "$d" 0.12.0
-releases tsukumogami/niwa v0.71.0
+releases $claude v2.0.0
 expect "a tool newer than its newest release" 0 "$covers" "$d" 0.12.0
-releases tsukumogami/niwa v0.10.0
-edit "$d" 's/^- niwa: .*/- niwa: 0.9.0/'
-expect "0.9 is behind 0.10" 1 "niwa: the hand part was done on 0\.9\.0 and 0\.10\.0 is out" "$d" 0.12.0
-releases tsukumogami/niwa v0.9.0
-edit "$d" 's/^- niwa: .*/- niwa: 0.10.0/'
-expect "0.10 isn't behind 0.9" 0 "$covers" "$d" 0.12.0
-releases tsukumogami/niwa v0.18446744073709551617.0
-edit "$d" 's/^- niwa: .*/- niwa: 0.18446744073709551616.0/'
-expect "numbers past 64 bits" 1 "niwa: the hand part was done on" "$d" 0.12.0
+releases $claude v2.10.0
+edit "$d" 's/^- claude code: .*/- claude code: 2.9.0/'
+expect "2.9 is behind 2.10" 1 "claude code: the hand part was done on 2\.9\.0 and 2\.10\.0 is out" "$d" 0.12.0
+releases $claude v2.9.0
+edit "$d" 's/^- claude code: .*/- claude code: 2.10.0/'
+expect "2.10 isn't behind 2.9" 0 "$covers" "$d" 0.12.0
+releases $claude v2.18446744073709551617.0
+edit "$d" 's/^- claude code: .*/- claude code: 2.18446744073709551616.0/'
+expect "numbers past 64 bits" 1 "claude code: the hand part was done on" "$d" 0.12.0
 current
 
 # Which release is the newest.
 d=$(fresh)
-releases tsukumogami/koto v0.59.0=draft v0.58.0=prerelease v0.58.0-rc.1 0.58.0 nightly v0.57.0
+releases $claude v2.3.0=draft v2.2.0=prerelease v2.2.0-rc.1 2.2.0 nightly v2.1.300
 expect "drafts, prereleases and other tags are passed over" 0 "$covers" "$d" 0.12.0
-releases tsukumogami/koto v0.57.4 v0.58.0 v0.56.9
-expect "the highest version counts, not the latest published" 1 "koto: .* and 0\.58\.0 is out" "$d" 0.12.0
-releases tsukumogami/koto v0.59.0=draft nightly
-expect "no plain release" 1 "koto: its newest version can't be read from tsukumogami/koto's releases" "$d" 0.12.0
-rm "$work/data/tsukumogami_koto.json"
-expect "gh fails" 1 "koto: its newest version can't be read from tsukumogami/koto's releases" "$d" 0.12.0
+releases $claude v2.1.304 v2.2.0 v2.0.9
+expect "the highest version counts, not the latest published" 1 "claude code: .* and 2\.2\.0 is out" "$d" 0.12.0
+releases $claude v2.3.0=draft nightly
+expect "no plain release" 1 "claude code: its newest version can't be read from $claude's releases" "$d" 0.12.0
+rm "$work/data/anthropics_claude-code.json"
+expect "gh fails" 1 "claude code: its newest version can't be read from $claude's releases, .*\. Try again once gh can list them\.$" "$d" 0.12.0
 current
+
+# The record's age, to the second. The two times lie across the end of a year,
+# and of a February without and with a 29th.
+while read -r week late ran; do
+  d=$(fresh)
+  edit "$d" "s/^- date: .*/- date: $ran/"
+  now "$week"
+  expect "7 days old, from $ran" 0 "$covers" "$d" 0.12.0
+  now "$late"
+  expect "7 days and a minute old, from $ran" 1 "the hand part was done at $ran, more than 7 days ago, .*scripts/hand-run\.sh 0\.12\.0" "$d" 0.12.0
+done <<'EOF'
+2027-01-02T09:30:00Z 2027-01-02T09:31:00Z 2026-12-26T09:30:00Z
+2027-03-04T23:59:30Z 2027-03-05T00:00:30Z 2027-02-25T23:59:30Z
+2028-03-04T23:59:30Z 2028-03-05T00:00:30Z 2028-02-26T23:59:30Z
+EOF
+d=$(fresh)
+now 2026-12-20T09:25:00Z
+expect "a record 5 minutes ahead of the clock" 0 "$covers" "$d" 0.12.0
+now 2026-12-20T09:24:59Z
+expect "a record further ahead" 1 "done at 2026-12-20T09:30:00Z, and it's 2026-12-20T09:24:59Z now: a record from the future would never be too old\. .*scripts/hand-run\.sh" "$d" 0.12.0
+now 2026-12-22T09:30:00Z
 
 # Every reason is printed, not only the first.
 d=$(fresh)
-releases tsukumogami/niwa v0.73.0
+releases $claude v2.2.0
 edit "$d" '/^- remove-a-session: /d'
-expect "several reasons: the tool" 1 "niwa: .* 0\.73\.0 is out" "$d" 0.13.0
+expect "several reasons: the tool" 1 "claude code: .* 2\.2\.0 is out" "$d" 0.13.0
 if [[ "$out" == *"bunki: the hand part"* && "$out" == *"remove-a-session has a hand step"* ]]; then
   pass "several reasons: the version and the missing result"
 else
@@ -380,51 +456,42 @@ copy() {
 }
 releases tsukumogami/niwa v0.73.0
 releases tsukumogami/koto v0.58.0
-copy warn 's/^\(niwa|.*|\)stop$/\1warn/'
+copy stop 's/^\(niwa|.*|\)warn$/\1stop/'
 d=$(fresh)
-expect "a row that warns, beside one that stops" 1 "warning: niwa: .* 0\.73\.0 is out" "$d" 0.12.0
-lacks "the row that stops isn't a warning" "warning: koto"
-releases tsukumogami/koto v0.57.0
-expect "a row that warns, alone" 0 "warning: niwa: the hand part was done on 0\.72\.3 and 0\.73\.0 is out" "$d" 0.12.0
-rm "$work/data/tsukumogami_niwa.json"
-expect "a row that warns, its releases unread" 0 "warning: niwa: its newest version can't be read" "$d" 0.12.0
+expect "a row changed to stop" 1 "record: niwa: .* 0\.73\.0 is out\. Have an agent session run" "$d" 0.12.0
+if [[ "$out" == *"warning: koto: "* ]]; then
+  pass "the row beside it still warns"
+else
+  fail "the row beside it doesn't warn: $out"
+fi
+current
+releases $claude v2.2.0
+copy warn 's/^\(claude code|.*|\)stop$/\1warn/'
+expect "a row changed to warn" 0 "warning: claude code: the hand part was done on 2\.1\.300 and 2\.2\.0 is out$" "$d" 0.12.0
 current
 
-copy slip 's/^\(niwa|.*|\)stop$/\1halt/'
+copy slip 's/^\(niwa|.*|\)warn$/\1halt/'
 expect "a row with another rule" 2 "the policy line for niwa has to end" "$d" 0.12.0
 copy norepo 's/^koto|[^|]*|/koto||/'
 expect "a row with no repository" 2 "the policy line for koto names no repository" "$d" 0.12.0
-copy badage 's/^max_age_days=0$/max_age_days=month/'
+copy badage 's/^max_age_days=7$/max_age_days=month/'
 expect "an age limit that isn't a number" 2 "max_age_days has to be a whole number" "$d" 0.12.0
-
-copy age 's/^max_age_days=0$/max_age_days=30/'
-# ago <days>: that day, as GNU date or macOS's gives it.
-ago() {
-  date -u -d "$1 days ago" +%Y-%m-%d 2>/dev/null || date -u -v "-$1d" +%Y-%m-%d
-}
-d=$(fresh)
-edit "$d" "s/^- date: .*/- date: $(ago 30)/"
-expect "a record as old as the limit" 0 "$covers" "$d" 0.12.0
-edit "$d" "s/^- date: .*/- date: $(ago 32)/"
-expect "a record older than the limit" 1 "was done on $(ago 32), 32 days ago, and the limit is 30\. .*scripts/hand-run\.sh" "$d" 0.12.0
+copy ageless 's/^max_age_days=7$/max_age_days=0/'
+now 2027-12-20T09:30:00Z
+expect "a record a year old, with the limit off" 0 "$covers" "$d" 0.12.0
 check=$script
-expect "the same record with the limit off" 0 "$covers" "$d" 0.12.0
+expect "the same record with the limit on" 1 "more than 7 days ago" "$d" 0.12.0
+now 2026-12-22T09:30:00Z
 
 # At a commit, the list and the record are read there, whatever the work tree
 # holds.
 d=$(fresh)
-commit() {
-  git -C "$d" add -A docs
-  git -C "$d" -c user.name=test -c user.email=test@example.com \
-    -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m "$1"
-  git -C "$d" rev-parse HEAD
-}
 git init -q "$d"
-good=$(commit good)
+good=$(commit "$d" good)
 rm "$d/docs/window-hand-run.md"
-none=$(commit none)
+none=$(commit "$d" none)
 expect "a commit with a record the work tree lacks" 0 "$covers" "$d" 0.12.0 "$good"
-expect "the same, by a short name" 0 "$covers" "$d" 0.12.0 "${good:0:10}"
+expect "the same, by a short name" 0 "it was done on commit $made, and the commit being released is $good$" "$d" 0.12.0 "${good:0:10}"
 expect "the work tree without it" 1 "no docs/window-hand-run\.md: " "$d" 0.12.0
 git -C "$d" checkout -q "$good" -- docs
 expect "a commit without the record the work tree has" 1 "no docs/window-hand-run\.md at $none: " "$d" 0.12.0 "$none"
@@ -461,8 +528,13 @@ expect "no gh" 2 "gh isn't on the search path" "$d" 0.12.0
 path=$(only date gh git)
 expect "no awk" 2 "awk isn't on the search path" "$d" 0.12.0
 path=$(only awk date gh)
-expect "no git, with a commit" 2 "git isn't on the search path" "$d" 0.12.0 "$good"
+expect "no git" 2 "git isn't on the search path" "$d" 0.12.0
+path=$(only awk gh git)
+expect "no date" 2 "date isn't on the search path" "$d" 0.12.0
 path="$work/bin:$PATH"
+export GIT_DIR="$work/none"
+expect "a folder that's no clone" 1 "git can't tell which commit this is" "$d" 0.12.0
+unset GIT_DIR
 
 # This repository's own list: with a record that has no results, every hand
 # line it holds is asked for, and nothing else.

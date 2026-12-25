@@ -199,12 +199,14 @@ func covered() []string {
 	return ids
 }
 
-// record is the text of docs/window-hand-run.md.
+// record is the text of docs/window-hand-run.md. Its date is the time now, in
+// UTC to the second, which is when the steps are over: a release counts the
+// record's age from it.
 func (h *hand) record() string {
 	var b strings.Builder
 	b.WriteString("# Window hand run\n\nWritten by scripts/hand-run.sh. Only a `waived` block is added by hand.\n\n")
 	for _, line := range [][2]string{
-		{"date", h.clock.Now().UTC().Format("2006-01-02")},
+		{"date", h.clock.Now().UTC().Format("2006-01-02T15:04:05Z")},
 		{"bunki", h.version},
 		{"bunki commit", h.commit},
 		{"niwa", h.versions.niwa},

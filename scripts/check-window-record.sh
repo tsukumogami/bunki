@@ -7,11 +7,20 @@
 # holds that record to the release being cut. prepare-release.yml runs it on
 # the commit being released before it pushes a tag.
 #
-# A record is behind when its major and minor version, compared as numbers,
-# are lower than the ones needed: this release's for bunki, the newest plain
-# release's for each tool. A lower patch passes, and so does a newer version.
-# Every hand step needs a result, and a failed one needs the owner's waiver
-# for exactly this version.
+# A release is refused when the record is more than 7 days old, or was made for
+# an older minor version of bunki than this release or on an older one of
+# Claude Code than its latest. A newer minor version of niwa, koto or shirabe
+# than the record names is a warning: each ships one every few days, so
+# stopping on them would ask for a new run before most releases, and a record at
+# most a week old has met a recent one. The table below holds that rule.
+#
+# Versions are compared as numbers, by major and minor alone, so a patch never
+# counts and a newer version than the one needed passes. Every hand step needs a
+# result, and a failed one needs the owner's waiver for exactly this version.
+#
+# A pass prints the commit the record was made on beside the one being
+# released, for a person to compare. A difference stops nothing: the record's
+# own pull request moves main past the commit it names.
 #
 # Nothing in the record is run or used as a pattern: each value has to match a
 # strict form, and one that doesn't is printed with %q.
@@ -27,23 +36,28 @@ set -euo pipefail
 export LC_ALL=C
 
 # What stops a release, in one place. Each line: the tool as the record names
-# it | where its releases are | stop or warn when the record is behind.
+# it | where its releases are | stop or warn when the record is behind, or when
+# the tool's latest version can't be read.
 policy='
-niwa|tsukumogami/niwa|stop
-koto|tsukumogami/koto|stop
-shirabe|tsukumogami/shirabe|stop
+niwa|tsukumogami/niwa|warn
+koto|tsukumogami/koto|warn
+shirabe|tsukumogami/shirabe|warn
 claude code|anthropics/claude-code|stop
 bunki||stop
 '
 # Days after which a record is too old. 0 turns the limit off.
-max_age_days=0
+max_age_days=7
 
 list=docs/window-list.md
 record=docs/window-hand-run.md
+# How far ahead of this machine's clock a record's time may be, for two clocks
+# that don't agree.
+max_ahead_seconds=300
 
 version_form='^([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.]+)?$'
 plain_form='^([0-9]+)\.([0-9]+)\.([0-9]+)$'
 date_form='^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+time_form="${date_form%\$}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z\$"
 id_form='^[a-z0-9]+(-[a-z0-9]+)*$'
 
 usage() {
@@ -73,11 +87,7 @@ fi
 if [ "$#" -eq 2 ] && ! [[ "$commit" =~ ^[0-9a-f]{7,40}$ ]]; then
   usage "$(printf "%q isn't a commit: 7 to 40 lower-case hexadecimal digits" "$commit")"
 fi
-programs="awk date gh"
-if [ -n "$commit" ]; then
-  programs="$programs git"
-fi
-for program in $programs; do
+for program in awk date gh git; do
   if ! command -v "$program" >/dev/null 2>&1; then
     echo "check-window-record: $program isn't on the search path" >&2
     exit 2
@@ -144,13 +154,14 @@ behind() {
   return 1
 }
 
-# days <yyyy-mm-dd>: days since a fixed day, for the age limit. date's own
-# parsing differs between Linux and macOS.
-days() {
-  awk -v d="$1" 'BEGIN {
-    split(d, p, "-"); y = p[1] + 0; m = p[2] + 0
+# seconds <yyyy-mm-ddThh:mm:ssZ>: seconds since a fixed time, for the age
+# limit. date's own parsing differs between Linux and macOS.
+seconds() {
+  awk -v t="$1" 'BEGIN {
+    split(t, p, /[-T:Z]/); y = p[1] + 0; m = p[2] + 0
     if (m <= 2) { y--; m += 12 }
-    print 365 * y + int(y / 4) - int(y / 100) + int(y / 400) + int((153 * (m - 3) + 2) / 5) + p[3]
+    days = 365 * y + int(y / 4) - int(y / 100) + int(y / 400) + int((153 * (m - 3) + 2) / 5) + p[3]
+    printf "%.0f\n", ((days * 24 + p[4]) * 60 + p[5]) * 60 + p[6]
   }'
 }
 
@@ -171,8 +182,12 @@ newest() {
   [ -n "$best" ] && printf '%s\n' "$best"
 }
 
-if [ -n "$commit" ] && ! git cat-file -e "$commit^{commit}" 2>/dev/null; then
-  echo "check-window-record: this clone doesn't have the commit $commit: run git fetch, then try again" >&2
+if ! releasing=$(git rev-parse --verify --quiet "${commit:-HEAD}^{commit}" 2>/dev/null); then
+  if [ -n "$commit" ]; then
+    echo "check-window-record: this clone doesn't have the commit $commit: run git fetch, then try again" >&2
+  else
+    echo "check-window-record: git can't tell which commit this is: run it in a clone of the repository" >&2
+  fi
   exit 1
 fi
 where=${commit:+" at $commit"}
@@ -222,8 +237,8 @@ among() {
 }
 
 # The record's keys and their values, side by side; an empty value is one
-# that's missing or already refused. The date stays first: its age is read
-# from there.
+# that's missing or already refused. The date and the commit stay first: they're
+# read from there.
 keys=("date" "bunki commit" "${tools[@]}")
 values=()
 seen=()
@@ -245,7 +260,7 @@ set_key() {
     fi
     seen[i]=1
     case $2 in
-      date) form=$date_form ;;
+      date) form=$time_form ;;
       "bunki commit") form='^[0-9a-f]{40}$' ;;
       bunki) form=$version_form ;;
       *) form=$plain_form ;;
@@ -402,12 +417,13 @@ while IFS= read -r id; do
   fi
 done <<<"$hands"
 
-# say <rule> <format> [args...]: a refusal, or a warning where the row says so.
+# say <rule> <what to do> <format> [args...]: a refusal that ends with what to
+# do about it, or, where the row says warn, a warning, which asks for nothing.
 say() {
-  local rule=$1 format=$2
-  shift 2
+  local rule=$1 todo=$2 format=$3
+  shift 3
   if [ "$rule" = stop ]; then
-    refuse "$format" "$@"
+    refuse "$format. %s" "$@" "$todo"
   else
     # shellcheck disable=SC2059 # every format is a constant of this script
     printf "check-window-record: warning: $format\n" "$@" >&2
@@ -420,19 +436,25 @@ for i in "${!tools[@]}"; do
   had=${values[$((i + offset))]}
   if [ "$tool" = bunki ]; then
     if [ -n "$had" ] && behind "$had" "$version"; then
-      say "${rules[$i]}" "bunki: the hand part was done on %s and this release is %s. Have an agent session run %s, and merge the record." "$had" "$version" "$run"
+      say "${rules[$i]}" "Have an agent session run $run, and merge the record." \
+        "bunki: the hand part was done on %s and this release is %s" "$had" "$version"
     fi
   elif ! needed=$(newest "${repos[$i]}"); then
-    say "${rules[$i]}" "%s: its newest version can't be read from %s's releases. Try again once gh can list them." "$tool" "${repos[$i]}"
+    say "${rules[$i]}" "Try again once gh can list them." \
+      "%s: its newest version can't be read from %s's releases, so nothing says whether the hand part was done on an old one" "$tool" "${repos[$i]}"
   elif [ -n "$had" ] && behind "$had" "$needed"; then
-    say "${rules[$i]}" "%s: the hand part was done on %s and %s is out. Have an agent session run %s with %s %s installed, and merge the record." "$tool" "$had" "$needed" "$run" "$tool" "$needed"
+    say "${rules[$i]}" "Have an agent session run $run with $tool $needed installed, and merge the record." \
+      "%s: the hand part was done on %s and %s is out" "$tool" "$had" "$needed"
   fi
 done
 
 if [ "$max_age_days" -gt 0 ] && [ -n "${values[0]}" ]; then
-  age=$(($(days "$(date -u +%Y-%m-%d)") - $(days "${values[0]}")))
-  if [ "$age" -gt "$max_age_days" ]; then
-    refuse "the hand part was done on %s, %s days ago, and the limit is %s. Have an agent session run %s, and merge the record." "${values[0]}" "$age" "$max_age_days" "$run"
+  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  age=$(($(seconds "$now") - $(seconds "${values[0]}")))
+  if [ "$age" -gt $((max_age_days * 86400)) ]; then
+    refuse "the hand part was done at %s, more than %s days ago, and that's the limit. Have an agent session run %s, and merge the record." "${values[0]}" "$max_age_days" "$run"
+  elif [ "$age" -lt "-$max_ahead_seconds" ]; then
+    refuse "the record says the hand part was done at %s, and it's %s now: a record from the future would never be too old. Check this machine's clock, or have an agent session run %s, and merge the record." "${values[0]}" "$now" "$run"
   fi
 fi
 
@@ -440,3 +462,4 @@ if [ "$refused" -ne 0 ]; then
   exit 1
 fi
 echo "check-window-record: the hand part covers $version"
+echo "check-window-record: it was done on commit ${values[1]}, and the commit being released is $releasing"

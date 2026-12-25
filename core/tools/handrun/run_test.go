@@ -306,6 +306,7 @@ func TestRun(t *testing.T) {
 		b := withCore(t)
 		clock := newHandClock()
 		clock.still = true
+		clock.now = clock.now.In(time.FixedZone("", 60*60)) // the record's time is UTC wherever it runs
 		b.clock = clock
 		b.answer("cleanup.sleep.txt", "600")
 		b.lim.reply = time.Hour                                              // so only the seven minutes can end the step
@@ -323,6 +324,10 @@ func TestRun(t *testing.T) {
 		clock.Advance(3 * time.Minute)
 		if got := <-code; got != 2 {
 			t.Errorf("exit %d, want 2", got)
+		}
+		// The run began at nine, and its steps were over ten minutes later.
+		if line := lineOf(b.record(), "- date: "); line != "- date: 2027-01-12T09:10:00Z" {
+			t.Errorf("the record says %q", line)
 		}
 		if line := lineOf(b.record(), "- tell-session-state: "); !strings.Contains(line, "cut short: the time for the steps was over") {
 			t.Errorf("the record says %q", line)
