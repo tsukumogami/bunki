@@ -342,7 +342,7 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
   state. An answer that comes after another row was opened isn't shown. (R17)
 - [ ] An open conversation whose record is deleted, and one whose record can't be read any
   more, keep their messages and rows with today's sentence after them. Opened after that,
-  each shows the sentence alone. (R17)
+  when no window had it open, each shows the sentence alone. (R17)
 - [ ] With a planted word in a command, a description and an output, a session is opened,
   its output opened, a notification raised, and errors forced in the core, the page and
   the app. The word is in no log, notification, error report, file of bunki's, window

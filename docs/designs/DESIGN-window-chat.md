@@ -313,7 +313,8 @@ what it reads, and the conversation route adds the calls of the earlier parts it
 the page, so a row far up opens like the newest. An agent's conversation has a table of
 its own, filled the same way. A request goes like this:
 
-1. The session has to be listed. A missing record is `record_gone`, whatever the table
+1. The session has to be listed, or to have left the list while its conversation is still
+   open, when its record is looked for where it was. A missing record is `record_gone`, whatever the table
    holds, and a call that isn't in the table is `not_in_record`.
 2. The record is opened as the reader opens it, through `fsread`, at the noted place. The
    line has to start there, parse, and hold the call's id.
@@ -343,8 +344,8 @@ the route changes that in `watch`. When a record is replaced the conversation is
 again and shows what the new one holds. The pane keeps the open row's words and state from
 the page's memory, beside the sentence that its output can't be had.
 
-Kept items last as long as some window has the conversation open. When none does, the
-store's entry goes, and the table of calls with it. A session that leaves the list while
+Kept items last as long as some window has the conversation open. Once none
+counts as having it open, the store's entry goes, and the table of calls with it. A session that leaves the list while
 its conversation is open, removed or dismissed, keeps its items there under today's words
 for that.
 
@@ -539,7 +540,7 @@ pane is enlarged or lies over the conversation, whose header can't be seen then.
 |------|--------------|
 | A result's line is over 16 MiB | the row, without a size; opening it says that bunki couldn't read the output |
 | More of a record than the 256 MiB read at once | what lies past that isn't shown, as today (bunki#350); a call's text there answers `unreadable` |
-| The record can't be read, or is gone | an open conversation keeps its items, with today's sentence after them; one opened after that shows the sentence alone; an open output says its own |
+| The record can't be read, or is gone | an open conversation keeps its items, with today's sentence after them; one opened after that, when no window had it open, shows the sentence alone; an open output says its own |
 | A line too long to read | today's "part left out"; an open call before it is "Can't tell how it ended" |
 | No description, file or name in a call | "Used" and the tool's name |
 | The agents' folder is missing | no agents, unless the record has calls that started some: then the tab says the list can't be read, and those rows say "Can't tell" |

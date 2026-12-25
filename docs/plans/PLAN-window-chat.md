@@ -71,8 +71,11 @@ with its button. Nothing else in it can be taken out and leave a finished window
 on `main` with its checks passed, and none while `main` is closed for cutting bunki
 0.13.0. Step 1 builds on bunki#397, which is on `main` and changed
 `core/internal/transcript/transcript.go`. bunki#401 changes `ui/src/cardPlace.tsx` and
-`ui/src/styles.css`, which steps 4 and 5 meet, and `core/internal/api/api.go`,
-`core/cmd/bunki-core/main.go` and `core/tools/schemagen/main.go`, which step 2 meets.
+`ui/src/styles.css`, which steps 4 and 5 meet first, and the later ones the styles too. It
+also changes `core/internal/pagedata/pagedata.go`, which steps 1 to 3 meet,
+`core/internal/api/api.go`, `core/cmd/bunki-core/main.go` and
+`core/tools/schemagen/main.go`, which steps 2 and 3 meet, `ui/src/types.ts`, which steps
+6 to 8 meet, and `ui/src/Mark.tsx`, which step 8 meets.
 
 **The bar for every step.**
 
@@ -164,7 +167,7 @@ on `main` with its checks passed, and none while `main` is closed for cutting bu
 - [ ] A record that can't be read answers `unreadable` within 10 seconds, and the same request answers with the text once it can. A request that's dropped stops the read at its next line, and twenty requests at once don't delay the conversation's own read.
 - [ ] With "planted" in a command, a description and a result, and errors forced at each read, the word is in no log line, no error answer, no file bunki-core wrote and, apart from the description, which is the row's words, no line of the stream. The answer has `no-store`, and the route refuses a request without the credential, for another host or from another origin.
 - [ ] While a conversation is open its record is deleted: its items and facts stay in the store with the reason beside them. When the record is replaced by another, the new one's items show.
-- [ ] Kept items last while any window has the conversation open: with two windows on it, closing one keeps them, and closing the other takes the store's entry and the table of calls away. A session that leaves the list, or is dismissed, while its conversation is open keeps its items there, marked as no longer listed.
+- [ ] Kept items last while any window has the conversation open: with two windows on it, closing one keeps them, and once no window counts as having it open the store's entry and the table of calls are gone. A session that leaves the list, or is dismissed, while its conversation is open keeps its items there, marked as no longer listed. A request for the text of one of its calls gives the text while the record is there and `record_gone` when it isn't.
 - [ ] With a record of 256 MiB a call's text is answered within 1 second when the record only grew, and within 10 when it was rewritten, on the CI runner.
 
 **Dependencies**: Blocked by <<ISSUE:1>>
@@ -332,7 +335,7 @@ on `main` with its checks passed, and none while `main` is closed for cutting bu
 - [ ] Opened from the list and from its row, an agent shows "All agents", its name and state, "Asked by" with who started it, or only what it was asked when that isn't known, and its conversation in the look of steps 5 and 6. A new item shows within 2 seconds, earlier ones load back to the first, and the main conversation's place doesn't move. (R21)
 - [ ] There's no message box in the pane, and its last line says to write in the conversation. While the agent is Working its running call reads "Running" and it has its own working line. (R21)
 - [ ] A call in an agent's conversation opens in Output, and going back to Agents shows the same agent at the same place. Ctrl+O and the menu hide and show rows in both conversations. (R14, R15)
-- [ ] The selected tab has the panel's selected colour beside the conversation, and the accent's tint when the pane is enlarged or laid over, in light and dark. (R24)
+- [ ] The selected tab has the panel's selected colour beside the conversation, and the accent's tint when the pane is enlarged or laid over, in light and dark. This and step 9 both hold it, since either can bring the first row of tabs. (R24)
 - [ ] The two tabs can be moved between by key, the tab is found again after a quit, and choosing another session shows that one's own agent or list. (R22, R26, R34)
 - [ ] With the agents' folder missing, one file unreadable and an agent whose record is gone, the tab says so in a sentence, and the conversation still reads. (R33)
 - [ ] After a switch from Output to Agents the output's text is nowhere in the page. An answer for a call of one agent that arrives after another agent was opened isn't shown. (R17, R18)
@@ -366,6 +369,7 @@ on `main` with its checks passed, and none while `main` is closed for cutting bu
 - [ ] A session with no workflow says so in the tab and has nothing after its state. A step that changes while the tab is open changes there and in the header in one draw, with no read of the page's own. (R22, R30)
 - [ ] After a switch from Output to Steps the output's text is nowhere in the page. Over a minute with this tab open and nothing changing the page asks for no session content at all. (R18, R30)
 - [ ] The tab stands beside those that are there, works by key, and is found again after a quit. (R26)
+- [ ] The selected tab has the panel's selected colour beside the conversation, and the accent's tint when the pane is enlarged or laid over, in light and dark. This and step 8 both hold it, since either can bring the first row of tabs. (R24)
 - [ ] `follow-workflow-steps` says where the steps are now.
 
 **Dependencies**: Blocked by <<ISSUE:7>>
