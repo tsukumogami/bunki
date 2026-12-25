@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -14,16 +15,17 @@ import (
 
 // ownSession has cmd, a bunki-core the test hasn't started yet, lead a
 // session of its own, and ends whatever still runs in that session when the
-// test is over. Every test that starts a bunki-core process calls it.
+// test is over. Every test that keeps a bunki-core process running calls it;
+// one that expects bunki-core to refuse and exit needn't.
 //
 // Ending bunki-core isn't enough: it gives niwa and koto process groups of
 // their own, so one it was killed over runs on, and can make its log in the
 // test's temporary directory while that is being removed (bunki#405). They
 // stay in its session, also once it's gone.
 //
-// Call it after the test's first t.TempDir and before registering the
-// clean-up that ends cmd: clean-ups run last to first, so this one then runs
-// between ending cmd and removing the directory. A check that bunki-core
+// Call it after making the test's temporary directories and before
+// registering the clean-up that ends cmd: clean-ups run last to first, so
+// this one then runs between ending cmd and removing them. A check that bunki-core
 // ends its own children belongs in the test's body, which is over before
 // any clean-up runs.
 func ownSession(t *testing.T, cmd *exec.Cmd) {
@@ -33,37 +35,44 @@ func ownSession(t *testing.T, cmd *exec.Cmd) {
 		if cmd.Process == nil {
 			return // it never started.
 		}
-		if err := endSession(cmd.Process.Pid); err != nil {
+		killed, err := endSession(cmd.Process.Pid)
+		if len(killed) > 0 {
+			t.Logf("killed %v, still running after the test in bunki-core's session", killed)
+		}
+		if err != nil {
 			t.Errorf("ending what bunki-core left running: %v", err)
 		}
 	})
 }
 
-// endSession kills every process in session sid and returns once none runs.
-// It refuses the test's own session, and ids no bunki-core can have.
-func endSession(sid int) error {
+// endSession kills every process in session sid, returns once none runs, and
+// says which it found. It refuses the test's own session, and ids no bunki-core can have.
+func endSession(sid int) (killed []int, err error) {
 	own, err := sessionOf(os.Getpid())
 	if err != nil {
-		return err
+		return killed, err
 	}
 	if sid <= 1 || sid == own {
-		return fmt.Errorf("session %d isn't one a test may end", sid)
+		return killed, fmt.Errorf("session %d isn't one a test may end", sid)
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		left, err := inSession(sid)
 		if err != nil {
-			return err
+			return killed, err
 		}
 		if len(left) == 0 {
-			return nil
+			return killed, nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("processes %v of session %d still run after being killed", left, sid)
+			return killed, fmt.Errorf("processes %v of session %d still run after being killed", left, sid)
 		}
 		for _, pid := range left {
+			if !slices.Contains(killed, pid) {
+				killed = append(killed, pid)
+			}
 			if err := killIn(sid, pid); err != nil {
-				return err
+				return killed, err
 			}
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -164,7 +173,7 @@ func TestEndSessionKillsOnlyThatSession(t *testing.T) {
 	target, targetEnded := sleeper(true)
 
 	for _, sid := range []int{-1, 0, 1, own} {
-		if err := endSession(sid); err == nil {
+		if _, err := endSession(sid); err == nil {
 			t.Errorf("endSession(%d) didn't refuse", sid)
 		}
 	}
@@ -174,8 +183,8 @@ func TestEndSessionKillsOnlyThatSession(t *testing.T) {
 	if left, err := inSession(target); err != nil || len(left) != 1 || left[0] != target {
 		t.Errorf("inSession(%d) = %v, %v, want that process alone", target, left, err)
 	}
-	if err := endSession(target); err != nil {
-		t.Error(err)
+	if killed, err := endSession(target); err != nil || !slices.Equal(killed, []int{target}) {
+		t.Errorf("endSession(%d) = %v, %v, want that process alone", target, killed, err)
 	}
 	select {
 	case <-targetEnded:

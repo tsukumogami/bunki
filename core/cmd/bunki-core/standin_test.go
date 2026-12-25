@@ -86,7 +86,11 @@ i=0; while :; do : > '` + l.NiwaDir + `'/late.$i; i=$(((i+1)%500)); done 2>/dev/
 	if niwa == 0 {
 		return
 	}
-	if err := syscall.Kill(niwa, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Errorf("the slow niwa (pid %d) outlived the test that ended its bunki-core", niwa)
+	// A killed process keeps its id until the system collects it.
+	for deadline := time.Now().Add(5 * time.Second); !errors.Is(syscall.Kill(niwa, 0), syscall.ESRCH); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the slow niwa (pid %d) outlived the test that ended its bunki-core", niwa)
+		}
 	}
+	niwa = 0 // it's gone, so there's nothing left for the clean-up to kill.
 }

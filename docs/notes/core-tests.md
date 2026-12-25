@@ -61,7 +61,7 @@ it the test skips and names the variable.
 `TestTaskListSpeed` lists 100 sessions, 50 of them with a made-up session file
 of about 4 KB, and says how many of those files it read.
 
-## A test that starts a bunki-core process
+## A test that keeps a bunki-core process running
 
 It calls `ownSession` (`core/cmd/bunki-core/session_test.go`) on the command
 before starting it. bunki-core gives niwa and koto process groups of their own,
