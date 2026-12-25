@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
+	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
@@ -84,23 +86,14 @@ func TestQuitSaysNiwaIsCleaningUp(t *testing.T) {
 	}
 }
 
-// TestQuitWithItsOutputGone: a desktop app that died has closed bunki-core's
-// output too, and failing to print there doesn't cut niwa's clean-up short.
-func TestQuitWithItsOutputGone(t *testing.T) {
-	l, err := fixture.Create(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	niwa := slowCleanup(t, l, "1")
-	c := coreProc{exited: make(chan error, 1), stderr: &syncBuffer{}}
-	c.cmd = exec.Command(os.Args[0], "--port", "0", "--data-dir", filepath.Join(t.TempDir(), "data"))
-	c.cmd.Env = append(os.Environ(), coreEnv+"=1", "PATH="+niwa, "HOME="+l.Home, "CLAUDE_CONFIG_DIR="+l.ClaudeHome, "GORACE=atexit_sleep_ms=0")
-	c.cmd.Stderr = c.stderr
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.cmd.Stdout = w
+// startOn is startProc for a test that brings its own data folder or standard
+// output. The caller reads the address, and sets started from it with linked.
+func startOn(t *testing.T, l fixture.Layout, niwaDir, data string, stdout io.Writer) coreProc {
+	t.Helper()
+	c := coreProc{exited: make(chan error, 1), stderr: &syncBuffer{}, data: data}
+	c.cmd = exec.Command(os.Args[0], "--port", "0", "--data-dir", data)
+	c.cmd.Env = append(os.Environ(), coreEnv+"=1", "PATH="+niwaDir, "HOME="+l.Home, "CLAUDE_CONFIG_DIR="+l.ClaudeHome, "GORACE=atexit_sleep_ms=0")
+	c.cmd.Stdout, c.cmd.Stderr = stdout, c.stderr
 	if err := c.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -109,13 +102,34 @@ func TestQuitWithItsOutputGone(t *testing.T) {
 		_ = c.cmd.Process.Kill()
 		<-c.exited
 	})
+	return c
+}
+
+// linked is the bunki-core that printed link as its address.
+func linked(l fixture.Layout, link string) started {
+	base, code, _ := strings.Cut(strings.TrimSpace(link), "#")
+	return started{l: l, base: base, origin: strings.TrimSuffix(base, "/"), code: code}
+}
+
+// TestQuitWithItsOutputGone: a desktop app that died has closed bunki-core's
+// output too, and failing to print there doesn't cut niwa's clean-up short.
+func TestQuitWithItsOutputGone(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	niwa := slowCleanup(t, l, "1")
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := startOn(t, l, niwa, filepath.Join(t.TempDir(), "data"), w)
 	_ = w.Close()
 	link, err := bufio.NewReader(r).ReadString('\n')
 	if err != nil {
 		t.Fatal(err)
 	}
-	base, code, _ := strings.Cut(strings.TrimSpace(link), "#")
-	c.started = started{l: l, base: base, origin: strings.TrimSuffix(base, "/"), code: code}
+	c.started = linked(l, link)
 	c.startMaking(t, niwa)
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
@@ -125,6 +139,57 @@ func TestQuitWithItsOutputGone(t *testing.T) {
 	if !exists(filepath.Join(niwa, "cleaned")) {
 		t.Error("bunki-core ended before niwa had cleaned up")
 	}
+}
+
+// TestQuitDuringARetry: a stop with a retry in flight prints api.CleaningLine
+// and lets niwa finish a clean-up longer than api.RunGrace, as for a make.
+func TestQuitDuringARetry(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	niwa := t.TempDir()
+	script := `#!/bin/sh
+if [ "$1 $2" != "workspace retry" ]; then exec '` + filepath.Join(l.NiwaDir, "niwa") + `' "$@"; fi
+trap '/bin/sleep 3; echo done > "` + niwa + `/cleaned"; exit 1' TERM
+echo $$ > '` + niwa + `/retrying'
+/bin/sleep 60 &
+wait
+`
+	if err := os.WriteFile(filepath.Join(niwa, "niwa"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(t.TempDir(), "acme")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const id = "aaaaaaaaaaaaaaa1"
+	data := filepath.Join(t.TempDir(), "data")
+	plantRecord(t, data, id+".json", recordJSON(t, makes.Record{V: 1, ID: id, Name: "acme", Folder: folder, Lines: []string{"https://example.test/web.git"}, Listed: true,
+		Repos: []makes.Repo{{Name: "web", State: makes.RepoFailed, Reason: "clone-failed"}}, Steps: []makes.Step{}, Last: makes.RecordLast{Result: makes.NotFinished, Reason: makes.ReasonNotCloned}}))
+	stdout := &syncBuffer{}
+	c := startOn(t, l, niwa, data, stdout)
+	c.stdout = stdout
+	c.started = linked(l, stdout.waitLines(t, 1)[0])
+	if status, _, raw := c.postRetry(t, c.exchange(t), id, `{"repo":"web"}`); status != 200 {
+		t.Fatalf("retry = %d %s", status, raw)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for !exists(filepath.Join(niwa, "retrying")) {
+		if time.Now().After(deadline) {
+			t.Fatal("niwa didn't start the retry")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	c.stop(t)
+	if line := c.stdout.waitLines(t, 2)[1]; line != api.CleaningLine {
+		t.Errorf("bunki-core printed %q, want %q", line, api.CleaningLine)
+	}
+	took := c.waitExit(t, api.MakeGrace)
+	if !exists(filepath.Join(niwa, "cleaned")) {
+		t.Error("niwa was killed before it had cleaned up")
+	}
+	t.Logf("bunki-core exited %s later", took.Round(time.Millisecond))
 }
 
 // TestQuitWithoutAMakePrintsNoLine: only a make or a retry lengthens the
