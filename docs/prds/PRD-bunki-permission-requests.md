@@ -174,7 +174,8 @@ them.
 - **R6.** An answer reaches only the request its card was shown for. When
   the request has been answered elsewhere, withdrawn, or replaced by a later
   one before the answer arrives, the answer is not applied to anything, and
-  the page says the request had already ended.
+  the page says that press sent no answer because the request couldn't be
+  answered just then.
 - **R7.** After an answer is applied, the card is replaced by one line in
   the conversation saying what was allowed or denied, and the task's mark
   follows the session again under R2.
@@ -323,7 +324,7 @@ first load after a restart (R25).
 - [ ] With a card open, the session is stopped (niwa stop): within 10
       seconds the card closes saying the request ended. (R9)
 - [ ] An answer sent for a request that has already ended applies nothing
-      and the page says the request had already ended; an answer sent for
+      and the page says that press sent no answer; an answer sent for
       request A after request B replaced it is not applied to B, and B's
       card stays open. (R6)
 - [ ] A request left unanswered for the standing time (45 minutes, or the

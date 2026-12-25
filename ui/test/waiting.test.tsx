@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Conversation } from "../src/Conversation";
-import { ATTACH_LEAD, CANT_ANSWER, COPIED, COPY_FAILED, HandOffNotice, NO_COMMAND, reasonSentences, waitSentences } from "../src/HandOffNotice";
+import { ATTACH_LEAD, CANT_ANSWER, COPIED, COPY_FAILED, HandOffNotice, LOOK_LEAD, NO_COMMAND, reasonSentences, waitSentences } from "../src/HandOffNotice";
 import { MessageBox, sendMode, WAITING_WARNING } from "../src/MessageBox";
 import { TaskList } from "../src/TaskList";
 import type { HandOff, Mark, TaskEntry, TaskList as TaskListDoc } from "../src/types";
@@ -121,7 +121,7 @@ test("a hand-off notice names the wait, says the page can't answer it and shows 
     const html = renderToStaticMarkup(<HandOffNotice notice={notice} />);
     assert.ok(html.includes(sentence), html);
     assert.ok(html.includes(reason.replace(/'/g, "&#x27;")), html);
-    assert.ok(html.includes(ATTACH_LEAD), html);
+    assert.ok(html.includes(notice.reason === "not_delivered" ? LOOK_LEAD : ATTACH_LEAD), html);
     assert.ok(html.includes("<code>claude attach 1a2b3c4d</code>"), html);
     assert.ok(html.includes(">Copy</button>"), html);
     assert.ok(!html.includes(NO_COMMAND.replace(/'/g, "&#x27;")), html);

@@ -420,17 +420,25 @@ conversation and a send's check alike, so two can land milliseconds apart
 just after the card shows, and the status record can trail the hook by a
 moment; without the gap they'd end a request still waiting in the session.
 A reading inside the gap changes nothing, except that one showing a
-permission wait still starts the count of misses again. A second connection for a
-session replaces a request marked that way: the old connection is closed
+permission wait still starts the count of misses again. Such a reading also
+clears the mark, so a card still on the page can be answered again. A second
+connection for a session replaces the held request once a counted reading has
+seen the session out of `waiting`, even when a permission wait has cleared the
+mark since: the record doesn't say which request a wait is for, so that wait
+may be the second request's own. The old connection is closed
 unanswered, so the lingering hook exits 0 with no output, and its card
 closes saying the request ended elsewhere. A second connection for a
-session whose request is not marked ended is closed unanswered, and that
+session no counted reading has seen out of `waiting` since the held request's
+card was shown is closed unanswered, and that
 request stands in the session. A process that forges requests (decision
 1's socket is reachable by anything running as the person, a steered agent
 included) therefore can't push a real card out. An answer is
-applied only when its id is the session's current request and the hook's
-connection is still open; otherwise nothing is applied and the page says
-the request had already ended.
+applied only when its id is the session's current request, that request isn't
+marked ended, and the hook's connection is still open. Otherwise nothing is
+applied. For a request that isn't current or is marked ended, the page says
+that press sent no answer and that the person can try again if the request is
+still shown; it doesn't say the request has ended, since the mark can clear.
+When the write to the hook fails, it says the answer didn't reach the session.
 
 A card ends when:
 
@@ -444,8 +452,9 @@ A card ends when:
    wait here, so a forged request can't hold a card up while the record is
    unreadable, but it doesn't mark the request ended for a newcomer, so a
    forged request can't free the slot either;
-3a. a new request for the session arrives after one reading has marked the
-   held one ended (above), and replaces it;
+3a. a new request for the session arrives after one counted reading has seen
+   the session out of `waiting` (above), and replaces the held one, whether or
+   not a permission wait has cleared its mark since;
 4. its standing time, 45 minutes, is reached; or
 5. bunki quits.
 
@@ -878,10 +887,12 @@ stdin: {"path": [...], "plugin_dirs": ["<data dir>/plugin"]}
    decision and drops the request, and only once the write has succeeded
    records the allowed or denied line; the hook prints the decision and
    exits, and the session goes on. When the write fails, the answer didn't
-   reach the session: the request stands there, the endpoint answers 409
+   reach the session: bunki can't tell whether the request still stands there
+   or was answered there first, the endpoint answers 409
    with reason `not_delivered`, no allowed or denied line is recorded, and
    the task gets the hand-off notice with reason `not_delivered`, saying
-   the answer didn't reach the session and giving `claude attach <id>`,
+   the answer didn't reach the session, that a terminal shows whether a
+   request is still open, and giving `claude attach <id>`,
    until the session's record leaves `waiting`.
 7. If instead the request ends in the session (answered in a terminal,
    which two readings out of `waiting` show, or a new request after one
