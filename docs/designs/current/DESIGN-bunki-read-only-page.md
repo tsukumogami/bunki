@@ -425,7 +425,7 @@ the turn before the first of either) with `:no-closing` appended. A line with no
 `uuid` is named `line@<offset>`, its byte offset, which every window reads the
 same. The items from a cut to the
 end are the whole record's items from that line on, but for one: a window that
-opens at a text cut opens in the middle of a turn whose prompt it doesn't hold,
+opens at a text cut opens in the middle of a turn whose first line it doesn't hold,
 so if that turn ends with no closing text its "no closing message yet" item is
 named by the cut line's id instead.
 

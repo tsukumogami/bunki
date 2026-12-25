@@ -174,7 +174,7 @@ type window struct {
 // before it, so the items from a cut on are the whole record's items from
 // that line on, ids included, but one: a turn the window opens in the middle
 // of, at a text cut, that ends with no closing text gets the no_closing id
-// "<cut line id>:no-closing", its prompt being before the window.
+// "<cut line id>:no-closing", the line that opened it being before the window.
 //
 // The latest window is found by reading backward from the record's end,
 // counting the items each line makes, to the first cut with at least the
@@ -623,8 +623,8 @@ func (r *reader) line(raw []byte, at int64) bool {
 		}
 		r.startTime = timestamp(l.Timestamp)
 		if c == textCut {
-			// The window opens in the middle of a turn whose prompt is
-			// before it. The turn has had events, and its no_closing item,
+			// The window opens in the middle of a turn whose first line
+			// is before it. The turn has had events, and its no_closing item,
 			// if it gets one, is named by this line.
 			r.turn = turn{prompt: lineID(l, at), events: true}
 		}

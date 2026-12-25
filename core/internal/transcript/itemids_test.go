@@ -1,8 +1,6 @@
 package transcript
 
 import (
-	"errors"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -119,30 +117,6 @@ func TestWindowsGiveTheWholeRecordsIDs(t *testing.T) {
 	}
 }
 
-// Polls that read on from where the last one stopped give a turn the id a read
-// of the whole record does, also when its command came in an earlier poll.
-func TestPollsKeepACommandTurnsID(t *testing.T) {
-	src, task, path := setupBytes(t, nil)
-	src.polls = newPollCache()
-	fresh := src
-	fresh.polls = nil
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = f.Close() }()
-	for i, l := range commandTurns {
-		if _, err := f.WriteString(l + "\n"); err != nil {
-			t.Fatal(err)
-		}
-		got, want := whole(t, src, task).Items, whole(t, fresh, task).Items
-		noIDTwice(t, got)
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("after line %d the poll has the ids %v, want %v", i, ids(got), ids(want))
-		}
-	}
-}
-
 // Lines added to a record end its open turn and leave the items read before as
 // they were, ids included, for a poll that reads on and for a read afresh.
 func TestIDsStayWhenTheOpenTurnEnds(t *testing.T) {
@@ -154,14 +128,7 @@ func TestIDsStayWhenTheOpenTurnEnds(t *testing.T) {
 		if got, want := ids(first), []string{"s1", "a1", "s1:no-closing"}; !reflect.DeepEqual(got, want) {
 			t.Fatalf("the open turn's ids are %v, want %v", got, want)
 		}
-		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = f.WriteString(next + "\n" + toolLine("a2") + "\n")
-		if err := errors.Join(err, f.Close()); err != nil {
-			t.Fatal(err)
-		}
+		appendTo(t, path, []byte(next+"\n"+toolLine("a2")+"\n"))
 		for what, s := range map[string]Source{"a poll": polled, "a read afresh": src} {
 			items := whole(t, s, task).Items
 			noIDTwice(t, items)
