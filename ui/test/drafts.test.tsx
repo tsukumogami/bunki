@@ -363,3 +363,22 @@ test("two texts in one box each keep their warning, whichever came first", async
     bothShow();
   });
 });
+
+test("a refused send whose text was cleared meanwhile leaves no warning behind", async (t) => {
+  const core = new Core();
+  const late = heldUp();
+  core.send = late.until;
+  core.sendAnswer = { result: "refused", reason: "busy", sentence: "niwa turned this down.", detail: "" };
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    await type(root, "heron");
+    await send(root);
+    await type(root, "");
+    await late.answer();
+    assert.ok(form(root).textContent.includes("niwa turned this down."), "the person who sent it is told");
+    await goHome(root);
+    await open(root, "a");
+    assert.equal(boxText(root), "");
+    assert.ok(!form(root).textContent.includes("niwa turned this down."));
+  });
+});

@@ -9,8 +9,9 @@ export interface Draft {
   sending: boolean;
   // warnings are the notices that belong to the text: why bunki handed it
   // back or didn't send it. They come back with the text, so the person
-  // doesn't send again something niwa may already have. Two messages joined
-  // in one box each keep their own.
+  // doesn't send again unawares something niwa may already have. Two messages
+  // joined in one box each keep their own. Pressing Send drops them, and a
+  // send that fails puts its own here.
   warnings: readonly Notice[];
 }
 

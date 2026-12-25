@@ -200,12 +200,14 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     // A delivery clears only what was sent; text typed, or taken back, while
     // it ran stays.
     const left = r.result === "delivered" || r.result === "held";
+    // A failed send's notice is a warning only while there's text to warn about.
+    const warns = !left && drafts.get(taskId).text.trim() !== "";
     drafts.change(taskId, (d) => ({
       sending: false,
       text: d.text === sent ? next.text : left ? withoutSent(d.text, sent) : d.text,
-      warnings: left ? d.warnings : [...d.warnings, next.notice],
+      warnings: warns ? [...d.warnings, next.notice] : d.warnings,
     }));
-    if (left) {
+    if (!warns) {
       setNotice(next.notice);
     }
     setChoice((current) => choiceAfterSend(current, r));
@@ -243,7 +245,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
           aria-disabled={isBlocked ? "true" : undefined}
           onChange={(e) => {
             const typed = e.target.value;
-            // The warnings go once their text does.
+            // Emptying the box drops its warnings.
             drafts.change(taskId, (d) => ({ text: typed, warnings: typed.trim() === "" ? [] : d.warnings }));
           }}
           rows={3}

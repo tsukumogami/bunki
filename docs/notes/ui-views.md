@@ -230,11 +230,13 @@ credential is refused, as after a bunki-core restart: `App.tsx` holds every
 session's draft (`drafts.ts`), and the box, drawn anew for each session, reads
 its own. A draft is the text, whether its send is still unanswered, and the
 warnings that belong to the text, such as why bunki handed it back. So the text
-comes back with them, they go when the box is emptied or its text is sent, and
-a session opened again during its send doesn't offer the text a second time. Answers write to the draft of the session they
-were asked for, whichever is open; `ui/test/drafts.test.tsx` covers that. The
-choice between holding and interrupting, and notices about a message that left
-the box, go with the view. The form stays mounted while another
+comes back with them, and a session opened again during its send doesn't offer
+the text a second time. Emptying the box drops its warnings, and so does
+pressing Send, which the person does having read them: a send that then fails
+puts its own there. Answers write to the draft of the session they were asked
+for, whichever is open; `ui/test/drafts.test.tsx` covers that. The choice
+between holding and interrupting, and notices about a message that left the
+box, go with the view. The form stays mounted while another
 view shows, under a `hidden` attribute, so its fields, a make's progress and
 the workspace names the rail reads from it are kept. The wordmark's two
 characters are written once, in `App.tsx`, and are the only characters the
