@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   A session's conversation in bunki reads like a log: newest at the top, a label
   over every entry, and runs of tool calls shown only as a count. Nobody can see
@@ -20,7 +20,7 @@ motivating_context: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
