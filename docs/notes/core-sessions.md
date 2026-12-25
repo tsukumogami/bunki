@@ -256,7 +256,9 @@ itself did and a make's end don't wait for that. The folder looks are one
 goroutine per place, since a look at a volume that doesn't answer never returns;
 after 10 seconds its workspace alone is marked out of date, or every one when
 it's the harness's folder. A link, or anything else that isn't the kind of file
-expected, counts as missing. The look at the harness's folder also marks the
+expected, counts as missing. The harness's `sessions` folder is the exception,
+since the page's list reads it so: a link there is followed, and one that can't
+be read as a folder marks every list out of date. The look at the harness's folder also marks the
 sessions ([core-marks.md](core-marks.md#marks-in-the-watch-loop)).
 
 A listing that fails, or takes 10 seconds, marks the list out of date and why,

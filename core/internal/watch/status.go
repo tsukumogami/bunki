@@ -63,8 +63,9 @@ type Fact struct {
 	Notice          *pagedata.Notice
 }
 
-// harnessLook is one look at the harness's records: when it was, the sessions
-// listed as it began, by the page's id and with the harness's, and what it read.
+// harnessLook is one look at the harness's records: when it had read them, the
+// sessions listed as it began, by the page's id and with the harness's, and what
+// it read, with when it began.
 type harnessLook struct {
 	now      time.Time
 	sessions map[string]string
@@ -85,8 +86,8 @@ type status struct {
 // refreshes (POLL_MS in ui/src/App.tsx), and changes with it. The table closes a
 // request after two readings without a wait, a rule made for the page's: with one
 // window reading, the record had to be without the wait for 5 seconds at least.
-// The loop looks every second, and a record that's out of waiting, or can't be
-// read, for two of its looks may belong to a request that's still open.
+// The loop looks every second, and a record that's out of waiting for two of its
+// looks may belong to a request that's still open.
 const lullLasts = 5 * time.Second
 
 // asking is the request or question bunki holds for a session, by its id.
@@ -98,14 +99,20 @@ type asking struct {
 // lull is since when every look has found a session's record without a
 // permission wait, and since when out of waiting altogether; zero for one the
 // last look found. Both start again with each request bunki holds.
+//
+// unread is when the first of the looks since that couldn't read the record
+// began, zero when the last one could. Such looks say nothing, so the time from
+// there to the next look that reads it counts toward neither: both move on by it.
 type lull struct {
 	of                asking
 	noPermission, out time.Time
+	unread            time.Time
 }
 
 // handOn says which readings of the look under way go to the request table: at
 // once those that keep what's held open, a permission wait for a request and
-// for a question anything but out of waiting, and any other once it has lasted.
+// for a question anything but out of waiting, never one that couldn't be read,
+// and any other once it has lasted.
 //
 // What's held is as the last look left it. The table itself drops this look's
 // reading for a request that came since: it's from before the table handed that
@@ -128,11 +135,25 @@ func (l *Loop) handOn(p *place) func(marks.Reading) bool {
 		if now.of != of {
 			now = lull{of: of}
 		}
+		if rd.Unread {
+			if now.unread.IsZero() {
+				now.unread = rd.At
+			}
+			p.lulls[rd.Session] = now
+			return false
+		}
+		var unread time.Duration
+		if !now.unread.IsZero() {
+			unread, now.unread = rd.At.Sub(now.unread), time.Time{}
+		}
 		since := func(at *time.Time, lasts bool) {
-			if !lasts {
+			switch {
+			case !lasts:
 				*at = time.Time{}
-			} else if at.IsZero() {
+			case at.IsZero():
 				*at = rd.At
+			default:
+				*at = at.Add(unread)
 			}
 		}
 		since(&now.noPermission, !rd.Permission)
@@ -205,8 +226,10 @@ func (k harnessLook) uncovered(t tasks.Task) int {
 }
 
 // refresh publishes what bunki itself knows while a look at the harness's
-// records is still out, with the records of the last look that came back, as of
-// when it did. It does nothing while the marks are being worked out anyway.
+// records is still out, since a request or a message can come and go however
+// long the harness's folder hangs. It goes by the records of the last look that
+// came back, as of when they were read, and does nothing while the marks are
+// being worked out anyway.
 func (l *Loop) refresh() {
 	if !l.gathering.TryLock() {
 		return
@@ -249,12 +272,12 @@ func (l *Loop) readRecords(p *place, read map[string]readFile) ([]marks.StatusRe
 		}
 		path := filepath.Join(dir, name)
 		f, ok := l.readFile(p, read, path, "sessionId", marks.MaxRecordBytes)
-		if !ok || f.data == nil && f.err == nil {
-			// Gone since, or new and half written: until the next look
-			// it's as if the process hadn't started.
-			continue
+		if !ok {
+			continue // Gone since.
 		}
-		out = append(out, marks.StatusRecord{Name: name, Data: f.data, Err: f.err})
+		// One that's new and half written has no data yet: until the next look
+		// it's as if the process hadn't started.
+		out = append(out, marks.StatusRecord{Name: name, Data: f.data, Err: f.err, Torn: f.torn})
 	}
 	return out, nil
 }

@@ -112,7 +112,7 @@ seconds. When niwa fails to list the sessions, it's asked again 5 seconds later.
 
 The same look tells it which sessions are working, waiting on you or done, also
 with no page open. A permission request you answered in the session's own terminal
-is let go about 6 to 7 seconds after that.
+is let go about 6 to 9 seconds after that, or a little sooner with a page open.
 
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block

@@ -1,14 +1,17 @@
 package marks
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
 // wantRead checks one Read result: its mark, and its wait's kind and card,
@@ -226,8 +229,8 @@ func TestNoticeFor(t *testing.T) {
 
 // Read hands Observe one Reading per listed session with an id: Out for a
 // record reading a state other than waiting, Permission for a permission
-// wait, and neither for another wait, a record that can't be read or reads
-// Unknown, or a directory that can't be read. A held session's reading is
+// wait, neither for another wait, and Unread for a record that can't be read or
+// reads Unknown, or a directory that can't be read. A held session's reading is
 // its record's, so one reading busy is Out though its mark is Waiting.
 func TestReadings(t *testing.T) {
 	h := newHarness(t)
@@ -250,8 +253,10 @@ func TestReadings(t *testing.T) {
 		}
 		state := "neither"
 		switch {
-		case rd.Permission && rd.Out:
+		case rd.Permission && rd.Out, rd.Unread && (rd.Permission || rd.Out):
 			state = "both"
+		case rd.Unread:
+			state = "unread"
 		case rd.Permission:
 			state = "permission"
 		case rd.Out:
@@ -268,8 +273,8 @@ func TestReadings(t *testing.T) {
 		listed("t-strange", "strange"), listed("t-number", "number"), gone, unanswered, listed("t-held", "held"),
 		listed("t-question", "question"),
 	})
-	want := []string{"idle=out", "busy=out", "shell=out", "waiting=permission", "strange=neither", "number=neither",
-		"gone=out", "unanswered=neither", "held=out", "question=neither"}
+	want := []string{"idle=out", "busy=out", "shell=out", "waiting=permission", "strange=unread", "number=unread",
+		"gone=out", "unanswered=unread", "held=out", "question=neither"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("readings %q, want %q", got, want)
 	}
@@ -291,8 +296,41 @@ func TestReadings(t *testing.T) {
 		var got []Reading
 		m.SetObserve(func(rd Reading) { got = append(got, rd) })
 		m.Read([]tasks.Task{listed("ta", "a")})
-		if len(got) != 1 || got[0].Out || got[0].Permission {
-			t.Fatalf("an unreadable record gave %+v, want one reading of neither", got)
+		if len(got) != 1 || got[0].Out || got[0].Permission || !got[0].Unread {
+			t.Fatalf("an unreadable record gave %+v, want one unread reading", got)
+		}
+	})
+
+	// What a session's mark rests on for now, though this look couldn't read
+	// it, is no reading of it: its own record, or a new one that may be its.
+	t.Run("a record that stands", func(t *testing.T) {
+		m := New(transcript.Source{})
+		var got []Reading
+		m.SetObserve(func(rd Reading) { got = append(got, rd) })
+		marked := m.MarkRecords([]tasks.Task{listed("ta", "a"), listed("tb", "b"), listed("tc", "c")}, Records{At: start, Status: []StatusRecord{
+			{Name: "1.json", Data: []byte(`{"sessionId":"a","status":"busy"}`), Torn: true},
+			{Name: "2.json", Data: []byte(`{"sessionId":"b","status":"busy"}`)},
+			{Name: "3.json", Torn: true},
+		}}, start)
+		if marked[0].Mark.Mark != pagedata.MarkWorking || marked[1].Mark.Mark != pagedata.MarkWorking || marked[2].Mark.Mark != pagedata.MarkNotRunning {
+			t.Errorf("marks %+v, want them as if the records had been read", marked)
+		}
+		want := []Reading{{At: start, Session: "a", Unread: true}, {At: start, Session: "b", Out: true}, {At: start, Session: "c", Unread: true}}
+		if !slices.Equal(got, want) {
+			t.Errorf("readings %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("told when read", func(t *testing.T) {
+		var got []string
+		observe := WhenRead(func(session string, at time.Time, permission, out bool) {
+			got = append(got, fmt.Sprintf("%s %v %v %v", session, at.Equal(start), permission, out))
+		})
+		observe(Reading{At: start, Session: "waits", Permission: true})
+		observe(Reading{At: start, Session: "unread", Unread: true})
+		observe(Reading{At: start, Session: "busy", Out: true})
+		if want := []string{"waits true true false", "busy true false true"}; !slices.Equal(got, want) {
+			t.Errorf("told %q, want %q", got, want)
 		}
 	})
 
@@ -301,8 +339,8 @@ func TestReadings(t *testing.T) {
 		var got []Reading
 		m.SetObserve(func(rd Reading) { got = append(got, rd) })
 		m.Read([]tasks.Task{listed("t-idle", "idle"), listed("t-busy", "busy")})
-		if len(got) != 2 || got[0].Out || got[0].Permission || got[1].Out || got[1].Permission {
-			t.Fatalf("a failed reading gave %+v, want two readings of neither", got)
+		if len(got) != 2 || got[0].Out || got[0].Permission || !got[0].Unread || got[1].Out || got[1].Permission || !got[1].Unread {
+			t.Fatalf("a failed reading gave %+v, want two unread readings", got)
 		}
 	})
 

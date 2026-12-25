@@ -82,7 +82,7 @@ func newWatched(t *testing.T, before func(*watched)) *watched {
 	src := transcript.Source{Home: w.home}
 	marker := marks.New(src)
 	marker.SetHeld(w.table.Card)
-	marker.SetObserve(func(rd marks.Reading) { w.table.Observe(rd.Session, rd.At, rd.Permission, rd.Out) })
+	marker.SetObserve(marks.WhenRead(w.table.Observe))
 	w.srv = testServer(nil, w.list, &conversations{}, w.niwa)
 	w.srv.SetHeld(w.held)
 	w.srv.SetRequests(w.table)
@@ -331,8 +331,9 @@ func TestWhatBunkiKnowsIsInTheStore(t *testing.T) {
 }
 
 // Both of a session's held messages are in its entry, each with its id. While
-// its session isn't listed they're in the list instead, and no commit has them
-// in both places or, once listed, in neither.
+// its session isn't listed, or is marked gone, they're in the list instead, as
+// the page's list has them, and no commit has them in both places or, once
+// listed, in neither.
 func TestHeldMessagesMoveBetweenListAndEntry(t *testing.T) {
 	w := newWatched(t, func(w *watched) {
 		w.srv.SetRequestsInTerminal()
@@ -371,9 +372,32 @@ func TestHeldMessagesMoveBetweenListAndEntry(t *testing.T) {
 	w.says("s3", `"status":"busy"`)
 	w.until("the messages in the entry", func() bool { e := w.entry("d3"); return texts(e.Held, e.HeldBeside) == "egret plover" })
 	w.until("the entry's mark", func() bool { return w.entry("d3").Mark == pagedata.MarkWorking })
+
+	// Still listed, but gone: the page shows no such session to find them in.
+	gone := listedAs("d3", "s3")
+	gone.Exists = "no"
+	if err := os.Remove(filepath.Join(w.home, "sessions", "3.json")); err != nil {
+		t.Fatal(err)
+	}
+	w.lists(listedAs("d1", "s1"), listedAs("d2", "s2"), gone)
+	w.says("s8", `"status":"busy"`) // An unknown session has niwa asked again.
+	w.until("the session to be gone", func() bool { return w.entry("d3").Mark == pagedata.MarkGone })
+	var page pagedata.TaskList
+	if rec := get(t, w.h, "GET", "/api/tasks", nil); json.Unmarshal(rec.Body.Bytes(), &page) != nil {
+		t.Fatalf("the page's list = %d %s", rec.Code, rec.Body)
+	}
+	if e := w.entry("d3"); e.Held != nil || e.HeldBeside != nil || elsewhere(w.listEntry()) != "d3 third egret plover" ||
+		len(page.HeldElsewhere) != 1 || page.HeldElsewhere[0].ID != "d3" {
+		t.Errorf("a gone session's messages: %+v and %+v in its entry, %q in the store's list, %+v in the page's",
+			e.Held, e.HeldBeside, elsewhere(w.listEntry()), page.HeldElsewhere)
+	}
+
 	w.lists(listedAs("d1", "s1"), listedAs("d2", "s2"))
-	w.says("s9", `"status":"busy"`) // An unknown session has niwa asked again.
-	w.until("the messages back in the list", func() bool { return elsewhere(w.listEntry()) == "d3 third egret plover" })
+	w.says("s9", `"status":"busy"`)
+	w.until("the session to leave the store", func() bool { return w.entry("d3").ID == "" })
+	if got := elsewhere(w.listEntry()); got != "d3 third egret plover" {
+		t.Errorf("once niwa lists the session no more, the list has %q", got)
+	}
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -391,7 +415,7 @@ func TestHeldMessagesMoveBetweenListAndEntry(t *testing.T) {
 		list, _ := now[store.ListKey].(store.List)
 		e, listed := now[store.SessionKey("d3")].(store.Session)
 		inList, inEntry := elsewhere(list) != "", e.Held != nil || e.HeldBeside != nil
-		if inList && inEntry || listed && !inEntry {
+		if inList && inEntry || listed && inEntry == (e.Mark == pagedata.MarkGone) {
 			t.Errorf("a commit has the messages in the list: %v, and in the entry: %v (listed: %v)", inList, inEntry, listed)
 		}
 		if place := map[bool]string{true: "entry", false: "list"}[inEntry]; (inList || inEntry) && !slices.Contains(places[max(0, len(places)-1):], place) {
@@ -440,8 +464,8 @@ func TestTheLoopAndTheRequestTable(t *testing.T) {
 		if took := ended.Sub(answered); took < 5*time.Second {
 			t.Errorf("the request was closed after %v, sooner than a page's two readings can", took)
 		}
-	case <-time.After(9 * time.Second):
-		t.Fatal("the request answered in its terminal is still held after 9 seconds")
+	case <-time.After(15 * time.Second): // It takes up to 9.
+		t.Fatal("the request answered in its terminal is still held after 15 seconds")
 	}
 
 	select {
