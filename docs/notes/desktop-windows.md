@@ -121,7 +121,8 @@ the app wait longer, up to 12.5 seconds from it (`CLEANING_LINE` and
 `MAKE_STOP_TIMEOUT_MS` in `core.ts`), and after half a second the app opens the
 stopped-core page saying what it waits for; closing that window ends nothing.
 Without the line the 3.5 seconds stand. An app that dies during a make leaves
-bunki-core holding its port and data folder for that long. Tests on both sides
+bunki-core holding its data folder for that long, and a bunki opened meanwhile
+says another bunki-core is using it. Tests on both sides
 hold the line and the limits together (`TestMakeStopLimits` and
 `desktop/test/core.test.mjs`). The steps and needs reads in flight are cancelled and
 waited for in the same shutdown: the cancel kills each koto's process group
