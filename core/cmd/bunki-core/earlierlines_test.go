@@ -226,6 +226,15 @@ func TestEarlierPartLeavesOutALineItCannotPlace(t *testing.T) {
 			s.raise("Bash", bash("make"))
 			s.allow()
 		},
+		// What's past the read's end could be an equal call.
+		"more follows the part than is read": func(s *lineSession) {
+			s.call("c1", "Bash", bash("make"))
+			s.text("m1", "And again.")
+			s.call("c2", "Read", map[string]any{"file_path": "/ws/b.go"})
+			s.write(resultLine("c2", stamp(), strings.Repeat("r", 5<<20)))
+			s.raise("Bash", bash("make"))
+			s.allow()
+		},
 		"two lines for one call": func(s *lineSession) {
 			s.call("c1", "Bash", bash("make"))
 			s.text("m1", "And again.")

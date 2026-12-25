@@ -306,11 +306,15 @@ type Conversation struct {
 	Error  string           `json:"error,omitempty"`
 	Items  []Item           `json:"items"`
 
-	// ItemsWithLines is Items and the permission lines of later windows
-	// whose call is one of this window's, each beside its call, under the
-	// id it has ahead of a later window and without that line's mark. It's
-	// absent unless the window ends before another and such a line is
-	// there. Items never holds those lines.
+	// ItemsWithLines is the whole list to show in place of Items once later
+	// windows are loaded: Items, with the permission lines of later windows
+	// whose call is surely one of this window's, each beside its call. A
+	// group of calls is split where such a line stands and calls follow it:
+	// its first piece keeps the group's id, and a later piece takes the full
+	// id of its first call. Such a line keeps the id it has in the later
+	// window, but its text has no "(call not identified)". Absent unless the
+	// window ends before another and such a line is there. Items never holds
+	// those lines.
 	ItemsWithLines []Item `json:"items_with_lines,omitempty"`
 
 	// Start is the cursor of the window's first line, a decimal byte

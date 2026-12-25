@@ -193,7 +193,8 @@ where it is. `items_with_lines` is `items` with each such line whose call is in
 that part put right after the call, under the id it has ahead of the later window
 and without the mark. The field is left out when no line is added. To use it, a
 page draws that list for the part and takes out the line it holds under the same
-id.
+id. A line can end after the page loaded the part its call is in, so the page
+reads that part again to get it.
 
 - A line's id is made once, when its request arrives, and never changes.
 - A line that splits a group leaves the group's id to the first piece. A later
