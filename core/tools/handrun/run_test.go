@@ -1,0 +1,374 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/tools/fixture"
+)
+
+// buildCore builds the bunki-core the runs below start, once for all of them.
+func buildCore(t *testing.T) string {
+	t.Helper()
+	root, err := fixture.RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(t.TempDir(), "bunki-core")
+	cmd := exec.Command("go", "build", "-buildvcs=false", "-o", bin, "./core/cmd/bunki-core")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("bunki-core didn't build: %v\n%s", err, out)
+	}
+	return bin
+}
+
+// TestRun takes the stand-in session through whole runs, each with a
+// bunki-core built from this checkout and the plugin's own hook.
+func TestRun(t *testing.T) {
+	bin := buildCore(t)
+	withCore := func(t *testing.T) *bench {
+		b := newBench(t)
+		b.coreBin = bin
+		return b
+	}
+	finished := func(t *testing.T, b *bench, code, want int) {
+		t.Helper()
+		if code != want {
+			t.Errorf("exit %d, want %d; it printed:\n%s", code, want, b.out)
+		}
+		b.onlyOurs()
+		if len(b.verbs("stop")) != 1 || len(b.verbs("cleanup")) != 1 {
+			t.Errorf("the session was stopped %d times and cleaned up %d times, want one of each", len(b.verbs("stop")), len(b.verbs("cleanup")))
+		}
+		if _, err := os.Stat(b.work); !os.IsNotExist(err) {
+			t.Errorf("the run's folder is still there (%v)", err)
+		}
+	}
+	// failed checks the record: these entries failed with these words in
+	// their reasons, and every other passed.
+	failed := func(t *testing.T, b *bench, want map[string]string) {
+		t.Helper()
+		record := b.record()
+		for _, id := range covered() {
+			line := lineOf(record, "- "+id+": ")
+			if why, ok := want[id]; ok {
+				if !strings.HasPrefix(line, "- "+id+": fail (") || !strings.Contains(line, why) {
+					t.Errorf("the record says %q, want %s failed over %q", line, id, why)
+				}
+			} else if line != "- "+id+": pass" {
+				t.Errorf("the record says %q, want %s passed; it printed:\n%s", line, id, b.out)
+			}
+		}
+	}
+
+	t.Run("every step passes", func(t *testing.T) {
+		b := withCore(t)
+		s := b.play(&standIn{})
+		finished(t, b, b.run(context.Background()), 0)
+		failed(t, b, nil)
+		// The first and third are allowed and the second denied. The fourth is
+		// declined by a message, which ends its hook with no answer or none.
+		var words []string
+		for _, answer := range s.answers {
+			for _, word := range []string{"allow", "deny"} {
+				if strings.Contains(answer, `"`+word+`"`) {
+					words = append(words, word)
+				}
+			}
+		}
+		if !slices.Equal(words, []string{"allow", "deny", "allow"}) {
+			t.Errorf("the requests were answered %q", s.answers)
+		}
+		acceptedByTheCheck(t, b)
+		for _, private := range []string{b.work, b.l.Root, b.name(t), sessionID, caller} {
+			if strings.Contains(b.record(), private) {
+				t.Errorf("the record holds %q", private)
+			}
+		}
+		if out := b.out.String(); strings.Contains(out, caller) || !strings.Contains(out, "niwa cleanup -- "+sessionID) ||
+			strings.Index(out, "named hand-run-") > strings.Index(out, "started session "+sessionID) {
+			t.Errorf("it printed:\n%s\nwant the name, then the id with the command that removes it, and never the calling session's id", out)
+		}
+		for _, c := range b.calls() {
+			key := slices.Contains(c.Env, callerKey+"=stand-in-key")
+			ours := c.Args[0] == "dispatch" || c.Args[0] == "stop" || c.Args[0] == "cleanup"
+			if ours && !key {
+				t.Errorf("niwa was run with %q without the caller's key", c.Args)
+			}
+		}
+	})
+
+	t.Run("a session that doesn't answer an interruption", func(t *testing.T) {
+		b := withCore(t)
+		b.lim.reply = 5 * time.Second
+		b.play(&standIn{takes: func(s *standIn, text string) bool {
+			if text != "PING3" {
+				return false
+			}
+			s.reply("no")
+			return true
+		}})
+		finished(t, b, b.run(context.Background()), 1)
+		failed(t, b, map[string]string{"interrupt-a-session": "no reply to PING3 within 5 seconds"})
+	})
+
+	t.Run("a prompt that isn't followed is sent once more", func(t *testing.T) {
+		b := withCore(t)
+		sent := 0
+		b.play(&standIn{takes: func(s *standIn, text string) bool {
+			if text != "PING2" {
+				return false
+			}
+			sent++
+			if sent == 1 {
+				s.reply("Hello.")
+			}
+			return sent == 1
+		}})
+		finished(t, b, b.run(context.Background()), 0)
+		failed(t, b, nil)
+		if sent != 2 || !strings.Contains(b.record(), "The session didn't follow PING2 the first time, so it was sent once more.") {
+			t.Errorf("PING2 was sent %d times; the record:\n%s", sent, b.record())
+		}
+		acceptedByTheCheck(t, b)
+	})
+
+	t.Run("a command that runs with no request", func(t *testing.T) {
+		b := withCore(t)
+		b.play(&standIn{takes: func(s *standIn, text string) bool {
+			if text != "RUN 1" {
+				return false
+			}
+			s.run(s.script + " 1")
+			return true
+		}})
+		finished(t, b, b.run(context.Background()), 1)
+		want := map[string]string{}
+		for _, id := range covered() {
+			want[id] = "not tried: a command ran with no request"
+		}
+		for _, id := range []string{"start-a-session", "see-workspace-sessions", "choose-how-it-runs", "remove-a-session"} {
+			delete(want, id)
+		}
+		want["tell-session-state"], want["answer-a-permission-request"] = "a command ran with no request", "a command ran with no request"
+		failed(t, b, want)
+	})
+
+	t.Run("a request for anything else is denied", func(t *testing.T) {
+		b := withCore(t)
+		s := b.play(&standIn{ask: func(n string) string { return "echo " + n }})
+		finished(t, b, b.run(context.Background()), 1)
+		if len(s.answers) == 0 || slices.ContainsFunc(s.answers, func(a string) bool { return !strings.Contains(a, `"deny"`) }) {
+			t.Errorf("the requests were answered %q, want each denied", s.answers)
+		}
+		if line := lineOf(b.record(), "- answer-a-permission-request: "); !strings.Contains(line, string(strange)) {
+			t.Errorf("the record says %q", line)
+		}
+	})
+
+	t.Run("a signal ends the steps and the session is still removed", func(t *testing.T) {
+		b := withCore(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		b.play(&standIn{takes: func(s *standIn, text string) bool {
+			if text != "PING3" {
+				return false
+			}
+			cancel() // over a command that hasn't ended
+			return true
+		}})
+		b.write(filepath.Join(b.checkout, recordFile), "an earlier record\n")
+		finished(t, b, b.run(ctx), 2)
+		if got := b.record(); got != "an earlier record\n" {
+			t.Errorf("the record now reads:\n%s", got)
+		}
+	})
+
+	t.Run("a dispatch still going at seven minutes", func(t *testing.T) {
+		b := withCore(t)
+		clock := newHandClock()
+		clock.still = true
+		b.clock = clock
+		b.answer("dispatch.sleep.txt", "600")
+		b.play(&standIn{})
+		code := make(chan int, 1)
+		go func() { code <- b.run(context.Background()) }()
+		waitFor(t, "the session to be listed", func() bool {
+			data, _ := os.ReadFile(filepath.Join(b.l.NiwaDir, "stdout.txt"))
+			return strings.Contains(string(data), "hand_run_")
+		})
+		clock.Advance(7*time.Minute - time.Second)
+		select {
+		case <-code:
+			t.Fatal("it stopped before seven minutes were over")
+		case <-time.After(300 * time.Millisecond):
+		}
+		clock.Advance(time.Second)
+		finished(t, b, <-code, 1)
+		if line := lineOf(b.record(), "- start-a-session: "); !strings.Contains(line, "the time for the steps was over") {
+			t.Errorf("the record says %q", line)
+		}
+		if line := lineOf(b.record(), "- hold-a-message: "); !strings.Contains(line, "not tried: ") {
+			t.Errorf("the record says %q", line)
+		}
+		if line := lineOf(b.record(), "- remove-a-session: "); line != "- remove-a-session: pass" {
+			t.Errorf("the record says %q", line)
+		}
+	})
+
+	t.Run("a removal still going at ten minutes", func(t *testing.T) {
+		b := withCore(t)
+		clock := newHandClock()
+		clock.still = true
+		b.clock = clock
+		b.answer("cleanup.sleep.txt", "600")
+		b.play(&standIn{})
+		code := make(chan int, 1)
+		go func() { code <- b.run(context.Background()) }()
+		waitFor(t, "the first message", func() bool { return len(b.verbs("retask")) > 0 })
+		clock.Advance(7 * time.Minute) // the steps are over, and only the removal is left
+		waitFor(t, "the cleanup", func() bool { return len(b.verbs("cleanup")) == 1 })
+		clock.Advance(3 * time.Minute)
+		if got := <-code; got != 2 {
+			t.Errorf("exit %d, want 2", got)
+		}
+		const why = "the removal didn't finish in the time kept for it"
+		if line := lineOf(b.record(), "- remove-a-session: "); line != "- remove-a-session: fail ("+why+")" {
+			t.Errorf("the record says %q; it printed:\n%s", line, b.out)
+		}
+		if out := b.out.String(); !strings.Contains(out, why) || !strings.Contains(out, "niwa cleanup -- "+sessionID) {
+			t.Errorf("it printed:\n%s", out)
+		}
+	})
+
+	// bunki's own start and this command's have to stay the same but for the
+	// two things named here.
+	t.Run("the dispatch is bunki's own", func(t *testing.T) {
+		b := withCore(t)
+		if err := b.check(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		h, err := newHand(b.tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.startCore(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		defer h.stopCore()
+		var runAs struct {
+			Options []struct {
+				ID string `json:"id"`
+			} `json:"options"`
+		}
+		if err := h.core.do(context.Background(), "GET", "api/run-as", nil, &runAs); err != nil {
+			t.Fatal(err)
+		}
+		at := slices.IndexFunc(runAs.Options, func(o struct {
+			ID string `json:"id"`
+		}) bool {
+			return strings.HasPrefix(o.ID, "plain")
+		})
+		var started any
+		if err := h.core.do(context.Background(), "POST", "api/tasks",
+			map[string]string{"workspace": h.root, "run_as": runAs.Options[at].ID, "text": h.firstPrompt(), "name": h.name}, &started); err != nil {
+			t.Fatal(err)
+		}
+		h.lim.reply = time.Millisecond // nobody plays the session here
+		h.start(context.Background())
+		runs := b.verbs("dispatch")
+		if len(runs) != 2 {
+			t.Fatalf("niwa was asked to start %d sessions, want bunki's and this command's", len(runs))
+		}
+		bunki, ours := runs[0], runs[1]
+		i := slices.Index(ours.Args, model[0])
+		if i < 0 || !reflect.DeepEqual(ours.Args[i:i+2], model) || !reflect.DeepEqual(slices.Delete(slices.Clone(ours.Args), i, i+2), bunki.Args) {
+			t.Errorf("bunki passes\n%q\nand this command\n%q\nwhich may differ by %q alone", bunki.Args, ours.Args, model)
+		}
+		env := slices.DeleteFunc(slices.Clone(ours.Env), func(kv string) bool { return kv == callerKey+"=stand-in-key" })
+		slices.Sort(env)
+		slices.Sort(bunki.Env)
+		if len(env) != len(ours.Env)-1 || !reflect.DeepEqual(env, bunki.Env) {
+			t.Errorf("bunki gives niwa\n%q\nand this command\n%q\nwhich may differ by %s alone", bunki.Env, ours.Env, callerKey)
+		}
+		if ours.Dir != bunki.Dir {
+			t.Errorf("bunki runs niwa from %s and this command from %s", bunki.Dir, ours.Dir)
+		}
+		var a, c map[string][]string
+		if json.Unmarshal([]byte(bunki.Stdin), &a) != nil || json.Unmarshal([]byte(ours.Stdin), &c) != nil || len(a) == 0 || !reflect.DeepEqual(a, c) {
+			t.Errorf("bunki's environment document is\n%s\nand this command's\n%s", bunki.Stdin, ours.Stdin)
+		}
+		seen := map[string]bool{}
+		for _, dir := range c["path"] {
+			if seen[dir] {
+				t.Errorf("the environment document names %s twice", dir)
+			}
+			seen[dir] = true
+		}
+	})
+}
+
+// name is the name the run gave its session.
+func (b *bench) name(t *testing.T) string {
+	t.Helper()
+	runs := b.verbs("dispatch")
+	if len(runs) != 1 {
+		t.Fatalf("niwa was asked to start %d sessions, want one", len(runs))
+	}
+	return runs[0].Args[slices.Index(runs[0].Args, "--name")+1]
+}
+
+// lineOf is the line of text that starts with start, or "".
+func lineOf(text, start string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, start) {
+			return line
+		}
+	}
+	return ""
+}
+
+// acceptedByTheCheck runs the release's own check on the record, beside the
+// real list, with a gh that names the record's versions as the newest.
+func acceptedByTheCheck(t *testing.T, b *bench) {
+	t.Helper()
+	root, err := fixture.RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := os.ReadFile(filepath.Join(root, "docs", "window-list.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.write(filepath.Join(b.checkout, "docs", "window-list.md"), string(list))
+	bin := t.TempDir()
+	b.write(filepath.Join(bin, "gh"), `#!/bin/sh
+[ "$#" -eq 4 ] && [ "$1 $3" = "api --jq" ] || exit 64
+case $2 in
+  "repos/tsukumogami/niwa/releases?per_page=100") tag=v0.49.0 ;;
+  "repos/tsukumogami/koto/releases?per_page=100") tag=v0.61.1 ;;
+  "repos/tsukumogami/shirabe/releases?per_page=100") tag=v`+fixture.ShirabeVersion+` ;;
+  "repos/anthropics/claude-code/releases?per_page=100") tag=v`+claudeRan+` ;;
+  *) exit 1 ;;
+esac
+echo '[{"tag_name":"'"$tag"'","draft":false,"prerelease":false}]' | jq -r "$4"
+`)
+	if err := os.Chmod(filepath.Join(bin, "gh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", filepath.Join(root, "scripts", "check-window-record.sh"), b.version)
+	cmd.Dir = b.checkout
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("the release's check refuses the record (%v):\n%s\n%s", err, out, b.record())
+	}
+}

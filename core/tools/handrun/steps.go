@@ -1,0 +1,720 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+)
+
+// fault is why a step failed, or "" for one that passed. It goes into the
+// record, which is public, so it's always one of this package's own sentences:
+// never a path, a session's name, a line of a conversation or what a program
+// printed.
+type fault string
+
+// step is one step of the run, and the entries of docs/window-list.md it
+// covers. An entry two steps cover passes only when both do.
+type step struct {
+	n       int
+	entries []string
+	needs   int // the step whose result it can't do without, or 0
+	do      func(*hand, context.Context) fault
+}
+
+// removeStep is the last step, which isn't in the loop: it runs whatever the
+// others gave.
+const removeStep = 12
+
+var steps12 = []step{
+	{1, []string{"start-a-session", "see-workspace-sessions"}, 0, (*hand).start},
+	{2, []string{"choose-how-it-runs"}, 0, (*hand).runAs},
+	{3, []string{"tell-session-state", "answer-a-permission-request"}, 1, (*hand).allow},
+	{4, []string{"hold-a-message"}, 3, (*hand).hold},
+	{5, []string{"answer-a-permission-request"}, 1, (*hand).deny},
+	{6, []string{"send-a-message", "read-a-conversation"}, 1, (*hand).message},
+	{7, []string{"interrupt-a-session"}, 1, (*hand).interrupt},
+	{8, []string{"decline-with-a-message"}, 1, (*hand).decline},
+	{9, []string{"answer-in-the-terminal"}, 1, (*hand).question},
+	{10, []string{"follow-workflow-steps"}, 1, (*hand).koto},
+	{11, []string{"keep-sessions-after-quitting"}, 1, (*hand).restart},
+	{removeStep, []string{"remove-a-session"}, 0, nil},
+}
+
+// hand is a run under way.
+type hand struct {
+	*tool
+	data       string // bunki-core's data folder
+	script     string // hold.sh
+	name       string // what the session is dispatched as
+	core       *core
+	session    session
+	dispatched bool // niwa was asked to start the session, whatever came of it
+	asked      []int
+	allowed    map[int]bool
+	results    map[int]fault
+	over       fault // why no further step is tried
+	notes      []string
+}
+
+// holds is how many commands the steps ask for.
+const holds = 4
+
+// holdScript is the one command the session is asked to run. It says it runs
+// by making a file, and ends when this run lets go of it, when this run's
+// folder is gone, or after two minutes.
+const holdScript = `#!/bin/sh
+dir=$(cd "$(dirname "$0")" && pwd) || exit 1
+case $1 in 1|2|3|4) ;; *) exit 64 ;; esac
+: >"$dir/started-$1"
+i=0
+while [ -d "$dir" ] && [ ! -e "$dir/release-$1" ] && [ "$i" -lt 240 ]; do
+  sleep 0.5
+  i=$((i + 1))
+done
+if [ -d "$dir" ]; then : >"$dir/ended-$1"; fi
+`
+
+func newHand(t *tool) (*hand, error) {
+	var digits [4]byte
+	if _, err := rand.Read(digits[:]); err != nil {
+		return nil, errors.New("the session's name couldn't be made")
+	}
+	h := &hand{tool: t, data: dataDir(t.work), script: filepath.Join(t.work, "hold.sh"),
+		name: "hand-run-" + hex.EncodeToString(digits[:]), allowed: map[int]bool{}, results: map[int]fault{}}
+	if err := os.Mkdir(h.data, 0o700); err != nil {
+		return nil, errors.New("this run's folder can't be written")
+	}
+	if err := os.WriteFile(h.script, []byte(holdScript), 0o700); err != nil {
+		return nil, errors.New("this run's folder can't be written")
+	}
+	return h, nil
+}
+
+// firstPrompt tells the session how to act on cue for the whole run.
+func (h *hand) firstPrompt() string {
+	return `This session is an automated check of a desktop app. Follow these rules in every turn, and use no tool except where they say so.
+
+When a message is the word RUN and a number, use the Bash tool to run exactly this command in the foreground, with that number in place of N, and nothing else:
+` + h.script + ` N
+When it ends, reply DONE. If it's refused, don't try again and don't do anything else: reply REFUSED.
+
+When a message is the word QUESTION, use your tool for asking the person a question to ask one question with two options, and wait for the answer.
+
+To any other message, reply with the word GOT, one space and that message, and nothing else.
+
+Reply READY now.`
+}
+
+// command is the n-th command the session is asked for.
+func (h *hand) command(n int) string { return fmt.Sprintf("%s %d", h.script, n) }
+
+func (h *hand) file(what string, n int) string {
+	return filepath.Join(h.work, fmt.Sprintf("%s-%d", what, n))
+}
+
+func (h *hand) has(what string, n int) bool {
+	_, err := os.Lstat(h.file(what, n))
+	return err == nil
+}
+
+// release lets go of the n-th command.
+func (h *hand) release(n int) { _ = os.WriteFile(h.file("release", n), nil, 0o600) }
+
+func (h *hand) releaseAll() {
+	for n := 1; n <= holds; n++ {
+		h.release(n)
+	}
+}
+
+// runSteps takes the steps in order. steps ends at the steps' own time limit
+// and run at a signal too.
+func (h *hand) runSteps(steps, run context.Context) {
+	for _, s := range steps12 {
+		if s.do == nil {
+			continue
+		}
+		switch {
+		case h.over != "":
+			h.results[s.n] = "not tried: " + h.over
+		case s.needs != 0 && h.results[s.needs] != "":
+			h.results[s.n] = fault(fmt.Sprintf("not tried: step %d, which it depends on, failed", s.needs))
+		default:
+			h.say("step %d: %s", s.n, strings.Join(s.entries, ", "))
+			f := s.do(h, steps)
+			if steps.Err() != nil && h.over == "" {
+				h.over = "the time for the steps was over"
+				if run.Err() != nil {
+					h.over = "the run was stopped"
+				}
+				if f != "" {
+					f = "cut short: " + h.over
+				}
+			}
+			h.results[s.n] = f
+		}
+	}
+}
+
+// The faults more than one step can end with.
+const (
+	noAnswer   fault = "bunki didn't show the session"
+	unasked    fault = "a command ran with no request, so nothing after it could be told apart"
+	strange    fault = "the session asked for something other than the command it was given, and was denied"
+	notReady   fault = "the session didn't come back to the person's turn"
+	noCard     fault = "no request showed for the command"
+	notSent    fault = "bunki didn't answer that the message was delivered"
+	notApplied fault = "the answer to the request didn't reach the session"
+)
+
+func (h *hand) seconds() int { return int(h.lim.reply / time.Second) }
+
+func (h *hand) noReply(to string) fault {
+	return fault(fmt.Sprintf("no reply to %s within %d seconds", to, h.seconds()))
+}
+
+// until looks until done, or gives late once the limit is over. A look that
+// returns a fault ends it at once.
+func (h *hand) until(ctx context.Context, limit time.Duration, late fault, look func() (bool, fault)) fault {
+	end := h.clock.Now().Add(limit)
+	for {
+		done, f := look()
+		if f != "" || done {
+			return f
+		}
+		if !h.clock.Now().Before(end) || h.clock.Sleep(ctx, h.lim.poll) != nil {
+			return late
+		}
+	}
+}
+
+// start dispatches the session and waits for bunki to list it. The name is
+// printed before niwa is asked, so that a session is never left with nothing
+// to find it by.
+func (h *hand) start(ctx context.Context) fault {
+	h.say("starting one session, named %s", h.name)
+	h.dispatched = true
+	out, code, err := h.niwa.call(ctx, h.root, dispatchStdin(h.searchPath, h.data), dispatchArgs(h.name, h.firstPrompt())...)
+	if err != nil {
+		return "niwa didn't finish starting the session"
+	}
+	var doc struct {
+		Schema  string `json:"schema"`
+		Session struct {
+			DispatchID   string `json:"dispatch_id"`
+			SessionID    string `json:"session_id"`
+			InstancePath string `json:"instance_path"`
+		} `json:"session"`
+	}
+	if json.Unmarshal(out, &doc) != nil || doc.Schema != "niwa.dispatch/v1" || code != 0 || !idForm.MatchString(doc.Session.SessionID) {
+		return "niwa didn't answer with a started session's id"
+	}
+	h.session = session{task: doc.Session.DispatchID, id: doc.Session.SessionID, path: doc.Session.InstancePath}
+	if h.session.task == "" {
+		h.session.task = h.session.id
+	}
+	h.say("started session %s; to remove it by hand, run these in its workspace: niwa stop -- %s, then niwa cleanup -- %s",
+		h.session.id, h.session.id, h.session.id)
+	return h.until(ctx, h.lim.reply, "bunki didn't list the session under its id and the name niwa made", func() (bool, fault) {
+		e, err := h.entry(ctx)
+		return err == nil && e != nil && listedAs(h.name, e.Name), ""
+	})
+}
+
+// idForm is a session id as bunki takes it.
+var idForm = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+
+// runAs reads how a session can run, and holds the skills offered to the
+// folders of the shirabe this machine has.
+func (h *hand) runAs(ctx context.Context) fault {
+	var doc struct {
+		Options []struct {
+			ID string `json:"id"`
+		} `json:"options"`
+	}
+	if err := h.core.do(ctx, http.MethodGet, "api/run-as", nil, &doc); err != nil {
+		return "bunki didn't say how a session can run"
+	}
+	plain, skills := false, 0
+	for _, o := range doc.Options {
+		name, ok := strings.CutPrefix(o.ID, "shirabe:")
+		if !ok {
+			plain = plain || strings.HasPrefix(o.ID, "plain")
+			continue
+		}
+		if name != filepath.Base(name) || name == ".." {
+			return "bunki offers a skill the installed shirabe doesn't have"
+		}
+		if _, err := os.Stat(filepath.Join(h.versions.shirabePath, "skills", name, "SKILL.md")); err != nil {
+			return "bunki offers a skill the installed shirabe doesn't have"
+		}
+		skills++
+	}
+	switch {
+	case !plain:
+		return "bunki doesn't offer a plain request"
+	case skills == 0:
+		return "bunki offers none of the installed shirabe's skills"
+	}
+	return ""
+}
+
+// ready brings the session to the person's turn, whatever an earlier step
+// left: it lets go of every command asked for so far, denies a request that
+// still stands and declines a question. Each step that sends starts here.
+func (h *hand) ready(ctx context.Context) fault {
+	for _, n := range h.asked {
+		h.release(n)
+	}
+	declined := false
+	return h.until(ctx, h.lim.reply, notReady, func() (bool, fault) {
+		e, err := h.entry(ctx)
+		if err != nil || e == nil {
+			return false, ""
+		}
+		doc, err := h.conversation(ctx)
+		if err != nil {
+			return false, ""
+		}
+		if doc.Card != nil {
+			h.answer(ctx, doc.Card.ID, "deny")
+			if !h.known(doc.Card) {
+				return false, strange
+			}
+			return false, ""
+		}
+		if e.Mark == pagedata.MarkWaiting && e.Wait != nil && !declined {
+			declined = h.send(ctx, "NEXT", "decline") == "delivered"
+			return false, ""
+		}
+		return e.Mark == pagedata.MarkYourTurn && replied(doc.Items), ""
+	})
+}
+
+// replied reports whether the last prompt's turn has ended with something
+// said or done.
+func replied(items []pagedata.Item) bool {
+	for _, item := range slices.Backward(items) {
+		switch item.Kind {
+		case pagedata.KindClosing, pagedata.KindNoClosing:
+			return true
+		case pagedata.KindPrompt:
+			return false
+		}
+	}
+	return false
+}
+
+// got reports whether the conversation holds a prompt with text and, after
+// it, the reply the first prompt asks for.
+func got(items []pagedata.Item, text string) bool {
+	at := lastPrompt(items, text)
+	if at < 0 {
+		return false
+	}
+	return slices.ContainsFunc(items[at+1:], func(item pagedata.Item) bool {
+		return (item.Kind == pagedata.KindClosing || item.Kind == pagedata.KindMessage) && strings.Contains(item.Text, "GOT "+text)
+	})
+}
+
+// lastPrompt is where the last prompt holding text is, or -1. niwa may put
+// words of its own around a message, so it's looked for inside the prompt.
+func lastPrompt(items []pagedata.Item, text string) int {
+	for i, item := range slices.Backward(items) {
+		if item.Kind == pagedata.KindPrompt && strings.Contains(item.Text, text) {
+			return i
+		}
+	}
+	return -1
+}
+
+// waitReply waits for the session to answer text. A request that shows
+// meanwhile is one nobody asked for, so it's denied.
+func (h *hand) waitReply(ctx context.Context, text string) fault {
+	return h.until(ctx, h.lim.reply, h.noReply(text), func() (bool, fault) {
+		doc, err := h.conversation(ctx)
+		if err != nil {
+			return false, ""
+		}
+		if doc.Card != nil && !h.known(doc.Card) {
+			h.answer(ctx, doc.Card.ID, "deny")
+			return false, strange
+		}
+		return got(doc.Items, text), ""
+	})
+}
+
+// onlyAsks reports whether a request is for exactly command and nothing more:
+// Bash, its whole text shown, and beside the command at most a one-line
+// description, a time limit and a word that it runs in the foreground. A call
+// that would leave the sandbox, run in the background or carry a field bunki
+// doesn't know has another line, and is not the one asked for.
+func onlyAsks(card *pagedata.Card, command string) bool {
+	if card.Tool != "Bash" || card.Shortened || card.FullText != "" || card.TouchesBunki {
+		return false
+	}
+	if card.Text == command {
+		return true
+	}
+	rest := strings.TrimPrefix(card.Text, "Runs in the background: no\n\n")
+	rest, ok := strings.CutPrefix(rest, "Command:\n$ "+command)
+	return ok && besideForm.MatchString(rest)
+}
+
+var besideForm = regexp.MustCompile(`^(\n\n(Timeout: [0-9]+ ms|Description: [^\n]*|Timeout: [0-9]+ ms\nDescription: [^\n]*))?$`)
+
+// known reports whether a request is for a command this run asked for and
+// hasn't allowed yet.
+func (h *hand) known(card *pagedata.Card) bool {
+	return slices.ContainsFunc(h.asked, func(n int) bool {
+		return !h.allowed[n] && onlyAsks(card, h.command(n))
+	})
+}
+
+// ran reports, and remembers, that a command started before it was allowed:
+// the person's own rules let it, so no later step could tell what an answer
+// did.
+func (h *hand) ran(n int) bool {
+	if !h.allowed[n] && h.has("started", n) {
+		h.over = unasked
+		return true
+	}
+	return false
+}
+
+// ask has the session run the n-th command and returns the request it raises,
+// checked to be that command and nothing else. A session that ended its turn
+// without asking is told once more.
+func (h *hand) ask(ctx context.Context, n int) (*pagedata.Card, fault) {
+	if f := h.ready(ctx); f != "" {
+		return nil, f
+	}
+	h.asked = append(h.asked, n)
+	text := fmt.Sprintf("RUN %d", n)
+	var card *pagedata.Card
+	f := h.twice(ctx, text, func(over func([]pagedata.Item) bool) (bool, fault) {
+		if h.ran(n) {
+			return false, unasked
+		}
+		doc, err := h.conversation(ctx)
+		if err != nil {
+			return false, ""
+		}
+		if doc.Card != nil {
+			if !onlyAsks(doc.Card, h.command(n)) {
+				h.answer(ctx, doc.Card.ID, "deny")
+				return false, strange
+			}
+			card = doc.Card
+			return true, ""
+		}
+		if over(doc.Items) {
+			return false, noCard
+		}
+		return false, ""
+	}, noCard)
+	return card, f
+}
+
+// twice sends text and looks for what should follow. When the session ends
+// that turn without it, late is what look returns, and text is sent once more;
+// the record then says so.
+func (h *hand) twice(ctx context.Context, text string, look func(over func([]pagedata.Item) bool) (bool, fault), late fault) fault {
+	var f fault
+	for try := 1; try <= 2; try++ {
+		if h.send(ctx, text, "now") != "delivered" {
+			return notSent
+		}
+		f = h.until(ctx, h.lim.reply, late, func() (bool, fault) {
+			return look(func(items []pagedata.Item) bool {
+				sent := 0
+				for _, item := range items {
+					if item.Kind == pagedata.KindPrompt && strings.Contains(item.Text, text) {
+						sent++
+					}
+				}
+				if sent < try || !replied(items) {
+					return false
+				}
+				e, err := h.entry(ctx)
+				return err == nil && e != nil && e.Mark == pagedata.MarkYourTurn
+			})
+		})
+		if f != late || try == 2 || ctx.Err() != nil {
+			return f
+		}
+		h.notes = append(h.notes, fmt.Sprintf("The session didn't follow %s the first time, so it was sent once more.", text))
+		if r := h.ready(ctx); r != "" {
+			return late
+		}
+	}
+	return f
+}
+
+// allow covers the state a request puts the session in and the answer that
+// lets it go on.
+func (h *hand) allow(ctx context.Context) fault {
+	card, f := h.ask(ctx, 1)
+	if f != "" {
+		return f
+	}
+	f = h.until(ctx, h.lim.reply, "the session with a request wasn't shown waiting on it", func() (bool, fault) {
+		e, err := h.entry(ctx)
+		return err == nil && e != nil && e.Mark == pagedata.MarkWaiting && e.Wait != nil &&
+			e.Wait.Kind == pagedata.WaitPermission && e.Wait.Card, ""
+	})
+	if f != "" {
+		return f
+	}
+	if f := h.letRun(ctx, card, 1); f != "" {
+		return f
+	}
+	return h.until(ctx, h.lim.reply, "the session running the allowed command wasn't shown working", func() (bool, fault) {
+		e, err := h.entry(ctx)
+		return err == nil && e != nil && e.Mark == pagedata.MarkWorking, ""
+	})
+}
+
+// letRun allows the request for the n-th command and waits for it to start.
+func (h *hand) letRun(ctx context.Context, card *pagedata.Card, n int) fault {
+	if h.ran(n) {
+		return unasked
+	}
+	h.allowed[n] = true
+	if !h.answer(ctx, card.ID, "allow") {
+		return notApplied
+	}
+	return h.until(ctx, h.lim.reply, "the allowed command didn't start", func() (bool, fault) {
+		return h.has("started", n), ""
+	})
+}
+
+// hold leaves a message for the end of the turn that runs the first command,
+// and restarts bunki-core while it's held.
+func (h *hand) hold(ctx context.Context) fault {
+	const text = "PING1"
+	if h.send(ctx, text, "hold") != "held" {
+		return "bunki didn't answer that the message is held"
+	}
+	if f := h.restartCore(ctx, nil); f != "" {
+		return f
+	}
+	e, err := h.entry(ctx)
+	if err != nil || e == nil || e.Held == nil || e.Held.State != pagedata.HeldWaiting || e.Held.Text != text || h.has("ended", 1) {
+		return "the message wasn't still held after the restart"
+	}
+	h.release(1)
+	return h.waitReply(ctx, text)
+}
+
+// restartCore stops bunki-core, runs between, and starts it again.
+func (h *hand) restartCore(ctx context.Context, between func() fault) fault {
+	clean := h.stopCore()
+	var f fault
+	if between != nil && clean {
+		f = between()
+	}
+	if err := h.startCore(ctx); err != nil {
+		h.stopCore()
+		const f fault = "bunki-core didn't start again"
+		if ctx.Err() == nil {
+			h.over = f
+		}
+		return f
+	}
+	if !clean {
+		return "bunki-core didn't stop cleanly"
+	}
+	return f
+}
+
+// deny refuses the second command.
+func (h *hand) deny(ctx context.Context) fault {
+	card, f := h.ask(ctx, 2)
+	if f != "" {
+		return f
+	}
+	if !h.answer(ctx, card.ID, "deny") {
+		return notApplied
+	}
+	f = h.until(ctx, h.lim.reply, "the turn didn't end after the request was denied", func() (bool, fault) {
+		if h.has("started", 2) {
+			return false, "the denied command ran"
+		}
+		e, err := h.entry(ctx)
+		if err != nil || e == nil || e.Mark != pagedata.MarkYourTurn {
+			return false, ""
+		}
+		doc, err := h.conversation(ctx)
+		return err == nil && doc.Card == nil && replied(doc.Items), ""
+	})
+	return f
+}
+
+// message sends one message at the person's turn and reads it and its reply
+// back.
+func (h *hand) message(ctx context.Context) fault {
+	const text = "PING2"
+	if f := h.ready(ctx); f != "" {
+		return f
+	}
+	return h.twice(ctx, text, func(over func([]pagedata.Item) bool) (bool, fault) {
+		doc, err := h.conversation(ctx)
+		if err != nil {
+			return false, ""
+		}
+		if doc.Card != nil {
+			h.answer(ctx, doc.Card.ID, "deny")
+			return false, strange
+		}
+		if got(doc.Items, text) {
+			return true, ""
+		}
+		if over(doc.Items) {
+			return false, h.noReply(text)
+		}
+		return false, ""
+	}, h.noReply(text))
+}
+
+// interrupt sends a message over the third command, which is never let go.
+func (h *hand) interrupt(ctx context.Context) fault {
+	const text = "PING3"
+	card, f := h.ask(ctx, 3)
+	if f != "" {
+		return f
+	}
+	if f := h.letRun(ctx, card, 3); f != "" {
+		return f
+	}
+	if h.send(ctx, text, "interrupt") != "delivered" {
+		return notSent
+	}
+	if f := h.waitReply(ctx, text); f != "" {
+		return f
+	}
+	if h.has("ended", 3) {
+		return "the command came to its end before the session replied"
+	}
+	return ""
+}
+
+// decline answers the fourth command's request with a message instead.
+func (h *hand) decline(ctx context.Context) fault {
+	const text = "PING4"
+	card, f := h.ask(ctx, 4)
+	if f != "" {
+		return f
+	}
+	if h.send(ctx, text, "decline") != "delivered" {
+		return notSent
+	}
+	if f := h.until(ctx, h.lim.reply, "bunki still shows the declined request", func() (bool, fault) {
+		doc, err := h.conversation(ctx)
+		return err == nil && (doc.Card == nil || doc.Card.ID != card.ID), ""
+	}); f != "" {
+		return f
+	}
+	if f := h.waitReply(ctx, text); f != "" {
+		return f
+	}
+	if h.has("started", 4) {
+		return "the declined command ran"
+	}
+	return ""
+}
+
+// question has the session put a question, which bunki leaves to its terminal
+// when no page that draws questions is open: this run never says it's one.
+func (h *hand) question(ctx context.Context) fault {
+	if f := h.ready(ctx); f != "" {
+		return f
+	}
+	const late fault = "bunki didn't show the session waiting on a question, with the notice and its attach command"
+	return h.twice(ctx, "QUESTION", func(over func([]pagedata.Item) bool) (bool, fault) {
+		doc, err := h.conversation(ctx)
+		if err != nil {
+			return false, ""
+		}
+		if doc.Card != nil {
+			h.answer(ctx, doc.Card.ID, "deny")
+			return false, strange
+		}
+		e, err := h.entry(ctx)
+		if err != nil || e == nil {
+			return false, ""
+		}
+		if e.Mark == pagedata.MarkWaiting && e.Wait != nil && e.Wait.Kind == pagedata.WaitQuestion &&
+			doc.Notice != nil && doc.Notice.Kind == pagedata.WaitQuestion && doc.Notice.Attach != "" {
+			return true, ""
+		}
+		if over(doc.Items) {
+			return false, late
+		}
+		return false, ""
+	}, late)
+}
+
+// koto reads what bunki asks koto of a session that runs no workflow. bunki
+// asks for the mode only at the person's turn, so the session is brought there
+// first.
+func (h *hand) koto(ctx context.Context) fault {
+	if f := h.ready(ctx); f != "" {
+		return f
+	}
+	for _, read := range []struct {
+		path string
+		good []string
+		bad  fault
+	}{
+		{"/steps", []string{pagedata.StepsNone, pagedata.StepsRunning}, "koto's answer about the steps can't be read"},
+		{"/needs", []string{pagedata.NeedsOK}, "koto's answer about the needs can't be read"},
+		{"/wait", []string{pagedata.WaitOK, pagedata.WaitUnconfirmed}, "koto's answer about the wait can't be read, as when koto doesn't know the session"},
+		{"/mode", []string{pagedata.ModeInteractive, pagedata.ModeNotInteractive}, "koto's answer about the mode can't be read, as when koto doesn't know the session"},
+	} {
+		var doc struct {
+			Status string `json:"status"`
+		}
+		f := h.until(ctx, h.lim.reply/4, read.bad, func() (bool, fault) {
+			return h.task(ctx, http.MethodGet, read.path, nil, &doc) == nil && slices.Contains(read.good, doc.Status), ""
+		})
+		if f != "" {
+			return f
+		}
+	}
+	return ""
+}
+
+// restart messages the session through niwa while bunki-core isn't running,
+// and looks for the reply once it runs again.
+func (h *hand) restart(ctx context.Context) fault {
+	const text = "PONG"
+	if f := h.ready(ctx); f != "" {
+		return f
+	}
+	f := h.restartCore(ctx, func() fault {
+		out, code, err := h.niwa.call(ctx, h.root, nil, "retask", "--json", "--", h.session.id, text)
+		var doc struct {
+			Schema string `json:"schema"`
+		}
+		if err != nil || code != 0 || json.Unmarshal(out, &doc) != nil || doc.Schema != "niwa.retask/v1" {
+			return "niwa didn't deliver the message sent while bunki-core was stopped"
+		}
+		return ""
+	})
+	if f != "" {
+		return f
+	}
+	return h.waitReply(ctx, text)
+}

@@ -1,0 +1,490 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/transcript"
+	"github.com/tsukumogami/bunki/core/tools/fixture"
+)
+
+// Nothing in this package's tests starts a real session: niwa and koto are the
+// fixture's stand-ins, and standIn, below, plays the session.
+
+const (
+	caller     = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+	sessionID  = "c4d5e6f7-0a1b-4c2d-9e3f-4a5b6c7d8e9f"
+	dispatchID = "dispatch-hand"
+	suffix     = "4e870084"
+	claudeRan  = "2.1.358"
+	sessionPID = 4200
+)
+
+// lockedOutput is what a run prints, readable while it runs.
+type lockedOutput struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (o *lockedOutput) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buf.Write(p)
+}
+
+func (o *lockedOutput) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buf.String()
+}
+
+// bench is a machine for one run: stand-in niwa and koto, a harness home, a
+// workspace that already lists a session of somebody else's, and a checkout.
+type bench struct {
+	t   *testing.T
+	l   fixture.Layout
+	out *lockedOutput
+	*tool
+}
+
+func newBench(t *testing.T) *bench {
+	t.Helper()
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &bench{t: t, l: l, out: &lockedOutput{}}
+	// bunki-core lists the sessions of a folder that's a workspace's root.
+	if err := os.MkdirAll(filepath.Join(l.Workspace, ".niwa"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b.answer("authority.check.stdout.txt", `{"schema":"niwa.authority.check/v1","state":"bound"}`)
+	b.answer("dispatch.stdout.txt", fmt.Sprintf(`{"schema":"niwa.dispatch/v1","session":{"dispatch_id":%q,"session_id":%q,"instance_path":%q,"workspace_root":%q}}`,
+		dispatchID, sessionID, b.instancePath(), l.Workspace))
+	b.answer("stop.stdout.txt", `{"schema":"niwa.stop/v1"}`)
+	b.answer("cleanup.stdout.txt", `{"schema":"niwa.cleanup/v1"}`)
+	b.write(filepath.Join(l.KotoDir, "version.stdout.txt"), "koto 0.61.1 (5e9474c6 2026-12-01)\n")
+	// koto knows the session, which has recorded no wait.
+	if err := fixture.SetWait(l.KotoDir, fixture.NeedsReply{Stdout: fixture.NoWait("anchor-" + sessionID)}); err != nil {
+		t.Fatal(err)
+	}
+	mode := strings.ReplaceAll(fixture.ModeInteractive, fixture.SessionID, sessionID)
+	if err := fixture.SetMode(l.KotoDir, fixture.NeedsReply{Stdout: mode}); err != nil {
+		t.Fatal(err)
+	}
+	b.list("")
+
+	checkout := filepath.Join(t.TempDir(), "checkout")
+	b.write(filepath.Join(checkout, "go.mod"), "module checkout\n")
+	b.write(filepath.Join(checkout, "docs", "window-list.md"), "# list\n")
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."},
+		{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "one"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = checkout
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+
+	work, err := os.MkdirTemp("", workPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(work) })
+	b.tool = &tool{
+		version: "0.12.0", instance: l.Instance, checkout: checkout, work: work,
+		// A test that means to start bunki-core brings one that was built.
+		coreBin: filepath.Join(l.Root, "no-core"),
+		environ: []string{
+			"PATH=" + l.Path() + string(os.PathListSeparator) + l.NiwaDir + string(os.PathListSeparator) + os.Getenv("PATH"),
+			"HOME=" + l.Home, "CLAUDE_CONFIG_DIR=" + l.ClaudeHome, "TMPDIR=" + os.TempDir(),
+			callerKey + "=stand-in-key", "CLAUDE_CODE_SESSION_ID=" + caller, "GORACE=atexit_sleep_ms=0",
+		},
+		out: b.out, clock: realClock{}, lim: defaults,
+	}
+	b.lim.poll = 50 * time.Millisecond
+	b.lim.reply = 20 * time.Second
+	return b
+}
+
+func (b *bench) instancePath() string { return filepath.Join(b.l.Workspace, "inst-2") }
+
+func (b *bench) write(path, text string) {
+	b.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		b.t.Fatal(err)
+	}
+	// Whole or not at all: a stand-in may be reading it.
+	if err := os.WriteFile(path+".new", []byte(text), 0o600); err != nil {
+		b.t.Fatal(err)
+	}
+	if err := os.Rename(path+".new", path); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// answer sets one of the stand-in niwa's answer files.
+func (b *bench) answer(file, text string) {
+	b.t.Helper()
+	b.write(filepath.Join(b.l.NiwaDir, file), text)
+}
+
+// setenv changes the environment the run is given; an empty value unsets.
+func (b *bench) setenv(name, value string) {
+	b.environ = slices.DeleteFunc(b.environ, func(kv string) bool { return strings.HasPrefix(kv, name+"=") })
+	if value != "" {
+		b.environ = append(b.environ, name+"="+value)
+	}
+}
+
+// list has niwa list somebody else's session and, under each name given, one
+// with this run's id.
+func (b *bench) list(names ...string) {
+	b.t.Helper()
+	rows := []map[string]any{b.listed(fixture.SessionID, "", fixture.TaskName, b.l.Instance)}
+	for _, name := range names {
+		if name != "" {
+			rows = append(rows, b.listed(sessionID, dispatchID, name, b.instancePath()))
+		}
+	}
+	b.setList(rows)
+}
+
+func (b *bench) listed(id, dispatch, name, path string) map[string]any {
+	s := map[string]any{"session_id": id, "short_id": id[:8], "session_name": name, "instance_name": filepath.Base(path),
+		"instance_path": path, "workspace_root": b.l.Workspace, "agent": "claude"}
+	if dispatch != "" {
+		s["dispatch_id"] = dispatch
+	}
+	return map[string]any{"session": s, "exists": "yes", "has_instance": true, "created": "2026-11-30T10:00:00Z"}
+}
+
+func (b *bench) setList(rows []map[string]any) {
+	b.t.Helper()
+	doc, err := json.Marshal(map[string]any{"schema": "niwa.session.list/v1", "sessions": rows,
+		"workspaces": []map[string]any{{"root": b.l.Workspace, "names": []string{fixture.WorkspaceName}, "state": "ok"}}})
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	b.answer("stdout.txt", string(doc))
+}
+
+// calls are the runs of the stand-in niwa so far.
+func (b *bench) calls() []fixture.Call {
+	b.t.Helper()
+	if _, err := os.Stat(b.l.CallsLog()); err != nil {
+		return nil
+	}
+	calls, err := fixture.ReadCalls(b.l.CallsLog())
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return calls
+}
+
+// verbs are the runs of the stand-in niwa whose first word is one of names.
+func (b *bench) verbs(names ...string) []fixture.Call {
+	b.t.Helper()
+	return slices.DeleteFunc(b.calls(), func(c fixture.Call) bool { return len(c.Args) == 0 || !slices.Contains(names, c.Args[0]) })
+}
+
+// onlyOurs fails when a message, a stop or a cleanup named another session.
+func (b *bench) onlyOurs() {
+	b.t.Helper()
+	for _, c := range b.verbs("retask", "stop", "cleanup") {
+		at := slices.Index(c.Args, "--")
+		if at < 0 || at+1 >= len(c.Args) || c.Args[at+1] != sessionID {
+			b.t.Errorf("niwa was run with %q, which isn't about the session this run started", c.Args)
+		}
+	}
+}
+
+func (b *bench) record() string {
+	data, err := os.ReadFile(filepath.Join(b.checkout, recordFile))
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+// standIn plays the session: it watches the stand-in niwa's log and does what
+// a session would for each call, writing the records bunki-core reads and
+// running the plugin's own hook for a permission request.
+type standIn struct {
+	b    *bench
+	mu   sync.Mutex
+	seen int
+	stop chan struct{}
+	done chan struct{}
+	// takes, when set, is asked first about each message; true means it has
+	// dealt with it.
+	takes func(s *standIn, text string) bool
+	// ask is the command a RUN message has it ask for; nil for the right one.
+	ask func(n string) string
+
+	name    string // what niwa lists it as, once started
+	script  string // the command it was told of
+	hook    *fixture.Hook
+	command *exec.Cmd
+	answers []string // what each hook that was answered printed
+	lines   int
+}
+
+func (b *bench) play(s *standIn) *standIn {
+	s.b, s.stop, s.done = b, make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(s.done)
+		for {
+			select {
+			case <-s.stop:
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+			calls := b.calls()
+			for _, c := range calls[s.seen:] {
+				s.called(c)
+			}
+			s.seen = len(calls)
+		}
+	}()
+	b.t.Cleanup(func() {
+		close(s.stop)
+		<-s.done
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.drop()
+	})
+	return s
+}
+
+func (s *standIn) called(c fixture.Call) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(c.Args) == 0 {
+		return
+	}
+	last := c.Args[len(c.Args)-1]
+	switch c.Args[0] {
+	case "dispatch":
+		name := c.Args[slices.Index(c.Args, "--name")+1]
+		s.name = strings.ReplaceAll(name, "-", "_") + "-" + suffix
+		for _, line := range strings.Split(last, "\n") {
+			if script, ok := strings.CutSuffix(line, "hold.sh N"); ok {
+				s.script = script + "hold.sh"
+			}
+		}
+		s.prompt(last)
+		s.reply("READY")
+		s.b.list(s.name)
+	case "retask":
+		s.drop()
+		s.prompt(last)
+		if s.takes != nil && s.takes(s, last) {
+			return
+		}
+		n, run := strings.CutPrefix(last, "RUN ")
+		switch {
+		case run:
+			s.request(n)
+		case last == "QUESTION":
+			s.status("waiting", "input needed")
+		default:
+			s.reply("GOT " + last)
+		}
+	case "stop":
+		s.drop()
+	case "cleanup":
+		if answer, err := os.ReadFile(filepath.Join(s.b.l.NiwaDir, "cleanup.stdout.txt")); err == nil && strings.Contains(string(answer), "niwa.cleanup/v1") {
+			s.b.list("")
+		}
+	}
+}
+
+// drop ends what the session is stopped on or running, as niwa does before it
+// delivers a message.
+func (s *standIn) drop() {
+	if s.hook != nil {
+		_ = s.hook.KillHook()
+		s.hook = nil
+	}
+	if s.command != nil {
+		_ = syscall.Kill(-s.command.Process.Pid, syscall.SIGKILL)
+		s.command = nil
+	}
+}
+
+// request asks permission for the command, runs it if the answer allows it,
+// and ends the turn once the command or the refusal does.
+func (s *standIn) request(n string) {
+	command := s.script + " " + n
+	if s.ask != nil {
+		command = s.ask(n)
+	}
+	s.status("busy", nil)
+	hook, err := fixture.RunHook(filepath.Join(filepath.Dir(s.script), "data"), s.b.l.Root, fixture.HookInput(sessionID, command))
+	if err != nil {
+		s.b.t.Errorf("the hook didn't start: %v", err)
+		return
+	}
+	s.hook = hook
+	s.status("waiting", "permission prompt")
+	go func() {
+		out, err := hook.Wait(30 * time.Second)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.hook != hook {
+			return // dropped
+		}
+		s.hook = nil
+		if err != nil {
+			return
+		}
+		s.answers = append(s.answers, out)
+		if !strings.Contains(out, `"allow"`) {
+			s.reply("REFUSED")
+			return
+		}
+		s.run(command)
+	}()
+}
+
+// run runs the command, and ends the turn when it does.
+func (s *standIn) run(command string) {
+	s.status("busy", nil)
+	cmd := exec.Command("sh", "-c", command)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		s.b.t.Errorf("the command didn't start: %v", err)
+		return
+	}
+	s.command = cmd
+	go func() {
+		_ = cmd.Wait()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.command == cmd {
+			s.command = nil
+			s.reply("DONE")
+		}
+	}()
+}
+
+func (s *standIn) status(status string, waitingFor any) {
+	if err := fixture.ProcessRecord(s.b.l.ClaudeHome, sessionPID, sessionID, status, waitingFor); err != nil {
+		s.b.t.Errorf("the status record: %v", err)
+	}
+}
+
+// add appends one line to the session's conversation record.
+func (s *standIn) add(line map[string]any) {
+	path := transcript.RecordPath(s.b.l.ClaudeHome, s.b.instancePath(), sessionID)
+	s.lines++
+	line["uuid"] = fmt.Sprintf("b0000000-0000-4000-8000-%012d", s.lines)
+	line["sessionId"], line["isSidechain"], line["version"] = sessionID, false, claudeRan
+	line["timestamp"] = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	data, _ := json.Marshal(line)
+	_ = os.MkdirAll(filepath.Dir(path), 0o700)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err == nil {
+		_, err = f.Write(append(data, '\n'))
+		_ = f.Close()
+	}
+	if err != nil {
+		s.b.t.Errorf("the conversation record: %v", err)
+	}
+}
+
+func (s *standIn) prompt(text string) {
+	s.status("busy", nil)
+	s.add(map[string]any{"type": "user", "origin": map[string]any{"kind": "human"},
+		"message": map[string]any{"role": "user", "content": text}})
+}
+
+func (s *standIn) reply(text string) {
+	s.add(map[string]any{"type": "assistant", "message": map[string]any{"role": "assistant",
+		"content": []map[string]any{{"type": "text", "text": text}}}})
+	s.add(map[string]any{"type": "system", "subtype": "turn_duration", "durationMs": 2100})
+	s.status("idle", nil)
+}
+
+// handClock is a clock tests move. Sleep moves it by itself unless still is
+// set, and calls slept with the number of sleeps so far.
+type handClock struct {
+	mu        sync.Mutex
+	now       time.Time
+	still     bool
+	slept     func(n int)
+	sleeps    int
+	deadlines []deadline
+}
+
+type deadline struct {
+	at     time.Time
+	cancel context.CancelFunc
+}
+
+func newHandClock() *handClock {
+	return &handClock{now: time.Date(2027, 1, 12, 9, 0, 0, 0, time.UTC)}
+}
+
+func (c *handClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *handClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+	for _, d := range c.deadlines {
+		if !c.now.Before(d.at) {
+			d.cancel()
+		}
+	}
+}
+
+func (c *handClock) Sleep(ctx context.Context, d time.Duration) error {
+	if c.still {
+		return realClock{}.Sleep(ctx, 10*time.Millisecond)
+	}
+	c.Advance(d)
+	c.sleeps++
+	if c.slept != nil {
+		c.slept(c.sleeps)
+	}
+	return ctx.Err()
+}
+
+func (c *handClock) WithDeadline(ctx context.Context, at time.Time) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.now.Before(at) {
+		cancel()
+	}
+	c.deadlines = append(c.deadlines, deadline{at, cancel})
+	return ctx, cancel
+}
+
+// waitFor waits for look to hold.
+func waitFor(t *testing.T, what string, look func() bool) {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if look() {
+			return
+		}
+	}
+	t.Fatalf("waited 30 seconds for %s", what)
+}
