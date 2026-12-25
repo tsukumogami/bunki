@@ -636,10 +636,16 @@ type leasing struct {
 	c      *stopping
 	others string // what else the file holds, a member of the answer
 	until  time.Time
+	hand   bool   // set once a person set the mode to auto by hand
+	silent bool   // set when koto writes the lease and then gives no answer in time
 	then   func() // what happens as koto has answered
 }
 
 func (k *leasing) answer() string {
+	if k.hand {
+		return fmt.Sprintf(`{"v":1,"interactive":false,"because":"hand","record":{"mode":"auto","origin":"hand"},"leases":[{"holder":%q,"kind":"program","expires_at":%q}],"activity":null}`,
+			kotorun.HolderFor("/ws").Arg(), k.until.Format(time.RFC3339Nano))
+	}
 	who, because := "[]", "record"
 	if !k.until.IsZero() {
 		who = fmt.Sprintf(`[{"holder":%q,"kind":"program","expires_at":%q}]`, kotorun.HolderFor("/ws").Arg(), k.until.Format(time.RFC3339Nano))
@@ -655,6 +661,9 @@ func (k *leasing) write(until time.Time) (kotorun.Result, error) {
 	res := kotorun.Result{Stdout: []byte(k.answer())}
 	if k.then != nil {
 		k.then()
+	}
+	if k.silent {
+		return kotorun.Result{}, context.DeadlineExceeded
 	}
 	return res, nil
 }

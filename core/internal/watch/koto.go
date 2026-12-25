@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io/fs"
@@ -83,6 +84,10 @@ type kotoState struct {
 	// waits for, and oldProgram is the file that did.
 	tooOld     bool
 	oldProgram fs.FileInfo
+
+	// leased is koto's last answer to a lease of bunki's on each session that
+	// has one, by the harness's id.
+	leased map[string]waits.Mode
 
 	// out is how many reads haven't come back.
 	out int
@@ -184,6 +189,10 @@ type reading struct {
 type kotoRun struct {
 	at     time.Time
 	cancel context.CancelFunc
+
+	// again is set when a good answer isn't enough, since the run may have
+	// begun before a change that counts as seen.
+	again bool
 }
 
 // SetKoto has the Loop read waits and modes through k for the sessions Show
@@ -193,7 +202,7 @@ func (l *Loop) SetKoto(k Koto) {
 	defer l.mu.Unlock()
 	l.koto = kotoState{
 		Koto: k, spaces: map[string]*showing{}, open: map[string]*showing{}, stops: map[string]*stop{},
-		states: map[string]string{}, moved: map[string]int{}, glances: make(chan struct{}, 4),
+		states: map[string]string{}, moved: map[string]int{}, leased: map[string]waits.Mode{}, glances: make(chan struct{}, 4),
 	}
 }
 
@@ -431,10 +440,14 @@ func (l *Loop) describeKoto(e *store.Session, t tasks.Task) {
 	}
 	late := l.kotoLate()
 	switch {
-	case !s.named || late || s.wait.failed:
+	case !s.named || late:
 		e.WaitAnswer = &pagedata.WaitDoc{Status: pagedata.WaitUnreadable}
 	case k.tooOld:
+		// This goes before a failure from earlier, which isn't tried again
+		// until koto is another file.
 		e.WaitAnswer = &pagedata.WaitDoc{Status: pagedata.WaitUpdateKoto}
+	case s.wait.failed:
+		e.WaitAnswer = &pagedata.WaitDoc{Status: pagedata.WaitUnreadable}
 	case s.answered:
 		doc := s.answer.Doc(l.known.tasks)
 		e.WaitAnswer = &doc
@@ -539,31 +552,63 @@ func (s *stop) moved(k *kotoState, now time.Time) bool {
 }
 
 // startReads starts the reads that are owed to sessions a window shows, as far
-// as there are slots: first those a sign asked for, and among each the newest
-// stops first. The Loop's lock is held.
+// as there are slots: first what a sign or a person who opened the session asks
+// for, then what a window newly shows, each with the newest stops first, and last
+// the failed reads to try again. Those go in the order they fell due, or with
+// very many of them the same few would have every turn. The Loop's lock is held.
 func (l *Loop) startReads(now time.Time) {
 	k := &l.koto
-	var order []*stop
+	type owed struct {
+		*reading
+		stop  *stop
+		start func(*stop)
+	}
+	var order []owed
 	for _, s := range k.stops {
-		if shown, _ := k.shows(s.task); shown && s.named {
-			order = append(order, s)
+		if shown, _ := k.shows(s.task); !shown || !s.named {
+			continue
+		}
+		if s.wait.owed(now) && !k.tooOld {
+			order = append(order, owed{&s.wait, s, l.readWait})
+		}
+		if s.mode.owed(now) && s.moded && (s.mode.due || !k.tooOld) {
+			order = append(order, owed{&s.mode, s, l.readMode})
 		}
 	}
-	slices.SortFunc(order, func(a, b *stop) int {
-		if c := b.record.at.Compare(a.record.at); c != 0 {
+	slices.SortFunc(order, func(a, b owed) int {
+		if c := cmp.Compare(a.rank(), b.rank()); c != 0 {
 			return c
 		}
-		return strings.Compare(a.task.Entry.ID, b.task.Entry.ID)
-	})
-	for _, first := range []bool{true, false} {
-		for _, s := range order {
-			if s.wait.first == first && s.wait.owed(now) && !k.tooOld {
-				l.readWait(s)
-			}
-			if s.mode.first == first && s.mode.owed(now) && s.moded && (s.mode.due || !k.tooOld) {
-				l.readMode(s)
+		if a.rank() == rankRetry {
+			if c := a.next.Compare(b.next); c != 0 {
+				return c
 			}
 		}
+		if c := b.stop.record.at.Compare(a.stop.record.at); c != 0 {
+			return c
+		}
+		return strings.Compare(a.stop.task.Entry.ID, b.stop.task.Entry.ID)
+	})
+	for _, o := range order {
+		o.start(o.stop)
+	}
+}
+
+// The ranks of the reads that are owed: the lowest go first.
+const (
+	rankFirst = iota
+	rankFill
+	rankRetry
+)
+
+func (r *reading) rank() int {
+	switch {
+	case r.first:
+		return rankFirst
+	case r.due:
+		return rankFill
+	default:
+		return rankRetry
 	}
 }
 
@@ -644,7 +689,11 @@ func (l *Loop) startRead(r *reading, kind int, slots chan struct{}, read func(ct
 				return
 			}
 			r.run = nil
-			r.took(l.now(), keep())
+			good := keep()
+			r.took(l.now(), good)
+			if good && run.again {
+				r.due = true
+			}
 			l.publish()
 		}()
 		keep = read(ctx)

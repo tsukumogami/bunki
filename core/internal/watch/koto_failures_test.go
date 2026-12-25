@@ -346,8 +346,13 @@ func TestSignDuringAReadThatFails(t *testing.T) {
 // read, beside a, which it can.
 func thirty(t *testing.T, kind int, more ...string) (c *stopping, bad []string) {
 	t.Helper()
+	return unanswered(t, kind, 30, more...)
+}
+
+func unanswered(t *testing.T, kind, many int, more ...string) (c *stopping, bad []string) {
+	t.Helper()
 	all := append([]string{"/ws:a"}, more...)
-	for i := range 30 {
+	for i := range many {
 		all = append(all, fmt.Sprintf("/ws:n%02d", i))
 		bad = append(bad, fmt.Sprintf("s-n%02d", i))
 	}
@@ -430,6 +435,75 @@ func TestWhatFailuresCost(t *testing.T) {
 	}
 }
 
+// slowly returns a step of one tick in which each read of a kind takes koto that
+// long, and what lets go of the last of them.
+func (c *stopping) slowly(kind int, takes time.Duration) (step, end func()) {
+	type held struct {
+		since   time.Time
+		release func()
+	}
+	var all []held
+	step = func() {
+		c.t.Helper()
+		for len(all) > 0 && c.now().Sub(all[0].since) >= takes {
+			all[0].release()
+			all = all[1:]
+		}
+		c.until("the reads koto ended to be taken in", func() bool {
+			c.Loop.mu.Lock()
+			defer c.Loop.mu.Unlock()
+			return c.Loop.koto.out == c.kotoHeld()
+		})
+		all = append(all, held{c.now(), c.koto.hold(kind)})
+		c.stepWith("koto", Tick)
+	}
+	return step, func() {
+		for _, h := range all {
+			h.release()
+		}
+		c.settle()
+	}
+}
+
+// A hundred modes that fail, and take koto's whole 3 seconds each, need longer
+// for one turn than the 5 minutes after which the first of them is owed again.
+// Each still gets its turn.
+func TestVeryManyFailedReadsTakeTurns(t *testing.T) {
+	const takes, many = 3 * time.Second, 100
+	c, bad := unanswered(t, modeRead, many)
+	c.step(5*time.Second, false)
+	c.shows("/ws")
+	step, end := c.slowly(modeRead, takes)
+	defer end()
+	began, seen, last := c.now(), map[string]int{}, map[string]time.Time{}
+	var longest time.Duration
+	for c.now().Sub(began) < 40*time.Minute {
+		at := c.now()
+		step()
+		c.koto.set(func() {
+			for _, s := range bad {
+				if n := c.koto.modes[s]; n != seen[s] {
+					if n > 1 {
+						longest = max(longest, at.Sub(last[s]))
+					}
+					seen[s], last[s] = n, at
+				}
+			}
+		})
+	}
+	turn := many * (takes + Tick)
+	for _, s := range bad {
+		longest = max(longest, c.now().Sub(last[s]))
+		if seen[s] < 5 {
+			t.Errorf("%s was read %d times in 40 minutes, want 5 at least", s, seen[s])
+		}
+	}
+	if longest > turn+2*takes {
+		t.Errorf("a read waited %v for its turn, want about the %v that all of them take", longest, turn)
+	}
+	t.Logf("a hundred failing modes: each was read again within %v", longest)
+}
+
 // Thirty reads that fail together and take koto's whole 3 seconds each take
 // turns, and leave slots for the page's routes, for a new stop and for a
 // session a person opens.
@@ -443,33 +517,14 @@ func TestFailedReadsTakeTurns(t *testing.T) {
 			c.says(3, "s-o", idleRecord)
 			c.step(5*time.Second, false)
 			c.shows("/ws")
-			type held struct {
-				since   time.Time
-				release func()
-			}
-			var all []held
 			most := 0
+			step, end := c.slowly(kind, takes)
+			defer end()
 			slow := func() {
 				t.Helper()
-				for len(all) > 0 && c.now().Sub(all[0].since) >= takes {
-					all[0].release()
-					all = all[1:]
-				}
-				c.until("the reads koto ended to be taken in", func() bool {
-					c.Loop.mu.Lock()
-					defer c.Loop.mu.Unlock()
-					return c.Loop.koto.out == c.kotoHeld()
-				})
-				all = append(all, held{c.now(), c.koto.hold(kind)})
-				c.stepWith("koto", Tick)
+				step()
 				most = max(most, len(slots))
 			}
-			defer func() {
-				for _, h := range all {
-					h.release()
-				}
-				c.settle()
-			}()
 			for start := c.now(); c.now().Sub(start) < 15*time.Minute; {
 				slow()
 			}
@@ -570,6 +625,37 @@ func TestFailedReadOfAWindowThatLeft(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A clock set back an hour doesn't put a read's next try off by that hour. The
+// session waits on a question, since that mark doesn't go by the clock.
+func TestClockSetBackWithAFailedRead(t *testing.T) {
+	c := newStopping(t, "/ws:a")
+	c.fails(waitRead, "s-a")
+	c.says(1, "s-a", questionRecord)
+	c.shows("/ws")
+	c.passes(3*time.Minute, 5*time.Second)
+	c.wantWait("with koto failing", pagedata.WaitUnreadable)
+	c.jump(-time.Hour)
+	c.broken(false)
+	c.passes(5*time.Minute+5*time.Second, 5*time.Second)
+	c.wantWait("5 minutes after the clock was set back", pagedata.WaitOK)
+}
+
+// A koto found too old is what a session's wait says, also when its own read
+// had failed before that.
+func TestTooOldAfterAFailure(t *testing.T) {
+	c := newStopping(t, "/ws:a", "/ws:b")
+	c.fails(waitRead, "s-a")
+	c.says(1, "s-a", idleRecord)
+	c.says(2, "s-b", busyRecord)
+	c.shows("/ws")
+	c.step(20*time.Second, false)
+	c.wantWait("with its read failed", pagedata.WaitUnreadable)
+	c.koto.set(func() { c.koto.tooOld = true })
+	c.says(2, "s-b", idleRecord)
+	c.step(5*time.Second, false)
+	c.wantWait("with koto found too old by another session's read", pagedata.WaitUpdateKoto)
 }
 
 // With a koto that's too old, nothing is tried again by the clock, not even a

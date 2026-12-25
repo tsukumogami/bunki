@@ -21,9 +21,10 @@ type Leaser interface {
 }
 
 // Leases is k, with the Loop told of each renewal, so that one which changes
-// nothing but the lease's own end sets off no mode read. The lease is in the
-// mode file, so to a look a renewal is a change like any other. The lease's
-// first take and its release still are.
+// nothing but the lease's own end is no sign: it sets off no mode read, and
+// starts no failed read's tries over. The lease is in the mode file, so to a
+// look a renewal is a change like any other. The lease's first take and its
+// release still are.
 func (l *Loop) Leases(k Leaser) Leaser { return leases{k, l} }
 
 type leases struct {
@@ -32,64 +33,114 @@ type leases struct {
 }
 
 func (w leases) Lease(ctx context.Context, id niwarun.SessionID, h kotorun.Holder) (kotorun.Result, error) {
-	s, kept, path := w.l.renewing(id.Arg())
-	if s == nil {
-		return w.Leaser.Lease(ctx, id, h)
-	}
-	var next waits.Mode
-	var file fs.FileInfo
-	renewed := false
-	defer func() { w.l.renewed(s, renewed, next, file) }()
+	r := &renewal{session: id.Arg(), holder: h}
+	w.l.renewing(r)
+	defer w.l.renewed(r)
 
 	res, err := w.Leaser.Lease(ctx, id, h)
 	end := w.l.now()
-	// koto's answer tells of all that decides the mode, so a write that no look
-	// has seen yet shows in it too.
-	next, ok := waits.ModeOf(res, err)
-	if !ok || !next.Renews(kept, h) {
-		return res, err
+	r.mode, r.answered = waits.ModeOf(res, err)
+	if len(r.stops) > 0 {
+		// A file dated after koto had ended holds more than its answer, so it's
+		// left for the next look to find.
+		if file, ok := w.l.glance(r.path); ok && file != nil && !file.ModTime().After(end) {
+			r.file = file
+		}
 	}
-	// A file dated after koto had ended holds more than its answer. One that
-	// something else wrote between koto's own write and its end isn't told
-	// apart: the next renewal's answer, or the release, tells of that.
-	file, ok = w.l.glance(path)
-	renewed = ok && file != nil && !file.ModTime().After(end)
 	return res, err
 }
 
-// renewing is told that a lease on the session is about to be taken. When the
-// Loop holds a mode for it that no sign has moved, it returns the stop, that
-// mode and its file's path, and leaves the file's looks to the renewal until
-// renewed is called.
-func (l *Loop) renewing(session string) (*stop, waits.Mode, string) {
+func (w leases) Release(ctx context.Context, id niwarun.SessionID, h kotorun.Holder) (kotorun.Result, error) {
+	defer func() {
+		w.l.mu.Lock()
+		defer w.l.mu.Unlock()
+		delete(w.l.koto.leased, id.Arg())
+	}()
+	return w.Leaser.Release(ctx, id, h)
+}
+
+// renewal is one lease being taken or renewed.
+type renewal struct {
+	session string
+	holder  kotorun.Holder
+
+	// stops are the session's, one for each of niwa's entries that names it,
+	// and path is the mode file they were last found with.
+	stops []*stop
+	path  string
+
+	// mode is what koto answered, once answered is set. file is the mode file
+	// after that, nil when the renewal can't answer for what's in it.
+	mode     waits.Mode
+	answered bool
+	file     fs.FileInfo
+}
+
+// renewing is told that a lease on r's session is about to be taken. The mode
+// file is left to the renewal until renewed is called.
+func (l *Loop) renewing(r *renewal) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.kotoLate() {
-		return nil, waits.Mode{}, ""
+		return
 	}
 	for _, s := range l.koto.stops {
-		if s.id.Arg() != session || !s.named {
+		if s.id.Arg() != r.session || !s.named || !s.filed {
 			continue
 		}
-		if !s.known || !s.filed || s.mode.due || s.mode.failed || s.mode.run != nil {
-			return nil, waits.Mode{}, ""
+		path := l.koto.modeFile(s.id, s.anchor)
+		if r.path == "" {
+			r.path = path
 		}
-		s.renewing++
-		return s, s.value, l.koto.modeFile(s.id, s.anchor)
+		if path == r.path {
+			s.renewing++
+			r.stops = append(r.stops, s)
+		}
 	}
-	return nil, waits.Mode{}, ""
 }
 
-// renewed is told how the renewal of the lease on s ended. With ok set, value
-// and file take the place of what the Loop held; else the next look finds the
-// file moved.
-func (l *Loop) renewed(s *stop, ok bool, value waits.Mode, file fs.FileInfo) {
+// renewed is told that r ended. For each of the session's stops, either the file
+// as r left it counts as seen, or the next look finds it moved, which is a sign.
+//
+// koto's answer tells of all that decides the mode. So a change that something
+// else wrote before koto wrote the lease shows in the answer and becomes a sign,
+// also when no look has seen it. One written between koto's own write and its end
+// isn't told apart from the lease. While the read is failing, the next try by the
+// clock reads that change, within 5 minutes unless very many reads wait for their
+// turn. Otherwise the next renewal's answer or the release tells of it.
+func (l *Loop) renewed(r *renewal) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	s.renewing--
-	s.renewals++
-	if ok && s.known && !s.mode.due && s.mode.run == nil {
-		s.value, s.file = value, file
+	before := l.koto.leased[r.session]
+	if r.answered && l.koto.leased != nil {
+		l.koto.leased[r.session] = r.mode
+	}
+	for _, s := range r.stops {
+		s.renewing--
+		s.renewals++
+		if r.file == nil {
+			continue
+		}
+		switch {
+		case s.mode.due:
+			// The read that's owed begins after this, so it'll know of it all.
+			s.file = r.file
+		case s.mode.failed:
+			// There may be no mode to compare with, so koto's answer to the
+			// lease before this one stands in. A renewal that koto gave no
+			// answer to is no sign either: a slow koto would have one each time.
+			if r.answered && !r.mode.Renews(before, r.holder) {
+				continue
+			}
+			s.file = r.file
+			if s.mode.run != nil {
+				// This try may have begun before a change that now counts as
+				// seen, so its good answer isn't the last word.
+				s.mode.run.again = true
+			}
+		case s.known && s.mode.run == nil && r.answered && r.mode.Renews(s.value, r.holder):
+			s.value, s.file = r.mode, r.file
+		}
 	}
 }
 

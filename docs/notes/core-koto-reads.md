@@ -233,7 +233,16 @@ session is part of a path only in koto's own form (`waits.Answer.Session`).
   koto's answer to a renewal with the mode the loop holds. When only that
   lease's end differs (`waits.Mode.Renews`), the answer takes the held one's
   place and the file as it is then counts as seen. Anything else is left for the
-  next look to find.
+  next look to find, which is a sign.
+- While the mode's read is failing the loop may hold no mode, so koto's answer
+  is compared with its answer to the lease before (`kotoState.leased`). A renewal
+  is no sign then either: it starts no tries over, and one that got no answer
+  doesn't. koto's answer isn't taken for the mode; the tries go on until one is
+  good. A change something else wrote before koto wrote the lease is a sign. One
+  written between that and koto's end can't be told from the lease, and the next
+  try by the clock reads it; a try already under way then is followed by another
+  read (`kotoRun.again`).
+- Two of niwa's entries can name one session. A renewal is settled for each.
 - A failed read says `unreadable` at once and is tried again 5, 10, 30 and 60
   seconds after each failure in a row, then every 5 minutes until it succeeds
   (`retries`). A sign starts it over from 5 seconds. What another read does
@@ -242,12 +251,14 @@ session is part of a path only in koto's own form (`waits.Answer.Session`).
   minutes, then 12 an hour. `koto_failures_test.go` counts that.
 - An `update_koto` answer isn't a failure. While it holds, no wait is asked and
   no failed mode is tried again, until the program on the search path is another
-  file.
+  file. It's shown for a wait that failed before it too.
 - The loop takes its slots from the routes' own (`WaitSlots`, `ModeSlots`) and
   never waits for one: what finds none free stays owed. Reads that only fill in
   what a window newly shows, and retries, take two wait slots and one mode slot
   at most (`maxFilling`), so a round of retries leaves slots for the routes and
   for a new stop. What a session is owed as a person opens it goes before both.
+  Retries come last, in the order they fell due, so each gets its turn however
+  many there are.
   A read given up on keeps its slot until koto is gone.
 - What a window showed is kept 30 seconds after it left (`lingers`), so a reload
   asks nothing. Meanwhile signs are noted and no read is run.
