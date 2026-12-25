@@ -23,6 +23,10 @@
 # released, for a person to compare. A difference stops nothing: the record's
 # own pull request moves main past the commit it names.
 #
+# The record also lists the niwa commands the run gave, for a person to read.
+# The record is public, so a command that names a folder or a session is
+# refused here: the run writes a placeholder in its place.
+#
 # Nothing in the record is run or used as a pattern: each value has to match a
 # strict form, and one that doesn't is printed with %q.
 #
@@ -63,6 +67,10 @@ plain_form='^([0-9]+)\.([0-9]+)\.([0-9]+)$'
 date_form='^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
 time_form="${date_form%\$}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z\$"
 id_form='^[a-z0-9]+(-[a-z0-9]+)*$'
+# A niwa command between backquotes, with no slash, and so no folder, in it.
+# shellcheck disable=SC2016 # the backquotes are the record's own
+command_form='^`niwa( [A-Za-z0-9<>=_.-]+)+`$'
+session_form='[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-'
 
 usage() {
   printf 'check-window-record: %s\n' "$1" >&2
@@ -213,7 +221,7 @@ show() {
 
 run="scripts/hand-run.sh $version"
 if ! has "$list"; then
-  refuse "there's no %s%s, so nothing says which steps are done by hand" "$list" "$where"
+  refuse "there's no %s%s, so nothing says which steps are done by hand. Bring the file back, or release a commit that has it." "$list" "$where"
   exit 1
 fi
 if ! has "$record"; then
@@ -226,7 +234,7 @@ hands=$(show "$list" | awk '
   /^#/ { id = ($0 ~ /^### /) ? substr($0, 5) : "" }
   /^- hand:/ && id != "" { print id }')
 if [ -z "$hands" ]; then
-  refuse "%s gives no entry a \"hand:\" line, so the record can't be held to it" "$list"
+  refuse "%s gives no entry a \"hand:\" line, so the record can't be held to it. Put back the \"- hand:\" lines it had." "$list"
 fi
 
 # among <word> <list>: word is one of the list's lines.
@@ -276,7 +284,7 @@ set_key() {
     fi
     return
   done
-  refuse "%s:%s: %q is no key of the record" "$record" "$1" "$2"
+  refuse "%s:%s: %q is no key of the record. Take the line out, or run %s again." "$record" "$1" "$2" "$run"
 }
 
 waiver_lines="waived for bunki
@@ -304,7 +312,7 @@ end_result() {
   if [ -z "$waived" ]; then
     refuse "%s:%s: %s failed and isn't waived. Fix what it found and run %s again, or have the owner waive it under its line." "$record" "$result_line" "$result" "$run"
   elif [ -n "$lacks" ]; then
-    refuse "%s:%s: %s failed and its waiver isn't whole: it lacks %s" "$record" "$result_line" "$result" "$lacks"
+    refuse "%s:%s: %s failed and its waiver isn't whole: it lacks %s. Add each as a line, \"  - <name>: <text>\", under the result." "$record" "$result_line" "$result" "$lacks"
   fi
 }
 
@@ -314,15 +322,15 @@ waiver() {
   name=${2%%:*}
   value=${2#*: }
   if [ "$name" = "$2" ] || [ "$value" = "$2" ] || ! among "$name" "$waiver_lines"; then
-    refuse "%s:%s: this isn't a line of a waiver: %q" "$record" "$1" "$2"
+    refuse "%s:%s: this isn't a line of a waiver: %q. Take it out, or start it with one of these and a colon: %s." "$record" "$1" "$2" "${waiver_lines//$'\n'/, }"
     return
   fi
   if [ -z "$result" ] || [ "$failed" -eq 0 ]; then
-    refuse "%s:%s: a waiver stands under a failed result, and this one doesn't" "$record" "$1"
+    refuse "%s:%s: a waiver stands under a failed result, and this one doesn't. Move it there, or take it out." "$record" "$1"
     return
   fi
   if among "$name" "$waived"; then
-    refuse "%s:%s: \"%s\" is there twice under %s" "$record" "$1" "$name" "$result"
+    refuse "%s:%s: \"%s\" is there twice under %s. Keep one of the two." "$record" "$1" "$name" "$result"
     return
   fi
   waived="$waived$name
@@ -330,19 +338,19 @@ waiver() {
   case $name in
     "waived for bunki")
       if ! [[ "$value" =~ $version_form ]]; then
-        refuse "%s:%s: \"%s\" isn't a version: %q" "$record" "$1" "$name" "$value"
+        refuse "%s:%s: \"%s\" isn't a version: %q. Write the version the owner waived it for." "$record" "$1" "$name" "$value"
       elif [ "$value" != "$version" ]; then
         refuse "%s:%s: the waiver of %s is for bunki %s, not %s. The owner waives a failed step for one version at a time." "$record" "$1" "$result" "$value" "$version"
       fi
       ;;
     "waived on")
       if ! [[ "$value" =~ $date_form ]]; then
-        refuse "%s:%s: \"%s\" isn't a date, <year>-<month>-<day>: %q" "$record" "$1" "$name" "$value"
+        refuse "%s:%s: \"%s\" isn't a date, <year>-<month>-<day>: %q. Write the day the owner waived it." "$record" "$1" "$name" "$value"
       fi
       ;;
     *)
       if ! [[ "$value" =~ [^[:space:]] ]]; then
-        refuse "%s:%s: \"%s\" says nothing" "$record" "$1" "$name"
+        refuse "%s:%s: \"%s\" says nothing. Write it out, from what the owner said." "$record" "$1" "$name"
       fi
       ;;
   esac
@@ -359,7 +367,7 @@ read_result() {
   outcome=${2#*: }
   if [ "$id" = "$2" ] || ! [[ "$id" =~ $id_form ]] ||
     ! { [ "$outcome" = pass ] || [[ "$outcome" =~ ^fail\ \(.+\)$ ]]; }; then
-    refuse "%s:%s: this isn't a result, <id>: pass or <id>: fail (<what was missing>): %q" "$record" "$1" "$2"
+    refuse "%s:%s: this isn't a result, <id>: pass or <id>: fail (<what was missing>): %q. Run %s again rather than writing it by hand." "$record" "$1" "$2" "$run"
     return
   fi
   result=$id
@@ -377,38 +385,56 @@ read_result() {
   fi
 }
 
-in_results=0
+commands=0
+# read_command <line number> <text>
+read_command() {
+  commands=$((commands + 1))
+  if ! [[ "$2" =~ $command_form ]] || [[ "$2" =~ $session_form ]]; then
+    refuse "%s:%s: this isn't a niwa command with a placeholder for each folder and session: %q. Run %s again rather than writing it by hand." "$record" "$1" "$2" "$run"
+  fi
+}
+
+section=""  # the "## " heading being read: "", Commands or Results
+sections="" # those met so far
 n=0
 text=$(show "$record")
 while IFS= read -r line; do
   n=$((n + 1))
   case $line in
-    "## Results")
-      if [ "$in_results" -eq 1 ]; then
-        refuse "%s:%s: a second \"## Results\"" "$record" "$n"
+    "## Commands" | "## Results")
+      section=${line#"## "}
+      if among "$section" "$sections"; then
+        refuse "%s:%s: a second \"%s\". Run %s again, or take out the one it didn't write." "$record" "$n" "$line" "$run"
       fi
-      in_results=1
+      sections="$sections$section
+"
       ;;
     "- "*)
       line=${line#- }
-      if [ "$in_results" -eq 1 ]; then
+      if [ "$section" = Results ]; then
         read_result "$n" "$line"
+      elif [ "$section" = Commands ]; then
+        read_command "$n" "$line"
       elif [ "${line#*: }" = "$line" ]; then
-        refuse "%s:%s: this isn't a key and its value: %q" "$record" "$n" "$line"
+        refuse "%s:%s: this isn't a key and its value: %q. Take the line out, or run %s again." "$record" "$n" "$line" "$run"
       else
         set_key "$n" "${line%%: *}" "${line#*: }"
       fi
       ;;
     "  - "*) waiver "$n" "${line#  - }" ;;
     *[![:space:]]*)
-      # The title and the sentence under it stand ahead of the results.
-      if [ "$in_results" -eq 1 ]; then
-        refuse "%s:%s: only results and waivers stand under \"## Results\": %q" "$record" "$n" "$line"
+      # The title and the sentences under it and under "## Commands" stand
+      # ahead of the results.
+      if [ "$section" = Results ]; then
+        refuse "%s:%s: only results and waivers stand under \"## Results\": %q. Take the line out." "$record" "$n" "$line"
       fi
       ;;
   esac
 done <<<"$text"
 end_result
+if [ "$commands" -eq 0 ]; then
+  refuse "%s lists no niwa command under \"## Commands\". Run %s again." "$record" "$run"
+fi
 
 for i in "${!keys[@]}"; do
   if [ -z "${seen[$i]}" ]; then

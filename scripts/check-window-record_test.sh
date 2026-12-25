@@ -146,6 +146,15 @@ Written by scripts/hand-run.sh.
 - claude code: 2.1.300
 - bunki: 0.12.0
 
+## Commands
+
+Every niwa command of the run, with a placeholder for each folder and session.
+
+- `niwa --version`
+- `niwa authority check --json --session <session id> -C <folder>`
+- `niwa dispatch --detach --keep-alive=false --environment - --name <session name> -- <first prompt>`
+- `niwa retask --json -- <session id> RUN 1`
+
 ## Results
 
 - send-a-message: pass
@@ -232,11 +241,11 @@ rm "$d/docs/window-hand-run.md"
 expect "no record" 1 "no docs/window-hand-run\.md: .*scripts/hand-run\.sh 0\.12\.0" "$d" 0.12.0
 d=$(fresh)
 rm "$d/docs/window-list.md"
-expect "no list" 1 "no docs/window-list\.md" "$d" 0.12.0
+expect "no list" 1 "no docs/window-list\.md, .*\. Bring the file back, or release a commit that has it\.$" "$d" 0.12.0
 d=$(fresh)
 grep -v '^- hand:' "$d/docs/window-list.md" >"$d/edited"
 mv "$d/edited" "$d/docs/window-list.md"
-expect "a list with no hand step" 1 'gives no entry a "hand:" line' "$d" 0.12.0
+expect "a list with no hand step" 1 'gives no entry a "hand:" line, .*\. Put back the "- hand:" lines it had\.$' "$d" 0.12.0
 
 # The keys.
 for key in "date" "bunki commit" niwa koto shirabe "claude code" bunki; do
@@ -264,7 +273,7 @@ d=$(fresh)
 edit "$d" 's/^- koto: .*/&%- niwo: 1.2.3/'
 tr '%' '\n' <"$d/docs/window-hand-run.md" >"$d/edited"
 mv "$d/edited" "$d/docs/window-hand-run.md"
-expect "a key the record doesn't have" 1 "niwo is no key of the record" "$d" 0.12.0
+expect "a key the record doesn't have" 1 "niwo is no key of the record\. Take the line out, or run scripts/hand-run\.sh" "$d" 0.12.0
 
 # Text a shell would run is refused, printed quoted, and never run: each of
 # these would leave a file named ran.
@@ -431,22 +440,55 @@ for i in "${!waiver[@]}"; do
   for j in "${!waiver[@]}"; do
     [ "$i" -eq "$j" ] || add "$d" "${waiver[$j]}"
   done
-  expect "a waiver with no \"$name\" line" 1 "remove-a-session failed and its waiver isn't whole: it lacks $name$" "$d" 0.12.0
+  expect "a waiver with no \"$name\" line" 1 "remove-a-session failed and its waiver isn't whole: it lacks $name\. Add each as a line" "$d" 0.12.0
   d=$(failing)
   add "$d" "${waiver[@]}" "${waiver[$i]}"
-  expect "a waiver with \"$name\" twice" 1 "\"$name\" is there twice under remove-a-session" "$d" 0.12.0
+  expect "a waiver with \"$name\" twice" 1 "\"$name\" is there twice under remove-a-session\. Keep one of the two\.$" "$d" 0.12.0
   d=$(failing)
   for j in "${!waiver[@]}"; do
     if [ "$i" -eq "$j" ]; then add "$d" "  - $name:  "; else add "$d" "${waiver[$j]}"; fi
   done
-  expect "a waiver whose \"$name\" says nothing" 1 "\"$name\" (says nothing|isn't a )" "$d" 0.12.0
+  expect "a waiver whose \"$name\" says nothing" 1 "\"$name\" (says nothing|isn't a .*)\. Write (it|the) " "$d" 0.12.0
 done
 d=$(fresh)
 add "$d" "${waiver[@]}"
-expect "a waiver under a step that passed" 1 "a waiver stands under a failed result" "$d" 0.12.0
+expect "a waiver under a step that passed" 1 "a waiver stands under a failed result, .*\. Move it there, or take it out\.$" "$d" 0.12.0
 d=$(failing)
 add "$d" "${waiver[@]}" "  - because: it's small"
-expect "a line that's no part of a waiver" 1 "this isn't a line of a waiver" "$d" 0.12.0
+expect "a line that's no part of a waiver" 1 "this isn't a line of a waiver: .*\. Take it out, or start it with one of these and a colon: waived for bunki, fails, means, waived by, waived on\.$" "$d" 0.12.0
+
+# The commands the run gave niwa: every one is there, and none names a folder
+# or a session, since the record is public.
+d=$(fresh)
+edit "$d" '/^- `niwa/d'
+expect "a record with no command" 1 "lists no niwa command under \"## Commands\"\. Run scripts/hand-run\.sh 0\.12\.0 again" "$d" 0.12.0
+d=$(fresh)
+edit "$d" '/^## Commands$/,/^- `niwa retask/d'
+expect "a record with no such section" 1 "lists no niwa command under \"## Commands\"" "$d" 0.12.0
+d=$(fresh)
+add "$d" "" "## Commands" "" "- \`niwa --version\`"
+expect "a second section of commands" 1 ":[0-9]+: a second \"## Commands\"\. Run scripts/hand-run\.sh" "$d" 0.12.0
+# shellcheck disable=SC2016 # nothing here may expand, now or in the check
+for bad in \
+  '`niwa authority check -C /home/someone/work`' \
+  '`niwa authority check -C ~/work`' \
+  '`niwa stop --json -- 01234567-89ab-cdef-0123-456789abcdef`' \
+  '`niwa stop --json -- 01234567-89AB-CDEF-0123-456789ABCDEF`' \
+  '`niwa`' \
+  'niwa --version' \
+  '`koto version`' \
+  '`niwa --version; touch ran`' \
+  '`niwa $(touch ran)`' \
+  'all of them'; do
+  d=$(fresh)
+  { sed -n '1,/^- `niwa --version/p' "$d/docs/window-hand-run.md"; printf -- '- %s\n' "$bad"; sed '1,/^- `niwa --version/d' "$d/docs/window-hand-run.md"; } >"$d/edited"
+  mv "$d/edited" "$d/docs/window-hand-run.md"
+  expect "the command $bad" 1 ":[0-9]+: this isn't a niwa command with a placeholder .*Run scripts/hand-run\.sh 0\.12\.0 again" "$d" 0.12.0
+  if [ "$(wc -l <<<"$out")" -ne 1 ]; then
+    fail "the command $bad is refused for other reasons too: $out"
+  fi
+  [ ! -e "$d/ran" ] || fail "the command $bad was run"
+done
 
 # Copies of the script with the table changed as somebody would change it.
 # copy <name> <sed expression>: the changed copy is the one checked from here.
