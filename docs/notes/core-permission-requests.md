@@ -144,13 +144,17 @@ count; one inside that gap changes nothing, but a permission wait there still
 starts the count again. Readings can come out of order, when one read is held
 up while a later one finishes: one that started before the newest taken never
 counts, and a late permission wait starts the count again unless it started
-before the last reading that counted. One reading out of `waiting`
+before the last reading that counted. A wait that's still held up when the
+second miss comes can't: the card closes, though that wait started between the
+two. One reading out of `waiting`
 marks the request ended in the session, and an answer to it is then
-refused as ended, with nothing written to the hook and no line; two in a row with no permission
+refused as ended, with nothing written to the hook and no line. A permission
+wait that starts the count again clears the mark too, so a card that stays on
+the page takes an answer (bunki#333). Two in a row with no permission
 wait, an unreadable reading counting, close the card and the hook's
 connection unanswered. A second connection for a held session is closed
-unanswered unless the held request is marked ended; then it replaces it,
-closing the old connection unanswered. A request that ends leaves one line
+unanswered unless the held request is marked ended at that moment; then it
+replaces it, closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
 `outcome` `allowed`, `denied`, `declined`, `ended_in_session` or, for a question,
 `answered`, and time; three more outcomes, `refused` with a `reason`,

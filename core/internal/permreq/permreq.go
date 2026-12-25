@@ -18,7 +18,8 @@
 // reading that counted: one reading out of waiting marks the request ended
 // in the session, and two in a row with no permission wait close the card
 // and its connection unanswered. A reading with a permission wait sets the
-// count back to none, inside that gap too. An unreadable reading counts
+// count back to none and clears the mark, inside that gap too, so a card that
+// stays on the page can be answered. An unreadable reading counts
 // toward the two but marks nothing ended. Readings can be handed over out of
 // order, when one read is held up while a later one finishes: one that
 // started before the newest taken never counts toward the two, and a
@@ -104,7 +105,10 @@ const (
 	maxLines     = 200
 	maxLineTasks = MaxOpen * 4
 	// closeMisses is how many readings in a row with no permission wait
-	// close a held request's card.
+	// close a held request's card. Observe's rule for a late permission wait
+	// is exact only while this is two: it compares the wait with the last
+	// miss that counted, and with more, a wait that started between two
+	// earlier misses would have to take back only the ones before it.
 	closeMisses = 2
 	// ReadingGap is how far apart the readings that count for a held
 	// request must start: the first at least this long after its card was
@@ -174,8 +178,10 @@ type request struct {
 	// handed is when Card first handed the request out; readings started
 	// before it don't count.
 	handed time.Time
-	// ended is set once a reading saw the session's record out of
-	// waiting, so a new request for the session may replace this one.
+	// ended is set once a counted reading saw the session's record out of
+	// waiting, and cleared when a permission wait sets misses back. While
+	// it's set, an answer is refused and a new request for the session may
+	// replace this one.
 	ended bool
 	// misses counts the readings in a row with no permission wait.
 	misses int
@@ -531,11 +537,11 @@ func lineID(l line) string { return "request-" + l.id }
 // neither is another wait or one bunki couldn't read. A reading out of
 // waiting that started after the session's request was handed back forgets
 // why. For a request held for the session, a reading with a permission wait
-// sets its misses back to none, unless it started before the last that
-// counted. Any other reading counts only when it started no earlier than the
-// newest taken, and at least ReadingGap after the card was first handed out
-// and after the last reading that counted; one that doesn't count marks and
-// closes nothing.
+// sets its misses back to none and clears its ended mark, unless it started
+// before the last that counted. Any other reading counts only when it started
+// no earlier than the newest taken, and at least ReadingGap after the card was
+// first handed out and after the last reading that counted; one that doesn't
+// count marks and closes nothing.
 // A counted reading out of waiting marks the request ended in the session,
 // and the second counted reading in a row without a permission wait closes
 // its card and its connection unanswered.
@@ -557,8 +563,9 @@ func (t *Table) Observe(sessionID string, at time.Time, permission, out bool) {
 	if permission {
 		// A late wait still breaks the row when it started after the miss
 		// that counted: dropping it would close the card one reading early.
+		// The request still waits, so its card takes an answer again.
 		if !at.Before(r.counted) {
-			r.misses = 0
+			r.ended, r.misses = false, 0
 		}
 		t.mu.Unlock()
 		return
