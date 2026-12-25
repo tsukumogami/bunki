@@ -1053,24 +1053,24 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             removal={removal}
             presenceFailed={presenceFailed}
             card={
-                carded ? (
-                  <>
-                    {/* First, so a question that comes or goes can't put Allow once under the pointer. */}
-                    {conversation?.card !== undefined && (
-                      <CardPlace key={conversation.card.id}>
-                        <PermissionCard
-                          taskId={selected}
-                          card={conversation.card}
-                          fetchFn={fetchFn}
-                          onRefused={onRefused}
-                          onAnswered={started}
-                        />
-                      </CardPlace>
-                    )}
-                    <QuestionSlot question={question} onAnswer={(id, reply) => replyTo(selected, id, reply)} />
-                    {noticed !== undefined && <HandOffNotice notice={noticed} />}
-                  </>
-                ) : undefined
+              carded ? (
+                <>
+                  {/* First, so a question that comes or goes can't put Allow once under the pointer. */}
+                  {conversation?.card !== undefined && (
+                    <CardPlace key={conversation.card.id}>
+                      <PermissionCard
+                        taskId={selected}
+                        card={conversation.card}
+                        fetchFn={fetchFn}
+                        onRefused={onRefused}
+                        onAnswered={started}
+                      />
+                    </CardPlace>
+                  )}
+                  <QuestionSlot question={question} onAnswer={(id, reply) => replyTo(selected, id, reply)} />
+                  {noticed !== undefined && <HandOffNotice notice={noticed} />}
+                </>
+              ) : undefined
             }
             footer={
               <MessageBox
