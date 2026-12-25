@@ -370,7 +370,7 @@ d=$(fresh)
 now 2026-12-20T09:25:00Z
 expect "a record 5 minutes ahead of the clock" 0 "$covers" "$d" 0.12.0
 now 2026-12-20T09:24:59Z
-expect "a record further ahead" 1 "done at 2026-12-20T09:30:00Z, and it's 2026-12-20T09:24:59Z now: a record from the future would never be too old\. .*scripts/hand-run\.sh" "$d" 0.12.0
+expect "a record further ahead" 1 "done at 2026-12-20T09:30:00Z, and it's 2026-12-20T09:24:59Z now: a record dated ahead would pass for longer than 7 days\. .*scripts/hand-run\.sh" "$d" 0.12.0
 now 2026-12-22T09:30:00Z
 
 # Every reason is printed, not only the first.

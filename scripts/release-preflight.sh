@@ -28,7 +28,7 @@
 # Usage: RELEASE_VERSION=<version> [RELEASE_COMMIT=<commit>]
 #   scripts/release-preflight.sh (from the repository root)
 #   <version> has no leading v
-# Exit: 0 ready; 1 a check failed (each printed). Needs gh, git and awk.
+# Exit: 0 ready; 1 a check failed (each printed). Needs gh, git, awk and date.
 set -euo pipefail
 
 fail=0

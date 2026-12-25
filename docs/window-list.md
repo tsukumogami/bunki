@@ -154,7 +154,7 @@ Space. Outside a field, Escape goes back to the summary of every session; while 
 to remove a session, Escape cancels that and Tab keeps to its two answers.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
-- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" a12678a103c9
+- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" df9ece38ebae
 - test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area" f5dd756e2d83
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" db4c35f9dca7
 - test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
@@ -283,7 +283,7 @@ nothing under it waiting on a person, shows the last line it wrote.
 - test: `ui/test/home.test.tsx` "the home view shows each session at its turn with its closing message's last line, read again on each tick" b5a7e907e70c
 - test: `ui/test/home.test.tsx` "the home view lists under Turn ended only a top whose wait is the person's turn or can't be told yet" 14372d872ddb
 - test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
-- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" a12678a103c9
+- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" df9ece38ebae
 - test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 50b6bfe40396
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f6f48fafe584
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 10fe913205d0
@@ -584,6 +584,23 @@ taken back.
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 8f1ef0671880
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 8863f2dc03e6
 
+### keep-unsent-text
+
+Type to a session without sending, open another session or go home, and the text is still in its
+message box on coming back, each session with its own, until the page is loaded again. Text that
+bunki handed back or couldn't send comes back with the reason, and while a message is on its way
+its text can't be sent a second time.
+
+- test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after the person opens another session and comes back" 044ba4bd43f9
+- test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after Overview" 07c7d8be0001
+- test: `ui/test/home.test.tsx` "text typed and not sent is kept after going home by each of the three ways and selecting the session again" 130d8897eab2
+- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" df9ece38ebae
+- test: `ui/test/drafts.test.tsx` "sending clears only its own session's text, whenever its answer comes" 58de0c15f3bc
+- test: `ui/test/drafts.test.tsx` "a handed-back message whose answer comes after the person left goes into its own session's text" b024e0f63c2c
+- test: `ui/test/drafts.test.tsx` "handed-back text comes back with its warning, also once another message was delivered" 3741e70a78a0
+- test: `ui/test/drafts.test.tsx` "two texts in one box each keep their warning, whichever came first" 8498b62d75e5
+- test: `ui/test/drafts.test.tsx` "a session opened again while its send is on its way doesn't offer the text to be sent again" 1eec6d15b659
+
 ### remove-a-session
 
 Remove a session from the window after confirming it, or change your mind and keep it; a double
@@ -619,6 +636,7 @@ later.
 - test: `ui/test/permission.test.tsx` "Deny on a shortened card posts deny without Show all" 8cdf8121f221
 - test: `core/internal/permreq/permreq_test.go` "TestAnswerNotDelivered" 2c3ad07208d1
 - test: `core/internal/api/requests_test.go` "TestAnswerOutcomes" ae46a3e9f819
+- test: `core/internal/permreq/reopened_test.go` "TestCardAnswerAfterReadings" f936d1d85261
 - hand: Ask the session for a command that needs permission and allow it, then ask for another
   and deny it. Passes when neither runs before its answer, the allowed one then runs, and the
   denied one never does and its turn ends. Hosted tests can't show it: they raise the request

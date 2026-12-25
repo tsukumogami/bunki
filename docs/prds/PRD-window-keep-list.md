@@ -164,7 +164,7 @@ started the session.
   shirabe than the record names is a warning and refuses nothing. For the four tools, newest
   means the latest published release that isn't a draft or a prerelease, not what is
   installed. A patch version never counts. A record dated more than five minutes ahead is
-  refused too, since it would never grow old.
+  refused too, since it would pass for longer than 7 days.
 - **R20.** A release is refused when Claude Code's newest version can't be read, or when the
   record is missing or can't be read. When niwa's, koto's or shirabe's newest can't be read,
   the check warns that it couldn't be.

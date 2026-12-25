@@ -46,8 +46,10 @@ shirabe|tsukumogami/shirabe|warn
 claude code|anthropics/claude-code|stop
 bunki||stop
 '
-# Days after which a record is too old. 0 turns the limit off. The pages name
-# the number too: search for "7 days" when it changes.
+# Days after which a record is too old. 0 turns the limit off. The pages, the
+# workflow, this script and its test state the limit too. When it changes,
+# search the repository for "7 days", "days old", "a week" and "max_age_days":
+# each finds places the others miss, such as a number that ends its line.
 max_age_days=7
 
 list=docs/window-list.md
@@ -456,7 +458,7 @@ if [ "$max_age_days" -gt 0 ] && [ -n "${values[0]}" ]; then
   if [ "$age" -gt $((max_age_days * 86400)) ]; then
     refuse "the hand part was done at %s, more than %s days ago, and that's the limit. Have an agent session run %s, and merge the record." "${values[0]}" "$max_age_days" "$run"
   elif [ "$age" -lt "-$max_ahead_seconds" ]; then
-    refuse "the record says the hand part was done at %s, and it's %s now: a record from the future would never be too old. Check this machine's clock, or have an agent session run %s, and merge the record." "${values[0]}" "$now" "$run"
+    refuse "the record says the hand part was done at %s, and it's %s now: a record dated ahead would pass for longer than %s days. Check this machine's clock, or have an agent session run %s, and merge the record." "${values[0]}" "$now" "$max_age_days" "$run"
   fi
 fi
 

@@ -328,10 +328,10 @@ The entries are the groups and ids below. **Bold** ones carry a hand step.
 | The session list | **see-workspace-sessions**, see-who-started-whom, switch-to-flat-list, fold-a-branch, **tell-session-state**, see-what-it-waits-for, spot-a-stuck-session, recognise-by-name-and-age, see-home-summary, told-what-cannot-be-read |
 | What waits on the person | see-what-waits-on-me, read-a-need-in-full, see-which-need-blocks, get-notified, open-from-notification, sessions-know-i-am-here |
 | Reading a conversation | **read-a-conversation**, read-back-to-the-start, read-formatted-messages, show-tool-calls, **follow-workflow-steps**, told-why-nothing-shows, stay-up-to-date, told-when-out-of-date |
-| Acting on a session | **send-a-message**, **hold-a-message**, **interrupt-a-session**, told-why-not-sent, **remove-a-session**, **answer-a-permission-request**, read-what-is-asked, answer-only-on-purpose, **decline-with-a-message**, **answer-in-the-terminal**, **keep-sessions-after-quitting** |
+| Acting on a session | **send-a-message**, **hold-a-message**, **interrupt-a-session**, told-why-not-sent, keep-unsent-text, **remove-a-session**, **answer-a-permission-request**, read-what-is-asked, answer-only-on-purpose, **decline-with-a-message**, **answer-in-the-terminal**, **keep-sessions-after-quitting** |
 | Starting work | **start-a-session**, **choose-how-it-runs**, keep-a-draft, read-start-warnings, start-in-another-workspace, make-a-workspace, settle-an-unfinished-workspace |
 
-That's 54 entries, 14 of them with a hand step. Walking the window while writing the list
+That's 55 entries, 14 of them with a hand step. Walking the window while writing the list
 added `use-the-macos-menu` and `settle-an-unfinished-workspace`. An entry is left out only when the
 window doesn't do it.
 
@@ -631,7 +631,7 @@ max_age_days=7
   exactly 7 days old passes. `date` gives the time now and `awk` turns both times into
   seconds, since GNU's and macOS's `date` read a time in different ways. The caller can't set
   the time now. A record dated more than five minutes ahead is a refusal, because it would
-  never grow old; five minutes allows for two clocks that differ.
+  pass for longer than 7 days; five minutes allows for two clocks that differ.
 - A pass prints the commit the record was made on and the one being released: the commit
   given, or the work tree's `HEAD`.
 - A missing file, a key that is missing, repeated or not in its form, or a result for an id

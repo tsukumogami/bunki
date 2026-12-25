@@ -35,7 +35,7 @@ the release when:
   `docs/window-list.md` has no result or a failed one the owner hasn't waived
   for this version;
 - the hand run was more than 7 days ago, or the record's time is more than five
-  minutes ahead, since such a record would never grow old;
+  minutes ahead, since such a record would pass for longer than 7 days;
 - it was made for an older minor version of bunki than this release;
 - it was made on an older minor version of Claude Code than the newest, or the
   newest can't be read.
