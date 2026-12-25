@@ -20,7 +20,8 @@ Active
 bunki's repository gains one list of everything a person can see and do in the window on a
 niwa session, each item naming the check that proves it. A pull request that breaks a
 proof, or changes one without a look at the list, fails. A release is refused until an agent
-session has run the hand steps on current versions of niwa, koto, shirabe and Claude Code.
+session has run the hand steps for its minor version of bunki, on the latest minor version of
+Claude Code and at most 7 days before. A newer niwa, koto or shirabe is a warning.
 
 Nothing that ships changes: no page, desktop or bunki-core code. A defect found on the way
 is reported, not fixed.
@@ -96,23 +97,24 @@ on a session", and the tests that already cover it.
       to run or edit. A record value holding shell text, such as a command substitution, is
       refused and printed quoted, and nothing in it runs.
 - [ ] For each of niwa, koto, shirabe, Claude Code and bunki, a record one minor version
-      behind exits 1, and the message names the tool, both versions and the hand-run command.
-      A record behind by a patch only, or newer, passes. Numbers compare as numbers, so 0.9
-      is behind 0.10. A record made for bunki 0.12.0 lets 0.12.0 and 0.12.1 through, and
+      behind is reported as the tool's row in the policy table says, and the message names the
+      tool, both versions and the hand-run command. Step 4 sets which rows stop a release and
+      which warn. A record behind by a patch only, or newer, passes. Numbers compare as numbers,
+      so 0.9 is behind 0.10. A record made for bunki 0.12.0 lets 0.12.0 and 0.12.1 through, and
       refuses 0.13.0 and 0.13.0-rc.1.
 - [ ] When the newest version of niwa, koto, shirabe or Claude Code can't be read (`gh` fails,
-      or lists no plain version), the script exits 1 and says which one. Drafts and
-      prereleases are passed over, and the highest version wins even when a patch to an older
-      minor version was published after it.
+      or lists no plain version), the script says which one, and stops or warns as its row says.
+      Drafts and prereleases are passed over, and the highest version wins even when a patch to
+      an older minor version was published after it.
 - [ ] A hand step in the list with no result in the record exits 1 and names the entry, and so
       does a result for an id that has no hand step. A failed result passes only with all
       five waiver lines and a waiver for exactly the version given; one missing any line, or
       made for another version, is refused and says so. An entry with only an `eye:` line
       asks for no result.
-- [ ] All five rows of the policy table at the top of the script say `stop`, and the age limit
-      beside it is 0, so an old record on current versions passes. In a copy with only
-      niwa's row changed to `warn`, a record behind on niwa prints the warning and exits 0.
-      In a copy with only the age limit set, that old record is refused.
+- [ ] The policy table and the age limit at the top of the script are the one place that says
+      what stops a release. In a copy where a row says `warn`, a record behind on that tool
+      prints the warning and exits 0; where it says `stop`, it exits 1. A record older than the
+      limit is refused. The rows and the limit a release is held to are step 4's.
 - [ ] Given a commit, the script reads the list and the record at that commit, even when the
       working tree's copies differ. A commit the clone doesn't have exits 1 and says to
       fetch. No version, a version or commit not in its form, or a missing program exits 2.
@@ -279,9 +281,10 @@ where Step 1's don't.
 
 ### Step 3: one command takes a real session through every hand step, removes it and writes the record
 
-**Goal**: An agent session preparing a release runs `scripts/hand-run.sh <version>` and, within
-ten minutes and with no screen, has bunki-core tried against real niwa, koto and Claude Code
-and `docs/window-hand-run.md` written. The list's fourteen hand entries each get a result, and
+**Goal**: An agent session preparing a release runs `scripts/hand-run.sh <version>` and, with no
+screen, has bunki-core tried against real niwa, koto and Claude Code and
+`docs/window-hand-run.md` written. That takes up to five minutes for the checks and the build,
+then up to ten from the dispatch, removal included, so fifteen at most. The list's fourteen hand entries each get a result, and
 the one session the command started is gone. One real dispatch and removal, timed before this
 step, fits the design's split of seven minutes for the steps and three for removal, so the
 split stands. This step builds the command and proves it against the stand-in niwa; the first
@@ -557,7 +560,135 @@ list), `CLAUDE.md` for any command CI gains, `docs/notes/` for the notes on the 
 
 ### Step 4: a releaser and a contributor are told the rule where they already look
 
-`scripts/release-preflight.sh` refuses at the released commit before a draft exists when the record is missing or behind, and `CLAUDE.md`'s rules, `docs/notes/releases.md`, the release page and the walk page say how an item is changed, who runs the hand part and how the owner waives a failed step.
+**Goal**: Someone cutting a release learns on their own machine, before a draft release exists, that
+the hand part is missing, more than 7 days old, or done for an older minor version of bunki or on
+an older one of Claude Code. A newer niwa, koto or shirabe is a warning and holds nothing up: each
+ships a minor version every few days, and a record at most a week old has met a recent one. Someone
+changing the window reads, in the rules they already follow, that the list's entry changes in the
+same pull request. No page code and no behaviour of the window changes.
+
+**Acceptance Criteria**:
+
+What stops a release and what warns:
+
+- [ ] In the policy table of `scripts/check-window-record.sh`, `claude code` and `bunki` say `stop`;
+      `niwa`, `koto` and `shirabe` say `warn`. The age limit beside it is 7 days. The table and the
+      limit are still the one place a change of rule is made.
+- [ ] A record made for an older minor version of bunki than the release exits 1, and so does one
+      made on an older minor version of Claude Code than the latest release. Each message names the
+      tool, both versions and the hand-run command.
+- [ ] A newer minor version of niwa, koto or shirabe than the record names prints a warning that
+      names the tool and both versions, and the exit is 0. Each of the three has its own test.
+- [ ] A patch version never counts, for any of the five. 0.13.2 passes on a record made for 0.13.0.
+      A Claude Code patch newer than the record's passes and prints no warning.
+- [ ] When Claude Code's latest version can't be read, the check exits 1 and says so. When niwa's,
+      koto's or shirabe's can't, it warns that the version couldn't be read, so nobody takes it for
+      up to date, and exits 0.
+- [ ] A missing record exits 1, and so does one that can't be parsed.
+
+The record's age:
+
+- [ ] The record's `date` is a UTC time to the second, `2027-01-12T09:30:00Z`, written by the hand
+      run when its steps are over. No record is committed yet, so the check reads only this form and
+      refuses a bare date. `waived on` stays a date. `handrun`'s test that has the real check read
+      the record it writes still passes, and one reads the time from the record.
+- [ ] A record exactly 7 days old passes, and one a minute older exits 1 with its time and the limit
+      in the message. The comparison is of times, not of whole days, and works with both GNU's and
+      macOS's `date`. The tests fix the time now, so neither edge depends on how fast they run. The
+      check takes no time from its caller's environment.
+- [ ] A record dated more than five minutes ahead exits 1 and says why: it would never grow old.
+
+What a pass says:
+
+- [ ] When the check passes it prints the commit the record was made on next to the commit being
+      released: the one given, or the work tree's `HEAD`. A difference stops nothing, because the
+      record's own pull request moves main past the commit it names. A test has two different
+      commits and exit 0.
+- [ ] The design and `docs/notes/releases.md` state the limit that goes with that: the version in the
+      record is what the caller of the hand run said it was preparing, and nothing proves the code
+      became that release. The printed commits are what a releaser can compare.
+
+The releaser's machine:
+
+- [ ] With `RELEASE_VERSION` set, `scripts/release-preflight.sh` runs the record's check with that
+      version and a commit: `RELEASE_COMMIT`, or the full sha of `HEAD` when that is unset or empty.
+      The commit is never left out, because without one the check reads the work tree, where a
+      record that isn't committed yet would pass. With `RELEASE_VERSION` unset the preflight prints a
+      note that the hand part wasn't checked, and doesn't fail for it.
+- [ ] A refusal by the check, or its exit 2, makes the preflight exit 1, and the check's own
+      sentences are what the releaser reads. A warning is printed and fails nothing. The preflight's
+      other checks still run and print. A commit the clone doesn't have fails and says to fetch.
+- [ ] `scripts/release-preflight_test.sh` holds: no version, a record that covers the version, one
+      that warns, one that's missing, one that's behind, one that's only in the work tree, a commit
+      whose record is older than the tip's, an empty `RELEASE_COMMIT`, and a commit the clone doesn't
+      have. The cases there today pass whatever `RELEASE_VERSION` the caller's environment holds.
+
+The rule and the pages:
+
+- [ ] `CLAUDE.md` gains one short paragraph under "Rules for every change": a change to what a person
+      can do in the window edits its entry in `docs/window-list.md` in the same pull request, a new
+      thing gets an entry, and an entry is retired by deleting it in the pull request that takes the
+      behaviour away, whose description says why. The file stays under 16000 bytes; it had 14375
+      before this step.
+- [ ] `docs/notes/releases.md` says what stops a release and what warns, how a patch release passes,
+      the 7 days, that the preflight checks the record first, and where the hand run's own note is.
+      It says what to do for the first release of a minor version: run `scripts/hand-run.sh <version>`
+      on the code to be released, merge the record, then cut it. Nothing in the source changes first,
+      since the command is given the version. The design says the same.
+- [ ] `.claude/shirabe-extensions/release.md` says under "Before a release" that a dispatched agent
+      session runs the hand part, not the owner; the command, with `--instance <folder>` for a
+      checkout in another instance than the session's; what its three exit statuses mean; that the
+      record has to be merged within the 7 days; the waiver's five lines; and that a failed step
+      blocks the release unless the owner waives it for that one version. "Release checks" lists the
+      new check beside the others.
+- [ ] `docs/walks/WALK-terminal-sessions.md` says at its top that the command now covers its steps,
+      and names them. Its procedure and its record stay as they are.
+
+Nothing states the old rule:
+
+- [ ] The PRD's releaser story, its requirements and criteria on stopping a release and its trade-off
+      on how often the tools release, the design's summary, Decision Outcome, example record, policy
+      table with its bullets, refusal example and Consequences, the check's own header, the comments
+      in `prepare-release.yml` and `docs/notes/releases.md` all state the rule above. This plan's own
+      entries were changed with this one and are its owner's to change.
+- [ ] `prepare-release.yml`'s comments and the design's "Where they run" change together and stay the
+      same text. No line of the workflow that runs changes.
+- [ ] The PRD's requirement on time and its acceptance check state both limits and their sum: up to
+      five minutes for the checks and bunki-core's build, then up to ten from the dispatch, session
+      removal included, so fifteen at most, and the run stops itself at each. So does
+      `docs/notes/releases.md` where it gives a time. The PRD's user story keeps "about ten minutes"
+      as a typical time, which step 5 checks against the first real run. The command isn't changed.
+- [ ] Before the step closes, the whole tree is searched for "minor", "newest", "current versions",
+      "behind", "out of date", "all five", "age limit", "max_age_days" and "stop or warn", and every
+      hit is read. The summary says which were changed.
+
+**Check**: from the repository root, with the work committed and no real session started:
+
+1. Run `bash scripts/check-window-record_test.sh` and `bash scripts/release-preflight_test.sh`, and
+   see both pass. Run `go test ./core/tools/handrun` and see it pass with the record's new time.
+2. In the check, one at a time: set the age limit to 8, change `bunki`'s row to `warn`, change
+   `claude code`'s row to `warn`, change each of the other three to `stop`, and take out the refusal
+   of a time ahead. In the preflight, leave the commit out of the call. See a test fail for each, and
+   undo each.
+3. Write a scratch `docs/window-hand-run.md` for bunki 0.13.0 with the time now, today's Claude Code,
+   a niwa one minor version behind and a pass for every hand step.
+   `bash scripts/check-window-record.sh 0.13.2; echo "exit $?"` prints one warning, naming niwa and
+   both versions, then both commits and `exit 0`. Put the time 8 days back and see `exit 1`. Delete
+   the file; it's never committed.
+4. Run `RELEASE_VERSION=0.13.0 bash scripts/release-preflight.sh; echo "exit $?"` with no record
+   committed. See the check's message that there's no record, and `exit 1`. Run it with no variable
+   set and see the note.
+5. Run `shellcheck scripts/*.sh`, `go run ./core/tools/windowlist` and `wc -c CLAUDE.md`. Push, and
+   see "Release required checks" and `core (ubuntu-latest)` green at that head.
+
+**Dependencies**: Step 3
+
+**Files**: `scripts/check-window-record.sh`, `scripts/check-window-record_test.sh`,
+`scripts/release-preflight.sh`, `scripts/release-preflight_test.sh`, `core/tools/handrun/`,
+`.github/workflows/prepare-release.yml` and `.github/workflows/release-required-checks.yml` (comments
+only), `CLAUDE.md`, `docs/notes/releases.md`, `.claude/shirabe-extensions/release.md`,
+`docs/walks/WALK-terminal-sessions.md`, `docs/prds/PRD-window-keep-list.md`,
+`docs/designs/DESIGN-window-keep-list.md`
 
 ### Step 5: the first real hand run lets a release through
 
