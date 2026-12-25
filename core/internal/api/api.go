@@ -259,6 +259,7 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		Now:  func() time.Time { return s.now() },
 		Made: s.lastMade,
 	})
+	s.watch.Talks = &watch.Talks{Slots: s.convSlots, Read: s.readTalk, Lines: s.talkLines, Closing: s.readClosing}
 	return s
 }
 
@@ -835,7 +836,6 @@ func (s *Server) Watch(ctx context.Context) {
 		status.Own = s.own
 		s.watch.Status = &status
 	}
-	s.watch.Talks = &watch.Talks{Slots: s.convSlots, Read: s.readTalk, Lines: s.talkLines, Closing: s.readClosing}
 	s.watch.Run(ctx)
 }
 

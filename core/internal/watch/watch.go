@@ -93,7 +93,7 @@ type Loop struct {
 	Status *Status
 
 	// Talks is how the Loop reads conversations, nil for one that doesn't.
-	// It's set before Run.
+	// It's set before Run and SetInterest.
 	Talks *Talks
 
 	// Only tests set these, before a read they bear on. LineageLimit is how

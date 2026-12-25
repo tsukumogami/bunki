@@ -114,6 +114,12 @@ The same look tells it which sessions are working, waiting on you or done, also
 with no page open. A permission request you answered in the session's own terminal
 is let go about 6 to 9 seconds after that, or a little sooner with a page open.
 
+It can also follow the conversations that are open in a window. It then looks at
+each one's record four times a second and reads it when it changed, and reads
+the last message of each session that's done. No window asks for that yet: the
+page still asks for a conversation itself, and with no window asking, none of
+those records is looked at or read for it.
+
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
 to that new workspace's `.niwa/workspace.toml`, so sessions can start there
