@@ -133,11 +133,14 @@ const notIdentified = "(call not identified) "
 // before the items that may still have waited where they start, and asked what
 // each line's request asked, by the line's id.
 //
+// A line whose call could be in a line too long to read (omittedInTurn) goes
+// among items too, and not beside the call that fits it.
+//
 // A burst split in parts keeps its id on the first part, and each later part
 // has the id of its first call, so a part keeps its id as the burst grows.
 func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map[string]permreq.Asked) []pagedata.Item {
 	claimed, ahead := claims(items, lines, calls, asked)
-	return layOut(items, lines, calls, claimed, ahead)
+	return layOut(items, lines, calls, claimed, ahead, asked)
 }
 
 // placeLater is what placeLines gives for items, lines and calls, with each
@@ -168,7 +171,7 @@ func placeLater(items, lines, later []pagedata.Item, calls, withLater []transcri
 	if !added {
 		return nil
 	}
-	return layOut(items, lines, calls, claimed, ahead)
+	return layOut(items, lines, calls, claimed, ahead, asked)
 }
 
 // omittedInTurn reports whether a line of the record too long to read was left
@@ -181,7 +184,8 @@ func placeLater(items, lines, later []pagedata.Item, calls, withLater []transcri
 // Only the items' part of the turn is seen here. Such a line before or after
 // the items is over the caps of the reads there (transcript's earlierCaps and
 // laterCaps), so a read that gets to it ends, and an Unsure call stands for it.
-// Those caps have to stay under fsread.RecordCaps.MaxLine.
+// Those caps have to stay under fsread.RecordCaps.MaxLine, which transcript's
+// TestReadsPastAWindowEndAtALineLeftOut holds.
 func omittedInTurn(items []pagedata.Item, burst string, at time.Time) bool {
 	from := slices.IndexFunc(items, func(it pagedata.Item) bool { return it.ID == burst })
 	if from < 0 {
@@ -228,8 +232,9 @@ func claims(items, lines []pagedata.Item, calls []transcript.Call, asked map[str
 }
 
 // layOut puts the lines ahead before items, each line that alone claims a call
-// right after it, and the rest of lines among items as mergeLines does.
-func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[int][]pagedata.Item, ahead []pagedata.Item) []pagedata.Item {
+// right after it, and the rest of lines among items as mergeLines does. A line
+// whose call could be in a line too long to read is one of the rest.
+func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[int][]pagedata.Item, ahead []pagedata.Item, asked map[string]permreq.Asked) []pagedata.Item {
 	placed := map[string]bool{}
 	for _, l := range ahead {
 		placed[l.ID] = true
@@ -238,7 +243,7 @@ func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[i
 	for i, ls := range claimed {
 		// A call asks once, so with two lines at least one is another
 		// call's, a subagent's perhaps, and nothing says which.
-		if len(ls) == 1 {
+		if len(ls) == 1 && !omittedInTurn(items, calls[i].Burst, asked[ls[0].ID].At) {
 			after[i] = ls[0]
 			placed[ls[0].ID] = true
 		}

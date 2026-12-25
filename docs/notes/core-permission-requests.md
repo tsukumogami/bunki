@@ -185,6 +185,16 @@ was raised. When none or several fit, when an open call can't be compared (a
 relative `file_path` or `notebook_path`, say), or when two requests fit one
 call, the line goes after the item it follows.
 
+So does a line whose call fits when a line of the record too long to read (an
+`omitted` item) stands in that call's turn: it can hold an equal call beside a
+long text, so the request can be that one's. The exception is an item with a
+message written after the request between it and the call, since it's newer than
+the request (`omittedInTurn`). The line then stands where its time puts it, with
+its usual text and beside no call it's known to be for. A call's own result can
+be the line too long to read. Nothing says so, so the call's line moves from
+beside it to after that item. Every window's `items` follow this rule. The lines
+of a session bunki runs itself go by time alone, so it changes none of them.
+
 A call from before the window that may still wait counts too. A line that is
 its, or could be, goes ahead of the window's first item, beside none of the
 window's calls. So does the line of a request raised before the window's first
@@ -241,13 +251,14 @@ can be past its end. `CallsWithLater` in `core/internal/transcript/later.go`
 reads on from there until every call that waited has its result or the turn
 ends, at most 4 MB. When the 4 MB end first, no line that a call not reached
 could fit is added, and when the record can't be read none is; the page keeps
-the marked one. A line of the record too long to read (an `omitted` item) can
-hold a call beside a long text, so with one in the part, in the call's turn, no
-line is added either, unless a message written after the request stands between
-the call and that item. One earlier in that turn, before the part starts, can
+the marked one. With an `omitted` item in the part, in the call's turn, no line
+is added either, by the same rule and with the same exception as for `items`
+above. One earlier in that turn, before the part starts, can
 count too, but not when a readable line of an older message of the main agent
 stands between it and the part: the read back above ends there. One after the
-part can count only when the read on gets to it while a call still waits.
+part can count only when the read on gets to it while a call still waits. Neither
+read is told of a line that long: it ends there, since the 4 MB are fewer than the
+16 MB a line may have, and `TestReadsPastAWindowEndAtALineLeftOut` holds that.
 
 A request that isn't the main conversation's own, a subagent's, or whose call
 isn't in the record yet, could still be put beside an equal call that is
