@@ -297,9 +297,10 @@ A wait or mode read that fails says so at once, as a koto failure does today,
 and is asked again after 5, 10 and 30 seconds. That's the only wait or mode
 read a timer starts. After those three it waits for a sign. When koto answers
 again after failing, it's tried once more. koto counts as failing when the last
-read of every kind it was asked for had failed, needs and steps included, so
-one session's trouble isn't taken for koto's. A session gets that one try, and
-no other until its own read succeeds. A mode that failed for want of niwa's facts
+read of any kind it was asked for had failed, needs and steps included. A good
+read of one kind may date from before koto broke, so it doesn't show that koto
+answers. A session gets that one try, and no other until its own read succeeds,
+so one session's trouble costs one read at most. A mode that failed for want of niwa's facts
 needs no koto run: every listing's answer works out again the mode of each
 session koto had no record of. The next good answer clears the words. An answer
 that koto is too old isn't a failure, and isn't asked again until the koto on
