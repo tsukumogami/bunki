@@ -64,7 +64,8 @@ of about 4 KB, and says how many of those files it read.
 ## A test that keeps a bunki-core process running
 
 It calls `ownSession` (`core/cmd/bunki-core/session_test.go`) on the command
-before starting it. bunki-core gives niwa and koto process groups of their own,
+before starting it, after making its temporary directories and before
+registering its own clean-up that ends bunki-core. bunki-core gives niwa and koto process groups of their own,
 so killing bunki-core leaves the ones it had started running, and one that makes
 its log while the test's temporary directory is removed fails that removal.
 `ownSession` has bunki-core lead a session, and a clean-up kills whatever is

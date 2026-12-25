@@ -74,7 +74,7 @@ i=0; while :; do true > '` + l.NiwaDir + `'/late.$i; i=$(((i+1)%500)); done 2>/d
 				niwa, _ = strconv.Atoi(strings.TrimSpace(string(b)))
 			}
 			if time.Now().After(deadline) {
-				t.Fatal("bunki-core never ran the slow niwa")
+				t.Fatalf("bunki-core never ran the slow niwa; its stderr is %q", c.stderr.String())
 			}
 		}
 		if kill {

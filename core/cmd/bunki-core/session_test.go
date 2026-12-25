@@ -23,6 +23,9 @@ import (
 // test's temporary directory while that is being removed (bunki#405). They
 // stay in its session, also once it's gone.
 //
+// Leading a session, bunki-core leads its process group too, which the tests
+// that signal its whole group rely on. Ctrl-C on go test doesn't reach it.
+//
 // Call it after making the test's temporary directories and before
 // registering the clean-up that ends cmd: clean-ups run last to first, so
 // this one then runs between ending cmd and removing them. A check that bunki-core
@@ -37,7 +40,7 @@ func ownSession(t *testing.T, cmd *exec.Cmd) {
 		}
 		found, err := endSession(cmd.Process.Pid)
 		if len(found) > 0 {
-			t.Logf("bunki-core left %v running; ended them", found)
+			t.Logf("ended %v, still in bunki-core's session", found)
 		}
 		if err != nil {
 			t.Errorf("ending what bunki-core left running: %v", err)
@@ -173,8 +176,9 @@ func TestEndSessionKillsOnlyThatSession(t *testing.T) {
 	target, targetEnded := sleeper(true)
 
 	for _, sid := range []int{-1, 0, 1, own} {
-		if _, err := endSession(sid); err == nil {
-			t.Errorf("endSession(%d) didn't refuse", sid)
+		// It refuses before it looks for anything, so it has found nothing.
+		if found, err := endSession(sid); err == nil || len(found) > 0 {
+			t.Errorf("endSession(%d) = %v, %v, want a refusal", sid, found, err)
 		}
 	}
 	if err := killIn(target, other); err != nil {
