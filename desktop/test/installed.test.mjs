@@ -65,7 +65,9 @@
 // or none): the first start asks which workspace and the next doesn't; two
 // windows on two workspaces each list their own sessions, a SIGTERM quit
 // reopens both, and only bunki-core's own address opens a window, with the
-// same locks; a workspace niwa no longer lists opens on the chooser with its
+// same locks; two windows start the worker that reads bunki-core's feed, get
+// the same one, and the page's policy refuses nothing; a workspace niwa no
+// longer lists opens on the chooser with its
 // sentence; and the window has no system title bar, read and driven through
 // the X server: the top bar drags, double-click maximizes, the window
 // controls work, every edge and a corner resize, and the close control quits.
@@ -363,6 +365,16 @@ function driver(browser) {
       try {
         const { targetInfos } = await session.send("Target.getTargets");
         return targetInfos.filter((info) => info.type === "page").length;
+      } finally {
+        await session.detach().catch(() => {});
+      }
+    },
+    /** The app's shared workers, as Chromium lists them: the id and address of each. */
+    async sharedWorkers() {
+      const session = await browser.newBrowserCDPSession();
+      try {
+        const { targetInfos } = await session.send("Target.getTargets");
+        return targetInfos.filter((info) => info.type === "shared_worker").map(({ targetId, url }) => ({ targetId, url }));
       } finally {
         await session.detach().catch(() => {});
       }
@@ -3122,6 +3134,65 @@ test("two windows on two workspaces each list their own sessions, a quit reopens
   assert.deepEqual(await railNames(two), [OTHER_SESSION]);
   await closeAndCheckGone(t, second.app, second.exited);
   assert.deepEqual([...readWindowRecord(home).open].sort(), [layout.Workspace, other].sort(), "closing the windows to quit dropped one from the record");
+});
+
+/**
+ * Starts the feed's worker in a window as the page's client would, says hello
+ * with a credential bunki-core refuses, and returns what the worker said the
+ * feed's state is, up to the refusal, and what the page's policy refused. Only
+ * a worker that runs and reaches bunki-core can say that it was refused.
+ */
+function startFeedWorker(page) {
+  return page.evaluate(async () => {
+    const violations = [];
+    document.addEventListener("securitypolicyviolation", (e) => violations.push(`${e.violatedDirective} ${e.blockedURI}`));
+    const address = document.querySelector('meta[name="bunki-feed-worker"]').getAttribute("content");
+    const worker = new SharedWorker(address, { type: "module", name: "bunki feed" });
+    // Kept, so that the page holds the worker as the client would.
+    window.bunkiTestWorker = worker;
+    const states = [];
+    const ended = await new Promise((resolve) => {
+      setTimeout(() => resolve("no answer in 10 seconds"), 10_000);
+      worker.onerror = () => resolve("the worker didn't start");
+      worker.port.onmessage = ({ data }) => {
+        if (data.kind === "state") {
+          states.push(data.state);
+        }
+        if (states.at(-1) === "refused") {
+          resolve("refused");
+        }
+      };
+      worker.port.postMessage({ kind: "hello", credential: "not-the-credential", shown: { workspace: "" } });
+    });
+    return { ended, states, violations };
+  });
+}
+
+test("two windows start the feed's worker under the page's policy and get the same one", async (t) => {
+  const { work, layout, env, home } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const other = addOtherWorkspace(work, layout);
+  writeFileSync(join(home, ".config", "bunki", "windows.json"), JSON.stringify({ version: 1, default: layout.Workspace, open: [layout.Workspace, other] }), { mode: 0o600 });
+
+  const { app, exited } = await launch(t, env);
+  const windows = [await pageOn(app, layout.Workspace), await pageOn(app, other)];
+  for (const win of windows) {
+    await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  }
+  assert.deepEqual(await app.sharedWorkers(), [], "the page started a shared worker of its own");
+
+  const first = await startFeedWorker(windows[0]);
+  assert.deepEqual(first, { ended: "refused", states: first.states, violations: [] });
+  const workers = await app.sharedWorkers();
+  assert.equal(workers.length, 1, `the first window's worker: ${JSON.stringify(workers)}`);
+  assert.match(new URL(workers[0].url).pathname, /^\/assets\/worker-[0-9A-Z]{8}\.js$/);
+
+  // The second window's hello finds the hub already refused: it hears that
+  // alone, never the connecting a hub of its own would start from.
+  const second = await startFeedWorker(windows[1]);
+  assert.deepEqual(second, { ended: "refused", states: ["refused"], violations: [] });
+  assert.deepEqual(await app.sharedWorkers(), workers, "the second window started another worker");
+  assert.ok(first.states.includes("connecting"), "the first window's hub didn't start with it");
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("a window whose workspace niwa no longer lists opens on the chooser, saying so, and the record waits for a pick", async (t) => {

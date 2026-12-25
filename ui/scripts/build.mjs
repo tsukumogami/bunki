@@ -5,6 +5,10 @@
 // Content-Security-Policy of default-src 'self'. The stylesheet's fonts are
 // written beside it as files of their own, never as data: addresses.
 //
+// The worker that reads the feed for every window is a script of its own. The
+// page doesn't load it: index.html carries its address in a meta element, for
+// src/feed/client.ts to start it by.
+//
 // An argument names another folder to build into, in place of dist/; the
 // font test builds into a scratch folder that way.
 import { rmSync, writeFileSync } from "node:fs";
@@ -18,7 +22,7 @@ rmSync(dist, { recursive: true, force: true });
 
 const result = await esbuild.build({
   absWorkingDir: root,
-  entryPoints: ["src/main.tsx"],
+  entryPoints: ["src/main.tsx", "src/feed/worker.ts"],
   outdir: join(dist, "assets"),
   entryNames: "[name]-[hash]",
   assetNames: "[name]-[hash]",
@@ -36,6 +40,7 @@ const result = await esbuild.build({
 
 let script;
 let style;
+let worker;
 for (const [file, out] of Object.entries(result.metafile.outputs)) {
   if (out.entryPoint === "src/main.tsx") {
     script = basename(file);
@@ -43,9 +48,12 @@ for (const [file, out] of Object.entries(result.metafile.outputs)) {
       style = basename(out.cssBundle);
     }
   }
+  if (out.entryPoint === "src/feed/worker.ts") {
+    worker = basename(file);
+  }
 }
-if (!script || !style) {
-  throw new Error("the build didn't produce both a script and a stylesheet");
+if (!script || !style || !worker) {
+  throw new Error("the build didn't produce a script, a stylesheet and the feed's worker");
 }
 
 const index = `<!doctype html>
@@ -54,6 +62,7 @@ const index = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>bunki</title>
+<meta name="bunki-feed-worker" content="/assets/${worker}">
 <link rel="stylesheet" href="/assets/${style}">
 <script type="module" src="/assets/${script}"></script>
 </head>
@@ -63,4 +72,4 @@ const index = `<!doctype html>
 </html>
 `;
 writeFileSync(join(dist, "index.html"), index);
-console.log(`wrote ${join(dist, "index.html")} loading ${script} and ${style}`);
+console.log(`wrote ${join(dist, "index.html")} loading ${script} and ${style}, with ${worker}`);

@@ -1,0 +1,426 @@
+// The hub that reads the feed for every window (ui/src/feed/hub.ts), against
+// the stand-in feed.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Hub, MAX_WINDOWS, type FromHub } from "../src/feed/hub";
+import type { Key, Tail } from "../src/store";
+import { FakeClock, item, session, settle, StandInCore, talk, TestWindow } from "./standinfeed";
+
+const A = "/w/a";
+const B = "/w/b";
+
+// start gives a hub on a bunki-core that holds two sessions in workspace A and
+// one in B, each with everything the feed can say about it.
+function start(): { clock: FakeClock; core: StandInCore; hub: Hub; open: (workspace: string, id?: string, credential?: string) => TestWindow } {
+  const clock = new FakeClock();
+  const core = new StandInCore(clock);
+  core.commit({
+    list: { sessions: ["a1", "a2", "b1"], mode: "listing", problems: [], waiting: false, stale_workspaces: [] },
+    "session/a1": session("a1", A),
+    "session/a2": session("a2", A),
+    "session/b1": session("b1", B),
+    "talk/a1": talk([item("i1", 0), item("i2", 10)]),
+    "talk/a2": talk([item("i3", 0)]),
+    "talk/b1": talk([item("i4", 0)]),
+    "steps/a1": { status: "none" },
+    "steps/b1": { status: "none" },
+    "needs/a1": { status: "ok", unread: false, needs: [] },
+    "needs/b1": { status: "ok", unread: false, needs: [] },
+    "raiser/a1/x/y": { wait: { status: "ok" } },
+    "raiser/b1/x": { wait: { status: "ok" } },
+    [`lineage/${A}`]: { status: "read" },
+    [`lineage/${B}`]: { status: "read" },
+  });
+  const hub = new Hub(core.fetch, clock);
+  const open = (workspace: string, id?: string, credential?: string): TestWindow =>
+    new TestWindow(hub, clock, { workspace, ...(id !== undefined && { open: id }) }, credential);
+  return { clock, core, hub, open };
+}
+
+const EVERY: Key[] = [
+  "list", "session/a1", "session/a2", "session/b1", "talk/a1", "talk/a2", "talk/b1", "steps/a1", "steps/b1",
+  "needs/a1", "needs/b1", "raiser/a1/x/y", "raiser/b1/x", `lineage/${A}`, `lineage/${B}`,
+];
+
+const held = (window: TestWindow): Key[] => EVERY.filter((key) => window.store.get(key) !== undefined);
+
+const OF_A: Key[] = ["list", "session/a1", "session/a2", "needs/a1", "raiser/a1/x/y", `lineage/${A}`];
+const OF_B: Key[] = ["list", "session/b1", "needs/b1", "raiser/b1/x", `lineage/${B}`];
+const inOrder = (keys: Key[]): Key[] => EVERY.filter((key) => keys.includes(key));
+
+test("three windows on one hub share one feed, and each gets what it shows and nothing of the others'", async () => {
+  const { core, open } = start();
+  const a1 = open(A, "a1");
+  const a2 = open(A, "a2");
+  await settle();
+  assert.deepEqual(held(a1), inOrder([...OF_A, "talk/a1", "steps/a1"]));
+  assert.deepEqual(held(a2), inOrder([...OF_A, "talk/a2"]));
+  const b = open(B, "b1");
+  await settle();
+  assert.deepEqual(held(b), inOrder([...OF_B, "talk/b1", "steps/b1"]));
+  assert.deepEqual(held(a1), inOrder([...OF_A, "talk/a1", "steps/a1"]), "the third window changed what the first holds");
+  assert.equal(core.opens.length, 1);
+  assert.equal(core.open, 1);
+
+  // A commit goes to the windows that show it, and the others hear nothing.
+  const lines = [a1, a2, b].map((w) => w.lines.length);
+  core.commit({ "session/b1": session("b1", B, { mark: "your_turn" }) });
+  await settle();
+  assert.equal(b.store.get("session/b1")?.mark, "your_turn");
+  assert.deepEqual([a1, a2, b].map((w, i) => w.lines.length - (lines[i] ?? 0)), [0, 0, 1]);
+
+  // An entry that's gone goes from the windows that had it.
+  core.commit({}, ["session/a2", "talk/a2"]);
+  await settle();
+  assert.equal(a1.store.get("session/a2"), undefined);
+  assert.equal(a2.store.get("talk/a2"), undefined);
+  assert.equal(b.lines.length - (lines[2] ?? 0), 1);
+});
+
+test("a window that joins late gets the entries held at once, with nothing asked of bunki-core for them", async () => {
+  const { core, open } = start();
+  open(A, "a1");
+  await settle();
+  // bunki-core answers nothing from here on, so all it gets is what's held.
+  core.hangs = true;
+  const late = open(A, "a1");
+  await settle();
+  assert.deepEqual(held(late), inOrder([...OF_A, "talk/a1", "steps/a1"]));
+  assert.deepEqual(late.said, ["connected"]);
+  assert.equal(late.lines.length, 1);
+  assert.equal(core.opens.length, 1);
+
+  // One that shows something new has the rest of it at once.
+  const other = open(A, "a2");
+  await settle();
+  assert.deepEqual(held(other), inOrder(OF_A));
+});
+
+test("a conversation that grows reaches a window that has it as its new items alone", async () => {
+  const { core, hub } = start();
+  const tails: (Tail | undefined)[] = [];
+  const said = hub.join((message: FromHub) => {
+    if (message.kind === "line") {
+      tails.push(message.line.talks?.["talk/a1"]);
+    }
+  });
+  said({ kind: "hello", credential: "cred", shown: { workspace: A, open: "a1" } });
+  await settle();
+  core.commit({ "talk/a1": talk([item("i1", 0), item("i2", 10), item("i5", 20)]) });
+  await settle();
+  assert.deepEqual(tails.map((t) => [t?.keep, t?.items.map((i) => i.id)]), [[0, ["i1", "i2"]], [2, ["i5"]]]);
+});
+
+test("a window that selects something else gets the change alone, and bunki-core is told", async () => {
+  const { core, open } = start();
+  const window = open(A, "a1");
+  await settle();
+  window.client.show({ workspace: B, open: "b1" });
+  await settle();
+  assert.deepEqual(held(window), inOrder([...OF_B, "talk/b1", "steps/b1"]));
+  assert.deepEqual(core.interests.at(-1)?.windows.map((w) => [w.workspace, w.open]), [[B, "b1"]]);
+  assert.equal(core.opens.length, 1);
+});
+
+test("interests go one at a time, and of those that waited only the latest", async () => {
+  const { core, open } = start();
+  const window = open(A);
+  await settle();
+  let answer = (): void => {};
+  core.atInterest = () => new Promise((resolve) => (answer = resolve));
+  window.client.show({ workspace: A, open: "a1" });
+  await settle();
+  window.client.show({ workspace: A, open: "a2" });
+  window.client.show({ workspace: B, open: "b1" });
+  await settle();
+  assert.deepEqual(core.interests.map((a) => a.windows[0]?.open), ["a1"]);
+  core.atInterest = undefined;
+  answer();
+  await settle();
+  assert.deepEqual(core.interests.slice(0, 2).map((a) => a.windows[0]?.open), ["a1", "b1"]);
+});
+
+test("an interest that fails is sent again, one that's no use isn't, and a feed that's gone is replaced", async () => {
+  const { clock, core, open } = start();
+  const window = open(A);
+  await settle();
+  core.interestStatus = 500;
+  window.client.show({ workspace: B });
+  await clock.pass(3_000);
+  assert.ok(core.interests.length >= 3 && core.interests.length <= 4, `sent ${core.interests.length} times in 3 seconds`);
+  core.interestStatus = undefined;
+  await clock.pass(1_000);
+  assert.deepEqual(held(window), inOrder(OF_B));
+
+  core.interestStatus = 400;
+  const sent = core.interests.length;
+  window.client.show({ workspace: A });
+  await clock.pass(4_000);
+  assert.equal(core.interests.length, sent + 1);
+  assert.equal(core.opens.length, 1);
+
+  core.interestStatus = 404;
+  window.client.show({ workspace: A, open: "a1" });
+  await settle();
+  assert.equal(core.opens.length, 2);
+  assert.deepEqual(held(window), inOrder([...OF_A, "talk/a1", "steps/a1"]));
+  assert.deepEqual(window.said, ["connecting", "connected"]);
+});
+
+test("a feed that breaks is opened again at once and brings everything, and nobody is told", async () => {
+  const { clock, core, open } = start();
+  const window = open(A, "a1");
+  await clock.pass(6_000);
+  core.down = true;
+  core.breakFeeds();
+  await clock.pass(6_000);
+  core.commit({ "session/a1": session("a1", A, { mark: "waiting" }) }, ["session/a2"]);
+  core.down = false;
+  const upAt = clock.now();
+  await clock.pass(5_000);
+  assert.equal(core.open, 1);
+  const opened = core.opens.at(-1);
+  assert.ok(opened !== undefined && opened.at - upAt <= 5_000);
+  assert.equal(window.lines.at(-1)?.whole, true);
+  assert.equal(window.store.get("session/a1")?.mark, "waiting");
+  assert.equal(window.store.get("session/a2"), undefined, "an entry that went during the break is still there");
+  await clock.pass(20_000);
+  assert.deepEqual(window.said, ["connecting", "connected"]);
+});
+
+test("a broken connection is told 10 seconds after it broke, and one that's back by then never", async () => {
+  const { clock, core, open } = start();
+  const window = open(A);
+  await clock.pass(6_000);
+  core.down = true;
+  core.breakFeeds();
+  const broke = clock.now();
+  await clock.pass(9_900);
+  assert.deepEqual(core.opens.slice(1).map((a) => a.at - broke), [0, 1_000, 3_000, 7_000]);
+  assert.deepEqual(window.said, ["connecting", "connected"]);
+  await clock.pass(200);
+  assert.deepEqual(window.states.at(-1), { at: broke + 10_000, state: "lost" });
+  await clock.pass(30_000);
+  core.down = false;
+  await clock.pass(5_000);
+  assert.deepEqual(window.said, ["connecting", "connected", "lost", "connected"]);
+
+  // The next break is counted from its own start, and this one is over at the
+  // fourth try.
+  await clock.pass(5_000);
+  core.down = true;
+  core.breakFeeds();
+  await clock.pass(6_900);
+  core.down = false;
+  await clock.pass(30_000);
+  assert.deepEqual(window.said, ["connecting", "connected", "lost", "connected"]);
+});
+
+test("a feed that goes silent is broken after 12 seconds, and lost 15 after its last line", async () => {
+  const { clock, core, open } = start();
+  const window = open(A);
+  await clock.pass(5_000);
+  const last = clock.now();
+  core.quiet = true;
+  core.hangs = true;
+  await clock.pass(11_900);
+  assert.equal(core.opens.length, 1);
+  await clock.pass(200);
+  assert.equal(core.opens.length, 2);
+  await clock.pass(10_000);
+  const lost = window.states.find((s) => s.state === "lost");
+  assert.equal(lost && lost.at - last, 15_000);
+  // A try that isn't answered doesn't hold up the next.
+  assert.ok(core.opens.length >= 3, "a try that hung was the last one");
+  core.hangs = false;
+  await clock.pass(10_000);
+  assert.equal(window.said.at(-1), "connected");
+});
+
+test("a feed that breaks as soon as it opens isn't asked for without pause", async () => {
+  const { clock, core, open } = start();
+  open(A);
+  await settle();
+  const before = core.opens.length;
+  for (let i = 0; i < 200; i++) {
+    core.breakFeeds();
+    await clock.pass(100);
+  }
+  assert.ok(core.opens.length - before <= 7, `${core.opens.length - before} tries in 20 seconds`);
+});
+
+test("a window that stops answering is named with its seconds of silence, dropped after 30, and taken back", async () => {
+  const { clock, core, open } = start();
+  const stays = open(A, "a1");
+  const crashes = open(B, "b1");
+  await clock.pass(5_000);
+  const last = clock.now();
+  crashes.crashed = true;
+  await clock.pass(9_900);
+  const quiet = core.interests.length;
+  assert.equal(core.interests.at(-1)?.windows.some((w) => w.silent !== undefined), false);
+  await clock.pass(200);
+  assert.equal(core.interests.length, quiet + 1);
+  const named = core.interests.at(-1);
+  assert.deepEqual(named?.windows.map((w) => [w.open, w.silent]).sort(), [["a1", undefined], ["b1", 10]]);
+  assert.equal(named?.at, last + 10_000);
+
+  // It's named once: bunki-core counts on from there. A new feed says how long
+  // it has been by then.
+  await clock.pass(7_000);
+  assert.equal(core.interests.length, quiet + 1);
+  core.breakFeeds();
+  await settle();
+  assert.equal(core.opens.at(-1)?.windows.find((w) => w.open === "b1")?.silent, 17);
+
+  await clock.pass(last + 30_000 - clock.now());
+  assert.deepEqual(core.interests.at(-1)?.windows.map((w) => w.open), ["a1"]);
+  assert.deepEqual(stays.said, ["connecting", "connected"]);
+
+  core.commit({ "session/b1": session("b1", B, { mark: "your_turn" }) });
+  crashes.crashed = false;
+  crashes.client.show({ workspace: B, open: "b1" });
+  await settle();
+  assert.deepEqual(core.interests.at(-1)?.windows.map((w) => w.open).sort(), ["a1", "b1"]);
+  assert.equal(crashes.store.get("session/b1")?.mark, "your_turn");
+});
+
+test("a window that says goodbye is gone at once, and is there again when its page comes back", async () => {
+  const { clock, core, open } = start();
+  open(A, "a1");
+  const goes = open(B, "b1");
+  await settle();
+  goes.page.dispatchEvent(new Event("pagehide"));
+  await settle();
+  assert.deepEqual(core.interests.at(-1)?.windows.map((w) => w.open), ["a1"]);
+  const lines = goes.lines.length;
+  await clock.pass(6_000);
+  assert.equal(goes.lines.length, lines);
+  assert.deepEqual(core.interests.at(-1)?.windows.map((w) => w.open), ["a1"], "an answer took it back");
+
+  goes.page.dispatchEvent(new Event("pageshow"));
+  await settle();
+  assert.deepEqual(core.interests.at(-1)?.windows.map((w) => w.open).sort(), ["a1", "b1"]);
+  assert.equal(goes.lines[lines]?.whole, true);
+});
+
+test("a refused credential is no lost connection, isn't tried again, and gives way to the next window's", async () => {
+  const { clock, core, open } = start();
+  const window = open(A);
+  await clock.pass(6_000);
+  core.credential = "new";
+  core.breakFeeds();
+  await clock.pass(60_000);
+  assert.deepEqual(window.said, ["connecting", "connected", "refused"]);
+  assert.equal(core.opens.length, 2, "the refused credential was tried again");
+
+  // Another window with the refused one is told, and nothing is asked.
+  const same = open(A);
+  await settle();
+  assert.equal(same.said.at(-1), "refused");
+  assert.equal(core.opens.length, 2);
+
+  const next = open(A, "a1", "new");
+  await settle();
+  assert.equal(core.opens.at(-1)?.credential, "new");
+  assert.deepEqual([window, same, next].map((w) => w.said.at(-1)), ["connected", "connected", "connected"]);
+});
+
+test("a credential refused with an interest is told too, and one handed over meanwhile is used at once", async () => {
+  const { core, open } = start();
+  const window = open(A);
+  await settle();
+  core.credential = "new";
+  window.client.show({ workspace: B });
+  await settle();
+  assert.deepEqual(window.said, ["connecting", "connected", "refused"]);
+
+  const second = start();
+  const old = second.open(A);
+  await settle();
+  second.core.credential = "new";
+  second.open(B, undefined, "new");
+  await settle();
+  assert.equal(second.core.opens.at(-1)?.credential, "new");
+  assert.deepEqual(old.said, ["connecting", "connected"]);
+});
+
+test("a line that keeps more of a conversation than is held changes nothing and opens a new feed", async () => {
+  const { clock, core, open } = start();
+  const window = open(A, "a1");
+  await clock.pass(6_000);
+  const lines = window.lines.length;
+  core.sayAll({
+    kind: "commit",
+    seq: 9,
+    put: { "session/a1": session("a1", A, { mark: "gone" }) },
+    talks: { "talk/a1": { head: { status: "ok", record: "r1", start: 0 }, keep: 3, items: [] } },
+  });
+  await settle();
+  assert.equal(core.opens.length, 2);
+  assert.equal(core.open, 1);
+  assert.deepEqual(window.lines.slice(lines).map((l) => l.whole), [true]);
+  assert.equal(window.store.get("session/a1")?.mark, "working");
+  assert.equal(window.store.get("talk/a1")?.items.length, 2);
+  await clock.pass(20_000);
+  assert.deepEqual(window.said, ["connecting", "connected"]);
+});
+
+test("after the computer slept the feed is opened again first, and every count starts there", async () => {
+  const { clock, core, open } = start();
+  const window = open(A, "a1");
+  const other = open(B, "b1");
+  await clock.pass(6_000);
+  clock.sleep(3_600_000);
+  await clock.pass(1_000);
+  assert.equal(core.opens.length, 2);
+  assert.deepEqual(core.opens.at(-1)?.windows.map((w) => w.silent), [undefined, undefined]);
+  await clock.pass(20_000);
+  assert.deepEqual([window.said, other.said], [["connecting", "connected"], ["connecting", "connected"]]);
+
+  // When bunki-core is gone by then, the windows are told 10 seconds after.
+  core.down = true;
+  clock.sleep(3_600_000);
+  core.breakFeeds();
+  const woke = clock.now();
+  await clock.pass(20_000);
+  const lost = window.states.find((s) => s.state === "lost");
+  assert.ok(lost !== undefined && lost.at - woke >= 10_000 && lost.at - woke <= 15_000, `told ${lost && lost.at - woke} ms after`);
+});
+
+test("a clock set back is like a sleep", async () => {
+  const { clock, core, open } = start();
+  const window = open(A);
+  await clock.pass(6_000);
+  clock.sleep(-3_600_000);
+  await clock.pass(30_000);
+  assert.equal(core.opens.length, 2);
+  assert.deepEqual(window.said, ["connecting", "connected"]);
+});
+
+test("no more windows are named than bunki-core takes, those that answer and the latest first", async () => {
+  const { clock, core, hub } = start();
+  const all = Array.from({ length: MAX_WINDOWS + 2 }, (_, i) => new TestWindow(hub, clock, { workspace: `/w/${i}` }));
+  await settle();
+  const named = (): string[] => core.interests.at(-1)?.windows.map((w) => w.workspace) ?? [];
+  assert.equal(named().length, MAX_WINDOWS);
+  assert.ok(!named().includes("/w/0") && !named().includes("/w/1"));
+  for (const window of all.slice(-2)) {
+    window.crashed = true;
+  }
+  await clock.pass(12_000);
+  assert.equal(named().length, MAX_WINDOWS);
+  assert.ok(named().includes("/w/0") && named().includes("/w/1"));
+});
+
+test("windows are told when there's no bunki-core from the start", async () => {
+  const { clock, core, open } = start();
+  core.down = true;
+  const window = open(A);
+  await clock.pass(12_000);
+  assert.deepEqual(window.said, ["connecting", "lost"]);
+  core.down = false;
+  await clock.pass(5_000);
+  assert.deepEqual(held(window), inOrder(OF_A));
+  assert.equal(window.said.at(-1), "connected");
+});
