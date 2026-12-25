@@ -1,0 +1,299 @@
+---
+schema: plan/v1
+status: Active
+execution_mode: coordinated
+split_mode_source: intent
+split_rationale: |
+  Hard Constraint. Two merges of other work stand between the steps. A part
+  gets a new surface only once it draws from the window store, so the list and
+  its frame wait for step 16 of the store's plan (bunki#300) and the
+  conversation's sheet for its step 17, while the first two steps wait for
+  neither. One pull request can't sit on both sides of a gate. Each step also
+  leaves a window that looks finished.
+tracking_level: none
+upstream: docs/designs/DESIGN-window-rail.md
+milestone: "a window that reads at a glance"
+issue_count: 6
+---
+
+# PLAN: a window that reads at a glance
+
+## Status
+
+Active
+
+## Scope Summary
+
+Six pull requests in this repository give bunki's window readable type and
+controls that answer the pointer, a count that opens everything waiting on the
+person, a sessions list that folds into a bar of icons, one-line rows with
+search and keys, and the conversation on a raised sheet. The app also brings
+each window back at its size and place.
+
+No step edits the permission card, the question card or `ui/src/cardPlace.tsx`,
+and none changes the message box or the conversation's rows beyond type sizes
+and colours. No step draws a side pane. The frame only leaves room for one.
+
+## Decomposition Strategy
+
+Horizontal, along the design's own phases. A thin slice through all of it would
+need the list and the conversation on the window store at once, and they arrive
+there one after the other.
+
+**The count comes before the frame.** The frame would seem the first thing to
+build once the list draws from the store. But the bar's badge needs a count, and
+the count needs a screen to open, or the folded list would hide the questions.
+So step 3 brings those, on today's rail, and step 4 the frame. Both can be
+started the day the store's step 16 is on `main`: step 4's
+`ui/src/frame.ts` and its tests touch nothing step 3 does.
+
+**The window's size and place is a step of its own.** It draws nothing and
+changes only the desktop app, so it needn't wait for the list.
+
+**What merges when.** Drafts can be opened at any time. No step merges before
+bunki#286 is on `main` with its checks passed, and none while `main` is closed
+for cutting bunki 0.13.0. Once bunki#286 is there, each step changes the entries
+of `docs/window-list.md` for what it replaces, in the same pull request.
+
+**The bar for every step.**
+
+- Every CI job passes at the final head, the three macOS ones included.
+- The changed entries are in `docs/window-list.md`, a new test starts with twelve
+  zeros there, and `go run ./core/tools/windowlist -refresh` has filled in the
+  digits. Where the builder's machine can't run Go, the refresh runs on a hosted
+  Linux runner and its lines are committed.
+- Before a step leaves draft, its builder looks at pictures of the whole window
+  in a headless browser with made-up sessions, at 1200 by 800 and 480 by 320, in
+  light and dark, new parts beside the ones not yet changed. The pull request
+  shows them, and names each part with a new surface and the test that shows it
+  draws from the window store.
+- From step 3 on, `ui/test/answers.test.tsx`, step 1's test of hover and pressed
+  looks, renders every view and control the step adds.
+- Text and background pairs hold 4.5 to 1 and marks 3 to 1 in
+  `npm run contrast`, and no text is under 12 pixels.
+- Every word on the page says "session", and `ui/test/words.test.tsx` renders
+  every new view.
+- `docs/wireframes/visual-design/index.html` shows the step's look, and notes go
+  on the page under `docs/notes/` their subject belongs to.
+- Step 1 is read by one reviewer when it's built, and by three once bunki#286 is
+  on `main` and the step has taken `main` in. Steps 2 to 6 are each read by
+  three, once, at the final head.
+
+## Issue Outlines
+
+### Issue 1: feat(ui): make text readable and controls answer the pointer
+
+**Repo**: tsukumogami/bunki
+
+**Group**: type-and-answers
+
+**Goal**: Change text sizes, typeface, contrast, and how today's controls and rows look under the pointer and while pressed. Nothing else: no new surface or panel, no change to the rail's width or the title bar's buttons.
+
+**Acceptance Criteria**:
+- [ ] `tokens.css` holds the design's sizes, and a check over the page's styles fails on each of these, planted one at a time: text under 12 pixels, 12-pixel text (none is allowed until the bar exists), a session name in the list that isn't 14, conversation text that isn't 15, and a typeface other than the system's anywhere but on machine values and the wordmark.
+- [ ] The bundled interface typeface is gone from the build, and the wordmark's and machine values' files stay.
+- [ ] One shared rule gives every button and row a hover and a pressed look, on the navy rail and on the main area. A test finds every kind of row and button on the rendered page and fails for one with either look missing, for a planted control that has none, and for one whose look changes its size, border width or place. Buttons that are off don't change.
+- [ ] The permission card's buttons have both looks, and so do the question card's once that card is on `main`. The change touches neither card's files.
+- [ ] Every hover and pressed pair, on the rail too, is in `ui/contrast.json` and passes in light and dark.
+- [ ] With twenty made-up sessions, the rail's width, the title bar's buttons, the order and number of controls, and the areas of every screen are as before. Only type sizes change a height.
+- [ ] The step merges only once bunki#286 is on `main` and this branch has taken `main` in.
+
+**Dependencies**: None
+
+**Type**: code
+
+**Files**: `ui/src/tokens.css`, `ui/src/styles.css`, `ui/src/fonts.css`, `ui/contrast.json`, `ui/scripts/css.mjs`, `ui/css-exceptions.json`, `ui/test/tokens.test.ts`, `ui/test/fonts.test.ts`, `ui/test/answers.test.tsx`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-look.md`, `docs/window-list.md`
+
+### Issue 2: feat(desktop): bring each window back at its size and place
+
+**Repo**: tsukumogami/bunki
+
+**Group**: window-place
+
+**Goal**: Keep each workspace window's size, place and maximized state in `windows.json`, and use them when the window is opened again.
+
+**Acceptance Criteria**:
+- [ ] Two workspaces' windows moved and resized differently come back, after a quit and a start, each at its own size and place. So does a window closed on its own and opened again. A window already open keeps its place when a workspace is picked in it. A maximized one comes back maximized, and unmaximizing it gives the size it had before.
+- [ ] Bounds are written half a second after a move or resize ends, and on a window's `close` event, before its bounds are gone. A quit within that half second loses nothing.
+- [ ] A place on a display that's no longer there comes back wholly on one that is. A place larger than its display is cut to it, and none is under 480 by 320.
+- [ ] `parseRecord` drops a place that has a missing, fractional or out-of-range number, keeps the others, and takes the last of two with the same root. When `places` isn't a list it's read as empty. The open windows survive every one of these. A record without `places` reads as today, and one with it still reads as version 1. At most 20 are kept, the last used.
+- [ ] Where the system doesn't give an app its window's place, the size alone comes back, and a test covers that branch.
+- [ ] `docs/window-list.md` has an entry for the remembered size and place, and "move and size the window" is changed.
+- [ ] The step merges only once bunki#286 is on `main` and this branch has taken `main` in.
+
+**Dependencies**: None
+
+**Type**: code
+
+**Files**: `desktop/src/shared/windows.ts`, `desktop/src/main/main.ts`, `desktop/src/main/window.ts`, `desktop/test/windows.test.mjs`, `desktop/test/installed.test.mjs`, `docs/notes/desktop-windows.md`, `docs/window-list.md`
+
+### Gate: list-draws-from-the-store
+
+**Before**: Issue 3
+
+**Condition**: step 16 of the plan in bunki#300, "draw the list, the band and the home view from the store", is on `main` with its own checks passed. The one that counts most here is its first: a stop changes its own row in one redraw and moves no other row. Whoever starts step 3 finds that test's name and its passing run on `main`, and writes both in the pull request.
+
+### Issue 3: feat(ui): open everything that waits from one count
+
+**Repo**: tsukumogami/bunki
+
+**Group**: waiting-count
+
+**Goal**: Replace the questions above the rows with one count of the sessions that wait, which opens a Waiting screen from anywhere. Turn the home view into Overview, give the states their new words and shapes, and bring the guard against stray presses.
+
+**Acceptance Criteria**:
+- [ ] `ui/src/waiting.ts` gives the waiting sessions, the count's text and its sentences from `needsBand`, and the rows, the count and the Waiting screen all read it. The count equals the rows reading Waiting on you when one session has two questions, when a permission request is among them, and when a working session has one. A folded branch leaves the count as it is.
+- [ ] For each of a failed read, a partial one, needs from before a session was continued, a first read under way and an old answer, each with and without an open item in that session, the count reads "9+" beside nine others and "0+" beside none. Its accessible name and the Waiting screen name the session and say which case it is. With every read whole there's no plus sign, and with the connection lost there's no number.
+- [ ] From the conversation, Overview, Workspaces and the new-session form, one press on the count shows every open question and permission request, each in the words it has today, each with today's card, hand-off notice and answers. During the first read the screen shows what's been read so far and says the rest is coming.
+- [ ] The permission card's and `cardPlace.tsx`'s tests pass on the Waiting screen, and neither file changes.
+- [ ] With the pointer resting on a row, a question opens in one session and another closes elsewhere: every row's place and height is the same after each redraw. The test sends both through the store.
+- [ ] Each of the eight states shows the design's word and shape, no two share either, and gold is on Waiting on you alone. A session gone or refused keeps its state when it also has a wait, a wait on a question counted for another session reads Will resume, and "Unknown to niwa" reads Can't tell. The rail's own inks are kept.
+- [ ] Overview has In progress, Replied with each closing line, and Needs a look, then the troubles and the notifications-off line. A session waiting on the person isn't on it.
+- [ ] One `Screen` value says which screen shows, and going away from a half-written form or message and back loses nothing it keeps today.
+- [ ] `ui/src/settle.tsx` drops a click, an Enter and a Space sent within 700 milliseconds of a row or Waiting entry arriving or moving at the pointer or the focus, and lets them through at 701. Tests cover an entry added above, one removed, the setup band pushing the whole list down, and a scroll the page made. A scroll by the person drops nothing. Waiting entries keep their order while the screen is open.
+- [ ] A system notification still fires for what it does today, and pressing one opens its session.
+- [ ] No state word that changed is left in its old form in the README or the guides.
+- [ ] The entries for seeing what waits, the state words, the home view and notifications are changed in `docs/window-list.md`.
+
+**Dependencies**: Blocked by <<ISSUE:1>>
+
+**Type**: code
+
+**Files**: `ui/src/waiting.ts`, `ui/src/Waiting.tsx`, `ui/src/settle.tsx`, `ui/src/lineage.ts`, `ui/src/App.tsx`, `ui/src/TaskList.tsx`, `ui/src/Band.tsx`, `ui/src/Home.tsx`, `ui/src/Mark.tsx`, `ui/src/waits.ts`, `ui/src/styles.css`, `ui/src/tokens.css`, `ui/scripts/lint-css.mjs`, `ui/contrast.json`, `ui/test/waitingscreen.test.tsx`, `ui/test/waiting.test.tsx`, `ui/test/settle.test.tsx`, `ui/test/band.test.tsx`, `ui/test/home.test.tsx`, `ui/test/mark.test.tsx`, `ui/test/answers.test.tsx`, `README.md`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
+
+### Issue 4: feat(ui): fold the sessions list into a bar of icons
+
+**Repo**: tsukumogami/bunki
+
+**Group**: folding-list
+
+**Goal**: Add the frame: the title bar and the list in one colour, the list folding to a bar of six icons and laid over the conversation when there's no room, with the shape remembered.
+
+**Acceptance Criteria**:
+- [ ] `ui/src/frame.ts` is a pure function. Tests give its answer at every width where it changes, with the list at 240, 304 and 400: folded when the main area would be 399 wide, open at 400, and back when there's room unless the person folded it. With a stand-in pane, the pane narrows to 320, then goes, before the list folds, and its open state is remembered. Without one, nothing about a pane is on the page.
+- [ ] Folding leaves only the bar and unfolding only the list. Both buttons have the same place on screen at 480, 712, 1024 and 1600 pixels wide, with the setup band showing, and while the list lies over the conversation. The title bar has neither. Focus goes from one to the other, and a double-click folds once.
+- [ ] The bar has New, Waiting, Chat, Overview, Workspaces and Find, each with its word. At 480 and 1200 wide, pressing each shows its screen and leaves the list folded. Find's has the focus in Overview's search field, and typing there leaves the sessions whose names hold the text, in any letter case, with words for no match. Clearing the field brings back the three groups, the troubles and the scroll place. Overview's hover text says it shows the sessions. Chat is off with no conversation to return to.
+- [ ] Waiting's badge shows step 3's count, plus sign included, and one press opens the full list with the list folded or not. After two replies in a session left for Overview, Chat's badge shows 2, and going back clears it.
+- [ ] With the list folded, a lost connection, a source that can't be read and a held message for a session no longer listed each put a mark on Overview's icon and are said on Overview. With none there's no mark. With the list open they're in its foot, outside the rows' scrolling area, and one arriving moves no row.
+- [ ] Laid over the conversation, the list goes away on picking a session, picking a menu item, a press outside and Escape, and what the person chose for a wider window is unchanged. With a settled permission card under it, a double-click on the open session's row and a press outside on Allow answer nothing. A press sent 701 milliseconds after the list has gone does.
+- [ ] The list's edge drags from 240 to 400 and stops there, and the arrow keys move it too.
+- [ ] Quit and start again: for two workspaces with different settings, the fold the person chose and the list's width come back, together with step 2's size and place. A quit while folded for lack of room comes back open when there's room. A stored value that doesn't read gives the default.
+- [ ] At 480 by 320 the conversation's text is at least 360 wide, the page doesn't scroll sideways, and every control on every screen can be reached, with the list folded and with it laid over.
+- [ ] The title bar, the list and the bar have one background with no line between them, and the window's own buttons sit on the same colour in both modes. The main area is flat, with a line at the list's edge.
+- [ ] The size check allows 12 pixels on the bar's words and badges alone, and a planted 12-pixel word elsewhere fails.
+- [ ] The list laid over the conversation has a shadow. Shadows are tokens that `ui/scripts/css.mjs` reads, and a planted shadow outside the tokens fails the lint.
+- [ ] A window with no workspace folds and drags like any other, and stores nothing.
+- [ ] `docs/window-list.md` has an entry for folding, and those for choosing a workspace, several windows and moving and sizing are changed.
+
+**Dependencies**: Blocked by <<ISSUE:2>>, <<ISSUE:3>>
+
+**Type**: code
+
+**Files**: `ui/src/frame.ts`, `ui/src/Frame.tsx`, `ui/src/IconBar.tsx`, `ui/src/find.ts`, `ui/src/settle.tsx`, `ui/src/App.tsx`, `ui/src/TaskList.tsx`, `ui/src/Home.tsx`, `ui/src/SetupBand.tsx`, `ui/src/styles.css`, `ui/src/tokens.css`, `ui/scripts/css.mjs`, `ui/scripts/lint-css.mjs`, `ui/contrast.json`, `ui/test/answers.test.tsx`, `ui/test/tokens.test.ts`, `desktop/src/shared/titlebar.ts`, `desktop/test/installed.test.mjs`, `ui/test/frame.test.ts`, `ui/test/iconbar.test.tsx`, `ui/test/overlist.test.tsx`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
+
+### Issue 5: feat(ui): show sessions one to a line and find them by name
+
+**Repo**: tsukumogami/bunki
+
+**Group**: rows-and-search
+
+**Goal**: Draw each session on one line of one height with its state in a word, put the rest on a card, and let the person find and move between sessions from the keyboard.
+
+**Acceptance Criteria**:
+- [ ] At 1200 by 800 with twenty sessions, ten questions waiting and one notice in the foot, at least fifteen rows are wholly in view, all 30 pixels high, each with its mark, its name and its state word. A long name ends in an ellipsis and never pushes the word out, at 240 wide too.
+- [ ] With the pointer on a row, a question opening and another closing elsewhere changes no row's place or height.
+- [ ] After 500 milliseconds under the pointer, and at once on keyboard focus, a card shows the full name, state, age, who started it and what it waits for. A press where it lies reaches what's under it, and it goes as soon as the pointer moves off the row.
+- [ ] Tree, Flat, folding a branch, `+n` and a folded branch's stuck count work as today.
+- [ ] "PORT" finds "import from file", children included, in one flat run. "zzz" shows words for no match. Clearing brings back the layout, the folded branches and the scroll place, and the count doesn't change while searching.
+- [ ] With no pointer events, a test goes to the search from the conversation, the message box and the folded list, finds a session by part of its name, opens it, opens the next one, folds a branch, and folds and unfolds the list, with a visible focus ring at each stop. The hover text of the field and the fold button names their keys.
+- [ ] Escape first closes the list laid over the conversation, then clears a search, then does what it does today.
+- [ ] A click or Enter within 700 milliseconds of a search result or row moving to the pointer or focus opens nothing.
+- [ ] `docs/window-list.md` has an entry for finding a session by name, and those for the keyboard, the rows' names and age, and what a session waits for are changed.
+
+**Dependencies**: Blocked by <<ISSUE:4>>
+
+**Type**: code
+
+**Files**: `ui/src/SessionRow.tsx`, `ui/src/RowCard.tsx`, `ui/src/SessionTree.tsx`, `ui/src/TaskList.tsx`, `ui/src/find.ts`, `ui/src/App.tsx`, `ui/src/styles.css`, `ui/contrast.json`, `ui/test/rows.test.tsx`, `ui/test/find.test.tsx`, `ui/test/rail.test.tsx`, `ui/test/listrest.test.tsx`, `ui/test/answers.test.tsx`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
+
+### Gate: conversation-draws-from-the-store
+
+**Before**: Issue 6
+
+**Condition**: step 17 of the plan in bunki#300, "draw the open conversation from the store", is on `main` with its own checks passed.
+
+### Issue 6: feat(ui): set the conversation on a raised sheet
+
+**Repo**: tsukumogami/bunki
+
+**Group**: raised-sheet
+
+**Goal**: Put the conversation and every other screen on a raised sheet with rounded corners and a shadow, make the removal question's two answers unmistakable, and finish the look.
+
+**Acceptance Criteria**:
+- [ ] The conversation, Overview, Waiting, Workspaces and the new-session form each sit on one sheet with 12-pixel corners, an edge line and a shadow, and nothing else has the sheet's look. The line at the list's edge from step 4 is gone. Pictures in both modes show the sheet apart from the panel.
+- [ ] The conversation's rows, the message box and the cards get the new colours and nothing else, and every pair on the sheet, the bubbles and the sunken fields is in `ui/contrast.json` in both modes.
+- [ ] The removal question has "Keep it", outlined and with the focus when it opens, and "Remove session", filled in the danger colour, with "can't be undone" beside it. The question says what today's says is removed, kept and refused. Tab stays between the two, Escape keeps the session, and a double-click on Remove answers nothing.
+- [ ] With the pointer or focus anywhere on the sheet, step 3's and step 4's guard tests still pass.
+- [ ] Under `prefers-reduced-motion` nothing on the page moves by itself.
+- [ ] The test from step 1 that lists every row and button covers every control on the finished page.
+- [ ] The acceptance criteria of `docs/prds/PRD-window-rail.md` are gone through one by one on the finished window, and the pull request says where each is shown.
+- [ ] The repository's owner compares the finished window with the design page in light and dark and accepts it.
+- [ ] The entries for removing a session and following the system's dark mode are changed in `docs/window-list.md`.
+
+**Dependencies**: Blocked by <<ISSUE:5>>
+
+**Type**: code
+
+**Files**: `ui/src/Frame.tsx`, `ui/src/Conversation.tsx`, `ui/src/styles.css`, `ui/src/tokens.css`, `ui/scripts/lint-css.mjs`, `ui/contrast.json`, `ui/test/remove.test.tsx`, `ui/test/removeclicks.test.tsx`, `ui/test/answers.test.tsx`, `ui/test/tokens.test.ts`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-look.md`
+
+## Dependency Graph
+
+```mermaid
+graph TD
+    I1["#1: readable text, controls that answer"]
+    I2["#2: the window's size and place"]
+    G1{{"store step 16 on main"}}
+    I3["#3: one count, the Waiting screen"]
+    I4["#4: the folding list"]
+    I5["#5: one-line rows, search, keys"]
+    G2{{"store step 17 on main"}}
+    I6["#6: the raised sheet"]
+
+    I1 --> I3
+    G1 --> I3
+    I3 --> I4
+    I2 --> I4
+    I4 --> I5
+    I5 --> I6
+    G2 --> I6
+
+    class I1,I2 ready
+    class I3,I4,I5,I6 blocked
+```
+
+**Legend**: ready = can start now, blocked = waits on another step or a gate.
+
+## Implementation Sequence
+
+**Now, side by side**: 1 and 2. Both are built as drafts and merge once
+bunki#286 is on `main`. They share only `docs/window-list.md`, and the second to
+merge refreshes it again.
+
+**Once the store's step 16 is on `main`**: 3, with step 4's `frame.ts` beside
+it, then 4, then 5. Each starts from `main` after the one before it.
+
+**Once the store's step 17 is on `main`**: 6, after 5.
+
+The longest line is 1, 3, 4, 5, 6. The store's later steps change some of the
+same page files, `App.tsx`, `TaskList.tsx`, `Home.tsx` and `styles.css` among
+them. Before starting a step, read the open pull requests for ones that touch
+its files, and settle the order with whoever has them.
+
+| After | What a person sees |
+|-------|--------------------|
+| 1 and 2 | today's window with better type, controls that answer, and its size and place kept |
+| 3 | today's rail with a count where the questions were |
+| 4 | a list that folds to icons, its rows still as today |
+| 5 | one line per session, search and keys, beside a flat main area |
+| 6 | the finished window |
