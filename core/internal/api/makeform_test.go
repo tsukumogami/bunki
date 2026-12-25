@@ -334,6 +334,16 @@ func TestDefaultParentWithAFolderThatDoesntAnswer(t *testing.T) {
 		if got := s.parent(t); got != "b" {
 			t.Errorf("the default folder became %q under the form, want b", got)
 		}
+
+		// With no run to keep the folder as it was, the look alone decides.
+		m.state = makes.State{}
+		want := "b"
+		if late {
+			want = "a"
+		}
+		if got := s.parent(t); got != want {
+			t.Errorf("once the run ended, with the folder answering: %v, the default folder is %q, want %q", late, got, want)
+		}
 	}
 }
 
