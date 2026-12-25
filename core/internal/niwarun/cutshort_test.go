@@ -184,8 +184,8 @@ func TestDispatchStoppedAfterItsAnswerIsUnreadable(t *testing.T) {
 
 // A niwa that printed its whole answer and exited 0 has delivered the message
 // or removed the session, though something it left running holds one of its
-// outputs open. Called unreadable, a message would be sent again and reach the
-// session twice. Everything else answers as it does without a held output.
+// outputs open. Called unreadable, a message could be sent again and reach the
+// session twice. Any other answer isn't taken for success.
 func TestSendsAndRemovalKeepACutShortAnswer(t *testing.T) {
 	target, err := NewTarget("s1")
 	if err != nil {
@@ -245,9 +245,8 @@ func TestSendsAndRemovalKeepACutShortAnswer(t *testing.T) {
 	}
 }
 
-// A listing is asked for again anyway, so one whose standard output is cut
-// short is an error with none of it. Nobody reads its error output, so that
-// being held open costs it nothing.
+// A listing whose standard output is cut short is an error with none of it.
+// Nobody reads its error output, so that being held open costs it nothing.
 func TestListingsKeepNoCutShortAnswer(t *testing.T) {
 	const noWorkspaces = `{"schema":"niwa.workspace.list/v1","workspaces":[]}`
 	dir := t.TempDir()

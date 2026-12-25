@@ -28,7 +28,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -519,9 +518,11 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 	}
 	cmd.WaitDelay = niwarun.KillWait
 	out := &cappedBuffer{max: inv.max}
+	// Standard input and standard error stay unset, so koto gets the null
+	// device for both. Nobody reads its standard error, and a writer here,
+	// io.Discard too, would have exec wait for the end of a pipe that
+	// something koto left running can hold open.
 	cmd.Stdout = out
-	cmd.Stderr = io.Discard
-	cmd.Stdin = bytes.NewReader(nil)
 
 	err = cmd.Run()
 	if ctx.Err() != nil {
