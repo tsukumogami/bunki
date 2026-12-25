@@ -104,7 +104,7 @@ func (l *Loop) glance(path string) (info fs.FileInfo, ok bool) {
 		defer func() { <-l.koto.glances }()
 		found <- l.regular(path)
 	}()
-	t := time.NewTimer(glanceWait)
+	t := time.NewTimer(l.GlanceWait)
 	defer t.Stop()
 	select {
 	case info = <-found:

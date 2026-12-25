@@ -181,11 +181,15 @@ func (c *clocked) settle() {
 	})
 }
 
+// patience is how long a test waits, on the machine's own clock, for something
+// that has to happen.
+const patience = 10 * time.Second
+
 func (c *clocked) until(what string, ok func() bool) {
 	c.t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(50 * time.Microsecond) {
+	for deadline := time.Now().Add(patience); !ok(); time.Sleep(50 * time.Microsecond) {
 		if time.Now().After(deadline) {
-			c.t.Fatalf("waited over 10 seconds for %s", what)
+			c.t.Fatalf("waited over %v for %s", patience, what)
 		}
 	}
 }

@@ -168,6 +168,7 @@ func newStopping(t *testing.T, sessions ...string) *stopping {
 	c := &stopping{marking: newMarking(t, sessions...), koto: &fakeKoto{
 		wait: map[string]func(int) string{}, mode: map[string]func(int) string{}, waits: map[string]int{}, modes: map[string]int{},
 	}}
+	c.GlanceWait = patience // A slow machine isn't a folder that hangs.
 	home := t.TempDir()
 	c.dir = filepath.Join(home, ".koto", "sessions")
 	folder(t, c.dir)
@@ -721,6 +722,47 @@ func TestLeaseRenewals(t *testing.T) {
 	}
 	lease(k.Lease)
 	c.wantReads("after a write right behind a renewal", 1, 7)
+}
+
+// A renewal goes on without its look at the mode file when that hangs. The next
+// look then finds the file moved, and the mode is read.
+func TestLeaseRenewalWithTheLookHanging(t *testing.T) {
+	c := newStopping(t, "/ws:a")
+	koto := &leasing{c: c}
+	c.koto.mode["s-a"] = func(int) string { return koto.answer() }
+	id, err := niwarun.NewSessionID("s-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, holder := c.Leases(koto), kotorun.HolderFor("/ws")
+	renew := func() {
+		if _, err := k.Lease(context.Background(), id, holder); err != nil {
+			t.Error(err)
+		}
+	}
+	c.file(modeOfA, "{}")
+	c.says(1, "s-a", idleRecord)
+	c.jump(time.Minute)
+	c.shows("/ws")
+	c.step(10*time.Second, false)
+	renew()
+	c.step(40*time.Second, false)
+	c.wantReads("after the first take", 1, 2)
+
+	c.GlanceWait = time.Millisecond
+	release := sync.OnceFunc(hangAt(c.clocked, c.dir))
+	defer release()
+	done := make(chan struct{})
+	go func() { defer close(done); renew() }()
+	select {
+	case <-done:
+	case <-time.After(patience):
+		t.Fatal("the look that hangs held up the renewal")
+	}
+	release()
+	c.step(5*time.Second, false)
+	c.wantReads("after a renewal whose look hung", 1, 3)
+	c.wantMode("after a renewal whose look hung", pagedata.ModeInteractive)
 }
 
 // koto starts a new anchor for a session now and then, and goes by the newest.

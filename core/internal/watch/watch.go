@@ -96,9 +96,11 @@ type Loop struct {
 
 	// Only tests set these, before a read they bear on. LineageLimit is how
 	// long a lineage read may take, the constant of that name unless a test
-	// shortens it. Joined and LineageJoined are called each time someone joins
-	// a read under way.
+	// shortens it, and GlanceWait how long a lease renewal waits for a look,
+	// glanceWait unless a test sets it. Joined and LineageJoined are called each
+	// time someone joins a read under way.
 	LineageLimit  time.Duration
+	GlanceWait    time.Duration
 	Joined        func()
 	LineageJoined func()
 
@@ -154,6 +156,7 @@ type Loop struct {
 func New(cfg Config) *Loop {
 	l := &Loop{
 		LineageLimit: LineageLimit,
+		GlanceWait:   glanceWait,
 		cfg:          cfg,
 		look:         fsread.Lstat,
 		life:         context.Background(),
