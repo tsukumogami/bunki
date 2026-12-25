@@ -37,6 +37,7 @@ the release when:
 - there's no record, it can't be read, or a `hand:` line of
   `docs/window-list.md` has no result or a failed one the owner hasn't waived
   for this version;
+- the record lists no niwa command, or has a line among them that isn't one;
 - the hand run was more than 7 days ago, or the record's time is more than five
   minutes ahead, since such a record would pass for longer than 7 days;
 - it was made for an older minor version of bunki than this release;
@@ -53,8 +54,10 @@ old a record may be. The five minutes stand just below, as `max_ahead_seconds`.
 The preflight asks the same question first, on the releaser's machine and
 before a draft exists, about the commit being released, so a record nobody has
 merged doesn't count. To make a new record, a dispatched agent session runs
-`scripts/hand-run.sh <version>`, and the file it writes is merged. It takes
-fifteen minutes at most: up to five for its checks and bunki-core's build, then
+`scripts/hand-run.sh <version>`, and the file it writes is merged.
+`.claude/shirabe-extensions/release.md` has what its exit statuses mean, how a
+waiver is written, how to run it in the background and which tools to update
+first. The run takes fifteen minutes at most: up to five for its checks and bunki-core's build, then
 up to ten from bunki-core's first start to its last stop, removing its session
 included. It stops itself at each limit; compiling the command itself comes
 first and has none. "The hand run" in [core-tests.md](core-tests.md) says how it

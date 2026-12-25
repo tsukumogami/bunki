@@ -24,8 +24,9 @@
 # own pull request moves main past the commit it names.
 #
 # The record also lists the niwa commands the run gave, for a person to read.
-# The record is public, so a command that names a folder or a session is
-# refused here: the run writes a placeholder in its place.
+# The record is public, and the run writes a placeholder for each folder and
+# session. This refuses a command with a path or a session's id in it. It can't
+# tell a session's name, or a folder written without a slash, from other words.
 #
 # Nothing in the record is run or used as a pattern: each value has to match a
 # strict form, and one that doesn't is printed with %q.

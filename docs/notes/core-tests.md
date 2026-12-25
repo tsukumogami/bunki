@@ -295,8 +295,12 @@ list or a conversation bunki couldn't read.
 
 `commands.go` builds every niwa command below, and `TestCommands` fails when one
 is added or changed. A new command or option needs its own go-ahead first; see
-[releases.md](releases.md). Each is printed before it runs. In these, `<id>` is
-the session id this run's own dispatch returned, and no other.
+[releases.md](releases.md). The test also fails when another file changes a
+command's arguments, or when a new place in the package starts a program. Each
+command the program runs itself is printed before it runs, every time. Of
+bunki-core's, its own reads are printed once at each start, and a message is
+printed when the program asks for it, so a repeat of the held `PING1` isn't. In
+these, `<id>` is the session id this run's own dispatch returned, and no other.
 
 The program itself runs:
 
@@ -305,7 +309,8 @@ The program itself runs:
 - `niwa workspace list --json`
 - `niwa dispatch --detach --json --interactive --keep-alive=false --permission-mode default --environment - --model opus --name bunki-release-check-<8 hex digits> -- <the first prompt>`,
   once
-- `niwa sessions --json`, before the stop and before each cleanup
+- `niwa sessions --json`, before the stop and before each cleanup, and again for
+  up to ten seconds each time while its answer can't be read
 - `niwa retask --json -- <id> PONG`, once, while bunki-core is stopped
 - `niwa stop --json -- <id>`, once
 - `niwa cleanup --json -- <id>`, and again only while niwa answers that a program
@@ -325,8 +330,9 @@ The bunki-core it starts, on a free port and never 7471, runs:
   by itself, whenever it needs them
 - `niwa workspace list --json`, when it starts with a held message left from
   before
-- `niwa retask --json -- <id> <text>`, for `RUN <number>`, `QUESTION`, `NEXT` and
-  `PING1` to `PING4`, each only because this run sent or held that message.
+- `niwa retask --json -- <id> <text>`, for `RUN <number>`, `QUESTION`, `NEXT`,
+  `PING1`, `PING2` and `PING4`, each only because this run sent or held that
+  message.
   `PING1` is held, so bunki-core tries it again after niwa answers that the
   session is busy: that's the feature the step is about, not another form of a
   refused command.
@@ -361,9 +367,10 @@ command runs. None of the commands has a force, discard, kill, reap or destroy
 in it.
 
 The first command niwa refuses ends the run: `refuse` keeps `runSteps` from
-trying another step, and no other form is sent. `remove` still runs then. It
-ends at the first refusal of its own, but for the cleanup's repeat, and `leave`
-says what is left to do.
+trying another step, and no other form is sent. `handedBack` finds a held `PING1`
+that niwa refused, or whose answer bunki couldn't read, and ends the run too.
+`remove` still runs then. It ends at the first refusal of its own, but for the
+cleanup's repeat, and `leave` says what is left to do.
 
 bunki-core keeps a message niwa refuses as busy, and sends it again by itself, so
 a run that ended with one held would have niwa wake the session it had stopped.
@@ -372,16 +379,24 @@ a run that ended with one held would have niwa wake the session it had stopped.
 the id bunki's list has just given. That is a call to bunki that starts no niwa,
 koto or `claude` command. It withdraws only what is held for this run's session
 and reads as something this run sent, and with nothing held it isn't sent. bunki
-may answer that the message is already gone. Any other failure is printed and noted
-in the record, and the removal goes on. Until the withdrawal, bunki-core can
+may answer that the message is already gone. Until the withdrawal, bunki-core can
 still try the message again, as the same plain `niwa retask --json -- <id> <text>`.
+
+`takeBack` also says whether it's sure that nothing is left to send. It isn't
+when a withdrawal failed, the list or the held messages couldn't be read, a
+message this run didn't send is held for the session, or bunki never answered one
+of this run's own. The reason is printed, `remove` stops bunki-core before
+`niwa stop`, and the record notes that. After the cleanup `remove` starts
+bunki-core again and calls `takeBack` once more; the session is gone by then, so
+a message that stays can't wake it. When it's sure, bunki-core runs on.
 
 A signal (`SIGINT`, `SIGTERM` or `SIGHUP`) ends the steps through `untilSignal`,
 and `carryOut` still removes the session, under a context the signal doesn't
 end. No record is written. A dispatch under way is told to stop, and niwa takes
 back what it had half made. The time limit does the same to the steps, seven
 minutes after bunki-core's first start: the removal has until 9:40, and a record
-is written with the steps not reached as failed. A removal that isn't over then
-is cut off, and `leave` prints the session's id and the commands that remove it.
+is written with the steps not reached as failed, unless no session id is known.
+A removal that isn't over then is cut off, and `leave` prints the session's id and the commands that remove it.
 `SIGKILL` can't be answered: the session stays, and its name and id are the last
-thing printed about it.
+thing printed about it. The run's folder, `/tmp/bunki-hand-run.` and six
+characters, stays too.

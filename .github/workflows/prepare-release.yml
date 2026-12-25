@@ -18,8 +18,8 @@ name: Prepare Release
 # must be able to push to this repository.
 #
 # The commit job settles first which commit is released, and every later job
-# takes it from there. A merge while this runs changes nothing: what was
-# checked is what is tagged.
+# takes it from there. What was checked is what is tagged. A merge during the
+# release job can make its push fail, and then nothing is tagged.
 #
 # Before the tag, the readme-version job checks that the README of the
 # commit being released covers this version, and the release job waits on it: a

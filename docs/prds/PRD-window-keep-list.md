@@ -148,7 +148,7 @@ started the session.
   With no id it removes nothing, and says what name to look for.
 - **R15.** The command never talks to the installed bunki, uses its port or data folder,
   or sends anything to a session it didn't start. It prints each niwa command before it
-  runs, and the first one niwa refuses ends its steps.
+  first runs, and the first one niwa refuses ends its steps.
 - **R16.** The command writes the record's content itself: the UTC time its steps were
   over, to the second, the versions of niwa, koto, shirabe, Claude Code and bunki, the bunki
   commit, the niwa commands it ran, with nothing in them that names a folder or a session,

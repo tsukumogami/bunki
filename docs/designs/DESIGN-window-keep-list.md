@@ -10,7 +10,7 @@ problem: |
   nothing in the release path reads whether it was.
 decision: |
   One Markdown list, docs/window-list.md, names the proof of each thing a
-  person can do. A Go command in the core job checks that every named test
+  person can do. A Go command in the snapshot job checks that every named test
   exists, runs and still matches a fingerprint of its own source. Another Go
   command, started by an agent session, runs the hand steps against one real
   session and writes a dated record. A bash script refuses a release, in the
@@ -381,9 +381,11 @@ No match, and more than one, are both errors.
   needs such a job, directly or through others.
 
 **Its own step.** The check fails unless a step named "Window list" runs it in a job with no
-`needs:` and no `if:`, after the checkout and the step that sets up Go. A pull request that
-takes the step out doesn't run the check at all, so the check's own tests, which run in
-`core`, read the same `ci.yml` and fail there. Losing both takes two changes.
+`needs:` and no `if:`, after the checkout and the step that sets up Go. No `shell:` may be set
+for it, on the step or as a default, since a shell can be a command that drops the failure. A
+pull request that takes the step out doesn't run the check at all, so the check's own tests,
+which run in `core`, read the same `ci.yml` and fail there. `core` waits for `ui`, so a change
+that takes the step out and skips `ui` as well goes unnoticed, and the list's page says so.
 
 `ci.yml` is read as text: a job is the block from its two-space key to the next. An
 unexpected shape is an error that says what was looked for.
@@ -470,15 +472,20 @@ A test runs bunki's start and the tool's against the stand-in niwa, compares arg
 environment and allows that one difference by name, so they can't drift apart. What niwa
 writes on standard error can carry identifiers, so the tool never prints or records it whole.
 
-**Every niwa command is printed before it runs,** whole, with its options, whether the tool
-runs it or asks its bunki-core to. Two arguments are left out and the line says so: the text
+**Every niwa command is printed before it first runs,** whole, with its options, whether the
+tool runs it or asks its bunki-core to. What the tool runs itself is printed each time.
+bunki-core reads niwa's lists by itself whenever it needs them, and those commands are printed
+once at each of its starts. It also tries the held `PING1` again by itself, and only the first
+is printed. Two arguments are left out and the line says so: the text
 of the first prompt and the calling session's id. The commands are built in one file, and a
 test fails when one is added, or when one has a word such as "force" or "discard" in it. The
 record lists them too, each once, with a placeholder for a folder, a session's id or a name.
 
 **The first refusal ends the run.** When niwa refuses the dispatch, a message or a list of
 sessions, no other form is tried and no later step runs, and the tool says what niwa's reason
-was. The ordinary removal is still made, unless what niwa refused was the removal's own
+was. That holds for the held message too: bunki hands it back when niwa refuses it, and the run
+ends there with bunki's reason. It ends as well when niwa's answer to that message couldn't be
+read, and says that instead. The ordinary removal is still made, unless what niwa refused was the removal's own
 command. One refusal is met by the same command again, below, and one constant turns that off.
 
 It never calls `/api/presence`, whose lease would carry the installed app's label, and never
@@ -576,8 +583,14 @@ niwa then leaves out that workspace's sessions.
 
 Before the stop the tool also withdraws any message its bunki-core still holds for the
 session, because bunki-core would send it again and niwa would wake the stopped session for
-it. It asks bunki the way the page does and only for a message the tool itself sent. If that
-fails it says so, notes it in the record and still removes the session.
+it. It asks bunki the way the page does and only for a message the tool itself sent. Then it has
+to be sure that nothing is left: bunki's list was read and shows no undelivered message for the
+session, the tool's or anybody's, and bunki answered every message the tool sent. A send cut
+short can still become a held message later. When it isn't sure, it says why, stops its
+bunki-core before `niwa stop`, notes that in the record and still removes the session. After the
+removal it starts bunki-core again, to show that its list drops the session, and takes back what
+is left. When it is sure, the same bunki-core runs on to the end, since one that was there all
+along shows more.
 
 A program that starts with every session, such as one that archives it, can still be using
 the instance when the cleanup runs, and niwa then refuses. The tool waits for that one
@@ -644,7 +657,8 @@ Each niwa command the run gave, or asked its bunki-core to run, once. What names
 `date` is the UTC time the steps were over, to the second. The release check counts the
 record's age from it, so it reads no other form there. `waived on` is a day. The commands are
 there for a person to read; the check only refuses a record without any, or with a line that
-isn't one or has a folder or a session's id in it.
+isn't one or has a path or a session's id in it. It can't tell a session's name, or a folder
+written without a slash, from other words.
 
 ### The release check: `scripts/check-window-record.sh`
 

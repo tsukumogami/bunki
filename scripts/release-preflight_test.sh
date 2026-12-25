@@ -102,6 +102,10 @@ record() {
 - claude code: 2.1.300
 - bunki: $1
 
+## Commands
+
+- \`niwa --version\`
+
 ## Results
 
 - send-a-message: pass
