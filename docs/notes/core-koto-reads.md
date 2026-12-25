@@ -234,17 +234,21 @@ session is part of a path only in koto's own form (`waits.Answer.Session`).
   lease's end differs (`waits.Mode.Renews`), the answer takes the held one's
   place and the file as it is then counts as seen. Anything else is left for the
   next look to find.
-- A failed read says `unreadable` at once and is tried again after 5, 10 and 30
-  seconds, then waits for a sign. When koto answers and the last read of either
-  kind had failed, each read still failed has one more try, and no other until it
-  succeeds: so one session's trouble costs one read. An `update_koto` answer isn't
-  a failure: koto isn't asked again until the program on the search path is
-  another file.
+- A failed read says `unreadable` at once and is tried again 5, 10, 30 and 60
+  seconds after each failure in a row, then every 5 minutes until it succeeds
+  (`retries`). A sign starts it over from 5 seconds. What another read does
+  changes none of that: a good answer may be from before koto broke, so it can't
+  tell that koto is back. One lasting failure costs four reads in about two
+  minutes, then 12 an hour. `koto_failures_test.go` counts that.
+- An `update_koto` answer isn't a failure. While it holds, no wait is asked and
+  no failed mode is tried again, until the program on the search path is another
+  file.
 - The loop takes its slots from the routes' own (`WaitSlots`, `ModeSlots`) and
   never waits for one: what finds none free stays owed. Reads that only fill in
   what a window newly shows, and retries, take two wait slots and one mode slot
-  at most, so a new stop has one. A read given up on keeps its slot until koto
-  is gone.
+  at most (`maxFilling`), so a round of retries leaves slots for the routes and
+  for a new stop. What a session is owed as a person opens it goes before both.
+  A read given up on keeps its slot until koto is gone.
 - What a window showed is kept 30 seconds after it left (`lingers`), so a reload
   asks nothing. Meanwhile signs are noted and no read is run.
 

@@ -28,9 +28,9 @@ const (
 	openAge = time.Minute
 )
 
-// retries is how long after each failure in a row a read is tried again. After
-// the last of them it waits for a sign.
-var retries = [...]time.Duration{5 * time.Second, 10 * time.Second, 30 * time.Second}
+// retries is how long after each failure in a row a read is tried again. The
+// last of them goes for every failure after it too, until the read succeeds.
+var retries = [...]time.Duration{5 * time.Second, 10 * time.Second, 30 * time.Second, time.Minute, 5 * time.Minute}
 
 // Koto is how the Loop asks koto what a stopped session waits for and whether
 // it's interactive.
@@ -76,9 +76,6 @@ type kotoState struct {
 	moves  int
 	moved  map[string]int
 
-	// failed is, for each kind of read, whether the last one failed.
-	failed [kinds]bool
-
 	// filling is how many reads of each kind run that no sign asked for.
 	filling [kinds]int
 
@@ -96,7 +93,8 @@ type kotoState struct {
 }
 
 // The kinds of read, and how many of each may run at a time to fill in what
-// windows newly show, so that a slot is left for a new stop.
+// windows newly show or to try a failed read again, so that slots are left for a
+// new stop and for the page's routes.
 const (
 	waitRead = iota
 	modeRead
@@ -174,22 +172,18 @@ type reading struct {
 	began, ended time.Time
 	moves        int
 
-	// failed is set when the last read failed, tries counts the retries since
-	// the last sign, and next is when to try again, zero for not by itself.
+	// failed is set when the last read failed, tries counts the failures in a
+	// row since the last sign, and next is when to try again, zero when that
+	// isn't owed.
 	failed bool
 	tries  int
 	next   time.Time
-
-	// again has the owed read be the one try a failed read gets when koto
-	// answers after failing, and tried is set once it has had it.
-	again, tried bool
 }
 
 // kotoRun is one read under way.
 type kotoRun struct {
 	at     time.Time
 	cancel context.CancelFunc
-	again  bool
 }
 
 // SetKoto has the Loop read waits and modes through k for the sessions Show
@@ -227,7 +221,14 @@ func (l *Loop) Show(in store.Interest) {
 	l.publish()
 	for _, id := range opened {
 		s := k.stops[id]
-		if s == nil || s.wait.due || s.wait.run != nil || s.wait.ended.IsZero() {
+		if s == nil {
+			continue
+		}
+		// What's owed already no longer goes behind what only fills in.
+		for _, r := range []*reading{&s.wait, &s.mode} {
+			r.first = r.due || !r.next.IsZero()
+		}
+		if s.wait.due || s.wait.run != nil || s.wait.ended.IsZero() {
 			continue
 		}
 		if age := now.Sub(s.wait.ended); age > openAge || age < 0 {
@@ -309,7 +310,7 @@ func (r *reading) sign() {
 		r.drop()
 		r.thrown++
 	}
-	r.due, r.first, r.again = true, true, false
+	r.due, r.first = true, true
 	r.tries, r.next = 0, time.Time{}
 }
 
@@ -389,7 +390,8 @@ func (l *Loop) follow() {
 		moded := k.Modes != nil && mark == pagedata.MarkYourTurn && s.answered && s.answer.Unarmed()
 		if moded != s.moded {
 			s.mode.drop()
-			s.mode = reading{due: moded, first: s.fresh}
+			open := k.open[id]
+			s.mode = reading{due: moded, first: s.fresh || open != nil && open.windows > 0}
 			s.moded, s.known = moded, false
 		}
 	}
@@ -499,11 +501,10 @@ func (l *Loop) askKoto(now time.Time) {
 	spaces, open := expire(k.spaces, now), expire(k.open, now)
 	changed := spaces || open
 	for _, s := range k.stops {
-		for kind, r := range []*reading{&s.wait, &s.mode} {
+		for _, r := range []*reading{&s.wait, &s.mode} {
 			if r.run != nil && now.Sub(r.run.at) >= limit {
-				run := r.run
 				r.drop()
-				l.tookKoto(r, kind, run, false)
+				r.took(now, false)
 				changed = true
 			}
 		}
@@ -559,7 +560,7 @@ func (l *Loop) startReads(now time.Time) {
 			if s.wait.first == first && s.wait.owed(now) && !k.tooOld {
 				l.readWait(s)
 			}
-			if s.mode.first == first && s.mode.owed(now) && s.moded {
+			if s.mode.first == first && s.mode.owed(now) && s.moded && (s.mode.due || !k.tooOld) {
 				l.readMode(s)
 			}
 		}
@@ -617,12 +618,9 @@ func (l *Loop) startRead(r *reading, kind int, slots chan struct{}, read func(ct
 		return
 	}
 	ctx, cancel := context.WithTimeout(l.life, kotorun.Timeout)
-	run := &kotoRun{at: l.now(), cancel: cancel, again: r.again}
+	run := &kotoRun{at: l.now(), cancel: cancel}
 	r.run, r.began, r.moves = run, run.at, k.moves
-	if !run.again {
-		r.next = time.Time{}
-	}
-	r.due, r.first, r.again = false, false, false
+	r.due, r.first, r.next = false, false, time.Time{}
 	if filling {
 		k.filling[kind]++
 	}
@@ -646,52 +644,25 @@ func (l *Loop) startRead(r *reading, kind int, slots chan struct{}, read func(ct
 				return
 			}
 			r.run = nil
-			l.tookKoto(r, kind, run, keep())
+			r.took(l.now(), keep())
 			l.publish()
 		}()
 		keep = read(ctx)
 	}()
 }
 
-// tookKoto takes in how a read ended that still counted. The Loop's lock is
-// held.
-func (l *Loop) tookKoto(r *reading, kind int, run *kotoRun, good bool) {
-	k := &l.koto
-	r.ended, r.thrown = l.now(), 0
-	if good {
-		r.failed, r.tries, r.next, r.tried = false, 0, time.Time{}, false
-	} else {
-		r.failed = true
-		if !run.again && r.tries < len(retries) {
-			r.next = r.ended.Add(retries[r.tries])
-			r.tries++
-		}
-	}
-	failing := k.failing()
-	k.failed[kind] = !good
-	if !failing || !good {
+// took takes in how a read ended that still counted. When a failed one is tried
+// again goes by its own failures alone: another read that ends well says nothing
+// sure about koto, since it may have begun before koto broke.
+func (r *reading) took(now time.Time, good bool) {
+	r.ended, r.thrown = now, 0
+	r.failed, r.next = !good, time.Time{}
+	if good || r.due {
+		r.tries = 0 // After a sign the read it asked for is the first.
 		return
 	}
-	for _, s := range k.stops {
-		for _, r := range []*reading{&s.wait, &s.mode} {
-			if r.failed && !r.tried && !r.due && r.run == nil {
-				r.due, r.again, r.tried = true, true, true
-			}
-		}
-	}
-}
-
-// failing says whether the last read of any kind failed. A good read of the
-// other kind may be from before koto broke, so it doesn't count against that.
-// The trouble may also be one session's and not koto's; that costs one read at
-// most, since tried gives a failed read no second try until it succeeds.
-func (k *kotoState) failing() bool {
-	for _, failed := range k.failed {
-		if failed {
-			return true
-		}
-	}
-	return false
+	r.next = now.Add(retries[min(r.tries, len(retries)-1)])
+	r.tries++
 }
 
 // program is the file kotorun starts: the first koto on the search path that
