@@ -213,7 +213,8 @@ step 2 in a koto that can be tested against.
   under 1% of one core, averaged over two minutes.
 - [ ] The pull request links koto#1310 and says where its shape was settled.
 - [ ] bunki-core's log counts, by kind and with no name or text, each answer a timer found changed
-  that no line accounted for. A new time of last activity alone isn't counted.
+  that no line accounted for. Each
+  entry has its time. A new time of last activity alone isn't counted.
 - [ ] With the koto of step 2 in a throwaway home, the time from the command's return to the
   record's commit is measured and written in the pull request with koto's own share of it, for a
   tree with one open question and for one with 40, in a store of at least 1,000 sessions. It's
@@ -273,7 +274,8 @@ for changes made on that computer, and for record step 21, which removes the pag
 **Acceptance Criteria**:
 
 - [ ] The pull request names the day or days and gives the count, and links koto#1310. The count
-  is zero but for changes the pull request lists one by one as fetched from another computer.
+  is zero but for changes the pull request lists one by one, each with the koto command that
+  fetched it from another computer. One that can't be explained so counts.
 - [ ] With 20 sessions listed, 10 stopped and 5 of those waiting, two conversations open and two
   questions shown, ten minutes in which nothing changes start no koto and no niwa at all.
 - [ ] With an older koto the timers run as before this feature. They stop within 5 seconds of

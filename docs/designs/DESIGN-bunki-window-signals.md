@@ -407,7 +407,9 @@ Resolved inline.
 One change adds the reader, the table and the net with the timers still running, and
 counts the answers a timer found changed that no line accounted for. A second lets the
 window speak. The last stops the timers while bunki hears, after at least one whole day
-of real use with a count of zero. The timers themselves stay, for a koto that leaves no
+of real use with a count of zero for changes made on
+that computer. Each counted change is logged with its time, and only one that's matched to the
+koto command that fetched it from another computer may be left out. The timers themselves stay, for a koto that leaves no
 lines.
 
 #### Alternatives Considered
@@ -655,7 +657,7 @@ Needs the record's page steps, for the list and "Waiting on you" and for the ste
 
 ### Phase 5: the timers stop while bunki hears
 
-Needs a released koto with the first part and a day of the count at zero. The bounds in
+Needs a released koto with the first part and a day of the count at zero, as Decision 6 has it. The bounds in
 `docs/prds/PRD-window-needs.md` and `docs/prds/PRD-bunki-workflow-step-line.md` are
 amended here.
 
