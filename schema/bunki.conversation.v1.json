@@ -124,6 +124,83 @@
       },
       "type": "array"
     },
+    "items_with_lines": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "prompt",
+              "burst",
+              "message",
+              "closing",
+              "no_closing",
+              "permission",
+              "unknown_command",
+              "omitted"
+            ],
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "allowed",
+              "denied",
+              "ended_in_session",
+              "declined",
+              "refused",
+              "withdrawn",
+              "answered",
+              "dismissed"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "not_open",
+              "left",
+              "no_answer",
+              "interrupted",
+              "stopped",
+              "bunki_closed",
+              "exited",
+              "cannot_show"
+            ],
+            "type": "string"
+          },
+          "request": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
     "notice": {
       "additionalProperties": false,
       "properties": {
