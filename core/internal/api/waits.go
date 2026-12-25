@@ -26,8 +26,9 @@ func (s *Server) SetWaits(koto waits.Reader) {
 // WatchKoto has the watch loop read the waits and modes of the sessions windows
 // show, through the readers SetWaits and SetModes gave and in the slots of the
 // page's routes. home is the home folder koto gets, and search the folders it's
-// looked for in. No window's word of what it shows reaches the loop yet, so it
-// reads nothing.
+// looked for in. Call it after SetWaits and SetModes: it takes the readers as they
+// are then. No window's word of what it shows reaches the loop yet, so it reads
+// nothing.
 func (s *Server) WatchKoto(home string, search []string) {
 	s.watch.SetKoto(watch.Koto{
 		Home: home, Search: search,

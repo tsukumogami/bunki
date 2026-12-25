@@ -94,8 +94,9 @@ type Server struct {
 	// ends, every request and every task-list, steps and needs read in flight is
 	// cancelled, but for the niwa runs that start a task or send a message,
 	// which runs tracks and StopRuns ends. nil means the server never stops
-	// the reads. The task-list and lineage reads are waited for through
-	// WaitReads, and the koto reads by their sharedReads, through StopRuns.
+	// the reads. The task-list and lineage reads and the watch loop's koto
+	// reads are waited for through WaitReads, and the routes' koto reads by
+	// their sharedReads, through StopRuns.
 	life context.Context
 
 	// runs tracks the niwa runs that start a task or send a message.

@@ -434,15 +434,16 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// niwa's make was told to end when ctx ended, so it ends meanwhile. The
 	// drain is bounded by api.ShutdownLimit; StopRuns by RunGrace and
 	// niwarun.KillWait, which fit inside it, the wait for the task-list and
-	// lineage reads below by KillWait too, and the make, waited for as run
-	// returns, by api.MakeShutdownLimit.
+	// lineage reads and the watch loop's koto reads below by KillWait too, and
+	// the make, waited for as run returns, by api.MakeShutdownLimit.
 	runsStopped := make(chan struct{})
 	go func() {
 		defer close(runsStopped)
 		server.StopRuns(api.RunGrace)
 	}()
-	// The task-list and lineage reads ended with ctx, which kills each one's
-	// niwa, but that kill is sent from os/exec's own goroutine; with no
+	// The task-list and lineage reads, and the watch loop's koto reads, ended
+	// with ctx, which kills each one's program, but that kill is sent from
+	// os/exec's own goroutine; with no
 	// request open to hold the drain, bunki-core could exit before it went
 	// out and leave niwa running (bunki#59). So the shutdown also waits for
 	// those reads. The wait runs in a goroutine of its own so it overlaps

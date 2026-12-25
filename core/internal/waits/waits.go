@@ -92,7 +92,9 @@ type Answer struct {
 	unarmed bool
 }
 
-// kotoName is koto's form for a session name.
+// kotoName is koto's form for a session name. It's a copy of the one in kotorun,
+// whose NewSessionName readonlycheck lets only the needs parse call: that makes a
+// name koto may be run with, and here one is only part of a path.
 var kotoName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9._~-]*$`)
 
 // Session is the koto session the answer named last, just as koto wrote it, or
@@ -100,8 +102,8 @@ var kotoName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9._~-]*$`)
 // part of a path: it starts with a letter and holds no separator.
 func (a Answer) Session() string { return a.session }
 
-// Names are the koto sessions that a wait in effect waits for, as koto wrote
-// them.
+// Names are the koto sessions that a wait in effect names, as koto wrote them,
+// those of an item already met included.
 func (a Answer) Names() []string { return a.names }
 
 // Due are the clock times that a wait in effect still waits for.

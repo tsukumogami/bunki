@@ -46,7 +46,9 @@ const (
 	idleGap = time.Minute
 
 	// limit is how long a listing or a look may take before what it was for
-	// is said to be out of date. The reason tick gives names it in words.
+	// is said to be out of date. The reason tick gives names it in words. A
+	// koto read still out after it has failed: koto has a shorter time limit of
+	// its own, so that's one that outlived it.
 	limit = 10 * time.Second
 
 	// jump is the least difference between two ticks that means the clock was
@@ -57,7 +59,7 @@ const (
 // maxThrown is how many runs in a row may be thrown away for beginning too
 // early. The next one stands, or a steady run of sends would keep the list from
 // ever being read; what bunki did since then still holds over it, and another
-// run follows.
+// run follows. koto's reads go by it too, for a log that moves all the time.
 const maxThrown = 2
 
 // maxStuck is how many listings, or lineage reads of one workspace, may be under
@@ -553,15 +555,15 @@ func (r *runner[T]) get(ctx context.Context, miss bool) *run[T] {
 	}
 }
 
-// counter counts the niwa reads under way. Each runs under the Loop's own
+// counter counts the niwa and koto reads under way. Each runs under the Loop's own
 // context, apart from whoever asked for it, so the server ending cancels it and
-// its niwa's process group is killed. That kill is sent from os/exec's own
+// its program's process group is killed. That kill is sent from os/exec's own
 // goroutine, though, and with no request open to hold the shutdown, bunki-core
 // could exit before it went out and leave niwa running (bunki#59). WaitReads
-// lets the shutdown wait for each read to end, its niwa killed and reaped.
+// lets the shutdown wait for each read to end, its program killed and reaped.
 //
 // Unlike a sync.WaitGroup it may be added to while a wait is under way: a read
-// started after the context ended runs no niwa and ends at once.
+// started after the context ended runs no program and ends at once.
 type counter struct {
 	mu   sync.Mutex
 	n    int

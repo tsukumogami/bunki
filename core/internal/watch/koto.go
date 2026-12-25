@@ -123,7 +123,6 @@ type said struct {
 // another, and so does an entry that niwa lists with another harness session.
 type stop struct {
 	task   tasks.Task
-	mark   string
 	id     kotorun.HarnessID
 	named  bool // false when the session can't be named to koto
 	fresh  bool // set when it was seen to stop, and wasn't stopped already
@@ -387,7 +386,7 @@ func (l *Loop) follow() {
 		} else if s.record.text != record.text || s.job.there != j.there || string(s.job.data) != string(j.data) {
 			s.wait.sign()
 		}
-		s.task, s.mark, s.record, s.job = t, mark, record, j
+		s.task, s.record, s.job = t, record, j
 		moded := k.Modes != nil && mark == pagedata.MarkYourTurn && s.answered && s.answer.Unarmed()
 		if moded != s.moded {
 			s.mode.drop()
