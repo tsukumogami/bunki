@@ -8,13 +8,16 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  afterPick,
   CLOSE_GRACE_MS,
   EMPTY_RECORD,
   fitPlace,
+  moveTo,
   onOpenedAgain,
   openingAt,
   OpenWindows,
   parseRecord,
+  PICK_SETTLE_MS,
   PLACE_SETTLE_MS,
   readPlace,
   serializeRecord,
@@ -241,6 +244,234 @@ test("a workspace's place outlives its window, and a chooser's becomes that of t
   next.opened(1, "/a");
   next.placed(1, at(0.5, 0));
   assert.deepEqual(next.placeOn("/a"), at(6, 6), "a place the next start couldn't read was kept");
+});
+
+/** The windows of a run whose record holds places, a list of [root, place]. */
+function runWith(...places) {
+  return new OpenWindows({ ...EMPTY_RECORD, places: places.map(([root, place]) => ({ root, ...place })) });
+}
+
+test("a chooser goes to the place kept for the workspace picked, and its own place isn't kept meanwhile", () => {
+  const w = runWith(["/a", at(1, 1, { maximized: true })]);
+  w.opened(1, null);
+  assert.equal(w.shows(1, "/a", true), true);
+  w.placed(1, at(9, 9));
+  assert.deepEqual(w.placeOn("/a"), at(1, 1, { maximized: true }), "the chooser's place replaced the kept one");
+  assert.deepEqual(w.arrives(1), at(1, 1, { maximized: true }));
+  assert.equal(w.arrives(1), undefined, "it goes there once");
+  w.placed(1, at(2, 2));
+  assert.deepEqual(w.placeOn("/a"), at(2, 2), "a move after it arrived isn't kept");
+});
+
+test("a window that closes or turns again on its way to a place doesn't go there", () => {
+  const w = runWith(["/a", at(1, 1)], ["/b", at(2, 2)]);
+  w.opened(1, null);
+  assert.equal(w.shows(1, "/a", true), true);
+  w.placed(1, at(9, 9));
+  w.closed(1, 1000);
+  assert.equal(w.arrives(1), undefined);
+  assert.deepEqual(w.placeOn("/a"), at(1, 1));
+  w.opened(2, null);
+  assert.equal(w.shows(2, "/a", true), true);
+  assert.equal(w.shows(2, "/b", true), false);
+  assert.equal(w.arrives(2), undefined);
+});
+
+test("a chooser stays, and its place becomes the workspace's, when none is kept", () => {
+  const w = runWith(["/b", at(2, 2)]);
+  w.opened(1, null);
+  assert.equal(w.shows(1, "/a", true), false);
+  w.placed(1, at(9, 9));
+  assert.deepEqual(w.placeOn("/a"), at(9, 9));
+});
+
+test("a window that shows a workspace stays where it is when it turns to another", () => {
+  const w = runWith(["/a", at(1, 1)], ["/b", at(2, 2)]);
+  w.opened(1, "/a");
+  assert.equal(w.shows(1, "/b", true), false);
+  w.placed(1, at(1, 1));
+  assert.deepEqual(w.placeOn("/b"), at(1, 1));
+  assert.equal(w.shows(1, "/b", true), false, "the same workspace again");
+});
+
+test("a second window on a workspace stays put and never writes its place while the first is open", () => {
+  const w = runWith(["/a", at(1, 1)]);
+  // The second window is the older one: a chooser from before the first opened.
+  w.opened(2, null);
+  w.opened(1, "/a");
+  assert.equal(w.shows(2, "/a", true), false, "it moved over the first window");
+  w.placed(2, at(9, 9));
+  assert.deepEqual(w.placeOn("/a"), at(1, 1), "the pick wrote its place");
+  w.placed(1, at(3, 3));
+  w.placed(2, at(8, 8));
+  assert.deepEqual(w.placeOn("/a"), at(3, 3), "a later move wrote its place");
+  w.placed(2, at(7, 7));
+  w.closed(2, 1000);
+  w.settle(1000 + CLOSE_GRACE_MS);
+  assert.deepEqual(w.placeOn("/a"), at(3, 3), "its close wrote its place");
+  w.placed(1, at(4, 4));
+  assert.deepEqual(w.placeOn("/a"), at(4, 4), "the first window's place isn't kept any more");
+});
+
+test("the second window's place is kept once the first has closed for good, and not when a quit closes both", () => {
+  const both = () => {
+    const w = runWith(["/a", at(1, 1)]);
+    w.opened(1, "/a");
+    w.opened(2, null);
+    w.shows(2, "/a", true);
+    w.closed(1, 1000);
+    return w;
+  };
+  const quit = both();
+  quit.placed(2, at(9, 9));
+  assert.deepEqual(quit.placeOn("/a"), at(1, 1), "the last window of a quit replaced the first one's place");
+  const alone = both();
+  alone.settle(1000 + CLOSE_GRACE_MS);
+  alone.placed(2, at(9, 9));
+  assert.deepEqual(alone.placeOn("/a"), at(9, 9));
+});
+
+test("a workspace's window opened again right after it closed goes to its place and keeps it from then on", () => {
+  const w = runWith(["/a", at(1, 1)]);
+  w.opened(1, "/a");
+  w.closed(1, 1000);
+  w.opened(2, null);
+  assert.equal(w.shows(2, "/a", true), true);
+  w.arrives(2);
+  w.placed(2, at(5, 5));
+  assert.deepEqual(w.placeOn("/a"), at(5, 5));
+});
+
+/**
+ * A stand-in for a window: it keeps its unmaximized box and fires the events a
+ * real one does, but only when something changed.
+ */
+class FakeWindow extends EventEmitter {
+  webContents = new EventEmitter();
+  fullScreen = false;
+  constructor({ maximized, ...box }) {
+    super();
+    this.box = box;
+    this.max = maximized;
+  }
+  getNormalBounds() {
+    return this.box;
+  }
+  isMaximized() {
+    return this.max;
+  }
+  isMinimized() {
+    return false;
+  }
+  isFullScreen() {
+    return this.fullScreen;
+  }
+  maximize() {
+    this.max = true;
+    this.emit("resize");
+    this.emit("maximize");
+  }
+  unmaximize() {
+    this.max = false;
+    this.emit("resize");
+    this.emit("unmaximize");
+  }
+  setBounds(bounds) {
+    // A maximized window's box isn't its own to set.
+    if (!this.max) {
+      this.box = { ...this.box, ...bounds };
+      this.emit("move");
+      this.emit("resize");
+    }
+  }
+  /** Sends the page a mouse event and says whether it got there. */
+  mouse(type) {
+    let through = true;
+    this.webContents.emit("before-mouse-event", { preventDefault: () => (through = false) }, { type });
+    return through;
+  }
+}
+
+test("moving a window to its place leaves the kept place as it was, maximized or not, from a maximized chooser too", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const kept of [at(100, 60), at(100, 60, { maximized: true })]) {
+    for (const maximized of [false, true]) {
+      const w = runWith(["/a", kept]);
+      const win = new FakeWindow({ x: 120, y: 50, width: 1200, height: 800, maximized });
+      w.opened(1, null);
+      watchPlace(win, () => w.placed(1, readPlace(win, w.placeOn(w.rootOf(1)))));
+      assert.equal(w.shows(1, "/a", true), true);
+      afterPick(win, () => moveTo(win, openingAt(w.arrives(1), [MAIN], true)));
+      t.mock.timers.tick(PICK_SETTLE_MS);
+      assert.deepEqual(readPlace(win, undefined), kept);
+      t.mock.timers.tick(PLACE_SETTLE_MS);
+      assert.deepEqual(w.placeOn("/a"), kept, "half a second after the move");
+      win.emit("close");
+      assert.deepEqual(w.placeOn("/a"), kept, "after the close");
+    }
+  }
+});
+
+test("a chooser takes the size alone where the system keeps places to itself, and a place on a gone display comes back on one", () => {
+  const win = new FakeWindow(at(120, 50));
+  moveTo(win, openingAt(at(700, 300, { width: 700, height: 500 }), [MAIN], false));
+  assert.deepEqual(readPlace(win, undefined), at(120, 50, { width: 700, height: 500 }));
+  moveTo(win, openingAt(at(5000, 0), [MAIN], true));
+  assert.deepEqual(readPlace(win, undefined), at(270, 142));
+});
+
+test("a double click's second click reaches nothing, and a click after the window moved does", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  assert.equal(PICK_SETTLE_MS, 700);
+  const picked = () => {
+    const win = new FakeWindow(at(0, 0));
+    win.moved = 0;
+    afterPick(win, () => win.moved++);
+    return win;
+  };
+  const win = picked();
+  t.mock.timers.tick(100);
+  assert.equal(win.mouse("mouseMove"), true, "only presses are stopped");
+  assert.equal(win.mouse("mouseDown"), false);
+  assert.equal(win.mouse("mouseUp"), false);
+  t.mock.timers.tick(599);
+  assert.equal(win.moved, 0, "the window moved while a second click could still come");
+  assert.equal(win.mouse("mouseDown"), false);
+  t.mock.timers.tick(1);
+  assert.equal(win.moved, 1);
+  assert.equal(win.mouse("mouseUp"), false, "the release of a stopped press got through");
+  assert.equal(win.mouse("mouseDown"), true, "a meant click was stopped");
+  assert.equal(win.mouse("mouseUp"), true);
+  assert.equal(win.webContents.listenerCount("before-mouse-event"), 0);
+
+  // A press whose release never came stops nothing after it.
+  const lost = picked();
+  lost.mouse("mouseDown");
+  t.mock.timers.tick(700);
+  assert.equal(lost.mouse("mouseDown"), true);
+  assert.equal(lost.mouse("mouseUp"), true);
+
+  const quiet = picked();
+  t.mock.timers.tick(700);
+  assert.equal(quiet.mouse("mouseDown"), true, "a first click after the move was stopped");
+});
+
+test("a picked window that's full screen moves once it leaves it, and a closed one never", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let moved = 0;
+  const full = new FakeWindow(at(0, 0));
+  full.fullScreen = true;
+  afterPick(full, () => moved++);
+  t.mock.timers.tick(5_000);
+  assert.equal(moved, 0);
+  full.fullScreen = false;
+  full.emit("leave-full-screen");
+  assert.equal(moved, 1);
+  const closed = new FakeWindow(at(0, 0));
+  afterPick(closed, () => moved++);
+  closed.emit("closed");
+  t.mock.timers.tick(5_000);
+  assert.equal(moved, 1);
 });
 
 test("the 20 workspaces used last keep their places, and opening one again uses it", () => {

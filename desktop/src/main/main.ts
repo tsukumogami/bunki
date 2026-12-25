@@ -31,8 +31,10 @@ import { desktopNotifier } from "./notifier.ts";
 import { ASK_OFF, GITHUB_SIGN_IN, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../shared/channels.ts";
 import { clickWindow, NotifyState, type Shown } from "../shared/notify.ts";
 import {
+  afterPick,
   CLOSE_GRACE_MS,
   EMPTY_RECORD,
+  moveTo,
   onOpenedAgain,
   openingAt,
   OpenWindows,
@@ -409,17 +411,26 @@ function openCoreWindow(address: string, origin: string): number | undefined {
     if (shown === undefined) {
       return;
     }
-    // The window stays where it is when it turns to another workspace. That
-    // place is kept for the workspace it leaves and for the one it now shows.
+    // The place is kept for the workspace the window leaves and for the one it
+    // now shows, unless shows() says the window goes to that one's own place.
     const turns = shown !== tracked.rootOf(id);
     if (turns) {
       takePlace(win);
     }
-    tracked.shows(id, shown, inPage);
+    const goes = tracked.shows(id, shown, inPage);
     if (turns) {
       takePlace(win);
     }
     saveRecord();
+    if (goes) {
+      afterPick(win, () => {
+        const place = tracked.arrives(id);
+        // Without bunki-core the window shows the stopped-core page by now.
+        if (place !== undefined && core !== null) {
+          moveTo(win, openingAt(place, displayAreas(), givesPlaces));
+        }
+      });
+    }
   };
   const win = openWindow(
     address,

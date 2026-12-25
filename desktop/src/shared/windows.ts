@@ -305,6 +305,97 @@ export function watchPlace(win: MovingWindow, take: () => void): void {
   win.on("closed", () => clearTimeout(settling));
 }
 
+/** What moveTo asks of a window. */
+export interface MovableWindow {
+  isMaximized(): boolean;
+  unmaximize(): void;
+  setBounds(bounds: { width: number; height: number; x?: number; y?: number }): void;
+  maximize(): void;
+}
+
+/**
+ * Puts an open window where opening says, as if it had opened there. The box
+ * is set while the window isn't maximized, so it's the one unmaximizing gives
+ * back, and the one readPlace then reads.
+ */
+export function moveTo(win: MovableWindow, { maximized, ...bounds }: Opening): void {
+  if (win.isMaximized()) {
+    win.unmaximize();
+  }
+  win.setBounds(bounds);
+  if (maximized) {
+    win.maximize();
+  }
+}
+
+/**
+ * How long a window waits after a pick in its chooser before it moves: longer
+ * than a double click, and as long as the page's permission card takes no
+ * press after it moves (SETTLE_MS in ui/src/cardPlace.tsx).
+ */
+export const PICK_SETTLE_MS = 700;
+
+/** What a mouse event's listener may do with it. */
+interface Preventable {
+  preventDefault(): void;
+}
+
+type MouseListener = (event: Preventable, mouse: { type: string }) => void;
+
+/** What afterPick hears from a window and its page. */
+export interface PickedWindow {
+  isFullScreen(): boolean;
+  once(event: "leave-full-screen", listener: () => void): unknown;
+  on(event: "closed", listener: () => void): unknown;
+  webContents: {
+    on(event: "before-mouse-event", listener: MouseListener): unknown;
+    off(event: "before-mouse-event", listener: MouseListener): unknown;
+  };
+}
+
+/**
+ * Calls move PICK_SETTLE_MS after a pick in win's chooser, and keeps every
+ * press made before then from the page. Were the window to move at once, a
+ * double click's second click would land on whatever came under the pointer:
+ * a row, the title bar, which the page can't guard, or another window. While
+ * the window stays, it lands where the first did, and does nothing. A press
+ * made after the move is the page's. A full-screen window moves once it
+ * leaves full screen, and a closed one never does.
+ */
+export function afterPick(win: PickedWindow, move: () => void): void {
+  let waiting = true;
+  // Whether the press now held down began while waiting, so its release goes
+  // with it even when that comes after the move.
+  let pressed = false;
+  const onMouse: MouseListener = (event, mouse) => {
+    if (mouse.type === "mouseDown") {
+      pressed = waiting;
+      if (waiting) {
+        event.preventDefault();
+      }
+    } else if (mouse.type === "mouseUp" && pressed) {
+      pressed = false;
+      event.preventDefault();
+    }
+    if (!waiting && !pressed) {
+      win.webContents.off("before-mouse-event", onMouse);
+    }
+  };
+  win.webContents.on("before-mouse-event", onMouse);
+  const timer = setTimeout(() => {
+    waiting = false;
+    if (!pressed) {
+      win.webContents.off("before-mouse-event", onMouse);
+    }
+    if (win.isFullScreen()) {
+      win.once("leave-full-screen", move);
+    } else {
+      move();
+    }
+  }, PICK_SETTLE_MS);
+  win.on("closed", () => clearTimeout(timer));
+}
+
 /**
  * What a start opens: a window on each open workspace, else one on the
  * default, else one chooser (null).
@@ -367,6 +458,14 @@ export class OpenWindows {
   private readonly closing = new Map<number, { root: string | null; at: number }>();
   // By workspace root, the one used last at the end.
   private readonly places = new Map<string, Place>();
+  // Which window came to which workspace, in that order. A workspace can show
+  // in two windows, after a pick of one that's open already; the first to come
+  // is the one whose place is kept. A closed window stays here for as long as
+  // it counts as open, so a quit that closes it first doesn't hand its
+  // workspace's place to the other.
+  private claims: { id: number; root: string }[] = [];
+  // Chooser windows on their way to the place of the workspace picked.
+  private readonly returning = new Set<number>();
 
   constructor(start: WindowRecord) {
     this.defaultRoot = start.default;
@@ -376,6 +475,7 @@ export class OpenWindows {
   }
 
   opened(id: number, root: string | null): void {
+    this.claim(id, root);
     this.windows.set(id, root);
     const place = this.placeOn(root);
     if (root !== null && place !== undefined) {
@@ -383,14 +483,33 @@ export class OpenWindows {
     }
   }
 
+  /** Whether an open window other than id shows root. */
+  private openElsewhere(id: number, root: string): boolean {
+    return [...this.windows].some(([other, r]) => other !== id && r === root);
+  }
+
+  private claim(id: number, root: string | null): void {
+    // With no other window open on root, id is the one: a claim still there is
+    // a closed window's.
+    const alone = root !== null && !this.openElsewhere(id, root);
+    this.claims = this.claims.filter((c) => c.id !== id && !(alone && c.root === root));
+    if (root !== null) {
+      this.claims.push({ id, root });
+    }
+  }
+
   /**
    * Window id is at place, which is its workspace's from now on. A chooser
-   * has none to keep it for, and a place the next start couldn't read isn't
-   * kept.
+   * has none to keep it for. Neither has a window on its way to its
+   * workspace's place, nor one whose workspace another window showed first,
+   * while that one is open. A place the next start couldn't read isn't kept.
    */
   placed(id: number, place: Place): void {
     const root = this.windows.get(id);
-    if (root !== undefined && root !== null && isPlace({ ...place })) {
+    if (root === undefined || root === null || this.returning.has(id) || !isPlace({ ...place })) {
+      return;
+    }
+    if (this.claims.find((c) => c.root === root)?.id === id) {
       keepPlace(this.places, root, place);
     }
   }
@@ -404,16 +523,35 @@ export class OpenWindows {
    * Window id now shows root. A pick in the page, an in-page change of the
    * address to another root, also sets the default; an in-page change that
    * keeps the root (the page stripping its start code) isn't a pick.
+   *
+   * The answer is whether the window goes to root's kept place: a chooser
+   * does when there is one and no other window is open on root. Until
+   * arrives(id) its own place isn't kept. Any other window stays where it is.
    */
-  shows(id: number, root: string | null, picked: boolean): void {
+  shows(id: number, root: string | null, picked: boolean): boolean {
     const was = this.windows.get(id);
-    if (was === undefined) {
-      return;
+    if (was === undefined || root === was) {
+      return false;
     }
+    this.claim(id, root);
     this.windows.set(id, root);
-    if (picked && root !== null && root !== was) {
+    this.returning.delete(id);
+    if (picked && root !== null) {
       this.defaultRoot = root;
     }
+    if (was !== null || root === null || this.openElsewhere(id, root) || !this.places.has(root)) {
+      return false;
+    }
+    this.returning.add(id);
+    return true;
+  }
+
+  /**
+   * Window id goes to its workspace's place now: that place, or undefined when
+   * the window has closed or shows something else since shows() said it goes.
+   */
+  arrives(id: number): Place | undefined {
+    return this.returning.delete(id) ? this.placeOn(this.windows.get(id) ?? null) : undefined;
   }
 
   closed(id: number, now: number): void {
@@ -422,6 +560,7 @@ export class OpenWindows {
       return;
     }
     this.windows.delete(id);
+    this.returning.delete(id);
     this.closing.set(id, { root, at: now });
   }
 
@@ -430,6 +569,7 @@ export class OpenWindows {
     for (const [id, c] of this.closing) {
       if (now - c.at >= CLOSE_GRACE_MS) {
         this.closing.delete(id);
+        this.claims = this.claims.filter((claim) => claim.id !== id);
       }
     }
   }

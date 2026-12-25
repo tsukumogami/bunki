@@ -68,8 +68,10 @@
 // same locks; a workspace niwa no longer lists opens on the chooser with its
 // sentence; two windows moved and resized come back where they were after a
 // quit, one kept on a display that's gone comes back on the screen, and one
-// kept maximized comes back maximized and unmaximizes to its own size; and
-// the window has no system title bar, read and driven through
+// kept maximized comes back maximized and unmaximizes to its own size; a
+// closed one, opened again through New window and a double click in its
+// chooser, goes back to its place, opens nothing with the second click, and
+// is there again after a quit; and the window has no system title bar, read and driven through
 // the X server: the top bar drags, double-click maximizes, the window
 // controls work, every edge and a corner resize, and the close control quits.
 //
@@ -3319,6 +3321,77 @@ test("windows come back at their own size and place, on the screen, and maximize
   const [kept] = readWindowRecord(home).places;
   assert.equal(kept.maximized, false, "the record still says maximized");
   assert.ok(sameBox({ x: kept.x, y: kept.y, w: kept.width, h: kept.height }, { x: 300, y: 200, w: 900, h: 640 }), `the record after unmaximizing: ${JSON.stringify(kept)}`);
+});
+
+test("a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing", async (t) => {
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const other = addOtherWorkspace(work, layout);
+  const place = { x: 420, y: 260, width: 760, height: 560, maximized: false };
+  writeFileSync(
+    join(home, ".config", "bunki", "windows.json"),
+    JSON.stringify({ version: 1, default: layout.Workspace, open: [layout.Workspace, other], places: [{ root: other, ...place }] }),
+    { mode: 0o600 },
+  );
+  const keptPlace = () => readWindowRecord(home).places.find((p) => p.root === other);
+  const isKept = () => {
+    const { x, y, width: w, height: h, maximized: max } = keptPlace();
+    return !max && sameBox({ x, y, w, h }, { x: place.x, y: place.y, w: place.width, h: place.height });
+  };
+
+  const first = await launch(t, env);
+  const win = await pageOn(first.app, layout.Workspace);
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const closing = await pageOn(first.app, other);
+  await closing.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const both = await shownWindows(first.proc.pid, 2);
+  const boxes = both.map(contentBox);
+  await closing.close();
+  const [stays] = await shownWindows(first.proc.pid, 1);
+  const was = boxes[both.findIndex((id) => id !== stays)];
+  // Past the grace in which a closed window still counts as open.
+  assert.ok(await waitFor(() => !readWindowRecord(home).open.includes(other), 5_000), "the closed window stayed in the record");
+  assert.ok(isKept(), `the closed window's place is ${JSON.stringify(keptPlace())}`);
+
+  await win.locator(".topbar button.new-window").click();
+  const added = await pageOn(first.app, null);
+  const choice = added.locator("button.chooser-choice", { hasText: other });
+  await choice.waitFor({ state: "visible", timeout: 10_000 });
+  const id = (await shownWindows(first.proc.pid, 2)).find((w) => w !== stays);
+  await sleep(1_000);
+  assert.ok(!sameBox(contentBox(id), was), "the chooser opened at the closed window's place already");
+  // A real double click, whose second click comes after the pick.
+  const from = contentBox(id);
+  const rect = await choice.boundingBox();
+  xdo("mousemove", Math.round(from.x + rect.x + rect.width / 2), Math.round(from.y + rect.y + rect.height / 2));
+  await sleep(150);
+  xdo("click", "--repeat", 2, "--delay", 120, 1);
+  await pageOn(first.app, other);
+  assert.ok(
+    await waitFor(() => sameBox(contentBox(id), was), 5_000),
+    `the window was at ${JSON.stringify(was)} and came back at ${JSON.stringify(contentBox(id))}`,
+  );
+  await sleep(1_000);
+  assert.ok(await added.locator(".main .home").isVisible(), "the second click opened something");
+  assert.equal(await added.locator(".main .conversation").count(), 0, "the second click opened a session");
+  assert.ok(isKept(), `the place became ${JSON.stringify(keptPlace())}`);
+
+  // A click made after the move is the page's.
+  await added.locator(".task-list li button.task").first().click();
+  await added.locator(".main .conversation").waitFor({ state: "visible", timeout: 10_000 });
+
+  first.proc.kill("SIGTERM");
+  const how = await Promise.race([first.exited, sleep(5_000).then(() => "timeout")]);
+  assert.notEqual(how, "timeout", "the app didn't quit within 5 seconds of SIGTERM");
+  assert.ok(isKept(), `the place after the quit is ${JSON.stringify(keptPlace())}`);
+
+  const second = await launch(t, env);
+  await pageOn(second.app, other);
+  const ids = await shownWindows(second.proc.pid, 2);
+  assert.ok(
+    await waitFor(() => ids.some((w) => sameBox(contentBox(w), was)), 5_000),
+    `no window came back at ${JSON.stringify(was)}: ${JSON.stringify(ids.map(contentBox))}`,
+  );
+  await closeAndCheckGone(t, second.app, second.exited);
 });
 
 test("the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it", async (t) => {
