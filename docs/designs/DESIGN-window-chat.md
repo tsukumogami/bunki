@@ -239,7 +239,8 @@ type CallFact struct {
 - `list` has a burst's calls in order, the latest 200 at most, and `more` says how many
   came before those.
 - `ID` is the first 16 characters of a hash of the harness's id for the call, so it's the
-  same wherever the call's line stands, and two calls never share one.
+  same wherever the call's line stands. A clash inside a session is very unlikely, and the
+  harness's own id is checked at every read of a call's text.
 - `About` is worked out in one function in a new `transcript/callfacts.go`. A command and
   the start of an agent give their own description. No other tool's does, since there a
   field of that name can be the content being sent. Otherwise it's "Read" or "Changed" and
@@ -298,14 +299,18 @@ characters, and the number of bytes left out.
 For each open conversation, `watch` keeps a table beside the store, from bunki's id for a
 call to the harness's id and the places of its line and its result's. It's the kind of
 thing the loop already keeps there, and no field of an entry holds any of it. It lasts as
-long as the conversation is open, whatever becomes of the record. A request goes like
-this:
+long as the conversation is open, whatever becomes of the record. The loop fills it from
+what it reads, and the conversation route adds the calls of the earlier parts it reads for
+the page, so a row far up opens like the newest. An agent's conversation has a table of
+its own, filled the same way. A request goes like this:
 
 1. The session has to be listed. A missing record is `record_gone`, whatever the table
    holds, and a call that isn't in the table is `not_in_record`.
 2. The record is opened as the reader opens it, through `fsread`, at the noted place. The
    line has to start there, parse, and hold the call's id.
 3. If not, the record is searched once for the id, and the table takes the places found.
+   A search that stops at the 256 MiB read at once answers `unreadable`, since the call may
+   lie past it.
 4. A result kept in a file of its own is read from the session's folder for such files.
    Its name and size come from the fields the harness sets beside the result, never from
    the result's text, which a command could have printed. Only the last part of the name
@@ -367,11 +372,9 @@ grew by is read, and bunki-core remembers the marks until it stops. The list's `
 `reading` until that's done, and the tab and the agents' rows say so rather than give a
 state that may change.
 
-Recorded sessions were read for this by line type and field name. Agents' files from
-recent versions of the harness nearly all have the finish mark and older ones mostly lack
-it, so its absence proves nothing, and the mark never says that an agent failed. Nearly
-every agent sent to the background has its notice. For commands sent there the notice is
-missing more often, which is why their rows say where they went and never that they're
+A finish mark that's missing proves nothing, since not every version of the harness writes
+one, and the mark never says that an agent failed. A notice can be missing too, which is
+why the row of a command sent to the background says where it went and never that it's
 running.
 
 An agent can be given more to do after it finished. Its newest end counts. When its record
@@ -500,15 +503,16 @@ then the list folds, and widening runs the same way back since only choices are 
 **The expand button** works on the frame's choices. `canExpand` asks `frameOf` whether
 folding both would change its answer, and `canGoBack` whether bringing something back
 would. The button is there when either holds, and offers to expand when either part shows.
-The last arrangement with a part showing is kept in the page's memory. It's hidden while
-the pane is over the conversation, whose header can't be seen.
+The last arrangement with a part showing is kept in the page's memory: after the pane and
+then the list are folded by hand, that's the list alone. The button is hidden while the
+pane is over the conversation, whose header can't be seen.
 
 ### When a source is missing
 
 | What | What's shown |
 |------|--------------|
 | A result's line is over 16 MiB | the row, without a size; opening it says that bunki couldn't read the output |
-| Calls past a record's first 256 MiB | not listed, as today (bunki#350) |
+| More of a record than the 256 MiB read at once | what lies past that isn't shown, as today (bunki#350); a call's text there answers `unreadable` |
 | The record can't be read, or is gone | an open conversation keeps its items, with today's sentence after them; one opened after that shows the sentence alone; an open output says its own |
 | A line too long to read | today's "part left out"; an open call before it is "Can't tell how it ended" |
 | No description, file or name in a call | "Used" and the tool's name |
@@ -520,6 +524,11 @@ the pane is over the conversation, whose header can't be seen.
 A hosted session, whose process bunki holds, fills this from its record; events may make
 it sooner. A call's text is read from that record in the same way, so the pane needs no
 second source.
+
+An earlier part of a conversation ends where the page's older items begin. For a call still
+open there its result is looked for past that end, at most 4 MiB on, by the function in
+`later.go` that does so for permission requests today. No notice is looked for, so a call
+sent to the background stays "Sent to the background" there, which is true either way.
 
 ### Notes and lists that change
 
@@ -533,14 +542,16 @@ request that brings these documents.
 ## Implementation Approach
 
 The core's steps change no page file. The first two can start as soon as the conversation
-is in the store (its step 9), and the third once the feed is there. The page's wait for
-its step 17, so that no new look stands on a part fed by a timer.
+is in the store (its step 9). The first can go in then. The second and third go in once the
+feed is there (its step 11), which is what tells the loop what a window has open. The
+page's wait for its step 17, so that no new look stands on a part fed by a timer.
 
-1. **Facts of calls** in the items, built on bunki#391. bunki#397 touches `transcript.go`
-   too and may go in first. Nothing on the page uses them yet.
+1. **Facts of calls** in the items, built on bunki#391. Nothing on the page uses them yet.
+   Until the page draws from the store its timed read of the conversation carries them too,
+   and the step times that read.
 2. **A call's text**: the table, the route and its answers, and the items kept when a
-   record goes.
-3. **Agents**: the two entries. After 1, and after the feed, the store's step 11.
+   record goes. After 1 and the feed.
+3. **Agents**: the two entries. After 2.
 4. **Order**: oldest first, the box at the bottom, cards above it. After the store's step
    17. It's useful alone and changes no shape.
 5. **The look**: bubbles, the column, days, times, the menu. After 4 and the rail's sheet,
@@ -566,7 +577,9 @@ and no network call.
   is always on the screen and goes to every window showing the conversation, has the
   description of a command or of an agent's start, or a command's first word when it's a
   plain name, so `TOKEN=... npm test` becomes "Ran a command". A command's text, arguments
-  and output are in no entry and no feed line. They leave only as the answer for the one
+  and output are in no entry and no feed line. One exception: what an agent was asked and
+  what it answered are messages of that agent's conversation, which only a window that has
+  it open is sent. The rest leave only as the answer for the one
   call a person opened, with `no-store`, and the page drops them when the pane shows
   something else. No log line, error or notification is built from a call: errors are
   fixed words with bunki's own id, and a decoder's error is never passed on, since it can
@@ -591,7 +604,7 @@ and no network call.
 - **Text as text.** A command and an output are drawn as text by React, with no Markdown,
   no links and no terminal codes acted on. An agent's conversation goes through the same
   Markdown reader as a session's.
-- **Size.** Lines over 16 MiB and records over 256 MiB are refused as today. Answers are
+- **Size.** Lines over 16 MiB are refused and a read stops at 256 MiB, as today. Answers are
   cut to 256 KiB a side. A separate file is read only at its two ends, and the small file
   about an agent up to 64 KiB. One such read runs at a time and stops when its 10 seconds
   are up or nobody waits for it, so opening many rows can't hold bunki-core up. Lists stop
@@ -601,7 +614,8 @@ and no network call.
   on anything moved for 700 milliseconds, and the clear layer takes the one that closes a
   pane laid over a card.
 
-What's left: any program running as this user can read the same files, as it can today.
+What's left: any program running as this user can read the same files, as it can today. A
+separate output file replaced by another of the same size would be shown as that call's.
 Whoever looks at the screen sees what's opened on it.
 
 ## Consequences

@@ -170,14 +170,15 @@ page" is what the window draws.
   its result) and reads the text only for a row a person opened. For a call still running
   the pane says so and shows what was run. When the stream says the call ended, the page
   reads the result once and shows it, within 2 seconds of the end. The text itself never
-  travels on the stream.
+  travels on the stream. What an agent was asked and what it answered are messages of its
+  own conversation, and reach a window that has that conversation open as messages do.
 - **R17.** The pane never shows one call's text as another's. When the text can't be had,
   it says which of these holds, and the row keeps its words and state:
   - the record is gone: "This session's record is no longer on this computer, so the
     output can't be shown."
   - the record is there without the call, because it was replaced or cut short: "This
     output is no longer in the session's record."
-  - the record names output kept in a file of its own that is gone or has changed: what
+  - the record names output kept in a file of its own that is gone or has another size: what
     the record itself holds, and "The rest of this output is no longer on this computer."
   - reading failed: "bunki couldn't read this output.", with "Try again".
 
@@ -185,7 +186,8 @@ page" is what the window draws.
   today's sentence after them. When a record is replaced by another, the conversation
   shows the new one's, and an open output keeps its row's words and state in the pane.
 - **R18.** A call's command, input and output stay on the computer, and leave bunki-core
-  only as the answer for a call a person opened. They're in no log, no notification, no
+  only as the answer for a call a person opened, or as the messages of an agent they
+  opened (R16). They're in no log, no notification, no
   crash or error report, no window title or address, and no file or storage of bunki's.
   The words of a row are in none of those either. The page forgets a call's text once the
   pane shows something else, is folded or belongs to another conversation. It remembers,
@@ -238,8 +240,8 @@ page" is what the window draws.
   tab as the person left it, for each workspace. A fold by the button of R28 counts as the
   person's. A fold for lack of room, the pane enlarged or laid over, and which call or
   agent was open aren't remembered.
-- **R27.** The Steps tab holds the workflow's step history, in today's words, and the
-  header names the current step after the session's state. Nothing of it stands above the
+- **R27.** The Steps tab holds the workflow's step history, in today's words with its
+  times as R7 gives them, and the header names the current step after the session's state. Nothing of it stands above the
   messages any more. When the step can't be read, both say so as today.
 
 ### Room to read
@@ -250,7 +252,8 @@ page" is what the window draws.
   now. When that leaves nothing, or the window was opened with both folded, it brings back
   the list. The count of what waits stays in sight throughout.
 - **R29.** The button is there only when pressing it would change something: it's gone
-  while neither the list nor the pane has room, and back when one has. Opening an agent or
+  while neither the list nor the pane has room, and back when one has. While the pane lies
+  over the conversation it's gone too, with the header it stands in. Opening an agent or
   an output after expanding opens the pane, and the button offers to expand again.
 
 ### Limits every part holds
@@ -331,9 +334,12 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
   replaced by one with a different call at the same place, cut short, and rewritten with
   the call further on. The first three give R17's sentences and never the other call's
   text; the last gives the right text. The same for a separate output file that's removed
-  or changed. With the record made unreadable the pane says bunki couldn't read it, and
+  or changed in size. With the record made unreadable the pane says bunki couldn't read it, and
   "Try again" shows the text once it's readable. In each case the row keeps its words and
   state. An answer that comes after another row was opened isn't shown. (R17)
+- [ ] An open conversation whose record is deleted, and one whose record can't be read any
+  more, keep their messages and rows with today's sentence after them. Opened after that,
+  each shows the sentence alone. (R17)
 - [ ] With a planted word in a command, a description and an output, a session is opened,
   its output opened, a notification raised, and errors forced in the core, the page and
   the app. The word is in no log, notification, error report, file of bunki's, window
@@ -366,12 +372,13 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
 - [ ] Two workspaces left with different panes find them again after a quit; one quit
   while folded for lack of room or enlarged comes back open beside. The first opening of a
   workspace has the pane folded. (R22, R26)
-- [ ] The Steps tab shows every case the step tests hold today, in the same words, and
-  nothing of it is above the messages. The header gives the current step after the state.
+- [ ] The Steps tab shows every case the step tests hold today, in the same words with
+  times as R7 gives them, and nothing of it is above the messages. The header gives the current step after the state.
   (R27)
 - [ ] The button, with the count in view each time (R28, R29):
   - both open: a press folds both and it offers to go back; a second press opens both
-  - both folded by hand after being open: it offers to go back, and a press opens both
+  - the pane folded by hand and then the list: it offers to go back, and a press opens the
+    list alone; in the other order, the pane alone
   - a window opened with both folded: it offers to go back, and a press opens the list
   - narrowed until neither has room: no button; widened again: the button
   - expanded, then an output opened: the pane is open, the list still folded, and it
@@ -396,8 +403,12 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
   passes. At 480 by 320 the page doesn't scroll sideways. (R34)
 - [ ] Each pull request shows pictures of the whole window with its new part beside
   today's others, and the check of the list of what the window does passes. (R35)
+- [ ] Someone other than the builder walks through R1 to R29 in the installed app on two
+  real sessions of 20 turns or more that started agents, one started by bunki and one not,
+  and finds the same on both. (R33)
 - [ ] Sign-off, not a test: the repository's owner compares the finished window with the
-  drawing they accepted and accepts it. (R1 to R29)
+  accepted drawing and with what they asked for, once it's released, and accepts it. (R1 to
+  R29)
 
 ## Out of Scope
 
@@ -427,8 +438,8 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
 - **The pane starts folded.** Detail is there when wanted; the conversation comes first.
 - **Cards stand after the newest message, not fixed over the box.** Fixed, a long request
   would take most of a small window. R3's button says that one waits below.
-- **Differences from the drawing the owner accepted.** The first three were agreed while
-  this was written; the owner hears of all of them.
+- **Differences from the accepted drawing.** The drawing isn't in this repository. What it
+  decides is in the requirements, apart from these:
   - A single call that failed says "Failed", not a count such as "1 failed". The record
     says that a result is an error and not how many things failed.
   - A row and the working line give the agent's own words as written, "Run the import
@@ -453,5 +464,6 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
 - One run of calls lists its latest 200 and says how many came before.
 - Another tool's own description isn't shown, since it can be the content being sent.
 - The files a command touched aren't known. Its row names none and says nothing of files.
-- A result on a line longer than 16 MiB has no size or text to show, and calls past the
-  first 256 MiB of a record aren't listed (tsukumogami/bunki#350).
+- A result on a line longer than 16 MiB has no size or text to show, and bunki reads
+  at most 256 MiB of a record at once (tsukumogami/bunki#350).
+- A separate output file replaced by another of the same size is shown as that call's.

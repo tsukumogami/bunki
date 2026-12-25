@@ -44,8 +44,10 @@ would need the conversation on the window store and the raised sheet first, and 
 work would wait for both with no reason to.
 
 **What can start early.** Steps 1, 2 and 3 change bunki-core alone and add nothing to the
-page. Step 1 can be built today on the branch of bunki#391, and merges after it. Step 2
-follows step 1. Step 3 needs the stream of changes as well.
+page. Step 1 can be built today on the branch of bunki#391, and merges after it. Step 2 can
+be built on step 1, with its tests saying what's open. It merges once the stream of changes
+is there, since only that tells bunki-core which conversations a window has open. Step 3
+follows step 2.
 
 **What waits for the page to draw from the store.** Step 4, and through it every later
 one. Until then the conversation is read by a timer, and a new look there would be drawn
@@ -67,8 +69,8 @@ with its button. Nothing else in it can be taken out and leave a finished window
 
 **What merges when.** Drafts can be opened at any time. No step merges before bunki#286 is
 on `main` with its checks passed, and none while `main` is closed for cutting bunki
-0.13.0. bunki#397 changes `core/internal/transcript/transcript.go` as step 1 does and can
-go in first.
+0.13.0. Step 1 builds on bunki#397, which is on `main` and changed
+`core/internal/transcript/transcript.go`.
 
 **The bar for every step.**
 
@@ -78,7 +80,7 @@ go in first.
 - A step that replaces something `docs/window-list.md` names changes that entry in the
   same pull request, and one that brings something new adds an entry. A new test starts
   with twelve zeros there and `go run ./core/tools/windowlist -refresh` has filled in the
-  digits, on a hosted Linux runner where the builder's machine can't run Go.
+  digits, on a hosted Linux runner if need be.
 - Each criterion that shows on the page is checked on a made-up session with no sign of
   having been started by bunki. (R33)
 - Nothing the step adds to the page reads by a timer of its own. (R30)
@@ -90,7 +92,8 @@ go in first.
 - `ui/test/answers.test.tsx`, the test of hover and pressed looks from bunki#388, renders
   every control the step adds, and each can be reached by key and shows its focus. Pairs
   hold 4.5 to 1 for text and 3 to 1 for marks in `npm run contrast`, and no text is under
-  12 pixels. (R34)
+  12 pixels. In the installed app's test at 480 by 320, with the step's parts showing, the
+  page doesn't scroll sideways. (R34)
 - Every word on the page says "session", and `ui/test/words.test.tsx` renders every new
   view.
 - `docs/wireframes/visual-design/index.html` shows the step's look, and notes go on the
@@ -124,13 +127,21 @@ go in first.
 - [ ] A command's files are absent, not zero. A change to files in and out of the session's folder gives the path inside it, and the bare name.
 - [ ] A call has the same id after the conversation is read again from another place, and two calls with the same input have different ones.
 - [ ] A result on a line over 16 MiB leaves its call without a size, and a part of the record that can't be read leaves an open call before it `unknown`.
+- [ ] In an earlier part, a call whose result lies past the part's end has its state, up to 4 MiB on, and one sent to the background stays `background`.
+- [ ] Today's page still reads its window of the conversation every 5 seconds until it draws from the store. That repeated read, with the facts in it, stays inside the limit `TestConversationSpeed` holds now, and `docs/bunki-core.md` says that it carries them.
 - [ ] With 200 turns of ten calls each, opening the conversation sends at most 100 KiB more than the same one with its facts left out. With a record of 256 MiB, a call's end is in the store within 2 seconds, on the CI runner.
 
 **Dependencies**: None
 
 **Type**: code
 
-**Files**: `core/internal/transcript/callfacts.go` (new), `core/internal/transcript/callfacts_test.go` (new), `core/internal/transcript/calls.go`, `core/internal/transcript/calls_test.go`, `core/internal/transcript/transcript.go`, `core/internal/transcript/poll.go`, `core/internal/conversation/conversation.go`, `core/internal/conversation/conversation_test.go`, `core/internal/pagedata/pagedata.go`, `core/internal/store/origins.go`, `core/internal/watch/talk.go`, `core/internal/watch/talk_test.go`, `core/cmd/bunki-core/conversation_test.go`, `schema/bunki.conversation.v1.json`, `docs/bunki-core.md`, `docs/notes/core-sessions.md`
+**Files**: `core/internal/transcript/callfacts.go` (new), `core/internal/transcript/callfacts_test.go` (new), `core/internal/transcript/calls.go`, `core/internal/transcript/calls_test.go`, `core/internal/transcript/transcript.go`, `core/internal/transcript/poll.go`, `core/internal/transcript/later.go`, `core/internal/transcript/later_test.go`, `core/internal/conversation/conversation.go`, `core/internal/conversation/conversation_test.go`, `core/internal/pagedata/pagedata.go`, `core/internal/store/origins.go`, `core/internal/watch/talk.go`, `core/internal/watch/talk_test.go`, `core/cmd/bunki-core/conversation_test.go`, `schema/bunki.conversation.v1.json`, `schema/bunki.feed.v1.json` (once the store's step 11 adds it), `docs/bunki-core.md`, `docs/notes/core-sessions.md`
+
+### Gate: changes-reach-the-page-by-one-stream
+
+**Before**: Issue 2
+
+**Condition**: step 11 of the plan in bunki#300, "tell windows of changes over one stream", is on `main` with its own checks passed. Step 2 can be built and tested before.
 
 ### Issue 2: feat(core): read one call's text when a person asks for it
 
@@ -142,12 +153,13 @@ go in first.
 
 **Acceptance Criteria**:
 - [ ] A command, a read, a change of two edits and a call that returned an image each give their input in labelled parts and their result as recorded. A call that's still running gives its input with `no_result`.
+- [ ] A call from an earlier part, read through the conversation route, gives its text like one from the newest part.
 - [ ] A result of 256 KiB comes whole. One of 2 MiB comes as its first and last 128 KiB with the number of bytes between, and neither cut falls inside a character. The same holds for an input.
 - [ ] Between the read of the conversation and the request, the record is in turn removed, replaced by one with a different call at the same place, cut short, and rewritten with the call further on. The answers are `record_gone`, `not_in_record` twice, and the right text. None holds a word of the other call.
 - [ ] A result kept in a file of its own is read from that file. With the file removed, changed in size, or a link, the answer is what the record holds, marked as missing its rest. A result whose text names another call's file, as a command could print, isn't given that file.
-- [ ] A test plants links and `..` at each part of the path to a record and to a result's own file, and none is followed. The route takes ids and no path, and an id that isn't in the session's table reads no file.
+- [ ] A test plants links and `..` at each part of the path to a record and to a result's own file, and none is followed. The route takes ids and no path, and an id that isn't in the session's table reads no file. A search that stops at the limit of one read, set small for the test, answers `unreadable`.
 - [ ] A record that can't be read answers `unreadable` within 10 seconds, and the same request answers with the text once it can. A request that's dropped stops the read at its next line, and twenty requests at once don't delay the conversation's own read.
-- [ ] With "planted" in a command, a description and a result, and errors forced at each read, the word is in no log line, no error answer, no file bunki-core wrote and no line of the stream. The answer has `no-store`, and the route refuses a request without the credential or from another origin.
+- [ ] With "planted" in a command, a description and a result, and errors forced at each read, the word is in no log line, no error answer, no file bunki-core wrote and no line of the stream. The answer has `no-store`, and the route refuses a request without the credential, for another host or from another origin.
 - [ ] While a conversation is open its record is deleted: its items and facts stay in the store with the reason beside them. When the record is replaced by another, the new one's items show.
 - [ ] With a record of 256 MiB a call's text is answered within 1 second when the record only grew, and within 10 when it was rewritten, on the CI runner.
 
@@ -155,13 +167,7 @@ go in first.
 
 **Type**: code
 
-**Files**: `core/internal/api/calls.go` (new), `core/internal/api/calls_test.go` (new), `core/internal/api/api.go`, `core/internal/transcript/calltext.go` (new), `core/internal/transcript/calltext_test.go` (new), `core/internal/fsread/fsread.go`, `core/internal/fsread/fsread_test.go`, `core/internal/watch/talk.go`, `core/internal/watch/talk_test.go`, `core/internal/pagedata/pagedata.go`, `core/cmd/bunki-core/main.go`, `core/cmd/bunki-core/conversation_test.go`, `core/tools/schemagen/main.go`, `schema/bunki.call.v1.json` (new), `docs/bunki-core.md`, `docs/notes/core-guards.md`, `docs/notes/core-sessions.md`
-
-### Gate: changes-reach-the-page-by-one-stream
-
-**Before**: Issue 3
-
-**Condition**: step 11 of the plan in bunki#300, "tell windows of changes over one stream", is on `main` with its own checks passed.
+**Files**: `core/internal/api/calls.go` (new), `core/internal/api/calls_test.go` (new), `core/internal/api/api.go`, `core/internal/transcript/calltext.go` (new), `core/internal/transcript/calltext_test.go` (new), `core/internal/transcript/callfacts.go`, `core/internal/transcript/calls.go`, `core/internal/transcript/transcript.go`, `core/internal/conversation/conversation.go`, `core/internal/fsread/fsread.go`, `core/internal/fsread/fsread_test.go`, `core/internal/watch/talk.go`, `core/internal/watch/talk_test.go`, `core/internal/pagedata/pagedata.go`, `core/cmd/bunki-core/main.go`, `core/cmd/bunki-core/conversation_test.go`, `core/tools/schemagen/main.go`, `schema/bunki.call.v1.json` (new), `docs/bunki-core.md`, `docs/notes/core-guards.md`, `docs/notes/core-sessions.md`
 
 ### Issue 3: feat(core): follow the agents a session started
 
@@ -177,8 +183,9 @@ go in first.
 - [ ] When the notice and the finish mark disagree, the notice decides. An agent whose record grows more than 5 seconds after its newest end is `working` again, by the times in the files, also when bunki-core starts after both.
 - [ ] With 205 agents the store has 200 and says 5 more. The one that's cut is never a working one while a finished one is listed, and a finished agent with a working one under it stands among the working.
 - [ ] Until the starters' records have been read through the list says `reading` and gives no state. The conversation itself doesn't wait for that read, with a record of 256 MiB too.
-- [ ] An agent's conversation opens at its newest part, goes back to its first item with none missing or twice, and shows every prompt it was given as asked of it, and no line of its session's. Its calls have facts, and their text comes from the route of step 2 with the agent's id.
-- [ ] An agent's id that isn't in the session's list, one with a slash or dots, and an agent's file that's a link each open nothing.
+- [ ] An agent's conversation opens at its newest part, goes back to its first item with none missing or twice, and shows every prompt it was given as asked of it, and no line of its session's. Its calls have facts, and their text comes from the route of step 2 with the agent's id, for a call in an earlier part too.
+- [ ] An agent's id that isn't in the session's list and one with a slash or dots open nothing. Links and `..` are planted at each part of the path to an agent's record and to its small file, the folders included, and none is followed. A small file over 64 KiB is refused.
+- [ ] With a planted word in an agent's record, its small file and a notice, and errors forced at each read, the word is in no log line, no error answer and no file bunki-core wrote. On the stream it's only in the items of the agent a window has open.
 - [ ] With no agents' folder the list is `none`, and `unreadable` when the record has calls that started some. One file that can't be read leaves the other agents as they were.
 - [ ] A new agent, an agent's end and an item in the open agent's conversation each reach a window within 2 seconds of being recorded, on the CI runner. With no conversation open bunki-core looks at no agent's file.
 - [ ] A window that has no agent open is sent no agent's conversation.
@@ -187,13 +194,13 @@ go in first.
 
 **Type**: code
 
-**Files**: `core/internal/transcript/agents.go` (new), `core/internal/transcript/agents_test.go` (new), `core/internal/transcript/transcript.go`, `core/internal/transcript/poll.go`, `core/internal/watch/agents.go` (new), `core/internal/watch/agents_test.go` (new), `core/internal/watch/talk.go`, `core/internal/watch/open.go`, `core/internal/watch/open_test.go`, `core/internal/watch/cost_test.go`, `core/internal/conversation/conversation.go`, `core/internal/api/calls.go`, `core/internal/api/calls_test.go`, `core/internal/api/feed.go`, `core/internal/api/feed_test.go`, `core/internal/pagedata/pagedata.go`, `core/internal/store/values.go`, `core/internal/store/origins.go`, `core/internal/store/origins_test.go`, `core/cmd/bunki-core/main.go`, `core/cmd/bunki-core/feed_test.go`, `core/tools/schemagen/main.go`, `schema/bunki.feed.v1.json`, `docs/bunki-core.md`, `docs/notes/core-sessions.md`, `docs/notes/core-guards.md`
+**Files**: `core/internal/transcript/agents.go` (new), `core/internal/transcript/agents_test.go` (new), `core/internal/transcript/transcript.go`, `core/internal/transcript/poll.go`, `core/internal/watch/agents.go` (new), `core/internal/watch/agents_test.go` (new), `core/internal/watch/talk.go`, `core/internal/watch/open.go`, `core/internal/watch/open_test.go`, `core/internal/watch/cost_test.go`, `core/internal/conversation/conversation.go`, `core/internal/api/calls.go`, `core/internal/api/calls_test.go`, `core/internal/api/feed.go`, `core/internal/api/feed_test.go`, `core/internal/api/api.go`, `core/internal/pagedata/pagedata.go`, `core/internal/store/store.go`, `core/internal/store/reader.go`, `core/internal/store/reader_test.go`, `core/internal/store/values.go`, `core/internal/store/origins.go`, `core/internal/store/origins_test.go`, `core/cmd/bunki-core/main.go`, `core/cmd/bunki-core/feed_test.go`, `core/tools/schemagen/main.go`, `schema/bunki.feed.v1.json`, `docs/bunki-core.md`, `docs/notes/core-sessions.md`, `docs/notes/core-guards.md`
 
 ### Gate: conversation-draws-from-the-store
 
 **Before**: Issue 4
 
-**Condition**: step 17 of the plan in bunki#300, "draw the open conversation from the store", is on `main` with its own checks passed.
+**Condition**: step 17 of the plan in bunki#300, "draw the open conversation from the store", is on `main` with its own checks passed. So is bunki#388, which brings `ui/test/answers.test.tsx`.
 
 ### Issue 4: feat(ui): put the newest message at the bottom, above the message box
 
@@ -209,6 +216,7 @@ go in first.
 - [ ] A record of 500 items is walked back from the button at the top to its first with none missing or twice, and the line being read stays put at each load, also when an item arrives during one. (R4)
 - [ ] A permission's outcome, a part left out, an unknown command and a session no longer listed keep today's words, each at its place in the order. A request, a question and a hand-off notice stand after the newest message. (R8)
 - [ ] Every test of the permission card, the question card and the message box passes with its expectations of words, keys and dropped clicks as they were. A click sent just after a request arrives under the pointer answers nothing. (R32)
+- [ ] With the record deleted, and in a second case made unreadable, while the conversation is open, its messages stay with today's sentence after them. Opened after that, the sentence stands alone. (R17)
 - [ ] The box takes the keys it took before, a growing draft pushes the conversation and not itself out of view, and at 480 by 320 at least one line of the conversation shows above it.
 - [ ] `read-a-conversation` and `read-back-to-the-start` say the new order in `docs/window-list.md`, and "Newest messages" has an entry.
 
@@ -234,7 +242,7 @@ go in first.
 
 **Acceptance Criteria**:
 - [ ] The person's message is at the right, in its own shade, with three round corners and one squared, and shows line breaks, markup and links as typed. The agent's is at the left with no shape, formatted as before. (R5)
-- [ ] A search of the visible text finds none of today's labels for kinds of message, and no time in machine form. The accessibility tree names who wrote each message. (R5, R7)
+- [ ] A search of the visible text finds none of today's labels for kinds of message, and no time in machine form, in the step line above the messages too, whose words are otherwise as they were. The accessibility tree names who wrote each message. (R5, R7)
 - [ ] On a window 2,560 wide no line of prose is wider than 700 pixels at 15-pixel text. A table of 40 columns and a long line of code scroll in themselves, and at 480 by 320 nothing else scrolls sideways. (R6)
 - [ ] Messages on three dates have three day headings in the words of R7, one of them last year's. With the clock moved past midnight "Today" becomes "Yesterday" without a read. Across a change to summer time the day is the computer's own. (R7)
 - [ ] A message's time and Copy show on hover and on focus and nothing changes place. Copy gives the text as written, not as formatted, and says that it did. (R7)
@@ -245,7 +253,7 @@ go in first.
 
 **Type**: code
 
-**Files**: `ui/src/Item.tsx` (new), `ui/src/when.ts` (new), `ui/src/Conversation.tsx`, `ui/src/Menu.tsx`, `ui/src/markdown.tsx`, `ui/src/styles.css`, `ui/src/tokens.css`, `ui/contrast.json`, `ui/test/look.test.tsx` (new), `ui/test/when.test.ts` (new), `ui/test/markdown.test.tsx`, `ui/test/tools.test.tsx`, `ui/test/remove.test.tsx`, `ui/test/removeclicks.test.tsx`, `ui/test/answers.test.tsx`, `ui/test/words.test.tsx`, `desktop/test/installed.test.mjs`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`, `docs/notes/ui-look.md`
+**Files**: `ui/src/Item.tsx` (new), `ui/src/when.ts` (new), `ui/src/StepLine.tsx`, `ui/test/steps.test.tsx`, `ui/src/Conversation.tsx`, `ui/src/Menu.tsx`, `ui/src/markdown.tsx`, `ui/src/styles.css`, `ui/src/tokens.css`, `ui/contrast.json`, `ui/test/look.test.tsx` (new), `ui/test/when.test.ts` (new), `ui/test/markdown.test.tsx`, `ui/test/tools.test.tsx`, `ui/test/remove.test.tsx`, `ui/test/removeclicks.test.tsx`, `ui/test/answers.test.tsx`, `ui/test/words.test.tsx`, `desktop/test/installed.test.mjs`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`, `docs/notes/ui-look.md`
 
 ### Issue 6: feat(ui): show what the agent ran and what it's doing now
 
@@ -257,6 +265,9 @@ go in first.
 
 **Acceptance Criteria**:
 - [ ] Rows for a command with a description and one without, a failed one, four reads in a row of which one failed, three changes to two files, a refused call, an interrupted one, one sent to the background and an agent's start read as R10, R11 and R13 say. The reads share a row with "1 failed", a message between two reads parts them, and an agent's start shares with nothing.
+- [ ] A shared row reads "Running" while one of its calls runs, and "1 failed, 1 refused" when that's how two of them ended. (R11)
+- [ ] A run of six rows shows them all, and one of seven its last five and "Show 2 earlier". (R10)
+- [ ] When the record of an open conversation goes, its rows stay with their words, before the sentence for that. (R17)
 - [ ] A run of 30 rows shows its last five and "Show 25 earlier", which opens the rest without moving the line being read and then offers to hide them. A run with calls left out says how many came before.
 - [ ] A call with no result reads "Running" while the session is Working or Waiting on you. In the same draw that shows the session in any other state it reads "Can't tell how it ended". So it does when the stream is lost. (R12)
 - [ ] With one call running for 40 seconds the last line gives its words and "40 seconds so far", and counts on without a read and without another part redrawing. With three it gives the last started and "and 2 more", and with none "Working". Once the session waits on the person or its turn ends the line is gone. A call sent to the background isn't counted. (R9)
@@ -264,7 +275,7 @@ go in first.
 - [ ] Rows are plain text: none takes the focus, changes under the pointer or has a button's role, except "Show 25 earlier".
 - [ ] A row's words with markup in them show as typed. (R18)
 - [ ] By the count of redraws in `ui/src/redraws.ts`, a call's end redraws its own run and the working line and nothing else, in a conversation of 200 turns of ten calls each.
-- [ ] `show-tool-calls` says that rows show at first, and the working line has an entry.
+- [ ] `show-tool-calls` says that rows show at first, and the working line and a long run's earlier rows have entries.
 
 **Dependencies**: Blocked by <<ISSUE:1>>, <<ISSUE:5>>
 
@@ -281,17 +292,17 @@ go in first.
 **Goal**: Add the pane at the conversation's right, with its button in the title bar, its edge to drag and its enlarging, and let a press on a row show there what was run and what it answered.
 
 **Acceptance Criteria**:
-- [ ] Pressing a row, or Enter on it, opens the pane with the whole command and its result. A result of 2 MiB shows its two ends and how much is between, a change shows the lines taken out and put in, an image is named, and a shared row lists its calls, each openable. (R15)
+- [ ] Pressing a row, or Enter on it, opens the pane with the whole command and its result. A result of 2 MiB shows its two ends and how much is between, a change shows the lines taken out and put in, an image is named, and a shared row lists its calls, each openable. An agent's row gives what it was asked and what it answered, until step 8. (R15)
 - [ ] Opened on a running call the pane shows what was run and that it's running, and the result within 2 seconds of its being recorded, with no press and one read. (R16)
 - [ ] For each answer of step 2's route the pane gives R17's sentence, and the row keeps its words and state. "Try again" shows the text once it can be read. An answer that arrives after another row, or another session, was opened isn't shown. (R17)
-- [ ] With a planted word in a command, a description and an output, it's in no window title, address, notification, browser storage or app log. After a second output is opened, the pane is folded or another session is chosen, the first one's word is nowhere in the page. Markup, links and terminal codes show as typed. (R18)
+- [ ] With a planted word in a command, a description and an output, and errors forced in the page and in the app, it's in no window title, address, notification, browser storage, error report or app log. After a second output is opened, the pane is folded or another session is chosen, the first one's word is nowhere in the page. Markup, links and terminal codes show as typed. (R18)
 - [ ] With an output open in one session, choosing a second shows nothing of the first, and coming back shows it again. On every other screen the pane and its button are gone. A workspace opened for the first time has the pane folded, and a pane with nothing opened says so in one sentence. (R22)
 - [ ] The pane is 352 wide at first, drags to 320 and no narrower, and stops with the conversation at 400. The arrow keys do the same. In the installed app the lines rewrap before the pointer is let go, and the line being read stays in view. (R23)
-- [ ] The title bar's button folds the pane and at the same spot brings it back. Enlarged, the pane has the conversation's room, and "Back to the conversation" or Escape gives back both widths and the place being read. (R24)
+- [ ] The title bar's button folds the pane, the conversation takes its room, and at the same spot it brings the pane back, over the conversation where there's no room beside it. Enlarged, the pane has the conversation's room, and "Back to the conversation" or Escape gives back both widths and the place being read. (R24)
 - [ ] `frameOf` is still one pure function. A table of widths, choices and what's shown gives R25's order for narrowing and widening, and the conversation is never under 400 while something beside it can give way. An output opened at 900 wide with the list open lies over the conversation, and moves beside it when the window gets wide enough. (R25)
-- [ ] Two workspaces left with different panes find them after a quit and a new start. One quit while folded for lack of room, laid over or enlarged comes back beside. A field of the stored state that this version doesn't know is still there afterwards. (R26)
+- [ ] Two workspaces left with different panes find them after a quit and a new start. One quit while folded for lack of room, laid over or enlarged comes back beside. A field of the stored state that this version doesn't know is still there afterwards. The call that was open isn't opened again, and nothing about it is in the stored state. (R26)
 - [ ] For 700 milliseconds after the pane opens, folds or changes width in one step, by the person or by a narrower window, a click or Enter on a row, on a permission request's buttons or on the list does nothing. The button that did it works at once, and a drag isn't held up. (R32)
-- [ ] Over a minute with the pane open and nothing changing the page asks for no session content. (R30)
+- [ ] Over a minute with the pane open and nothing changing the page asks for no session content, apart from today's read of the step line while step 19 of the plan in bunki#300 isn't in. (R30)
 - [ ] Opening an output, the pane's width, folding and enlarging have entries in `docs/window-list.md`.
 
 **Dependencies**: Blocked by <<ISSUE:2>>, <<ISSUE:6>>
@@ -310,21 +321,23 @@ go in first.
 
 **Acceptance Criteria**:
 - [ ] A session with 205 agents, some started by others, lists 200 in R19's order, each under its starter, and says "5 more". Each state shows by a shape and a word. (R19, R20)
-- [ ] An agent's row in the conversation gives its name and its own state, not the call's, and opens it. Until the list is read the row and the tab say so and give no state. (R19)
+- [ ] A session that started no agents says "This session has started no agents." (R22)
+- [ ] An agent's row in the conversation gives its name and its own state, not the call's, and opens the agent here, no longer in Output. Until the list is read the row and the tab say so and give no state. (R19)
 - [ ] An agent with no end on record turns from Working to "Can't tell" in the draw that shows its session no longer Working or Waiting on you. (R20)
 - [ ] Opened from the list and from its row, an agent shows "All agents", its name and state, "Asked by" with who started it, or only what it was asked when that isn't known, and its conversation in the look of steps 5 and 6. A new item shows within 2 seconds, earlier ones load back to the first, and the main conversation's place doesn't move. (R21)
 - [ ] There's no message box in the pane, and its last line says to write in the conversation. While the agent is Working its running call reads "Running" and it has its own working line. (R21)
 - [ ] A call in an agent's conversation opens in Output, and going back to Agents shows the same agent at the same place. Ctrl+O and the menu hide and show rows in both conversations. (R14, R15)
 - [ ] The two tabs can be moved between by key, the tab is found again after a quit, and choosing another session shows that one's own agent or list. (R22, R26, R34)
 - [ ] With the agents' folder missing, one file unreadable and an agent whose record is gone, the tab says so in a sentence, and the conversation still reads. (R33)
-- [ ] Over a minute with an agent open and nothing changing the page asks for no session content. (R30)
+- [ ] After a switch from Output to Agents the output's text is nowhere in the page. An answer for a call of one agent that arrives after another agent was opened isn't shown. (R17, R18)
+- [ ] Over a minute with an agent open and nothing changing the page asks for no session content, apart from the step line's read as in step 7. (R30)
 - [ ] Following an agent has entries in `docs/window-list.md`.
 
 **Dependencies**: Blocked by <<ISSUE:3>>, <<ISSUE:7>>
 
 **Type**: code
 
-**Files**: `ui/src/AgentsTab.tsx` (new), `ui/src/agents.ts` (new), `ui/src/Pane.tsx`, `ui/src/Rows.tsx`, `ui/src/rows.ts`, `ui/src/WorkingLine.tsx`, `ui/src/Conversation.tsx`, `ui/src/Item.tsx`, `ui/src/Mark.tsx`, `ui/src/store.ts`, `ui/src/feed/client.ts`, `ui/src/App.tsx`, `ui/src/types.ts`, `ui/src/styles.css`, `ui/contrast.json`, `ui/test/agentstab.test.tsx` (new), `ui/test/agents.test.ts` (new), `ui/test/pane.test.tsx`, `ui/test/callrowsview.test.tsx`, `ui/test/feedclient.test.ts`, `ui/test/answers.test.tsx`, `ui/test/words.test.tsx`, `desktop/test/installed.test.mjs`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
+**Files**: `ui/src/AgentsTab.tsx` (new), `ui/src/agents.ts` (new), `ui/src/Pane.tsx`, `ui/src/Rows.tsx`, `ui/src/rows.ts`, `ui/src/WorkingLine.tsx`, `ui/src/Conversation.tsx`, `ui/src/Item.tsx`, `ui/src/Mark.tsx`, `ui/src/store.ts`, `ui/src/feed/client.ts`, `ui/src/feed/hub.ts`, `ui/src/App.tsx`, `ui/src/types.ts`, `ui/src/styles.css`, `ui/contrast.json`, `ui/test/agentstab.test.tsx` (new), `ui/test/agents.test.ts` (new), `ui/test/pane.test.tsx`, `ui/test/callrowsview.test.tsx`, `ui/test/feedclient.test.ts`, `ui/test/hub.test.ts`, `ui/test/answers.test.tsx`, `ui/test/words.test.tsx`, `desktop/test/installed.test.mjs`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
 
 ### Gate: step-line-draws-from-the-store
 
@@ -341,10 +354,11 @@ go in first.
 **Goal**: Put the workflow's step history in a Steps tab, name the current step in the header after the session's state, and take the step line from above the messages.
 
 **Acceptance Criteria**:
-- [ ] Every case that `ui/test/steps.test.tsx` holds today shows in the tab in the same words, the history and each reason it can't be read among them. (R27)
+- [ ] Every case that `ui/test/steps.test.tsx` holds today shows in the tab in the same words, with times as R7 gives them, the history and each reason it can't be read among them. (R27)
 - [ ] The header names the current step after the state, and when it can't be read says so as the line did. With a long name and at 480 wide the name of the session and its state stay whole and the step is cut. (R27)
 - [ ] Nothing of the workflow is above the messages, and the room it had goes to them.
 - [ ] A session with no workflow says so in the tab and has nothing after its state. A step that changes while the tab is open changes there and in the header in one draw, with no read of the page's own. (R22, R30)
+- [ ] After a switch from Output to Steps the output's text is nowhere in the page. Over a minute with this tab open and nothing changing the page asks for no session content at all. (R18, R30)
 - [ ] The tab stands beside those that are there, works by key, and is found again after a quit. (R26)
 - [ ] `follow-workflow-steps` says where the steps are now.
 
@@ -364,15 +378,16 @@ go in first.
 
 **Acceptance Criteria**:
 - [ ] With list and pane open a press folds both, the count of what waits stays in sight, and a second press opens both at their widths. (R28)
-- [ ] Both folded by hand after being open, it offers to go back, and a press opens both. In a window opened with both folded a press opens the list. (R28)
+- [ ] With the pane folded by hand and then the list, it offers to go back, and a press opens the list alone. In the other order it opens the pane alone. In a window opened with both folded a press opens the list. (R28)
 - [ ] When the last arrangement has only a part with no room now, a press brings back the list if it has room. (R28)
-- [ ] Narrowed until neither has room there's no button, and widened again there is. A table of widths and choices shows that the button is there exactly when pressing it would change what `frameOf` answers. (R29)
+- [ ] Narrowed until neither has room there's no button, and widened again there is. A table of widths and choices shows that the button is there exactly when pressing it would change what `frameOf` answers and the pane doesn't lie over the conversation. (R29)
 - [ ] After expanding, opening an output or an agent opens the pane with the list still folded, and the button offers to expand again. (R29)
 - [ ] After expanding and quitting, the window opens as it was left, and the button offers to go back. (R26)
 - [ ] The guard of 700 milliseconds holds after each press, and the button itself works throughout. (R32)
 - [ ] The button's words, its key and its state are read out by a screen reader. The button has an entry in `docs/window-list.md`.
 - [ ] The acceptance criteria of `docs/prds/PRD-window-chat.md` are gone through one by one on the finished window, and the pull request says where each is shown.
-- [ ] The repository's owner compares the finished window with the drawing they accepted, in light and dark, and accepts it.
+- [ ] Someone other than the builder walks through every line of "What shows that it's done" in the installed app, on two real sessions of 20 turns or more that started agents, one started by bunki and one not, and finds the same on both. The pull request says only that it was done and what was found wrong, and shows nothing of the sessions. (R33)
+- [ ] After the release that holds this step, the repository's owner compares the window with the accepted drawing and with what they asked for, in light and dark, and accepts it. This one is still open when the pull request merges.
 
 **Dependencies**: Blocked by <<ISSUE:8>>, <<ISSUE:9>>
 
@@ -402,9 +417,9 @@ graph TD
 
     G1 --> I1
     I1 --> I2
+    G2 --> I2
     I1 --> I3
     I2 --> I3
-    G2 --> I3
     G3 --> I4
     I4 --> I5
     G4 --> I5
@@ -429,10 +444,11 @@ and can be built on that gate's branch today.
 
 **In bunki-core, early**: 1, then 2, then 3. They're one line because all three change how
 `watch/talk.go` reads a record, and 3 answers for an agent's calls through the route that
-2 brings. The page doesn't change, so they can merge as soon as each is ready.
+2 brings. 1 merges after the store's step 9, 2 and 3 after its step 11. The page doesn't
+change, so nothing else holds them.
 
 **On the page, once the conversation draws from the store**: 4. It needs none of the
-core's steps and no other page work.
+core's steps, and of other page work only what its gate names.
 
 **Once the raised sheet is on `main`**: 5, 6 and 7, one after the other. 8 and 9 can then
 be built side by side, and whichever lands second refreshes `docs/window-list.md` again. 10
@@ -461,17 +477,17 @@ for it and the step that brings it.
 
 | What's shown | Requirements | Steps |
 |--------------|--------------|-------|
-| The owner compares the finished window with the drawing they accepted, and accepts it | R1 to R29 | 10 |
+| Once it's released, the owner compares the window with the accepted drawing and with what they asked for, and accepts it | R1 to R29 | 10 |
 | A conversation of 20 turns or more reads from its first message at the top to its newest directly above the box. The box stays in place at every scroll position. No line of prose is wider than about a hundred characters | R1, R2, R6 | 4, 5 |
 | The person's messages stand apart from the agent's, with no visible label for a kind of message and no time in machine form | R5, R7 | 5 |
 | While the session works a line says what it's doing. A call that ended opens from its row, and shows what was run or which file it touched, and the result | R9 to R17 | 1, 2, 6, 7 |
 | The agents a session started are listed with how each stands. One opens in the pane at the right while the main conversation stays in place | R19 to R21 | 3, 8 |
-| The pane's edge drags, the conversation rewraps during the drag, and neither gets too narrow to read. Folding the pane gives the conversation its width. Quitting and reopening finds the pane as it was left | R22 to R26 | 7 |
+| The pane's edge drags, the conversation rewraps during the drag, and neither gets too narrow to read. Folding the pane gives the conversation its width. Quitting and reopening finds it open or folded, at the width and on the tab it was left | R22 to R26 | 7 |
 | The button in the header folds the pane, and the list to its bar with the count in sight, and a press brings both back | R28 | 10 |
-| With both folded by hand the button offers to go back. In a window opened with both folded it brings back the list | R28 | 10 |
+| With both folded by hand the button offers to go back, and a press brings the last arrangement that had one of them. In a window opened with both folded it brings back the list | R28 | 10 |
 | In a window too narrow for either there's no button, and widening it brings the button back | R25, R29 | 7, 10 |
 | After expanding, opening an agent or an output opens the pane, and the button offers to expand again | R29 | 10 |
-| All of it on a session bunki didn't start | R33 | every step |
+| All of it on a session bunki didn't start | R33 | every step, and the walk in 10 |
 
 What's left of the requirements: R3 and R4 come with step 4, R8 with 4, R18 with 1, 2, 6
 and 7, R27 with 9, and R30 to R32, R34 and R35 with every step they touch.
