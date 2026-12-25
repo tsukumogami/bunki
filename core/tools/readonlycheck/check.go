@@ -312,8 +312,8 @@ type runner struct {
 }
 
 // exactShape is a command a runner may run only one way: its words, then
-// exactly one value, the Arg() of a parameter declared with the type named
-// value, then, with value2 set, the constant words of mid and the Arg() of
+// unless value is empty, exactly one value, the Arg() of a parameter declared
+// with the type named value, then, with value2 set, the constant words of mid and the Arg() of
 // a parameter declared with the type named value2, then the constant words
 // of after and nothing else, in a keyed args: literal of an invocation
 // (never appended to or spread). A type is named by its plain name in the
@@ -345,7 +345,7 @@ type exactShape struct {
 // designs' seven shapes, the dispatch in two forms, with --interactive and,
 // for the auto launch, without it, and the one exact removal, `cleanup
 // --json -- <session-id>` from the session's workspace root; kotorun runs
-// koto in nine exact shapes only, `session list --steps --execution-dir
+// koto in ten exact shapes only, `session list --steps --execution-dir
 // <folder>` and `session list --execution-dir <folder>`, each with <folder>
 // a Dir parameter's Arg() and run from that same Arg(), the needs read,
 // `decisions open --person owner --at <anchor> --format v1`, with <anchor>
@@ -358,8 +358,8 @@ type exactShape struct {
 // <holder> --release`, with <session id> a niwarun.SessionID parameter's
 // Arg() and <holder> a Holder parameter's Arg(), and the auto launch,
 // `session mode launch <session id> --mode auto --by person --at <time>
-// --label dispatch`, with <time> a LaunchTime parameter's Arg(), each from
-// RootDir, which is "/". The two wait reads share their leading words;
+// --label dispatch`, with <time> a LaunchTime parameter's Arg(), and the
+// question where koto keeps its store, `session dir --json`, each from RootDir, which is "/". The two wait reads share their leading words;
 // exactShapeOf takes the longest match, so a harness-form call that is no
 // shape whole is always held to the harness shape and a by-name call to its
 // own, and neither can pass for the other with a flag added. The mode read
@@ -398,6 +398,7 @@ var runners = []runner{
 		{words: []string{"session", "mode", "lease"}, value: niwaPkg + ".SessionID",
 			mid: []string{"--holder"}, value2: "Holder",
 			after: []string{"--release"}, dirConst: "RootDir", dirValue: "/"},
+		{words: []string{"session", "dir", "--json"}, dirConst: "RootDir", dirValue: "/"},
 		{words: []string{"session", "mode", "launch"}, value: niwaPkg + ".SessionID",
 			mid: []string{"--mode", "auto", "--by", "person", "--at"}, value2: "LaunchTime",
 			after: []string{"--label", "dispatch"}, dirConst: "RootDir", dirValue: "/"},
@@ -1450,6 +1451,9 @@ func (c *fileChecker) exactShapeFor(elts []ast.Expr) (exactShape, bool) {
 // words and the Arg() of the unchanged parameter of its value2 type, then
 // its after words and nothing else.
 func (c *fileChecker) hasExactShape(elts []ast.Expr, es exactShape) bool {
+	if es.value == "" {
+		return len(elts) == len(es.words)
+	}
 	want := len(es.words) + 1 + len(es.after)
 	if es.value2 != "" {
 		want += len(es.mid) + 1
@@ -1477,6 +1481,9 @@ func (c *fileChecker) hasExactShape(elts []ast.Expr, es exactShape) bool {
 
 // describeShape says what follows es's words, for a finding.
 func (c *fileChecker) describeShape(es exactShape) string {
+	if es.value == "" {
+		return "nothing else"
+	}
 	s := fmt.Sprintf("one Arg() of the function's unchanged %s parameter", shortType(es.value))
 	if es.value2 != "" {
 		s += fmt.Sprintf(", then %q and one Arg() of the function's unchanged %s parameter", strings.Join(es.mid, " "), shortType(es.value2))

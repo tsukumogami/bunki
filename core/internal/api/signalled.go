@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/needs"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
@@ -20,6 +21,11 @@ import (
 func (s *Server) followable() {
 	now := func() time.Time { return s.now() }
 	touched := func() { s.touched.Add(1) }
+	lost := func() bool {
+		state, _, _ := s.signals.State()
+		return state == signals.Lost
+	}
+	s.needReads.lost, s.waitReads.lost, s.modeReads.lost, s.stepReads.lost = lost, lost, lost, lost
 
 	s.needReads.now, s.needReads.overrun = now, touched
 	s.needReads.readable = func(a needs.Answer) bool { return a.Status != pagedata.NeedsUnreadable }
@@ -37,12 +43,24 @@ func (s *Server) followable() {
 	s.stepReads.readable = func(a steps.Answer) bool { return a.Status != pagedata.StepsUnreadable }
 }
 
-// FollowSignals follows koto's change signal at path until ctx ends. While it's
-// followed, and after it's lost, what koto answered stands until a change
-// touches it or SlowCheck has passed. A koto that writes no signal is asked on
-// the page's own timers, as before there was one.
-func (s *Server) FollowSignals(ctx context.Context, path string) {
-	s.signals.Path = path
+// Locator asks koto where it writes its changes.
+type Locator interface {
+	Where(ctx context.Context) (kotorun.Result, error)
+}
+
+// FollowSignals follows koto's change signal, in the file koto says it writes,
+// until ctx ends. While it's followed what koto answered stands until a change
+// touches it or SlowCheck has passed, and once it's lost, for FailedCheck. A koto
+// that writes no signal is asked on the page's own timers, as before there was
+// one.
+func (s *Server) FollowSignals(ctx context.Context, koto Locator) {
+	s.signals.Find = func(ctx context.Context) string {
+		res, err := koto.Where(ctx)
+		if err != nil || res.ExitCode != 0 {
+			return ""
+		}
+		return signals.PathIn(res.Stdout)
+	}
 	s.signals.Changed = s.signalled
 	s.signals.Run(ctx)
 }
@@ -70,20 +88,20 @@ func (s *Server) signalled(changes []signals.Change, all bool) {
 	}
 	n := 0
 	for _, c := range changes {
-		ids := harnessIDs(c.Anchors)
-		if c.Kind == signals.Need || c.Kind == signals.Tree {
-			n += s.touchNeeds(c)
+		held := harnessIDs(c.Anchors)
+		shown := append(harnessIDs(c.Above), held...)
+		if c.Kinds.Question || c.Kinds.Session {
+			n += s.needReads.touch(func(key string, a *needs.Answer) bool { return touchesNeeds(c, shown, key, a) })
 		}
-		n += s.waitReads.touch(func(key string, a *waits.Answer) bool { return touchesWait(c, ids, key, a) })
-		if c.Kind == signals.Mode {
+		n += s.waitReads.touch(func(key string, a *waits.Answer) bool { return touchesWait(c, held, key, a) })
+		if c.Kinds.Mode || c.Kinds.Session {
 			n += s.modeReads.touch(func(key string, _ *waits.ModeAnswer) bool {
 				h, _, _ := strings.Cut(key, "\x00")
-				return len(ids) == 0 || slices.Contains(ids, h)
+				return slices.Contains(held, h)
 			})
 		}
-		if c.Kind == signals.Run || c.Kind == signals.Tree {
-			// The line names no folder, so any folder's step may have moved.
-			s.stepReads.touch(func(string, *steps.Answer) bool { return true })
+		if c.Kinds.Step || c.Kinds.Session {
+			s.stepReads.touch(func(folder string, _ *steps.Answer) bool { return c.Dir == "" || sameFolder(folder, c.Dir) })
 		}
 	}
 	if n > 0 {
@@ -99,57 +117,47 @@ func (s *Server) touchAll() {
 	s.touched.Add(1)
 }
 
-// touchNeeds lets go of the needs answers c could have changed: those of every
-// tree its session is in, and those that hold a need of the session it's aimed
-// at. When neither names a tree, it's all of them.
-func (s *Server) touchNeeds(c signals.Change) int {
-	var above []string
-	known := len(c.Anchors) > 0
-	for _, a := range c.Anchors {
-		var up []string
-		for _, id := range kotorun.AnchorSessions(a) {
-			up = append(up, s.watch.Above(id)...)
-		}
-		// An anchor niwa doesn't list may be in any tree.
-		known = known && len(up) > 0
-		above = append(above, up...)
+// touchesNeeds says whether c could change the needs answer a kept under the
+// anchor key, where a is nil for a read under way: key is of a session c shows
+// in, or a holds a need c answers.
+func touchesNeeds(c signals.Change, shown []string, key string, a *needs.Answer) bool {
+	if slices.ContainsFunc(kotorun.AnchorSessions(key), func(id string) bool { return slices.Contains(shown, id) }) {
+		return true
 	}
-	aimed := false
-	n := s.needReads.touch(func(key string, a *needs.Answer) bool {
-		if c.Target != "" && a != nil && slices.ContainsFunc(a.Needs, func(n pagedata.Need) bool {
-			return strings.HasPrefix(n.Identity, c.Target+"/")
-		}) {
-			aimed = true
-			return true
-		}
-		if c.Target != "" && a == nil {
-			return true
-		}
-		return slices.ContainsFunc(kotorun.AnchorSessions(key), func(id string) bool { return slices.Contains(above, id) })
+	if a == nil {
+		return len(c.Raisers) > 0
+	}
+	return slices.ContainsFunc(a.Needs, func(n pagedata.Need) bool {
+		raiser, _, _ := strings.Cut(n.Identity, "/")
+		return slices.Contains(c.Raisers, raiser)
 	})
-	if !known && !aimed {
-		n += s.needReads.touch(func(string, *needs.Answer) bool { return true })
-	}
-	return n
 }
 
 // touchesWait says whether c could change the wait answer a kept under key,
-// where a is nil for a read under way.
-func touchesWait(c signals.Change, ids []string, key string, a *waits.Answer) bool {
+// where a is nil for a read under way: key is the session or is held by its
+// anchor, or the wait is for the session, or for a need.
+func touchesWait(c signals.Change, held []string, key string, a *waits.Answer) bool {
 	if name, ok := raiserOf(key); ok {
 		if name == c.Session {
 			return true
 		}
-	} else if slices.Contains(ids, key) {
-		return true
-	}
-	if len(ids) == 0 && (a == nil || c.Kind != signals.Run) {
+	} else if slices.Contains(held, key) {
 		return true
 	}
 	if a == nil {
-		return c.Kind == signals.Need
+		return c.Kinds.Question || c.Kinds.Session
 	}
-	return a.Names(c.Session) || c.Kind == signals.Need && a.HoldsNeeds()
+	return a.Names(c.Session) || c.Kinds.Question && a.HoldsNeeds()
+}
+
+// sameFolder says whether koto's name for a folder, which has no symlink in it,
+// is the folder niwa calls folder.
+func sameFolder(folder, koto string) bool {
+	if folder == koto {
+		return true
+	}
+	real, err := fsread.Resolve(folder)
+	return err != nil || real == koto
 }
 
 // harnessIDs are the harness sessions the anchors are for.

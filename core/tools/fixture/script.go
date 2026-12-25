@@ -854,7 +854,9 @@ func kotoCallsProblem(calls []Call, instance, workspace string) error {
 // ReadCalls reads a fake's calls.log, one Call per line. A fake koto's end
 // line, which holds only a process id and an end time, is folded into the
 // latest call before it from that process rather than read as a call. A
-// log that isn't there holds no calls.
+// log that isn't there holds no calls. bunki-core's question where koto tells of
+// its changes, which it asks by itself as it starts and each minute after of a
+// koto that tells of none, is left out: no request brings it about.
 func ReadCalls(path string) ([]Call, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -881,7 +883,9 @@ func ReadCalls(path string) ([]Call, error) {
 			}
 			continue
 		}
-		calls = append(calls, c)
+		if c.Kind != "where" {
+			calls = append(calls, c)
+		}
 	}
 	return calls, nil
 }

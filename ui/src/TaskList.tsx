@@ -86,7 +86,7 @@ export function TaskListHeader({
 export function readsOldLine(since: string): string {
   const at = new Date(since);
   const time = Number.isNaN(at.getTime()) ? "" : ` since ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
-  return `Questions, waits and modes may be out of date${time}: bunki stopped hearing from koto.`;
+  return `Questions, waits, modes and workflow steps may be out of date${time}: bunki can't hear about changes from koto.`;
 }
 
 interface Props {

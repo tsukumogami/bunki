@@ -2071,6 +2071,7 @@ var kotoShapes = []struct {
 	words []string
 }{
 	{"koto session list --steps --execution-dir <folder>", []string{"session", "list", "--steps", "--execution-dir", "<folder>"}},
+	{"koto session dir --json", []string{"session", "dir", "--json"}},
 	{"koto session list --execution-dir <folder>", []string{"session", "list", "--execution-dir", "<folder>"}},
 	{needsShape, []string{"decisions", "open", "--person", "owner", "--at", "(anchor)", "--format", "v1"}},
 	{waitShape, []string{"wait", "show", "--harness-session", "(harness)", "--format", "v1"}},

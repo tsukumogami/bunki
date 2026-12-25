@@ -4,39 +4,40 @@ Read this before changing the steps, needs, wait, raiser or mode routes, `core/i
 
 ## When koto is asked
 
-koto appends a line to `~/.koto/sessions/.changes` each time it writes something
-these reads may answer from: `{"v":1,"kind":...,"session":...,"anchors":[...],
-"target":...,"token":...}`, where `kind` is `need`, `wait`, `mode`, `tree` (a link
-between sessions) or `run` (a session made, gone, or its log moved on), `anchors`
-are the anchors holding the session, and `target`, on an answer to a need, is the
-session that raised it. A line is written after what it tells of. It's a reason to
-ask again and never an answer; nothing in it is shown.
+For each command that wrote something these reads may answer from, koto appends a
+line to one file: `{"v":1,"id":...,"changes":[{"session":...,"kinds":[...],
+"anchors":[...],"above":[...],"raisers":[...],"dir":...}]}`. koto's
+`docs/STABILITY.md`, "Hearing about changes", says what each field means and what
+bunki may count on. bunki-core asks where the file is when it starts (`koto session
+dir --json`, its `changes`), and again each minute while koto names none, so it
+holds no koto path of its own. A line is a reason to ask again and never an
+answer; nothing in it is shown, logged or used as a path.
 
 `core/internal/signals` looks at the file four times a second and starts nothing.
 While it can, each needs, wait, mode and steps answer stands (`sharedReads` in
 `core/internal/api/shared.go`) until a line touches it
 (`core/internal/api/signalled.go` says which do), so the page's 5-second reads
-run no koto on a workspace where nothing changes. Three things end an answer
-with no line: the time it says it's good until (a wait's own time, a mode's
-lease or activity running out, which koto writes nothing for), 15 minutes
-(`SlowCheck`), in case a line was lost, and a minute for a read that failed. A
-change that comes while koto is being asked has the page ask once more. A line
-bunki-core doesn't know, or a file cut short or replaced, is a change of
-everything.
+run no koto on a workspace where nothing changes, and a line about a session no
+page shows runs none either. Three things end an answer with no line: the time it
+says it's good until (a wait's own time, a mode's lease or activity running out,
+which koto writes nothing for), 15 minutes (`SlowCheck`), in case a line was
+lost, and a minute for a read that failed. A change that comes while koto is being
+asked has the page ask once more. Everything is asked afresh for a line with
+`more` or one bunki-core doesn't know, for a file cut short or replaced, and
+after more than 5 seconds between two looks, which is a computer that slept.
 
 `GET /api/changes` counts the changes that touched an answer in `reads`. The page
 checks it each second and, when it moved, asks for its needs, waits and modes at
 once (`now` on their pollers). `reads_out_of_date` there says the file was being
-read and can't be any more; the rail says so above Waiting on you, and once the
-file can be read again everything is asked afresh. A koto that writes no such file
-is asked on the page's timers, as before there was one, with no notice.
+read and can't be any more, or isn't the person's own and theirs alone to write;
+the rail says so above Waiting on you, each answer then stands for a minute, and
+once the file can be read again everything is asked afresh. A koto that writes no
+such file is asked on the page's timers, as before there was one, with no notice.
 
 What this doesn't cover: koto runs no process that could say it's alive, so a koto
-that stops writing lines while the file stays readable looks like one with
-nothing to say, and only the 15 minutes finds it; one older than the file,
-beside a newer one, does the same. The presence lease isn't a read and still runs
-koto while the person is in a session. A step's line names no folder,
-so any session's step lets go of every folder's.
+older than the file, beside a newer one that made it, changes things with no line,
+and only the 15 minutes finds them. The presence lease isn't a read and still runs
+koto while the person is in a session.
 
 ## Workflow steps
 

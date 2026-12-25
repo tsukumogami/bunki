@@ -348,6 +348,8 @@ func kotoKind(args []string) string {
 	switch {
 	case startsWith(args, "session", "list"):
 		return "steps"
+	case startsWith(args, "session", "dir"):
+		return "where"
 	case startsWith(args, "decisions", "open"):
 		return "needs"
 	case startsWith(args, "wait", "show"):

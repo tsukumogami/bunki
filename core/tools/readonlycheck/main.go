@@ -12,7 +12,7 @@
 // Arg() (or the spread of RepoLines.Args()), on arguments whose leading words
 // aren't one of the runner's shapes (for niwa: sessions --json, workspace
 // list --json, dispatch, retask --json, workspace make --json, workspace retry --json
-// and lineage list --json; for koto only nine exact shapes: session list
+// and lineage list --json; for koto only ten exact shapes: session dir --json, session list
 // --steps --execution-dir and session list --execution-dir, each followed
 // by exactly one unchanged Dir parameter's Arg(), which must also be the
 // run's working folder, and, each run from the pinned constant RootDir,

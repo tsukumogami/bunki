@@ -40,8 +40,10 @@ type sharedReads[A any] struct {
 	// until, when set, is when an answer stops being true with nothing
 	// written, zero for never; readable says koto gave one. Without readable
 	// every answer counts as one. now is time.Now unless a test sets it.
+	// lost, when set, says koto's change signal can't be read any more.
 	until    func(A) time.Time
 	readable func(A) bool
+	lost     func() bool
 	now      func() time.Time
 
 	// follows is set while answers stand, standing holds them, and overrun,
@@ -94,7 +96,8 @@ func newSharedReads[A any](slots int, failed A) sharedReads[A] {
 }
 
 // How long an answer stands with no change touching it: SlowCheck for one koto
-// gave, in case a signal was lost, and FailedCheck for one it didn't.
+// gave, in case a signal was lost, and FailedCheck for one it didn't and for
+// every one while no signal can be read.
 const (
 	SlowCheck   = 15 * time.Minute
 	FailedCheck = time.Minute
@@ -135,7 +138,7 @@ func (r *sharedReads[A]) touch(hit func(key string, answer *A) bool) int {
 // stands says whether sr's answer still does. The caller holds mu.
 func (r *sharedReads[A]) stands(sr *sharedRead[A]) bool {
 	now, limit := r.clock(), SlowCheck
-	if r.readable != nil && !r.readable(sr.answer) {
+	if r.readable != nil && !r.readable(sr.answer) || r.lost != nil && r.lost() {
 		limit = FailedCheck
 	}
 	if now.Sub(sr.asked) >= limit {

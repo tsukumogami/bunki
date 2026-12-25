@@ -138,6 +138,9 @@ var reads = []struct {
 	}, func(string) string {
 		return "session|mode|lease|" + testSession + "|--holder|" + testHolder + "|--release|"
 	}, func(string) string { return "/" }, LeaseMaxAnswer},
+	{"Where", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
+		return r.Where(ctx)
+	}, func(string) string { return "session|dir|--json|" }, func(string) string { return "/" }, MaxAnswer},
 	{"Launch", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
 		id, _ := niwarun.NewSessionID(testSession)
 		return r.Launch(ctx, id, LaunchTimeOf(testLaunchAt))

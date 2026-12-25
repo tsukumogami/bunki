@@ -1,5 +1,5 @@
 // Package kotorun is the only package in bunki-core that starts koto, and it
-// starts it in nine shapes only: `koto session list --steps --execution-dir
+// starts it in ten shapes only: `koto session list --steps --execution-dir
 // <folder>` and `koto session list --execution-dir <folder>`, each run with
 // <folder> as its working folder, and `koto decisions open --person owner
 // --at <anchor> --format v1`, `koto wait show --harness-session <id>
@@ -8,7 +8,8 @@
 // <session id> --holder <holder> --for 120` and `koto session mode lease
 // <session id> --holder <holder> --release`, and the auto launch, `koto
 // session mode launch <session id> --mode auto --by person --at <time>
-// --label dispatch`, each run from RootDir. koto is looked up only on the
+// --label dispatch`, and `koto session dir --json`, which says where koto keeps
+// its store, each run from RootDir. koto is looked up only on the
 // absolute directories of the search path the appenv seam resolved, never in
 // the working folder, which the task's agent can write to. Each argument
 // list is built from constants and validated values: a Dir, whose same Arg()
@@ -102,6 +103,8 @@ const (
 	byPerson         = "person"
 	flagLabel        = "--label"
 	labelDispatch    = "dispatch"
+	subDir           = "dir"
+	flagJSON         = "--json"
 )
 
 // localBackend has koto read its session store on this host and nothing
@@ -358,6 +361,13 @@ func (r Runner) Mode(ctx context.Context, h HarnessID) (Result, error) {
 		return Result{}, ErrNoHarness
 	}
 	return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, h.Arg()}, dir: RootDir, max: MaxAnswer})
+}
+
+// Where runs `koto session dir --json` from RootDir: where koto keeps its
+// store, and the file it tells of its changes in. koto makes nothing and asks no
+// backend for it. It returns what List does, the same way.
+func (r Runner) Where(ctx context.Context) (Result, error) {
+	return r.run(ctx, invocation{args: []string{subSession, subDir, flagJSON}, dir: RootDir, max: MaxAnswer})
 }
 
 // LeaseMaxAnswer is the most standard output the core keeps from a lease

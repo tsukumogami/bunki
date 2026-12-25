@@ -8,7 +8,8 @@
 // the owner is there (core/internal/presence).
 // It writes files only under the data directory it's given
 // (core/internal/appdata) and never starts any program
-// but niwa (core/internal/niwarun) and koto, in its five shapes `koto
+// but niwa (core/internal/niwarun) and koto, in the shapes `koto session dir
+// --json`, which says where koto tells of its changes, `koto
 // session list --steps --execution-dir <folder>` and `koto session list
 // --execution-dir <folder>`, each run from that folder, and `koto decisions
 // open --person owner --at <anchor> --format v1`, `koto session mode lease
@@ -61,7 +62,6 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
 	"github.com/tsukumogami/bunki/core/internal/presence"
-	"github.com/tsukumogami/bunki/core/internal/signals"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
 	"github.com/tsukumogami/bunki/core/internal/tasks/records"
@@ -347,19 +347,18 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		<-watching
 	}()
 
-	// koto's change signal is followed whether or not a page is open: it's a
-	// look at one file four times a second, and starts nothing.
-	if home, err := os.UserHomeDir(); err == nil {
-		following := make(chan struct{})
-		go func() {
-			defer close(following)
-			server.FollowSignals(ctx, signals.PathUnder(home))
-		}()
-		defer func() {
-			cancelRun()
-			<-following
-		}()
-	}
+	// koto's change signal is followed whether or not a page is open: koto is
+	// asked once where it is, and then it's a look at one file four times a
+	// second.
+	following := make(chan struct{})
+	go func() {
+		defer close(following)
+		server.FollowSignals(ctx, kotorun.Runner{SearchPath: niwa.SearchPath})
+	}()
+	defer func() {
+		cancelRun()
+		<-following
+	}()
 
 	// The delivery loop runs whether or not a page is open, and stops
 	// before the data directory is closed. It stops ticking when ctx ends,

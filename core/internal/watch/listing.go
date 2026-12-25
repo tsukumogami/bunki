@@ -19,21 +19,6 @@ import (
 // this means the Loop isn't ticking; the minute is for a run that's slow.
 const RecentList = idleGap + time.Minute
 
-// Above are the harness ids of the listed session whose harness id is session
-// and of every session above it, as niwa's lineage has them, and none when it
-// isn't listed.
-func (l *Loop) Above(session string) []string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	t, ok := l.known.bySession[session]
-	var out []string
-	for ok && !slices.Contains(out, t.Session.SessionID) {
-		out = append(out, t.Session.SessionID)
-		t, ok = l.known.byID[l.parents[t.Entry.ID]]
-	}
-	return out
-}
-
 // Listing is one answer to which sessions there are, a failed one included,
 // and the workspaces it was held to.
 type Listing struct {

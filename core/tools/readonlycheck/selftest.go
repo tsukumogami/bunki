@@ -882,6 +882,15 @@ func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { if h.Arg
 `)},
 	{"a mode read passing koto an added KOTO_SESSION_ variable", RuleKotoBackend, needsPlant("modeenv.go", `const modeCaller = "KOTO_SESSION_CALLER=x"
 `)},
+	{"the store question with a flag added", RuleRunnerShape, needsPlant("whereflag.go", `const (subDir = "dir"; flagJSON = "--json")
+func (r Runner) Where(ctx context.Context) error { return r.run(ctx, invocation{args: []string{subSession, subDir, flagJSON, flagWindow}, dir: RootDir}) }
+`)},
+	{"the store question from another folder than RootDir", RuleRunDir, needsPlant("whereelsewhere.go", `const (subDir = "dir"; flagJSON = "--json")
+func (r Runner) Where(ctx context.Context) error { return r.run(ctx, invocation{args: []string{subSession, subDir, flagJSON}, dir: Elsewhere}) }
+`)},
+	{"kotorun's real store question (control)", "", needsPlant("okwhere.go", `const (subDir = "dir"; flagJSON = "--json")
+func (r Runner) Where(ctx context.Context) error { return r.run(ctx, invocation{args: []string{subSession, subDir, flagJSON}, dir: RootDir}) }
+`)},
 	{"kotorun's real mode read (control)", "", needsPlant("okmode.go", `func (r Runner) Mode(ctx context.Context, h HarnessID) error { if h.Arg() == "" { return nil }; return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, h.Arg()}, dir: RootDir}) }
 `)},
 	{"a by-name wait read with --dialog-text added after the name", RuleRunnerShape, needsPlant("namedialog.go", `func (r Runner) WaitByName(ctx context.Context, n SessionName) error { return r.run(ctx, invocation{args: []string{subWait, subShow, n.Arg(), flagFormat, formatV1, flagDialogText, "x"}, dir: RootDir}) }

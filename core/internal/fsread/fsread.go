@@ -238,6 +238,13 @@ func LinesBack(path string, c Caps, end int64, fn func(line []byte, at int64) bo
 	return nil
 }
 
+// OwnedAlone reports whether the file info is of belongs to the person running
+// this program and nobody else may write to it.
+func OwnedAlone(info fs.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == os.Getuid() && info.Mode().Perm()&0o022 == 0
+}
+
 // Resolve returns path with every symlink in it resolved. A missing path
 // returns an error that matches fs.ErrNotExist.
 func Resolve(path string) (string, error) {
