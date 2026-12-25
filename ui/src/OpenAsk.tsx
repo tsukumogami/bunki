@@ -1,0 +1,325 @@
+import { useId, type ReactNode } from "react";
+import type { AskState } from "./askStates";
+import { CardPlace } from "./cardPlace";
+import { browserClipboard, COPIED, COPY_FAILED, type Clipboard } from "./HandOffNotice";
+import type { ContentOption, Need, NeedContent, ShownText } from "./types";
+
+// The first line of an ask when it can't say what's needed. It's there from
+// the first draw, so nothing moves when the content arrives.
+export const READING_DETAILS = "Reading the details";
+export const NO_DETAILS = "No details came with this ask";
+export const UNREADABLE_DETAILS = "The details couldn't be read";
+export const NOT_SHOWN_DETAILS = "bunki can't show the details of this ask";
+// DETAILS stands in for a content that says neither what's needed nor a name.
+export const DETAILS = "Details";
+
+export const UNCHECKED = "bunki couldn't check this ask again. This is what it said last.";
+export const BACKGROUND = "Background";
+export const PROBLEM = "Problem";
+export const QUESTION = "Question in full";
+export const COMMAND = "Command";
+export const COMMAND_WITHHELD = "A command came with this ask, but bunki can't show it.";
+export const ANSWERS = "Possible answers";
+export const RULE_LEAD = "Sets a rule for later:";
+export const SETS_RULE = "Sets a rule for later.";
+export const WAITING = "Waiting on the answer";
+// PENDING is what a person types to answer, and PENDING_LEAD says where.
+export const PENDING_LEAD = "You can't answer in bunki yet. To answer, type this in the session that asked:";
+export const PENDING = "/shirabe:pending";
+
+export const COPY_COMMAND = "Copy the command";
+export const COPY_PENDING = `Copy ${PENDING}`;
+
+export const SHORTENED = "(shortened)";
+export const SHOW_ALL = "Show all";
+
+// meaningWords say in words what choosing a choice means, by koto's meaning.
+// A meaning koto has that isn't here shows as koto's own word.
+export const meaningWords: Record<string, string> = {
+  confirmed: "confirms",
+  declined: "declines",
+  overturned: "overturns",
+  done: "marks done",
+};
+
+// meaningWord is what choosing a choice means, in words.
+export function meaningWord(meaning: string): string {
+  return Object.hasOwn(meaningWords, meaning) ? (meaningWords[meaning] as string) : meaning;
+}
+
+// UNREAD stands in for the content of a need that carries none, from a
+// bunki-core that doesn't read them.
+const UNREAD: NeedContent = { status: "unreadable" };
+
+// firstLine is what an ask leads with: what's needed, or else its name, or
+// else why neither is there.
+export function firstLine(content: NeedContent = UNREAD): ShownText {
+  const said = (text: string): ShownText => ({ text, shortened: false });
+  switch (content.status) {
+    case "read":
+      return content.needed ?? content.label ?? said(DETAILS);
+    case "reading":
+      return said(READING_DETAILS);
+    case "none":
+      return said(NO_DETAILS);
+    case "not_shown":
+      return said(NOT_SHOWN_DETAILS);
+    default:
+      return said(UNREADABLE_DETAILS);
+  }
+}
+
+const whole = (t: ShownText) => t.full_text ?? t.text;
+
+// Answer is one possible answer as it's drawn.
+interface Answer {
+  label: ShownText;
+  meaning?: ShownText;
+  option?: ContentOption;
+}
+
+// answersOf are the possible answers: koto's choices, each with what the
+// content says of the answer by the same label, then any the content alone
+// has.
+function answersOf(need: Need): Answer[] {
+  const options = need.content?.status === "read" ? [...(need.content.options ?? [])] : [];
+  const answers = need.choices.map((c): Answer => {
+    const at = options.findIndex((o) => o.label.text === c.label && o.label.full_text === c.label_full_text);
+    const option = at < 0 ? undefined : options.splice(at, 1)[0];
+    return {
+      label: shownText(c.label, c.label_shortened, c.label_full_text),
+      meaning: shownText(meaningWord(c.meaning), c.meaning_shortened, c.meaning_full_text),
+      ...(option === undefined ? {} : { option }),
+    };
+  });
+  return [...answers, ...options.map((option): Answer => ({ label: option.label, option }))];
+}
+
+function shownText(text: string, shortened: boolean, full: string | undefined): ShownText {
+  return full === undefined ? { text, shortened } : { text, shortened, full_text: full };
+}
+
+// Shown is one escaped text that may be shortened: what shows, and whether
+// the whole of it is held back. It goes in as a text child, which React
+// escapes, so Markdown, HTML and links show as their characters.
+function Shown({ of, all }: { of: ShownText; all: boolean }) {
+  if (of.shortened && all && of.full_text !== undefined) {
+    return <>{of.full_text}</>;
+  }
+  return (
+    <>
+      {of.text}
+      {of.shortened && (
+        <>
+          {" "}
+          <span className="need-shortened">{SHORTENED}</span>
+        </>
+      )}
+    </>
+  );
+}
+
+interface CopyLineProps {
+  text: string;
+  // name says what the button copies, for a screen reader.
+  name: string;
+  result: "copied" | "failed" | undefined;
+  onCopy: () => void;
+}
+
+// CopyLine is a line to copy: the line, its button, then what came of it,
+// whose place is kept so the button never moves for it.
+function CopyLine({ text, name, result, onCopy }: CopyLineProps) {
+  return (
+    <div className="ask-copy">
+      <code>{text}</code>
+      <button type="button" aria-label={name} onClick={onCopy}>
+        Copy
+      </button>
+      <span className="ask-copied" role="status">
+        {result === "copied" ? COPIED : result === "failed" ? COPY_FAILED : ""}
+      </span>
+    </div>
+  );
+}
+
+function Part({ heading, children }: { heading: string; children: ReactNode }) {
+  return (
+    <section className="ask-part">
+      <h4>{heading}</h4>
+      {children}
+    </section>
+  );
+}
+
+interface Props {
+  // identity is koto's identity for the ask, which its state is kept by.
+  identity: string;
+  // need is everything there is to say of the ask.
+  need: Need;
+  // unchecked says the last read couldn't check the ask.
+  unchecked: boolean;
+  // state is what the person did to the ask, held outside the list's rows,
+  // and onState changes part of it.
+  state: AskState;
+  onState: (identity: string, change: Partial<AskState>) => void;
+  // onAnswer takes an answer by its label. Nothing calls it yet: answering
+  // is bunki#186.
+  onAnswer?: ((identity: string, label: string) => void) | undefined;
+  // clipboard is where Copy puts a line; the browser's by default.
+  clipboard?: Clipboard | undefined;
+  // neededId and questionId name the two lines for a label outside.
+  neededId?: string | undefined;
+  questionId?: string | undefined;
+}
+
+// OpenAsk is one ask, closed or open in its place. Closed it's two lines,
+// always as tall: what's needed, a button that opens it, and the closing
+// question. Open, it's the whole ask: the background, the problem, the
+// command with a Copy button, the possible answers with their reasons and
+// what waits on it, then the line that says where to answer. It reads no
+// list, selection or timer: all it draws comes from its props.
+//
+// Its buttons take no press for a moment after they appear or move
+// (CardPlace), so nothing that arrives above an ask opens, closes or copies
+// one that wasn't aimed at.
+export function OpenAsk({ identity, need, unchecked, state, onState, clipboard, neededId, questionId }: Props) {
+  const detailsId = useId();
+  const { open, all } = state;
+  const content = need.content ?? UNREAD;
+  const read = content.status === "read" ? content : undefined;
+  const line = firstLine(content);
+  // The question is koto's own text, which is there before the content, so the
+  // line doesn't change when that arrives. The content's own shows only in the
+  // open ask, and only when it says something else.
+  const question = shownText(need.text, need.shortened, need.full_text);
+  const asked = read?.ask !== undefined && whole(read.ask) !== whole(question) ? read.ask : undefined;
+  const answers = answersOf(need);
+  const waiting = read?.waiting ?? [];
+  const texts = [line, question, asked, read?.context, read?.problem, ...answers.flatMap((a) => [a.label, a.meaning, a.option?.reason, a.option?.description, a.option?.rule]), ...waiting];
+  const cut = texts.some((t) => t?.shortened === true && t.full_text !== undefined);
+
+  const copy = async (what: "command" | "pending", text: string) => {
+    const target = clipboard ?? browserClipboard();
+    let result: "copied" | "failed" = "failed";
+    try {
+      if (target !== undefined) {
+        await target.writeText(text);
+        result = "copied";
+      }
+    } catch {
+      // The person is told to copy it by hand.
+    }
+    onState(identity, { copied: { what, result } });
+  };
+  const resultOf = (what: "command" | "pending") => (state.copied?.what === what ? state.copied.result : undefined);
+
+  return (
+    <CardPlace className={open ? "ask ask-open" : "ask"} everyButton>
+      <button type="button" className="ask-toggle" aria-expanded={open} aria-controls={open ? detailsId : undefined} onClick={() => onState(identity, { open: !open, copied: undefined })}>
+        <span className="ask-needed" id={neededId}>
+          <Shown of={line} all={open && all} />
+        </span>
+      </button>
+      <p className="need-text ask-question" id={questionId}>
+        <Shown of={question} all={open && all} />
+      </p>
+      {open && (
+        <div className="ask-details" id={detailsId}>
+          {unchecked && (
+            <p className="ask-unchecked" role="status">
+              {UNCHECKED}
+            </p>
+          )}
+          {cut && !all && (
+            <p className="need-more">
+              <button type="button" onClick={() => onState(identity, { all: true })}>
+                {SHOW_ALL}
+              </button>
+            </p>
+          )}
+          {read?.context !== undefined && (
+            <Part heading={BACKGROUND}>
+              <p className="need-text">
+                <Shown of={read.context} all={all} />
+              </p>
+            </Part>
+          )}
+          {read?.problem !== undefined && (
+            <Part heading={PROBLEM}>
+              <p className="need-text">
+                <Shown of={read.problem} all={all} />
+              </p>
+            </Part>
+          )}
+          {asked !== undefined && (
+            <Part heading={QUESTION}>
+              <p className="need-text">
+                <Shown of={asked} all={all} />
+              </p>
+            </Part>
+          )}
+          {read?.command !== undefined && (
+            <Part heading={COMMAND}>
+              <CopyLine text={read.command} name={COPY_COMMAND} result={resultOf("command")} onCopy={() => void copy("command", read.command as string)} />
+            </Part>
+          )}
+          {read?.command === undefined && read?.command_withheld === true && (
+            <Part heading={COMMAND}>
+              <p className="need-text">{COMMAND_WITHHELD}</p>
+            </Part>
+          )}
+          {answers.length > 0 && (
+            <Part heading={ANSWERS}>
+              <ul className="need-choices">
+                {answers.map((a, i) => (
+                  <li key={i}>
+                    <span className="need-label">
+                      <Shown of={a.label} all={all} />
+                    </span>
+                    {a.meaning !== undefined && (
+                      <>
+                        {" "}
+                        <span className="need-meaning">
+                          <Shown of={a.meaning} all={all} />
+                        </span>
+                      </>
+                    )}
+                    {[a.option?.reason, a.option?.description].map(
+                      (t, j) =>
+                        t !== undefined && (
+                          <p className="need-text" key={j}>
+                            <Shown of={t} all={all} />
+                          </p>
+                        ),
+                    )}
+                    {a.option?.rule !== undefined ? (
+                      <p className="need-text">
+                        {RULE_LEAD} <Shown of={a.option.rule} all={all} />
+                      </p>
+                    ) : (
+                      a.option?.standing === true && <p className="need-text">{SETS_RULE}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Part>
+          )}
+          {waiting.length > 0 && (
+            <Part heading={WAITING}>
+              <ul className="need-choices">
+                {waiting.map((w, i) => (
+                  <li key={i}>
+                    <Shown of={w} all={all} />
+                  </li>
+                ))}
+              </ul>
+            </Part>
+          )}
+          <p className="ask-where">{PENDING_LEAD}</p>
+          <CopyLine text={PENDING} name={COPY_PENDING} result={resultOf("pending")} onCopy={() => void copy("pending", PENDING)} />
+        </div>
+      )}
+    </CardPlace>
+  );
+}

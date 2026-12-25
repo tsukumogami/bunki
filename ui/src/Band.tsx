@@ -1,3 +1,4 @@
+import { useAskStates, useShownTrees } from "./askStates";
 import { age, itemTarget, type BandItem, type BandTree, type NeedsBand, type Placed } from "./lineage";
 import { Mark, markWord, type WaitMarkValue } from "./Mark";
 import { NeedItem } from "./NeedItem";
@@ -169,13 +170,15 @@ interface Props {
   // notificationsOff says a refusal has turned the desktop notification
   // off, which the band's last line says.
   notificationsOff?: boolean | undefined;
+  // lost says the last list read got no answer.
+  lost?: boolean | undefined;
 }
 
 // Band opens the rail with what waits on the person: a heading with the
 // count of items, then each tree with an item, newest first: a heading
 // naming its top session with its mark and the tree's number of items, the
 // lines saying its needs can't be read, then its items, harness waits first
-// and then needs, Holding up, Not holding up, then unmarked, each oldest
+// and then needs, by group (holding, not_holding, none), each oldest
 // first (needsBand); then "Turn ended" and the top sessions at their turn
 // with nothing waiting whose wait is the person's turn or can't be told yet,
 // uncounted. A harness wait is a button naming the session and what it's
@@ -195,7 +198,9 @@ interface Props {
 //
 // Once the system has refused a notification, the band's last line says
 // notifications are off: none shows again until bunki restarts.
-export function Band({ band, waits, selected, onSelect, now, notificationsOff }: Props) {
+export function Band({ band, waits, selected, onSelect, now, notificationsOff, lost = false }: Props) {
+  const asks = useAskStates();
+  const trees = useShownTrees(band, lost, asks);
   const settled = band.state !== "reading";
   const { ending, why } = countEnding(band);
   return (
@@ -210,10 +215,10 @@ export function Band({ band, waits, selected, onSelect, now, notificationsOff }:
         )}
         {ending !== "" && <span className="band-ending">{ending}</span>}
       </h2>
-      {!band.counted && <p className="band-empty">{bandSentence(band)}</p>}
-      {settled && band.trees.length > 0 && (
+      {!band.counted && !(lost && trees.length > 0) && <p className="band-empty">{bandSentence(band)}</p>}
+      {trees.length > 0 && (
         <ul className="band-trees">
-          {band.trees.map((tree) => (
+          {trees.map((tree) => (
             <li key={tree.top.task.id} className="band-tree">
               <button
                 type="button"
@@ -221,7 +226,7 @@ export function Band({ band, waits, selected, onSelect, now, notificationsOff }:
                 aria-current={tree.top.task.id === selected ? "true" : undefined}
                 onClick={() => onSelect(tree.top.task.id)}
               >
-                <Mark task={tree.top.task} compact wait={waits?.get(tree.top.task.id)?.mark} />
+                <Mark task={tree.top.task} lost={lost} compact wait={waits?.get(tree.top.task.id)?.mark} />
                 <span className="band-name">{tree.top.task.name}</span>{" "}
                 <span className="band-workspace">{tree.top.workspace}</span>{" "}
                 <span className="band-figure">{tree.items.length}</span>
@@ -243,6 +248,8 @@ export function Band({ band, waits, selected, onSelect, now, notificationsOff }:
                         ) : (
                           <NeedItem
                             need={item.need}
+                            unchecked={tree.failed || item.need.unchecked === true}
+                            states={asks}
                             stop={item.stop}
                             raiser={item.raiser?.task}
                             onSelect={() => onSelect(target.task.id)}

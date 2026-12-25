@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getNeeds, type Fetch, type NeedsResult } from "./api";
 import type { NeedsByTop, TreeRead } from "./lineage";
 import { realClock, type Clock as Timers } from "./poller";
+import { needContent } from "./needContent";
 import type { Need, NeedChoice, NeedKind } from "./types";
 
 // NEEDS_CYCLE_MS is how often each top session's needs are read, while
@@ -75,7 +76,10 @@ interface Top {
 // answer, marked held, so the band keeps its place and only notes the
 // failure; a session with no good answer yet reads failed (or update_koto).
 // A read koto left partly unread keeps the needs of the last read koto read
-// whole, when there is one. onChange gets every answer held, by top session
+// whole, when there is one, and otherwise those the last partial read gave; a
+// need it leaves out is marked unchecked, and so is every need of an answer
+// held slow. A content once read stays when a later read has none to give, as
+// after bunki-core restarted. onChange gets every answer held, by top session
 // id, each time one changes.
 export class NeedsPoller {
   private readonly tops = new Map<string, Top>();
@@ -247,7 +251,7 @@ export class NeedsPoller {
       } else if (last === undefined) {
         this.put(id, { state: "reading" });
       } else if (last.state === "ok" && last.held === undefined && this.clock.time() - top.at >= NEEDS_OLD_MS) {
-        this.put(id, { ...last, held: "slow" });
+        this.put(id, { ...last, needs: last.needs.map((n) => ({ ...n, unchecked: true })), held: "slow" });
       }
       return;
     }
@@ -257,6 +261,7 @@ export class NeedsPoller {
     const read = treeRead(id, r);
     if (read.state === "ok") {
       top.at = this.clock.time();
+      read.needs = keepContents(read.needs, top.some?.needs ?? []);
     }
     this.put(id, held(top, read));
   }
@@ -296,20 +301,44 @@ export function treeRead(id: string, r: NeedsResult): Exclude<TreeRead, { state:
 
 // held is what top's session reads as after read answered, and records an
 // ok read in top. An ok read koto read whole stands as it is. A partial one
-// keeps the needs of the last whole read, when there is one, and says it's
-// partial. A failed or update_koto read keeps the last ok answer, marked
-// held; with none, it stands as it is.
+// keeps the needs of the last whole read, when there is one, or else of the
+// partial reads before it (keepLeftOut), and says it's partial. A failed or
+// update_koto read keeps the last ok answer, marked held; with none, it stands
+// as it is.
 function held(top: Top, read: Exclude<TreeRead, { state: "reading" }>): TreeRead {
   if (read.state === "ok") {
-    top.some = read;
     if (!read.unread) {
-      top.whole = read;
+      top.some = top.whole = read;
       return read;
     }
-    return top.whole === undefined ? read : { ...top.whole, unread: true, familyUnread: read.familyUnread };
+    const before = top.whole ?? top.some;
+    const needs = before === undefined ? read.needs : keepLeftOut(before.needs, read.needs);
+    if (top.whole === undefined) {
+      const left = new Set(needs.map((n) => n.identity));
+      top.some = { ...read, needs: [...needs, ...read.needs.filter((n) => !left.has(n.identity))] };
+      return top.some;
+    }
+    top.some = { ...top.whole, needs, unread: true, familyUnread: read.familyUnread };
+    return top.some;
   }
-  const last = top.whole ?? top.some;
-  return last === undefined ? read : { ...last, held: read.state };
+  return top.some === undefined ? read : { ...top.some, held: read.state };
+}
+
+// keepLeftOut is the needs before, each as the partial read has it now, or
+// marked unchecked when that read leaves it out.
+function keepLeftOut(before: readonly Need[], now: readonly Need[]): Need[] {
+  const read = new Map(now.map((n) => [n.identity, n]));
+  return before.map((n) => read.get(n.identity) ?? { ...n, unchecked: true });
+}
+
+// keepContents is needs with each content an earlier answer had read, where
+// the new answer has none yet or couldn't read it.
+function keepContents(needs: readonly Need[], before: readonly Need[]): Need[] {
+  const had = new Map(before.map((n) => [n.identity, n.content]));
+  return needs.map((n) => {
+    const content = had.get(n.identity);
+    return content?.status === "read" && (n.content === undefined || n.content.status === "reading" || n.content.status === "unreadable") ? { ...n, content } : n;
+  });
 }
 
 // sameRead says two answers would draw alike, so an answer that changes
@@ -354,6 +383,9 @@ function need(v: unknown): Need[] {
   };
   if (typeof n.full_text === "string") {
     out.full_text = n.full_text;
+  }
+  if (n.content !== undefined) {
+    out.content = needContent(n.content);
   }
   return [out];
 }

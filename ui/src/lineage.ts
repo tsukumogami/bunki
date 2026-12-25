@@ -481,7 +481,7 @@ export function itemTarget(tree: BandTree, item: BandItem): Placed {
 }
 
 // BandTree is one tree in the band: its top session and its items, harness
-// waits first, then needs by group (Holding up, Not holding up, unmarked),
+// waits first, then needs by group (holding, not_holding, none),
 // each group oldest first. failed says the tree's needs can't be
 // read this cycle; updateKoto says why, koto too old to read them, and is
 // never set without failed. unread says koto read some of them but not all.
@@ -642,8 +642,8 @@ export interface BandInputs {
   now?: number | undefined;
 }
 
-// GROUP_RANK orders a tree's needs by group: Holding up, then Not holding
-// up, then unmarked.
+// GROUP_RANK orders a tree's needs by group: holding, then not_holding,
+// then none, which has no mark.
 const GROUP_RANK: Record<Stop, number> = { holding: 0, not_holding: 1, none: 2 };
 
 // needsBand works out what waits on the person from the arranged rail, each
@@ -652,7 +652,7 @@ const GROUP_RANK: Record<Stop, number> = { holding: 0, not_holding: 1, none: 2 }
 // view show and count.
 //
 // Each tree's items are its harness waits, in the rail's order, then its
-// needs: Holding up, then Not holding up, then unmarked, each group oldest
+// needs: holding, then not_holding, then unmarked, each group oldest
 // first, ties in koto's order and then by identity, so the sort is total
 // and the same answers draw the same order. A question wait whose
 // dialog_needs names an open need of the same tree raised by that same

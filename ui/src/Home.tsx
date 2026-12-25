@@ -6,6 +6,7 @@ import { age, itemTarget, type NeedsBand, type Placed, type Rail } from "./linea
 import { Mark, type WaitMarkValue } from "./Mark";
 import { lastLineText } from "./markdown";
 import { NeedItem } from "./NeedItem";
+import { useAskStates, useShownTrees } from "./askStates";
 import { CardPlace } from "./cardPlace";
 import { PermissionCard } from "./PermissionCard";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
@@ -206,6 +207,8 @@ interface Props {
 export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, tick = 0, onRefused, onAnswered }: Props) {
   const at = now ?? Date.now();
   const { arranged, band, waits } = rail;
+  const asks = useAskStates();
+  const trees = useShownTrees(band, lost, asks);
   const settled = band.state !== "reading";
   const { ending, why } = countEnding(band);
   const listed = list !== null && list.tasks.length > 0;
@@ -283,13 +286,13 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
       {listed && (
         <>
           <h2 className="home-heading" aria-label={headingName(band)}>{BAND_HEADING}</h2>
-          {!band.counted && <p className="home-empty">{bandSentence(band)}</p>}
-          {settled && band.trees.length > 0 && (
+          {!band.counted && !(lost && trees.length > 0) && <p className="home-empty">{bandSentence(band)}</p>}
+          {trees.length > 0 && (
             <ul className="home-trees">
-              {band.trees.map((tree) => (
+              {trees.map((tree) => (
                 <li key={tree.top.task.id} className="home-tree">
                   <button type="button" className="home-tree-heading" onClick={() => onSelect(tree.top.task.id)}>
-                    <Mark task={tree.top.task} wait={waits?.get(tree.top.task.id)?.mark} />{" "}
+                    <Mark task={tree.top.task} lost={lost} wait={waits?.get(tree.top.task.id)?.mark} />{" "}
                     <span className="home-name" title={tree.top.task.name}>
                       {tree.top.task.name}
                     </span>{" "}
@@ -316,6 +319,8 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
                           <li key={itemKey(item)}>
                             <NeedItem
                               need={item.need}
+                              unchecked={tree.failed || item.need.unchecked === true}
+                              states={asks}
                               stop={item.stop}
                               raiser={item.raiser?.task}
                               onSelect={() => onSelect(target.task.id)}

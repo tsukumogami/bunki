@@ -60,10 +60,10 @@ any read tree is. A wait item is an entry whose second line, `BandLine` in
 "Dialog"), who started it ("started by you" or "started by" the session
 that dispatched it, left out until the root's lineage has answered) and its
 age. A need is drawn by `NeedItem` (`ui/src/NeedItem.tsx`): its kind (Ask,
-Action, Check or Review), its text as text, cut at 2,000 characters with
-"(shortened)" and a "Show all" outside the choices, its choices as a list
-of label and meaning word (confirms, declines, overturns, marks done), and
-one button naming the raiser, its mark word when it's listed, and its age.
+Action, Check or Review) with its stop mark ("Session is stopped on this" or
+"Session isn't stopped on this"), the ask itself (see "An ask, closed and
+open"), and one button naming the raiser, its mark word when it's listed, and
+its age.
 Selecting a heading selects the top session, a wait its session, and a
 need its listed raiser, or the top session when the raiser isn't listed.
 Under "Turn ended" the band lists the top sessions at their turn whose tree
@@ -104,6 +104,52 @@ lengths, 15px on `.task-children` and 14px on its items, both in
 Tree or Flat choice is kept in the
 window's `localStorage` under `bunki.rail.view` (`ui/src/railView.ts`); only
 the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
+
+## An ask, closed and open
+
+`OpenAsk` (`ui/src/OpenAsk.tsx`) draws one ask, in the band and the home view
+alike. It takes the ask's identity, the need, its state and what to do on an
+answer, and reads no list, selection or timer. Nothing calls `onAnswer` yet:
+answering is bunki#186, and until then the open ask has no control that answers
+or looks like it does.
+
+Closed, it's two lines: what the ask needs, a button that opens it, and koto's
+question. The first line is there from the first draw, one line high and cut
+with an ellipsis, so nothing below moves when the content arrives. Until then,
+or when there's none, it says so: "Reading the details", "No details came with
+this ask", "The details couldn't be read" or "bunki can't show the details of
+this ask". A content that doesn't say what's needed leads with its label, and
+one without that with "Details". It opens in every case. The question is always
+koto's own text, for the same reason; the content's shows in the open ask, as
+"Question in full", only when it differs.
+
+Open, it adds the background, the problem, the command with a Copy button, the
+possible answers with their reasons, what waits on the answer, and
+`/shirabe:pending` with a Copy button, which is what to type in the session
+that asked. All of it is koto's text as bunki-core escaped and cut it, put in
+as text, so Markdown, HTML and links show as characters. A command comes whole
+or not at all (`command_withheld`), and Copy copies the string that's drawn.
+
+What a person did to an ask, that it's open, shown whole or copied, is kept by
+koto's identity in `useAskStates` (`ui/src/askStates.ts`), which the view calls
+and not a row. The rail and the home view each keep their own. An ask that
+moves to another session's tree is drawn afresh there: it's still open and says
+the same, but focus and scroll place may not follow. One whose top session
+leaves the list goes with it.
+
+An open ask doesn't go because a read failed. A partial read that leaves it out
+keeps it from the read before, marked `unchecked` (`ui/src/needsPoll.ts`), and
+so does an answer held slow; a failed read keeps the whole last answer. While
+the connection to bunki-core is lost the band shows no tree but those with an
+open ask, and only that ask (`useShownTrees`). In each case it says "bunki
+couldn't check this ask again. This is what it said last." Only a whole read
+without it takes it away. The poller also keeps a content once read when a later
+answer has none to give, as just after bunki-core restarted.
+
+Its buttons are behind the permission card's guard (`CardPlace` with
+`everyButton`): for 700 ms after any of them appears or moves, a press does
+nothing. No room is left above an ask, since that would move the rest of the
+list. `ui/test/openask.test.tsx` covers all of this against the component.
 
 ## The window and the new-session form
 

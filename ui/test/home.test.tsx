@@ -1929,7 +1929,7 @@ test("the home view draws each need as a labelled group Tab reaches, with its st
           .split(" ")
           .map((id) => one(elements(root).filter((x) => x.getAttribute("id") === id), id).textContent)
           .join(" ");
-      assert.deepEqual(items.map(name), ["Review Holding up Text held", "Review Not holding up Text free", "Review Text blind"]);
+      assert.deepEqual(items.map(name), ["Review Session is stopped on this Text held", "Review Session isn't stopped on this Text free", "Review Text blind"]);
       for (const item of items) {
         assert.equal(item.getAttribute("role"), "group");
         assert.equal(item.getAttribute("tabindex"), "0");
