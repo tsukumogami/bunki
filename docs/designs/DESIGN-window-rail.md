@@ -234,6 +234,11 @@ the main area is then 392 beside the bar, under 400 because nothing is left to
 fold, and its text has 360 with 16 on each side. The pane argument is there from the start and is absent in the
 page; a test passes a stand-in (R19).
 
+The conversation's header keeps room at its right end for one more button of the
+header's usual size: the one that will hide the pane and fold the list together,
+so the conversation takes everything but the bar. It comes with the pane, since
+without one it would only repeat the fold button.
+
 The person's choice is `bunki.frame` in `localStorage`: `{v: 1, roots: {<root>:
 {folded, width, paneOpen}}}`, for the 20 workspaces used last. A value that
 doesn't read gives the default. The value is read again before each write and

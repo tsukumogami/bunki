@@ -95,7 +95,7 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 - [ ] One shared rule gives every button and row a hover and a pressed look, on the navy rail and on the main area. A test finds every kind of row and button on the rendered page and fails for one with either look missing, for a planted control that has none, and for one whose look changes its size, border width or place. Buttons that are off don't change.
 - [ ] The permission card's buttons have both looks, and so do the question card's once that card is on `main`. The change touches neither card's files.
 - [ ] Every hover and pressed pair, on the rail too, is in `ui/contrast.json` and passes in light and dark.
-- [ ] With twenty made-up sessions, the rail's width, the title bar's buttons, the order and number of controls, and the areas of every screen are as before. Only type sizes change a height.
+- [ ] With twenty made-up sessions, some with names too long for the rail and one with a question waiting, no text is cut off or overlaps at the new sizes, beyond the names that end in an ellipsis today. The rail's width, the title bar's buttons, the order and number of controls, and the areas of every screen are as before. Only type sizes change a height.
 - [ ] The step merges only once bunki#286 is on `main` and this branch has taken `main` in.
 
 **Dependencies**: None
@@ -152,6 +152,7 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 - [ ] One `Screen` value says which screen shows, and going away from a half-written form or message and back loses nothing it keeps today.
 - [ ] `ui/src/settle.tsx` drops a click, an Enter and a Space sent within 700 milliseconds of a row or Waiting entry arriving or moving at the pointer or the focus, and lets them through at 701. Tests cover an entry added above, one removed, the setup band pushing the whole list down, and a scroll the page made. A scroll by the person drops nothing. Waiting entries keep their order while the screen is open.
 - [ ] A system notification still fires for what it does today, and pressing one opens its session.
+- [ ] The pictures of this step show today's rail with the count and no questions above the rows, in light and in dark.
 - [ ] No state word that changed is left in its old form in the README or the guides.
 - [ ] The entries for seeing what waits, the state words, the home view and notifications are changed in `docs/window-list.md`.
 
@@ -173,7 +174,7 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 - [ ] `ui/src/frame.ts` is a pure function. Tests give its answer at every width where it changes, with the list at 240, 304 and 400: folded when the main area would be 399 wide, open at 400, and back when there's room unless the person folded it. With a stand-in pane, the pane narrows to 320, then goes, before the list folds, and its open state is remembered. Without one, nothing about a pane is on the page.
 - [ ] Folding leaves only the bar and unfolding only the list. Both buttons have the same place on screen at 480, 712, 1024 and 1600 pixels wide, with the setup band showing, and while the list lies over the conversation. The title bar has neither. Focus goes from one to the other, and a double-click folds once.
 - [ ] The bar has New, Waiting, Chat, Overview, Workspaces and Find, each with its word. At 480 and 1200 wide, pressing each shows its screen and leaves the list folded. Find's has the focus in Overview's search field, and typing there leaves the sessions whose names hold the text, in any letter case, with words for no match. Clearing the field brings back the three groups, the troubles and the scroll place. Overview's hover text says it shows the sessions. Chat is off with no conversation to return to.
-- [ ] Waiting's badge shows step 3's count, plus sign included, and one press opens the full list with the list folded or not. After two replies in a session left for Overview, Chat's badge shows 2, and going back clears it.
+- [ ] Waiting's badge shows step 3's count, plus sign included, and one press opens the full list with the list folded or not. After two replies in a session left for Overview, Chat's badge shows 2, and going back clears it. `docs/window-list.md` says that this badge counts only replies the page saw, and starts again from none at a reload.
 - [ ] With the list folded, a lost connection, a source that can't be read and a held message for a session no longer listed each put a mark on Overview's icon and are said on Overview. With none there's no mark. With the list open they're in its foot, outside the rows' scrolling area, and one arriving moves no row.
 - [ ] Laid over the conversation, the list goes away on picking a session, picking a menu item, a press outside and Escape, and what the person chose for a wider window is unchanged. With a settled permission card under it, a double-click on the open session's row and a press outside on Allow answer nothing. A press sent 701 milliseconds after the list has gone does.
 - [ ] The list's edge drags from 240 to 400 and stops there, and the arrow keys move it too.
