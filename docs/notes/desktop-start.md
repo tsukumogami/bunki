@@ -118,6 +118,7 @@ during a make or a retry shows that page too, saying it waits for niwa
 ([desktop-windows.md](desktop-windows.md)). Only one
 copy of the app runs: the single-instance lock is taken before the toolkit
 check, and a second launch brings the focused window, else the first,
-forward and exits. Each
+forward and exits. With no window open while a quit waits for niwa, it opens
+the page that says so. Each
 page's words come from a pure function in `desktop/src/shared/` that `npm test`
 covers.

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import {
   CLEANING_LINE,
   CoreStartError,
+  FINISHING_ERROR,
   GROUP_READ_TIMEOUT_MS,
   MAKE_STOP_TIMEOUT_MS,
   START_TIMEOUT_MS,
@@ -148,6 +149,24 @@ test("the busy-port exit is told apart from other failures", async (t) => {
     false,
     "a listen failure that isn't a taken address isn't a busy port",
   );
+});
+
+test("an earlier bunki-core still cleaning up is told apart from a data folder in use", async (t) => {
+  const go = readFileSync(new URL("../../core/internal/appdata/appdata.go", import.meta.url), "utf8");
+  assert.equal(/^var ErrCleaning = errors\.New\("(.*)"\)$/m.exec(go)?.[1], FINISHING_ERROR);
+
+  for (const [words, status, kind] of [
+    [FINISHING_ERROR, 1, "finishing"],
+    ["another bunki-core is already using this data directory", 1, "start-failed"],
+    [FINISHING_ERROR, 2, "start-failed"],
+  ]) {
+    const line = `bunki-core: ${dataDir}: ${words}`;
+    const binary = standIn(t, `echo '${line}' >&2\nexit ${status}`);
+    const report = await startFailure({ binary, env, dataDir });
+    assert.equal(report.kind, kind, `status ${status} with "${line}"`);
+    assert.equal(report.exitCode, status);
+    assert.equal(report.lastErrorLine, line);
+  }
 });
 
 test("bunki-core gets its port, data folder and --exit-with-stdin, and its link is kept as printed", async (t) => {

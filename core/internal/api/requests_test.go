@@ -26,6 +26,7 @@ type requests struct {
 	handOff  map[string]string
 	lost     bool
 	lines    []pagedata.Item
+	asked    map[string]permreq.Asked
 	declined []string
 	changes  uint64
 	question *pagedata.Question
@@ -69,7 +70,7 @@ func (r *requests) Decline(taskID, id string) bool {
 
 func (r *requests) HandOff(sessionID string) string { return r.handOff[sessionID] }
 
-func (r *requests) Asked(string) map[string]permreq.Asked { return nil }
+func (r *requests) Asked(string) map[string]permreq.Asked { return r.asked }
 
 func (r *requests) Lines(taskID string) []pagedata.Item {
 	if taskID != "d1" {

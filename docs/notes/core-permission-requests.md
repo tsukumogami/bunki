@@ -257,7 +257,29 @@ call id, so the call is the one of the request's tool and whole input
 (`transcript.InputDigest`) that was made and had no result yet when the request
 was raised. When none or several fit, when an open call can't be compared (a
 relative `file_path` or `notebook_path`, say), or when two requests fit one
-call, the line goes after the item it follows.
+call, the line goes after the item it follows (`mergeLines`), or, when an earlier
+turn in the window has no closing message, before that turn's `no_closing` item,
+even when it's a later turn's line.
+
+A line whose call fits isn't placed by that call when a line of the record too
+long to read (an `omitted` item) stands in the call's turn: it can hold an equal
+call beside a long text, so the request can be that one's. An omitted item doesn't
+count when a message written after the request stands between the call and it,
+because the item is then newer than the request (`omittedInTurn`). One before the
+call always counts, so one early in a long turn has every later line of that turn
+placed by its time, however long after it the call was made.
+
+Such a line has its usual text and goes by its time (`laterPlace`): after its
+call, and before the first call or item later than the request's end, splitting a
+group when it has to. So it never stands after a call made since bunki saw the
+request end, the time the line has. An omitted item has no time, so the line goes
+after one that comes before any later call. A call's own result can be the line
+too long to read, and nothing says so: the call's line then moves from beside the
+call to after that item. The line can still stand right after an equal call that
+was made before the request ended and isn't its own, with nothing on it to say so,
+as a line that fits several calls can. Every window's `items` follow this rule.
+The lines of a session bunki runs itself go by their time alone (`mergeLines`), so
+this rule doesn't affect them.
 
 A call from before the window that may still wait counts too. A line that is
 its, or could be, goes ahead of the window's first item, beside none of the
@@ -315,13 +337,14 @@ can be past its end. `CallsWithLater` in `core/internal/transcript/later.go`
 reads on from there until every call that waited has its result or the turn
 ends, at most 4 MB. When the 4 MB end first, no line that a call not reached
 could fit is added, and when the record can't be read none is; the page keeps
-the marked one. A line of the record too long to read (an `omitted` item) can
-hold a call beside a long text, so with one in the part, in the call's turn, no
-line is added either, unless a message written after the request stands between
-the call and that item. One earlier in that turn, before the part starts, can
+the marked one. With an `omitted` item in the part, in the call's turn, no line
+is added either, by the same rule and with the same exception as for `items`
+above. One earlier in that turn, before the part starts, can
 count too, but not when a readable line of an older message of the main agent
 stands between it and the part: the read back above ends there. One after the
-part can count only when the read on gets to it while a call still waits.
+part can count only when the read on gets to it while a call still waits. Neither
+read is told of a line that long: it ends there, since the 4 MB are fewer than the
+16 MB a line may have, and `TestReadsPastAWindowEndAtALineLeftOut` holds that.
 
 A request that isn't the main conversation's own, a subagent's, or whose call
 isn't in the record yet, could still be put beside an equal call that is
