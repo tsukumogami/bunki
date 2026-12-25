@@ -132,7 +132,7 @@ function coreDataDir(): string {
 // making; closing the window that says so doesn't end the app early.
 let cleaning = false;
 
-/** How long niwa may take to clean up before a window says what bunki waits for. */
+/** How long niwa may take to clean up before a window says what bunki waits for, so a quick one flashes none. */
 const CLEANING_WINDOW_MS = 500;
 
 function onWillQuit(event: Electron.Event): void {

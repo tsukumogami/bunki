@@ -309,6 +309,11 @@ test("a bunki-core still waiting for niwa at the clean-up's limit is killed, and
     });
   });
   t.mock.timers.tick(MAKE_STOP_TIMEOUT_MS - 1);
+  // Time enough, on the real clock, for a kill to have ended the stop.
+  for (const from = Date.now(); Date.now() - from < 1_000; ) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.ok(!ended, "bunki-core was killed before the clean-up's limit");
   t.mock.timers.tick(1);
   t.mock.timers.reset();
   assert.ok(await waitFor(() => ended, 3_000), "bunki-core outlived the clean-up's limit");

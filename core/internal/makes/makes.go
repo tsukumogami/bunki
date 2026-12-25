@@ -492,7 +492,7 @@ func parseRecord(id string, data []byte) (*run, bool) {
 }
 
 // Start claims the run slot, writes the make's record, starts niwa and
-// returns the record's id. It returns ErrBusy when a run holds the slot and
+// returns the record's id. It returns ErrBusy when no run can start (busy) and
 // ErrRecord when the record can't be written; in both cases niwa isn't run.
 func (m *Manager) Start(req Request) (string, error) {
 	m.mu.Lock()
@@ -551,7 +551,7 @@ func (m *Manager) busy() bool {
 
 // Retry claims the run slot for a retry of repo in the record id, writes
 // the record with running retry, starts niwa and returns nil. It returns
-// ErrBusy when a run holds the slot, ErrUnknown when no record has that id,
+// ErrBusy when no run can start (busy), ErrUnknown when no record has that id,
 // ErrNoRetry when the record can't be retried or couldn't be read, ErrRepo
 // when the record doesn't list repo, ErrCloned when repo is cloned, and ErrRecord when the
 // record can't be written; in each case niwa isn't run and nothing changes.

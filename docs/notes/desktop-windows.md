@@ -147,7 +147,8 @@ own process group, each niwa and koto run, sends each group SIGKILL and
 only then kills bunki-core; the list read is limited to 250 milliseconds
 (`GROUP_READ_TIMEOUT_MS`), and one that fails kills bunki-core alone. The
 four numbers and that read fit inside the 5 seconds the PRD gives a
-quit to end every bunki process, with 1.25 seconds left for the app's own
+quit to end every bunki process, which a quit during a make or a retry is
+allowed to pass, with 1.25 seconds left for the app's own
 exit, which `npm test` checks. Change the four numbers together, and
 `stopTimeout` in `core/cmd/bunki-core/e2e_test.go` with them.
 

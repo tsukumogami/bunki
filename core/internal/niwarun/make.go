@@ -269,6 +269,11 @@ var BrokenPipe os.Signal = syscall.SIGPIPE
 // while a cancel is about to signal that id's group.
 const exitCheck = 20 * time.Millisecond
 
+// leftoverWait is how much longer than KillWait a streaming run reads on once
+// niwa has ended by itself and a process it left behind holds its output.
+// niwa has nothing left to clean up then, so it isn't the run's grace.
+const leftoverWait = 2 * time.Second
+
 // stream starts niwa as inv says and hands its standard output back line by
 // line. inv.timeout, inv.max and inv.warnings aren't used: a streaming run
 // ends with its context, its output is bounded per line, and what niwa prints
@@ -329,8 +334,8 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 		_ = cmd.Process.Release() // It's reaped; this drops what os keeps for it.
 		// A process niwa left behind may still hold the output.
 		limit := KillWait
-		if waitErr == nil { // niwa ended by itself, so no grace has been given yet.
-			limit += inv.grace
+		if waitErr == nil { // niwa ended by itself, so nothing has waited yet.
+			limit += leftoverWait
 		}
 		select {
 		case <-output:
