@@ -338,7 +338,7 @@ The bunki-core it starts, on a free port and never 7471, runs:
   before
 - `niwa retask --json -- <id> <text>`, for `RUN <number>`, `NEXT`, `PING1`,
   `PING2` and `PING4`, each only because this run sent or held that message.
-  `NEXT` declines a question that is still open when a step begins.
+  `NEXT` declines a question that is still open when a step calls `ready`.
   `PING1` is held, so bunki-core tries it again after niwa answers that the
   session is busy: that's the feature the step is about, not another form of a
   refused command.
@@ -371,10 +371,13 @@ it. A hook on the machine can refuse the question tool in a turn that a delivere
 message starts, so no message asks for one. `question` sends nothing and tries
 once. It passes when bunki shows the session waiting on a question, with the
 notice and its attach command. It fails when the first turn ended without a
-question, or when the time ran out with neither, and says which. The run goes on
-after each of the three, and the next step's `ready` declines a question that is
-open by then with `NEXT`. `turn` decides that a turn has ended, for this step and
-for the messages that are sent once more.
+question, when the time ran out with neither a question nor a confirmed end, or
+when the last look read bunki's list and the session wasn't in it, and says
+which. The run goes on after each of these. The next step doesn't send anything;
+the first one after it that does starts with `ready`, which declines a question
+that is open by then with `NEXT`. `turn` decides that a turn has ended, for this
+step and for the messages that are sent once more. It wants two looks in a row
+that find the end, so one first seen at the last look isn't confirmed.
 
 ### What it prints of niwa's words
 
@@ -385,7 +388,9 @@ the words of its answer that say what failed, each line after
 `niwa stop said:` or `niwa cleanup said:`. `shown` keeps the last 4000
 characters and 40 lines, replaces the caller's key and turns every control
 character into a question mark. The output can therefore name folders and
-sessions of the machine. The record never holds any of it, which `TestRun` checks
+sessions of the machine. `detailsIn` leaves out the programs the answer lists,
+but nothing looks for programs in the error text, which may name one that is in
+the way with its first argument. The record never holds any of it, which `TestRun` checks
 with a marker.
 
 ### How it keeps to its own session

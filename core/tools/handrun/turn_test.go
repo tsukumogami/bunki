@@ -36,6 +36,9 @@ type talk struct {
 	listing func() string
 	// unread has the next read of the conversation fail.
 	unread bool
+	// missing, when set, says whether bunki doesn't list the session, which then
+	// has no conversation either.
+	missing func() bool
 }
 
 // begin starts a turn. bunki closes the last turn it reads, ended or not.
@@ -81,6 +84,12 @@ func (s *talk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	var answer any
 	switch path := r.URL.Path; {
+	case s.missing != nil && s.missing():
+		if path != "/api/tasks" {
+			http.NotFound(w, r)
+			return
+		}
+		answer = pagedata.TaskList{}
 	case path == "/api/tasks":
 		mark := s.mark
 		if next := s.listing; next != nil {
@@ -114,6 +123,12 @@ func (s *talk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(answer)
+}
+
+// lastLook reports whether a step that begins now has come to its last look.
+func (s *talk) lastLook() func() bool {
+	end := s.h.clock.Now().Add(s.h.lim.reply)
+	return func() bool { return !s.h.clock.Now().Before(end) }
 }
 
 // newTalk is a run and the session it talks to, at the person's turn after a
@@ -235,20 +250,24 @@ func TestNotAskedAgainOnceFree(t *testing.T) {
 }
 
 // TestQuestion takes the first turn to each of its ends, and then has the next
-// step make its clean start: a question that is open by then is declined once,
-// and nothing is sent otherwise.
+// step that sends something make its clean start: a question that is open by
+// then is declined once, and nothing is sent otherwise.
 func TestQuestion(t *testing.T) {
 	const (
 		none = "the session ended its first turn without a question open, so bunki had none to show"
-		late = "as far as bunki showed, the session's first turn hadn't ended, and it wasn't waiting on a question, with the notice and its attach command"
+		late = "within the time, bunki showed neither a question with its notice and attach command nor a confirmed end of the first turn"
 	)
+	listed := func(s *talk) {
+		s.missing = nil
+		s.end("REFUSED")
+	}
 	for _, c := range []struct {
 		name  string
 		set   func(s *talk) // the first turn, just begun
 		want  fault
 		whole bool          // the step takes all the time it has
-		then  func(s *talk) // what comes before the next step
-		sent  []string      // by the next step
+		then  func(s *talk) // what comes before the next step that sends something
+		sent  []string      // by that step's clean start
 	}{
 		{"a question that is open", (*talk).question, "", false, nil, []string{"NEXT"}},
 		{"a question that opens while it's looked for", func(s *talk) {
@@ -273,7 +292,7 @@ func TestQuestion(t *testing.T) {
 		{"a turn that ends without one", func(s *talk) { s.end("REFUSED") }, none, false, nil, nil},
 		{"a turn that doesn't end", func(*talk) {}, late, true, func(s *talk) { s.end("REFUSED") }, nil},
 		{"a question that opens after the wait", func(*talk) {}, late, true, (*talk).question, []string{"NEXT"}},
-		{"a question that opens as the next step begins", func(*talk) {}, late, true, func(s *talk) {
+		{"a question that opens as the clean start begins", func(*talk) {}, late, true, func(s *talk) {
 			s.listing = func() string {
 				s.question()
 				return pagedata.MarkWorking
@@ -283,6 +302,35 @@ func TestQuestion(t *testing.T) {
 			s.question()
 			s.notice.Attach = ""
 		}, late, true, nil, []string{"NEXT"}},
+		{"a question with no notice", func(s *talk) {
+			s.question()
+			s.notice = nil
+		}, late, true, nil, []string{"NEXT"}},
+		// No second look confirms this end, so the turn isn't said to have ended,
+		// nor to be going on.
+		{"a turn that ends at the last look", func(s *talk) {
+			last := s.lastLook()
+			var look func() string
+			look = func() string {
+				if last() {
+					s.end("REFUSED")
+				} else {
+					s.listing = look
+				}
+				return s.mark
+			}
+			s.listing = look
+		}, late, true, nil, nil},
+		{"a session bunki doesn't list", func(s *talk) {
+			s.missing = func() bool { return true }
+		}, noAnswer, true, listed, nil},
+		{"a session bunki lists no more at the last look", func(s *talk) {
+			s.missing = s.lastLook()
+		}, noAnswer, true, listed, nil},
+		{"a session bunki lists only at the last look", func(s *talk) {
+			last := s.lastLook()
+			s.missing = func() bool { return !last() }
+		}, late, true, listed, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h, s := newTalk(t)
@@ -307,10 +355,10 @@ func TestQuestion(t *testing.T) {
 				c.then(s)
 			}
 			if f := h.ready(context.Background()); f != "" {
-				t.Errorf("the next step got %q, want the session ready", f)
+				t.Errorf("the clean start got %q, want the session ready", f)
 			}
 			if !slices.Equal(s.sent, c.sent) || s.mark != pagedata.MarkYourTurn {
-				t.Errorf("the next step sent %q and left the mark at %q, want %q and the person's turn", s.sent, s.mark, c.sent)
+				t.Errorf("the clean start sent %q and left the mark at %q, want %q and the person's turn", s.sent, s.mark, c.sent)
 			}
 		})
 	}

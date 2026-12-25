@@ -10,9 +10,10 @@ import (
 
 // What niwa itself says is printed for two commands, the stop and the cleanup,
 // and only when niwa doesn't carry one out: a person then has to finish the
-// removal, and may need to know what niwa ran into. It can name folders,
-// sessions and programs of this machine, so it's for this command's output
-// alone and never goes into the record.
+// removal, and may need to know what niwa ran into. It can name folders and
+// sessions of this machine, and a program that is in the way together with its
+// first argument, so it's for this command's output alone and never goes into
+// the record.
 
 // How much of it is kept while niwa runs, and how much of that is shown. The
 // end is what's kept, since niwa says last why it gave up.
@@ -47,8 +48,9 @@ type note struct {
 }
 
 // detailsIn are the words of a refusal beyond its reason that say what failed,
-// one line each. The programs a blocker lists are left out: programs names
-// them without their arguments.
+// one line each. The programs a blocker lists are left out here: programs names
+// them without their arguments. Nothing looks for programs in niwa's error text,
+// so that can still name one with its first argument.
 func detailsIn(out []byte) []string {
 	var doc struct {
 		Detail   string `json:"detail"`

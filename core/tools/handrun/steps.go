@@ -70,7 +70,7 @@ type hand struct {
 	prompt     string   // the last prompt a read of the conversation showed, by its id
 	results    map[int]fault
 	over       fault // why no further step is tried
-	unread     fault // what the look being taken couldn't read, or ""
+	unread     fault // what the look being taken couldn't read or find, or ""
 	notes      []string
 	quoted     []string  // niwa's own words, as last printed
 	from       time.Time // when the limits began to count
@@ -548,23 +548,28 @@ func (h *hand) turn(ctx context.Context, text string, before int, late fault, lo
 // leaves to the session's terminal when no page that draws questions is open:
 // this run never says it's one. It's asked for in the first prompt and nowhere
 // else, since a hook on the machine can refuse the question tool in a turn that
-// a delivered message starts. So nothing is sent here, and it's tried once.
+// a delivered message starts. So nothing is sent here, and it's tried once. A
+// question that opens later is declined by the next step that calls ready.
 func (h *hand) question(ctx context.Context) fault {
 	const (
 		none fault = "the session ended its first turn without a question open, so bunki had none to show"
-		late fault = "as far as bunki showed, the session's first turn hadn't ended, and it wasn't waiting on a question, with the notice and its attach command"
+		// The last look can be the first to find the turn ended, so this doesn't
+		// say that it hadn't.
+		late fault = "within the time, bunki showed neither a question with its notice and attach command nor a confirmed end of the first turn"
 	)
 	return h.turn(ctx, "", 0, late, func(over func([]pagedata.Item) bool) (bool, fault) {
-		doc, err := h.conversation(ctx)
-		if err != nil {
-			return false, ""
-		}
-		if doc.Card != nil {
+		doc, talkErr := h.conversation(ctx)
+		if talkErr == nil && doc.Card != nil {
 			h.answer(ctx, doc.Card.ID, "deny")
 			return false, strange
 		}
+		// bunki has no conversation for a session it doesn't list, so the list
+		// is read either way, and says which of the two it was.
 		e, err := h.entry(ctx)
-		if err != nil || e == nil {
+		if err == nil && e == nil {
+			h.unread = noAnswer
+		}
+		if talkErr != nil || err != nil || e == nil {
 			return false, ""
 		}
 		if e.Mark == pagedata.MarkWaiting && e.Wait != nil && e.Wait.Kind == pagedata.WaitQuestion &&

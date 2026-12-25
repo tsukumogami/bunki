@@ -540,9 +540,10 @@ prompt the session didn't follow is sent once more, and the record says so. That
 `RUN` and `PING2`, sent at the person's turn. A held message, an interruption, a
 decline and the message niwa carries aren't sent again, since a second one would show
 something else than the step is about. The question isn't asked for again either. That step
-fails when the first turn ended with no question open, or when its time ran out with neither
-an end nor a question, and the record says which. A question that is open when the next step
-begins, however late it came, is declined through bunki with `NEXT`. niwa can answer that a message is delivered before the
+fails when the first turn ended with no question open, when its time ran out with neither
+a confirmed end nor a question, or when bunki didn't list the session at the last look, and the
+record says which. An end first seen at the last look isn't confirmed. However late a question
+opens, the next step that sends something declines it first, through bunki with `NEXT`. niwa can answer that a message is delivered before the
 session has written it down, and until then the turn before still reads as the last one,
 ended. So a turn counts as over without what was asked for only once the conversation holds
 one more prompt with that message than before it was sent, and a read made after bunki showed
@@ -637,7 +638,9 @@ Otherwise it says that niwa couldn't finish removing the session.
 
 What went wrong is known only to niwa, so for a stop or a cleanup it didn't carry out, the tool
 prints niwa's own error text and what its answer says beyond the reason. Each line says that the
-words are niwa's, since they can hold the option and the advice above. The text is limited in
+words are niwa's, since they can hold the option and the advice above. The error text isn't
+searched for programs, so it may name one that is in the way with its first argument; only the
+programs the answer lists are named without theirs. The text is limited in
 length, its control characters are made harmless and the caller's key is replaced. None of it
 goes into the record, and no other command's error text is printed.
 

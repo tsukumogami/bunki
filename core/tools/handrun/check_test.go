@@ -550,7 +550,8 @@ func TestRemoval(t *testing.T) {
 	}
 	// left checks what is said of a session that stays: what is in the way and
 	// the plain command. niwa's advice stands only in a line that says it's
-	// niwa's, and its programs' arguments in none.
+	// niwa's, and the arguments of the programs its answer lists in none. That
+	// holds for the answer alone: niwa's error text can name one with them.
 	left := func(t *testing.T, b *bench, says ...string) {
 		t.Helper()
 		out := b.out.String()
@@ -899,6 +900,9 @@ func TestNiwasWordsAreHarmless(t *testing.T) {
 		{"nothing", " \n\n", nil},
 		{"plain lines", "one\r\n\n  two\tthree\n", []string{"one", "two three"}},
 		{"the caller's key", "a stand-in-key b stand-in-key", []string{"a <the caller's key, not printed> b <the caller's key, not printed>"}},
+		// Cut first, the end of the key would be left, and no longer be found.
+		{"the caller's key where the text is cut", "start stand-in-key" + strings.Repeat("x", shownRunes-5),
+			[]string{cut, "nted>" + strings.Repeat("x", shownRunes-5)}},
 		{"characters a terminal acts on", "a\x1b[31mb\rc\a\u009bd\u202ee\u2028f\xffg", []string{"a?[31mb?c??d?e?f?g"}},
 		{"a long line", "start" + strings.Repeat("é", shownRunes), []string{cut, strings.Repeat("é", shownRunes)}},
 		{"many lines", "start\n" + strings.Repeat("x\n", shownLines), append([]string{cut}, slices.Repeat([]string{"x"}, shownLines)...)},
