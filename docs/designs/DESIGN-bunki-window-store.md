@@ -1063,10 +1063,13 @@ Deny.
 fakes for each. The marker reads the harness's folder itself today and says
 only "working" until a stop settles. It gets a second way in, which takes
 records already read and says, for an idle session, since when, whether the
-turn-end line is there and whether work is still running. The marker is given
-readings about once a second while bunki holds a permission request, since the
-request table counts those readings to tell that one was answered in the
-session. The conversation is put together by the code that does it for the
+turn-end line is there and whether work is still running. While bunki holds a
+permission request the loop looks about once a second, and the request table
+counts the readings it's given to tell that one was answered in the session. It's
+given a wait at once, and a reading without one only after 5 seconds of looks
+that all lacked it. Two readings without a wait close a request, a rule made for
+readings a page refresh apart, and two a second apart could close one that's
+still open. The conversation is put together by the code that does it for the
 route today, permission lines included. That code moves out of `api` so that
 both can call it.
 
