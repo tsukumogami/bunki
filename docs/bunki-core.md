@@ -166,6 +166,8 @@ owner-only if missing, and bunki refuses one that's a symlink, someone else's,
 or readable by others. It holds:
 
 - `lock`, held while bunki-core runs;
+- `cleaning`, an empty file bunki-core also holds locked while it's stopping and
+  waits for niwa to clean up, so another bunki-core started then says that;
 - `held/`, one file per session with a held message or one given back;
 - `makes/`, the record of a workspace make while niwa runs it, kept afterwards
   when the make didn't finish, until a retry clones every repository or you
@@ -215,7 +217,9 @@ seconds and leaves no niwa running. A message cut off that way shows up as
 returned, with its text, the next time bunki-core starts. While niwa is making a
 workspace or retrying a repository, it gets up to 11 seconds to clean up
 instead. bunki-core then prints `bunki-core: waiting for niwa to clean up`, and
-is gone within 12 seconds, or as soon as niwa is done.
+is gone within 12 seconds, or as soon as niwa is done. A bunki-core started on
+the same data directory meanwhile stops, saying that an earlier one is still
+waiting for niwa to clean up.
 
 ## How the app runs it
 

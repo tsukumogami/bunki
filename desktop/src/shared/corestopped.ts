@@ -10,12 +10,13 @@
  * What happened to bunki-core.
  *
  * - `busy-port`: another program holds the port, so bunki-core couldn't listen.
+ * - `finishing`: an earlier bunki-core is still waiting for niwa to clean up, so this one couldn't start.
  * - `start-failed`: it couldn't be started, or exited before printing its address.
  * - `start-timeout`: it printed nothing within the start limit and was killed.
  * - `exited`: it was running, the window showed its page, and it exited.
  * - `cleaning`: bunki is quitting, and niwa is still cleaning up a workspace it was making.
  */
-export type CoreStopKind = "busy-port" | "start-failed" | "start-timeout" | "exited" | "cleaning";
+export type CoreStopKind = "busy-port" | "finishing" | "start-failed" | "start-timeout" | "exited" | "cleaning";
 
 export interface CoreStoppedReport {
   kind: CoreStopKind;
@@ -74,7 +75,14 @@ export function describeCoreStopped(report: CoreStoppedReport): CoreStoppedText 
         heading: "Waiting for niwa to clean up",
         lines: ["niwa was still working on a workspace when you quit, so bunki is giving it a few seconds to stop and clean up."],
         errorLine: null,
-        footer: "bunki closes by itself when niwa is done.",
+        footer: "bunki closes by itself when niwa is done. You can open it again after that.",
+      };
+    case "finishing":
+      return {
+        heading: "bunki is still cleaning up",
+        lines: ["niwa was still working on a workspace when bunki closed, and it's still cleaning up. That can take a few seconds."],
+        errorLine: null,
+        footer: "Close this window, then open bunki again in a few seconds.",
       };
     case "start-failed":
       heading = "bunki-core didn't start";
