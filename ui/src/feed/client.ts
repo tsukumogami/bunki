@@ -1,45 +1,109 @@
 import type { Fetch } from "../api";
 import type { Entry, Key, Line, Tail, Talk } from "../store";
-import { Hub, join, type FeedState, type FromHub, type ToHub } from "./hub";
+import { Hub, join, keepTime, LOST_SILENT_MS, realClock, SILENCE_MS, type Clock, type FeedState, type FromHub, type ToHub } from "./hub";
 import type { Shown } from "./requests";
 
 // A window's side of the feed: it says what the window shows and gives the
 // window the feed's lines, ready for its store.
 
-// Link carries what the window says to the hub, and what the hub says to
-// receive.
-export type Link = (receive: (message: FromHub) => void) => (message: ToHub) => void;
+// The hub asks every 5 seconds, so SILENCE_MS without a word from it means that
+// its worker is gone, as the same silence means for the feed. No event a
+// window can count on says so: a worker's error event is about its script. A
+// worker started in its place has SPEAK_MS to answer the hello.
+const SPEAK_MS = 5_000;
+
+// Link carries what the window says to the hub.
+export interface Link {
+  send(message: ToHub): void;
+  // again is for a hub that has gone quiet: it connects to another one.
+  again(): void;
+}
+
+// Connect makes a window's link. What the hub says goes to receive. swapped is
+// called when the link goes to another hub from then on, which knows nothing
+// of the window yet.
+export type Connect = (receive: (message: FromHub) => void, swapped: () => void) => Link;
 
 // WORKER_META is the name under which the page's HTML carries the worker's
 // address; scripts/build.mjs writes it.
 export const WORKER_META = "bunki-feed-worker";
 
-// openLink connects to the shared worker all windows use. In a browser without
-// shared workers, or when the worker doesn't load, the window runs a hub of
-// its own. When that happens after the link was made, onSwap is called and must
-// call the client's hello: the new hub knows nothing of the window yet.
-export function openLink(fetchFn: Fetch, address: string | null, onSwap: () => void): Link {
-  // A hub in the page is told and answers later, as over a port, so that
-  // neither side is called in the middle of what it's doing.
-  const own = (receive: (message: FromHub) => void): ((message: ToHub) => void) => {
-    const said = new Hub(fetchFn).join((message) => queueMicrotask(() => receive(message)));
-    return (message) => queueMicrotask(() => said(message));
-  };
-  return (receive) => {
-    if (address === null || typeof SharedWorker === "undefined") {
-      return own(receive);
-    }
-    const worker = new SharedWorker(address, { type: "module", name: "bunki feed" });
-    const { port } = worker;
-    let send = (message: ToHub): void => port.postMessage(message);
-    port.onmessage = (event: MessageEvent<FromHub>) => receive(event.data);
-    worker.onerror = () => {
-      port.onmessage = null;
-      worker.onerror = null;
-      send = own(receive);
-      onSwap();
+// openLink connects to the shared worker all windows use. When that one goes
+// quiet it starts the worker again, by the same address and name, so that the
+// windows that notice meet in one. In a browser without shared workers, when
+// the worker doesn't load, or while the one started again says nothing either,
+// the window runs a hub of its own.
+export function openLink(fetchFn: Fetch, address: string | null, clock: Clock = realClock): Connect {
+  return (receive, swapped) => {
+    let send: (message: ToHub) => void;
+    // leave ends the window's part in the worker; undefined without one. own
+    // is the window's own hub while it runs one, and unheard is set while a
+    // worker started again hasn't spoken.
+    let leave: (() => void) | undefined;
+    let own: Hub | undefined;
+    let unheard = false;
+
+    // A hub in the page is told and answers later, as over a port, so that
+    // neither side is called in the middle of what it's doing.
+    const alone = (): void => {
+      own = new Hub(fetchFn, clock);
+      const said = own.join((message) => queueMicrotask(() => receive(message)));
+      send = (message) => queueMicrotask(() => said(message));
     };
-    return (message) => send(message);
+    const share = (at: string): void => {
+      const worker = new SharedWorker(at, { type: "module", name: "bunki feed" });
+      const { port } = worker;
+      const post = (message: ToHub): void => port.postMessage(message);
+      send = post;
+      port.onmessage = (event: MessageEvent<FromHub>) => {
+        unheard = false;
+        // The worker was only slow. Other windows may be in it, so this one's
+        // hub and its feed have no more use.
+        if (own !== undefined) {
+          own.stop();
+          own = undefined;
+          send = post;
+          swapped();
+        }
+        receive(event.data);
+      };
+      leave = () => {
+        port.onmessage = null;
+        worker.onerror = null;
+        leave = undefined;
+        // It may only have been stuck, and mustn't go on counting the window.
+        post({ kind: "bye" });
+      };
+      worker.onerror = () => {
+        leave?.();
+        if (own === undefined) {
+          alone();
+          swapped();
+        }
+      };
+    };
+
+    if (address === null || typeof SharedWorker === "undefined") {
+      alone();
+    } else {
+      share(address);
+    }
+    return {
+      send: (message) => send(message),
+      again: () => {
+        if (address === null || leave === undefined || own !== undefined) {
+          return;
+        }
+        if (unheard) {
+          alone();
+        } else {
+          unheard = true;
+          leave();
+          share(address);
+        }
+        swapped();
+      },
+    };
   };
 }
 
@@ -49,7 +113,7 @@ export function workerAddress(page: Document): string | null {
 }
 
 export interface ClientOptions {
-  link: Link;
+  link: Connect;
   credential: string;
   shown: Shown;
   // onLine is given each line, for Store.apply. A conversation in it is whole
@@ -58,10 +122,12 @@ export interface ClientOptions {
   onState: (state: FeedState) => void;
   // page tells when the window's page goes away and comes back.
   page: Pick<EventTarget, "addEventListener">;
+  clock?: Clock;
 }
 
 export class Client {
-  private readonly send: (message: ToHub) => void;
+  private readonly link: Link;
+  private readonly clock: Clock;
   private readonly credential: string;
   private readonly onLine: (line: Line) => void;
   private readonly onState: (state: FeedState) => void;
@@ -70,6 +136,16 @@ export class Client {
   private shown: Shown;
   // away is set while the page is gone.
   private away = false;
+
+  // heard is when the hub last spoke, or when the window came to it, and quiet
+  // how long it may say nothing. told is the state the window was last told.
+  private heard: number;
+  private quiet = SILENCE_MS;
+  private told: FeedState | undefined;
+  // anew is set while a hub taken in place of a quiet one hasn't said how the
+  // feed is, and lostAt is when the window is told that it's lost by then.
+  private anew = false;
+  private lostAt: number | undefined;
 
   // talks are the conversations as the hub sent them, from the earliest start
   // of any window, and view is the open one as this window was given it.
@@ -81,26 +157,86 @@ export class Client {
     this.shown = options.shown;
     this.onLine = options.onLine;
     this.onState = options.onState;
-    this.send = options.link((message) => this.receive(message));
+    this.clock = options.clock ?? realClock;
+    this.heard = this.clock.now();
+    this.link = options.link((message) => this.receive(message), () => this.swapped());
     options.page.addEventListener("pagehide", () => {
       this.away = true;
-      this.send({ kind: "bye" });
+      this.link.send({ kind: "bye" });
     });
     // A page the browser had put away and shows again is still the same page.
     options.page.addEventListener("pageshow", () => {
       if (this.away) {
         this.away = false;
+        this.recount(this.clock.now());
         this.hello();
       }
     });
     this.hello();
+    keepTime(this.clock, () => (this.away ? [] : [this.heard + this.quiet, this.lostAt]), (now) => this.act(now), (now) => this.recount(now));
   }
 
   // hello brings the window to a hub that doesn't know it, or has it start
   // over with one that does. A whole line follows.
-  readonly hello = (): void => {
-    this.send({ kind: "hello", credential: this.credential, shown: this.shown });
-  };
+  hello(): void {
+    this.link.send({ kind: "hello", credential: this.credential, shown: this.shown });
+  }
+
+  // act does what's due.
+  private act(now: number): void {
+    if (this.away) {
+      return;
+    }
+    if (this.lostAt !== undefined && this.lostAt <= now) {
+      this.lostAt = undefined;
+      this.tell("lost");
+    }
+    if (this.heard + this.quiet <= now) {
+      this.link.again();
+      this.heard = now;
+    }
+  }
+
+  // recount starts the counts over after a time in which the window heard
+  // nothing because nothing of it ran.
+  private recount(now: number): void {
+    this.heard = now;
+    if (this.lostAt !== undefined) {
+      this.lostAt = now + LOST_SILENT_MS;
+    }
+  }
+
+  // swapped brings the window to the hub its link has gone over to. What it
+  // shows stays, and so does the state it was told, for as long as a broken
+  // feed's would.
+  private swapped(): void {
+    this.lostAt ??= this.told === "lost" ? undefined : this.heard + LOST_SILENT_MS;
+    this.heard = this.clock.now();
+    this.quiet = SPEAK_MS;
+    this.anew = true;
+    if (!this.away) {
+      this.hello();
+    }
+  }
+
+  // state takes in how the hub says the feed is. A hub that has just started
+  // says connecting, which isn't news to a window that was told more.
+  private state(state: FeedState): void {
+    if (state !== "connecting") {
+      this.anew = false;
+      this.lostAt = undefined;
+    } else if (this.anew && this.told !== undefined) {
+      return;
+    }
+    this.tell(state);
+  }
+
+  private tell(state: FeedState): void {
+    if (state !== this.told) {
+      this.told = state;
+      this.onState(state);
+    }
+  }
 
   // show says that the window shows something else. With a start and its
   // record the window holds the conversation from there: from an earlier place
@@ -114,7 +250,7 @@ export class Client {
     }
     const held = same && shown.start === undefined ? before : shown;
     this.shown = place(shown, held.start, held.record);
-    this.send({ kind: "show", shown: this.shown });
+    this.link.send({ kind: "show", shown: this.shown });
     // Another window may have had the conversation read from there already.
     const key = this.openKey();
     const talk = key && this.talks.get(key);
@@ -127,12 +263,14 @@ export class Client {
   }
 
   private receive(message: FromHub): void {
+    this.heard = this.clock.now();
+    this.quiet = SILENCE_MS;
     switch (message.kind) {
       case "ask":
-        this.send({ kind: "here" });
+        this.link.send({ kind: "here" });
         return;
       case "state":
-        this.onState(message.state);
+        this.state(message.state);
         return;
       case "error":
         console.error(`bunki's feed: ${message.text}`);
@@ -211,7 +349,7 @@ export class Client {
     const shown = place(this.shown, talk.start, talk.record);
     if (shown.start !== this.shown.start || shown.record !== this.shown.record) {
       this.shown = shown;
-      this.send({ kind: "show", shown });
+      this.link.send({ kind: "show", shown });
     }
     return (this.view = talk);
   }

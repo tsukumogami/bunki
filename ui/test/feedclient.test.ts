@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { openLink, workerAddress, WORKER_META } from "../src/feed/client";
 import { Hub, type FromHub, type ToHub } from "../src/feed/hub";
 import type { Shown } from "../src/feed/requests";
@@ -190,11 +190,50 @@ test("a window that opens another session and comes back starts afresh", async (
   assert.equal(texts(window), "i0 i1 i2 i3");
 });
 
+// Process is one run of the shared worker. Once it has ended nothing it holds
+// says or does anything more, and its feed is broken off. A stuck one takes no
+// message until it's freed.
+class Process {
+  private readonly hub: Hub;
+  private readonly cut = new AbortController();
+  private held: (() => void)[] = [];
+  private stuck: boolean;
+
+  constructor(core: StandInCore, clock: FakeClock, stuck: boolean) {
+    this.stuck = stuck;
+    this.hub = new Hub((path, init) => {
+      const signal = AbortSignal.any([this.cut.signal, ...(init?.signal ? [init.signal] : [])]);
+      return this.ended ? new Promise(() => {}) : core.fetch(path, { ...init, signal });
+    }, clock);
+  }
+
+  get ended(): boolean {
+    return this.cut.signal.aborted;
+  }
+
+  end(): void {
+    this.cut.abort();
+  }
+
+  free(): void {
+    this.stuck = false;
+    this.held.splice(0).forEach((run) => run());
+  }
+
+  join(send: (message: FromHub) => void): (message: ToHub) => void {
+    const said = this.hub.join((message) => queueMicrotask(() => this.ended || send(message)));
+    const take = (message: ToHub): void => queueMicrotask(() => this.ended || said(message));
+    return (message) => (this.stuck ? void this.held.push(() => take(message)) : take(message));
+  }
+}
+
 // FakeWorker stands in for a browser's shared worker: every one of the same
-// address and name is the same hub.
+// address and name is in the same process, and a new one starts when that has
+// ended.
 class FakeWorker {
   static made: { address: string; options: unknown }[] = [];
-  static hub: Hub;
+  static runs: Process[] = [];
+  static start: () => Process;
   static last: FakeWorker;
   onerror: (() => void) | null = null;
   readonly port: { onmessage: ((event: { data: FromHub }) => void) | null; postMessage: (message: ToHub) => void };
@@ -202,51 +241,168 @@ class FakeWorker {
   constructor(address: string, options: unknown) {
     FakeWorker.made.push({ address, options });
     FakeWorker.last = this;
-    this.port = { onmessage: null, postMessage: () => {} };
-    const said = FakeWorker.hub.join((data) => queueMicrotask(() => this.port.onmessage?.({ data })));
-    this.port.postMessage = (message) => queueMicrotask(() => said(message));
+    let run = FakeWorker.runs.at(-1);
+    if (run === undefined || run.ended) {
+      run = FakeWorker.start();
+      FakeWorker.runs.push(run);
+    }
+    this.port = { onmessage: null, postMessage: run.join((data) => this.port.onmessage?.({ data })) };
   }
 }
 
-const HELLO: ToHub = { kind: "hello", credential: "cred", shown: { workspace: A, open: "a" } };
+interface Browser {
+  clock: FakeClock;
+  core: StandInCore;
+  // worker says whether the workers started from now on are stuck, and runs
+  // are those started so far.
+  worker: { stuck: boolean };
+  runs: Process[];
+  open: (shown?: Partial<Shown>) => TestWindow;
+}
 
-test("a window goes through the shared worker, and through a hub of its own where there's none or it doesn't load", async (t) => {
-  // The windows' own hubs run on the real clock, which would keep the test
-  // running.
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { core, hub } = start(talk(ALL));
-  const lines = (got: FromHub[]): number => got.filter((m) => m.kind === "line").length;
-
-  const alone: FromHub[] = [];
-  openLink(core.fetch, "/assets/worker-X.js", () => {})((m) => alone.push(m))(HELLO);
-  await settle();
-  assert.ok(lines(alone) > 0, "no lines without shared workers");
-
-  FakeWorker.hub = hub;
+// browser gives the test shared workers, and windows that use them.
+function browser(t: TestContext): Browser {
+  const { clock, core, hub } = start(talk(ALL));
+  const worker = { stuck: false };
+  Object.assign(FakeWorker, { made: [], runs: [], start: () => new Process(core, clock, worker.stuck) });
   const scope = globalThis as { SharedWorker?: unknown };
   scope.SharedWorker = FakeWorker;
   t.after(() => delete scope.SharedWorker);
-  const none: FromHub[] = [];
-  openLink(core.fetch, null, () => {})((m) => none.push(m))(HELLO);
+  const link = openLink(core.fetch, "/assets/worker-X.js", clock);
+  return { clock, core, worker, runs: FakeWorker.runs, open: (shown = {}) => new TestWindow(hub, clock, { workspace: A, open: "a", ...shown }, "cred", link) };
+}
+
+test("a window goes through the shared worker, and through a hub of its own where there's none or it doesn't load", async (t) => {
+  const { clock, core, hub } = start(talk(ALL));
+  const alone = new TestWindow(hub, clock, { workspace: A, open: "a" }, "cred", openLink(core.fetch, "/assets/worker-X.js", clock));
   await settle();
-  assert.ok(lines(none) > 0, "no lines without the worker's address");
+  assert.equal(texts(alone), "i0 i1 i2 i3", "nothing without shared workers");
+
+  const shared = browser(t);
+  const none = new TestWindow(hub, shared.clock, { workspace: A, open: "a" }, "cred", openLink(shared.core.fetch, null, shared.clock));
+  await settle();
+  assert.equal(texts(none), "i0 i1 i2 i3", "nothing without the worker's address");
   assert.equal(FakeWorker.made.length, 0);
 
-  const through: FromHub[] = [];
-  let swaps = 0;
-  const say = openLink(core.fetch, "/assets/worker-X.js", () => swaps++)((m) => through.push(m));
-  say(HELLO);
+  const window = shared.open();
   await settle();
   assert.deepEqual(FakeWorker.made, [{ address: "/assets/worker-X.js", options: { type: "module", name: "bunki feed" } }]);
-  assert.ok(lines(through) > 0, "no lines through the worker");
-  assert.equal(swaps, 0);
+  assert.equal(texts(window), "i0 i1 i2 i3", "nothing through the worker");
 
-  const opens = core.opens.length;
+  const opens = shared.core.opens.length;
   FakeWorker.last.onerror?.();
-  assert.equal(swaps, 1);
-  say(HELLO);
   await settle();
-  assert.equal(core.opens.length, opens + 1, "the window's own hub opened no feed");
+  assert.equal(shared.core.opens.length, opens + 1, "the window's own hub opened no feed");
+  shared.core.commit({ "talk/a": talk([...ALL, item("i4", 40)]) });
+  await settle();
+  assert.equal(texts(window), "i0 i1 i2 i3 i4");
+  assert.equal(FakeWorker.made.length, 1);
+});
+
+test("two windows whose worker died meet in a new one, with what they show and their starts, on one feed", async (t) => {
+  const { clock, core, runs, open } = browser(t);
+  const first = open({ start: 20, record: "r1" });
+  const second = open({ workspace: "/w/b" });
+  await clock.pass(8_000);
+  // The second is told something the first isn't, so it notices later.
+  core.commit({ "session/b": session("b", "/w/b") });
+  await settle();
+  runs[0]?.end();
+  core.commit({ "talk/a": talk([...ALL, item("i4", 40)]) });
+  assert.equal(core.open, 0);
+  await clock.pass(8_000);
+  assert.equal(FakeWorker.made.length, 2);
+  assert.deepEqual([texts(first), texts(second)], ["i2 i3", "i0 i1 i2 i3"], "what the windows showed went");
+  await clock.pass(2_000);
+  assert.equal(FakeWorker.made.length, 3, "the two noticed together");
+  await clock.pass(5_000);
+  assert.deepEqual([texts(first), texts(second)], ["i2 i3 i4", "i0 i1 i2 i3 i4"]);
+  assert.equal(got(first)?.start, 20);
+  assert.deepEqual([runs.length, FakeWorker.made.length], [2, 4], "the windows aren't in one new worker");
+  assert.equal(core.open, 1);
+  // They were back before the loss was worth saying.
+  assert.deepEqual([first.said, second.said], [["connecting", "connected"], ["connecting", "connected"]]);
+
+  // The new worker is watched as the first was.
+  runs[1]?.end();
+  await clock.pass(15_000);
+  assert.deepEqual([runs.length, core.open], [3, 1]);
+});
+
+test("a window whose worker died says lost within 15 seconds when bunki-core is gone too, and connected once it's back", async (t) => {
+  const { clock, core, runs, open } = browser(t);
+  const window = open();
+  await clock.pass(6_000);
+  const died = clock.now();
+  core.down = true;
+  runs[0]?.end();
+  await clock.pass(40_000);
+  assert.deepEqual(window.said, ["connecting", "connected", "lost"]);
+  const lost = (window.states.at(-1)?.at ?? 0) - died;
+  assert.ok(lost > 10_000 && lost <= 15_000, `lost after ${lost} ms`);
+  assert.equal(texts(window), "i0 i1 i2 i3");
+  core.down = false;
+  await clock.pass(5_000);
+  assert.equal(window.said.at(-1), "connected");
+});
+
+test("a window runs its own hub while the worker started again says nothing, and joins the worker once it speaks", async (t) => {
+  const { clock, core, worker, runs, open } = browser(t);
+  const window = open({ start: 20, record: "r1" });
+  await clock.pass(6_000);
+  worker.stuck = true;
+  runs[0]?.end();
+  await clock.pass(20_000);
+  assert.deepEqual([runs.length, core.open], [2, 1]);
+  assert.deepEqual(window.said, ["connecting", "connected", "lost", "connected"]);
+  core.commit({ "talk/a": talk([...ALL, item("i4", 40)]) });
+  await clock.pass(60_000);
+  assert.equal(texts(window), "i2 i3 i4");
+  assert.equal(FakeWorker.made.length, 2, "it went on starting workers");
+
+  // The worker is told what the window shows by then.
+  window.client.show({ workspace: A, open: "a", start: 10, record: "r1" });
+  await settle();
+  runs[1]?.free();
+  await clock.pass(10_000);
+  assert.equal(core.open, 1, "the window's own hub kept its feed");
+  assert.equal(core.interests.at(-1)?.windows[0]?.start, 10);
+  assert.equal(texts(window), "i1 i2 i3 i4");
+  runs[1]?.end();
+  assert.equal(core.open, 0, "the window isn't in the worker");
+  worker.stuck = false;
+  await clock.pass(15_000);
+  assert.deepEqual([runs.length, core.open, window.said.at(-1)], [3, 1, "connected"]);
+});
+
+test("a window whose timers slept, or whose clock was set, keeps its worker", async (t) => {
+  const { clock, core, runs, open } = browser(t);
+  const window = open();
+  for (const ms of [60_000, 3_600_000, -60_000]) {
+    await clock.pass(7_300);
+    clock.sleep(ms);
+    await clock.pass(7_300);
+  }
+  assert.deepEqual([FakeWorker.made.length, runs.length, core.open], [1, 1, 1]);
+  assert.ok(!window.said.includes("lost"));
+  // One that died meanwhile is still noticed.
+  runs[0]?.end();
+  clock.sleep(60_000);
+  await clock.pass(15_000);
+  assert.deepEqual([runs.length, core.open, window.said.at(-1)], [2, 1, "connected"]);
+});
+
+test("a window that's away starts no worker, and one that comes back after its worker died is taken in by a new one", async (t) => {
+  const { clock, core, runs, open } = browser(t);
+  const window = open();
+  await clock.pass(6_000);
+  window.page.dispatchEvent(new Event("pagehide"));
+  runs[0]?.end();
+  await clock.pass(60_000);
+  assert.equal(FakeWorker.made.length, 1);
+  window.page.dispatchEvent(new Event("pageshow"));
+  await clock.pass(15_000);
+  assert.deepEqual([runs.length, core.open, window.said.at(-1)], [2, 1, "connected"]);
 });
 
 const ui = process.cwd();

@@ -3,7 +3,7 @@
 // with a clock the test moves. Where that file settles nothing, on the routes
 // and their refusals, it follows what ui/src/feed/requests.ts expects.
 import { CREDENTIAL_HEADER, type Fetch } from "../src/api";
-import { Client } from "../src/feed/client";
+import { Client, type Connect } from "../src/feed/client";
 import type { Clock, FeedState, FromHub, Hub, ToHub } from "../src/feed/hub";
 import type { Shown, ShownWindow } from "../src/feed/requests";
 import { Store, type Entry, type Key, type Line, type Session, type Tail, type Talk, type TalkItem } from "../src/store";
@@ -299,13 +299,13 @@ export class TestWindow {
   // hears gives the window a message as the hub would.
   hears: (message: FromHub) => void = () => {};
 
-  constructor(hub: Hub, clock: Clock, shown: Shown, credential = "cred") {
+  constructor(hub: Hub, clock: Clock, shown: Shown, credential = "cred", link?: Connect) {
     this.client = new Client({
-      link: (receive) => {
+      link: link ?? ((receive) => {
         this.hears = receive;
         const said = hub.join((message: FromHub) => this.post(message, receive));
-        return (message: ToHub) => this.post(message, said);
-      },
+        return { send: (message: ToHub) => this.post(message, said), again: () => {} };
+      }),
       credential,
       shown,
       onLine: (line) => {
@@ -314,6 +314,7 @@ export class TestWindow {
       },
       onState: (state) => this.states.push({ at: clock.now(), state }),
       page: this.page,
+      clock,
     });
   }
 

@@ -26,13 +26,14 @@ export type FromHub = { kind: "line"; line: Line } | { kind: "state"; state: Fee
 // the first whole line, and connected through a break that's soon over.
 export type FeedState = "connecting" | "connected" | "lost" | "refused";
 
-// Clock is the time and the one timer the hub needs, so tests can pass a fake.
+// Clock is the time and the timer the hub and the client need, so tests can
+// pass a fake.
 export interface Clock {
   now(): number;
   after(ms: number, run: () => void): void;
 }
 
-const realClock: Clock = {
+export const realClock: Clock = {
   now: () => Date.now(),
   after: (ms, run) => void setTimeout(run, ms),
 };
@@ -46,7 +47,7 @@ const GONE_MS = 30_000;
 // SILENCE_MS without a line means the connection is broken; a beat comes every
 // 5 seconds. A feed asked for has OPEN_MS to say its first word, and as long
 // again after each until its first commit.
-const SILENCE_MS = 12_000;
+export const SILENCE_MS = 12_000;
 const OPEN_MS = 5_000;
 
 // RETRY_MS are the waits before each try to open a broken feed again; the last
@@ -57,7 +58,7 @@ const RETRY_MS = [0, 1_000, 2_000, 4_000, 5_000];
 // The windows are told that the connection is lost LOST_MS after it broke, or
 // LOST_SILENT_MS after the last line when that's sooner.
 const LOST_MS = 10_000;
-const LOST_SILENT_MS = 15_000;
+export const LOST_SILENT_MS = 15_000;
 
 // TELL_AGAIN_MS is the wait before an interest that failed is sent again.
 const TELL_AGAIN_MS = 1_000;
@@ -67,6 +68,32 @@ const TELL_AGAIN_MS = 1_000;
 // the browser slows the timers of a hidden page that runs its own hub.
 const TICK_MS = 1_000;
 const JUMP_MS = 5_000;
+
+// keepTime runs act whenever the next of times is due, until times gives none
+// at all. When the timer was late or the clock went back it runs jumped in
+// act's place.
+export function keepTime(
+  clock: Clock,
+  times: () => (number | undefined)[] | undefined,
+  act: (now: number) => void,
+  jumped: (now: number, back: boolean) => void,
+): void {
+  const from = clock.now();
+  const next = times()?.filter((time) => time !== undefined);
+  if (next === undefined) {
+    return;
+  }
+  const due = Math.max(from, Math.min(from + TICK_MS, ...next));
+  clock.after(due - from, () => {
+    const now = clock.now();
+    if (now < from || now > due + JUMP_MS) {
+      jumped(now, now < from);
+    } else {
+      act(now);
+    }
+    keepTime(clock, times, act, jumped);
+  });
+}
 
 // Window is one window as the hub knows it.
 interface Window {
@@ -127,6 +154,7 @@ export class Hub {
   private retryAt: number | undefined;
   private lostAt: number | undefined;
   private askAt: number | undefined;
+  private stopped = false;
 
   constructor(fetchFn: Fetch, clock: Clock = realClock) {
     this.fetchFn = fetchFn;
@@ -138,6 +166,12 @@ export class Hub {
   join(send: (message: FromHub) => void): (message: ToHub) => void {
     const window: Window = { send, shown: undefined, answered: 0, asked: false, silent: false, sent: undefined };
     return (message) => this.said(window, message);
+  }
+
+  // stop ends the feed and the timer, for good.
+  stop(): void {
+    this.stopped = true;
+    this.end();
   }
 
   // failed tells every window's console what went wrong.
@@ -200,7 +234,7 @@ export class Hub {
     }
     if (this.askAt === undefined) {
       this.askAt = this.clock.now() + ASK_MS;
-      this.wait();
+      keepTime(this.clock, () => this.times(), (now) => this.act(now), (now, back) => this.slept(now, back));
     }
   }
 
@@ -470,28 +504,16 @@ export class Hub {
     }
   }
 
-  // wait runs the timer until the next thing is due.
-  private wait(): void {
-    const from = this.clock.now();
-    const due = Math.max(from, Math.min(from + TICK_MS, ...this.times()));
-    this.clock.after(due - from, () => {
-      const now = this.clock.now();
-      if (now < from || now > due + JUMP_MS) {
-        this.slept(now, now < from);
-      } else {
-        this.act(now);
-      }
-      this.wait();
-    });
-  }
-
   // times are when something may be due.
-  private times(): number[] {
+  private times(): (number | undefined)[] | undefined {
+    if (this.stopped) {
+      return undefined;
+    }
     const times = [this.retryAt, this.lostAt, this.askAt, this.feed && silentAt(this.feed)];
     for (const window of this.windows) {
       times.push(window.answered + GONE_MS);
     }
-    return times.filter((time) => time !== undefined);
+    return times;
   }
 
   // act does what's due.
