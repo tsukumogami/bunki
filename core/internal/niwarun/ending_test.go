@@ -84,20 +84,23 @@ func TestEndingNiwa(t *testing.T) {
 	}
 	cases := []struct {
 		what string
-		// trap is the script's SIGTERM handling.
-		trap string
+		// start is how the script sets its SIGTERM handling and starts its
+		// child. A handler is set after the child has started: a child forked
+		// with one set loses a SIGTERM that lands before its exec. An ignored
+		// SIGTERM is set first, for the child to ignore it too.
+		start string
 		// term is whether niwa prints "term" on SIGTERM.
 		term bool
 		// min and max bound how long the run takes to end after its cancel.
 		min, max time.Duration
 	}{
-		{"a niwa that ends on SIGTERM", "trap 'echo term; exit 143' TERM", true, 0, testGrace / 2},
-		{"a niwa that ignores SIGTERM", "trap '' TERM", false, testGrace - 100*time.Millisecond, testGrace + KillWait + 500*time.Millisecond},
+		{"a niwa that ends on SIGTERM", "sleep 60 &\ntrap 'echo term; exit 143' TERM", true, 0, testGrace / 2},
+		{"a niwa that ignores SIGTERM", "trap '' TERM\nsleep 60 &", false, testGrace - 100*time.Millisecond, testGrace + KillWait + 500*time.Millisecond},
 	}
 	for _, c := range cases {
 		t.Run(c.what, func(t *testing.T) {
 			pids := filepath.Join(t.TempDir(), "pids")
-			dir := fakeNiwa(t, c.trap+"\necho '{}'\nsleep 60 &\necho \"$$ $!\" > '"+pids+"'\nwait\n")
+			dir := fakeNiwa(t, c.start+"\necho '{}'\necho \"$$ $!\" > '"+pids+"'\nwait\n")
 			name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()

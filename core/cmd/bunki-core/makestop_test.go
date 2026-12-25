@@ -151,9 +151,10 @@ func TestQuitDuringARetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	niwa := t.TempDir()
+	// It kills its sleep first, for the reason slowCleanup gives.
 	script := `#!/bin/sh
 if [ "$1 $2" != "workspace retry" ]; then exec '` + filepath.Join(l.NiwaDir, "niwa") + `' "$@"; fi
-trap '/bin/sleep 3; echo done > "` + niwa + `/cleaned"; exit 1' TERM
+trap 'kill -KILL $! 2>/dev/null; /bin/sleep 3; echo done > "` + niwa + `/cleaned"; exit 1' TERM
 echo $$ > '` + niwa + `/retrying'
 /bin/sleep 60 &
 wait
