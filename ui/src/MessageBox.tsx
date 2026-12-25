@@ -96,9 +96,10 @@ function withoutSent(current: string, sent: string): string {
 }
 
 // heldKey names one state of one held message, so the box handles a
-// delivered or returned message once.
+// delivered or returned message once. A returned one that other text joined
+// keeps its created time and may keep its last attempt, but has a new id.
 function heldKey(taskId: string, h: Held): string {
-  return `${taskId} ${h.state} ${h.created} ${h.last_attempt ?? ""}`;
+  return `${taskId} ${h.id} ${h.state} ${h.created} ${h.last_attempt ?? ""}`;
 }
 
 interface Props {
@@ -150,7 +151,11 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   const handled = useRef(new Set<string>());
 
   // A delivered message is shown once and its notice cleared; a returned
-  // one comes back to the box with its sentence, and is taken back.
+  // one comes back to the box with its sentence, and is taken back. handled
+  // goes with the view, so a box opened again before the answer is in can ask
+  // for the same message again. For a returned one, only the answer that
+  // carries the text changes the draft; a request that finds nothing, or
+  // fails, shows nothing.
   useEffect(() => {
     if (held === undefined || (held.state !== "delivered" && held.state !== "returned")) {
       return;
@@ -161,7 +166,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
     handled.current.add(key);
     void (async () => {
-      const r = await withdrawHeld(fetchFn, taskId);
+      const r = await withdrawHeld(fetchFn, taskId, held.id);
       if (!r.ok && r.reason === "credential") {
         onRefused?.();
         return;
@@ -216,9 +221,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
   };
 
-  const withdraw = async () => {
+  const withdraw = async (message: string) => {
     setWithdrawing(true);
-    const r = await withdrawHeld(fetchFn, taskId);
+    const r = await withdrawHeld(fetchFn, taskId, message);
     setWithdrawing(false);
     if (r.ok) {
       drafts.change(taskId, (d) => ({ text: withText(d.text, r.text) }));
@@ -233,7 +238,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
 
   return (
     <>
-      {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw()} />}
+      {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw(held.id)} />}
       <form className="message-box" onSubmit={(e) => void send(e)}>
         <label className="label" htmlFor="message-text">
           Message
