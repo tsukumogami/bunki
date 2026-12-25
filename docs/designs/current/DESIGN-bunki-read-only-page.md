@@ -742,7 +742,8 @@ bunki.conversation/v1
   status    "ok" | "nothing_recorded" | "other_agent" | "unreadable"
   error     string, set only when status is "unreadable" (names the path)
   items     [{ id, kind: "prompt" | "burst" | "message" | "closing" |
-                         "no_closing" | "permission" | "unknown_command",
+                         "no_closing" | "permission" | "unknown_command" |
+                         "omitted",
                time (RFC 3339; prompt, message, closing, permission and
                      unknown_command),
                text (prompt, message, closing, permission and
