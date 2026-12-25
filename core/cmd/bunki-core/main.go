@@ -308,10 +308,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		// forgets why it was. For a held request, only readings started since
 		// its card was shown matter: one out of waiting marks it ended in the
 		// session, a permission wait clears that, and two in a row with no
-		// permission wait close the card. Observe says which ones count.
-		marker.SetObserve(func(rd marks.Reading) {
-			requests.Observe(rd.Session, rd.At, rd.Permission, rd.Out)
-		})
+		// permission wait close the card. Observe says which ones count. One
+		// that couldn't be read tells the table nothing.
+		marker.SetObserve(marks.WhenRead(requests.Observe))
 		serving, stopServing := context.WithCancel(ctx)
 		requestsDone := make(chan struct{})
 		// Serve owns the listener from here and closes it when it ends;

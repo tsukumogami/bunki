@@ -167,7 +167,7 @@ func TestTheLastLookBesideTheWatchLoop(t *testing.T) {
 	table, raise := hookedTable(t, e.sessionID)
 	srv.SetRequests(table)
 	marker.SetHeld(table.Card)
-	marker.SetObserve(func(rd marks.Reading) { table.Observe(rd.Session, rd.At, rd.Permission, rd.Out) })
+	marker.SetObserve(marks.WhenRead(table.Observe))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	watching := make(chan struct{})
@@ -199,6 +199,65 @@ func TestTheLastLookBesideTheWatchLoop(t *testing.T) {
 		}
 	}
 	look("the request closed", false, 100*time.Millisecond)
+}
+
+// TestHeldMessageKeepsARequestItsRecordCantShow runs the watch loop and the
+// delivery loop bunki-core wires, with a permission request held whose session's
+// record can't be read. A message held for the session is due 10 seconds after it
+// was written, and sending it would decline the request, which still stands in
+// the terminal.
+func TestHeldMessageKeepsARequestItsRecordCantShow(t *testing.T) {
+	e := newConvEnv(t)
+	t.Setenv("CLAUDE_CONFIG_DIR", e.home)
+	if err := fixture.ProcessRecord(e.home, 4100, e.sessionID, "waiting", "permission prompt"); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := appdata.Open(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dir.Close() })
+	store, err := held.Load(dir, func() ([]string, error) { return []string{e.workspace}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := guard.New(fixtureAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := niwaDir(t, buildFake(t), sessionListing(t, e), nil, 0)
+	srv, loop, marker := newServer(g, nil, niwarun.Runner{SearchPath: []string{path}}, niwarun.VersionReady, store)
+	table, raise := hookedTable(t, e.sessionID)
+	srv.SetRequests(table)
+	marker.SetHeld(table.Card)
+	marker.SetObserve(marks.WhenRead(table.Observe))
+	niwa := &deliveredTexts{}
+	loop.Niwa = niwa
+
+	raise()
+	id := table.Pending(convTaskID)
+	if err := os.WriteFile(filepath.Join(e.home, "sessions", "4100.json"), []byte(`{"sess`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Hold(held.Task{ID: convTaskID, SessionID: e.sessionID, Target: e.sessionID, Workspace: e.workspace, Name: fixture.TaskName}, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), held.Retry+4*time.Second)
+	defer cancel()
+	watching := make(chan struct{})
+	go func() { defer close(watching); srv.Watch(ctx) }()
+	loop.Run(ctx)
+	<-watching
+
+	if len(niwa.texts) != 0 {
+		t.Errorf("the message was sent with the request still open: %q", niwa.texts)
+	}
+	if got := store.All()[convTaskID]; got.State != pagedata.HeldWaiting || got.Text != "heron" {
+		t.Errorf("the message is %+v, want it still held", got)
+	}
+	if got := table.Pending(convTaskID); got == "" || got != id {
+		t.Errorf("the request held is %q, want %q still", got, id)
+	}
 }
 
 // hookedTable is a real request table on a hook socket of its own, which

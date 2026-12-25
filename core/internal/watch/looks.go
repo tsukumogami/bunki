@@ -27,7 +27,8 @@ const lineageFolder = len(folders) - 1
 
 // place is somewhere files are looked at by one goroutine at a time, since a
 // look at a volume that doesn't answer can't be called back. The Loop's lock
-// guards its fields, but for read, which only the look under way uses.
+// guards its fields, but for read, tags and lulls, which only the look under
+// way uses.
 type place struct {
 	// busy is set while a look is under way, out when it began, and late once
 	// it has taken longer than limit.
@@ -50,17 +51,16 @@ type place struct {
 	tags map[string]readTags
 
 	// lulls are since when each listed session's record has shown no wait.
-	// Like read, only the look under way uses it.
 	lulls map[string]lull
 }
 
 // readFile is a small JSON file as last read whole, and one text field of it.
 type readFile struct {
-	info  fs.FileInfo
+	info  fs.FileInfo // nil when no look at the file has worked
 	data  []byte
 	field string
 
-	// err is why the file can't be read or parsed, once two looks in a row
+	// err is why the file can't be looked at, read or parsed, once two looks in a row
 	// found it so. torn is set from the first of them. With neither data nor
 	// err, the file is new and has been read only half written.
 	err  error
@@ -211,10 +211,16 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 	// machine's own clock, which l.now drops.
 	at := l.cfg.Now()
 	read := map[string]readFile{}
-	k := harnessLook{now: at, recs: marks.Records{At: at}, sessions: map[string]string{}}
+	k := harnessLook{recs: marks.Records{At: at}, sessions: map[string]string{}}
 	k.recs.Status, k.recs.Err = l.readRecords(p, read)
+	// After the read, as the marker's own has it: a session can go idle while a
+	// slow look is out, and mustn't count as idle since the look began.
+	k.now = l.cfg.Now()
 	records := map[string]time.Time{}
 	for _, f := range read {
+		if f.info == nil {
+			continue
+		}
 		if written := f.info.ModTime(); f.field != "" && written.After(records[f.field]) {
 			records[f.field] = written
 		}
@@ -228,12 +234,12 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 		// job states and transcripts, which can be slow.
 		first := k.recs
 		first.HandOn = l.handOn(p)
-		marked = l.Status.Mark(ts, first, at)
+		marked = l.Status.Mark(ts, first, k.now)
 	}
 	jobs := map[string]job{}
 	for _, look := range looks {
 		var j job
-		if f, ok := l.readFile(p, read, look.path, "name", marks.MaxJobStateBytes); ok {
+		if f, ok := l.readFile(p, read, look.path, "name", marks.MaxJobStateBytes); ok && f.info != nil {
 			j = job{there: true, written: f.info.ModTime(), name: f.field, data: f.data}
 		}
 		jobs[look.session] = j
@@ -242,7 +248,7 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 	var statuses map[string]status
 	var own Own
 	if l.Status != nil {
-		k.recs.Sessions = l.readSessions(p, ts, marked, jobs, at)
+		k.recs.Sessions = l.readSessions(p, ts, marked, jobs, k.now)
 		l.gathering.Lock()
 		defer l.gathering.Unlock()
 		statuses, own = l.gather(k)
@@ -289,18 +295,22 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 
 // readFile is the small JSON file at path with one of its text fields, read
 // again only when a look finds the file changed, or it was written just before
-// the last read. One that can't be read or doesn't parse, as one being written
-// may not, is as it was for one look, and is read again at the next. Then it
-// has an error and no data, but the field it had. ok is false when there's no
-// such file.
+// the last read. One that can't be looked at or read, or doesn't parse, as one
+// being written may not, is as it was for one look, and is read again at the
+// next. Then it has an error and no data, but the field it had. ok is false when
+// there's no such file.
 func (l *Loop) readFile(p *place, read map[string]readFile, path, field string, max int64) (f readFile, ok bool) {
 	info, err := l.look(path)
-	if err != nil || !info.Mode().IsRegular() {
+	if errors.Is(err, fs.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
 		return readFile{}, false
 	}
-	f, seen := p.read[path]
-	if !seen || f.again || !same(f.info, info) {
-		data, err := fsread.ReadSmall(path, max)
+	f = p.read[path]
+	if err != nil || f.again || !same(f.info, info) {
+		var data []byte
+		if err == nil {
+			f.info = info
+			data, err = fsread.ReadSmall(path, max)
+		}
 		if errors.Is(err, fs.ErrNotExist) {
 			return readFile{}, false
 		}
@@ -308,7 +318,6 @@ func (l *Loop) readFile(p *place, read map[string]readFile, path, field string, 
 		if err == nil {
 			err = json.Unmarshal(data, &doc)
 		}
-		f.info = info
 		switch {
 		case err == nil:
 			var text string
@@ -319,7 +328,7 @@ func (l *Loop) readFile(p *place, read map[string]readFile, path, field string, 
 			f.data, f.err = nil, err
 		}
 		f.torn = err != nil
-		f.again = f.torn || l.now().Sub(info.ModTime()) < justWritten
+		f.again = f.torn || l.now().Sub(f.info.ModTime()) < justWritten
 	}
 	read[path] = f
 	return f, true

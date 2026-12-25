@@ -18,10 +18,14 @@ import (
 
 const permissionRecord = `"status":"waiting","waitingFor":"permission prompt"`
 
-// The two ways a record is without its wait while the request may still stand.
+// What the session's record can be besides one that waits: out of waiting or
+// ended, which both say the wait is over, or not to be read, by itself or with
+// the whole folder, which say nothing.
 const (
 	outOfWaiting = "out of waiting"
+	ended        = "ended"
 	unreadable   = "unreadable"
+	unlistable   = "unlistable"
 )
 
 const (
@@ -39,13 +43,14 @@ const (
 // holds. at is how far the test's clock is past its start.
 type holding struct {
 	*marking
-	tb   *permreq.Table
-	hook string
+	tb     *permreq.Table
+	hook   string
+	marker *marks.Marker
+	conn   net.Conn // of the hook that asked last
 
-	loops  bool          // The Loop reads the record.
-	page   time.Duration // When a page first does, or noPage.
-	at     time.Duration
-	record string
+	loops bool          // The Loop reads the record.
+	page  time.Duration // When a page first does, or noPage.
+	at    time.Duration
 }
 
 func newHolding(t *testing.T, loops bool, page time.Duration) *holding {
@@ -71,26 +76,55 @@ func newHolding(t *testing.T, loops bool, page time.Duration) *holding {
 	src := transcript.Source{Home: h.HarnessHome}
 	marker := marks.New(src)
 	marker.SetHeld(h.tb.Card)
-	marker.SetObserve(func(rd marks.Reading) { h.tb.Observe(rd.Session, rd.At, rd.Permission, rd.Out) })
+	marker.SetObserve(marks.WhenRead(h.tb.Observe))
+	h.marker = marker
 	h.Status = &Status{Mark: marker.MarkRecords, LastLine: src.LastTurnLine, DialogTags: src.DialogTags, Own: func([]tasks.Task, []marks.Mark) Own {
 		return Own{Sessions: map[string]Fact{"d-a": {Card: h.tb.Card("d-a"), Question: h.tb.Question("d-a")}}}
 	}}
 	h.reads(permissionRecord)
+	if !loops {
+		h.List(context.Background()) // As the page's own list does.
+	}
 	return h
 }
 
-// reads has the session's record be record, or unreadable.
+// reads has the session's record be record, or one of the above.
 func (h *holding) reads(record string) {
 	h.t.Helper()
-	h.record = record
+	sessions := filepath.Join(h.HarnessHome, "sessions")
+	if err := os.RemoveAll(sessions); err != nil {
+		h.t.Fatal(err)
+	}
 	switch record {
 	case outOfWaiting:
 		h.says(1, "s-a", busyRecord)
+	case ended:
+		folder(h.t, sessions)
 	case unreadable:
-		file(h.t, filepath.Join(h.HarnessHome, "sessions", "1.json"), `{"sessionId":"s-a","sta`, h.now())
+		file(h.t, filepath.Join(sessions, "1.json"), `{"sessionId":"s-a","sta`, h.now())
+	case unlistable:
+		file(h.t, sessions, "", h.now())
 	default:
 		h.says(1, "s-a", record)
 	}
+}
+
+// pageLooks is one look by a page: it reads the records and marks by them, as a
+// route has the marker do, but by the test's clock.
+func (h *holding) pageLooks() {
+	h.t.Helper()
+	recs := marks.Records{At: h.now()}
+	dir := filepath.Join(h.HarnessHome, "sessions")
+	files, err := os.ReadDir(dir)
+	recs.Err = err
+	for _, f := range files {
+		data, err := os.ReadFile(filepath.Join(dir, f.Name()))
+		recs.Status = append(recs.Status, marks.StatusRecord{Name: f.Name(), Data: data, Err: err})
+	}
+	h.Loop.mu.Lock()
+	ts := h.known.tasks
+	h.Loop.mu.Unlock()
+	h.marker.MarkRecords(ts, recs, h.now())
 }
 
 // raises has the session's hook bring a request, and gives its id once it's
@@ -102,6 +136,7 @@ func (h *holding) raises(tool, input string) string {
 		h.t.Fatal(err)
 	}
 	h.t.Cleanup(func() { _ = conn.Close() })
+	h.conn = conn
 	before := h.held()
 	if _, err := conn.Write([]byte(`{"v":1,"session_id":"s-a","tool_name":"` + tool + `","tool_input":` + input + "}\n")); err != nil {
 		h.t.Fatal(err)
@@ -113,6 +148,14 @@ func (h *holding) raises(tool, input string) string {
 func (h *holding) asks() string {
 	h.t.Helper()
 	return h.raises("Bash", `{"command":"`+strings.Repeat("l", longCommand)+`"}`)
+}
+
+// asksAQuestion is asks for a question, whose record waits on that.
+func (h *holding) asksAQuestion() string {
+	h.t.Helper()
+	h.reads(questionRecord)
+	h.tb.Viewed("d-a", "s-a")
+	return h.raises(hookclient.QuestionTool, `{"questions":[{"question":"Which one?","header":"Pick","options":[{"label":"A"},{"label":"B"}]}]}`)
 }
 
 // held is the id of the request or question held, or "".
@@ -132,8 +175,7 @@ func (h *holding) tickOnce(after func()) {
 		h.settle()
 	}
 	if h.page != noPage && h.at >= h.page && (h.at-h.page)%pageReads == 0 {
-		h.tb.Card("d-a")
-		h.tb.Observe("s-a", h.now(), h.record == permissionRecord, h.record == outOfWaiting)
+		h.pageLooks()
 	}
 	after()
 	h.jump(Tick)
@@ -150,12 +192,22 @@ func (h *holding) runs(id string, d time.Duration) (closed, refused time.Duratio
 		h.tickOnce(func() {
 			if h.held() != id {
 				closed = h.at - from
-			} else if h.tb.ApplyAnswer("d-a", id, true, "") == permreq.AnswerEnded {
+			} else if h.refuses(id) {
 				refused = h.at - from
 			}
 		})
 	}
 	return closed, refused
+}
+
+// refuses says whether an answer to what's held would be refused as ended. The
+// one it gives, an allow that isn't said to have been read whole or no picks,
+// changes nothing.
+func (h *holding) refuses(id string) bool {
+	if h.tb.Question("d-a") != nil {
+		return h.tb.AnswerQuestion("d-a", id, nil) == permreq.AnswerEnded
+	}
+	return h.tb.ApplyAnswer("d-a", id, true, "") == permreq.AnswerEnded
 }
 
 // lulled is what became of a request while its record was without its wait, all
@@ -223,9 +275,10 @@ func TestALullKeepsARequestOpen(t *testing.T) {
 
 // A request that ended in its session is closed with no page reading, once the
 // record has been without the wait for pageReads and one look more. A page's
-// readings beside the Loop's never bring that under pageReads.
+// readings beside the Loop's never bring that under pageReads. A session whose
+// record is gone has ended, and closes its request the same way.
 func TestALullThatLastsClosesTheRequest(t *testing.T) {
-	for _, how := range []string{outOfWaiting, unreadable} {
+	for _, how := range []string{outOfWaiting, ended} {
 		for _, page := range []time.Duration{noPage, 0, time.Second, 2 * time.Second, 3 * time.Second, 4 * time.Second} {
 			got := lullFor(t, how, 4*pageReads, page, true)
 			t.Logf("%s, the page's first reading %v into it: closed after %v", how, page, got.closed)
@@ -239,7 +292,7 @@ func TestALullThatLastsClosesTheRequest(t *testing.T) {
 // One look that finds the wait again starts the count afresh: lulls with a wait
 // between them don't add up.
 func TestAWaitBetweenLullsStartsAgain(t *testing.T) {
-	for _, how := range []string{outOfWaiting, unreadable} {
+	for _, how := range []string{outOfWaiting, ended} {
 		h := newHolding(t, true, noPage)
 		id := h.asks()
 		h.runs(id, 2*time.Second)
@@ -253,6 +306,128 @@ func TestAWaitBetweenLullsStartsAgain(t *testing.T) {
 				t.Fatalf("%s: closed while the record waits", how)
 			}
 		}
+	}
+}
+
+// eachHeld runs f with a request held and with a question held, each read by the
+// Loop alone and by a page alone, past the table's first second.
+func eachHeld(t *testing.T, f func(t *testing.T, h *holding, id string)) {
+	for _, what := range []string{"request", "question"} {
+		for _, by := range []string{"the Loop", "a page"} {
+			t.Run("a "+what+" read by "+by, func(t *testing.T) {
+				page := noPage
+				if by == "a page" {
+					page = 0
+				}
+				h := newHolding(t, by == "the Loop", page)
+				ask := h.asks
+				if what == "question" {
+					ask = h.asksAQuestion
+				}
+				id := ask()
+				if closed, refused := h.runs(id, 2*pageReads); closed >= 0 || refused >= 0 {
+					t.Fatalf("while the record waits: closed after %v, refused an answer after %v", closed, refused)
+				}
+				f(t, h, id)
+			})
+		}
+	}
+}
+
+// However long the record can't be read, by itself or with its folder, what's
+// held stays open and takes an answer: that's no sign that it was answered. It
+// goes with its hook.
+func TestARecordThatCantBeReadClosesNothing(t *testing.T) {
+	for _, how := range []string{unreadable, unlistable} {
+		t.Run(how, func(t *testing.T) {
+			eachHeld(t, func(t *testing.T, h *holding, id string) {
+				h.reads(how)
+				if closed, refused := h.runs(id, 12*pageReads); closed >= 0 || refused >= 0 {
+					t.Fatalf("closed after %v, refused an answer after %v, want neither", closed, refused)
+				}
+				_ = h.conn.Close()
+				h.until("it to go with its hook", func() bool { return h.held() == "" })
+			})
+		})
+	}
+}
+
+// While another file in the folder can't be read, a session with no record may
+// be that file's, so what it had asked stays until its hook goes, which it does
+// when the session has ended.
+func TestAStrayFileKeepsAnEndedSessionsRequest(t *testing.T) {
+	eachHeld(t, func(t *testing.T, h *holding, id string) {
+		h.reads(ended)
+		file(t, filepath.Join(h.HarnessHome, "sessions", "7.json"), `{"sess`, h.now())
+		if closed, refused := h.runs(id, 12*pageReads); closed >= 0 || refused >= 0 {
+			t.Fatalf("closed after %v, refused an answer after %v, want neither", closed, refused)
+		}
+		_ = h.conn.Close()
+		h.until("it to go with its hook", func() bool { return h.held() == "" })
+	})
+}
+
+// A reading that couldn't be read doesn't start the count again either: the
+// second reading out of waiting closes what's held, however many of those came
+// since the first.
+func TestAnUnreadableReadingBetweenTwoThatCount(t *testing.T) {
+	eachHeld(t, func(t *testing.T, h *holding, id string) {
+		h.reads(outOfWaiting)
+		for from := h.at; !h.refuses(id); h.tickOnce(func() {}) {
+			if h.at-from > 2*pageReads {
+				t.Fatal("no reading out of waiting counted")
+			}
+		}
+		h.reads(unreadable)
+		if closed, _ := h.runs(id, 3*pageReads); closed >= 0 {
+			t.Fatalf("closed after %v of a record that can't be read", closed)
+		}
+		if !h.refuses(id) {
+			t.Error("a record that can't be read had it take an answer again")
+		}
+		h.reads(outOfWaiting)
+		if closed, _ := h.runs(id, pageReads+time.Second); closed < 0 {
+			t.Error("the second reading out of waiting didn't close it")
+		}
+	})
+}
+
+// The Loop's 5 seconds are of looks that read the record. The time others take
+// up is left out, whether they come in one stretch or between the rest.
+func TestUnreadableLooksDontFillTheLull(t *testing.T) {
+	for name, asks := range map[string]func(*holding) string{"a request": (*holding).asks, "a question": (*holding).asksAQuestion} {
+		t.Run(name+", one stretch", func(t *testing.T) {
+			h := newHolding(t, true, noPage)
+			id := asks(h)
+			h.runs(id, 2*time.Second)
+			h.reads(outOfWaiting)
+			h.runs(id, 2*time.Second)
+			h.reads(unreadable)
+			h.runs(id, 4*pageReads)
+			h.reads(outOfWaiting)
+			// Looks at 0 and 1 seconds, and then the rest of the 5 from here.
+			closed, refused := h.runs(id, 2*pageReads)
+			if first := pageReads - 2*time.Second; closed < first || closed > first+3*time.Second {
+				t.Errorf("closed %v after the record could be read again, and last refused an answer after %v, want it closed after %v to %v",
+					closed, refused, first, first+3*time.Second)
+			}
+		})
+		t.Run(name+", every other look", func(t *testing.T) {
+			h := newHolding(t, true, noPage)
+			id := asks(h)
+			h.runs(id, 2*time.Second)
+			closed := time.Duration(-1)
+			from := h.at
+			for i := 0; closed < 0 && h.at-from < 6*pageReads; i++ {
+				h.reads([]string{outOfWaiting, unreadable}[i%2])
+				if after, _ := h.runs(id, time.Second); after >= 0 {
+					closed = h.at - from
+				}
+			}
+			if closed < 2*pageReads || closed > 2*pageReads+4*time.Second {
+				t.Errorf("closed after %v with every other look failing, want twice %v and a little", closed, pageReads)
+			}
+		})
 	}
 }
 
@@ -306,13 +481,9 @@ func TestTheNextRequestStartsAgain(t *testing.T) {
 // page's reading catches a lull, the Loop's next look at the wait has the
 // question take an answer again.
 func TestALullKeepsAQuestionOpen(t *testing.T) {
-	const question = `{"questions":[{"question":"Which one?","header":"Pick","options":[{"label":"A"},{"label":"B"}]}]}`
 	h := newHolding(t, true, noPage)
-	h.reads(questionRecord)
-	h.tb.Viewed("d-a", "s-a")
-	id := h.raises(hookclient.QuestionTool, question)
-	// An answer with no picks changes nothing either.
-	takes := func() bool { return h.tb.AnswerQuestion("d-a", id, nil) != permreq.AnswerEnded }
+	id := h.asksAQuestion()
+	takes := func() bool { return !h.refuses(id) }
 	run := func(d time.Duration) time.Duration {
 		t.Helper()
 		for from := h.at; h.at < from+d; {

@@ -27,7 +27,8 @@
 //
 // Every look hands an Observe function one Reading per listed session, or two
 // of the same time from a caller that calls MarkRecords twice: whether its
-// record showed a permission wait, or the session out of waiting. By these,
+// record showed a permission wait, or the session out of waiting, or couldn't
+// be read, which WhenRead keeps from the table. By these,
 // bunki-core's permission table forgets a request it handed back to the
 // session, and closes a held one that was answered in the session, whose hook
 // the harness leaves running. The reading is the record's,
@@ -87,6 +88,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sync"
 	"time"
 
@@ -162,21 +164,35 @@ type HandOff func(sessionID string) string
 
 // Reading is what one read of the status records showed for one session:
 // a permission wait (Permission), a state other than waiting (Out: Working,
-// Your turn, Not running or Gone), or neither, which is another wait or a record
-// that couldn't be read. At is when the read started, or, from MarkRecords,
-// its caller's Records.At.
+// Your turn, Not running or Gone), neither, which is another wait, or that its
+// status couldn't be told (Unread), which says nothing of what the session does.
+// Unread goes with the mark Unknown, and with a record that stands as an earlier
+// look read it. At is when the read started, or, from MarkRecords, its caller's
+// Records.At.
 type Reading struct {
 	At         time.Time
 	Session    string
 	Permission bool
 	Out        bool
+	Unread     bool
 }
 
 // Observe is handed every Reading. Several callers mark at once, so one that
 // started earlier can come after one that started later; At tells them apart.
-// A function around permreq.Table.Observe is the real one; marks takes the
+// WhenRead around permreq.Table.Observe is the real one; marks takes the
 // function rather than importing permreq.
 type Observe func(Reading)
+
+// WhenRead is an Observe that calls observe for each Reading but the Unread
+// ones. The request table closes a request after two readings without its wait,
+// and one that couldn't be read is no sign that the wait is over.
+func WhenRead(observe func(session string, at time.Time, permission, out bool)) Observe {
+	return func(rd Reading) {
+		if !rd.Unread {
+			observe(rd.Session, rd.At, rd.Permission, rd.Out)
+		}
+	}
+}
 
 // Mark is one task's mark, with what it waits on when it's Waiting.
 // DialogNeeds is set only by ReadWithTags and MarkRecords, and only for a
@@ -275,6 +291,7 @@ type live struct {
 	// since is when the status last changed, in milliseconds since the
 	// epoch; 0 when the record gives no usable time.
 	since int64
+	torn  bool // StatusRecord.Torn
 }
 
 // reading is one read of the sessions directory.
@@ -284,6 +301,9 @@ type reading struct {
 	// stray is set when some record couldn't be read or attributed to a
 	// session: it might be any session's.
 	stray bool
+	// torn is set when some record is Torn and was never read: it might be any
+	// session's too, but no mark goes by it yet.
+	torn bool
 	// bySession holds each session's live records.
 	bySession map[string][]live
 }
@@ -419,6 +439,11 @@ type StatusRecord struct {
 	// Err is why the file couldn't be read, a file over MaxRecordBytes
 	// included. fs.ErrNotExist means the process ended since the listing.
 	Err error
+	// Torn is set when this look couldn't read the file and the caller has the
+	// record stand for now: Data is as an earlier look read it, or nil when none
+	// has, which marks as if the file weren't there. Either way the Reading of a
+	// session it may be about is Unread.
+	Torn bool
 }
 
 // SessionRecords is what was read of one session besides its status record.
@@ -473,7 +498,7 @@ func (m *Marker) MarkRecords(ts []tasks.Task, recs Records, now time.Time) []Mar
 	r := newReading(len(recs.Status), recs.Err)
 	if !r.failed {
 		for _, f := range recs.Status {
-			r.add(f.Name, f.Data, f.Err)
+			r.add(f)
 		}
 	}
 	idles := make([]*Idle, len(ts))
@@ -515,14 +540,16 @@ func (m *Marker) markAll(ts []tasks.Task, r reading, at, now time.Time, handOn f
 				continue
 			}
 			// Idle is Working or Your turn, whichever idle says below.
-			rd := Reading{At: at, Session: t.Session.SessionID, Out: since[i] != nil}
-			switch out[i].Mark {
-			case pagedata.MarkWorking, pagedata.MarkNotRunning, pagedata.MarkGone:
+			rd := Reading{At: at, Session: t.Session.SessionID}
+			switch mark := out[i].Mark; {
+			case mark == pagedata.MarkUnknown, r.tornFor(rd.Session):
+				rd.Unread = true
+			case mark == pagedata.MarkWaiting:
+				rd.Permission = out[i].Wait != nil && out[i].Wait.Kind == pagedata.WaitPermission
+			default:
 				// The record reads a state other than waiting, so whatever
 				// stood in the session isn't standing now.
 				rd.Out = true
-			case pagedata.MarkWaiting:
-				rd.Permission = out[i].Wait != nil && out[i].Wait.Kind == pagedata.WaitPermission
 			}
 			if handOn == nil || handOn(rd) {
 				m.observe(rd)
@@ -566,6 +593,13 @@ func (m *Marker) statuses(ts []tasks.Task, r reading, at, now time.Time) ([]Mark
 		}
 	}
 	return out, since
+}
+
+// tornFor reports whether what the reading says of session rests on a Torn
+// record: its own or, when it has none, one that might be its.
+func (r reading) tornFor(session string) bool {
+	recs := r.bySession[session]
+	return len(recs) == 0 && r.torn || slices.ContainsFunc(recs, func(l live) bool { return l.torn })
 }
 
 // idle reports whether the reading holds p's record with status idle.
@@ -765,7 +799,7 @@ func (m *Marker) read() reading {
 			continue
 		}
 		data, err := fsread.ReadSmall(filepath.Join(dir, name), MaxRecordBytes)
-		r.add(name, data, err)
+		r.add(StatusRecord{Name: name, Data: data, Err: err})
 	}
 	return r
 }
@@ -780,27 +814,31 @@ func newReading(n int, err error) reading {
 	return reading{bySession: map[string][]live{}}
 }
 
-// add takes the file name, read as data or err, into the reading. A file
-// that isn't named as a record is passed over.
-func (r *reading) add(name string, data []byte, err error) {
-	if !recordName.MatchString(name) {
+// add takes the file f into the reading. A file that isn't named as a record is
+// passed over.
+func (r *reading) add(f StatusRecord) {
+	if !recordName.MatchString(f.Name) {
 		return
 	}
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(f.Err, fs.ErrNotExist) {
 		// The process ended between the listing and the read.
 		return
 	}
-	if err != nil {
+	if f.Err != nil {
 		r.stray = true
+		return
+	}
+	if f.Torn && f.Data == nil {
+		r.torn = true
 		return
 	}
 	var rec record
 	var session string
-	if json.Unmarshal(data, &rec) != nil || json.Unmarshal(rec.SessionID, &session) != nil || session == "" {
+	if json.Unmarshal(f.Data, &rec) != nil || json.Unmarshal(rec.SessionID, &session) != nil || session == "" {
 		r.stray = true
 		return
 	}
-	l := live{file: name}
+	l := live{file: f.Name, torn: f.Torn}
 	if json.Unmarshal(rec.Status, &l.status) == nil {
 		l.wait, l.known = waitKind(rec.WaitingFor)
 	}

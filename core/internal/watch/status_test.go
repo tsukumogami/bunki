@@ -228,7 +228,10 @@ func TestMarksWithTheHarnessHanging(t *testing.T) {
 	if stale := c.listEntry().StaleWorkspaces; len(stale) != 0 {
 		t.Errorf("inside 10 seconds, the workspaces out of date are %+v", stale)
 	}
-	c.set(func() { c.facts.Sessions["d-b"] = Fact{Card: &pagedata.Card{ID: "p1"}} })
+	c.set(func() {
+		c.facts.Sessions["d-b"] = Fact{Card: &pagedata.Card{ID: "p1"}}
+		c.facts.HeldUnreadable = true
+	})
 	c.stepWith("the harness", 4*time.Second)
 	if stale := c.listEntry().StaleWorkspaces; len(stale) != 2 {
 		t.Errorf("after 10 seconds, the workspaces out of date are %+v, want both", stale)
@@ -239,6 +242,9 @@ func TestMarksWithTheHarnessHanging(t *testing.T) {
 		c.stepWith("the harness", Tick)
 		return c.entry("d-b").Card != nil
 	})
+	if !c.listEntry().HeldUnreadable {
+		t.Error("the list doesn't say that the held messages can't be read")
+	}
 	release()
 	c.settle()
 	c.step(time.Second, false)
@@ -375,8 +381,70 @@ func TestAHarnessFolderThatCantBeRead(t *testing.T) {
 			if got := c.listEntry().StaleWorkspaces; len(got) != stale {
 				t.Errorf("the workspaces out of date are %+v, want %d", got, stale)
 			}
+			if kind != "not a folder" {
+				return
+			}
+			if err := os.Remove(sessions); err != nil {
+				t.Fatal(err)
+			}
+			folder(t, sessions)
+			c.says(1, "s-a", busyRecord)
+			c.step(time.Second, false)
+			c.wantMark("with the folder back", "d-a", pagedata.MarkWorking)
+			if got := c.listEntry().StaleWorkspaces; len(got) != 0 {
+				t.Errorf("with the folder back, the workspaces out of date are %+v", got)
+			}
 		})
 	}
+}
+
+// A record that can't even be looked at isn't one that's gone: its session is
+// Unknown and never Not running.
+func TestARecordThatCantBeLookedAt(t *testing.T) {
+	for _, fromTheStart := range []bool{true, false} {
+		t.Run(fmt.Sprintf("from the start %v", fromTheStart), func(t *testing.T) {
+			c := newMarking(t, "/ws:a")
+			c.says(1, "s-a", busyRecord)
+			look := c.look
+			if !fromTheStart {
+				c.step(3*time.Second, false)
+			}
+			c.look = func(path string) (fs.FileInfo, error) {
+				if filepath.Base(path) == "1.json" {
+					return nil, &fs.PathError{Op: "lstat", Path: path, Err: fs.ErrPermission}
+				}
+				return look(path)
+			}
+			if !fromTheStart {
+				c.step(time.Second, false)
+				c.wantMark("not looked at once", "d-a", pagedata.MarkWorking)
+			}
+			c.step(3*time.Second, false)
+			c.wantMark("not looked at since", "d-a", pagedata.MarkUnknown)
+			c.look = look
+			c.step(time.Second, false)
+			c.wantMark("looked at again", "d-a", pagedata.MarkWorking)
+		})
+	}
+}
+
+// A session that goes idle while a slow look is out counts as idle from then at
+// the earliest, and not from when the look began.
+func TestIdleDuringASlowLook(t *testing.T) {
+	c := newMarking(t, "/ws:a")
+	c.says(1, "s-a", busyRecord)
+	c.step(3*time.Second, false)
+	release := hangAt(c.clocked, c.HarnessHome)
+	c.stepWith("the harness", 7*time.Second)
+	c.says(1, "s-a", idleRecord)
+	c.stepWith("the harness", 500*time.Millisecond)
+	release()
+	c.settle()
+	c.wantMark("as the look comes back", "d-a", pagedata.MarkWorking)
+	c.step(time.Second, false)
+	c.wantMark("at the next look", "d-a", pagedata.MarkWorking)
+	c.step(marks.IdleSettle, false)
+	c.wantMark("once it settled", "d-a", pagedata.MarkYourTurn)
 }
 
 // An entry a listing writes again keeps its mark and what bunki knows of its

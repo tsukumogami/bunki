@@ -166,24 +166,46 @@ takes the answer and the conversation gets an `allowed` or `denied` line for a
 request already answered in the terminal (measured). When no reading catches the
 session out of `waiting` between the two requests, the old card can be answered
 the same way, and the next request, closed unanswered, doesn't replace it.
-Closing either case needs a record that names the request. Two misses in a row
-with no permission wait, an unreadable reading counting, close the card and the
-hook's connection unanswered.
+Closing either case needs a record that names the request. Two readings in a
+row with no permission wait close the card and the hook's connection unanswered.
+
+A reading that couldn't tell the session's status, one marked `unknown`, says
+nothing to the table (`marks.WhenRead`): for a request and a question alike it
+doesn't count toward closing and doesn't start the count again, whether a page or
+the watch loop read it. So a request answered in its terminal while the status
+stays unreadable keeps its card until its hook goes or the 45 minutes run out,
+and the card takes an answer in that time, for a request that's already settled
+(bunki#348 made longer). `unknown` is more than a failed read: the whole
+`sessions` folder can't be listed, a status word or a `waitingFor` bunki doesn't
+know, two records for one session, or no record and no word from niwa on whether
+the session exists. It can last: while any one record there can't be read,
+every session without one of its own is `unknown`, a session that has ended among them.
+Its request then goes with its hook's connection.
 
 Two readings were meant to be a page's refresh apart, 5 seconds. The watch loop
 looks once a second, and two of its looks could close a request that's still
-open, when its record is out of `waiting`, or can't be read, for a moment. So the
+open, when its record is out of `waiting` for a moment. So the
 loop picks which readings it hands on (`handOn` in
 `core/internal/watch/status.go`): a permission wait at once, and one without it
 only after 5 seconds of looks that all lacked it (`lullLasts`, which goes with
 the page's `POLL_MS`). The 5 seconds start again at each wait and with each new
-request. For a question, any reading that isn't out of `waiting` goes on at once,
-since that's what keeps one open. A request answered in its terminal so closes
-about 6 to 7 seconds later with no window open; a page's own readings count
-beside the loop's, as they always did, and with a page alone it's 5 to 10. When a
-page's reading catches the record out for a moment, answers are refused until the
-next reading that sees the wait, which is the loop's next look. The loop never
-calls `Viewed`, so it keeps no question held.
+request. The time from a look that couldn't read the record to the next that could
+is left out of them. A record that can't be read stands for one look in the marks,
+and that look counts as unreadable here too (`StatusRecord.Torn`). For a question,
+any reading that isn't out of `waiting` goes on at once, since that's what keeps
+one open. A request answered in its terminal so closes
+about 6 to 9 seconds later with no window open: the 5 seconds and `ReadingGap`
+are whole looks, so a look a hair early costs one more at each. A page's own
+readings count beside the loop's, as they always did. With one window that reads
+every 5 seconds it's 5 to 7, up to 8 when a refresh comes late; with a page alone
+it was 5 to 10. An answer from the page can still be taken until the first
+counted reading out of `waiting`: about 5 seconds after the one in the terminal,
+or up to 7 when the refresh is late. When a page's reading catches the record
+missing or out of `waiting` for a moment, answers are refused until the next
+reading that sees the wait, which is the loop's next look. A record that reads
+fine but shows no wait for that long, while its request still stands, closes it
+sooner and more surely than a page alone did, which needed two refreshes to fall
+in that time. The loop never calls `Viewed`, so it keeps no question held.
 
 A second connection for a held session is closed
 unanswered unless a counted reading has seen the held request's session out of
