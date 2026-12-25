@@ -177,7 +177,7 @@ Words used below:
 - **R8. A look behind the lines.** While a window is open, bunki compares about
   once a minute the change times of koto's session files with those of the look
   before. It starts no program for that and opens no file. When something changed
-  that no line accounts for, bunki asks koto once, for the tree or the
+  that no read has seen since, bunki asks koto once, for the tree or the
   conversation it belongs to and for no other. A missed line on this computer so
   costs at most about a minute, for every change that moves such a file. Known
   Limitations names those that don't.
@@ -281,7 +281,7 @@ assumes until that's settled.
   which passes every check the repository has then. What needs nothing from koto
   goes first. The record's timers stop while bunki hears in a change of its own,
   after the lines have been followed beside them in daily use for at least a day
-  with no change found that lacked a line.
+  with no change made on that computer found that lacked a line.
 - **R24. Earlier bounds are amended.** The documents that set a cycle or a 10
   second bound for questions and steps say what replaced it.
 - **R25. niwa runs on signs alone.** bunki runs niwa's listing, and its read of who
@@ -421,8 +421,7 @@ one records how long the read took.
   it on the page and makes bunki open no other file.
 - [ ] AC21 (R23, R24). Every pull request of this work passes the repository's
   checks when it's merged. The one that stops the timers says on which day or days, at least
-  one whole day, the lines were followed beside them, and that no change without a
-  line was found in that time. The part that needs nothing from koto was merged
+  one whole day, the lines were followed beside them, and that no change made on that computer without a line was found in that time. The part that needs nothing from koto was merged
   before any that does.
   The requirements for questions and for the step line each say which of their
   bounds this feature replaced.
@@ -490,6 +489,8 @@ one records how long the read took.
 - A change that niwa makes without moving a file bunki looks at, or one bunki
   misses, comes in with the next listing: at the next sign, with Refresh, or after
   a sleep. R8's look doesn't cover niwa.
+- When a workflow was last active also moves with a context write, which leaves no
+  line. That time on the step line may be about a minute behind.
 - A mode set with niwa in a workspace where koto keeps the mode shows only once
   koto has been told, which today can be long after the command.
 - A question's read covers the whole tree. On a store where that takes longer than

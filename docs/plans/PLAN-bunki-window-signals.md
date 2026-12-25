@@ -183,24 +183,27 @@ step 2 in a koto that can be tested against.
   open no line and no look does. The same number of
   lines of an unknown kind, or that aren't JSON, read no tree and no conversation more than 3
   times, and each at least once after the last line. 100 lines about sessions made read no
-  conversation more than 3 times.
+  conversation more than 3 times, and each at least once after the last line. A workflow started 1
+  second after another session was made is in the record within 5 seconds plus the read.
 - [ ] A question raised, one answered and a step taken with no line are each in the record within
   70 seconds, with one read, of that tree or conversation. So is an answer given from a session no
   window shows, and one given from another shown tree, and a question raised with no line in a
   session that then takes a step with one.
 - [ ] A question or a step with a line starts no second read at the next look, also when the line
   comes up to 10 seconds after the file moved. A question with no line, raised in a session that had
-  one with a line since the look before, is still found within 70 seconds. A folder that moved with no changed
+  one with a line since the look before, is still found within 70 seconds. So is a
+  question a day old in a session that's linked into a shown tree with no line. A folder that moved with no changed
   answer starts at most one read. This also holds on a store a released koto wrote, so the test
   fails when koto moves its files.
 - [ ] With a koto that has both parts, a changed answer with no line sets `late` in the `hearing`
   entry, and it goes 30 minutes after the last such answer. A file that moved with the same answer
-  doesn't set it, nor does a koto with the first part alone. Changes with a line are still in the
+  doesn't set it, nor does a koto with the first part alone, nor a
+  context write that moves only the time a workflow was last active. Changes with a line are still in the
   record within 2 seconds meanwhile.
 - [ ] A start, a clock jump of 6 seconds forward or back and the file being cut, removed or put back
   each read what's shown once, and a file that's cut again and again no more than once in 5 seconds. A jump of 4 seconds reads nothing. A half-written line waits for its end.
 - [ ] An older koto at start, or put in place later, and a file that can't be read, that others may write, or that
-  has a link, a folder or a pipe in its place, are each in the record's `hearing` entry within 5 seconds with
+  has a link, a folder or a pipe in its place, or a place koto gives outside its own home, are each in the record's `hearing` entry within 5 seconds with
   their cause, and the timers go on. Putting it back clears the entry within 5 seconds, after a
   read of what's shown has answered.
 - [ ] A line whose session name holds a slash, a newline, a control character or 10,000 letters
@@ -210,7 +213,7 @@ step 2 in a koto that can be tested against.
   under 1% of one core, averaged over two minutes.
 - [ ] The pull request links koto#1310 and says where its shape was settled.
 - [ ] bunki-core's log counts, by kind and with no name or text, each answer a timer found changed
-  that no line accounted for.
+  that no line accounted for. A new time of last activity alone isn't counted.
 - [ ] With the koto of step 2 in a throwaway home, the time from the command's return to the
   record's commit is measured and written in the pull request with koto's own share of it, for a
   tree with one open question and for one with 40, in a store of at least 1,000 sessions. It's
@@ -264,12 +267,13 @@ older koto on the search path, see the words, put the newer koto there, and see 
 
 **Goal**: While bunki hears, the record's timers for questions and steps stand still, and the
 window is as current as before. Repository: tsukumogami/bunki. It waits for a koto release with
-step 2, for steps 3 and 4 in a bunki in daily use for at least one whole day in which the count of
-step 3 stayed at zero, and for record step 21, which removes the page's own polling.
+step 2, for steps 3 and 4 in a bunki in daily use for at least one whole day in which the count of step 3 stayed at zero
+for changes made on that computer, and for record step 21, which removes the page's own polling.
 
 **Acceptance Criteria**:
 
-- [ ] The pull request names the day or days and gives the count, which is zero, and links koto#1310.
+- [ ] The pull request names the day or days and gives the count, and links koto#1310. The count
+  is zero but for changes the pull request lists one by one as fetched from another computer.
 - [ ] With 20 sessions listed, 10 stopped and 5 of those waiting, two conversations open and two
   questions shown, ten minutes in which nothing changes start no koto and no niwa at all.
 - [ ] With an older koto the timers run as before this feature. They stop within 5 seconds of

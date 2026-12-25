@@ -311,11 +311,14 @@ never listed ends here.
 Nothing is opened and no program starts. `decisions` and `aimed` lead to the tree's
 questions, a log to the steps of the open conversation that has the session. bunki waits
 10 seconds after it saw the move, for a line that comes late and the read it sets off. If
-a read of that tree or conversation began after the file's change time, it has seen the
-change, and nothing more is needed. If none did, one is marked. So the net compares files
+a read of that tree or conversation began after the file's change time and answered, it
+has seen the change, and nothing more is needed; a read that failed has a retry of its own. If none did, one is marked. So the net compares files
 with reads and not with lines: a line about something else, one that came before a second
 change, or one that was dropped can't hide a change. koto also moves a session's log for a
-link, which may cost one read of steps. A session that can't be placed marks nothing.
+link, which may cost one read of steps. A session
+that's new or whose folder moved, and that the net places in a tree whose last answer
+doesn't list it, marks that tree once whatever its files' times: an old question may only now
+belong there. A session that can't be placed marks nothing.
 
 On a made-up store, one pass of three looks a session took about 1.4 ms for 300
 sessions, 8 ms for 1,000 and 35 ms for 3,000. Once a minute, the largest is 0.06% of
@@ -358,8 +361,8 @@ that part is assumed, and is to be said on koto#1310. A koto that refuses the co
 `no_koto` and is tried again every 5 seconds, so that bunki hears within 5 seconds of koto
 being back. That's one quick command, and only while deaf.
 
-The place is taken only when it's a clean absolute path inside the koto home whose
-sessions folder the same answer gives. Any other is the cause `place`.
+The place is taken only when it's a clean absolute path inside the koto home
+the same answer gives as `root`. Any other is the cause `place`.
 
 The file is checked from its stat at each look: a regular file, of this person,
 written by nobody else. Anything else that exists there, or one that can't be opened,
@@ -375,6 +378,11 @@ minutes from the last such answer, if the koto bunki runs has the second part. B
 that, moves and imports by a current koto leave no line either. A change that a mere read
 fetched from a shared store never has one, and bunki can't tell it from an older koto's.
 So the sentence names both.
+
+What counts as changed, here and in the count of Decision 6, is a question, a wait, or a
+workflow's start, state, step or history. When a workflow was last active doesn't count:
+koto moves that time for a context write too, which leaves no line and isn't a step. The
+step line's last activity may so be up to about 70 seconds behind.
 
 #### Alternatives Considered
 
