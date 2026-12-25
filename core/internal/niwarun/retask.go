@@ -128,13 +128,15 @@ func (r Runner) RetaskInterrupt(ctx context.Context, dir string, target Target, 
 	})
 }
 
-// retask runs one retask invocation and reads its answer.
+// retask runs one retask invocation and reads its answer. One that says the
+// message was delivered counts also when the run was cut short (see ifWhole).
 func (r Runner) retask(ctx context.Context, inv invocation) Answer {
+	inv.keepCutShort = true
 	res, err := r.run(ctx, inv)
 	if err != nil {
 		return Answer{Outcome: Unreadable}
 	}
-	return readRetask(res)
+	return res.ifWhole(readRetask(res), Delivered)
 }
 
 // readRetask reads a retask run's output: a niwa.retask/v1 document on exit

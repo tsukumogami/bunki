@@ -270,6 +270,17 @@ test("a send that didn't go keeps the Interrupt choice with the text, for a retr
   await act(() => root.unmount());
 });
 
+test("a send bunki turned away because it couldn't read the session list says it wasn't sent and keeps the text", async () => {
+  const { container, root } = await render(
+    <MessageBox taskId="d1" fetchFn={async () => reply(503, { reason: "sessions-unreadable" })} mark="your_turn" />,
+  );
+  await sendFrom(container, "stop and look at the logs");
+  assert.ok(container.textContent.includes("bunki didn't send this message."), container.textContent);
+  assert.ok(!container.textContent.includes("no longer"), container.textContent);
+  assert.equal(Reflect.get(textarea(container), "value"), "stop and look at the logs");
+  await act(() => root.unmount());
+});
+
 // A choice belongs to the mark it was made under (bunki#44): the same radio
 // means interrupting while Working and declining while Waiting. Each case ends
 // on a mark that offers the choice, since only there does a send show that it

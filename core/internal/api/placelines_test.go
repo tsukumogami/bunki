@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -194,6 +195,77 @@ func TestPlaceLinesWithCallsBeforeTheWindow(t *testing.T) {
 			}
 			if got != c.want || n != 2 {
 				t.Fatalf("got %q counting %d calls, want %q counting 2", got, n, c.want)
+			}
+		})
+	}
+}
+
+// Where no line of the record was left out that could hold a line's call, the
+// items are these bytes, whatever was left out elsewhere: in another turn, or
+// after a message written since the request.
+func TestPlaceLinesKeepsTheItemsBytes(t *testing.T) {
+	at := func(s int) time.Time { return time.Date(2026, 11, 30, 10, 0, s, 0, time.UTC) }
+	item := func(id, kind string, s int) pagedata.Item {
+		it := pagedata.Item{ID: id, Kind: kind}
+		if s > 0 {
+			it.Time = at(s).Format(time.RFC3339Nano)
+		}
+		return it
+	}
+	line := func(id string, s int) pagedata.Item {
+		l := item(id, pagedata.KindPermission, s)
+		l.Tool, l.Text, l.Outcome = "Bash", "make "+id, pagedata.OutcomeAllowed
+		return l
+	}
+	burst := pagedata.Item{ID: "a", Kind: pagedata.KindBurst, Calls: 4, Tools: []string{"Bash", "Read"}}
+	call := func(id, tool, input string) transcript.Call {
+		return transcript.Call{Burst: "a", ID: id, Tool: tool, Input: input, At: at(11)}
+	}
+	calls := []transcript.Call{{Tool: "Bash", Input: "v", At: at(1)}, call("a", "Bash", "x"), call("b", "Read", "r"), call("c", "Bash", "y"), call("d", "Bash", "y")}
+	lines := []pagedata.Item{line("l1", 15), line("l2", 16), line("l3", 17), line("l4", 31)}
+	asked := map[string]permreq.Asked{
+		"l1": {At: at(12), Input: "x"}, // a's
+		"l2": {At: at(13), Input: "y"}, // c's or d's
+		"l3": {At: at(14), Input: "v"}, // a call's from before the items
+		"l4": {At: at(30), Input: "z"}, // no call's
+	}
+	prompt, message := item("p1", pagedata.KindPrompt, 10), item("m1", pagedata.KindMessage, 20)
+	first, next, end := item("m0", pagedata.KindMessage, 5), item("p2", pagedata.KindPrompt, 40), item("n", pagedata.KindNoClosing, 0)
+	left := func(id string) pagedata.Item { return item(id, pagedata.KindOmitted, 0) }
+
+	const (
+		// The line of the call from before the items, and the item it's ahead of.
+		opening = `{"id":"l3","kind":"permission","time":"2026-11-30T10:00:17Z","text":"(call not identified) make l3","tool":"Bash","outcome":"allowed"},` +
+			`{"id":"m0","kind":"message","time":"2026-11-30T10:00:05Z"},`
+		turn = `{"id":"p1","kind":"prompt","time":"2026-11-30T10:00:10Z"},` +
+			`{"id":"a","kind":"burst","calls":1,"tools":["Bash"]},` +
+			`{"id":"l1","kind":"permission","time":"2026-11-30T10:00:15Z","text":"make l1","tool":"Bash","outcome":"allowed"},` +
+			`{"id":"b","kind":"burst","calls":3,"tools":["Read","Bash"]},` +
+			`{"id":"l2","kind":"permission","time":"2026-11-30T10:00:16Z","text":"make l2","tool":"Bash","outcome":"allowed"},` +
+			`{"id":"m1","kind":"message","time":"2026-11-30T10:00:20Z"},`
+		after = `{"id":"l4","kind":"permission","time":"2026-11-30T10:00:31Z","text":"make l4","tool":"Bash","outcome":"allowed"},` +
+			`{"id":"p2","kind":"prompt","time":"2026-11-30T10:00:40Z"},`
+	)
+	for name, c := range map[string]struct {
+		items []pagedata.Item
+		want  string
+	}{
+		"nothing left out": {
+			[]pagedata.Item{first, prompt, burst, message, next, end},
+			`[` + opening + turn + after + `{"id":"n","kind":"no_closing"}]`,
+		},
+		"in other turns, and after a later message": {
+			[]pagedata.Item{first, left("o0"), prompt, burst, message, left("o1"), next, left("o2")},
+			`[` + opening + `{"id":"o0","kind":"omitted"},` + turn + `{"id":"o1","kind":"omitted"},` + after + `{"id":"o2","kind":"omitted"}]`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := json.Marshal(placeLines(c.items, lines, calls, asked))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != c.want {
+				t.Fatalf("the items are\n%s\nwant\n%s", got, c.want)
 			}
 		})
 	}

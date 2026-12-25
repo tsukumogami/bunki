@@ -352,19 +352,8 @@ func TestEndToEnd(t *testing.T) {
 	// session, and bunki drops its card.
 	t.Run("hook on SIGTERM", func(t *testing.T) {
 		c := fixture.Client{Base: base, Origin: origin, Credential: cred}
-		pointer, err := os.ReadFile(filepath.Join(l.DataDir(), "hook-path"))
-		if err != nil {
+		if err := checkHookPath(l.DataDir(), bin); err != nil {
 			t.Fatal(err)
-		}
-		want, err := filepath.EvalSymlinks(bin)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want, err = filepath.Abs(want); err != nil {
-			t.Fatal(err)
-		}
-		if string(pointer) != want {
-			t.Fatalf("hook-path names %q, want the running bunki-core %q", pointer, want)
 		}
 		hook := exec.Command(bin, "hook")
 		hook.Dir = l.DataDir()
@@ -1516,6 +1505,35 @@ func TestStopTimeoutMatchesDesktop(t *testing.T) {
 	if got := time.Duration(ms) * time.Millisecond; got != stopTimeout {
 		t.Errorf("STOP_TIMEOUT_MS is %v, stopTimeout %v; change them together", got, stopTimeout)
 	}
+}
+
+// checkHookPath checks that hook-path in dataDir names bin, the running
+// bunki-core, by an absolute path. Both are resolved first: on macOS
+// os.Executable, which hook-path comes from, keeps the symlinks in the path
+// the program was started by, and on Linux it doesn't.
+func checkHookPath(dataDir, bin string) error {
+	pointer, err := os.ReadFile(filepath.Join(dataDir, "hook-path"))
+	if err != nil {
+		return err
+	}
+	want, err := filepath.EvalSymlinks(bin)
+	if err != nil {
+		return err
+	}
+	if want, err = filepath.Abs(want); err != nil {
+		return err
+	}
+	if !filepath.IsAbs(string(pointer)) {
+		return fmt.Errorf("hook-path names %q, want the absolute path of the running bunki-core %q", pointer, want)
+	}
+	got, err := filepath.EvalSymlinks(string(pointer))
+	if err != nil {
+		return fmt.Errorf("hook-path names %q, want the running bunki-core %q: %w", pointer, want, err)
+	}
+	if got != want {
+		return fmt.Errorf("hook-path names %q, want the running bunki-core %q", pointer, want)
+	}
+	return nil
 }
 
 // startCore starts bin on l with --exit-with-stdin in a process group of its
