@@ -270,6 +270,23 @@ func TestStartCarriesNiwasWarnings(t *testing.T) {
 	}
 }
 
+// A start whose warnings were cut short says so, also when none was read, and
+// runs one dispatch only.
+func TestStartSaysItsWarningsWereCutShort(t *testing.T) {
+	st := &starter{
+		workspaces: []niwarun.Workspace{{Name: "w", Root: "/w"}},
+		answer:     niwarun.Answer{Outcome: niwarun.Started, ID: "d1"},
+		warnings:   niwarun.Warnings{CutShort: true},
+	}
+	rec := postStart(t, startServer(st, niwarun.VersionReady), `{"workspace":"/w","run_as":"plain","text":"x"}`)
+	if got, want := strings.TrimSpace(rec.Body.String()), `{"result":"started","declined":[],"id":"d1","warnings_cut_short":true}`; got != want {
+		t.Fatalf("a start with its warnings cut short answers %s, want %s", got, want)
+	}
+	if len(st.dispatches) != 1 {
+		t.Fatalf("%d dispatches, want 1", len(st.dispatches))
+	}
+}
+
 // versionReader is a version reading that counts how often it was doubted.
 type versionReader struct {
 	niwarun.Version
