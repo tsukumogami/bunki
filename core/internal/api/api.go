@@ -573,7 +573,9 @@ func (s *Server) findListed(w http.ResponseWriter, r *http.Request) (tasks.Task,
 }
 
 // findIn finds the listed task the request's path names in read, which is nil
-// when the request ended before the listing did.
+// when the request ended before the listing did. It answers 404 after a failed
+// listing too, on purpose: most of its routes use a 503 for "busy, ask again",
+// so the page would have a failing niwa list its sessions once more each time.
 func (s *Server) findIn(w http.ResponseWriter, r *http.Request, read *watch.Listing) (tasks.Task, []tasks.Task, bool) {
 	found, _, _, ok := s.listFrom(read)
 	if !ok {
