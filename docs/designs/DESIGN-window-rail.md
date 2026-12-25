@@ -8,7 +8,25 @@ problem: |
   no rule for how a control answers. Those parts are also being moved from
   timers to the window store, so the new look has to land in an order that
   never puts a new surface on a part still fed by timers.
+decision: |
+  One pure function works out the frame's shape from the window's width and a
+  choice stored for each workspace: the list, a bar of icons in its place, or
+  the list laid over the conversation. One derived set of sessions waiting on
+  the person feeds the rows, the count and the badges, and the questions
+  themselves move from the list to a screen the count opens. One guard drops
+  presses on what moved or arrived. The desktop app keeps each window's size and
+  place in the record it already writes. Type and pointer answers change first,
+  the panel once the list draws from the window store, and the raised sheet once
+  the conversation does.
+rationale: |
+  Questions leaving the list is what keeps rows to one line and still, and a
+  count needs a screen to open in any case. A stylesheet alone can't fold a list
+  whose width the person drags, and counting questions can't be checked against
+  the rows. Keeping the new surfaces until each part draws from the store costs
+  a flat main area for a few steps, and in return no step puts a new look on a
+  part that is about to be rebuilt.
 upstream: docs/prds/PRD-window-rail.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: a window that reads at a glance
@@ -118,10 +136,16 @@ over the conversation need the same promise.
 #### Chosen: one guard round the frame
 
 `ui/src/settle.tsx` wraps the frame's parts, not the cards. After each redraw or
-resize it compares where each guarded element is within its own scrolling area.
-One that moved or arrived at the pointer or the focus is stamped, and a click or
-key press on it within 700 milliseconds is dropped. The person's own scrolling
-changes no place within the area, so it stamps nothing.
+resize it compares where each guarded element is on the screen, less what the
+person scrolled. One that moved or arrived at the pointer or the focus is
+stamped, and a click or key press on it within 700 milliseconds is dropped. A
+move of a whole area counts, and so does scrolling the page did itself.
+
+The list laid over the conversation also hides things that then come back under
+the pointer, a card's buttons among them, which have long stopped moving. So a
+clear layer lies between that list and the main area. It takes the press that
+puts the list away, and goes on taking presses for 700 milliseconds after the
+list has gone, however it went.
 
 #### Alternatives Considered
 
@@ -191,8 +215,9 @@ press more than today when the list is open.
 
 ### The frame
 
-`Frame.tsx` lays out: a 44-pixel title bar, the setup band's row as today, then a
-left column, the main area and an optional pane.
+`Frame.tsx` lays out a 44-pixel title bar, and under it a left column, the main
+area and an optional pane. The setup band moves to the top of the main area, so
+the left column always starts right under the title bar.
 
 | Part | Size |
 |------|------|
@@ -203,15 +228,17 @@ left column, the main area and an optional pane.
 | Window | 480 by 320 at least, as today |
 
 `frameOf` folds the pane first, then the list, when the main area would be under
-400, and brings each back when there's room unless the person had folded it. In
-a 480-wide window the main area is 392 beside the bar, so its text has 360 with
-16 on each side. The pane argument is there from the start and is absent in the
+400, and brings each back when there's room unless the person had folded it. An
+8-pixel gutter at the window's right edge comes off first. In a 480-wide window
+the main area is then 392 beside the bar, under 400 because nothing is left to
+fold, and its text has 360 with 16 on each side. The pane argument is there from the start and is absent in the
 page; a test passes a stand-in (R19).
 
 The person's choice is `bunki.frame` in `localStorage`: `{v: 1, roots: {<root>:
 {folded, width, paneOpen}}}`, for the 20 workspaces used last. A value that
-doesn't read gives the default. Two windows never show one workspace, so nothing
-else writes a root's entry.
+doesn't read gives the default. The value is read again before each write and
+only the window's own root is changed. Two windows on one workspace each keep
+their shape while open, and the last to change it is what's remembered.
 
 Unfolding without room lays the list over the main area, with a shadow, and
 picking a session or menu item, pressing outside or Escape puts it away. Escape
@@ -234,8 +261,9 @@ follow the panel's.
 
 - **Waiting** is the full list: a heading per top session, then its questions and
   permission requests in today's words, with today's card, hand-off notice and
-  stop marks, then the sentences for reads that failed. Entries keep the order
-  they had when the screen opened; new ones go to the end.
+  stop marks, then the sentences for reads that failed. While the first read is
+  still going it draws what has been read, with a line that the rest is coming.
+  Entries keep the order they had when the screen opened; new ones go to the end.
 - **Overview** has In progress, Replied (with each session's closing line) and
   Needs a look, then the troubles. While the list is folded it has a search field
   over every session.
@@ -249,11 +277,13 @@ Flat; the rows; and a foot for notices (connection lost, sources that can't be
 read, held messages, notifications off). The foot is outside the rows'
 scrolling area, takes at most 80 pixels and scrolls inside, so a
 notice arriving moves no row. At 1200 by 800 that leaves room for 17 rows with
-no notice and 15 with one.
+no notice and 15 with one. In a window under 480 high the list scrolls as a
+whole under its first row, foot included, so every part can be reached.
 
 The bar has six icons of 72 by 52 with 12-pixel words: New, Waiting, Chat,
-Overview, Workspaces, Find. Icons only set the screen. Overview carries a mark
-while the foot would have a notice.
+Overview, Workspaces, Find, which scroll under the unfold button when the window
+is too low for them. Icons only set the screen. Overview carries a mark while
+the foot would have a notice.
 
 Chat returns to the conversation last open. Its badge counts how often that
 session has gone from Working to a stopped state since the person left it, as
@@ -265,8 +295,8 @@ the page saw it; a reload starts again from none.
 with branch lines. A folded branch keeps today's `+n` and its count of stuck
 sessions. Rows keep today's order, which no question changes. One row is a Tab
 stop; Up, Down, Home and End move, Enter opens, Left and Right fold and unfold a
-branch. A card beside the row, after 500 milliseconds or on keyboard focus,
-takes no presses and holds the full name, state, age, who started it, what it
+branch. A card beside the row, after 500 milliseconds or on keyboard focus, has
+nothing to press, swallows a press that lands on it, and holds the full name, state, age, who started it, what it
 waits for, and its workspace in Flat.
 
 | Word | Shape | When |
@@ -275,13 +305,14 @@ waits for, and its workspace in Flat.
 | Stuck | triangle | today's Unarmed |
 | Replied | blue speech bubble | today's Your turn, outside the waiting set |
 | Working | turning ring | as today |
-| Will resume | ring with a hand | today's Waiting |
+| Will resume | ring with a hand | today's Waiting, and a session whose wait is on a question counted for another |
 | Not running | hollow circle | as today |
 | Can't tell | dotted circle | today's Unknown, and refusals that don't say why |
 | Session gone | dashed circle with a slash | gone, and refusals saying a part of it is gone |
 
-The first row that holds wins, but while the connection is lost every row says
-Can't tell. The reason behind a refusal moves to the card and the conversation.
+The first row that holds wins, except that a session that's gone or refused takes
+only the last two, as today, and that while the connection is lost every row
+says Can't tell. The reason behind a refusal moves to the card and the conversation.
 
 ### The count
 
@@ -295,12 +326,16 @@ interface Waiting {
 
 A harness wait counts its own session. A need counts the listed session that
 raised it, or its top session when that one isn't listed or is gone. A wait
-merged with a need counts once. `text` ends in a plus whenever the band's state
-isn't `read`: a tree failed or was partly read, is still being read, or its
-answer is old. `why` carries the sentence each case has today, and the count's
-accessible name includes it. While the connection is lost there's no number, and
+merged with a need counts once.
+
+`needsBand` drops a tree with no open item, and says nothing in its state when
+only the needs from before a session was continued can't be read. So it gains a
+list of the top sessions whose read failed, was partial in either way, hasn't
+come yet or is old, whether they have items or not. `text` ends in a plus
+whenever that list isn't empty. `why` has one sentence for each kind, naming its
+sessions, and the count's accessible name includes them. While the connection is lost there's no number, and
 the lost line says so. `needsBand` stays the only place that decides what is
-open; `waiting.ts` only reads it.
+open and what was read; `waiting.ts` only reads it.
 
 ### Finding and keys
 
@@ -356,8 +391,9 @@ numbers within bounds, for the 20 workspaces used last, whether their windows
 are open or not. `openWindow` takes a place. `fitPlace(place, areas)` keeps the
 size within the display that holds most of the window, moves it wholly onto that
 display, and centres it on the first display when none does. The app writes
-places half a second after a move or resize ends and when a window closes, from
-the window's unmaximized bounds. Where the system doesn't tell an app its
+places half a second after a move or resize ends, and on a window's `close`
+event, since its bounds can't be read once it has closed. It takes the
+unmaximized bounds. Where the system doesn't tell an app its
 window's place, or let it set one, as under Wayland, only the size comes back.
 
 ### The removal question
@@ -373,11 +409,13 @@ the question clear of a double-click stays (`remove-cover`).
 1. **Sizes, typeface, contrast and answers** on today's surfaces. No store, no
    layout change.
 2. **The window's size and place**, in the desktop app alone. No store.
-3. **The count, the Waiting screen, Overview and the state words.** After the
-   window store's step 16 is on `main` with its checks passed, above all the one
-   that a stop changes its own row in one redraw and moves no other row.
+3. **The count, the Waiting screen, Overview and the state words**, with the
+   `Screen` value and the guard over rows and entries. The words keep the rail's
+   own inks until step 4. After the window store's step 16 is on `main` with its
+   checks passed, above all the one that a stop changes its own row in one redraw
+   and moves no other row.
 4. **The frame**: panel colours, title bar, folding list, icon bar, what's
-   remembered. After 3.
+   remembered, and the guard over the list laid over the conversation. After 3.
 5. **One-line rows, search and keys.** After 4.
 6. **The sheet, the removal question and the finish.** After 5 and the window
    store's step 17.
@@ -396,18 +434,22 @@ inside those limits.
 - **A press that answers something else.** Allowing a permission request by
   accident is the worst outcome here. The Waiting screen shows the same card
   under the same `CardPlace`, which this work doesn't edit, and entries around it
-  keep their order. The card's own tests run against the new screen too. The
-  guard covers what isn't a card. It only ever drops presses, so a fault in it
-  can lose a press but not send one.
+  keep their order. The card's own tests run against the new screen too. A still
+  card under the list laid over it would be live the moment that list went, so
+  the clear layer takes those presses. Its tests press twice on the open
+  session's row, and once outside the list on a card's button. The guard covers
+  what isn't a card. It never sends a press, and a move it misses leaves a press
+  as unguarded as today.
 - **A count that hides a request.** A count that reads clean while a session's
-  request went unread would leave that session stopped. The plus sign, its
-  sentence and the rule that the count reads the same set as the rows cover it,
-  with tests for a failed, partial, first and old read.
+  request went unread would leave that session stopped. The plus sign and its
+  sentences cover it, with tests for a failed, partial, first and old read and
+  for needs from before a session was continued, each with and without an item.
 - **Text from sessions.** Names and questions are drawn as text by React, as
   today, on rows, cards, hover text and labels. The search compares strings and
   builds no pattern from what's typed.
 - **Stored values.** `localStorage` and `windows.json` get numbers, flags and
-  workspace paths, which both already hold. A stored value is read field by
+  workspace paths. Both already hold paths, but now also those of up to 20
+  workspaces whose windows are closed. A stored value is read field by
   field, with bounds, and one that doesn't fit gives the default. `windows.json`
   stays readable by its owner alone. Neither gets a name or a word a session
   wrote, or what was searched for.
