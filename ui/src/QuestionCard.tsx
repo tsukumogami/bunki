@@ -21,7 +21,8 @@ export const IN_TERMINAL = "This question can't be answered here. Answer it in t
 export const SENT = "Your answer was sent.";
 export const DISMISSED = "Question closed here with no answer sent. If the session has a terminal, the question still waits there.";
 export const NOT_CHOSEN = "Nothing was sent: bunki found no answer in that. The question still waits, so choose again.";
-export const OVER = "Nothing was sent this time: this question is already over.";
+// OVER is for a question that ended, or that bunki has left to the session.
+export const OVER = "Nothing was sent this time: this question can't be answered here any more.";
 export const NOT_DELIVERED = "Nothing was sent: bunki couldn't reach the session.";
 export const UNLISTED = "Nothing was sent: this session is no longer listed.";
 export const UNSURE = "bunki isn't responding, so this page can't tell whether that was sent. Try again if the question still shows.";
