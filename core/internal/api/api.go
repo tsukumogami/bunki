@@ -38,9 +38,12 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
-// ConversationSlots is how many conversation requests may be in flight at
-// once. A conversation request that finds every slot taken gets 503 at once
-// instead of queueing. The task list has no slots: at most one read of it,
+// ConversationSlots is how many conversation reads may be in flight at once,
+// those of requests and those of the watch loop, closing messages included,
+// taken together. A conversation request that finds every slot taken gets 503 at
+// once instead of queueing, though no other request may be in flight; the loop
+// waits for one, and gives a slot back when its read takes 10 seconds. The task
+// list has no slots: at most one read of it,
 // and so one niwa run, is in flight at a time, and a request that needs the
 // list while a read is in flight waits for that read's result, or for the next
 // one's when that read is thrown away (package watch).

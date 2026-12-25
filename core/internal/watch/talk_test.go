@@ -652,6 +652,108 @@ func TestAConversationThatNeverAnswered(t *testing.T) {
 	c.wantTexts("once it answered", "d-a", "Tidy up.")
 }
 
+// A conversation there's no room to read says so too, after 10 seconds: one
+// opened again with as many of its reads out as may be, and one opened while
+// others have both places.
+func TestAConversationThatCantBeReadYet(t *testing.T) {
+	for _, how := range []string{"its own reads hang", "others have the places"} {
+		t.Run(how, func(t *testing.T) {
+			c := newTalking(t, "/ws:a")
+			text := asked("s-a", "p1", "Tidy up.")
+			c.writes("s-a", text)
+			c.run(time.Second)
+			var free func()
+			var hung []string
+			if how == "its own reads hang" {
+				hung = []string{"d-a"}
+				var releases []func()
+				c.open("d-a")
+				for i := range maxStuck {
+					text += says("s-a", fmt.Sprintf("m%d", i), "More.")
+					c.writes("s-a", text)
+					releases = append(releases, c.holds("talk d-a"))
+					c.run(11*time.Second, hung...)
+				}
+				c.wantReads("with four that hang", "talk d-a", maxStuck)
+				c.open()
+				c.run(time.Second, hung...)
+				free = func() {
+					for _, release := range releases {
+						release()
+					}
+				}
+			} else {
+				for range cap(c.Talks.Slots) {
+					c.Talks.Slots <- struct{}{}
+				}
+				free = func() {
+					for range cap(c.Talks.Slots) {
+						<-c.Talks.Slots
+					}
+				}
+			}
+			before := c.reads("talk d-a")
+			c.open("d-a")
+			c.run(9*time.Second, hung...)
+			if _, ok := c.store.Get(store.TalkKey("d-a")); ok {
+				t.Error("the conversation has an entry before 10 seconds")
+			}
+			c.run(2*time.Second, hung...)
+			if v, ok := c.store.Get(store.TalkKey("d-a")); !ok {
+				t.Error("after 10 seconds, the conversation has no entry")
+			} else if got := v.(store.Talk); got.Status != pagedata.StatusUnreadable || got.Error != noAnswer {
+				t.Errorf("after 10 seconds, the entry says %q, %q", got.Status, got.Error)
+			}
+			c.wantReads("while there's no room", "talk d-a", before)
+			free()
+			c.run(2 * time.Second)
+			if got := c.talk("d-a"); got.Status != pagedata.StatusOK || got.Error != "" {
+				t.Errorf("once there's room, the entry says %q, %q", got.Status, got.Error)
+			}
+		})
+	}
+}
+
+// A window that asks for an earlier start of a record that can't be read doesn't
+// have it read over and over: it waits out the minute like any other.
+func TestAStartInARecordThatCantBeRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	c := newTalking(t, "/ws:a")
+	c.writes("s-a", long("s-a"))
+	c.open("d-a")
+	c.run(time.Second)
+	was := c.talk("d-a")
+	path := transcript.RecordPath(c.HarnessHome, "/ws/inst", "s-a")
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	before := c.reads("talk d-a")
+	c.asks("d-a", was.Record, 0)
+	// Reads follow one another without a tick, so this waits by the machine's
+	// clock too.
+	for range 8 {
+		c.tick()
+		time.Sleep(20 * time.Millisecond)
+		c.jump(Tick)
+	}
+	// One for the window that came, and one for the file, whose look differs.
+	if n := c.reads("talk d-a") - before; n < 1 || n > 2 {
+		t.Errorf("a record that can't be read was read %d times in two seconds, want once or twice", n)
+	}
+	if got := c.talk("d-a").Status; got != pagedata.StatusUnreadable {
+		t.Errorf("the status is %q, want %q", got, pagedata.StatusUnreadable)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.run(65 * time.Second)
+	if got := c.talk("d-a"); got.Status != pagedata.StatusOK || *got.Start != 0 {
+		t.Errorf("once it can be read, the entry says %q and starts at %v", got.Status, got.Start)
+	}
+}
+
 // A read under way as the machine slept, or as the clock was set, hasn't taken
 // all that time.
 func TestAConversationReadAsTheClockJumps(t *testing.T) {

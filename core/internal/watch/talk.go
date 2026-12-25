@@ -47,9 +47,9 @@ type Ending struct {
 	Ended bool
 }
 
-// noAnswer is the error of an open conversation whose record has given nothing
-// yet and doesn't answer.
-const noAnswer = "the session's record didn't answer in 10 seconds"
+// noAnswer is the error of a conversation that has been open for as long as limit
+// says with nothing read of it.
+const noAnswer = "the conversation couldn't be read in 10 seconds"
 
 // readFailed is the error of a conversation whose read panicked.
 const readFailed = "reading the conversation failed unexpectedly"
@@ -87,12 +87,16 @@ type talk struct {
 	listed bool
 
 	// windows is how many windows have the conversation open, and opening
-	// counts the times it was opened or closed.
+	// counts the times it was opened or closed. opened is when it was opened
+	// last, or when the clock jumped since.
 	windows int
 	opening int
+	opened  time.Time
 
-	// looking is set while a look at the record is out, and lookedAt is when
-	// it began. looked is set once one has come back since the conversation
+	// looking is set while a look at the record is out. lookedAt is when the
+	// last look began. Opening the conversation and a jump of the clock set it
+	// too, since startTalks holds closing messages back for the first look at
+	// an opened one, for limit at most from then. looked is set once one has come back since the conversation
 	// was opened. found is what the last one found, nil for no record, and
 	// lines the permission lines there were then.
 	looking  bool
@@ -199,8 +203,8 @@ type closingRead struct {
 }
 
 // showTalks takes in what windows show now. A conversation is read while a window
-// has it open, and a session's closing message when it stops while a window shows
-// its workspace. The Loop's lock is held.
+// has it open, and a stopped session's closing message once a window shows its
+// workspace. The Loop's lock is held.
 func (l *Loop) showTalks(in store.Interest) {
 	l.talks.interest = in
 	if l.Talks != nil {
@@ -236,7 +240,8 @@ func (l *Loop) openTalks() {
 		case was == 0 && t.windows > 0:
 			t.opening++
 			t.looked, t.want = false, true
-			t.lookedAt = l.now()
+			t.opened = l.now()
+			t.lookedAt = t.opened
 		case t.windows > was && t.value != nil && t.value.Status != pagedata.StatusOK:
 			t.want = true
 		case was > 0 && t.windows == 0:
@@ -310,14 +315,16 @@ func (l *Loop) lookTalks(now time.Time, slow bool) {
 		if r := t.reading; r != nil && now.Sub(r.at) >= limit {
 			t.reading, t.of, t.failed, t.ended = nil, r.of, true, now
 			<-l.Talks.Slots
-			l.noAnswer(t)
 		}
 		open := t.windows > 0
+		if open && t.value == nil && now.Sub(t.opened) >= limit {
+			// Its look or its read hangs, or it can't be read yet: as many
+			// reads are out for it as may be, or others have the slots.
+			t.value = &store.Talk{Status: pagedata.StatusUnreadable, Error: noAnswer}
+			l.commitTalk(t)
+		}
 		switch {
 		case t.looking:
-			if open && now.Sub(t.lookedAt) >= limit {
-				l.noAnswer(t)
-			}
 		case open, slow && t.finish != nil && t.finish.read && !t.finish.got.Ended && l.covered(t.task.Entry.WorkspaceRoot):
 			t.looking, t.lookedAt = true, now
 			stood := 0
@@ -340,16 +347,7 @@ func (l *Loop) talksJumped(now time.Time) {
 		if t.reading != nil {
 			t.reading.at = now
 		}
-		t.lookedAt = now
-	}
-}
-
-// noAnswer has an open conversation with nothing to show say why. One that has
-// an entry keeps it. The Loop's lock is held.
-func (l *Loop) noAnswer(t *talk) {
-	if t.windows > 0 && t.value == nil {
-		t.value = &store.Talk{Status: pagedata.StatusUnreadable, Error: noAnswer}
-		l.commitTalk(t)
+		t.opened, t.lookedAt = now, now
 	}
 }
 
@@ -436,15 +434,12 @@ func (l *Loop) due(t *talk, now time.Time) bool {
 	if t.want || !same(t.of.info, t.found) || t.of.lines != t.lines {
 		return true
 	}
-	if !t.failed {
-		if len(l.asks(t)) > 0 {
-			return true
-		}
-		if t.value != nil && t.value.Status == pagedata.StatusOK {
-			return false
-		}
+	if !t.failed && t.value != nil && t.value.Status == pagedata.StatusOK {
+		return len(l.asks(t)) > 0
 	}
-	// A record can come to be readable with no sign of it at its own path.
+	// A record can come to be readable with no sign of it at its own path. Until
+	// it is, a start that's asked for is no reason to read: no read can answer it,
+	// and each would be followed by another at once.
 	since := now.Sub(t.ended)
 	return since > idleGap || since < -jump
 }

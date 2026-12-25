@@ -293,14 +293,21 @@ two in every case the route's tests read.
 - An open conversation's record is looked at each tick, by one goroutine per
   session that no other look waits for. It's read when the look differs from the
   one before the last read, in size, time or file, when the session's permission
-  lines did, or when it's opened. Don't compare the record's time with when a
-  read began: a line written just after can carry a time from just before.
+  lines did, when it's opened, or when a window asks for an earlier start. One
+  that's missing, can't be read or was given up on is also read once a minute,
+  and a start that's asked for doesn't hurry that. Don't compare the record's
+  time with when a read began: a line written just after can carry a time from
+  just before.
 - The loop and the route share two places for reads (`ConversationSlots`). The
   route answers 503 when both are taken. The loop waits, closing messages behind
-  open conversations, and one closing message at a time.
+  open conversations, and one closing message at a time. A route's read has no
+  time limit, so two that hang keep both places and the loop reads nothing.
 - A read that takes 10 seconds loses its place and counts for nothing once a
   newer one has stood. Four can be out for one session, and then no more start.
   Shutdown doesn't wait for them, since they run no program.
+- A conversation that has been open for 10 seconds with nothing read of it gets
+  an entry that says so, whatever it waits for: a look, a read, a place, or one
+  of its four reads to end.
 - `Talk.record` is another name when the file is another one, got shorter, or
   nothing starts where the entry did. Starts in the old one then count for
   nothing. A file written over in place that's no shorter and has a line at the

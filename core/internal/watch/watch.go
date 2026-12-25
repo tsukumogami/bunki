@@ -1,9 +1,12 @@
 // Package watch notices what changes about the sessions niwa lists and puts it
-// in the store. One Loop looks at files once a second and runs niwa when it's
-// asked to, on a sign that it could answer differently, or a minute after the
-// last run without one. It runs koto for what the stopped sessions some window
-// shows wait for, and for their modes: on a sign, and by the clock to try a
-// failed read again and to read a mode once as a lease of bunki's ends (koto.go).
+// in the store. One Loop looks at files once a second, the records of open
+// conversations four times a second, and runs niwa when it's asked to, on a sign
+// that it could answer differently, or a minute after the last run without one.
+// It runs koto for what the stopped sessions some window shows wait for, and for
+// their modes: on a sign, and by the clock to try a failed read again and to read
+// a mode once as a lease of bunki's ends (koto.go). It reads the conversations
+// some window has open and the closing messages of the stopped sessions one shows
+// (talk.go).
 //
 // The Loop also answers bunki-core's own lookups of a session. ForAct and
 // BySession find one the last listing had at once, so a niwa that hangs doesn't
@@ -32,7 +35,8 @@ import (
 // The Loop's times.
 const (
 	// Tick is how often the Loop compares what it knows, the last make
-	// included. It looks at files every lookEvery ticks.
+	// included, and looks at the records of open conversations. It looks at
+	// all other files every lookEvery ticks.
 	Tick      = 250 * time.Millisecond
 	lookEvery = 4
 
@@ -63,10 +67,10 @@ const (
 // run follows. koto's reads go by it too, for a log that moves all the time.
 const maxThrown = 2
 
-// maxStuck is how many listings, or lineage reads of one workspace, may be under
-// way with the Loop no longer waiting for them. Past it no other of that kind is
-// run, so a volume that doesn't answer for a night can't use up the machine's
-// processes, a retry at a time.
+// maxStuck is how many listings, lineage reads of one workspace, or reads of one
+// session's record may be under way with the Loop no longer waiting for them.
+// Past it no other of that kind is run, so a volume that doesn't answer for a
+// night can't use up the machine's processes and threads, a retry at a time.
 const maxStuck = 4
 
 // Config is what a Loop is made from.
@@ -114,7 +118,8 @@ type Loop struct {
 	cfg  Config
 	look func(path string) (fs.FileInfo, error)
 
-	// life is what niwa and koto run under. reads counts the runs under way.
+	// life is what niwa and koto run under, and conversations are read under.
+	// reads counts the runs of niwa and koto under way.
 	life  context.Context
 	reads counter
 
@@ -187,7 +192,8 @@ func New(cfg Config) *Loop {
 	return l
 }
 
-// SetLife has every niwa and koto read end when ctx does.
+// SetLife has every niwa and koto read end when ctx does, and tells the reads of
+// conversations to.
 func (l *Loop) SetLife(ctx context.Context) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
