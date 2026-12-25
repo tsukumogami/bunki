@@ -33,8 +33,8 @@ import (
 // claudeAgent is the only agent whose records this package reads.
 const claudeAgent = "claude"
 
-// startTurn names the turn before the first prompt in its no_closing item's
-// id, since that turn has no prompt id to borrow.
+// startTurn names the turn before the first prompt or unknown command in its
+// no_closing item's id, since no line that opened it lends it an id.
 const startTurn = "start"
 
 // unknownCommandPrefix starts the informational system line the harness
@@ -584,12 +584,14 @@ type reader struct {
 }
 
 // turn is the turn being read. prompt is the id of the prompt that opened it,
-// empty for the turn before the first prompt. events records whether anything
-// happened in it, since a turn before the first prompt in which nothing
-// happened shows nothing at all. omitted says the last thing in it was a line
-// too long to read, which may have been its closing message.
+// and command the id of the unknown command line that did; both are empty for
+// the turn before the first of either. events records whether anything happened
+// in it, since a turn with no prompt in which nothing happened shows nothing at
+// all. omitted says the last thing in it was a line too long to read, which may
+// have been its closing message.
 type turn struct {
 	prompt  string
+	command string
 	events  bool
 	omitted bool
 	burst   *burst
@@ -647,6 +649,7 @@ func (r *reader) line(raw []byte, at int64) bool {
 			r.endCalls(l.Timestamp)
 			r.closeTurn()
 			r.items = append(r.items, pagedata.Item{ID: id, Kind: pagedata.KindUnknownCommand, Time: timestamp(l.Timestamp), Text: command})
+			r.turn = turn{command: id}
 		}
 		return true
 	}
@@ -824,6 +827,8 @@ func (r *reader) closeTurn() {
 	case r.turn.omitted:
 	case r.turn.prompt != "":
 		r.items = append(r.items, pagedata.Item{ID: r.turn.prompt + ":no-closing", Kind: pagedata.KindNoClosing})
+	case r.turn.events && r.turn.command != "":
+		r.items = append(r.items, pagedata.Item{ID: r.turn.command + ":no-closing", Kind: pagedata.KindNoClosing})
 	case r.turn.events:
 		r.items = append(r.items, pagedata.Item{ID: startTurn + ":no-closing", Kind: pagedata.KindNoClosing})
 	}

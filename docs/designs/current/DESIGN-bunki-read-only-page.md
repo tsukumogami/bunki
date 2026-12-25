@@ -420,9 +420,10 @@ a turn with no prompt. Prompts and closing messages carry the time of the line
 they came from, and so do messages. Every item has a stable id: a prompt's,
 message's or closing message's line
 `uuid`, a burst's first tool line `uuid`, and for a "no closing message yet" item
-the id of its turn's prompt (or `start` for the turn before the first prompt)
-with `:no-closing` appended. A line with no `uuid` is named `line@<offset>`, its
-byte offset, which every window reads the same. The items from a cut to the
+the id of the prompt or unknown command line its turn started at (or `start` for
+the turn before the first of either) with `:no-closing` appended. A line with no
+`uuid` is named `line@<offset>`, its byte offset, which every window reads the
+same. The items from a cut to the
 end are the whole record's items from that line on, but for one: a window that
 opens at a text cut opens in the middle of a turn whose prompt it doesn't hold,
 so if that turn ends with no closing text its "no closing message yet" item is
