@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   Someone running many sessions can't take in bunki's window at a glance. Few
   sessions fit in the list, its text is small and dim, the waiting questions
@@ -17,7 +17,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
