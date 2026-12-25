@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"sort"
 
 	"github.com/tsukumogami/bunki/core/internal/held"
@@ -55,8 +56,7 @@ func (s *Server) Tasks(ctx context.Context) ([]tasks.Task, bool) {
 
 // hold holds text for t. busy is niwa's answer when a send met a busy task:
 // if the message can't be held, that answer goes back as it is. Once
-// bunki-core is stopping, a returned message isn't replaced but joined, since
-// it may be a send just cut short that no page has shown.
+// bunki-core is stopping, the store's HoldStopping says where the text goes.
 func (s *Server) hold(w http.ResponseWriter, t tasks.Task, text string, busy *niwarun.Answer) {
 	keep := s.held.Hold
 	if s.runs.isStopping() {
@@ -75,6 +75,22 @@ func (s *Server) hold(w http.ResponseWriter, t tasks.Task, text string, busy *ni
 	default:
 		writeJSON(w, ActResult{Result: resultRefused, Reason: reasonHeldNotKept, Sentence: HeldNotKeptSentence, Declined: []niwarun.Declined{}})
 	}
+}
+
+// reserve counts in text, about to be sent straight to task id, and returns
+// the function that counts it out. It returns false, with w answered, when
+// the task's text already handed back or on its way leaves no room for it.
+// Without a held store nothing is kept of a send, so nothing is counted.
+func (s *Server) reserve(w http.ResponseWriter, id, text string) (func(), bool) {
+	if s.held == nil {
+		return func() {}, true
+	}
+	release, err := s.held.Reserve(id, len(text))
+	if err != nil {
+		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request", "detail": err.Error()})
+		return nil, false
+	}
+	return release, true
 }
 
 // heldTask is what the held store keeps of listed task t.
@@ -99,20 +115,36 @@ func (s *Server) handBack(t tasks.Task, text string) {
 	_, _ = s.held.HandBack(heldTask(t), text)
 }
 
-// withdraw removes a task's held message: a waiting one is withdrawn and a
-// returned one taken back, answering its text; a delivered one's notice is
-// cleared. The task needn't be listed. No niwa command runs.
+// withdraw removes one of a task's held messages: a waiting one is withdrawn
+// and a returned one taken back, answering its text; a delivered one's notice
+// is cleared. `?message=<id>` names the message, as the page does with the
+// one it shows, and one that names neither changes nothing. With no query at
+// all, as a page from before messages had ids asks, it's the returned one,
+// or the held one when none is returned. Any other query is refused, so a
+// mistyped one never takes out a message its sender didn't name. The task
+// needn't be listed. No niwa command runs.
 func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
-	if s.held == nil {
-		http.Error(w, "no message is held for this session", http.StatusNotFound)
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	named := r.URL.RawQuery != ""
+	if err != nil || (named && (len(query) != 1 || len(query["message"]) != 1 || query.Get("message") == "")) {
+		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
 	}
-	text, err := s.held.Withdraw(r.PathValue("id"))
+	if s.held == nil {
+		http.Error(w, held.ErrNone.Error(), http.StatusNotFound)
+		return
+	}
+	var text string
+	if named {
+		text, err = s.held.WithdrawMessage(r.PathValue("id"), query.Get("message"))
+	} else {
+		text, err = s.held.Withdraw(r.PathValue("id"))
+	}
 	switch {
 	case err == nil:
 		writeJSON(w, map[string]string{"text": text})
-	case errors.Is(err, held.ErrNone):
-		http.Error(w, "no message is held for this session", http.StatusNotFound)
+	case errors.Is(err, held.ErrNone), errors.Is(err, held.ErrNoSuch):
+		http.Error(w, err.Error(), http.StatusNotFound)
 	case errors.Is(err, held.ErrSending):
 		writeStatus(w, http.StatusConflict, map[string]string{"reason": "sending"})
 	case errors.Is(err, held.ErrUnreadable):
@@ -127,36 +159,56 @@ func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
 // task's last known name, in whatever state it's in: the page shows that
 // state and offers the same withdraw a listed task's message has. A gone
 // session's page shows no message box, so its held message would otherwise
-// be shown nowhere the person could take it back.
+// be shown nowhere the person could take it back. The page reads one message
+// for each task: of a task with two it's the returned one, and the one held
+// for the turn's end goes in HeldBeside.
 func (s *Server) addHeld(list *pagedata.TaskList) {
 	if s.held == nil {
 		return
 	}
-	all := s.held.All()
+	shown := map[string]held.Message{}
+	for id, k := range s.held.Both() {
+		if !k.Returned.There() {
+			shown[id] = k.Held
+			continue
+		}
+		shown[id] = k.Returned
+		if k.Held.There() {
+			list.HeldBeside = append(list.HeldBeside, heldTaskEntry(id, k.Held))
+		}
+	}
 	for i := range list.Tasks {
 		if list.Tasks[i].Mark == pagedata.MarkGone {
 			continue
 		}
-		if m, ok := all[list.Tasks[i].ID]; ok {
+		if m, ok := shown[list.Tasks[i].ID]; ok {
 			h := heldEntry(m)
 			list.Tasks[i].Held = &h
-			delete(all, list.Tasks[i].ID)
+			delete(shown, list.Tasks[i].ID)
 		}
 	}
-	for id, m := range all {
-		name := m.Name
-		if name == "" {
-			name = id
-		}
-		list.HeldElsewhere = append(list.HeldElsewhere, pagedata.HeldTask{ID: id, Name: name, Held: heldEntry(m)})
+	for id, m := range shown {
+		list.HeldElsewhere = append(list.HeldElsewhere, heldTaskEntry(id, m))
 	}
-	sort.Slice(list.HeldElsewhere, func(i, j int) bool { return list.HeldElsewhere[i].ID < list.HeldElsewhere[j].ID })
+	for _, hs := range [][]pagedata.HeldTask{list.HeldElsewhere, list.HeldBeside} {
+		sort.Slice(hs, func(i, j int) bool { return hs[i].ID < hs[j].ID })
+	}
 	list.HeldUnreadable = s.held.Unreadable()
 }
 
-// heldEntry is a held file as the page shows it.
+// heldTaskEntry is m, held for task id, with the task's last known name.
+func heldTaskEntry(id string, m held.Message) pagedata.HeldTask {
+	name := m.Name
+	if name == "" {
+		name = id
+	}
+	return pagedata.HeldTask{ID: id, Name: name, Held: heldEntry(m)}
+}
+
+// heldEntry is one held message as the page shows it.
 func heldEntry(m held.Message) pagedata.Held {
 	h := pagedata.Held{
+		ID:          m.ID,
 		State:       m.State,
 		Text:        m.Text,
 		Declined:    []pagedata.Declined{},

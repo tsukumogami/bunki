@@ -113,13 +113,13 @@ func (d *Deliverer) tick(ctx context.Context) {
 			mark = d.Mark(t)
 		}
 		if mark == pagedata.MarkGone {
-			d.giveBack(id)
+			d.giveBack(id, m)
 			continue
 		}
 		if !due(m, mark, now) {
 			continue
 		}
-		d.attempt(ctx, id, mark == pagedata.MarkYourTurn || mark == pagedata.MarkNotRunning)
+		d.attempt(ctx, id, m, mark == pagedata.MarkYourTurn || mark == pagedata.MarkNotRunning)
 	}
 }
 
@@ -139,9 +139,10 @@ func task(id string, m Message, listed []tasks.Task) tasks.Task {
 
 // giveBack hands task id's waiting message back, as returned with reason
 // session-gone, through the same path a refusal takes. The session's Claude
-// Code job is gone, so niwa isn't asked.
-func (d *Deliverer) giveBack(id string) {
-	if _, ok, err := d.Store.begin(id); err != nil || !ok {
+// Code job is gone, so niwa isn't asked. read is the message as this pass read
+// it: one held since then isn't handed back on what the pass knew before.
+func (d *Deliverer) giveBack(id string, read Message) {
+	if _, ok, err := d.Store.beginAsRead(id, read); err != nil || !ok {
 		return
 	}
 	_ = d.Store.finish(id, niwarun.Answer{Outcome: niwarun.Refused, Reason: refusal.SessionGone})
@@ -190,12 +191,14 @@ func (d *Deliverer) busy(id string) bool {
 }
 
 // attempt marks the message sending and runs one retask for it in the
-// background; the task's mutex isn't held while niwa runs. turnEnded says
+// background; the task's mutex isn't held while niwa runs. read is the message
+// as this pass read it; when another is held by now, or this one has been
+// tried since, nothing is sent and the next pass decides. turnEnded says
 // the task's mark read its turn as ended when the attempt was made. With
 // Begin, the retask runs under the context it gives and is counted out once
 // its answer is recorded; when Begin refuses, bunki-core is stopping and
 // the message is left waiting, untouched, for the next start.
-func (d *Deliverer) attempt(ctx context.Context, id string, turnEnded bool) {
+func (d *Deliverer) attempt(ctx context.Context, id string, read Message, turnEnded bool) {
 	done := func() {}
 	if d.Begin != nil {
 		runCtx, end, ok := d.Begin()
@@ -204,7 +207,7 @@ func (d *Deliverer) attempt(ctx context.Context, id string, turnEnded bool) {
 		}
 		ctx, done = runCtx, end
 	}
-	m, ok, err := d.Store.begin(id)
+	m, ok, err := d.Store.beginAsRead(id, read)
 	if err != nil || !ok {
 		done()
 		return
