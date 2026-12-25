@@ -499,6 +499,12 @@ It takes the types of the feed's lines from step 15's `store.ts`.
 - [ ] A draft is kept per session. A handed-back message is kept on the page before bunki-core is asked to take it out, and stays in bunki-core when the page goes away before that.
 - [ ] A sent message shown at the press is matched by its id with the one the feed brings, and is there once at every step.
 - [ ] With the redraw count off, as it is by default, nothing is counted or kept. It can be switched on in a release build and read from the page.
+- [ ] `store.ts` exports the types of the feed's lines and entries under the names `core/internal/store` gives them in JSON, and applies a line as `reader.go` describes it: a whole line replaces every entry, a dropped key goes, and a conversation keeps the first items the line names and takes the rest from it. A test does each. A line that keeps more items than the store holds changes nothing and is told to whoever applied it, so the caller can ask for a whole one.
+- [ ] In an entry put again, the parts whose content didn't change are the same objects, items of a conversation among them, and an entry equal to the last one tells nobody.
+- [ ] A subscriber that unsubscribes, or subscribes, while a commit is told misses and repeats nothing, and a derived value that throws doesn't keep the others from being told.
+- [ ] A whole line after a reconnect touches no draft and no opened conversation that's kept.
+- [ ] `kept.ts` keeps for each session what `ui/src/drafts.ts` keeps today: the text, whether a send of it hasn't answered, and the warnings that belong to it. `drafts.ts` and its tests stay as they are; step 18 moves the page over.
+- [ ] The page's own files import none of the three, and the built page is what it was. `ui/package.json` gains nothing.
 
 **Dependencies**: None
 
