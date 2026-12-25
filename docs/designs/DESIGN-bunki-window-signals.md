@@ -447,9 +447,9 @@ bytes. The leading newline keeps a line cut short from swallowing the next.
 - `anchors`: every anchor that holds the session; an anchor names itself; empty
   when none is found.
 - `above`: for `question` and `session`, every other anchor whose list of open
-  questions can hold the change: those further up the dispatcher records, those
-  above an anchor whose run took this one's over, and those of a session or
-  anchor the question waits on. A dispatched session's question shows in its
+  questions can hold the change: those further up the dispatcher records, an
+  anchor whose run took this one's over and those above it, and those of a session
+  or anchor the question waits on. A dispatched session's question shows in its
   dispatcher's tree too.
 - `dir`: the session's execution folder in the form `--execution-dir` compares,
   or null.
