@@ -71,9 +71,11 @@
 // There are two ways in. Read, ReadWithTags and Marks read the harness's
 // files themselves. MarkRecords takes records its caller has read, opens
 // nothing, and also says what an idle session's mark rests on. Both follow
-// the same rules and share the table. The marker's lock guards that table
-// alone and is never held during a read, so a caller with its records in
-// hand never waits for another caller's slow folder.
+// the same rules and share the table. IsWaiting gives no mark: it says only
+// whether a session is waiting on a person, and leaves the table alone. The
+// marker's lock guards that table alone and is never held during a read, so
+// a caller with its records in hand never waits for another caller's slow
+// folder.
 package marks
 
 import (
@@ -142,6 +144,12 @@ var attachID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`)
 // takes the function rather than importing permreq.
 type HeldCard func(taskID string) *pagedata.Card
 
+// PendingRequest returns the id of the permission request bunki-core holds
+// for the task with id, "" when it holds none. Unlike a HeldCard, asking
+// doesn't count as showing the request's card. permreq.Table.Pending is
+// behind the real one.
+type PendingRequest func(taskID string) string
+
 // HandOff is why bunki left the session's last permission request to the
 // session: pagedata.NoticeStoodTooLong when it held it until the standing
 // time ran out, pagedata.NoticeNotDelivered when the person's answer didn't
@@ -193,6 +201,7 @@ type Marker struct {
 	dialogTags DialogTags
 	now        func() time.Time
 	held       HeldCard
+	pending    PendingRequest
 	observe    Observe
 
 	mu        sync.Mutex
@@ -227,6 +236,12 @@ func newMarker(home string, homeErr error, lastLine LastLine, now func() time.Ti
 // request for a task. Set it before the marker is shared.
 func (m *Marker) SetHeld(held HeldCard) {
 	m.held = held
+}
+
+// SetPending has IsWaiting ask pending whether bunki-core holds a permission
+// request for a task. Set it before the marker is shared.
+func (m *Marker) SetPending(pending PendingRequest) {
+	m.pending = pending
 }
 
 // SetObserve has the marker hand observe each listed session's Reading,
@@ -320,6 +335,27 @@ func (m *Marker) Read(ts []tasks.Task) []Mark {
 			return err == nil && k.TurnEnded()
 		})
 	})
+}
+
+// IsWaiting reports whether t's session is waiting on a person now: its
+// status record reads waiting, or bunki-core holds a permission request for
+// it. It's the held loop's last look before it sends, so it reads the status
+// records, asks for a held request, and opens nothing after that: no job
+// state and no transcript. It isn't a look the request table or the table of
+// idle processes goes by: it hands Observe nothing, hands no card out and
+// leaves idleSince alone.
+//
+// A record that can't be read or trusted doesn't show a wait, so it reports
+// false, and the caller goes by the mark it has. Reporting true would hold a
+// message for as long as such a record stays.
+func (m *Marker) IsWaiting(t tasks.Task) bool {
+	if t.Session.Agent == "" || t.Session.Agent == claudeAgent {
+		recs := m.read().bySession[t.Session.SessionID]
+		if len(recs) == 1 && recs[0].known && recs[0].status == statusWaiting {
+			return true
+		}
+	}
+	return m.pending != nil && m.pending(t.Entry.ID) != ""
 }
 
 // Records is what a caller of MarkRecords has read.
