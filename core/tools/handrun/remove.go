@@ -27,23 +27,30 @@ func (h *hand) remove(ctx context.Context) removal {
 	id := h.session.id
 	h.say("removing session %s", id)
 
-	if !h.confirmed(ctx) {
+	if listed, err := h.confirmed(ctx); err != nil {
+		return h.leave(ctx, "niwa's list of sessions couldn't be read, so nothing was stopped", refusal{}, false)
+	} else if !listed {
 		return h.leave(ctx, "niwa doesn't list a session with both the id and the name this run started, so nothing was stopped", refusal{}, false)
 	}
 	stopped, why, err := h.niwa.act(ctx, h.root, "stop", id)
-	if err != nil || !stopped {
-		return h.leave(ctx, "niwa didn't stop the session", why, false)
+	if err != nil || !stopped && why.Reason == "" {
+		return h.leave(ctx, "niwa didn't answer that it stopped the session", refusal{}, false)
+	}
+	if !stopped {
+		return h.leave(ctx, "niwa refused to stop the session", why, false)
 	}
 
 	giveUp := h.clock.Now().Add(h.lim.retryFor)
 	waited := false
 	for {
-		if !h.confirmed(ctx) {
+		if listed, err := h.confirmed(ctx); err != nil {
+			return h.leave(ctx, "niwa's list of sessions couldn't be read, so nothing was removed", refusal{}, true)
+		} else if !listed {
 			return h.leave(ctx, "niwa no longer lists a session with both the id and the name this run started, so nothing was removed", refusal{}, true)
 		}
 		done, why, err := h.niwa.act(ctx, h.root, "cleanup", id)
-		if err != nil {
-			return h.leave(ctx, "the removal didn't finish in the time kept for it", refusal{}, true)
+		if err != nil || !done && why.Reason == "" {
+			return h.leave(ctx, "niwa didn't answer that it removed the session", refusal{}, true)
 		}
 		if done {
 			break
@@ -109,11 +116,17 @@ func (h *hand) find(ctx context.Context) bool {
 }
 
 // confirmed reports whether niwa lists exactly one session under this run's
-// id, and lists it under the name this run gave.
-func (h *hand) confirmed(ctx context.Context) bool {
+// id, and lists it under the name this run gave. A list that can't be read is
+// read again for a while, since giving up on it leaves the session running; an
+// error means it never could be, which says nothing about the session.
+func (h *hand) confirmed(ctx context.Context) (bool, error) {
+	end := h.clock.Now().Add(h.lim.lookupIn)
 	rows, err := h.niwa.sessions(ctx, h.root)
-	if err != nil {
-		return false
+	for err != nil {
+		if !h.clock.Now().Before(end) || h.clock.Sleep(ctx, h.lim.lookupEvery) != nil {
+			return false, err
+		}
+		rows, err = h.niwa.sessions(ctx, h.root)
 	}
 	found, named := 0, 0
 	for _, r := range rows {
@@ -124,7 +137,7 @@ func (h *hand) confirmed(ctx context.Context) bool {
 			}
 		}
 	}
-	return found == 1 && named == 1
+	return found == 1 && named == 1, nil
 }
 
 // leave gives up on the removal and tells the caller what is left to do. It

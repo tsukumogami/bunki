@@ -232,6 +232,9 @@ type standIn struct {
 	takes func(s *standIn, text string) bool
 	// ask is the command a RUN message has it ask for; nil for the right one.
 	ask func(n string) string
+	// late is how long after niwa's answer the session takes to write a
+	// message down; until then it reads as it did before.
+	late func(text string) time.Duration
 	// unnamed leaves Claude Code's version out of the conversation record.
 	unnamed bool
 
@@ -291,6 +294,9 @@ func (s *standIn) called(c fixture.Call) {
 		s.b.list(s.name)
 	case "retask":
 		s.drop()
+		if s.late != nil {
+			time.Sleep(s.late(last))
+		}
 		s.prompt(last)
 		if s.takes != nil && s.takes(s, last) {
 			return

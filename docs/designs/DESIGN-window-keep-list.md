@@ -467,7 +467,10 @@ on it; one that couldn't be tried is recorded as failed, naming the step it depe
 prompt the session didn't follow is sent once more, and the record says so. That goes for
 `RUN`, `QUESTION` and `PING2`, sent at the person's turn. A held message, an interruption, a
 decline and the message niwa carries aren't sent again, since a second one would show
-something else than the step is about. No card or reply
+something else than the step is about. niwa can answer that a message is delivered before the
+session has written it down, and until then the turn before still reads as the last one,
+ended. So a turn counts as over without what was asked for only once the conversation holds
+one more prompt with that message than before it was sent. No card or reply
 within a step's limit is a failure, not a skip.
 
 **Time.** The dispatch and the steps stop at seven minutes, whatever is running, and three are
@@ -484,7 +487,9 @@ the whole slug and one suffix, and only a single match is taken. On every way ou
 `SIGTERM` and `SIGHUP` included, the tool releases every `hold.sh`, runs `niwa stop` and
 `niwa cleanup` on that one id, closes bunki-core's input and removes its folder. Before
 either verb it reads the session back from niwa and goes on only when the id and the name
-both match.
+both match. A list niwa can't give is read again for ten seconds, because giving up on it
+leaves the session running; after that the tool says the list couldn't be read, not that the
+session isn't in it.
 
 A program that starts with every session, such as one that archives it, can still be using
 the instance when the cleanup runs, and niwa then refuses. The tool waits for that one

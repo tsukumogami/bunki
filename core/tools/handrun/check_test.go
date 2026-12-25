@@ -145,6 +145,51 @@ func TestVersionsHaveToBeReleased(t *testing.T) {
 	}
 }
 
+// TestStoppedBeforeTheDispatch gives the reasons that show up after the first
+// checks: still exit 2, with niwa never asked to start a session.
+func TestStoppedBeforeTheDispatch(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  func(*bench)
+		says string
+	}{
+		{"a folder in no listed workspace", func(b *bench) { b.instance = b.t.TempDir() }, "no workspace niwa lists holds the folder"},
+		{"a bunki-core that doesn't build", func(b *bench) { b.coreBin = "" }, "bunki-core didn't build, so nothing was started"},
+		// The bench names a bunki-core that isn't there.
+		{"a bunki-core that doesn't start", func(*bench) {}, "bunki-core didn't start, so no session was started"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBench(t)
+			c.set(b)
+			if code := b.run(context.Background()); code != 2 {
+				t.Errorf("exit %d, want 2", code)
+			}
+			if out := b.out.String(); !strings.Contains(out, c.says) {
+				t.Errorf("it printed:\n%s\nwant %q", out, c.says)
+			}
+			if len(b.verbs("dispatch", "retask", "stop", "cleanup")) != 0 || b.record() != "" {
+				t.Errorf("it went on: %v\n%s", b.calls(), b.record())
+			}
+			if _, err := os.Stat(b.work); !os.IsNotExist(err) {
+				t.Errorf("its folder is still there (%v)", err)
+			}
+		})
+	}
+}
+
+// TestDataFolderIsPrivate holds the mode of the folder this run's bunki-core
+// keeps its credential and its socket in.
+func TestDataFolderIsPrivate(t *testing.T) {
+	h, err := newHand(newBench(t).tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(h.data)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Errorf("the data folder is %v (%v), want a folder of mode 0700", info, err)
+	}
+}
+
 // TestListIsCovered holds the steps to the "hand:" lines of the list.
 func TestListIsCovered(t *testing.T) {
 	root, err := fixture.RepoRoot()
@@ -336,19 +381,20 @@ func TestRemoval(t *testing.T) {
 
 	for name, c := range map[string]struct {
 		refusal string
+		fault   fault
 		says    string
 	}{
-		"unpushed work":                 {refusing("unpushed-commits", "unpushed-commits"), "unpushed-commits"},
-		"a program and something else":  {refusing(instanceInUse, instanceInUse, "uncommitted-changes"), "instance-in-use, uncommitted-changes"},
-		"an answer that can't be read":  {"advice niwa gives", "niwa refused to remove the session"},
-		"a refusal of a form not known": {`{"schema":"niwa.refusal/v2","reason":"instance-in-use"}`, "niwa refused to remove the session"},
+		"unpushed work":                 {refusing("unpushed-commits", "unpushed-commits"), "niwa refused to remove the session", "unpushed-commits"},
+		"a program and something else":  {refusing(instanceInUse, instanceInUse, "uncommitted-changes"), "niwa refused to remove the session", "instance-in-use, uncommitted-changes"},
+		"an answer that can't be read":  {"advice niwa gives", "niwa didn't answer that it removed the session", ""},
+		"a refusal of a form not known": {`{"schema":"niwa.refusal/v2","reason":"instance-in-use"}`, "niwa didn't answer that it removed the session", ""},
 	} {
-		t.Run("refused over "+name, func(t *testing.T) {
+		t.Run("not removed over "+name, func(t *testing.T) {
 			b, h, _ := started(t)
 			b.answer("cleanup.stdout.txt", c.refusal)
 			b.answer("cleanup.exit.txt", "1")
-			if r := h.remove(context.Background()); r.clean || r.fault != "niwa refused to remove the session" {
-				t.Errorf("got %+v", r)
+			if r := h.remove(context.Background()); r.clean || r.fault != c.fault {
+				t.Errorf("got %+v, want %q", r, c.fault)
 			}
 			verbs(t, b, 1, 1)
 			left(t, b, c.says)
@@ -359,11 +405,64 @@ func TestRemoval(t *testing.T) {
 		b, h, _ := started(t)
 		b.answer("stop.stdout.txt", refusing("session-unreadable"))
 		b.answer("stop.exit.txt", "1")
-		if r := h.remove(context.Background()); r.clean || r.fault != "niwa didn't stop the session" {
+		if r := h.remove(context.Background()); r.clean || r.fault != "niwa refused to stop the session" {
+			t.Errorf("got %+v", r)
+		}
+		verbs(t, b, 1, 0)
+		left(t, b, "in the way, in niwa's words: session-unreadable", "niwa stop -- "+sessionID)
+	})
+	t.Run("a stop whose answer can't be read", func(t *testing.T) {
+		b, h, _ := started(t)
+		b.answer("stop.stdout.txt", "advice niwa gives")
+		if r := h.remove(context.Background()); r.clean || r.fault != "niwa didn't answer that it stopped the session" {
 			t.Errorf("got %+v", r)
 		}
 		verbs(t, b, 1, 0)
 		left(t, b, "niwa stop -- "+sessionID)
+	})
+
+	// A list that can't be read says nothing about the session, so it's read
+	// again, and what is said then is that it couldn't be read.
+	t.Run("a list that can't be read for a while", func(t *testing.T) {
+		b, h, clock := started(t)
+		b.answer("stdout.txt", "advice niwa gives")
+		clock.slept = func(n int) {
+			if n == 3 {
+				b.list(listedName(h))
+			}
+		}
+		if r := h.remove(context.Background()); !r.clean {
+			t.Errorf("not removed: %s\n%s", r.fault, b.out)
+		}
+		verbs(t, b, 1, 1)
+	})
+	t.Run("a list that can't be read before the stop", func(t *testing.T) {
+		b, h, clock := started(t)
+		b.answer("stdout.txt", "advice niwa gives")
+		from := clock.Now()
+		if r := h.remove(context.Background()); r.clean || r.fault != "niwa's list of sessions couldn't be read, so nothing was stopped" {
+			t.Errorf("got %+v", r)
+		}
+		verbs(t, b, 0, 0)
+		left(t, b, "niwa stop -- "+sessionID)
+		if took := clock.Now().Sub(from); took != 10*time.Second {
+			t.Errorf("it read the list again for %s, want 10 seconds", took)
+		}
+	})
+	t.Run("a list that can't be read after the stop", func(t *testing.T) {
+		b, h, _ := started(t)
+		b.answer("stop.sleep.txt", "1")
+		go func() {
+			for len(b.verbs("stop")) == 0 {
+				time.Sleep(5 * time.Millisecond)
+			}
+			b.answer("stdout.txt", "advice niwa gives")
+		}()
+		if r := h.remove(context.Background()); r.clean || r.fault != "niwa's list of sessions couldn't be read, so nothing was removed" {
+			t.Errorf("got %+v", r)
+		}
+		verbs(t, b, 1, 0)
+		left(t, b)
 	})
 
 	// The id and the name are read back before each verb.

@@ -277,7 +277,8 @@ func (h *hand) ready(ctx context.Context) fault {
 	for _, n := range h.asked {
 		h.release(n)
 	}
-	declined := false
+	const next = "NEXT"
+	declined, before := false, 0
 	return h.until(ctx, h.lim.reply, notReady, func() (bool, fault) {
 		e, err := h.entry(ctx)
 		if err != nil || e == nil {
@@ -295,8 +296,12 @@ func (h *hand) ready(ctx context.Context) fault {
 			return false, ""
 		}
 		if e.Mark == pagedata.MarkWaiting && e.Wait != nil && !declined {
-			declined = h.send(ctx, "NEXT", "decline") == "delivered"
+			before = prompts(doc.Items, next)
+			declined = h.send(ctx, next, "decline") == "delivered"
 			return false, ""
+		}
+		if declined && prompts(doc.Items, next) <= before {
+			return false, "" // its own turn hasn't shown yet
 		}
 		return e.Mark == pagedata.MarkYourTurn && replied(doc.Items), ""
 	})
@@ -337,6 +342,17 @@ func lastPrompt(items []pagedata.Item, text string) int {
 		}
 	}
 	return -1
+}
+
+// prompts counts the prompts that hold text.
+func prompts(items []pagedata.Item, text string) int {
+	n := 0
+	for _, item := range items {
+		if item.Kind == pagedata.KindPrompt && strings.Contains(item.Text, text) {
+			n++
+		}
+	}
+	return n
 }
 
 // waitReply waits for the session to answer text. A request that shows
@@ -433,18 +449,24 @@ func (h *hand) ask(ctx context.Context, n int) (*pagedata.Card, fault) {
 func (h *hand) twice(ctx context.Context, text string, look func(over func([]pagedata.Item) bool) (bool, fault), late fault) fault {
 	var f fault
 	for try := 1; try <= 2; try++ {
+		// niwa can answer before the session has written the message down, and
+		// until then the turn before still reads as the last one, ended. So
+		// the turn counts only once there's a prompt with text more than there
+		// was; the first prompt holds the word QUESTION itself.
+		before := 0
+		if f := h.until(ctx, h.lim.reply, noAnswer, func() (bool, fault) {
+			doc, err := h.conversation(ctx)
+			before = prompts(doc.Items, text)
+			return err == nil, ""
+		}); f != "" {
+			return f
+		}
 		if h.send(ctx, text, "now") != "delivered" {
 			return notSent
 		}
 		f = h.until(ctx, h.lim.reply, late, func() (bool, fault) {
 			return look(func(items []pagedata.Item) bool {
-				sent := 0
-				for _, item := range items {
-					if item.Kind == pagedata.KindPrompt && strings.Contains(item.Text, text) {
-						sent++
-					}
-				}
-				if sent < try || !replied(items) {
+				if prompts(items, text) <= before || !replied(items) {
 					return false
 				}
 				e, err := h.entry(ctx)
@@ -510,9 +532,13 @@ func (h *hand) hold(ctx context.Context) fault {
 	if f := h.restartCore(ctx, nil); f != "" {
 		return f
 	}
-	e, err := h.entry(ctx)
-	if err != nil || e == nil || e.Held == nil || e.Held.State != pagedata.HeldWaiting || e.Held.Text != text || h.has("ended", 1) {
-		return "the message wasn't still held after the restart"
+	// bunki-core tries a held message now and then, and shows it as being sent
+	// until niwa answers that the session is busy.
+	if f := h.until(ctx, h.lim.reply/4, "the message wasn't still held after the restart", func() (bool, fault) {
+		e, err := h.entry(ctx)
+		return err == nil && e != nil && e.Held != nil && e.Held.State == pagedata.HeldWaiting && e.Held.Text == text && !h.has("ended", 1), ""
+	}); f != "" {
+		return f
 	}
 	h.release(1)
 	return h.waitReply(ctx, text)
@@ -668,7 +694,9 @@ func (h *hand) question(ctx context.Context) fault {
 
 // koto reads what bunki asks koto of a session that runs no workflow. bunki
 // asks for the mode only at the person's turn, so the session is brought there
-// first.
+// first. bunki gives one status whether koto doesn't know the session or
+// answers in a form bunki can't read, so the last two faults name the first
+// and don't claim it.
 func (h *hand) koto(ctx context.Context) fault {
 	if f := h.ready(ctx); f != "" {
 		return f

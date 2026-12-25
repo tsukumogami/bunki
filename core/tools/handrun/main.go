@@ -37,7 +37,7 @@ type limits struct {
 	poll                  time.Duration // between two looks at bunki
 	coreStart, coreStop   time.Duration
 	retryEvery, retryFor  time.Duration // cleanup, while a program still uses the instance
-	lookupEvery, lookupIn time.Duration // a session whose dispatch was cut short
+	lookupEvery, lookupIn time.Duration // a session whose dispatch was cut short, and a list niwa couldn't give
 	drop                  time.Duration // bunki's list dropping the removed session
 }
 

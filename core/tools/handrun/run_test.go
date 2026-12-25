@@ -155,6 +155,29 @@ func TestRun(t *testing.T) {
 		acceptedByTheCheck(t, b)
 	})
 
+	// The turn before has ended, and so reads as the last one for as long as
+	// the session hasn't written the message down.
+	t.Run("a session that writes each message down late", func(t *testing.T) {
+		b := withCore(t)
+		b.play(&standIn{late: func(text string) time.Duration {
+			if text == "QUESTION" || text == "PING2" || strings.HasPrefix(text, "RUN ") {
+				return time.Second
+			}
+			return 0
+		}})
+		finished(t, b, b.run(context.Background()), 0)
+		failed(t, b, nil)
+		sent := 0
+		for _, c := range b.verbs("retask") {
+			if c.Args[len(c.Args)-1] == "QUESTION" {
+				sent++
+			}
+		}
+		if sent != 1 || strings.Contains(b.record(), "sent once more") {
+			t.Errorf("QUESTION was sent %d times, want once; the record:\n%s", sent, b.record())
+		}
+	})
+
 	t.Run("a command that runs with no request", func(t *testing.T) {
 		b := withCore(t)
 		b.play(&standIn{takes: func(s *standIn, text string) bool {
