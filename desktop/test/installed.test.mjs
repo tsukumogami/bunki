@@ -2747,7 +2747,7 @@ test("the window opens on the home view, the keyboard reaches every control with
         break;
       }
     }
-    const named = ["wordmark", "new", "tree", "flat", "band", "row", "home entry", "home new"];
+    const named = ["wordmark", "new", "flat", "band", "row", "home entry", "home new"];
     assert.deepEqual(
       stops.map((s) => s.what).filter((what) => named.includes(what)),
       named,

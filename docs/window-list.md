@@ -154,7 +154,7 @@ Space. Outside a field, Escape goes back to the summary of every session; while 
 to remove a session, Escape cancels that and Tab keeps to its two answers.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
-- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" a12678a103c9
+- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 7c8619c4c5d3
 - test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area" 0f4193b20574
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" db4c35f9dca7
 - test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
@@ -283,7 +283,7 @@ nothing under it waiting on a person, shows the last line it wrote.
 - test: `ui/test/home.test.tsx` "the home view shows each session at its turn with its closing message's last line, read again on each tick" b5a7e907e70c
 - test: `ui/test/home.test.tsx` "the home view lists under Turn ended only a top whose wait is the person's turn or can't be told yet" 14372d872ddb
 - test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
-- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" a12678a103c9
+- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 7c8619c4c5d3
 - test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 50b6bfe40396
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f6f48fafe584
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 10fe913205d0
