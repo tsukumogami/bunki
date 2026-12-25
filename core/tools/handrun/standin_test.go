@@ -43,6 +43,14 @@ func (o *lockedOutput) Write(p []byte) (int, error) {
 	return o.buf.Write(p)
 }
 
+// forget drops what was printed so far: the checks print the test's own folder,
+// whose name can hold any word.
+func (o *lockedOutput) forget() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.buf.Reset()
+}
+
 func (o *lockedOutput) String() string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -225,6 +233,13 @@ func (b *bench) record() string {
 	return string(data)
 }
 
+// niwa's own lines ahead of a message it delivers: to a session it stopped
+// first, and to one that had stopped.
+const (
+	stoppedLine = "This turn resumes your session to deliver a new message: niwa stopped the session and woke it in place with the message below. It is not a fresh start; your earlier context and work carry on."
+	wokenLine   = "This turn resumes your session to deliver a new message: niwa woke the stopped session in place with the message below. It is not a fresh start; your earlier context and work carry on."
+)
+
 // standIn plays the session: it watches the stand-in niwa's log and does what
 // a session would for each call, writing the records bunki-core reads and
 // running the plugin's own hook for a permission request.
@@ -300,11 +315,15 @@ func (s *standIn) called(c fixture.Call) {
 		s.reply("READY")
 		s.b.list(s.name)
 	case "retask":
+		line := wokenLine
+		if s.hook != nil || s.command != nil {
+			line = stoppedLine
+		}
 		s.drop()
 		if s.late != nil {
 			time.Sleep(s.late(last))
 		}
-		s.prompt(last)
+		s.prompt(line + "\n\n" + last)
 		if s.takes != nil && s.takes(s, last) {
 			return
 		}

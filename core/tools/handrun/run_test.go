@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -95,7 +96,7 @@ func TestRun(t *testing.T) {
 			}
 		}
 		if out := b.out.String(); strings.Contains(out, caller) || !strings.Contains(out, "niwa cleanup -- "+sessionID) ||
-			strings.Index(out, "named hand-run-") > strings.Index(out, "started session "+sessionID) {
+			strings.Index(out, "named "+namePrefix) > strings.Index(out, "started session "+sessionID) {
 			t.Errorf("it printed:\n%s\nwant the name, then the id with the command that removes it, and never the calling session's id", out)
 		}
 		for _, c := range b.calls() {
@@ -105,7 +106,72 @@ func TestRun(t *testing.T) {
 				t.Errorf("niwa was run with %q without the caller's key", c.Args)
 			}
 		}
+		everyCommandIsRecorded(t, b)
+		kotoIsOnlyRead(t, b)
+		// finished has held every message to this session, with somebody else's
+		// in niwa's list. One message alone stops a turn.
+		var over []string
+		for _, c := range b.verbs("retask") {
+			if slices.Contains(c.Args, "--interrupt") {
+				over = append(over, c.Args[len(c.Args)-1])
+			}
+		}
+		if !slices.Equal(over, []string{"PING3"}) {
+			t.Errorf("the session was interrupted with %q, want PING3 alone", over)
+		}
 	})
+
+	// After a refusal nothing more is asked of the session but its removal.
+	// The answer changes a second after the last message niwa takes, when the
+	// stand-in niwa has long read the one it gave.
+	for _, c := range []struct {
+		name  string
+		after string // the last message niwa takes
+		next  string // the one it refuses
+		want  map[string]string
+	}{
+		{"a message niwa refuses", "PING2", "RUN 3", map[string]string{
+			"interrupt-a-session":          string(messageRefused),
+			"decline-with-a-message":       "not tried: " + string(messageRefused),
+			"answer-in-the-terminal":       "not tried: " + string(messageRefused),
+			"follow-workflow-steps":        "not tried: " + string(messageRefused),
+			"keep-sessions-after-quitting": "not tried: " + string(messageRefused),
+		}},
+		{"a message niwa refuses while bunki-core is stopped", "NEXT", "PONG", map[string]string{
+			"keep-sessions-after-quitting": "niwa refused the message sent while bunki-core was stopped",
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := withCore(t)
+			refuses := false
+			b.play(&standIn{takes: func(s *standIn, text string) bool {
+				if refuses {
+					return true
+				}
+				if text != c.after {
+					return false
+				}
+				time.Sleep(time.Second)
+				refuses = true
+				b.answer("retask.stdout.txt", refusing("session-unreadable"))
+				b.answer("retask.exit.txt", "1")
+				s.reply("GOT " + text)
+				return true
+			}})
+			finished(t, b, b.run(context.Background()), 1)
+			failed(t, b, c.want)
+			var sent []string
+			for _, call := range b.verbs("retask") {
+				sent = append(sent, call.Args[len(call.Args)-1])
+			}
+			if len(sent) < 2 || !slices.Equal(sent[len(sent)-2:], []string{c.after, c.next}) {
+				t.Errorf("the messages were %q, want them to end with %s and then %s once", sent, c.after, c.next)
+			}
+			if out := b.out.String(); !strings.Contains(out, ": session-unreadable\n") {
+				t.Errorf("it printed:\n%s\nwant the reason niwa gave", out)
+			}
+		})
+	}
 
 	t.Run("a session whose record names no Claude Code", func(t *testing.T) {
 		b := withCore(t)
@@ -230,6 +296,7 @@ func TestRun(t *testing.T) {
 	})
 
 	// It's told to stop twelve seconds early, and so is over by seven minutes.
+	// It gave no id, so the session stays, though niwa lists one of its name.
 	t.Run("a dispatch still going near seven minutes", func(t *testing.T) {
 		b := withCore(t)
 		clock := newHandClock()
@@ -241,7 +308,7 @@ func TestRun(t *testing.T) {
 		go func() { code <- b.run(context.Background()) }()
 		waitFor(t, "the session to be listed", func() bool {
 			data, _ := os.ReadFile(filepath.Join(b.l.NiwaDir, "stdout.txt"))
-			return strings.Contains(string(data), "hand_run_")
+			return strings.Contains(string(data), "bunki_release_check_")
 		})
 		clock.Advance(7*time.Minute - rollback - time.Second)
 		select {
@@ -250,49 +317,13 @@ func TestRun(t *testing.T) {
 		case <-time.After(300 * time.Millisecond):
 		}
 		clock.Advance(time.Second)
-		finished(t, b, <-code, 1)
-		if line := lineOf(b.record(), "- start-a-session: "); !strings.Contains(line, "niwa didn't finish starting the session") {
-			t.Errorf("the record says %q", line)
-		}
-		if line := lineOf(b.record(), "- hold-a-message: "); !strings.Contains(line, "not tried: ") {
-			t.Errorf("the record says %q", line)
-		}
-		if line := lineOf(b.record(), "- remove-a-session: "); line != "- remove-a-session: pass" {
-			t.Errorf("the record says %q", line)
-		}
-	})
-
-	t.Run("a dispatch that is cut short, and no session of its name after it", func(t *testing.T) {
-		b := withCore(t)
-		clock := newHandClock()
-		clock.still = true
-		b.clock = clock
-		b.answer("dispatch.sleep.txt", "600")
-		b.play(&standIn{})
-		code := make(chan int, 1)
-		go func() { code <- b.run(context.Background()) }()
-		waitFor(t, "the session to be listed", func() bool {
-			data, _ := os.ReadFile(filepath.Join(b.l.NiwaDir, "stdout.txt"))
-			return strings.Contains(string(data), "hand_run_")
-		})
-		b.setList([]map[string]any{})
-		clock.Advance(7*time.Minute - rollback)
-		waitFor(t, "the dispatch to end", func() bool { return strings.Contains(b.out.String(), "step 2: ") })
-		var got int
-		waitFor(t, "the run to end", func() bool {
-			select {
-			case got = <-code:
-				return true
-			default:
-				clock.Advance(time.Second) // the list is read again for ten
-				return false
-			}
-		})
+		got := <-code
 		out := b.out.String()
-		if got != 2 || b.record() != "" || len(b.verbs("stop"))+len(b.verbs("cleanup")) != 0 {
+		if got != 2 || b.record() != "" || len(b.verbs("stop", "cleanup")) != 0 {
 			t.Errorf("exit %d, verbs %v, record %q", got, b.calls(), b.record())
 		}
-		for _, want := range []string{"niwa didn't finish starting the session", "so none was removed", "one may still be running", "no session's id is known"} {
+		for _, want := range []string{"niwa didn't finish starting the session", "a session may be left", "no session's id is known",
+			"a name that starts with " + listedStart(b.name(t)) + ","} {
 			if !strings.Contains(out, want) {
 				t.Errorf("it doesn't say %q:\n%s", want, out)
 			}
@@ -302,7 +333,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("a step that never finishes, and a removal still going at ten minutes", func(t *testing.T) {
+	t.Run("a step that never finishes, and a removal still going near ten minutes", func(t *testing.T) {
 		b := withCore(t)
 		clock := newHandClock()
 		clock.still = true
@@ -321,12 +352,19 @@ func TestRun(t *testing.T) {
 		}
 		clock.Advance(time.Second)
 		waitFor(t, "the cleanup", func() bool { return len(b.verbs("cleanup")) == 1 })
-		clock.Advance(3 * time.Minute)
+		// The last twenty of the ten minutes' seconds are bunki-core's to stop in.
+		clock.Advance(3*time.Minute - b.lim.coreStop - time.Second)
+		select {
+		case <-code:
+			t.Fatal("the removal was given up before its time was over")
+		case <-time.After(300 * time.Millisecond):
+		}
+		clock.Advance(time.Second)
 		if got := <-code; got != 2 {
 			t.Errorf("exit %d, want 2", got)
 		}
-		// The run began at nine, and its steps were over ten minutes later.
-		if line := lineOf(b.record(), "- date: "); line != "- date: 2027-01-12T09:10:00Z" {
+		// The run began at nine.
+		if line := lineOf(b.record(), "- date: "); line != "- date: 2027-01-12T09:09:40Z" {
 			t.Errorf("the record says %q", line)
 		}
 		if line := lineOf(b.record(), "- tell-session-state: "); !strings.Contains(line, "cut short: the time for the steps was over") {
@@ -408,7 +446,94 @@ func TestRun(t *testing.T) {
 			}
 			seen[dir] = true
 		}
+
+		// Two things are passed to the session, and bunki-core's credential is
+		// in neither. A failure says where it was found, never what it is.
+		if len(c) != 2 || len(c["path"]) == 0 || len(c["plugin_dirs"]) != 1 {
+			t.Fatalf("the environment document has %d fields, want path and plugin_dirs, with one folder in the second", len(c))
+		}
+		if h.core.credential == "" {
+			t.Fatal("there's no credential to look for")
+		}
+		if strings.Contains(ours.Stdin, h.core.credential) {
+			t.Error("the environment document holds bunki-core's credential")
+		}
+		read := 0
+		err = filepath.WalkDir(c["plugin_dirs"][0], func(path string, d fs.DirEntry, err error) error {
+			if err != nil || !d.Type().IsRegular() {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			if strings.Contains(string(data), h.core.credential) {
+				t.Errorf("%s, in the plugin's folder, holds bunki-core's credential", d.Name())
+			}
+			read++
+			return err
+		})
+		if err != nil || read == 0 {
+			t.Errorf("%d files of the plugin's folder were read (%v)", read, err)
+		}
+
+		if args := h.core.cmd.Args; !slices.Equal(args[1:3], []string{"--port", "0"}) || strings.HasSuffix(h.core.base, ":7471/") {
+			t.Errorf("bunki-core was started with %q and listens on %s, want a free port", args[1:3], h.core.base)
+		}
 	})
+}
+
+// everyCommandIsRecorded holds each run of niwa, bunki-core's own included, to
+// the commands the record lists.
+func everyCommandIsRecorded(t *testing.T, b *bench) {
+	t.Helper()
+	name, record := b.name(t), b.record()
+	for _, c := range b.calls() {
+		words := []string{"niwa"}
+		for _, arg := range c.Args {
+			switch {
+			case arg == sessionID || arg == caller:
+				arg = aSession
+			case arg == b.instance:
+				arg = aFolder
+			case arg == name:
+				arg = aName
+			case strings.Contains(arg, "\n"):
+				arg = aPrompt
+			}
+			words = append(words, arg)
+		}
+		if line := "- `" + strings.Join(words, " ") + "`"; lineOf(record, line) != line {
+			t.Errorf("niwa was run with %q, and the record has no line %q", c.Args, line)
+		}
+	}
+}
+
+// kotoIsOnlyRead holds each run of koto to a read about this run's session.
+func kotoIsOnlyRead(t *testing.T, b *bench) {
+	t.Helper()
+	calls, err := fixture.ReadCalls(b.l.KotoLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := b.instancePath()
+	reads := [][]string{
+		{"version"},
+		{"session", "list", "--steps", "--execution-dir", folder},
+		{"session", "list", "--execution-dir", folder}, // when koto refuses --steps
+		{"decisions", "open", "--person", "owner", "--at", "anchor-" + sessionID, "--format", "v1"},
+		{"wait", "show", "--harness-session", sessionID, "--format", "v1"},
+		{"session", "mode", "get", sessionID},
+	}
+	kinds := map[string]bool{}
+	for _, c := range calls {
+		if !slices.ContainsFunc(reads, func(read []string) bool { return slices.Equal(read, c.Args) }) {
+			t.Errorf("koto was run with %q, which isn't a read about this run's session", c.Args)
+		}
+		kinds[c.Kind] = true
+	}
+	for _, kind := range []string{"steps", "needs", "wait", "mode"} {
+		if !kinds[kind] {
+			t.Errorf("koto wasn't asked for the %s, so nothing was held to a read", kind)
+		}
+	}
 }
 
 // name is the name the run gave its session.

@@ -37,6 +37,9 @@ var errCore = errors.New("this run's bunki-core didn't start")
 // startCore starts bunki-core on a free port over this run's data folder. The
 // data folder is kept between two starts, as a person's is.
 func (h *hand) startCore(ctx context.Context) error {
+	for _, c := range coreCommands() {
+		h.niwa.journal.add("this run's bunki-core reads with", c)
+	}
 	cmd := exec.Command(h.coreBin, "--port", "0", "--exit-with-stdin", "--data-dir", h.data, "--workspace-root", h.root)
 	cmd.Dir = h.work
 	for _, kv := range h.environ {
@@ -162,11 +165,20 @@ func (h *hand) task(ctx context.Context, method, path string, body, v any) error
 	return h.core.do(ctx, method, "api/tasks/"+url.PathEscape(h.session.task)+path, body, v)
 }
 
+// What a step ends with when its last look couldn't read what it looks at.
+const (
+	listUnread fault = "bunki couldn't read the list of sessions, so what it shows of this one isn't known"
+	talkUnread fault = "bunki couldn't read the session's conversation, so what it shows isn't known"
+)
+
 // entry is the session as bunki's list shows it now, or nil when the list
-// doesn't hold it.
+// doesn't hold it. A bunki that couldn't read niwa's list still answers, with
+// a problem and the sessions left out, so a list with a problem that doesn't
+// hold the session counts as unread: an error, and never nil alone.
 func (h *hand) entry(ctx context.Context) (*pagedata.TaskEntry, error) {
 	var list pagedata.TaskList
 	if err := h.core.do(ctx, http.MethodGet, "api/tasks", nil, &list); err != nil {
+		h.unread = listUnread
 		return nil, err
 	}
 	for i := range list.Tasks {
@@ -174,28 +186,84 @@ func (h *hand) entry(ctx context.Context) (*pagedata.TaskEntry, error) {
 			return &list.Tasks[i], nil
 		}
 	}
+	if len(list.Problems) > 0 {
+		h.unread = listUnread
+		return nil, errors.New("bunki's list of sessions has a problem")
+	}
 	return nil, nil
 }
 
-// conversation is the session's conversation as bunki shows it now.
+// conversation is the session's conversation as bunki shows it now. One bunki
+// couldn't read is an error, since it would show no request either way.
 func (h *hand) conversation(ctx context.Context) (pagedata.Conversation, error) {
 	var doc pagedata.Conversation
 	err := h.task(ctx, http.MethodGet, "/conversation", nil, &doc)
 	if err == nil && doc.Status != pagedata.StatusOK {
 		err = errors.New("bunki can't read the conversation")
 	}
+	if err != nil && h.unread == "" {
+		h.unread = talkUnread
+	}
 	return doc, err
 }
 
-// send posts a message to the session and returns bunki's result word.
-func (h *hand) send(ctx context.Context, text, mode string) string {
+// The ways a message is sent, as bunki's own route takes them, and the results
+// it answers with.
+const (
+	now       = "now"
+	interrupt = "interrupt"
+	decline   = "decline"
+	atTurnEnd = "hold"
+
+	delivered = "delivered"
+	held      = "held"
+	refused   = "refused"
+)
+
+// send has bunki-core send the session a message, or hold it for the end of
+// the turn, and gives a fault when it didn't. bunki-core runs niwa retask for
+// it, so that command is printed first. A message niwa refused ends the run,
+// and no other form of it is tried.
+func (h *hand) send(ctx context.Context, text, mode string) fault {
+	c, want := retaskCommand(h.session.id, text), delivered
+	what := "bunki-core is asked to run"
+	switch mode {
+	case interrupt:
+		c = interruptCommand(h.session.id, text)
+	case atTurnEnd:
+		want = held
+		what = "bunki-core is asked to run, once the turn has ended"
+	}
+	h.niwa.journal.add(what, c)
 	var answer struct {
 		Result string `json:"result"`
+		Reason string `json:"reason"`
 	}
 	if err := h.task(ctx, http.MethodPost, "/messages", map[string]string{"text": text, "mode": mode}, &answer); err != nil {
-		return ""
+		return notSent
 	}
-	return answer.Result
+	switch {
+	case answer.Result == want:
+		return ""
+	case mode == atTurnEnd: // bunki's own answer: niwa wasn't asked
+		return notSent
+	case answer.Result == held: // niwa answered that the session is busy, and bunki kept the message
+		return h.refuse(messageRefused, refusal{Reason: "busy"})
+	case answer.Result == refused:
+		return h.refuse(messageRefused, refusal{Reason: answer.Reason})
+	}
+	return notSent
+}
+
+const messageRefused fault = "a message to the session was refused"
+
+// refuse ends the run over a refusal: no step after it is tried.
+func (h *hand) refuse(what fault, r refusal) fault {
+	h.over = what
+	if words := r.reasons(); len(words) > 0 {
+		h.say("%s: %s", what, strings.Join(words, ", "))
+	}
+	return what
 }
 
 // answer allows or denies the request a card shows, and reports whether it

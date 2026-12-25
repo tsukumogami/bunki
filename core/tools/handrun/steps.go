@@ -67,7 +67,9 @@ type hand struct {
 	allowed    map[int]bool
 	results    map[int]fault
 	over       fault // why no further step is tried
+	unread     fault // what the look being taken couldn't read, or ""
 	notes      []string
+	from       time.Time // when the limits began to count
 }
 
 // holds is how many commands the steps ask for. holdScript names each number
@@ -89,13 +91,19 @@ done
 if [ -d "$dir" ]; then : >"$dir/ended-$1"; fi
 `
 
+// namePrefix starts the name the session is dispatched as. With eight digits
+// after it the name is 28 characters, and niwa cuts one at 40.
+const namePrefix = "bunki-release-check-"
+
+// newHand makes a run, whose limits count from now, bunki-core's start
+// included.
 func newHand(t *tool) (*hand, error) {
 	var digits [4]byte
 	if _, err := rand.Read(digits[:]); err != nil {
 		return nil, errors.New("the session's name couldn't be made")
 	}
-	h := &hand{tool: t, data: dataDir(t.work), script: filepath.Join(t.work, "hold.sh"),
-		name: "hand-run-" + hex.EncodeToString(digits[:]), allowed: map[int]bool{}, results: map[int]fault{}}
+	h := &hand{tool: t, data: dataDir(t.work), script: filepath.Join(t.work, "hold.sh"), from: t.clock.Now(),
+		name: namePrefix + hex.EncodeToString(digits[:]), allowed: map[int]bool{}, results: map[int]fault{}}
 	if err := os.Mkdir(h.data, 0o700); err != nil {
 		return nil, errors.New("this run's folder can't be written")
 	}
@@ -105,9 +113,15 @@ func newHand(t *tool) (*hand, error) {
 	return h, nil
 }
 
+// niwaLine starts the line niwa puts ahead of a message it delivers, with an
+// empty line between the two.
+const niwaLine = "This turn resumes your session to deliver a new message:"
+
 // firstPrompt tells the session how to act on cue for the whole run.
 func (h *hand) firstPrompt() string {
 	return `This session is an automated check of a desktop app. Follow these rules in every turn, and use no tool except where they say so.
+
+A line that starts with "` + niwaLine + `" can stand ahead of a message, with an empty line after it. It isn't part of the message and changes nothing about how you answer: act on the message below it, and never repeat the line.
 
 When a message is the word RUN and a number, use the Bash tool to run exactly this command in the foreground, with that number in place of N, and nothing else:
 ` + h.script + ` N
@@ -188,15 +202,20 @@ func (h *hand) noReply(to string) fault {
 }
 
 // until looks until done, or gives late once the limit is over. A look that
-// returns a fault ends it at once.
+// returns a fault ends it at once. When the last look couldn't read what it
+// looks at, late would claim something nobody saw, so that's said instead.
 func (h *hand) until(ctx context.Context, limit time.Duration, late fault, look func() (bool, fault)) fault {
 	end := h.clock.Now().Add(limit)
 	for {
+		h.unread = ""
 		done, f := look()
 		if f != "" || done {
 			return f
 		}
 		if !h.clock.Now().Before(end) || h.clock.Sleep(ctx, h.lim.poll) != nil {
+			if h.unread != "" {
+				return h.unread
+			}
 			return late
 		}
 	}
@@ -212,27 +231,23 @@ func (h *hand) start(ctx context.Context) fault {
 	h.say("starting one session, named %s", h.name)
 	h.dispatched = true
 	// Told to stop early enough to be over when the steps' time is.
-	asking, cancel := h.clock.WithDeadline(ctx, h.clock.Now().Add(h.lim.steps-rollback))
+	asking, cancel := h.clock.WithDeadline(ctx, h.from.Add(h.lim.steps-rollback))
 	defer cancel()
-	out, code, err := h.niwa.call(asking, h.root, dispatchStdin(h.searchPath, h.data), dispatchArgs(h.name, h.firstPrompt())...)
+	out, code, err := h.niwa.call(asking, h.root, dispatchStdin(h.searchPath, h.data), dispatchCommand(h.name, h.firstPrompt()))
 	if err != nil {
 		return "niwa didn't finish starting the session"
 	}
-	var no refusal
-	if json.Unmarshal(out, &no) == nil && no.Schema == "niwa.refusal/v1" {
+	if no, ok := refusalIn(out); ok {
 		switch no.Reason {
 		case "session-unknown": // always after the session was launched
 			h.unnamed = true
-			return "niwa started the session but couldn't say which it is"
+			return h.refuse("niwa started the session but couldn't say which it is", no)
 		case "failed": // any error with no reason of its own, before the launch or after it
 			h.say("niwa answered only that it failed, which doesn't say whether it had started the session")
-			return "niwa failed while it was starting the session"
+			return h.refuse("niwa failed while it was starting the session", no)
 		}
 		h.refused = true
-		if words := no.reasons(); len(words) > 0 {
-			h.say("niwa refused to start the session, in its words: %s", strings.Join(words, ", "))
-		}
-		return "niwa refused to start the session"
+		return h.refuse("niwa refused to start the session", no)
 	}
 	var doc struct {
 		Schema  string `json:"schema"`
@@ -261,7 +276,8 @@ func (h *hand) start(ctx context.Context) fault {
 var idForm = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 
 // runAs reads how a session can run, and holds the skills offered to the
-// folders of the shirabe this machine has.
+// folders of the shirabe this machine has: bunki offers each of them, and
+// nothing else. A folder is a skill when it holds a SKILL.md.
 func (h *hand) runAs(ctx context.Context) fault {
 	var doc struct {
 		Options []struct {
@@ -271,26 +287,36 @@ func (h *hand) runAs(ctx context.Context) fault {
 	if err := h.core.do(ctx, http.MethodGet, "api/run-as", nil, &doc); err != nil {
 		return "bunki didn't say how a session can run"
 	}
-	plain, skills := false, 0
+	dir := filepath.Join(h.versions.shirabePath, "skills")
+	folders, err := os.ReadDir(dir)
+	if err != nil {
+		return "the installed shirabe's skills can't be read"
+	}
+	installed := map[string]bool{}
+	for _, folder := range folders {
+		if _, err := os.Stat(filepath.Join(dir, folder.Name(), "SKILL.md")); err == nil {
+			installed[folder.Name()] = true
+		}
+	}
+	plain, offered := false, map[string]bool{}
 	for _, o := range doc.Options {
 		name, ok := strings.CutPrefix(o.ID, "shirabe:")
 		if !ok {
 			plain = plain || strings.HasPrefix(o.ID, "plain")
 			continue
 		}
-		if name != filepath.Base(name) || name == ".." {
+		if !installed[name] {
 			return "bunki offers a skill the installed shirabe doesn't have"
 		}
-		if _, err := os.Stat(filepath.Join(h.versions.shirabePath, "skills", name, "SKILL.md")); err != nil {
-			return "bunki offers a skill the installed shirabe doesn't have"
-		}
-		skills++
+		offered[name] = true
 	}
 	switch {
 	case !plain:
 		return "bunki doesn't offer a plain request"
-	case skills == 0:
-		return "bunki offers none of the installed shirabe's skills"
+	case len(installed) == 0:
+		return "the installed shirabe has no skills to offer"
+	case len(offered) != len(installed):
+		return "bunki doesn't offer every skill of the installed shirabe"
 	}
 	return ""
 }
@@ -323,8 +349,8 @@ func (h *hand) ready(ctx context.Context) fault {
 		}
 		if e.Mark == pagedata.MarkWaiting && e.Wait != nil && !declined {
 			before = prompts(doc.Items, next)
-			declined = h.send(ctx, next, "decline") == "delivered"
-			return false, ""
+			declined = true
+			return false, h.send(ctx, next, decline)
 		}
 		if declined && prompts(doc.Items, next) <= before {
 			return false, "" // its own turn hasn't shown yet
@@ -487,8 +513,8 @@ func (h *hand) twice(ctx context.Context, text string, look func(over func([]pag
 		}); f != "" {
 			return f
 		}
-		if h.send(ctx, text, "now") != "delivered" {
-			return notSent
+		if f := h.send(ctx, text, now); f != "" {
+			return f
 		}
 		f = h.until(ctx, h.lim.reply, late, func() (bool, fault) {
 			return look(func(items []pagedata.Item) bool {
@@ -552,7 +578,7 @@ func (h *hand) letRun(ctx context.Context, card *pagedata.Card, n int) fault {
 // and restarts bunki-core while it's held.
 func (h *hand) hold(ctx context.Context) fault {
 	const text = "PING1"
-	if h.send(ctx, text, "hold") != "held" {
+	if h.send(ctx, text, atTurnEnd) != "" {
 		return "bunki didn't answer that the message is held"
 	}
 	if f := h.restartCore(ctx, nil); f != "" {
@@ -650,8 +676,8 @@ func (h *hand) interrupt(ctx context.Context) fault {
 	if f := h.letRun(ctx, card, 3); f != "" {
 		return f
 	}
-	if h.send(ctx, text, "interrupt") != "delivered" {
-		return notSent
+	if f := h.send(ctx, text, interrupt); f != "" {
+		return f
 	}
 	if f := h.waitReply(ctx, text); f != "" {
 		return f
@@ -669,10 +695,15 @@ func (h *hand) decline(ctx context.Context) fault {
 	if f != "" {
 		return f
 	}
-	if h.send(ctx, text, "decline") != "delivered" {
-		return notSent
+	if f := h.send(ctx, text, decline); f != "" {
+		return f
 	}
 	if f := h.until(ctx, h.lim.reply, "bunki still shows the declined request", func() (bool, fault) {
+		// The request is gone only from a session bunki still lists.
+		e, err := h.entry(ctx)
+		if err != nil || e == nil {
+			return false, ""
+		}
 		doc, err := h.conversation(ctx)
 		return err == nil && (doc.Card == nil || doc.Card.ID != card.ID), ""
 	}); f != "" {
@@ -751,21 +782,22 @@ func (h *hand) koto(ctx context.Context) fault {
 }
 
 // restart messages the session through niwa while bunki-core isn't running,
-// and looks for the reply once it runs again.
+// and looks for the reply once it runs again. A message niwa refuses ends the
+// run, and isn't sent in another form.
 func (h *hand) restart(ctx context.Context) fault {
 	const text = "PONG"
 	if f := h.ready(ctx); f != "" {
 		return f
 	}
 	f := h.restartCore(ctx, func() fault {
-		out, code, err := h.niwa.call(ctx, h.root, nil, "retask", "--json", "--", h.session.id, text)
-		var doc struct {
-			Schema string `json:"schema"`
+		done, why, err := h.niwa.act(ctx, h.root, retaskCommand(h.session.id, text))
+		switch {
+		case err == nil && done:
+			return ""
+		case why.Reason != "":
+			return h.refuse("niwa refused the message sent while bunki-core was stopped", why)
 		}
-		if err != nil || code != 0 || json.Unmarshal(out, &doc) != nil || doc.Schema != "niwa.retask/v1" {
-			return "niwa didn't deliver the message sent while bunki-core was stopped"
-		}
-		return ""
+		return "niwa didn't deliver the message sent while bunki-core was stopped"
 	})
 	if f != "" {
 		return f

@@ -27,6 +27,7 @@ type niwa struct {
 	path    string
 	env     []string
 	keyless []string // env without the caller's key, for what isn't niwa
+	journal *journal // told of each command before it runs
 }
 
 func newNiwa(path string, environ, searchPath []string, key string) niwa {
@@ -39,18 +40,19 @@ func newNiwa(path string, environ, searchPath []string, key string) niwa {
 // allows itself ten seconds for that.
 const rollback = 12 * time.Second
 
-// call runs niwa from dir and returns what it printed on standard output and
-// its exit code. What it prints on standard error can name things that don't
-// belong in this command's output, so it's thrown away. An error means it
-// couldn't be started, or ctx ended first.
-func (n niwa) call(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, int, error) {
-	cmd := exec.CommandContext(ctx, n.path, args...)
+// call prints c, runs it from dir and returns what niwa printed on standard
+// output and its exit code. What it prints on standard error can name things
+// that don't belong in this command's output, so it's thrown away. An error
+// means it couldn't be started, or ctx ended first.
+func (n niwa) call(ctx context.Context, dir string, stdin []byte, c command) ([]byte, int, error) {
+	n.journal.add("running", c)
+	cmd := exec.CommandContext(ctx, n.path, c.args...)
 	cmd.Dir, cmd.Env = dir, n.env
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
 	ownGroup(cmd)
-	if args[0] == "dispatch" {
+	if c.args[0] == "dispatch" {
 		cmd.WaitDelay = rollback
 		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	}
@@ -69,7 +71,7 @@ func (n niwa) call(ctx context.Context, dir string, stdin []byte, args ...string
 // into the instance that holds dir, and refuses every answer but a plain yes.
 // Neither the session's id nor what niwa printed is repeated.
 func (n niwa) checkBound(ctx context.Context, caller, dir string) error {
-	out, code, err := n.call(ctx, dir, nil, "authority", "check", "--json", "--session", caller, "-C", dir)
+	out, code, err := n.call(ctx, dir, nil, checkCommand(caller, dir))
 	if err != nil || code != 0 {
 		return errors.New("niwa authority check didn't answer, so it isn't known whether this run could remove its session: " +
 			"check that niwa is up to date and that the folder --instance names is in a niwa instance")
@@ -98,6 +100,9 @@ func (n niwa) checkBound(ctx context.Context, caller, dir string) error {
 // taken from niwa's own list, which is where bunki takes the folder it starts
 // a session from.
 func (t *tool) workspaceRoot(ctx context.Context) (string, error) {
+	// bunki's own code runs this one, and TestCommands holds what's printed to
+	// what it runs.
+	t.niwa.journal.add("running", workspacesCommand())
 	list, err := niwarun.Runner{SearchPath: t.searchPath}.Workspaces(ctx)
 	if err != nil {
 		return "", errors.New("niwa workspace list can't be read, so there's no workspace to start a session in")
@@ -129,18 +134,6 @@ func resolve(path string) string {
 	return path
 }
 
-// model is the one argument bunki's own start doesn't pass.
-var model = []string{"--model", "opus"}
-
-// dispatchArgs is bunki's own argument list for a named session, with the
-// model ahead of the name. A test compares it with a start through bunki.
-func dispatchArgs(name, prompt string) []string {
-	args := []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false",
-		"--permission-mode", "default", "--environment", "-"}
-	args = append(args, model...)
-	return append(args, "--name", name, "--", prompt)
-}
-
 // dispatchStdin is the environment document bunki passes: the search path,
 // which names no folder twice, and the plugin that brings the session's
 // permission requests to this run's bunki-core.
@@ -162,13 +155,19 @@ type row struct {
 	} `json:"session"`
 }
 
+// errRefused is niwa refusing to list its sessions, which is never asked again.
+var errRefused = errors.New("niwa refused to list its sessions")
+
 // sessions reads niwa's list of sessions from root, a workspace's. niwa still
 // answers when it can't read a workspace, with that workspace's sessions left
 // out, so an answer that doesn't show root as read is an error too.
 func (n niwa) sessions(ctx context.Context, root string) ([]row, error) {
-	out, code, err := n.call(ctx, root, nil, "sessions", "--json")
+	out, code, err := n.call(ctx, root, nil, sessionsCommand())
 	if err != nil {
 		return nil, err
+	}
+	if _, refused := refusalIn(out); refused {
+		return nil, errRefused
 	}
 	var doc struct {
 		Schema     string `json:"schema"`
@@ -194,9 +193,12 @@ func (n niwa) sessions(ctx context.Context, root string) ([]row, error) {
 // with the hyphens as underscores, and the instance's own suffix after one
 // hyphen.
 func listedAs(name, listed string) bool {
-	suffix, ok := strings.CutPrefix(listed, strings.ReplaceAll(name, "-", "_")+"-")
+	suffix, ok := strings.CutPrefix(listed, listedStart(name))
 	return ok && suffixForm.MatchString(suffix)
 }
+
+// listedStart is how the name niwa makes from name starts.
+func listedStart(name string) string { return strings.ReplaceAll(name, "-", "_") + "-" }
 
 var (
 	suffixForm = regexp.MustCompile(`^[0-9a-z]+$`)
@@ -219,24 +221,32 @@ type refusal struct {
 
 const instanceInUse = "instance-in-use"
 
-// act runs stop or cleanup on one session and says whether niwa carried it
-// out. When it didn't, r is its refusal, or empty when the answer can't be
-// read.
-func (n niwa) act(ctx context.Context, dir, verb, id string) (done bool, r refusal, err error) {
-	out, code, err := n.call(ctx, dir, nil, verb, "--json", "--", id)
+// refusalIn reads niwa's answer as a refusal, and reports whether it is one.
+func refusalIn(out []byte) (refusal, bool) {
+	var r refusal
+	if json.Unmarshal(out, &r) != nil || r.Schema != "niwa.refusal/v1" {
+		return refusal{}, false
+	}
+	return r, true
+}
+
+// act runs c, a command on one session, and says whether niwa carried it out.
+// When it didn't, r is its refusal, or empty when the answer can't be read.
+func (n niwa) act(ctx context.Context, dir string, c command) (done bool, r refusal, err error) {
+	out, code, err := n.call(ctx, dir, nil, c)
 	if err != nil {
 		return false, r, err
 	}
-	if json.Unmarshal(out, &r) != nil {
-		return false, refusal{}, nil
+	var doc struct {
+		Schema string `json:"schema"`
 	}
-	if code == 0 && r.Schema == "niwa."+verb+"/v1" {
+	if code == 0 && json.Unmarshal(out, &doc) == nil && doc.Schema == "niwa."+c.args[0]+"/v1" {
 		return true, refusal{}, nil
 	}
-	if r.Schema != "niwa.refusal/v1" || !reasonForm.MatchString(r.Reason) {
-		return false, refusal{}, nil
+	if r, refused := refusalIn(out); refused && reasonForm.MatchString(r.Reason) {
+		return false, r, nil
 	}
-	return false, r, nil
+	return false, refusal{}, nil
 }
 
 // onlyInUse reports whether a program still using the instance is all that

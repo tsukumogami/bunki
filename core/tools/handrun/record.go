@@ -39,7 +39,7 @@ var (
 // version a release can be held to, so it's refused like one that can't be
 // read.
 func (t *tool) readVersions(ctx context.Context) error {
-	out, code, err := t.niwa.call(ctx, t.root, nil, "--version")
+	out, code, err := t.niwa.call(ctx, t.root, nil, niwaVersionCommand())
 	m := niwaVersion.FindSubmatch(out)
 	if err != nil || code != 0 || m == nil {
 		return errors.New("niwa --version doesn't name a released version, and the record needs one")
@@ -218,6 +218,11 @@ func (h *hand) record() string {
 	}
 	if len(h.notes) > 0 {
 		b.WriteString("\n" + strings.Join(h.notes, "\n") + "\n")
+	}
+	b.WriteString("\n## Commands\n\nEach niwa command the run gave, or asked its bunki-core to run, once. " +
+		"What names a folder, a session or a text of its own has a placeholder.\n\n")
+	for _, c := range h.niwa.journal.commands {
+		fmt.Fprintf(&b, "- `%s`\n", c)
 	}
 	b.WriteString("\n## Results\n\n")
 	for _, id := range covered() {

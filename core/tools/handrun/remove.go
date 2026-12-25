@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"path"
 	"strings"
 )
@@ -14,39 +15,27 @@ type removal struct {
 
 const stillInUse fault = "a program was still using the session's instance when the wait for it ended"
 
-// remove stops and removes this run's session, and no other: before each verb
-// it reads the session back from niwa and goes on only when the id and the
-// name both match. A cleanup refused only because a program still uses the
-// instance is tried again for a while; nothing else is.
+// remove stops and removes this run's session, and no other: niwa stop and
+// niwa cleanup get only the id this run's own dispatch returned, and with none
+// neither runs. Before each it reads the session back from niwa and goes on
+// only when the id and the name both match. A cleanup refused only because a
+// program still uses the instance is tried again for a while; nothing else is.
 func (h *hand) remove(ctx context.Context) removal {
 	if !h.dispatched {
 		return removal{clean: true, fault: "not tried: no session was started"}
 	}
 	if h.session.id == "" {
-		switch found, none := h.find(ctx); {
-		case found:
-		case h.unnamed:
-			h.say("Claude Code may still be running the session niwa started, and niwa can't stop it: end it by hand")
-			return removal{fault: "niwa started the session but couldn't say which it is, so this run couldn't remove it"}
-		case none && h.refused:
-			return removal{fault: "niwa refused to start the session and lists none of its name, so there was nothing to remove"}
-		case none:
-			return removal{fault: "niwa lists no session of the name it was asked to start, so none was removed"}
-		case h.refused:
-			return removal{fault: "niwa refused to start the session, but its list doesn't settle whether one of its name is running"}
-		default:
-			return removal{fault: "niwa's list doesn't settle which session it started, if any, so none was removed"}
-		}
+		return h.nameless()
 	}
 	id := h.session.id
 	h.say("removing session %s", id)
 
 	if listed, err := h.confirmed(ctx); err != nil {
-		return h.leave(ctx, "niwa's list of sessions couldn't be read, so nothing was stopped", refusal{}, false)
+		return h.leave(ctx, unlisted(err, "nothing was stopped"), refusal{}, false)
 	} else if !listed {
 		return h.leave(ctx, "niwa doesn't list a session with both the id and the name this run started, so nothing was stopped", refusal{}, false)
 	}
-	stopped, why, err := h.niwa.act(ctx, h.root, "stop", id)
+	stopped, why, err := h.niwa.act(ctx, h.root, stopCommand(id))
 	if err != nil || !stopped && why.Reason == "" {
 		return h.leave(ctx, "niwa didn't answer that it stopped the session", refusal{}, false)
 	}
@@ -59,7 +48,7 @@ func (h *hand) remove(ctx context.Context) removal {
 	var before refusal // of the last cleanup
 	for {
 		if listed, err := h.confirmed(ctx); err != nil {
-			return h.leave(ctx, "niwa's list of sessions couldn't be read, so nothing was removed", refusal{}, true)
+			return h.leave(ctx, unlisted(err, "nothing was removed"), refusal{}, true)
 		} else if !listed {
 			return h.leave(ctx, "niwa no longer lists a session with both the id and the name this run started, so nothing more was tried", refusal{}, true)
 		}
@@ -67,14 +56,14 @@ func (h *hand) remove(ctx context.Context) removal {
 		if waited && !h.clock.Now().Before(giveUp) {
 			return h.leave(ctx, stillInUse, before, true)
 		}
-		done, why, err := h.niwa.act(ctx, h.root, "cleanup", id)
+		done, why, err := h.niwa.act(ctx, h.root, cleanupCommand(id))
 		if err != nil || !done && why.Reason == "" {
 			return h.leave(ctx, "niwa didn't answer that it removed the session", refusal{}, true)
 		}
 		if done {
 			break
 		}
-		if !why.onlyInUse() {
+		if !why.onlyInUse() || !h.lim.repeat {
 			return h.leave(ctx, "niwa refused to remove the session", why, true)
 		}
 		if !h.clock.Now().Add(h.lim.retryEvery).Before(giveUp) {
@@ -100,62 +89,49 @@ func (h *hand) remove(ctx context.Context) removal {
 	})}
 }
 
-// find looks up the session of a dispatch that gave no id, by the name it was
-// given. Only a single match is taken. none means the last list niwa gave
-// could be read and held no session of the name.
-func (h *hand) find(ctx context.Context) (found, none bool) {
-	end := h.clock.Now().Add(h.lim.lookupIn)
-	for {
-		rows, err := h.niwa.sessions(ctx, h.root)
-		var match []row
-		for _, r := range rows {
-			if listedAs(h.name, r.Session.SessionName) {
-				match = append(match, r)
-			}
-		}
-		if len(match) == 1 && idForm.MatchString(match[0].Session.SessionID) {
-			s := match[0].Session
-			h.session = session{task: s.DispatchID, id: s.SessionID, path: s.InstancePath}
-			if h.session.task == "" {
-				h.session.task = s.SessionID
-			}
-			return true, false
-		}
-		if len(match) > 1 || !h.clock.Now().Before(end) || h.clock.Sleep(ctx, h.lim.lookupEvery) != nil {
-			switch {
-			case len(match) > 1:
-				h.say("niwa lists more than one session named after %s, so none was touched", h.name)
-			case err != nil:
-				h.say("niwa's list of sessions can't be read, so a session named after %s may be running", h.name)
-			case len(match) == 1:
-				h.say("niwa lists a session named after %s with no id it can be removed by, so it may be running", h.name)
-				return false, false
-			default:
-				none = true
-				h.say("niwa lists no session named after %s", h.name)
-				if h.refused {
-					return false, true // remove says what niwa's answer means
-				}
-				h.say("one may still be running without being listed")
-			}
-			if h.unnamed {
-				return false, none // and here, that niwa can't stop it
-			}
-			h.say("look for that name in niwa sessions, and remove the session by its id: niwa stop -- <id>, then niwa cleanup -- <id>")
-			return false, none
-		}
+// nameless is the removal after a dispatch that gave no id. A name alone
+// doesn't say that a session is this run's, so nothing is stopped or removed,
+// and what to look for is said instead.
+func (h *hand) nameless() removal {
+	h.say("niwa gave no session id, so this run stops and removes nothing")
+	if h.refused {
+		h.say("there should be no session: niwa answered that it started none")
+	} else {
+		h.say("a session may be left")
 	}
+	h.say("look in niwa sessions for a name that starts with %s, and remove that session by its id, in its workspace: niwa stop -- <id>, then niwa cleanup -- <id>",
+		listedStart(h.name))
+	if h.unnamed {
+		h.say("if it isn't listed, Claude Code may still be running it where niwa can't stop it: end it by hand")
+	}
+	switch {
+	case h.refused:
+		return removal{fault: "niwa refused to start the session, so there was none to remove"}
+	case h.unnamed:
+		return removal{fault: "niwa started the session but couldn't say which it is, so this run couldn't remove it"}
+	}
+	return removal{fault: "niwa gave no id for the session, so none was removed and one may be left"}
+}
+
+// unlisted is why the removal stops when niwa's list didn't come, and so what
+// wasn't done.
+func unlisted(err error, undone string) fault {
+	if errors.Is(err, errRefused) {
+		return fault("niwa refused to list its sessions, so " + undone)
+	}
+	return fault("niwa's list of sessions couldn't be read, so " + undone)
 }
 
 // confirmed reports whether niwa lists exactly one session under this run's
 // id, and lists it under the name this run gave. A list that can't be read is
 // read again for a while, since giving up on it leaves the session running; an
-// error means it never could be, which says nothing about the session.
+// error means it never could be, or that niwa refused, which isn't asked again.
+// Neither says anything about the session.
 func (h *hand) confirmed(ctx context.Context) (bool, error) {
 	end := h.clock.Now().Add(h.lim.lookupIn)
 	rows, err := h.niwa.sessions(ctx, h.root)
 	for err != nil {
-		if !h.clock.Now().Before(end) || h.clock.Sleep(ctx, h.lim.lookupEvery) != nil {
+		if errors.Is(err, errRefused) || !h.clock.Now().Before(end) || h.clock.Sleep(ctx, h.lim.lookupEvery) != nil {
 			return false, err
 		}
 		rows, err = h.niwa.sessions(ctx, h.root)

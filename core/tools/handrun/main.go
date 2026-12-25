@@ -6,7 +6,9 @@
 // It starts its own bunki-core, from the checkout, on a free port with a data
 // folder of its own, dispatches one session through niwa with the arguments
 // bunki passes, and drives it through that bunki-core's own routes. Only the
-// session it started is ever sent to, stopped or removed.
+// session it started is ever sent to, stopped or removed, by the id niwa gave
+// it. Each niwa command is printed before it runs, and the first thing niwa
+// refuses ends the steps.
 //
 // Exit 0 is every step passed, 1 a step failed, and 2 anything else: it
 // couldn't run the steps, a signal ended them, it couldn't write the record, or
@@ -36,16 +38,24 @@ import (
 // limits are how long each thing may take. Tests shorten them.
 type limits struct {
 	prepare               time.Duration // the checks, and bunki-core's build
-	steps, total          time.Duration // from the dispatch: the steps' end, and the removal's
+	steps, total          time.Duration // from bunki-core's first start: the steps' end, and the run's
 	reply                 time.Duration // a card, a reply, a change of mark
 	poll                  time.Duration // between two looks at bunki
 	coreStart, coreStop   time.Duration
-	retryEvery, retryFor  time.Duration // cleanup, while a program still uses the instance
-	lookupEvery, lookupIn time.Duration // a session whose dispatch was cut short, and a list niwa couldn't give
+	repeat                bool          // cleanup is run again while a program still uses the instance
+	retryEvery, retryFor  time.Duration // how often then, and for how long
+	lookupEvery, lookupIn time.Duration // a list of sessions niwa couldn't give
 	drop                  time.Duration // bunki's list dropping the removed session
 }
 
+// repeatCleanup is the one switch of the only niwa command this program runs
+// again after a refusal: the same cleanup, while niwa answers that a program
+// still uses the instance and nothing else. false ends the run at the first
+// refusal of any kind.
+const repeatCleanup = true
+
 var defaults = limits{
+	repeat:  repeatCleanup,
 	prepare: 5 * time.Minute, steps: 7 * time.Minute, total: 10 * time.Minute,
 	reply: time.Minute, poll: 500 * time.Millisecond,
 	coreStart: 40 * time.Second, coreStop: 20 * time.Second,
@@ -229,24 +239,19 @@ func (t *tool) build(ctx context.Context) error {
 // the record.
 func (h *hand) carryOut(ctx context.Context) int {
 	defer h.stopCore()
-	from := h.clock.Now()
-	steps, cancel := h.clock.WithDeadline(ctx, from.Add(h.lim.steps))
+	steps, cancel := h.clock.WithDeadline(ctx, h.from.Add(h.lim.steps))
 	h.runSteps(steps, ctx)
 	cancel()
 	h.releaseAll()
 
 	// The removal has a context of its own: a signal ends the steps and not
-	// this.
-	removing, cancel := h.clock.WithDeadline(context.WithoutCancel(ctx), from.Add(h.lim.total))
+	// this. It's over early enough for bunki-core's last stop to be inside the
+	// limit too.
+	removing, cancel := h.clock.WithDeadline(context.WithoutCancel(ctx), h.from.Add(h.lim.total-h.lim.coreStop))
 	defer cancel()
 	claude, claudeErr := h.claudeVersion()
 	removed := h.remove(removing)
 	h.results[removeStep] = removed.fault
-	if claudeErr != nil {
-		// The session of a dispatch that was cut short is found only by the
-		// removal, which leaves its conversation record in place.
-		claude, claudeErr = h.claudeVersion()
-	}
 	for _, s := range steps12 {
 		if f := h.results[s.n]; f != "" {
 			h.say("step %d, %s: failed: %s", s.n, strings.Join(s.entries, " and "), f)
@@ -254,7 +259,7 @@ func (h *hand) carryOut(ctx context.Context) int {
 			h.say("step %d, %s: passed", s.n, strings.Join(s.entries, " and "))
 		}
 	}
-	// Without an id, the removal has said what niwa's list shows of it.
+	// Without an id, the removal has said what to look for.
 	if !removed.clean && h.session.id != "" {
 		h.say("the session may still be there: the removal wasn't confirmed")
 	}
@@ -319,6 +324,7 @@ func (t *tool) check(ctx context.Context) error {
 	}
 	t.kotoPath = found["koto"]
 	t.niwa = newNiwa(found["niwa"], t.environ, t.searchPath, key)
+	t.niwa.journal = &journal{say: t.say}
 	t.claudeHome = t.env["CLAUDE_CONFIG_DIR"]
 	if t.claudeHome == "" {
 		t.claudeHome = filepath.Join(t.env["HOME"], ".claude")
