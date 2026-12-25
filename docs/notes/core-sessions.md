@@ -133,7 +133,11 @@ one that names no session is unreadable. So is a "started" answer from a niwa
 that exited with another code or was stopped from outside, that bunki stopped
 at its time limit or as it shut down, or that printed more than bunki reads.
 Only a dispatch asks for a cut-short run (`keepCutShort`); every other command
-gets an error and none of the output.
+that goes through `Runner.run` gets an error and none of the output.
+`workspace make` and `workspace retry` go through `Runner.stream`
+(`core/internal/niwarun/make.go`) instead: it passes their lines on as they
+arrive, and once niwa has ended by itself it waits for the end of the output
+for up to 2.5 seconds, `KillWait` plus `leftoverWait`, not 500 ms.
 
 ## Held messages
 
