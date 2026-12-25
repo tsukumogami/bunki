@@ -235,6 +235,17 @@ test("sendMessage reads refusals, unreadable answers and a refused credential", 
   });
 });
 
+test("sendMessage takes a 503 for not sent only when the core says it couldn't read the session list", async () => {
+  assert.deepEqual(await sendMessage(async () => reply(503, { reason: "sessions-unreadable" }), "t1", "x"), {
+    result: "not-sent",
+  });
+  const unsure = { result: "unreadable", sentence: UNREADABLE };
+  assert.deepEqual(await sendMessage(async () => reply(503, { reason: "something-else" }), "t1", "x"), unsure);
+  assert.deepEqual(await sendMessage(async () => reply(503, {}), "t1", "x"), unsure);
+  assert.deepEqual(await sendMessage(async () => new Response("busy, try again", { status: 503 }), "t1", "x"), unsure);
+  assert.deepEqual(await sendMessage(async () => reply(500, { reason: "sessions-unreadable" }), "t1", "x"), unsure);
+});
+
 test("Send is off for an empty or whitespace box and while sending", () => {
   assert.equal(canSend("", false), false);
   assert.equal(canSend("  \n\t", false), false);

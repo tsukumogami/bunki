@@ -198,7 +198,9 @@ still goes to the session id, never to a name.
 
 `POST /api/tasks/{id}/remove` (`core/internal/api/remove.go`) removes a
 listed session: its body is empty or `{}`, at most 64 bytes (anything else is
-400), an unlisted id is 404, and the session id and workspace root come from
+400), an unlisted id is 404 and one bunki couldn't look up 503 (see [How often
+niwa lists sessions](#how-often-niwa-lists-sessions)), and the session id and
+workspace root come from
 the listed task only, as a `niwarun.SessionID` and `Folder` (one that doesn't
 validate answers `unreadable` without running niwa). It runs `niwa cleanup
 --json -- <session-id>` from the workspace root through `Remover`, counted in
@@ -310,6 +312,15 @@ Who looks a session up decides how long it may wait:
   has just set off. Since a message can go to the session id a resume elsewhere
   has just replaced, a refusal that takes the message box away holds only until
   niwa lists the session with another id.
+  What a request gets when the session isn't found (`findToAct` in
+  `core/internal/api/api.go`): 404 only when a listing was read and the session
+  isn't in it, and 503 with the reason `sessions-unreadable` when that listing
+  failed or took too long, or the request ended before it answered. A listing
+  that worked but couldn't read one workspace counts as read, so a session of
+  that workspace that bunki doesn't know still gets 404. Nothing has been done
+  for the session by then: no message is sent or held before the lookup. So the
+  page says a message with that 503 wasn't sent and keeps its text, and says "couldn't read niwa's answer" for any other 503. For an answer
+  to a request it says to try again, and for a removal that it can't tell.
 - The held messages' and the presence leases' loops (`Tasks`) never wait once
   the first listing has ended. A waiting message's session that isn't known sets
   off one listing, not one per look.
@@ -317,7 +328,12 @@ Who looks a session up decides how long it may wait:
   wait, raiser's wait and mode, the lineage) takes the
   listing under way, else the last one while it's at most `RecentList` (10 s,
   twice the page's refresh) old and nothing was started or sent since, else a new
-  one (bunki#215). `recent=1` and the needs reads go on with the last one after a
+  one (bunki#215). After a listing that failed, a conversation read gets the same
+  503 as an act, so the page keeps what it shows; the steps, needs, wait,
+  raiser's wait and mode reads still get 404, since most of them use a 503 for
+  "busy, ask again" and the page would have a failing niwa list its sessions
+  once more each time. `recent=1` and the needs reads go on
+  with the last one after a
   start or a message too, since both only need the session to be listed.
 - The page's list takes a new listing, or the one under way.
 
