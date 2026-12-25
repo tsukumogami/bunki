@@ -13,8 +13,8 @@ import (
 )
 
 // What a niwa leaves running when it ends, holding one of its outputs open
-// for longer than KillWait, so a run that waits for the end of it is cut
-// short.
+// for longer than KillWait, so a run that reads that output stops before the
+// end of it.
 const (
 	holdsStderr = "sleep 5 </dev/null >/dev/null &\n"
 	holdsStdout = "sleep 5 </dev/null 2>/dev/null &\n"
@@ -163,7 +163,7 @@ func TestDispatchKeepsNoOtherCutShortAnswer(t *testing.T) {
 }
 
 // bunki's own stop wins over an answer niwa has already printed whole. A
-// refusal counts whatever niwa's exit code is, so it's the one that would get
+// refusal counts from a killed niwa too, so it's the one that would get
 // through if bunki didn't look at its own stop.
 func TestDispatchStoppedAfterItsAnswerIsUnreadable(t *testing.T) {
 	for what, out := range map[string]string{"started": started, "a refusal": diskRefusal} {
