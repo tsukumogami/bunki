@@ -9,14 +9,18 @@ import (
 	"time"
 )
 
-// Call is one tool call of a conversation's window, with what tells which
-// permission request was for it: the harness gives the request's hook the
-// call's tool and input, but not its id.
+// Call is one tool call of a conversation's window, or one made before it that
+// may still have waited where it starts, with what tells which permission
+// request was for it: the harness gives the request's hook the call's tool
+// and input, but not its id.
 type Call struct {
 	// Burst is the id of the burst item the call is counted in, and ID the
-	// id a burst starting at this call has.
+	// id a burst starting at this call has. Both are empty for a call made
+	// before the window.
 	Burst, ID string
-	// Tool is the call's tool, as the burst names it.
+	// Tool is the call's tool, as the burst names it. It's empty for a call
+	// that stands for ones before the window that weren't read, which could
+	// be any tool's.
 	Tool string
 	// Input is the call's InputDigest.
 	Input string
@@ -82,34 +86,42 @@ func newCall(burst, id string, b block, at string) Call {
 // reports whether it holds any: such a line is never a prompt, so its
 // content, most of a record's bytes, is decoded only here.
 func (r *reader) results(l line) bool {
-	if firstByte(l.Message.Content) != '[' {
-		return false
-	}
-	var blocks []struct {
-		Type string `json:"type"`
-		Use  string `json:"tool_use_id"`
-	}
-	if err := json.Unmarshal(l.Message.Content, &blocks); err != nil {
-		return false
-	}
-	found := false
-	for _, b := range blocks {
-		if b.Type != "tool_result" {
-			continue
-		}
-		found = true
-		if b.Use == "" {
-			continue
-		}
+	uses, found := resultUses(l)
+	for _, use := range uses {
 		// From the end: a result is nearly always a recent call's.
 		for i := len(r.calls) - 1; i >= r.turnCalls; i-- {
-			if r.calls[i].use == b.Use {
+			if r.calls[i].use == use {
 				r.calls[i].end(l.Timestamp)
 				break
 			}
 		}
 	}
 	return found
+}
+
+// resultUses returns the ids of the calls whose results user line l holds,
+// and whether it holds any result, one that names no call among them.
+func resultUses(l line) (uses []string, found bool) {
+	if firstByte(l.Message.Content) != '[' {
+		return nil, false
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Use  string `json:"tool_use_id"`
+	}
+	if err := json.Unmarshal(l.Message.Content, &blocks); err != nil {
+		return nil, false
+	}
+	for _, b := range blocks {
+		if b.Type != "tool_result" {
+			continue
+		}
+		found = true
+		if b.Use != "" {
+			uses = append(uses, b.Use)
+		}
+	}
+	return uses, found
 }
 
 // endCalls ends every call of the open turn that has no result, at the time
