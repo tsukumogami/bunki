@@ -63,7 +63,8 @@ const LOST_SILENT_MS = 15_000;
 const TELL_AGAIN_MS = 1_000;
 
 // The timer runs at least every TICK_MS. One that's more than JUMP_MS late, or
-// a clock that went back, means that the computer slept or its clock was set.
+// a clock that went back, means that the computer slept, its clock was set, or
+// the browser slows the timers of a hidden page that runs its own hub.
 const TICK_MS = 1_000;
 const JUMP_MS = 5_000;
 
@@ -215,6 +216,8 @@ export class Hub {
       return;
     }
     const now = this.clock.now();
+    // A retry keeps the time broke set. A first feed, or the first after a
+    // sleep, starts its own, unless the windows were already told.
     this.lostAt ??= this.state === "lost" ? undefined : now + LOST_MS;
     const interest = this.interest();
     const feed: Feed = {
@@ -363,7 +366,8 @@ export class Hub {
   }
 
   // interest is what the windows show now, and a name for it that stays the
-  // same while only the seconds of silence go on. Windows that show the same
+  // same while only the seconds of silence go on: bunki-core is told the
+  // seconds once and counts on from there. Windows that show the same
   // are named once, as the one that answered last. When there are more than
   // bunki-core takes, those that answer go first, and then the latest.
   private interest(): { windows: ShownWindow[]; name: string } {
@@ -372,6 +376,8 @@ export class Hub {
     const windows = [...this.windows].reverse().sort((a, b) => silence(a, now) - silence(b, now));
     for (const window of windows) {
       const { workspace = "", open, start, record } = window.shown ?? {};
+      // Always in this order, so that windows that show the same get the same
+      // name whatever order their fields came in.
       const shown: Shown = {
         workspace,
         ...(open !== undefined && { open }),
@@ -518,9 +524,9 @@ export class Hub {
     this.tell();
   }
 
-  // slept starts every count over: no line came and no window answered
-  // because nothing ran. What stood before is as good as broken, so the feed
-  // is opened again first.
+  // slept starts every count over: no window answered because nothing ran.
+  // The feed is as good as broken and is opened again first, unless a line
+  // came lately: then only the timer was late.
   private slept(now: number): void {
     for (const window of this.windows) {
       window.answered = now;
@@ -528,7 +534,8 @@ export class Hub {
       window.silent = false;
     }
     this.askAt = now + ASK_MS;
-    if (this.state === "refused") {
+    const heard = this.feed?.whole === true ? now - this.feed.heard : -1;
+    if (this.state === "refused" || (heard >= 0 && heard < SILENCE_MS)) {
       return;
     }
     this.end();

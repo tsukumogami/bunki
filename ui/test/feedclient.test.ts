@@ -260,6 +260,16 @@ test("nothing outside src/feed imports it, so the page is as it was", () => {
   }
 });
 
+test("what went wrong in the hub is written to the window's console", async (t) => {
+  const written = t.mock.method(console, "error", () => {});
+  const { hub, open } = start(talk([]));
+  open();
+  await settle();
+  hub.failed(new Error("no such thing"));
+  await settle();
+  assert.deepEqual(written.mock.calls.map((call) => call.arguments), [["bunki's feed: Error: no such thing"]]);
+});
+
 test("the two requests and the reading of their answers are in requests.ts alone", () => {
   for (const file of readdirSync(join(ui, "src", "feed"))) {
     if (file !== "requests.ts") {

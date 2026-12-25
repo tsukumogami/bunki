@@ -16,8 +16,8 @@ export const WORKER_META = "bunki-feed-worker";
 
 // openLink connects to the shared worker all windows use. In a browser without
 // shared workers, or when the worker doesn't load, the window runs a hub of
-// its own; onSwap is called when that happens after the link was made, since
-// the new hub knows nothing of the window yet.
+// its own. When that happens after the link was made, onSwap is called and must
+// call the client's hello: the new hub knows nothing of the window yet.
 export function openLink(fetchFn: Fetch, address: string | null, onSwap: () => void): Link {
   // A hub in the page is told and answers later, as over a port, so that
   // neither side is called in the middle of what it's doing.

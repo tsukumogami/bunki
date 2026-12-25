@@ -4,7 +4,8 @@ import type { Line } from "../store";
 // What the feed asks of bunki-core and how its answers are read. Everything
 // about the two routes is here, so a change to them changes this file alone.
 //
-// bunki-core doesn't serve them yet. The paths and the 404 are the design's;
+// bunki-core doesn't serve them yet. The paths, the 404 and the limit on
+// windows are the window store's design's (bunki#300), "the design" below;
 // the names in the body and how each refusal is told apart are what this page
 // expects, to be settled with the routes.
 
@@ -22,6 +23,7 @@ export interface Shown {
 // ShownWindow is what the interest says of a window: what it shows and, for
 // one that doesn't answer, for how many seconds it hasn't.
 export interface ShownWindow extends Shown {
+  // bunki-core counts on from it: it isn't sent again while the silence lasts.
   silent?: number;
 }
 

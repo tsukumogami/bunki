@@ -435,6 +435,16 @@ test("after the computer slept the feed is opened again first, and every count s
   assert.ok(lost !== undefined && lost.at - woke >= 10_000 && lost.at - woke <= 15_000, `told ${lost && lost.at - woke} ms after`);
 });
 
+test("a timer that was only late leaves a feed that has just been heard alone", async () => {
+  const { clock, core, open } = start();
+  const window = open(A);
+  await clock.pass(5_000);
+  clock.sleep(6_500);
+  await clock.pass(20_000);
+  assert.equal(core.opens.length, 1);
+  assert.deepEqual(window.said, ["connecting", "connected"]);
+});
+
 test("a clock set back is like a sleep", async () => {
   const { clock, core, open } = start();
   const window = open(A);
