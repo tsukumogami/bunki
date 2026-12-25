@@ -219,14 +219,14 @@ export interface Placed {
 export type Order = (a: TaskEntry, b: TaskEntry) => number;
 
 // Arranged is the rail's content. working counts the sessions whose mark
-// reads Working. settled says every listed workspace root's lineage has
-// answered once, so each session sits in the tree it belongs to: the band
-// holds until then (needsBand reads it), so the first count drawn is the
-// right one. placed holds each listed session as the band shows it, with who
+// reads Working, and is null while the connection is lost, when nobody can
+// tell. settled says every listed workspace root's lineage has answered
+// once, so each session sits in the tree it belongs to: the band holds until
+// then (needsBand reads it), so the first count drawn is the right one. placed holds each listed session as the band shows it, with who
 // started it. lost says the last list read got no answer.
 export interface Arranged {
   settled: boolean;
-  working: number;
+  working: number | null;
   groups: Group[];
   flat: Placed[];
   placed: ReadonlyMap<string, Placed>;
@@ -348,7 +348,7 @@ function parents(tasks: TaskEntry[], lineage: LineageByRoot | undefined): Map<st
 //
 // It's settled once every listed root's lineage has answered once. lost says
 // the last list read got no answer: every mark then reads Unknown, so
-// nothing counts as working and needsBand finds nothing waiting.
+// there's no count of working sessions and needsBand's state is lost.
 //
 // order puts siblings, each group's top level and the flat run in order;
 // newest first unless the caller gives another. The band's trees stay
@@ -425,7 +425,7 @@ export function arrange(
 
   return {
     settled: lost || !tasks.some((t) => rootLineage(lineage, t.workspace_root).state === "pending"),
-    working: lost ? 0 : tasks.filter((t) => t.mark === "working" && t.can_message !== false).length,
+    working: lost ? null : tasks.filter((t) => t.mark === "working" && t.can_message !== false).length,
     groups: [...groups.values()],
     flat: sorted.map(placed),
     placed: new Map(tasks.map((t) => [t.id, inBand(t)])),
@@ -497,33 +497,37 @@ export interface BandTree {
   familyUnread: boolean;
 }
 
-// BandState is how far the band's reads have got: reading until each root's
+// BandState is how far the band's reads have got: lost while the connection
+// is, when what waits can't be told; reading until each root's
 // lineage has answered once and every top session has had a needs answer or
 // is known to be slow; then the first that holds of some_unreadable, while any
 // tree is failed or unread, some_reading, while any tree's first read isn't
 // done, and some_old, while any tree's answer is held slow; else read.
-export type BandState = "reading" | "some_unreadable" | "some_reading" | "some_old" | "read";
+export type BandState = "lost" | "reading" | "some_unreadable" | "some_reading" | "some_old" | "read";
 
 // NeedsBand is what waits on the person: the trees with items, newest
 // first; the top sessions at their turn with nothing else, under "Turn ended"; the one count, the number of
-// items; and the read state. counted says the count shows: there's an item.
-// empty says every tree was read and there's none, so the band and the home
-// view say nothing waits. With neither, no item was found but some tree isn't
-// read, and a sentence says that rather than a count of 0.
+// items; and the read state. listShort says the session list came with a
+// problem, so a session that waits may be missing from it, whatever the state
+// of the trees it does hold. counted says the count shows: there's an item.
+// empty says the whole list and every tree were read and there's none, so the
+// band and the home view say nothing waits. With neither, no item was found
+// but something isn't read, and a sentence says that rather than a count of 0.
 export interface NeedsBand {
   trees: BandTree[];
   turnEnded: Placed[];
   count: number;
   state: BandState;
+  listShort: boolean;
   counted: boolean;
   empty: boolean;
 }
 
-// bandOf finishes a NeedsBand from its trees, Turn ended entries and state,
+// bandOf finishes a NeedsBand from its trees, Turn ended entries and reads,
 // working out the count and what it shows.
-function bandOf(trees: BandTree[], turnEnded: Placed[], state: BandState): NeedsBand {
+function bandOf(trees: BandTree[], turnEnded: Placed[], state: BandState, listShort: boolean): NeedsBand {
   const count = trees.reduce((n, t) => n + t.items.length, 0);
-  return { trees, turnEnded, count, state, counted: state !== "reading" && count > 0, empty: state === "read" && count === 0 };
+  return { trees, turnEnded, count, state, listShort, counted: state !== "reading" && count > 0, empty: state === "read" && !listShort && count === 0 };
 }
 
 // Tree is a top session and every session drawn below it, top first, in
@@ -631,15 +635,17 @@ export function placementOf(band: NeedsBand): Placement {
 // BandInputs are what needsBand reads beyond the rail and the needs: what
 // each session's wait says (for Turn ended), each stopped session's harness
 // read and each raiser read by name (for the stop marks), the placement the
-// last band left, and the time a raiser answer's age is counted at. Each is
-// optional: with none, every top's wait reads pending and every need reads
-// none, unmarked.
+// last band left, the time a raiser answer's age is counted at, and whether
+// the session list came with a problem (listShort). Each is optional: with
+// none, every top's wait reads pending, every need reads none, unmarked, and
+// the list is whole.
 export interface BandInputs {
   waits?: SessionWaits | undefined;
   reads?: WaitsBySession | undefined;
   raisers?: RaiserAnswers | undefined;
   prior?: Placement | undefined;
   now?: number | undefined;
+  listShort?: boolean | undefined;
 }
 
 // GROUP_RANK orders a tree's needs by group: Holding up, then Not holding
@@ -679,9 +685,13 @@ const GROUP_RANK: Record<Stop, number> = { holding: 0, not_holding: 1, none: 2 }
 // wait's kind is one of TURN_ENDED_KINDS; a session at its turn below a
 // listed session is in neither. A top session needs holds no answer for keeps the
 // band reading.
+//
+// While the connection is lost the band holds nothing and its state is lost,
+// never read: what waits can't be told.
 export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInputs = {}): NeedsBand {
+  const listShort = inputs.listShort === true;
   if (arranged.lost) {
-    return bandOf([], [], "read");
+    return bandOf([], [], "lost", listShort);
   }
   const place = (task: TaskEntry): Placed => arranged.placed.get(task.id) ?? { task, workspace: "" };
   const tasks = new Map([...arranged.placed.values()].map((p) => [p.task.id, p.task]));
@@ -765,7 +775,7 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
     }
   }
   const state: BandState = reading ? "reading" : troubled ? "some_unreadable" : first ? "some_reading" : old ? "some_old" : "read";
-  return bandOf(shown, turnEnded, state);
+  return bandOf(shown, turnEnded, state, listShort);
 }
 
 // needOwners picks, for each koto identity in the trees' answers, the one

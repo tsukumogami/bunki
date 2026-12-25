@@ -342,10 +342,12 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // rather than from clock: the memo runs again on every answer, and a
   // 30-second clock would let a raiser answer pass its 10 seconds unseen.
   const placement = useRef<Placement>(new Map());
+  // A list that came with a problem may lack a session that waits.
+  const listShort = list !== null && list.problems.length > 0;
   const rail = useMemo((): Rail => {
-    const band = needsBand(arranged, needs, { waits: shownWaits, reads: waits, raisers, prior: placement.current, now: Date.now() });
+    const band = needsBand(arranged, needs, { waits: shownWaits, reads: waits, raisers, prior: placement.current, now: Date.now(), listShort });
     return { arranged, waits: shownWaits, band };
-  }, [arranged, needs, shownWaits, waits, raisers]);
+  }, [arranged, needs, shownWaits, waits, raisers, listShort]);
   // Placement is kept from the band that was drawn, never from one
   // abandoned mid-render, so it's stored after the draw commits.
   useEffect(() => {
