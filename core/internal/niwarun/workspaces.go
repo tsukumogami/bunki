@@ -17,8 +17,8 @@ const (
 	stateOK             = "ok"
 )
 
-// maxWorkspaces is the most workspace rows bunki-core keeps from one answer.
-const maxWorkspaces = 512
+// MaxWorkspaces is the most workspaces bunki-core keeps from one answer.
+const MaxWorkspaces = 512
 
 // ErrUnreadable is returned when niwa ran but its answer isn't a document
 // bunki-core can read, or the run didn't finish.
@@ -69,13 +69,13 @@ func readWorkspaces(out []byte) ([]Workspace, error) {
 	found := []Workspace{}
 	seen := map[string]bool{}
 	for _, row := range doc.Workspaces {
-		if len(found) == maxWorkspaces {
+		if len(found) == MaxWorkspaces {
 			break
 		}
-		if row.State != stateOK || !filepath.IsAbs(row.Root) || hasControl(row.Root) || hasControl(row.Name) {
+		root, ok := CleanRoot(row.Root)
+		if row.State != stateOK || !ok || hasControl(row.Name) {
 			continue
 		}
-		root := filepath.Clean(row.Root)
 		folder := root
 		if resolved, err := fsread.Resolve(root); err == nil {
 			folder = resolved
@@ -87,6 +87,15 @@ func readWorkspaces(out []byte) ([]Workspace, error) {
 		found = append(found, Workspace{Name: row.Name, Root: root})
 	}
 	return found, nil
+}
+
+// CleanRoot is a workspace root as niwa printed it, cleaned, and whether bunki
+// goes by it: an absolute path that holds no control character.
+func CleanRoot(root string) (string, bool) {
+	if !filepath.IsAbs(root) || hasControl(root) {
+		return "", false
+	}
+	return filepath.Clean(root), true
 }
 
 func hasControl(s string) bool {

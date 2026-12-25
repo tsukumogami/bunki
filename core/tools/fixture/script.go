@@ -1104,19 +1104,33 @@ func CheckCleanupCall(l Layout, c Call) error {
 	return nil
 }
 
-// checkScriptCalls reads the fake niwa's log: one lineage listing from the
-// workspace, one dispatch, of the one shape with its mode and the plugin on
-// its standard input, a retask of ScriptNow, ScriptHeld, ScriptDecline and
-// ScriptBehindCard, each from the workspace and none with --interrupt, one
-// make of acme from MadeFolder's parent, one retry of web from MadeFolder,
-// and ScriptCleanups cleanups, each held to CheckCleanupCall.
+// CheckLineages reports whether a run of the script has the lineage listings it
+// should, by how many ran before its one dispatch and how many after. Before
+// it, there's bunki-core's own as it first lists the sessions, and the script's
+// unless that joined it. After it, bunki-core reads the lineage once more, since
+// a start can change it, and may once again when a minute has gone by or its
+// clock jumped, as on a runner that stalls.
+func CheckLineages(before, after int) error {
+	if before < 1 || before > 2 || after < 1 || after > 2 {
+		return fmt.Errorf("niwa listed the workspace's lineage %d times before the start and %d after, want 1 or 2 of each", before, after)
+	}
+	return nil
+}
+
+// checkScriptCalls reads the fake niwa's log: the lineage listings
+// CheckLineages asks for, each from the workspace, one dispatch, of the one
+// shape with its mode and the plugin on its standard input, a retask of
+// ScriptNow, ScriptHeld, ScriptDecline and ScriptBehindCard, each from the
+// workspace and none with --interrupt, one make of acme from MadeFolder's
+// parent, one retry of web from MadeFolder, and ScriptCleanups cleanups, each
+// held to CheckCleanupCall.
 func checkScriptCalls(l Layout) error {
 	f, err := os.Open(l.CallsLog())
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	var dispatches, made, retried, lineages, cleanups int
+	var dispatches, made, retried, lineages, beforeStart, cleanups int
 	var retasked []string
 	makeArgs := []string{"workspace", "make", "--json", "--repo", MakeLineAPI, "--repo", MakeLineWeb, MakeWorkspaceName, l.MadeFolder()}
 	retryArgs := []string{"workspace", "retry", "--json", MakeWorkspaceName, "web"}
@@ -1143,6 +1157,7 @@ func checkScriptCalls(l Layout) error {
 			return fmt.Errorf("niwa ran %q, which the script doesn't ask for", c.Args)
 		case len(c.Args) > 0 && c.Args[0] == "dispatch":
 			dispatches++
+			beforeStart = lineages
 			if !slices.Equal(c.Args, dispatchArgs) {
 				return fmt.Errorf("niwa ran %q, want the dispatch %q", c.Args, dispatchArgs)
 			}
@@ -1185,8 +1200,8 @@ func checkScriptCalls(l Layout) error {
 	if made != 1 || retried != 1 {
 		return fmt.Errorf("niwa ran %d makes and %d retries, want 1 of each", made, retried)
 	}
-	if lineages != 1 {
-		return fmt.Errorf("niwa listed the workspace's lineage %d times, want once", lineages)
+	if err := CheckLineages(beforeStart, lineages-beforeStart); err != nil {
+		return err
 	}
 	if cleanups != ScriptCleanups {
 		return fmt.Errorf("niwa ran %d cleanups, want %d", cleanups, ScriptCleanups)

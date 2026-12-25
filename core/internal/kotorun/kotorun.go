@@ -21,6 +21,7 @@ package kotorun
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -40,9 +41,16 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 )
 
-// Timeout is the longest a koto run may take. A run still going then is
-// killed with its whole process group.
+// Timeout is the longest a koto run may take, but for a needs read's. A run
+// still going then is killed with its whole process group.
 const Timeout = 3 * time.Second
+
+// NeedsTimeout is the longest a needs read may take. koto goes through its
+// whole local store for one, and takes 5 seconds or more once the store is
+// large (bunki#358). This is six times that, for a busier machine and a store
+// that keeps growing, and still gives back the slot of a koto that never
+// answers.
+const NeedsTimeout = 30 * time.Second
 
 // MaxAnswer is the most standard output the core keeps from a folder
 // listing. A run that prints more fails with ErrAnswerTooLarge.
@@ -274,11 +282,12 @@ type Runner struct {
 // and a Holder's, and for the auto launch a niwarun.SessionID's and a
 // LaunchTime's, each with dir RootDir.
 // readonlycheck holds this package to that. max is the most standard output
-// the run may print.
+// the run may print, and cut the longest it may take, Timeout when it's 0.
 type invocation struct {
 	args []string
 	dir  string
 	max  int
+	cut  time.Duration
 }
 
 // List runs `koto session list --execution-dir <dir>` from dir. A run that
@@ -302,14 +311,14 @@ func (r Runner) ListSteps(ctx context.Context, dir Dir) (Result, error) {
 // Needs runs `koto decisions open --person owner --at <a> --format v1` from
 // RootDir: the open questions waiting on the person anywhere in the tree
 // under the anchor a, its later anchors included. It returns what List
-// does, the same way, with the answer capped at NeedsMaxAnswer; the caller
+// does, the same way, capped at NeedsMaxAnswer and NeedsTimeout; the caller
 // reads koto's exit code and answer. An empty a returns ErrNoAnchor and
 // starts nothing.
 func (r Runner) Needs(ctx context.Context, a Anchor) (Result, error) {
 	if a.Arg() == "" {
 		return Result{}, ErrNoAnchor
 	}
-	return r.run(ctx, invocation{args: []string{subDecisions, subOpen, flagPerson, personOwner, flagAt, a.Arg(), flagFormat, formatV1}, dir: RootDir, max: NeedsMaxAnswer})
+	return r.run(ctx, invocation{args: []string{subDecisions, subOpen, flagPerson, personOwner, flagAt, a.Arg(), flagFormat, formatV1}, dir: RootDir, max: NeedsMaxAnswer, cut: NeedsTimeout})
 }
 
 // WaitByHarness runs `koto wait show --harness-session <h> --format v1`
@@ -492,7 +501,8 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	limit := cmp.Or(inv.cut, Timeout)
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "koto", inv.args...)
@@ -515,7 +525,7 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 
 	err = cmd.Run()
 	if ctx.Err() != nil {
-		return Result{}, fmt.Errorf("koto didn't finish within %s", Timeout)
+		return Result{}, fmt.Errorf("koto didn't finish within %s", limit)
 	}
 	if out.over {
 		return Result{}, ErrAnswerTooLarge

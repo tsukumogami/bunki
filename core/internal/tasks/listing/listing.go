@@ -20,10 +20,6 @@ const (
 	refusalSchema     = "niwa.refusal/v1"
 )
 
-// unreadableState is the workspace state niwa reports when it couldn't read
-// a workspace's session records.
-const unreadableState = "sessions-unreadable"
-
 // The activity states and the one unknown reason that say something about when
 // a person was last active. beyondRead means no person's turn sits in the last
 // 8 MiB of the transcript, which is far more than a session writes in the time
@@ -156,7 +152,8 @@ func (s Source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceRes
 func fromListing(doc sessionList) tasks.SourceResult {
 	out := tasks.SourceResult{Mode: tasks.ModeListing}
 	for _, w := range doc.Workspaces {
-		if w.State == unreadableState {
+		out.Workspaces = append(out.Workspaces, tasks.Workspace{Root: w.Root, State: w.State})
+		if w.State == tasks.WorkspaceSessionsUnreadable {
 			out.Problems = append(out.Problems, tasks.Problem{
 				Subject:   w.Root,
 				Error:     "this workspace's sessions are unreadable: niwa couldn't read its session records",

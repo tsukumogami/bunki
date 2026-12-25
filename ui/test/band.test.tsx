@@ -4,11 +4,12 @@
 // lines and the one count with its ending. Rendered into the fake DOM (see
 // dom.ts); needs.test.ts covers needsBand's own rules.
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { act, type ReactElement } from "react";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
-import { BAND_EMPTY, BAND_READING, FAMILY_UNREAD, SOME_UNREADABLE, TREE_FAILED, TREE_UNREAD, TURN_ENDED, UPDATE_KOTO } from "../src/Band";
+import { BAND_EMPTY, BAND_READING, FAMILY_UNREAD, TREE_FAILED, TREE_UNREAD, TROUBLES, TURN_ENDED, UPDATE_KOTO } from "../src/Band";
 import { Home } from "../src/Home";
 import { placementOf, type BandInputs, type LineageByRoot, type NeedsByTop, type Rail, type RootLineage, type TreeRead } from "../src/lineage";
 import { SHORTENED, SHOW_ALL, STOP_UNKNOWN } from "../src/NeedItem";
@@ -311,7 +312,7 @@ test("a long text shows its first part with (shortened) and Show all; escapes, M
   });
 });
 
-test("a tree whose needs can't be read says so under its items, and the count and the home view's line end with some can't be read", async () => {
+test("a tree whose needs can't be read says so under its items, and the count and the home view's line end with incomplete", async () => {
   const tasks = [task("broken", { created: ago(1) }), task("old", { created: ago(2) }), task("partial", { created: ago(3) }), task("asks", { created: ago(4), mark: "waiting", wait: { kind: "dialog", card: false } })];
   const needs = new Map<string, TreeRead>([
     ["broken", { state: "failed" }],
@@ -337,25 +338,80 @@ test("a tree whose needs can't be read says so under its items, and the count an
       byClass(b, "band-entry").map((e) => part(e, "band-name")),
       ["asks"],
     );
-    assert.equal(one(byClass(b, "band-heading"), "heading").textContent, `Waiting on you 3 · ${SOME_UNREADABLE}`);
+    assert.equal(one(byClass(b, "band-heading"), "heading").textContent, "Waiting on you 3 · incomplete");
     assert.equal(byClass(b, "band-empty").length, 0, "never Nothing is waiting on you");
-    assert.equal(part(home(root), "home-counts"), `3 working · 3 waiting on you · ${SOME_UNREADABLE}`);
+    assert.equal(part(home(root), "home-counts"), "3 working · 3 waiting on you · incomplete");
     assert.deepEqual(
       byClass(home(root), "home-note").map((n) => n.textContent),
       [`${TREE_FAILED} ${UPDATE_KOTO}`, TREE_UNREAD, TREE_FAILED],
     );
   });
 
-  // With nothing to count and a tree that can't be read, the count still
-  // shows, as 0 with its ending, and isn't gold.
-  const lone = [task("broken")];
-  await mounted(views(doc(lone), answered([WS]), new Map<string, TreeRead>([["broken", { state: "failed" }]])), async (root) => {
-    const b = band(root);
-    assert.equal(one(byClass(b, "band-heading"), "heading").textContent, `Waiting on you 0 · ${SOME_UNREADABLE}`);
-    assert.equal(b.hasClass("band-waiting"), false);
-    assert.equal(part(home(root), "home-counts"), `1 working · 0 waiting on you · ${SOME_UNREADABLE}`);
-    assert.equal(byClass(home(root), "home-empty").length, 0);
+  // With nothing to count and a tree that isn't read, there's no 0: a sentence
+  // says why, and nothing is gold.
+  const old: TreeRead = { ...okRead(), held: "slow" } as TreeRead;
+  for (const [read, trouble] of [[{ state: "failed" }, TROUBLES.some_unreadable], [{ state: "reading" }, TROUBLES.some_reading], [old, TROUBLES.some_old]] as [TreeRead, { ending: string; why: string }][]) {
+    await mounted(views(doc([task("lone")]), answered([WS]), new Map([["lone", read]])), async (root) => {
+      const b = band(root);
+      const h = one(byClass(b, "band-heading"), "heading");
+      const homeHeading = one(byClass(home(root), "home-heading"), "home heading");
+      assert.equal(h.textContent, `Waiting on you · ${trouble.ending}`);
+      assert.deepEqual([h.getAttribute("title"), h.getAttribute("aria-label"), homeHeading.getAttribute("aria-label")], [trouble.why, `Waiting on you. ${trouble.why}`, `Waiting on you. ${trouble.why}`]);
+      assert.equal(part(b, "band-empty"), trouble.why);
+      assert.equal(b.hasClass("band-waiting"), false);
+      assert.equal(part(home(root), "home-counts"), `1 working · ${trouble.ending}`);
+      assert.equal(part(home(root), "home-empty"), trouble.why);
+    });
+  }
+});
+
+test("the count's ending comes and goes in the heading alone: the rows are the same, in the same order, and the sentence is its hover text and name", async () => {
+  assert.deepEqual(TROUBLES, {
+    some_unreadable: { ending: "incomplete", why: "Some sessions' questions can't be read." },
+    some_reading: { ending: "reading", why: "Some sessions' questions are still being read." },
+    some_old: { ending: "may be old", why: "Some sessions' questions may be out of date." },
   });
+  const tasks = [task("asks", { created: ago(1) }), task("more", { created: ago(2) }), task("quiet", { created: ago(3) })];
+  const asks = okRead(need("asks/1"), need("asks/2"));
+  const drawn = async (quiet: TreeRead, first: TreeRead = asks) => {
+    let out = { heading: "", title: null as string | null, name: null as string | null, counts: "", homeTitle: null as string | null, homeName: null as string | null, rows: [] as string[] };
+    const needs = new Map([["asks", first], ["more", okRead(need("more/1"))], ["quiet", quiet]]);
+    await mounted(views(doc(tasks), answered([WS]), needs), async (root) => {
+      const h = one(byClass(band(root), "band-heading"), "heading");
+      const counts = one(byClass(home(root), "home-counts"), "counts line");
+      const rows = (view: FakeElement, heading: FakeElement) => elements(view).filter((e) => e !== view && e !== heading && !elements(heading).includes(e)).map((e) => `${e.localName} ${e.className} ${e.textContent}`);
+      const homeHeading = one(byClass(home(root), "home-heading"), "home heading");
+      out = {
+        heading: h.textContent,
+        title: h.getAttribute("title"),
+        name: h.getAttribute("aria-label"),
+        counts: counts.textContent,
+        homeTitle: counts.getAttribute("title"),
+        homeName: homeHeading.getAttribute("aria-label"),
+        rows: [...rows(band(root), h), ...rows(home(root), counts)],
+      };
+    });
+    return out;
+  };
+  const plain = await drawn(okRead());
+  assert.deepEqual([plain.heading, plain.title, plain.name, plain.counts, plain.homeTitle, plain.homeName], ["Waiting on you 3", null, null, "3 working · 3 waiting on you", null, null]);
+  const slow = { ...asks, held: "slow" } as TreeRead;
+  // The first that holds is the only one said.
+  for (const [quiet, first, trouble] of [
+    [{ state: "failed" }, slow, TROUBLES.some_unreadable],
+    [{ state: "reading" }, slow, TROUBLES.some_reading],
+    [okRead(), slow, TROUBLES.some_old],
+  ] as [TreeRead, TreeRead, { ending: string; why: string }][]) {
+    const got = await drawn(quiet, first);
+    assert.equal(got.heading, `Waiting on you 3 · ${trouble.ending}`);
+    assert.equal(got.counts, `3 working · 3 waiting on you · ${trouble.ending}`);
+    assert.deepEqual([got.title, got.homeTitle], [trouble.why, trouble.why]);
+    assert.deepEqual([got.name, got.homeName], [`Waiting on you 3. ${trouble.why}`, `Waiting on you 3. ${trouble.why}`]);
+    assert.deepEqual(got.rows, plain.rows, `${trouble.ending}: no row changes or moves`);
+  }
+  // The heading can't wrap, which only a window could show in pixels.
+  const css = readFileSync("src/styles.css", "utf8");
+  assert.match(css, /\n\.band-heading \{\n {2}overflow: hidden;\n {2}text-overflow: ellipsis;\n {2}white-space: nowrap;\n\}/);
 });
 
 test("a tree koto read only as the session's own draws and counts its items, with a quiet note and no ending", async () => {
@@ -370,7 +426,7 @@ test("a tree koto read only as the session's own draws and counts its items, wit
     assert.deepEqual(notes, [["own", [`${FAMILY_UNREAD} ${UPDATE_KOTO}`]]], "only the tree with an item is drawn");
     assert.equal(FAMILY_UNREAD, "Needs raised after this session was continued can't be read.");
     assert.equal(byClass(b, "need-item").length, 1);
-    assert.equal(one(byClass(b, "band-heading"), "heading").textContent, "Waiting on you 1", "no some can't be read");
+    assert.equal(one(byClass(b, "band-heading"), "heading").textContent, "Waiting on you 1", "no ending");
     assert.equal(b.hasClass("band-waiting"), true);
     // The note is the plain note, never a failure's style.
     for (const n of byClass(b, "band-note")) {
@@ -398,7 +454,7 @@ test("a tree koto read only as the session's own draws and counts its items, wit
       byClass(b, "band-note").map((n) => n.textContent),
       [TREE_UNREAD, `${FAMILY_UNREAD} ${UPDATE_KOTO}`],
     );
-    assert.equal(one(byClass(b, "band-heading"), "heading").textContent, `Waiting on you 1 · ${SOME_UNREADABLE}`);
+    assert.equal(one(byClass(b, "band-heading"), "heading").textContent, "Waiting on you 1 · incomplete");
   });
 });
 

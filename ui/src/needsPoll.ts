@@ -8,11 +8,10 @@ import type { Need, NeedChoice, NeedKind } from "./types";
 // reading them all takes no longer than a quarter of it.
 export const NEEDS_CYCLE_MS = 5000;
 // NEEDS_CYCLE_MAX_MS is the longest a cycle gets, however many top sessions
-// there are. A need has to show within 10 seconds of being raised (R12 in
-// docs/prds/PRD-window-needs.md): it can wait a whole
-// cycle for the next read of its tree and then for that read, which bunki-core
-// cuts at 3 seconds. Requests waiting on a niwa listing
-// can also hold the browser's connections, and a needs read behind them, for
+// there are. While koto answers within 3 seconds a need has to show within 10
+// seconds of being raised (R12 in docs/prds/PRD-window-needs.md): it can wait
+// a whole cycle for the next read of its tree and then for that read.
+// Requests waiting on a niwa listing can also hold the browser's connections, and a needs read behind them, for
 // as long as the listing runs. bunki-core keeps a raiser's name
 // readable for over twice as long (RaiserTTL in core/internal/api/raisers.go).
 export const NEEDS_CYCLE_MAX_MS = 7000;
@@ -27,6 +26,9 @@ export const NEEDS_IN_FLIGHT = 2;
 // NEEDS_RETRY_MS is how long after a busy answer (503) a read is asked again,
 // once, within its cycle.
 export const NEEDS_RETRY_MS = 1000;
+// NEEDS_OLD_MS is how long ago a session's last answer came, while its next
+// one is slow, before the page says it may be out of date.
+export const NEEDS_OLD_MS = 20_000;
 
 // needsCycle is how long a cycle whose reads ran for readMs lasts, from its
 // start.
@@ -46,7 +48,7 @@ const pageClock: Clock = { ...realClock, time: () => performance.now() };
 // retry after a busy answer this cycle was used; retry is that retry's
 // timer while it waits. whole is its last ok read that koto read whole, and
 // some its last ok read of any kind; a failed or partial read falls back to
-// them.
+// them. at is when its last ok read answered.
 interface Top {
   inFlight: boolean;
   queued: boolean;
@@ -54,6 +56,7 @@ interface Top {
   retry: unknown;
   whole?: TreeRead & { state: "ok" };
   some?: TreeRead & { state: "ok" };
+  at: number;
 }
 
 // NeedsPoller reads each top session's needs, at most NEEDS_IN_FLIGHT at a
@@ -65,6 +68,8 @@ interface Top {
 // that. A cycle lasts NEEDS_CYCLE_MS, or longer when its reads took long
 // (needsCycle). A busy answer is asked again once after NEEDS_RETRY_MS within the
 // cycle, and otherwise waits for the next cycle, its last answer standing.
+// That, and an answer that koto is still reading, leave a session with no
+// answer yet reading, and mark a last good one slow once it's NEEDS_OLD_MS old.
 //
 // A read that fails, or says koto is too old, keeps the session's last good
 // answer, marked held, so the band keeps its place and only notes the
@@ -135,7 +140,7 @@ export class NeedsPoller {
     this.queue = this.queue.filter((id) => wanted.has(id));
     for (const id of wanted) {
       if (!this.tops.has(id)) {
-        this.tops.set(id, { inFlight: false, queued: false, retried: false, retry: undefined });
+        this.tops.set(id, { inFlight: false, queued: false, retried: false, retry: undefined, at: 0 });
         this.enqueue(id);
       }
     }
@@ -228,23 +233,36 @@ export class NeedsPoller {
     if (this.stopped || this.tops.get(id) !== top) {
       return;
     }
-    if (!r.ok && r.reason === "busy") {
-      // The core had no slot free: nothing was read, so nothing changes.
-      // It's asked again once this cycle, and otherwise next cycle.
-      if (!top.retried) {
+    if (!r.ok && (r.reason === "busy" || r.reason === "reading")) {
+      const last = this.answers.get(id);
+      // No answer yet. A cycle's first busy one is asked again and changes
+      // nothing; any other leaves it reading, or slow once its last is old.
+      if (r.reason === "busy" && !top.retried) {
         top.retried = true;
         top.retry = this.clock.set(() => {
           top.retry = undefined;
           this.enqueue(id);
           this.pump();
         }, NEEDS_RETRY_MS);
+      } else if (last === undefined) {
+        this.put(id, { state: "reading" });
+      } else if (last.state === "ok" && last.held === undefined && this.clock.time() - top.at >= NEEDS_OLD_MS) {
+        this.put(id, { ...last, held: "slow" });
       }
       return;
     }
     if (!r.ok && r.reason === "refused") {
       this.onRefused();
     }
-    const next = held(top, treeRead(id, r));
+    const read = treeRead(id, r);
+    if (read.state === "ok") {
+      top.at = this.clock.time();
+    }
+    this.put(id, held(top, read));
+  }
+
+  // put holds next as id's answer, and says so when it changes anything.
+  private put(id: string, next: TreeRead): void {
     if (!sameRead(this.answers.get(id), next)) {
       this.answers.set(id, next);
       this.emit();
@@ -260,7 +278,7 @@ export class NeedsPoller {
 // treeRead is what a read's result says of a tree: ok with its needs, a
 // koto too old to read it whole, or failed for anything else, a needs
 // document for another session included.
-export function treeRead(id: string, r: NeedsResult): TreeRead {
+export function treeRead(id: string, r: NeedsResult): Exclude<TreeRead, { state: "reading" }> {
   if (!r.ok || r.value.task_id !== id) {
     return { state: "failed" };
   }
@@ -281,7 +299,7 @@ export function treeRead(id: string, r: NeedsResult): TreeRead {
 // keeps the needs of the last whole read, when there is one, and says it's
 // partial. A failed or update_koto read keeps the last ok answer, marked
 // held; with none, it stands as it is.
-function held(top: Top, read: TreeRead): TreeRead {
+function held(top: Top, read: Exclude<TreeRead, { state: "reading" }>): TreeRead {
   if (read.state === "ok") {
     top.some = read;
     if (!read.unread) {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getConversation, type Fetch } from "./api";
-import { BAND_EMPTY, BAND_HEADING, BAND_READING, itemKey, SOME_UNREADABLE, treeLines, TURN_ENDED, waitWord } from "./Band";
+import { BAND_HEADING, bandSentence, countEnding, headingName, itemKey, treeLines, TURN_ENDED, waitWord } from "./Band";
 import { HandOffNotice } from "./HandOffNotice";
 import { age, itemTarget, type NeedsBand, type Placed, type Rail } from "./lineage";
 import { Mark, type WaitMarkValue } from "./Mark";
@@ -16,14 +16,11 @@ export const NEW_SESSION = "New session";
 export const OR_PICK = "or pick a session on the left to read its conversation";
 
 // countsLine is the home view's first line. waiting is null until the band
-// has read every tree, and the line then gives the working count alone.
-// unreadable ends it as the band's count ends while some tree's needs can't
-// be read.
-export function countsLine(working: number, waiting: number | null, unreadable = false): string {
-  if (waiting === null) {
-    return `${working} working`;
-  }
-  return `${working} working · ${waiting} waiting on you${unreadable ? ` · ${SOME_UNREADABLE}` : ""}`;
+// has read every tree, or while it found nothing and some tree isn't read, and
+// the line then gives the working count alone. ending ends it as it ends the
+// band's count (countEnding).
+export function countsLine(working: number, waiting: number | null, ending = ""): string {
+  return `${working} working${waiting === null ? "" : ` · ${waiting} waiting on you`}${ending}`;
 }
 
 // closingLine is the line the home view shows under a session at its turn:
@@ -210,7 +207,7 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
   const at = now ?? Date.now();
   const { arranged, band, waits } = rail;
   const settled = band.state !== "reading";
-  const unreadable = band.state === "some_unreadable";
+  const { ending, why } = countEnding(band);
   const listed = list !== null && list.tasks.length > 0;
   // A read answered is a tick of its own, so the card goes once it's
   // answered without waiting on the timer.
@@ -279,16 +276,14 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
   return (
     <section className="home" aria-label="Home">
       {list !== null && (
-        <p className="home-counts">{listed ? countsLine(arranged.working, settled ? band.count : null, unreadable) : NO_SESSIONS}</p>
+        <p className="home-counts" title={why}>
+          {listed ? countsLine(arranged.working, band.counted || band.empty ? band.count : null, ending) : NO_SESSIONS}
+        </p>
       )}
       {listed && (
         <>
-          <h2 className="home-heading">{BAND_HEADING}</h2>
-          {!settled ? (
-            <p className="home-empty">{BAND_READING}</p>
-          ) : (
-            band.empty && <p className="home-empty">{BAND_EMPTY}</p>
-          )}
+          <h2 className="home-heading" aria-label={headingName(band)}>{BAND_HEADING}</h2>
+          {!band.counted && <p className="home-empty">{bandSentence(band)}</p>}
           {settled && band.trees.length > 0 && (
             <ul className="home-trees">
               {band.trees.map((tree) => (

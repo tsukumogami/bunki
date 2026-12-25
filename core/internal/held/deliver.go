@@ -38,18 +38,23 @@ type Retasker interface {
 type Deliverer struct {
 	Store *Store
 	Niwa  Retasker
-	// Tasks is the task list as niwa last reported it, up to
-	// api.RecentList ago, false when it couldn't be read. Each task's mark
-	// is read afresh, through Mark.
+	// Tasks is the task list as niwa last reported it, however long ago,
+	// false when it never has. Each task's mark is read afresh, through
+	// Mark.
 	Tasks func(ctx context.Context) ([]tasks.Task, bool)
 	// Mark marks one task, through the Marker the task list uses.
 	Mark func(t tasks.Task) string
+	// Waiting, when set, says whether a task's session is waiting on a
+	// person now. It's asked once a message is due, right before it's sent:
+	// working out the mark can take a while, and the session may have
+	// stopped on a request or a question since.
+	Waiting func(t tasks.Task) bool
 	// Refused, when set, is told each refusal niwa gives a delivery, by
 	// task id and reason word, so the task list can stop offering to send
 	// to a task that can't take messages.
 	Refused func(id, reason string)
 	// Sent, when set, is told of each delivery niwa didn't refuse, once its
-	// answer is recorded, so the next lookup of a task lists sessions again.
+	// answer is recorded, so the sessions are listed again.
 	Sent func()
 	// Begin, when set, counts an attempt in with bunki-core's other niwa
 	// runs, as api.Server.BeginRun does, so that shutdown gives its retask
@@ -117,6 +122,12 @@ func (d *Deliverer) tick(ctx context.Context) {
 			continue
 		}
 		if !due(m, mark, now) {
+			continue
+		}
+		if d.Waiting != nil && d.Waiting(t) {
+			// Sending now would decline what the session has stopped on.
+			// Nothing was tried, so once the wait is over the message goes
+			// under the usual rules, with no delay added.
 			continue
 		}
 		d.attempt(ctx, id, m, mark == pagedata.MarkYourTurn || mark == pagedata.MarkNotRunning)

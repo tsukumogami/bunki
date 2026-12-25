@@ -43,9 +43,9 @@ neither documented nor measured;
 these is so. `core/internal/permreq` holds
 one request per session, matched to a listed task by session id, and shows
 it as the conversation document's `card`. The match (`Server.TaskForSession`
-in `core/internal/api/changes.go`) looks in the last task-list read that gave
-a list while it's at most `RecentList` old, and only when the session isn't
-there, one started since, in one fresh read, so a request is held without
+in `core/internal/api/changes.go`) looks in the last listing that worked,
+however old, and only when the session isn't
+there, one started since, in one fresh one, so a request is held without
 waiting for a whole niwa listing. The table counts every change to the set
 it holds (`Table.Changes`: a request or a question held, and one ended however
 it ends, answered, declined, replaced, dropped or closed by readings), and `GET
@@ -206,6 +206,48 @@ line can go beside an equal call in the window.
 When the 4 MB end first, that turn's lines all go ahead of the first item. The
 read back is made when a window opens and once more on its first poll, then not
 again while bunki-core keeps that window's reader.
+
+The answer for an earlier part of a conversation (`before=`) can hold a second
+list, `items_with_lines`. `items` never has a line that ended after that part,
+so a page that reads only `items` shows what it always did: the marked line stays
+where it is. `items_with_lines` is `items` with each such line whose call is in
+that part put right after the call, under the id it has ahead of the later window
+and without the mark. The field is left out when no line is added. To use it, a
+page draws that list for the part and hides the line it holds under the same id.
+A line can end after the page loaded the part its call is in, so the page
+reads that part again to get it. A session bunki runs itself never has the list:
+its lines are placed by time alone, and none is marked.
+
+- A line's id is made once, when its request arrives, and never changes.
+- A line that splits a group leaves the group's id to the first piece. A later
+  piece takes the id of its first call: its record line's uuid, followed by
+  `#1`, `#2` and so on for a block after the first in that line.
+- When another line cuts a piece again, that piece keeps its id with fewer
+  calls, and only the new piece has a new id. So another added line takes no id
+  away.
+- An added line can go again. When a later line fits that call and no other,
+  neither is surely that call's, so the part read again has neither. It can go
+  too when the record grows past what the read on, below, reaches. The pieces the
+  line split are then joined, the field is absent if no added line is left, and
+  the line is only in its own window, marked. So a page draws the part from its
+  newest answer, and hides its marked copy of a line only while that answer has
+  the line; it doesn't throw the copy away.
+- Take out the added lines and join the pieces they split, and the list is
+  `items`.
+
+A line is added only when exactly one call fits it and no other line fits that
+call alone. The part alone can't show that: its calls' results, and equal calls,
+can be past its end. `CallsWithLater` in `core/internal/transcript/later.go`
+reads on from there until every call that waited has its result or the turn
+ends, at most 4 MB. When the 4 MB end first, no line that a call not reached
+could fit is added, and when the record can't be read none is; the page keeps
+the marked one. A line of the record too long to read (an `omitted` item) can
+hold a call beside a long text, so with one in the part, in the call's turn, no
+line is added either, unless a message written after the request stands between
+the call and that item. One earlier in that turn, before the part starts, can
+count too, but not when a readable line of an older message of the main agent
+stands between it and the part: the read back above ends there. One after the
+part can count only when the read on gets to it while a call still waits.
 
 A request that isn't the main conversation's own, a subagent's, or whose call
 isn't in the record yet, could still be put beside an equal call that is

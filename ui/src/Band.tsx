@@ -11,8 +11,15 @@ export const BAND_EMPTY = "Nothing is waiting on you.";
 // BAND_READING stands in for the band's trees until every tree has had a
 // first needs answer.
 export const BAND_READING = "Reading needs...";
-// SOME_UNREADABLE ends the count while some tree's needs can't be read.
-export const SOME_UNREADABLE = "some can't be read";
+// TROUBLES are the count's ending in each state that has one, and the sentence
+// for its hover text and accessible name, or for the band when there's no
+// count. An ending has to fit the rail's one heading line, so the rows below
+// don't move as it comes and goes.
+export const TROUBLES = {
+  some_unreadable: { ending: "incomplete", why: "Some sessions' questions can't be read." },
+  some_reading: { ending: "reading", why: "Some sessions' questions are still being read." },
+  some_old: { ending: "may be old", why: "Some sessions' questions may be out of date." },
+};
 // The lines under a tree whose needs can't be read, or can only partly be.
 export const TREE_FAILED = "This session's needs can't be read.";
 export const UPDATE_KOTO = "Update koto to read them.";
@@ -49,10 +56,22 @@ export function treeLines(tree: BandTree): string[] {
   return lines;
 }
 
-// countEnding is what follows the count: the ending while some tree's needs
-// can't be read, else nothing.
-export function countEnding(band: NeedsBand): string {
-  return band.state === "some_unreadable" ? ` · ${SOME_UNREADABLE}` : "";
+// countEnding is what follows the count, and in why the sentence that ending is
+// short for. There's neither when every tree is read or before the first answers.
+export function countEnding({ state }: NeedsBand): { ending: string; why?: string } {
+  return state === "read" || state === "reading" ? { ending: "" } : { ending: ` · ${TROUBLES[state].ending}`, why: TROUBLES[state].why };
+}
+
+// headingName is the heading's accessible name when it has an ending.
+export function headingName(band: NeedsBand): string | undefined {
+  const { why } = countEnding(band);
+  return why && `${BAND_HEADING}${band.counted ? ` ${band.count}` : ""}. ${why}`;
+}
+
+// bandSentence stands in for the count when there's none: the band is still
+// reading, nothing waits, or why that can't be said.
+export function bandSentence(band: NeedsBand): string {
+  return band.state === "reading" ? BAND_READING : (countEnding(band).why ?? BAND_EMPTY);
 }
 
 // itemKey names an item among its tree's.
@@ -165,9 +184,9 @@ interface Props {
 //
 // Until every tree has had a needs answer it says it's reading and shows
 // neither trees nor count, so the first count it draws is the one the reads
-// leave. With no item it says nothing waits and shows no count, unless some
-// tree's needs can't be read: the count then shows, ending "· some can't be
-// read".
+// leave; a slow read counts as an answer here. The heading ends with what some
+// tree's read lacks (countEnding). With no item there's no count, and a
+// sentence says nothing waits, or why that can't be said.
 //
 // Gold is for what waits on the person: the heading and its count take it
 // only while the band counts an item (the band-waiting class), and each item
@@ -178,21 +197,20 @@ interface Props {
 // notifications are off: none shows again until bunki restarts.
 export function Band({ band, waits, selected, onSelect, now, notificationsOff }: Props) {
   const settled = band.state !== "reading";
-  const waiting = settled && band.count > 0;
+  const { ending, why } = countEnding(band);
   return (
-    <section className={waiting ? "band band-waiting" : "band"} aria-label={BAND_HEADING}>
-      <h2 className="band-heading">
+    <section className={band.counted ? "band band-waiting" : "band"} aria-label={BAND_HEADING}>
+      <h2 className="band-heading" title={why} aria-label={headingName(band)}>
         {BAND_HEADING}
         {band.counted && (
           <>
             {" "}
             <span className="band-count">{band.count}</span>
-            {countEnding(band) !== "" && <span className="band-ending">{countEnding(band)}</span>}
           </>
         )}
+        {ending !== "" && <span className="band-ending">{ending}</span>}
       </h2>
-      {!settled && <p className="band-empty">{BAND_READING}</p>}
-      {band.empty && <p className="band-empty">{BAND_EMPTY}</p>}
+      {!band.counted && <p className="band-empty">{bandSentence(band)}</p>}
       {settled && band.trees.length > 0 && (
         <ul className="band-trees">
           {band.trees.map((tree) => (

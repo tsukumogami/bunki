@@ -99,9 +99,8 @@ again, with no restart, when the page asks for the workspaces, the makes, a
 start, a make or a retry and the reading isn't ready, the niwa found on the search path is
 another file (what a link leads to, its size and its time, an older time
 counting too), or the workspace listing the page or a start asks for couldn't be read or a
-start was refused as `usage` since (a make or a retry refused so, or the listing
-read for a make's default folder, doesn't count: the page's next listing or
-start shows the same fault). While niwa is ready, its file stays and those calls succeed,
+start was refused as `usage` since (a make or a retry refused so doesn't count:
+the page's next listing or start shows the same fault). While niwa is ready, its file stays and those calls succeed,
 it runs no probe, and none runs on a timer. A niwa gone from the search path
 reads missing at once, with no run. One probe runs at a time, and whoever asks
 meanwhile waits for it; within 2 seconds of its end (`ProbeGap`), or three
@@ -186,9 +185,9 @@ niwarun stops it after `RemoveTimeout` (five minutes); both answer
 `unreadable`. It answers `removed`, `refused` with niwa's reason, the
 sentence from `refusal.RemoveSentence` and niwa's detail, or `unreadable`.
 One removal per session runs at a time: a second answers `refused` with
-bunki's own `removal-running`. When niwa answers, the task-list read in
-flight is detached so the next list request reads niwa afresh, and on
-`removed` the in-memory `can_message: false` entry for the task is dropped; a
+bunki's own `removal-running`. When niwa answers, the listing under way is
+cancelled, unless two in a row were, and whoever asks from then on gets a newer
+one. On `removed` the in-memory `can_message: false` entry for the task is dropped; a
 held message for it is left alone and shows under `held_elsewhere` once the
 session isn't listed (with two, one is under `held_beside`). The page asks for it from the conversation header,
 whose "Remove session" button every listed session has, gone ones included,
@@ -220,7 +219,7 @@ So does any absolute root while the session list itself can't be read
 (`Unread` on `tasks.SourceResult`), without running niwa's lineage: a 404
 there would say the root is gone when the read only failed. Requests for one root
 share one niwa run, and at most 8 run at once (`LineageSlots` in
-`core/internal/api/lineage.go`). The page (`ui/src/lineage.ts`) asks on its
+`core/internal/watch/lineage.go`). The page (`ui/src/lineage.ts`) asks on its
 5-second timer, once for each listed task's workspace root, and once as soon
 as the list names a root it has no answer for, and draws a
 task under the task that dispatched it, to any depth; with no ok answer every
@@ -239,21 +238,92 @@ count drawn is the one those reads leave.
 
 ## How often niwa lists sessions
 
-The page's refresh sets how often niwa lists sessions (bunki#215): a request
-that only looks a session up (its conversation, steps, wait, raiser's wait and
-mode, the lineage, a presence word) and bunki-core's own loops take the read
-in flight, else the last list while it's at most `RecentList` (10 s, twice the
-refresh) old, else a new one (`lookupRead` in `core/internal/api/api.go`). A
-message, a removal and a permission answer look their session up in the read
-in flight or a new one. Once niwa answers a removal, `dropReads`
-forgets the last list and detaches the read in flight, so the next list is
-read after the change. Once niwa answers a start, or takes a message or gives
-it an answer that can't be read, sent from the page or held and delivered later,
-`markStale` detaches the read
-in flight and has the next lookup start a new one, but keeps the last list for
-the permission hook's match, `recent=1` and the needs reads, which only need
-the session to be listed: a permission request raised just after either is
-held and marked without waiting for a listing. Marks, waits and permission
+Every listing and lineage read is run by `core/internal/watch`: one `Loop`,
+made in `api.New`, that `main.go` runs through `Server.Watch`. It puts the list,
+each session and each workspace's lineage in the store (`core/internal/store`)
+and answers bunki-core's lookups. At most one listing, and one lineage read per
+workspace, runs at a time; whoever needs one joins it.
+
+With no page open the loop still runs niwa, but only on a sign that it could
+answer differently, or a minute after the last run. Once a second it looks at
+`.niwa/sessions`, `.niwa-launch`, `.niwa-launch/session-state` and
+`.niwa-lineage` in each workspace (the last for the lineage alone), and at the
+harness's status records and the listed sessions' job state files: a record of a
+session niwa hasn't listed has one listing run, a job state that came, went or
+names the session differently another. A clock that jumped is a sign too. A run only a
+sign asks for starts 2 seconds or more after the last one ended; what bunki
+itself did and a make's end don't wait for that. The folder looks are one
+goroutine per place, since a look at a volume that doesn't answer never returns;
+after 10 seconds its workspace alone is marked out of date, or every one when
+it's the harness's folder. A link, or anything else that isn't the kind of file
+expected, counts as missing.
+
+A listing that fails, or takes 10 seconds, marks the list out of date and why,
+keeps the sessions, and is tried again 5 seconds later. When four that were
+given up or cancelled still haven't come back, no other listing is run until one
+has, and it fails with that as its reason; each workspace's lineage reads have
+the same limit of their own. A failed lineage read marks only its workspace's
+lineage.
+
+A listing begun before niwa answered a start, a message or a removal can't
+know of it, so it's cancelled and run again, and no one gets its answer. After
+two in a row thrown away the next one stands, or steady sends would keep the
+list from ever coming; whoever asked after the last of them still gets a newer
+one, and a session removed meanwhile stays out of it. A start does the same to
+the lineage reads. A session niwa says it removed is out of every lookup before
+the removal is answered. One niwa gave no readable answer about takes nothing
+from the page, a message or a permission answer say, until a listing has told of
+it, and a listing that can't read its workspace hasn't. A message already held for it is still tried when it's
+due, as one for a session that isn't listed is, and niwa refuses it when the
+session is gone.
+
+Who looks a session up decides how long it may wait:
+
+- A message, a removal, a permission answer, a presence word and the permission
+  hook's match (`ForAct`, `BySession`) go ahead on what's known, however old, so
+  a niwa that hangs holds up none of them. A session that isn't known has one new listing, or the one another miss
+  has just set off. Since a message can go to the session id a resume elsewhere
+  has just replaced, a refusal that takes the message box away holds only until
+  niwa lists the session with another id.
+- The held messages' and the presence leases' loops (`Tasks`) never wait once
+  the first listing has ended. A waiting message's session that isn't known sets
+  off one listing, not one per look.
+- A request that only reads something of a session (its conversation, steps,
+  wait, raiser's wait and mode, the lineage) takes the
+  listing under way, else the last one while it's at most `RecentList` (10 s,
+  twice the page's refresh) old and nothing was started or sent since, else a new
+  one (bunki#215). `recent=1` and the needs reads go on with the last one after a
+  start or a message too, since both only need the session to be listed.
+- The page's list takes a new listing, or the one under way.
+
+The workspaces a presence word may name, and the ones the default folder for a
+new workspace is worked out from, are the last listing's too (`Workspaces`), so
+neither runs `niwa workspace list`; a start and the new-session form still do.
+Before the first listing there are none. A presence word is refused then, and the
+page says it again; the default folder waits for that listing (`FirstEnded`),
+since the form asks for it once, and is the home folder when the listing fails.
+niwa lists sessions by resolved root, so for a workspace registered through a
+symlink the default is the folder the link leads to. A workspace made a moment
+ago counts once the listing its make's end sets off is in. A folder that's gone
+since the last listing isn't offered, nor one that doesn't answer a look within 2
+seconds (`parentWait`).
+
+The workspace check has no age limit. While niwa fails, it goes by the last
+listing niwa gave, however long ago that was, and so does the session's. A
+presence word for a session bunki knows is therefore answered 200 where it was a
+503 when each word ran `niwa workspace list`. All such a word can do is take or
+release the 120-second lease on that session. A permission answer goes ahead the
+same way, but still has to match a request that's held. A word for a session
+bunki doesn't know is a 503 while niwa fails, whichever workspace it names, but
+for a `left` or `away` that lets go of a lease still held.
+
+What niwa prints that's neither a listing nor a refusal is answered from the
+session records (`core/internal/tasks/records`). That counts as a listing that
+worked, so its sessions replace the ones known: none at all unless workspaces
+were named with `--workspace-root`. The records name no workspace, so
+`Workspaces` keeps the ones of the last listing niwa gave.
+
+Marks, waits and permission
 requests are read afresh on every request, not taken from the list, but for
 two things only niwa reports: a session with no process record reads `gone` or
 `not_running` from the list's `exists`, and the mode route takes niwa's mode
@@ -262,4 +332,5 @@ page's timer also waits, after a list read slower than about 3.3 seconds
 ends, half as long as it took (`listRest` in `ui/src/App.tsx`), so slow
 listings don't run back to back; the Refresh control, a start and a moved
 change count don't wait, and a read that timed out sets no wait. `core/internal/api/pace_test.go` counts the fake niwa's listings
-over the page's requests, and `ui/test/listrest.test.tsx` covers the timer.
+over the page's requests, `core/internal/watch`'s tests count them over a clock
+of their own, and `ui/test/listrest.test.tsx` covers the timer.

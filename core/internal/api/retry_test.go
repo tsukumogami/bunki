@@ -130,7 +130,7 @@ func TestMakesStateServesRecords(t *testing.T) {
 		Last:  makes.KeptLast{Result: "refused", Reason: "instance-unknown", Sentence: "x", Repo: "web"}, NoRetry: "instance-unknown", NoRetrySentence: "y",
 	}}}}
 	rec := get(t, makeServer(m, niwarun.VersionReady).Handler(), "GET", "/api/makes", nil)
-	want := `{"schema":"bunki.makes/v1","default_parent":"","current":null,"last":null,"records":[{"id":"0123456789abcdef","name":"acme","folder":"/w/acme","listed":true,` +
+	want := `{"schema":"bunki.makes/v1","default_parent":"/","current":null,"last":null,"records":[{"id":"0123456789abcdef","name":"acme","folder":"/w/acme","listed":true,` +
 		`"repos":[{"name":"web","state":"failed","reason":"unreachable","detail":"d","sentence":"s"}],"running":"","retry_repo":"","no_retry":"instance-unknown","no_retry_sentence":"y",` +
 		`"last":{"result":"refused","reason":"instance-unknown","sentence":"x","detail":"","repo":"web"}}]}`
 	if got := rec.Body.String(); rec.Code != 200 || got != want+"\n" && got != want {
