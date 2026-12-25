@@ -297,6 +297,8 @@ func (s *Server) startMake(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.makes.Start(req)
 	switch {
+	case errors.Is(err, makes.ErrStopping):
+		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonStopping, Sentence: StoppingSentence})
 	case errors.Is(err, makes.ErrBusy):
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonAlreadyMaking, Sentence: makes.BusySentence})
 	case errors.Is(err, makes.ErrFull):
@@ -345,6 +347,8 @@ func (s *Server) retryMake(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusNotFound, map[string]string{"reason": reasonUnknownMake})
 	case errors.Is(err, makes.ErrRepo):
 		badField(w, "repo", err)
+	case errors.Is(err, makes.ErrStopping):
+		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonStopping, Sentence: StoppingSentence})
 	case errors.Is(err, makes.ErrBusy):
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonAlreadyMaking, Sentence: makes.BusySentence})
 	case errors.Is(err, makes.ErrNoRetry):

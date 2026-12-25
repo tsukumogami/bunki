@@ -27,6 +27,7 @@ import { startCore, CoreStartError, type RunningCore } from "./core.ts";
 import { asksFromPage, checkGithub, checkSetup, type GithubSignIn, Rechecker, type SetupCheck } from "./setup.ts";
 import { originOf, permissionGranted } from "./navigation.ts";
 import { desktopNotifier } from "./notifier.ts";
+import { holdQuits } from "./quit.ts";
 import { ASK_OFF, GITHUB_SIGN_IN, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../shared/channels.ts";
 import { clickWindow, NotifyState, type Shown } from "../shared/notify.ts";
 import {
@@ -53,7 +54,6 @@ import {
   showCoreStopped,
   TOOL_CHECK_ADDRESS,
 } from "./window.ts";
-import type { CoreStoppedReport } from "../shared/corestopped.ts";
 import { needsToolCheck, toSetupLine, type ToolCheckReport } from "../shared/toolcheck.ts";
 
 // The name decides where Electron keeps its files: ~/.config/bunki (or
@@ -111,7 +111,6 @@ function main(): void {
 }
 
 let core: RunningCore | null = null;
-let coreStopped = false;
 
 /** bunki-core ships in the app's resources; an unpackaged run may name another with BUNKI_CORE_BIN. */
 function coreBinary(): string {
@@ -130,43 +129,14 @@ function coreDataDir(): string {
   return join(app.getPath("userData"), "core");
 }
 
-// cleaning is set while a quit waits for niwa to clean up a workspace it was
-// making; closing the window that says so doesn't end the app early.
-let cleaning = false;
-
-// showCleaning opens the window that says so, while the quit waits.
-let showCleaning: (() => void) | null = null;
-
-/** How long niwa may take to clean up before a window says what bunki waits for, so a quick one flashes none. */
-const CLEANING_WINDOW_MS = 500;
+// quit holds every quit back until bunki-core has stopped, and opens the
+// window that says so when that waits for niwa to clean up.
+const quit = holdQuits(openCoreStoppedWindow, () => app.quit());
 
 function onWillQuit(event: Electron.Event): void {
-  if (cleaning && !coreStopped) {
-    event.preventDefault();
-    return;
-  }
-  if (core === null || coreStopped) {
-    return;
-  }
-  event.preventDefault();
   const stopping = core;
   core = null;
-  let opening: ReturnType<typeof setTimeout> | undefined;
-  const onCleaning = (report: CoreStoppedReport): void => {
-    cleaning = true;
-    // The workspace windows have closed by now.
-    showCleaning = () => {
-      clearTimeout(opening);
-      openCoreStoppedWindow(report);
-    };
-    opening = setTimeout(showCleaning, CLEANING_WINDOW_MS);
-  };
-  void stopping.stop(onCleaning).finally(() => {
-    clearTimeout(opening);
-    showCleaning = null;
-    coreStopped = true;
-    app.quit();
-  });
+  quit.willQuit(event, stopping);
 }
 
 // pageOrigin is bunki-core's origin once its page is in the window, the one
@@ -540,7 +510,7 @@ if (!app.requestSingleInstanceLock()) {
     openWindow: () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0],
     bringForward,
     // Set only while a quit waits for niwa.
-    showCleaning: () => showCleaning?.(),
+    showCleaning: () => quit.showCleaning(),
   });
   main();
 }

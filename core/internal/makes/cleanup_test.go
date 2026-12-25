@@ -88,7 +88,7 @@ func TestNoRunStartsOnceBunkiIsQuitting(t *testing.T) {
 	m := New(ctx, d, stuck, testGrace)
 	cancel()
 	t.Cleanup(m.Wait)
-	if _, err := m.Start(limitedRequest(t)); !errors.Is(err, ErrBusy) {
-		t.Errorf("a make while bunki quits = %v, want ErrBusy", err)
+	if _, err := m.Start(limitedRequest(t)); !errors.Is(err, ErrStopping) {
+		t.Errorf("a make while bunki quits = %v, want ErrStopping", err)
 	}
 }

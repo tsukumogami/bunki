@@ -414,13 +414,19 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 
 	served := make(chan error, 1)
+	listening(ln)
 	go func() { served <- srv.Serve(ln) }()
 
+	// A server that fails stops bunki-core the way being told to does, so
+	// the desktop app hears of a make's clean-up on that path too. ctx ends
+	// before the line below: niwa's grace then runs from the line on, and
+	// the make ends inside api.MakeShutdownLimit of it.
+	failed := false
 	select {
 	case err := <-served:
 		fmt.Fprintf(stderr, "bunki-core: %v\n", err)
-		server.StopRuns(api.RunGrace)
-		return 1
+		failed = true
+		cancelRun()
 	case <-ctx.Done():
 	}
 
@@ -442,7 +448,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// The server drains while StopRuns gives a task start or a send in
 	// flight, a held message's delivery among them, up to api.RunGrace to
 	// finish, then kills what's left, so no niwa run outlives bunki-core.
-	// Closing stdin and SIGTERM both end ctx, so both come through here.
+	// Closing stdin, SIGTERM and a failed server all end ctx, so all come
+	// through here.
 	// niwa's make was told to end when ctx ended, so it ends meanwhile. The
 	// drain is bounded by api.ShutdownLimit; StopRuns by RunGrace and
 	// niwarun.KillWait, which fit inside it, the wait for the task-list and
@@ -476,6 +483,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	err = srv.Shutdown(shutdown)
 	<-runsStopped
 	<-readsEnded
+	if failed {
+		// Why the server failed is already said, and stays the last word.
+		return 1
+	}
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(stderr, "bunki-core: shutting down: %v\n", err)
 		return 1
@@ -647,6 +658,11 @@ var standingTime = permreq.StandingTime
 // ended. A test build's TestMain may shorten it before serving, as it may
 // standingTime.
 var makeGrace = api.MakeGrace
+
+// listening is given the listener just before bunki-core serves on it. It does
+// nothing; a test build's TestMain may swap it, as it may makeGrace, to close
+// the listener under the server.
+var listening = func(net.Listener) {}
 
 // writePlugin writes the hook's plugin, pointing it at this executable. A
 // test may swap it for one that fails.

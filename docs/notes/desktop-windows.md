@@ -115,15 +115,28 @@ second for it (`KillWait` in `core/internal/niwarun/niwarun.go`), so no niwa
 run outlives it; a send cut off that way is kept as a returned held message,
 shown after the next start. A make or a retry in flight gets longer: niwa has
 11 seconds to clean up (`MakeGrace`), and bunki-core stops within 12
-(`MakeShutdownLimit`), sooner when niwa does. bunki-core then prints
-`CleaningLine` on its standard output as the stop begins. Only that line makes
+(`MakeShutdownLimit`), sooner when niwa does. "Sooner" means niwa and every
+process it started that holds its output: bunki-core reads that output to its
+end, and doesn't look for niwa's own exit. So a process that ignores SIGTERM
+and keeps the output open makes the quit take the whole 11 seconds, even when
+niwa itself was done at once, and is then killed with niwa's process group.
+When niwa had already ended by itself before the quit, such a process costs at
+most about 2.5 seconds. bunki-core
+prints `CleaningLine` on its standard output as the stop begins, on every path
+where it waits for a make: told to stop, or its own server failed, which stops
+it the same way but exits 1 (`TestFailedServerSaysNiwaIsCleaningUp`). A make or
+a retry asked for after the stop began is refused with "bunki is stopping."
+(`makes.ErrStopping`). Only the line makes
 the app wait longer, up to 12.5 seconds from it (`CLEANING_LINE` and
 `MAKE_STOP_TIMEOUT_MS` in `core.ts`), and after half a second the app opens the
 stopped-core page saying what it waits for; closing that window ends nothing,
 and opening bunki again while the app waits opens it again, without lengthening
 the wait. On macOS that arrives as Electron's `activate`, elsewhere as
 `second-instance`; `onOpenedAgain` in `windows.ts` handles both.
-Without the line the 3.5 seconds stand. An app that dies during a make leaves
+A second quit while bunki-core stops, before the line or after it, waits for the
+same stop and can't end the app early (`holdQuits` in
+`desktop/src/main/quit.ts`); it lengthens nothing, since the limits run from the
+first. Without the line the 3.5 seconds stand. An app that dies during a make leaves
 bunki-core holding its data folder for that long. Before it prints the line,
 bunki-core also locks the folder's `cleaning` file (`Dir.Cleaning` in
 `core/internal/appdata`), and holds that until it exits. A bunki-core refused at
@@ -133,8 +146,7 @@ still cleaning up". When it isn't, `lock` is tried once more, since the earlier
 one may just have gone, and only then is the folder said to be in use. The lock
 is the record, not the file, so a killed bunki-core leaves nothing that could
 mislead a later start. A second start in the moment between the stop signal and
-that lock, beside a bunki-core whose server failed during a make, or beside one
-still stopping an ordinary start or send (up to 3 seconds), still reads that the
+that lock, or beside one still stopping an ordinary start or send (up to 3 seconds), still reads that the
 folder is in use. Tests on both sides
 hold the line and the limits together (`TestMakeStopLimits` and
 `desktop/test/core.test.mjs`). The steps and needs reads in flight are cancelled and
