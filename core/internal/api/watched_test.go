@@ -178,8 +178,44 @@ func (w *watched) listEntry() store.List {
 	return l
 }
 
-// commits are the values the store has sent for key so far.
+// replay takes in what line changes, as a window does.
+func replay(line store.Line, sent map[store.Key]store.Value) {
+	if line.Whole {
+		clear(sent)
+	}
+	for k, v := range line.Put {
+		sent[k] = v
+	}
+	for _, k := range line.Drop {
+		delete(sent, k)
+	}
+}
+
+// caughtUp waits until the lines collected say of keys what the store holds.
+// The store has a commit before its line is collected, so a test that waited on
+// the store alone could still get the line of a commit from before.
+func (w *watched) caughtUp(keys ...store.Key) {
+	w.t.Helper()
+	w.until("the lines to say what the store holds", func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		sent := map[store.Key]store.Value{}
+		for _, l := range w.lines {
+			replay(l, sent)
+		}
+		for _, k := range keys {
+			if held, _ := w.srv.store.Get(k); !reflect.DeepEqual(sent[k], held) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// commits are the values the store has sent for key, up to the one it holds.
 func (w *watched) commits(key store.Key) []store.Value {
+	w.t.Helper()
+	w.caughtUp(key)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var out []store.Value
@@ -318,8 +354,8 @@ func TestWhatBunkiKnowsIsInTheStore(t *testing.T) {
 			}
 			w.sameAsTheRoutes(what)
 			time.Sleep(1300 * time.Millisecond)
-			if got := len(w.commits(store.SessionKey("d1"))) - n; got != want {
-				t.Errorf("%s changed the entry in %d commits, want %d", what, got, want)
+			if got := w.commits(store.SessionKey("d1"))[n:]; len(got) != want {
+				t.Errorf("%s changed the entry in %d commits, want %d: %s", what, len(got), want, asJSON(t, got))
 			}
 			if c.there(w.entry("d1")) != shown {
 				t.Errorf("%s didn't last to the next look", what)
@@ -399,19 +435,12 @@ func TestHeldMessagesMoveBetweenListAndEntry(t *testing.T) {
 		t.Errorf("once niwa lists the session no more, the list has %q", got)
 	}
 
+	w.caughtUp(store.ListKey, store.SessionKey("d3"))
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	now, places := map[store.Key]store.Value{}, []string{}
 	for _, l := range w.lines {
-		if l.Whole {
-			clear(now)
-		}
-		for k, v := range l.Put {
-			now[k] = v
-		}
-		for _, k := range l.Drop {
-			delete(now, k)
-		}
+		replay(l, now)
 		list, _ := now[store.ListKey].(store.List)
 		e, listed := now[store.SessionKey("d3")].(store.Session)
 		inList, inEntry := elsewhere(list) != "", e.Held != nil || e.HeldBeside != nil

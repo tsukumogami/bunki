@@ -352,7 +352,7 @@ func (l *Loop) checkRecords() {
 			continue
 		}
 		last := l.list.last
-		if l.foreign[session] || last != nil && last.reason == "" && written.Before(last.at) {
+		if l.foreign[session] || last != nil && last.reason == "" && last.knows(written) {
 			foreign[session] = true
 			continue
 		}
