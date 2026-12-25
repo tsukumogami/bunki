@@ -5,8 +5,8 @@ execution_mode: coordinated
 split_mode_source: intent
 split_rationale: |
   Hard Constraint. Merges of other work stand between the steps. The facts of
-  calls build on step 9 of the store's plan (bunki#300) and the agents on its
-  step 11, no new look may stand on a part of the page that a timer still feeds,
+  calls build on step 9 of the store's plan (bunki#300), a call's text and the
+  agents on its step 11, no new look may stand on a part of the page that a timer still feeds,
   so the page's steps wait for its step 17, and the pane's Steps tab waits for
   its step 19. One pull request can't sit on both sides of a gate. Each step
   also leaves a window that looks finished.
@@ -127,7 +127,7 @@ on `main` with its checks passed, and none while `main` is closed for cutting bu
 - [ ] A command's files are absent, not zero. A change to files in and out of the session's folder gives the path inside it, and the bare name.
 - [ ] A call has the same id after the conversation is read again from another place, and two calls with the same input have different ones.
 - [ ] A result on a line over 16 MiB leaves its call without a size, and a part of the record that can't be read leaves an open call before it `unknown`.
-- [ ] In an earlier part, a call whose result lies past the part's end has its state, up to 4 MiB on, and one sent to the background stays `background`.
+- [ ] In an earlier part, a call whose result lies past the part's end has its state, up to 4 MiB on. One whose result lies further is `unknown`, never `running`, and one sent to the background stays `background`.
 - [ ] Today's page still reads its window of the conversation every 5 seconds until it draws from the store. That repeated read, with the facts in it, stays inside the limit `TestConversationSpeed` holds now, and `docs/bunki-core.md` says that it carries them.
 - [ ] With 200 turns of ten calls each, opening the conversation sends at most 100 KiB more than the same one with its facts left out. With a record of 256 MiB, a call's end is in the store within 2 seconds, on the CI runner.
 
@@ -159,7 +159,7 @@ on `main` with its checks passed, and none while `main` is closed for cutting bu
 - [ ] A result kept in a file of its own is read from that file. With the file removed, changed in size, or a link, the answer is what the record holds, marked as missing its rest. A result whose text names another call's file, as a command could print, isn't given that file.
 - [ ] A test plants links and `..` at each part of the path to a record and to a result's own file, and none is followed. The route takes ids and no path, and an id that isn't in the session's table reads no file. A search that stops at the limit of one read, set small for the test, answers `unreadable`.
 - [ ] A record that can't be read answers `unreadable` within 10 seconds, and the same request answers with the text once it can. A request that's dropped stops the read at its next line, and twenty requests at once don't delay the conversation's own read.
-- [ ] With "planted" in a command, a description and a result, and errors forced at each read, the word is in no log line, no error answer, no file bunki-core wrote and no line of the stream. The answer has `no-store`, and the route refuses a request without the credential, for another host or from another origin.
+- [ ] With "planted" in a command, a description and a result, and errors forced at each read, the word is in no log line, no error answer, no file bunki-core wrote and, apart from the description, which is the row's words, no line of the stream. The answer has `no-store`, and the route refuses a request without the credential, for another host or from another origin.
 - [ ] While a conversation is open its record is deleted: its items and facts stay in the store with the reason beside them. When the record is replaced by another, the new one's items show.
 - [ ] With a record of 256 MiB a call's text is answered within 1 second when the record only grew, and within 10 when it was rewritten, on the CI runner.
 
@@ -185,7 +185,7 @@ on `main` with its checks passed, and none while `main` is closed for cutting bu
 - [ ] Until the starters' records have been read through the list says `reading` and gives no state. The conversation itself doesn't wait for that read, with a record of 256 MiB too.
 - [ ] An agent's conversation opens at its newest part, goes back to its first item with none missing or twice, and shows every prompt it was given as asked of it, and no line of its session's. Its calls have facts, and their text comes from the route of step 2 with the agent's id, for a call in an earlier part too.
 - [ ] An agent's id that isn't in the session's list and one with a slash or dots open nothing. Links and `..` are planted at each part of the path to an agent's record and to its small file, the folders included, and none is followed. A small file over 64 KiB is refused.
-- [ ] With a planted word in an agent's record, its small file and a notice, and errors forced at each read, the word is in no log line, no error answer and no file bunki-core wrote. On the stream it's only in the items of the agent a window has open.
+- [ ] With planted words in an agent's record, its small file and a notice, and errors forced at each read, none is in a log line, an error answer or a file bunki-core wrote. On the stream, one from a prompt or the agent's own text is only in the open agent's items, one from its name only where names show, and one from a command, an input or a result of the agent's calls nowhere.
 - [ ] With no agents' folder the list is `none`, and `unreadable` when the record has calls that started some. One file that can't be read leaves the other agents as they were.
 - [ ] A new agent, an agent's end and an item in the open agent's conversation each reach a window within 2 seconds of being recorded, on the CI runner. With no conversation open bunki-core looks at no agent's file.
 - [ ] A window that has no agent open is sent no agent's conversation.
@@ -374,7 +374,7 @@ on `main` with its checks passed, and none while `main` is closed for cutting bu
 
 **Group**: expand
 
-**Goal**: Add the button in the conversation's header that folds the sessions list to its bar and the pane away, and brings back what was there, and finish the work with the owner's comparison.
+**Goal**: Add the button in the conversation's header that folds the sessions list to its bar and the pane away, and brings back what was there, and finish the work with a walk on real sessions. The owner compares after the release.
 
 **Acceptance Criteria**:
 - [ ] With list and pane open a press folds both, the count of what waits stays in sight, and a second press opens both at their widths. (R28)
@@ -385,9 +385,9 @@ on `main` with its checks passed, and none while `main` is closed for cutting bu
 - [ ] After expanding and quitting, the window opens as it was left, and the button offers to go back. (R26)
 - [ ] The guard of 700 milliseconds holds after each press, and the button itself works throughout. (R32)
 - [ ] The button's words, its key and its state are read out by a screen reader. The button has an entry in `docs/window-list.md`.
-- [ ] The acceptance criteria of `docs/prds/PRD-window-chat.md` are gone through one by one on the finished window, and the pull request says where each is shown.
-- [ ] Someone other than the builder walks through every line of "What shows that it's done" in the installed app, on two real sessions of 20 turns or more that started agents, one started by bunki and one not, and finds the same on both. The pull request says only that it was done and what was found wrong, and shows nothing of the sessions. (R33)
-- [ ] After the release that holds this step, the repository's owner compares the window with the accepted drawing and with what they asked for, in light and dark, and accepts it. This one is still open when the pull request merges.
+- [ ] The acceptance criteria of `docs/prds/PRD-window-chat.md` are gone through one by one on the finished window, all but the owner's sign-off, and the pull request says where each is shown.
+- [ ] Someone other than the builder walks through every line of "What shows that it's done" but the owner's in the installed app, on two real sessions of 20 turns or more that started agents, one started by bunki and one not, and finds the same on both. The pull request says only that it was done and what was found wrong, and shows nothing of the sessions. (R33)
+- [ ] After the release that holds this step, the repository's owner compares the window with the accepted drawing and with what they asked for, in light and dark, and accepts it. This one is still open when the pull request merges. An issue in this repository holds it from then on, and the work isn't done until it's closed.
 
 **Dependencies**: Blocked by <<ISSUE:8>>, <<ISSUE:9>>
 
@@ -404,7 +404,7 @@ graph TD
     I2["#2: a call's text"]
     G2{{"store step 11 on main"}}
     I3["#3: a session's agents"]
-    G3{{"store step 17 on main"}}
+    G3{{"store step 17 and bunki#388 on main"}}
     I4["#4: newest at the bottom"]
     G4{{"rail step 6 on main"}}
     I5["#5: the look"]

@@ -191,8 +191,8 @@ page" is what the window draws.
   title or address, and no file or storage of bunki's. The words of a row are in none of
   those either. The page forgets a call's text once the pane shows something else, is
   folded or belongs to another conversation. It remembers, until the window closes, which
-  call was open, and reads it again when that comes back in view. All of it is shown as
-  plain text, so nothing in it becomes a link, formatting or a picture.
+  call was open, and reads it again when that comes back in view. A call's text in the
+  pane is shown as plain text, so nothing in it becomes a link, formatting or a picture.
 
 ### The session's own agents
 
@@ -455,6 +455,9 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
 
 ## Known Limitations
 
+- In the earlier parts of a conversation a call sent to the background keeps "Sent to the
+  background", and one that ended much later reads "Can't tell how it ended". bunki
+  doesn't read the rest of the record for them.
 - What an agent writes about a call is taken at its word: a description that names a
   secret shows it, as the agent's messages would.
 - The record, the agents' files and the separately kept outputs belong to the agent's own

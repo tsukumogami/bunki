@@ -20,7 +20,7 @@ decision: |
   reader's place itself, and the pane is one more part of the window's frame.
 rationale: |
   Facts are small enough to send with every change, while text can be large
-  or secret, so it leaves bunki-core only for the call a person asks for.
+  or secret, so it leaves bunki-core only for the call or the agent a person opens.
   Finding it by id is what keeps a replaced record from showing another
   call's output. The store and its loop already bring changes to the page, so
   agents need no timer, and an agent's conversation can be drawn with the
@@ -62,8 +62,8 @@ top. The rail's work gives the window a frame, whose shape comes from one functi
 ## Decision Drivers
 
 - What a person is reading never moves, and the message box never moves (R2 to R4).
-- A command can hold a password. A call's text leaves bunki-core only for a call the
-  person opened, and is in no log, notification, error report or file (R18).
+- A command can hold a password. A call's text leaves bunki-core only for a call or an
+  agent the person opened, and is in no log, notification, error report or file (R18).
 - One call's text is never shown as another's, whatever happened to the record since
   (R17).
 - Nothing in the page reads by a timer (R30). A new item, a call's end and an agent's
@@ -527,7 +527,8 @@ second source.
 
 An earlier part of a conversation ends where the page's older items begin. For a call still
 open there its result is looked for past that end, at most 4 MiB on, by the function in
-`later.go` that does so for permission requests today. No notice is looked for, so a call
+`later.go` that does so for permission requests today. One that isn't found by then is
+`unknown`. No notice is looked for, so a call
 sent to the background stays "Sent to the background" there, which is true either way.
 
 ### Notes and lists that change
