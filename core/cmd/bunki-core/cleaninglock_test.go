@@ -30,12 +30,17 @@ func TestQuitWithoutTheCleaningLockAndItsOutputGone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Both outputs are the one pipe itself: startOn's standard error is read
-	// by the test for as long as bunki-core runs, so it never breaks.
+	// Standard error is a pipe the test can close: startOn's is read for as
+	// long as bunki-core runs, so it never breaks. It isn't the address's
+	// pipe, since a warning about a long path can come before the address.
+	errR, errW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	c := coreProc{exited: make(chan error, 1), stderr: &syncBuffer{}, data: data}
 	c.cmd = exec.Command(os.Args[0], "--port", "0", "--data-dir", data)
 	c.cmd.Env = append(os.Environ(), coreEnv+"=1", "PATH="+niwa, "HOME="+l.Home, "CLAUDE_CONFIG_DIR="+l.ClaudeHome, "GORACE=atexit_sleep_ms=0")
-	c.cmd.Stdout, c.cmd.Stderr = w, w
+	c.cmd.Stdout, c.cmd.Stderr = w, errW
 	if err := c.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -45,14 +50,17 @@ func TestQuitWithoutTheCleaningLockAndItsOutputGone(t *testing.T) {
 		<-c.exited
 	})
 	_ = w.Close()
+	_ = errW.Close()
 	link, err := bufio.NewReader(r).ReadString('\n')
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.started = linked(l, link)
 	c.startMaking(t, niwa)
-	if err := r.Close(); err != nil {
-		t.Fatal(err)
+	for _, end := range []*os.File{r, errR} {
+		if err := end.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	c.stop(t)
 	c.waitExit(t, api.ShutdownLimit)
