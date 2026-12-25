@@ -203,7 +203,7 @@ See which session started which, to any depth. Once niwa gives any session a rol
 puts the running sessions first, and among them those niwa calls directors, then managers, then the
 rest, a session with no role among these whatever it started.
 
-- test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" 4c993442021e
+- test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" b6843e39534b
 - test: `ui/test/rail.test.tsx` "the tree groups sessions by workspace and nests each under the session that dispatched it" 40851fdc9616
 - test: `ui/test/rail.test.tsx` "the tree's top level is directors, managers with no director, workers, then every Not running session in the same order" 8a04df93dfa2
 - test: `ui/test/lineage.test.tsx` "a dispatched task is drawn inside the item of the task that dispatched it" 6099e13d3435
@@ -237,7 +237,7 @@ or gone, and whether bunki can't tell.
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f6f48fafe584
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 - test: `ui/test/mark.test.tsx` "each state shows its shape followed by its word, in the rail's rows and in the conversation's header" cf2d24047ec1
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 8f1ef0671880
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" e7a32115ef8b
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers" 934d0cfaa91a
 - test: `ui/test/lost.test.tsx` "a task whose instance is gone reads Instance gone in the list and the header, never Your turn" abc47c634e0f
 - hand: Ask the session for a command that needs permission, then allow it. Passes when bunki
@@ -282,10 +282,10 @@ Know a session by its name, the new one if it was renamed, and by how long ago i
 ### see-home-summary
 
 Open a window on a summary of its sessions, and go back to it from any of them, by bunki's name, by
-Escape or by choosing that session again: how many are working, how many things wait on a person and
-what those are. A top-level session that finished its turn, with nothing else to wait for and
-nothing under it waiting on a person, shows the last line it wrote, or none when a later part of its
-record is too long to read.
+Escape or by choosing that session again: how many are working, how many things bunki knows of that
+wait on a person and what those are. A top-level session that finished its turn, with nothing else
+to wait for and nothing under it waiting on a person, shows the last line it wrote, or none when a
+later part of its record is too long to read.
 
 - test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" cb03781289da
 - test: `ui/test/home.test.tsx` "closingLine is the last line with words of the last closing message" 904a988cec2a
@@ -295,19 +295,22 @@ record is too long to read.
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" df9ece38ebae
 - test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 50b6bfe40396
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f6f48fafe584
-- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 10fe913205d0
+- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 3f1d933bdd31
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
-- test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" 4c993442021e
+- test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" b6843e39534b
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
 - test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 76b27b2f7142
 
 ### told-what-cannot-be-read
 
 When bunki can't read a workspace, a session, who started whom, what a session asks of a person or
-the messages it holds, read what it couldn't, while everything it could read stays listed. When it
-lists the sessions from niwa's records directly, it says that too.
+the messages it holds, read what it couldn't, while everything it could read stays listed. While
+reading what a session asks takes long, the window says it's still being read, or that what it shows
+may be out of date. When bunki lists the sessions from niwa's records directly, it says that too.
 
-- test: `ui/test/band.test.tsx` "a tree whose needs can't be read says so under its items, and the count and the home view's line end with some can't be read" b69175786c13
+- test: `ui/test/band.test.tsx` "a tree whose needs can't be read says so under its items, and the count and the home view's line end with incomplete" 2c4cea9b1214
+- test: `ui/test/band.test.tsx` "the count's ending comes and goes in the heading alone: the rows are the same, in the same order, and the sentence is its hover text and name" 344de967065f
+- test: `ui/test/bridge.test.tsx` "a need koto was slow to list shows and goes out in the snapshot once its read has ended, and stays through the next slow one" a04ef2450346
 - test: `ui/test/held.test.tsx` "the list says when held messages couldn't be read and shows those of unlisted tasks" b496a776a5c4
 - test: `ui/test/page.test.tsx` "the records fallback says so above the list" 2193db8ec1e9
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListRejectsInvalidSessions" 1b7936b14524
@@ -317,8 +320,8 @@ lists the sessions from niwa's records directly, it says that too.
 - test: `ui/test/lineage.test.tsx` "a root whose lineage can't be read draws its tasks at the top level until a read is ok again" b93405a1da18
 - test: `ui/test/needs.test.ts` "treeRead keeps ok, update_koto and failed apart, and a document for another session is failed" 7786c57c94f8
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
-- test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" 4c993442021e
-- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 10fe913205d0
+- test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" b6843e39534b
+- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 3f1d933bdd31
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldMessages" b94d7570a2c3
 
 ## What waits on the person
@@ -326,21 +329,24 @@ lists the sessions from niwa's records directly, it says that too.
 ### see-what-waits-on-me
 
 See everything in the workspace that waits on a person in one place, with how many things there
-are and which session each comes from, and go straight to that session. A top-level session that
-finished its turn, with nothing else to wait for and nothing under it waiting on a person, is listed
-apart and isn't counted.
+are and which session each comes from, and go straight to that session. When some sessions'
+questions can't be read, are still being read or may be out of date, it says so beside the number,
+or in place of it when nothing was found. A top-level session that finished its turn, with nothing
+else to wait for and nothing under it waiting on a person, is listed apart and isn't counted.
 
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsRoute" b4d4837b6b85
 - test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 50b6bfe40396
 - test: `ui/test/band.test.tsx` "Turn ended lists top sessions at their turn, uncounted and selectable; a heading selects its top and an item its raiser, or the top when the raiser isn't listed" 7f3ab4a50b24
 - test: `ui/test/band.test.tsx` "Turn ended lists a top with no item only when its wait is the person's turn or can't be told yet; other and need show in the rail only" e76f7a1d93ab
 - test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
-- test: `ui/test/band.test.tsx` "a tree whose needs can't be read says so under its items, and the count and the home view's line end with some can't be read" b69175786c13
+- test: `ui/test/band.test.tsx` "a tree whose needs can't be read says so under its items, and the count and the home view's line end with incomplete" 2c4cea9b1214
+- test: `ui/test/band.test.tsx` "the count's ending comes and goes in the heading alone: the rows are the same, in the same order, and the sentence is its hover text and name" 344de967065f
+- test: `ui/test/bridge.test.tsx` "a need koto was slow to list shows and goes out in the snapshot once its read has ended, and stays through the next slow one" a04ef2450346
 - test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" cb03781289da
 - test: `ui/test/home.test.tsx` "a second click on the selected session, on its band entry or its row, goes home; another row still selects" b2844624ea05
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f6f48fafe584
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
-- test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" 4c993442021e
+- test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" b6843e39534b
 - test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 76b27b2f7142
 
 ### read-a-need-in-full
@@ -348,7 +354,7 @@ apart and isn't counted.
 Read what a session asks of a person: the whole question, however long, the choices it offers
 and what each one means.
 
-- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 10fe913205d0
+- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 3f1d933bdd31
 - test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 50b6bfe40396
 - test: `ui/test/band.test.tsx` "a long text shows its first part with (shortened) and Show all; escapes, Markdown and HTML show as text; no control inside the choices" f114c7b4b619
 - test: `core/internal/needs/needs_test.go` "TestReadShowsTextAndChoicesThroughShown" ac3a7bd61bbd
@@ -596,7 +602,7 @@ until it's taken back.
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the Interrupt choice with the text, for a retry" 493e791a4a61
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/cmd/bunki-core/refusal_test.go` "TestRefusalsAndDeclined" 1afb5161b860
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 8f1ef0671880
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" e7a32115ef8b
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 
 ### keep-unsent-text
