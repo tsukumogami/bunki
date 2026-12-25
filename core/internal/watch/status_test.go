@@ -56,27 +56,6 @@ func newMarking(t *testing.T, sessions ...string) *marking {
 	return c
 }
 
-// stepWith is step while niwa, the harness, koto or koto's folder hangs: each
-// tick's other reads and looks end before the next, so that the clock doesn't
-// make them late as well.
-func (c *marking) stepWith(hung string, d time.Duration) {
-	c.t.Helper()
-	for ; d > 0; d -= Tick {
-		c.tick()
-		c.until("everything but "+hung, func() bool {
-			c.Loop.mu.Lock()
-			defer c.Loop.mu.Unlock()
-			for root, p := range c.places {
-				if p.busy && (root != harness || hung != "the harness") && (root != kotoPlace || hung != "koto's folder") {
-					return false
-				}
-			}
-			return c.list.running == nil || hung == "niwa"
-		})
-		c.jump(Tick)
-	}
-}
-
 func (c *marking) set(change func()) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -293,7 +272,7 @@ func TestASlowRecordHoldsUpNothing(t *testing.T) {
 			looked := make(chan Found, 1)
 			go func() { _, found := c.BySession(context.Background(), "s-c"); looked <- found }()
 			c.until("a listing and its commit", func() bool {
-				c.step(Tick, true)
+				c.stepWith("the harness", Tick)
 				_, ok := c.store.Get(store.SessionKey("d-c"))
 				return ok
 			})
@@ -475,7 +454,7 @@ func TestAnEntryWrittenAgainKeepsItsStatus(t *testing.T) {
 		c.list.signed = true
 		c.Loop.mu.Unlock()
 		c.until("the new name", func() bool {
-			c.step(Tick, true)
+			c.stepWith("the harness", Tick)
 			return c.entry("d-a").CurrentName == s.name
 		})
 		if e := c.entry("d-a"); e.Mark != s.mark || e.MessageReason != s.reason || e.CanMessage != (s.reason == "") {
