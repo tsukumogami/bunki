@@ -154,16 +154,19 @@ the page takes an answer (bunki#333). The record doesn't say which request
 waits, so that wait may be the session's next request's, raised after the held
 one was answered in the terminal. The old card can then be answered until the
 next request's hook connects (about 0.3 seconds after it was raised, as measured
-in the design doc, plus the session's lookup), or for as long as the session
-waits if that hook never does. Such an answer goes only to the old request's own
-connection, never to the next request (from reading the code). If the old hook
+in the design doc, plus the session's lookup), or, if that hook never does, for
+as long as the session waits, up to the 45 minutes a request may stand. bunki
+writes such an answer only to the old request's own connection, never to the
+next request's (from reading the code); what the harness does with it while the
+next dialog stands isn't measured. If the old hook
 is gone, the answer is refused and leaves no `allowed` or `denied` line
 (measured, and held by `TestAnswerAfterHookGone`). If it's still connected, as it
 stays after an answer in the terminal (measured in the design doc), the page
 takes the answer and the conversation gets an `allowed` or `denied` line for a
-request already answered in the terminal (measured). The same happens when no
-reading catches the session out of `waiting` between the two requests. Closing
-it needs a record that names the request. Two misses in a row with no permission
+request already answered in the terminal (measured). When no reading catches the
+session out of `waiting` between the two requests, the old card can be answered
+the same way, and the next request, closed unanswered, doesn't replace it.
+Closing either case needs a record that names the request. Two misses in a row with no permission
 wait, an unreadable reading counting, close the card and the hook's
 connection unanswered. A second connection for a held session is closed
 unanswered unless a counted reading has seen the held request's session out of
