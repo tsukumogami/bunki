@@ -202,14 +202,22 @@ Each step is one pull request and one group. A step that changes behaviour updat
 - [ ] With niwa's listing hanging, the marks of listed sessions go on changing.
 - [ ] The list route's marks keep the times they have today, held by a test.
 - [ ] The harness's folder not answering marks every workspace's list out of date and keeps the entries; the mark goes when the folder answers.
+- [ ] The loop hands its records to `marks.MarkRecords`, which step 2 added, and reads them with the loop's own lock released, so a record that's slow to read holds up no lookup, message or commit.
+- [ ] A look by the loop isn't a showing of a permission request's card. `marks.HeldCard` counts as one, and with no window open a request must be held, handed off and closed as it is without the loop. A test holds that.
+- [ ] Overlapping looks leave the marks right. Where `MarkRecords` is called twice, the second call can put back an idle time an older look found (bunki#329), and no test in the marker makes both calls: a test here holds an older look up, changes the record, lets a newer look finish and then the older one. The mark, the idle time and the readings given to the request table follow the newer one. A second call for the same look passes the same `At`.
+- [ ] A home folder that can't be found out is an error and never reads as a folder that isn't there, so it marks the lists out of date and turns no session Not running.
+- [ ] niwa's word that a session is gone or can't be messaged, and the marks, live in the loop's own state and not only in the entry, so an entry written again keeps them.
+- [ ] The marker's rule for a record that says a session waits on a person is in one place, shared by the mark and by `IsWaiting`, the last look before a held message goes out (bunki#342). A test runs that last look together with the loop.
+
+The page still reads the routes after this step, not the store.
 
 **Dependencies**: Blocked by <<ISSUE:2>>, <<ISSUE:5>>
 
 **Type**: code
 
-**Files**: `core/internal/watch/status.go` (new), `core/internal/watch/status_test.go` (new), `core/internal/watch/watch.go` (changed), `core/internal/watch/looks.go` (changed), `core/internal/store/values.go` (changed), `core/internal/store/origins.go` (changed), `core/cmd/bunki-core/main.go` (changed), `core/internal/api/api.go` (changed), `core/internal/api/held.go` (changed), `core/internal/api/requests.go` (changed), `core/internal/api/held_test.go` (changed), `core/internal/api/requests_test.go` (changed), `core/cmd/bunki-core/marks_test.go` (changed), `core/cmd/bunki-core/held_test.go` (changed), `docs/bunki-core.md` (changed), `docs/notes/core-marks.md` (changed)
+**Files**: `core/internal/watch/status.go` (new), `core/internal/watch/status_test.go` (new), `core/internal/watch/watch.go` (changed), `core/internal/watch/looks.go` (changed), `core/internal/store/values.go` (changed), `core/internal/store/origins.go` (changed), `core/cmd/bunki-core/main.go` (changed), `core/internal/api/api.go` (changed), `core/internal/api/held.go` (changed), `core/internal/api/requests.go` (changed), `core/internal/api/held_test.go` (changed), `core/internal/api/requests_test.go` (changed), `core/cmd/bunki-core/marks_test.go` (changed), `core/cmd/bunki-core/held_test.go` (changed), `core/internal/marks/marks.go` (changed), `core/internal/marks/iswaiting_test.go` (changed), `docs/bunki-core.md` (changed), `docs/notes/core-marks.md` (changed)
 
-**Needs review from**: the window's cards and requests work, for `core/internal/api/requests.go` and `core/internal/api/requests_test.go`.
+**Needs review from**: the window's cards and requests work, for `core/internal/api/requests.go` and `core/internal/api/requests_test.go`. That change goes in one commit of its own, the last.
 
 **Repo**: tsukumogami/bunki
 
