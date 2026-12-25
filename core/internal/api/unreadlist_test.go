@@ -52,18 +52,32 @@ func newUnreadStage(t *testing.T, sessions ...string) *unreadStage {
 	return s
 }
 
-// untouched fails the test when an act reached niwa, the held messages or what
-// holds the requests.
+// done lists what reached niwa, the held messages and what holds the requests,
+// for any session.
+func (s *unreadStage) done() []string {
+	s.sends.mu.Lock()
+	defer s.sends.mu.Unlock()
+	var done []string
+	for _, to := range s.sends.to {
+		done = append(done, "sent to "+to)
+	}
+	if s.n.count(removalRun) != 0 {
+		done = append(done, "removal")
+	}
+	for id := range s.store.All() {
+		done = append(done, "held for "+id)
+	}
+	for _, id := range s.holder.applied {
+		done = append(done, "answered "+id)
+	}
+	return done
+}
+
+// untouched fails the test when an act reached anything.
 func (s *unreadStage) untouched(t *testing.T) {
 	t.Helper()
-	if s.sends.sent("b") || s.n.count(removalRun) != 0 {
-		t.Errorf("niwa was given a message: %v, and %d removals, want neither", s.sends.sent("b"), s.n.count(removalRun))
-	}
-	if all := s.store.All(); len(all) != 0 {
-		t.Errorf("bunki holds %+v, want no message", all)
-	}
-	if len(s.holder.applied) != 0 {
-		t.Errorf("answers were applied to %q, want none", s.holder.applied)
+	if done := s.done(); len(done) != 0 {
+		t.Errorf("bunki did %q, want nothing", done)
 	}
 }
 
@@ -102,8 +116,8 @@ func TestAnActAfterAFailedListing(t *testing.T) {
 				s.n.breakReads(false)
 				rec := post()
 				if there {
-					if rec.Code != 200 {
-						t.Errorf("once niwa listed the session, got %d %s, want 200", rec.Code, rec.Body)
+					if done := s.done(); rec.Code != 200 || len(done) == 0 {
+						t.Errorf("once niwa listed the session, got %d %s and bunki did %q, want 200 and the act done", rec.Code, rec.Body, done)
 					}
 					continue
 				}
@@ -128,6 +142,8 @@ func TestAnActAfterAListingThatTookTooLong(t *testing.T) {
 				defer mu.Unlock()
 				return at
 			}
+			joined := make(chan struct{}, 10)
+			s.srv.watch.Joined = func() { joined <- struct{}{} }
 			ctx, stop := context.WithCancel(context.Background())
 			watching := make(chan struct{})
 			go func() {
@@ -141,6 +157,11 @@ func TestAnActAfterAListingThatTookTooLong(t *testing.T) {
 			<-s.n.entered
 			got := make(chan *httptest.ResponseRecorder, 1)
 			go func() { got <- send(t, s.srv.Handler(), "POST", act.path, act.body, acting) }()
+			select {
+			case <-joined:
+			case <-time.After(20 * time.Second):
+				t.Fatal("the act didn't wait for the listing under way")
+			}
 			// The clock goes on in steps too small to pass for a machine that
 			// slept, until bunki gives the listing up.
 			step := time.NewTicker(100 * time.Millisecond)

@@ -291,7 +291,7 @@ export function getRunAs(fetchFn: Fetch): Promise<Result<RunAsList>> {
   return read<RunAsList>(fetchFn, "/api/run-as", "bunki.run-as/v1");
 }
 
-// refusalReason reads the reason word of a 403 or 409 answer, or "" when
+// refusalReason reads the reason word of a 403, 409 or 503 answer, or "" when
 // there's none.
 async function refusalReason(resp: Response, timedOut?: Promise<never>): Promise<string> {
   try {
@@ -438,7 +438,7 @@ export type SendMode = "now" | "interrupt" | "decline" | "hold";
 // SendResult is what came of a send. "delivered", "held", "refused" and
 // "unreadable" are the core's answers; "credential" means the core didn't
 // take the page's credential, and "not-sent" means the core turned the
-// request down before asking niwa.
+// request down before giving niwa the message.
 // A delivered result's requestDeclined is set when the message ended the
 // permission request bunki held for the task, as declined.
 export type SendResult =
