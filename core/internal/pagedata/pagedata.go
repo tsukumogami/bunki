@@ -593,6 +593,70 @@ type Need struct {
 	Choices    []Choice   `json:"choices"`
 	RaisedBy   NeedRaiser `json:"raised_by"`
 	AgeSeconds int        `json:"age_seconds"`
+	// Content is what the session that raised the need wrote about it beside
+	// the question, read once per need, apart from the needs read.
+	Content NeedContent `json:"content"`
+}
+
+// The statuses of a need's content. Having none, not having read it yet and
+// failing to read it are three different answers.
+const (
+	// ContentReading: koto hasn't been asked yet, or hasn't answered.
+	ContentReading = "reading"
+	// ContentNone: koto holds no content for the need.
+	ContentNone = "none"
+	// ContentRead: the content's fields follow.
+	ContentRead = "read"
+	// ContentUnreadable: the read failed. It's tried again later.
+	ContentUnreadable = "unreadable"
+	// ContentNotShown: koto answered with a content this version of bunki
+	// can't show whole, so it shows none of it.
+	ContentNotShown = "not_shown"
+)
+
+// ContentStatuses lists every status a need's content may have.
+var ContentStatuses = []string{ContentReading, ContentNone, ContentRead, ContentUnreadable, ContentNotShown}
+
+// NeedContent is what the session that raised a need wrote about it. Only
+// status read carries more than the status, and then a text left out is one
+// the content doesn't have. Needed is what the need takes from the person in
+// a few words, Ask the closing question, Context and Problem the background,
+// Label a short name for the need, and Waiting what waits on the answer.
+// Command is the command the person may run, one line of printable ASCII, as
+// it was written and never cut; CommandWithheld says there was one that
+// breaks that and isn't given. Standing says the answer sets a rule that
+// outlives the need. Options are the possible answers.
+type NeedContent struct {
+	Status          string          `json:"status"`
+	Needed          *ShownText      `json:"needed,omitempty"`
+	Ask             *ShownText      `json:"ask,omitempty"`
+	Context         *ShownText      `json:"context,omitempty"`
+	Problem         *ShownText      `json:"problem,omitempty"`
+	Label           *ShownText      `json:"label,omitempty"`
+	Command         string          `json:"command,omitempty"`
+	CommandWithheld bool            `json:"command_withheld,omitempty"`
+	Standing        bool            `json:"standing,omitempty"`
+	Options         []ContentOption `json:"options,omitempty"`
+	Waiting         []ShownText     `json:"waiting,omitempty"`
+}
+
+// ContentOption is one possible answer: its label, why one would give it,
+// what it means, and the rule it sets when Standing says it sets one.
+type ContentOption struct {
+	Label       ShownText  `json:"label"`
+	Reason      *ShownText `json:"reason,omitempty"`
+	Description *ShownText `json:"description,omitempty"`
+	Rule        *ShownText `json:"rule,omitempty"`
+	Standing    bool       `json:"standing,omitempty"`
+}
+
+// ShownText is a text from koto as the page shows it, escaped and cut as a
+// need's text is: FullText is the whole escaped text, there whenever
+// Shortened is true.
+type ShownText struct {
+	Text      string `json:"text"`
+	Shortened bool   `json:"shortened"`
+	FullText  string `json:"full_text,omitempty"`
 }
 
 // Choice is one of a need's options: its label and the meaning koto gives

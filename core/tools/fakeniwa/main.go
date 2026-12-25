@@ -44,6 +44,14 @@
 // and ignore-term.txt in that folder instead, so each tree can have an
 // answer of its own.
 //
+// As koto, a `decisions content ...` run answers the content read the same
+// way, from content.stdout.txt and the other content.-prefixed files, or, when
+// a folder content-at/<key> is beside it, from the plain files in that folder,
+// <key> being the last argument, a need's identity, with its slash written as
+// a plus sign. With no stdout.txt there it refuses as koto does a need it
+// holds no content for: exit 2 and {"code":"decision_not_found"} on standard
+// output, after any sleep.txt wait.
+//
 // As koto, a `wait show ...` run answers the wait read the same way, from
 // wait.stdout.txt, wait.stderr.txt, wait.exit.txt, wait.sleep.txt and
 // wait.ignore-term.txt only, or, when a folder wait-at/<value> is beside it,
@@ -92,7 +100,7 @@
 // nothing, as a niwa without the command does.
 //
 // Each logged run carries its kind: listing, probe, lineage, workspaces,
-// make, retry, dispatch, retask or cleanup for niwa; steps, needs, wait,
+// make, retry, dispatch, retask or cleanup for niwa; steps, needs, content, wait,
 // mode, lease, release or launch for koto; other for anything else. When
 // trouble/<kind>.json is beside the executable, or trouble/all.json, the run
 // does what it says (see trouble) right after it's logged, before any file
@@ -241,6 +249,17 @@ func main() {
 		}
 	}
 
+	if kind == "content" {
+		file = func(name string) string { return filepath.Join(dir, "content."+name) }
+		key := strings.ReplaceAll(os.Args[len(os.Args)-1], "/", "+")
+		if !strings.HasPrefix(key, ".") {
+			own := filepath.Join(dir, "content-at", key)
+			if info, err := os.Stat(own); err == nil && info.IsDir() {
+				file = func(name string) string { return filepath.Join(own, name) }
+			}
+		}
+	}
+
 	if logName == "koto-calls.log" && sub == "wait" && second == "show" {
 		file = func(name string) string { return filepath.Join(dir, "wait."+name) }
 		value := ""
@@ -292,6 +311,11 @@ func main() {
 	out, err := os.ReadFile(file("stdout.txt"))
 	if err != nil && !os.IsNotExist(err) {
 		fail(err)
+	}
+	if _, set := os.Stat(file("exit.txt")); err != nil && set != nil && kind == "content" {
+		fmt.Println(`{"code":"decision_not_found","message":"no content for that need"}`)
+		logEnd(filepath.Join(dir, logName))
+		os.Exit(2)
 	}
 	if logName == "koto-calls.log" && slices.Contains(modeKinds, kind) {
 		out = stampReadAt(out, time.Now())
@@ -350,6 +374,8 @@ func kotoKind(args []string) string {
 		return "steps"
 	case startsWith(args, "decisions", "open"):
 		return "needs"
+	case startsWith(args, "decisions", "content"):
+		return "content"
 	case startsWith(args, "wait", "show"):
 		return "wait"
 	case startsWith(args, "session", "mode", "get"):

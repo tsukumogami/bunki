@@ -1,0 +1,89 @@
+package needs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/tsukumogami/bunki/core/internal/kotorun"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+)
+
+// fakeContent answers a content read with res and err.
+type fakeContent struct {
+	res kotorun.Result
+	err error
+}
+
+func (k fakeContent) Content(context.Context, kotorun.NeedID) (kotorun.Result, error) {
+	return k.res, k.err
+}
+
+// A command that isn't one line of printable ASCII of at most 1,024 bytes is
+// withheld and said to be, with the rest of the content still read; no
+// command at all is neither.
+func TestContentCommandIsWholeOrWithheld(t *testing.T) {
+	long := strings.Repeat("x", maxCommand)
+	for _, c := range []struct {
+		name     string
+		command  any
+		want     string
+		withheld bool
+	}{
+		{"one line", "gh pr merge 12 --squash && echo \"done\"", "gh pr merge 12 --squash && echo \"done\"", false},
+		{"1,024 bytes", long, long, false},
+		{"1,025 bytes", long + "x", "", true},
+		{"a line break", "one\ntwo", "", true},
+		{"a tab", "one\ttwo", "", true},
+		{"a non-ASCII character", "one\u00e9two", "", true},
+		{"an invisible character", "one\u200btwo", "", true},
+		{"a list", []string{"gh", "pr"}, "", true},
+		{"a number", 12, "", true},
+		{"null", nil, "", true},
+		{"empty", "", "", true},
+		{"blank", "  ", "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b, err := json.Marshal(map[string]any{"question": "Ship it?", "command": c.command})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := parseContent(b)
+			if got.Status != pagedata.ContentRead || got.Command != c.want || got.CommandWithheld != c.withheld {
+				t.Fatalf("content = %+v, want read, command %q, withheld %v", got, c.want, c.withheld)
+			}
+			if got.Ask == nil || got.Ask.Text != "Ship it?" {
+				t.Fatalf("ask = %+v, want the question", got.Ask)
+			}
+		})
+	}
+	if got := parseContent([]byte(`{"question":"Ship it?"}`)); got.Command != "" || got.CommandWithheld {
+		t.Fatalf("a content without a command = %+v, want none and nothing withheld", got)
+	}
+}
+
+// Each way koto can answer a content read has its own status.
+func TestReadContentStatuses(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		k    fakeContent
+		want string
+	}{
+		{"content in shape", fakeContent{res: kotorun.Result{Stdout: []byte(`{"question":"Ship it?","extra":1}`)}}, pagedata.ContentRead},
+		{"a must_ key", fakeContent{res: kotorun.Result{Stdout: []byte(`{"question":"Ship it?","must_show":1}`)}}, pagedata.ContentNotShown},
+		{"a must_ key in an option", fakeContent{res: kotorun.Result{Stdout: []byte(`{"question":"Ship it?","options":[{"label":"Yes","must_show":1}]}`)}}, pagedata.ContentNotShown},
+		{"not an object", fakeContent{res: kotorun.Result{Stdout: []byte(`[]`)}}, pagedata.ContentNotShown},
+		{"nothing asked", fakeContent{res: kotorun.Result{Stdout: []byte(`{}`)}}, pagedata.ContentNotShown},
+		{"no content", fakeContent{res: kotorun.Result{ExitCode: 2, Stdout: []byte(`{"code":"decision_not_found"}`)}}, pagedata.ContentNone},
+		{"another refusal", fakeContent{res: kotorun.Result{ExitCode: 2, Stdout: []byte(`{"code":"invalid"}`)}}, pagedata.ContentUnreadable},
+		{"a failed run", fakeContent{err: errors.New("cut")}, pagedata.ContentUnreadable},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := ReadContent(context.Background(), c.k, kotorun.NeedID{}); got.Status != c.want {
+				t.Fatalf("content = %+v, want %s", got, c.want)
+			}
+		})
+	}
+}

@@ -54,7 +54,7 @@ func cleanupPlant(file, body string) Package {
 // the invocation to.
 const needsPrelude = `package kotorun
 import ("context"; "os/exec")
-const (subDecisions = "decisions"; subOpen = "open"; flagPerson = "--person"; personOwner = "owner"; flagAt = "--at"; flagFormat = "--format"; formatV1 = "v1"; flagAll = "--all"; RootDir = "/"; Elsewhere = "/home")
+const (subDecisions = "decisions"; subOpen = "open"; flagPerson = "--person"; personOwner = "owner"; flagAt = "--at"; flagFormat = "--format"; formatV1 = "v1"; flagAll = "--all"; subContent = "content"; subRead = "read"; subWrite = "write"; endOfFlags = "--"; RootDir = "/"; Elsewhere = "/home")
 const (subSession = "session"; subList = "list"; flagSteps = "--steps"; flagExecutionDir = "--execution-dir")
 const (subWait = "wait"; subShow = "show"; subList2 = "list"; flagHarness = "--harness-session"; flagDialogText = "--dialog-text")
 const (subMode = "mode"; subGet = "get"; subSet = "set"; flagCallerMode = "--caller-mode"; flagWindow = "--window")
@@ -67,6 +67,8 @@ type HarnessID struct{ s string }
 func (h HarnessID) Arg() string { return h.s }
 type SessionName struct{ s string }
 func (n SessionName) Arg() string { return n.s }
+type NeedID struct{ s string }
+func (n NeedID) Arg() string { return n.s }
 type Runner struct{}
 func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.ErrNotFound; return nil }
 `
@@ -883,6 +885,31 @@ func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { if h.Arg
 	{"a mode read passing koto an added KOTO_SESSION_ variable", RuleKotoBackend, needsPlant("modeenv.go", `const modeCaller = "KOTO_SESSION_CALLER=x"
 `)},
 	{"kotorun's real mode read (control)", "", needsPlant("okmode.go", `func (r Runner) Mode(ctx context.Context, h HarnessID) error { if h.Arg() == "" { return nil }; return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, h.Arg()}, dir: RootDir}) }
+`)},
+	{"a content read with a flag added after the identity", RuleRunnerShape, needsPlant("contentflag.go", `func (r Runner) Content(ctx context.Context, id NeedID) error { return r.run(ctx, invocation{args: []string{subDecisions, subContent, subRead, endOfFlags, id.Arg(), flagAll}, dir: RootDir}) }
+`)},
+	{"a content read with a flag before the end of flags", RuleRunnerShape, needsPlant("contentflagmid.go", `func (r Runner) Content(ctx context.Context, id NeedID) error { return r.run(ctx, invocation{args: []string{subDecisions, subContent, subRead, flagAll, endOfFlags, id.Arg()}, dir: RootDir}) }
+`)},
+	{"a content write", RuleRunnerShape, needsPlant("contentwrite.go", `func (r Runner) Content(ctx context.Context, id NeedID) error { return r.run(ctx, invocation{args: []string{subDecisions, subContent, subWrite, endOfFlags, id.Arg()}, dir: RootDir}) }
+`)},
+	{"a content read without the end of flags", RuleRunnerShape, needsPlant("contentnodash.go", `func (r Runner) Content(ctx context.Context, id NeedID) error { return r.run(ctx, invocation{args: []string{subDecisions, subContent, subRead, id.Arg()}, dir: RootDir}) }
+`)},
+	{"a content read of two needs", RuleRunnerShape, needsPlant("contenttwo.go", `func (r Runner) Content(ctx context.Context, id NeedID) error { return r.run(ctx, invocation{args: []string{subDecisions, subContent, subRead, endOfFlags, id.Arg(), id.Arg()}, dir: RootDir}) }
+`)},
+	{"a content read from another folder than RootDir", RuleRunDir, needsPlant("contentelsewhere.go", `func (r Runner) Content(ctx context.Context, id NeedID) error { return r.run(ctx, invocation{args: []string{subDecisions, subContent, subRead, endOfFlags, id.Arg()}, dir: Elsewhere}) }
+`)},
+	{"a content read of a plain string", RuleRunnerArgs, needsPlant("contentstring.go", `func (r Runner) Content(ctx context.Context, id string) error { return r.run(ctx, invocation{args: []string{subDecisions, subContent, subRead, endOfFlags, id}, dir: RootDir}) }
+`)},
+	{"a content read given an Anchor", RuleRunnerShape, needsPlant("contentanchor.go", `func (r Runner) Content(ctx context.Context, id Anchor) error { return r.run(ctx, invocation{args: []string{subDecisions, subContent, subRead, endOfFlags, id.Arg()}, dir: RootDir}) }
+`)},
+	{"a NeedID built with a value outside NewNeedID", RuleValidatedLit, needsPlant("evilneed.go", `func Evil() NeedID { return NeedID{"--all"} }
+`)},
+	{"NewNeedID called from the needs route's package with the request's value", RuleCtorCaller, source(apiPkg, "ctorneed.go", `package api
+import ("net/http"; kr "github.com/tsukumogami/bunki/core/internal/kotorun")
+func f(r *http.Request) { _, _ = kr.NewNeedID(r.PathValue("identity")) }
+`)},
+	{"kotorun's real content read and NewNeedID (control)", "", needsPlant("okcontent.go", `func NewNeedID(s string) (NeedID, error) { return NeedID{s}, nil }
+func (r Runner) Content(ctx context.Context, id NeedID) error { return r.run(ctx, invocation{args: []string{subDecisions, subContent, subRead, endOfFlags, id.Arg()}, dir: RootDir}) }
 `)},
 	{"a by-name wait read with --dialog-text added after the name", RuleRunnerShape, needsPlant("namedialog.go", `func (r Runner) WaitByName(ctx context.Context, n SessionName) error { return r.run(ctx, invocation{args: []string{subWait, subShow, n.Arg(), flagFormat, formatV1, flagDialogText, "x"}, dir: RootDir}) }
 `)},
