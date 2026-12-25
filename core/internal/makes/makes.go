@@ -561,10 +561,10 @@ func (m *Manager) free() error {
 
 // Retry claims the run slot for a retry of repo in the record id, writes
 // the record with running retry, starts niwa and returns nil. It returns
-// ErrStopping or ErrBusy when no run can start (free), ErrUnknown when no record has that id,
-// ErrNoRetry when the record can't be retried or couldn't be read, ErrRepo
-// when the record doesn't list repo, ErrCloned when repo is cloned, and ErrRecord when the
-// record can't be written; in each case niwa isn't run and nothing changes.
+// ErrStopping or ErrBusy when no run can start (free), ErrUnknown when no
+// record has that id, ErrNoRetry when the record can't be retried or couldn't
+// be read, ErrRepo when the record doesn't list repo, ErrCloned when repo is
+// cloned, and ErrRecord when the record can't be written; in each case niwa isn't run and nothing changes.
 func (m *Manager) Retry(id, repo string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

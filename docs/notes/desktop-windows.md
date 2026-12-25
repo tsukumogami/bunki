@@ -119,7 +119,8 @@ shown after the next start. A make or a retry in flight gets longer: niwa has
 process it started that holds its output: bunki-core reads that output to its
 end, and doesn't look for niwa's own exit. So a process that ignores SIGTERM
 and keeps the output open makes the quit take the whole 11 seconds, even when
-niwa itself was done at once, and is then killed with niwa's process group.
+niwa itself was done at once (measured with a stand-in: 11 seconds, where niwa
+was done in 5 milliseconds), and is then killed with niwa's process group.
 When niwa had already ended by itself before the quit, such a process costs at
 most about 2.5 seconds. bunki-core
 prints `CleaningLine` on its standard output as the stop begins, on every path
@@ -136,7 +137,9 @@ the wait. On macOS that arrives as Electron's `activate`, elsewhere as
 A second quit while bunki-core stops, before the line or after it, waits for the
 same stop and can't end the app early (`holdQuits` in
 `desktop/src/main/quit.ts`); it lengthens nothing, since the limits run from the
-first. Without the line the 3.5 seconds stand. An app that dies during a make leaves
+first, so a bunki-core that never answers is still killed at them. That holds for
+an ordinary stop too: a second quit no longer ends the app before bunki-core has
+stopped. Without the line the 3.5 seconds stand. An app that dies during a make leaves
 bunki-core holding its data folder for that long. Before it prints the line,
 bunki-core also locks the folder's `cleaning` file (`Dir.Cleaning` in
 `core/internal/appdata`), and holds that until it exits. A bunki-core refused at
