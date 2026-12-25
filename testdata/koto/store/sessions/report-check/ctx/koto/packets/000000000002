@@ -1,0 +1,1 @@
+{"context":"The made-up report is written.","options":[{"label":"Ship","meaning":"confirmed","reason":"It reads well."},{"label":"Hold","meaning":"declined","reason":"It can wait."}],"problem":"It can ship now or wait.","question":"Ship the report?"}

@@ -21,25 +21,38 @@ type LineageEntry struct {
 func LineageList(entries ...LineageEntry) string {
 	list := []map[string]any{}
 	for i, e := range entries {
-		at := e.WrittenAt
-		if at == "" {
-			at = "2026-11-30T10:00:00Z"
-		}
-		list = append(list, map[string]any{
-			"schema":          "niwa.lineage/v1",
-			"dispatch_id":     fmt.Sprintf("d-%04d", i),
-			"instance":        "inst-1",
-			"agent":           "claude",
-			"origin":          "dispatch",
-			"written_at":      at,
-			"session_id":      e.Session,
-			"parent_session":  map[string]any{"id": e.Parent, "source": "observed"},
-			"parent_dispatch": map[string]any{"id": "", "source": "unverified"},
-			"principal":       "fixture",
-		})
+		list = append(list, lineageRecord(fmt.Sprintf("d-%04d", i), e))
 	}
 	doc, _ := json.Marshal(map[string]any{"schema": "niwa.lineage.list/v1", "entries": list})
 	return string(doc)
+}
+
+// lineageRecord is e as niwa records it for the start named dispatchID, and
+// as its listing repeats it.
+func lineageRecord(dispatchID string, e LineageEntry) map[string]any {
+	at := e.WrittenAt
+	if at == "" {
+		at = "2026-11-30T10:00:00Z"
+	}
+	return map[string]any{
+		"schema":          "niwa.lineage/v1",
+		"dispatch_id":     dispatchID,
+		"instance":        "inst-1",
+		"agent":           "claude",
+		"origin":          "dispatch",
+		"written_at":      at,
+		"session_id":      e.Session,
+		"parent_session":  map[string]any{"id": e.Parent, "source": "observed"},
+		"parent_dispatch": map[string]any{"id": "", "source": "unverified"},
+		"principal":       "fixture",
+	}
+}
+
+// WriteLineage writes e into the workspace at root as niwa keeps it, in
+// .niwa-lineage/<dispatch id>.json: the change that says a session's starter
+// may differ. What a lineage read answers is SetLineage's.
+func WriteLineage(root, dispatchID string, e LineageEntry) error {
+	return putJSON(filepath.Join(root, ".niwa-lineage", dispatchID+".json"), lineageRecord(dispatchID, e))
 }
 
 // LineageAnswer is how the fake niwa answers `lineage list --json` run in
