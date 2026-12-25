@@ -219,7 +219,7 @@ are below it, how many of those are stuck, and whether the one being read is amo
 - test: `ui/test/rail.test.tsx` "a collapsed node that holds the selected session says so, and one that doesn't says nothing" 15478d70d944
 - test: `ui/test/unarmed.test.tsx` "a collapsed node shows a small Unarmed mark and the number of Unarmed sessions it hides; one hiding none shows nothing" cd36c2315727
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" db4c35f9dca7
-- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 2041dd5fc634
+- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 76b27b2f7142
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndMode" 6b9e3ff0ffae
 
 ### tell-session-state
@@ -261,7 +261,7 @@ why it's stuck.
 - test: `ui/test/modewait.test.ts` "a stop that isn't interactive is Unarmed, with its reason's line" 29e1bd61e367
 - test: `ui/test/band.test.tsx` "under Turn ended an unarmed stop reads Unarmed and a finished session Your turn, as in the session list" 7f683b200a7f
 - test: `core/cmd/bunki-core/script_test.go` "TestScriptWaits" c3a6b109c9ea
-- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 2041dd5fc634
+- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 76b27b2f7142
 
 ### recognise-by-name-and-age
 
@@ -290,7 +290,7 @@ nothing under it waiting on a person, shows the last line it wrote.
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
 - test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" 4c993442021e
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" f3994e423505
-- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 2041dd5fc634
+- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 76b27b2f7142
 
 ### told-what-cannot-be-read
 
@@ -332,7 +332,7 @@ apart and isn't counted.
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f6f48fafe584
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
 - test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" 4c993442021e
-- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 2041dd5fc634
+- test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 76b27b2f7142
 
 ### read-a-need-in-full
 

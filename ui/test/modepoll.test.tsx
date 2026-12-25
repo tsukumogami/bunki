@@ -282,7 +282,8 @@ test("the page asks for the mode of an unarmed stop only, and draws its answer",
         .filter((e) => e.hasClass(list))
         .flatMap((l) => l.childNodes.map((c) => c.textContent));
       assert.ok(entries.some((e) => e.includes("unarmed") && e.includes("Unarmed")), `${list}: ${entries.join(" | ")}`);
-      assert.ok(!entries.some((e) => e.startsWith("armed")), `${list} leaves out the armed stop: ${entries.join(" | ")}`);
+      // An entry's mark can put its word before the name.
+      assert.ok(!entries.some((e) => /(?<!un)armed/i.test(e)), `${list} leaves out the armed stop: ${entries.join(" | ")}`);
     }
   } finally {
     await act(async () => {
