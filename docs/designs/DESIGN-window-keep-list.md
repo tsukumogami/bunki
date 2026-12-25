@@ -163,8 +163,8 @@ record, from the working tree or, given a commit, with `git show`. A new job,
 top of the script says, per tool, where its releases are and whether being behind stops
 the release or warns, and beside it stands the age limit, 7 days. bunki and Claude Code
 stop a release; niwa, koto and shirabe warn. Each of those three ships a minor version every
-few days, so stopping on them would ask for a new hand run before most releases, and a record
-at most 7 days old has met a recent version of each.
+few days, so stopping on them would ask for a new hand run before most releases, and a run at
+most 7 days ago, on tools up to date then, has met a recent version of each.
 
 The newest version of a tool is the highest plain `v<major>.<minor>.<patch>` among its
 latest 100 releases that are neither draft nor prerelease. GitHub's own "latest" release
@@ -814,8 +814,10 @@ means to get past the check is out of scope.
   leave `main` with a stale fingerprint that neither had.
 - A release more than 7 days after the last hand run needs a new one, whether or not a tool
   has moved.
-- A release can go out untried on a niwa, koto or shirabe that came out in the 7 days before
-  it, and on a newer patch of Claude Code, with a warning for the first only.
+- A release can go out untried on the newest niwa, koto or shirabe, and on a newer patch of
+  Claude Code, with a warning for the first only. The hand run uses what's installed and
+  doesn't compare it with the newest, so the release page says to have the tools up to date
+  first.
 - The hand run depends on a model following a prompt, and on Claude Code and niwa behaviour
   that isn't documented.
 - bunki's own start and removal against real niwa stay unproven.

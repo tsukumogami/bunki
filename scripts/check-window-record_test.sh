@@ -316,6 +316,9 @@ warns() {
   lacks "$tool behind asks for no new run" 'hand-run\.sh'
   rm "$work/data/${repo/\//_}.json"
   expect "$tool's releases unread" 0 "warning: $tool: its newest version can't be read from $repo's releases, so nothing says whether .* an old one$" "$d" 0.12.0
+  releases "$repo" "v${had%.*}.$((${had##*.} + 1))"
+  expect "$tool a patch behind" 0 "$covers" "$d" 0.12.0
+  lacks "a patch of $tool isn't worth a warning" 'warning'
   current
 }
 warns niwa tsukumogami/niwa 0.72.3 0.73.0

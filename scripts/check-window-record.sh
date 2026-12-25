@@ -11,8 +11,9 @@
 # an older minor version of bunki than this release or on an older one of
 # Claude Code than its latest. A newer minor version of niwa, koto or shirabe
 # than the record names is a warning: each ships one every few days, so
-# stopping on them would ask for a new run before most releases, and a record at
-# most a week old has met a recent one. The table below holds that rule.
+# stopping on them would ask for a new run before most releases, and a run at
+# most a week ago, on tools up to date then, has met a recent one. The table
+# below holds that rule.
 #
 # Versions are compared as numbers, by major and minor alone, so a patch never
 # counts and a newer version than the one needed passes. Every hand step needs a

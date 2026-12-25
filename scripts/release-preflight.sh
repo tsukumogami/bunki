@@ -9,7 +9,8 @@
 #   check-window-record.sh says of RELEASE_VERSION; prepare-release.yml asks it
 #   again before it tags. It's always asked about a commit, RELEASE_COMMIT or
 #   else HEAD, since a record that's only in the work tree isn't in the release.
-#   With no RELEASE_VERSION this prints a note and doesn't fail.
+#   With RELEASE_VERSION unset this prints a note and doesn't fail. Set to
+#   nothing, it's a version the check refuses, since a release was meant.
 # - .release/set-version.sh must not exist. With it, shirabe's release
 #   workflow commits a version bump and pushes it to main, and main's branch
 #   protection (changes land through a pull request with the PR-body check

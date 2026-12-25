@@ -308,8 +308,10 @@ The rule and the bounds:
 - A fingerprint says a test changed, not that a behaviour did. The reverse is worse: a
   behaviour can change while its test still passes, and nothing here notices.
 - Each refresh is a small cost to contributors, pull requests already open included.
-- A release can go out untried on the newest niwa, koto or shirabe, when that one came out
-  after the hand part was done, which is 7 days before the release at most.
+- A release can go out untried on the newest niwa, koto or shirabe: one that came out after
+  the hand part was done, or one that wasn't installed where it was done. The hand part uses
+  what's installed and doesn't ask whether that's the newest; the release's warning says so
+  afterwards.
 - The bunki version in the record is what whoever ran the hand part said they were
   preparing. Nothing proves that the code it ran on became that release. The two commits a
   pass prints are what a releaser can compare.
@@ -343,9 +345,10 @@ The rule and the bounds:
   bunki-core's own routes, not the window.
 - **The record's age stops a release, and a newer niwa, koto or shirabe doesn't.** Each of
   the three ships a minor version every few days, so stopping on them would ask for the hand
-  part before most releases. A record at most 7 days old has met a recent version of each.
-  Claude Code rarely moves its minor version, so stopping on that costs little, and an older
-  minor version of bunki had other features. R21 keeps the choice easy to revisit.
+  part before most releases. A hand part done at most 7 days ago, on tools up to date then,
+  has met a recent version of each. Claude Code rarely moves its minor version, so stopping
+  on that costs little, and an older minor version of bunki had other features. R21 keeps
+  the choice easy to revisit.
 - **An unreadable version is never taken for an up-to-date one.** Where a newer version
   would stop a release, one that can't be read does too: passing would make a network
   failure look like proof. Where it would warn, the check warns.

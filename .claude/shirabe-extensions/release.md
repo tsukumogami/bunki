@@ -25,8 +25,10 @@ tags to name that prerelease (`/releases/tag/v0.11.0-rc.1`, say).
 
 What hosted tests can't show has to have been tried by hand in the last 7 days,
 for this minor version of bunki and on Claude Code's newest one. A dispatched
-agent session does that, not the owner. It runs this from the repository root,
-in the background, on the code to be released:
+agent session does that, not the owner. The run uses the niwa, koto, shirabe and
+Claude Code that are installed and doesn't ask whether they're the newest, so
+have them up to date first. The session runs this from the repository root, in
+the background, on the code to be released:
 
 ```bash
 scripts/hand-run.sh <version>
