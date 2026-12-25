@@ -13,7 +13,9 @@ import (
 // the record changes, B reads it and finishes, and then A goes on.
 
 // overlapPatience is how long B gets to finish while A is held up. B waits
-// for nothing here, so it's long: a slow machine mustn't let A go first.
+// for nothing here, so it's long: a slow machine mustn't let A go first. Were
+// B to wait for A, these tests would only be slow; TestReadHoldsNobodyUp is
+// the one that fails.
 const overlapPatience = 10 * time.Second
 
 // settles is how long after from the marker first says Your turn.
@@ -81,9 +83,9 @@ func TestOverlapIdleTable(t *testing.T) {
 }
 
 // TestOverlapOrder has A read two sessions and be held up in the transcript
-// read of one of them, while s1's record changes and B reads it. Whichever
-// reading of s1 is handed over last, no card closes early and no hand-off
-// reason is forgotten.
+// read of one of them, while s1's record changes and B reads it. A's reading
+// of s1 is handed over before B's all the same, so no card closes early or
+// stays too long, and no hand-off reason is forgotten.
 func TestOverlapOrder(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -111,10 +113,9 @@ func TestOverlapOrder(t *testing.T) {
 					s1 = append(s1, rd)
 				}
 			}
-			if len(s1) != 2 || s1[0].Permission == s1[1].Permission {
-				t.Fatalf("s1's readings are %+v, want A's out of waiting and B's permission wait", s1)
+			if len(s1) != 2 || !s1[0].Out || !s1[1].Permission {
+				t.Fatalf("s1's readings are %+v, want A's out of waiting and then B's permission wait", s1)
 			}
-			t.Logf("A's reading of s1 was handed over last: %v", s1[1].Out)
 		}
 
 		t.Run(c.name+"/closes no card", func(t *testing.T) {

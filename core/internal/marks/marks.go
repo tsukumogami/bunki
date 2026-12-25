@@ -340,9 +340,8 @@ type Records struct {
 	// Sessions holds what was read of single sessions, by session id. Only
 	// an idle session's and one Waiting on a question's are looked at. One
 	// left out counts as holding nothing: no work running, no turn-end line.
-	// So a caller that marks once to learn which sessions are idle takes
-	// their marks from a second call, with their records in and the same At,
-	// since each call hands its Readings to Observe.
+	// So their marks come from the second of the two calls MarkRecords asks
+	// for.
 	Sessions map[string]SessionRecords
 }
 
@@ -397,6 +396,14 @@ type Idle struct {
 // held request into account, hands each listed session's Reading to Observe,
 // and keeps the table of idle processes to those recs shows idle, so recs
 // must hold the whole folder and not only what changed.
+//
+// Call it as soon as the status records are read, with Sessions empty, and
+// only then read any job state or transcript. Observe gets the Readings from
+// that call: one that waited for a slow transcript could bring a permission
+// wait too late to keep its card open. Then call it again with Sessions in
+// and the same At, for the marks of the idle sessions. That second call sets
+// the table of idle processes by these records again, so where a newer look
+// has changed it in between, the older idle time comes back (bunki#329).
 func (m *Marker) MarkRecords(ts []tasks.Task, recs Records, now time.Time) []Marked {
 	r := newReading(len(recs.Status), recs.Err)
 	if !r.failed {
