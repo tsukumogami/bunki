@@ -1,7 +1,6 @@
 package api
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
@@ -45,39 +44,6 @@ func TestConversationWindowQuery(t *testing.T) {
 			t.Errorf("%q: got %d, want 200", c.query, rec.Code)
 		case !c.bad && conv.window != c.want:
 			t.Errorf("%q: source got %+v, want %+v", c.query, conv.window, c.want)
-		}
-	}
-}
-
-// Each permission line shows in exactly one window: the one whose time range
-// holds it. The latest window's range has no end, and the first window's no
-// start; a line with no time goes with the latest window.
-func TestLinesWithin(t *testing.T) {
-	line := func(id, at string) pagedata.Item {
-		return pagedata.Item{ID: id, Kind: pagedata.KindPermission, Time: at}
-	}
-	lines := []pagedata.Item{
-		line("a", "2026-12-01T10:00:00Z"),
-		line("b", "2026-12-01T10:05:00Z"),
-		line("c", "2026-12-01T10:10:00Z"),
-		line("n", ""),
-	}
-	ids := func(items []pagedata.Item) string {
-		var out []string
-		for _, it := range items {
-			out = append(out, it.ID)
-		}
-		return strings.Join(out, ",")
-	}
-	cases := []struct{ start, end, want string }{
-		{"", "", "a,b,c,n"},
-		{"", "2026-12-01T10:05:00Z", "a"},
-		{"2026-12-01T10:05:00Z", "2026-12-01T10:10:00Z", "b"},
-		{"2026-12-01T10:10:00Z", "", "c,n"},
-	}
-	for _, c := range cases {
-		if got := ids(linesWithin(lines, c.start, c.end)); got != c.want {
-			t.Errorf("start %q end %q: got %s, want %s", c.start, c.end, got, c.want)
 		}
 	}
 }

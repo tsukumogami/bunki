@@ -1,4 +1,4 @@
-package api
+package conversation
 
 import (
 	"encoding/json"
@@ -268,5 +268,73 @@ func TestPlaceLinesKeepsTheItemsBytes(t *testing.T) {
 				t.Fatalf("the items are\n%s\nwant\n%s", got, c.want)
 			}
 		})
+	}
+}
+
+// Lines go among the conversation's items after the item they follow: before
+// the first later item, else before a trailing no_closing item.
+func TestMergeLines(t *testing.T) {
+	item := func(id, kind, at string) pagedata.Item { return pagedata.Item{ID: id, Kind: kind, Time: at} }
+	items := []pagedata.Item{
+		item("p1", pagedata.KindPrompt, "2026-12-01T10:00:00.120Z"),
+		item("b1", pagedata.KindBurst, ""),
+		item("c1", pagedata.KindClosing, "2026-12-01T10:05:00Z"),
+		item("p2", pagedata.KindPrompt, "2026-12-01T10:10:00Z"),
+		item("b2", pagedata.KindBurst, ""),
+		item("n", pagedata.KindNoClosing, ""),
+	}
+	lines := []pagedata.Item{
+		item("l1", pagedata.KindPermission, "2026-12-01T10:01:00Z"),
+		item("l2", pagedata.KindPermission, "2026-12-01T10:11:00Z"),
+	}
+	var got []string
+	for _, it := range mergeLines(items, lines) {
+		got = append(got, it.ID)
+	}
+	if want := "p1,b1,l1,c1,p2,b2,l2,n"; strings.Join(got, ",") != want {
+		t.Fatalf("merged %s, want %s", strings.Join(got, ","), want)
+	}
+	got = got[:0]
+	for _, it := range mergeLines(items[:4], lines) {
+		got = append(got, it.ID)
+	}
+	if want := "p1,b1,l1,c1,p2,l2"; strings.Join(got, ",") != want {
+		t.Fatalf("merged %s, want %s", strings.Join(got, ","), want)
+	}
+	if out := mergeLines(items, nil); len(out) != len(items) {
+		t.Fatal("no lines changed the items")
+	}
+}
+
+// Each permission line shows in exactly one window: the one whose time range
+// holds it. The latest window's range has no end, and the first window's no
+// start; a line with no time goes with the latest window.
+func TestLinesWithin(t *testing.T) {
+	line := func(id, at string) pagedata.Item {
+		return pagedata.Item{ID: id, Kind: pagedata.KindPermission, Time: at}
+	}
+	lines := []pagedata.Item{
+		line("a", "2026-12-01T10:00:00Z"),
+		line("b", "2026-12-01T10:05:00Z"),
+		line("c", "2026-12-01T10:10:00Z"),
+		line("n", ""),
+	}
+	ids := func(items []pagedata.Item) string {
+		var out []string
+		for _, it := range items {
+			out = append(out, it.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	cases := []struct{ start, end, want string }{
+		{"", "", "a,b,c,n"},
+		{"", "2026-12-01T10:05:00Z", "a"},
+		{"2026-12-01T10:05:00Z", "2026-12-01T10:10:00Z", "b"},
+		{"2026-12-01T10:10:00Z", "", "c,n"},
+	}
+	for _, c := range cases {
+		if got := ids(linesWithin(lines, c.start, c.end)); got != c.want {
+			t.Errorf("start %q end %q: got %s, want %s", c.start, c.end, got, c.want)
+		}
 	}
 }
