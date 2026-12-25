@@ -72,10 +72,13 @@ removed doesn't say plainly that one of its answers can't be undone.
 - **R1.** Each session is one line of one height: its mark, its name cut with
   an ellipsis when too long, and its state in a word. The states are Waiting on
   you, Stuck, Replied, Working, Will resume, Not running, Can't tell and Session
-  gone. No two share both a shape and a word.
+  gone. Each has a word and a shape of its own; the repository's design page
+  (`docs/wireframes/visual-design/index.html`) gives the shapes.
 - **R2.** A session has one state. Any open question or permission request makes
   it Waiting on you, even while it works; gold is used for nothing else in the
-  list. Replied means its turn ended and nothing is asked.
+  list. Replied means its turn ended and nothing is asked. The other states hold
+  in the cases they do today, under today's names where those differ (see
+  Decisions and Trade-offs).
 - **R3.** Resting the pointer on a row for half a second, or reaching it with
   the keyboard, shows a card with the full name, state, age, who started it and
   what it waits for. The card takes no presses.
@@ -89,15 +92,14 @@ removed doesn't say plainly that one of its answers can't be undone.
 ### What waits on the person
 
 - **R7.** One count says how many sessions wait on the person. It equals the
-  number of sessions listed as Waiting on you. It shows on the list and on the
-  folded list's bar.
+  number of sessions that are Waiting on you, those hidden by a folded branch or
+  a search included. It shows on the list and on the folded list's bar.
 - **R8.** One press on the count, from any screen and with the list folded or
   not, opens the full list: every open question and every permission request,
   each in the words it has today, answered as today.
 - **R9.** When any session's questions can't be read, or are only partly read,
-  the count is followed by a plus sign, a mark stands beside it when it would
-  otherwise be zero, and its accessible name and the full list say which reads
-  failed. The same holds while questions are first being read or may be out of
+  the count is followed by a plus sign, "9+" for nine others and "0+" for none,
+  and its accessible name and the full list say which sessions' reads failed. The same holds while questions are first being read or may be out of
   date, each with its own sentence.
 
 ### Folding
@@ -108,11 +110,13 @@ removed doesn't say plainly that one of its answers can't be undone.
   title bar.
 - **R11.** The bar has an icon and a word for each item of the list's menu: New,
   Waiting, Overview, Workspaces and Find, plus Chat, which returns to the
-  conversation last open. Pressing any of them never folds or unfolds the list.
+  conversation last open and is disabled while there's none to return to.
+  Pressing any of them never folds or unfolds the list.
 - **R12.** Waiting carries the count. Chat carries the number of times the
   session last open has replied since the person left its conversation, and
   returning clears it. Overview's hover text says it shows the sessions. Find
-  opens Overview with its search field focused.
+  opens Overview, which has a search field of its own while the list is folded,
+  with that field focused.
 - **R13.** What the list says about trouble (the connection lost, a source that
   can't be read, messages held for sessions no longer listed) stays reachable
   with the list folded: Overview shows it, and Overview's icon carries a mark
@@ -121,13 +125,15 @@ removed doesn't say plainly that one of its answers can't be undone.
 - **R15.** When the conversation would be narrower than 400 pixels, the list
   folds by itself and comes back when there's room, unless the person had
   folded it. Unfolding it there lays it over the conversation; picking a
-  session, pressing outside it or Escape puts it away.
+  session or a menu item in it, pressing outside it or Escape puts it away.
+  Laying it over doesn't change what the person had chosen for a wider window.
 
 ### Finding and moving
 
-- **R16.** Typing part of a name, in any letter case, shows the sessions whose
-  name holds it, in one flat run; no match says so in words. Clearing the field
-  brings the list back as it was.
+- **R16.** Typing part of a name, in any letter case, in the list's search field
+  leaves only the sessions whose name holds it in the list, in one flat run; no
+  match says so in words. Clearing the field brings the list back as it was.
+  Overview's field, there while the list is folded, does the same to Overview.
 - **R17.** From the keyboard alone a person can reach the search from anywhere,
   move through rows and results, open one, and fold and unfold the list. Focus
   is always visible.
@@ -142,7 +148,8 @@ removed doesn't say plainly that one of its answers can't be undone.
   remember whether it was open. Nothing about a pane is shown until there is
   one.
 - **R20.** Quitting and reopening brings back each workspace window's size and
-  place, whether its list was folded, and the list's width. A place that no
+  place, whether the person had folded its list, and the list's width. A fold for
+  lack of room isn't remembered. A place that no
   longer fits any screen is brought onto one.
 - **R21.** At the smallest size, 480 by 320, the conversation's text is at least
   360 pixels wide, nothing scrolls sideways, and every control can be reached.
@@ -165,7 +172,8 @@ removed doesn't say plainly that one of its answers can't be undone.
 ### Limits every step holds
 
 - **R26.** Nothing that arrives or moves takes a click or key press meant for
-  what was there before it.
+  what was there before it: for 700 milliseconds after something moves or
+  arrives where the pointer or the focus is, a press there does nothing.
 - **R27.** A part of the page gains a new surface only once that part draws from
   the window store, and the window looks finished between any two merges.
 - **R28.** Everything on the list of what the window does keeps working, or its
@@ -179,7 +187,8 @@ dark.
 - [ ] With twenty sessions and ten questions at 1200 by 800, at least fifteen
   rows are wholly in view, all one height, each with its mark and state word;
   long names end in an ellipsis. (R1, R4)
-- [ ] For each state, the row shows the shape and word given for it. A working
+- [ ] For each state, the row shows R1's word and the design page's shape, and no
+  two states share either. A working
   session with an open question reads Waiting on you; one whose turn ended
   with nothing asked reads Replied and isn't gold. (R1, R2)
 - [ ] Half a second after the pointer rests on a row, and at once on keyboard
@@ -188,31 +197,38 @@ dark.
 - [ ] The tests that hold Tree, Flat and folding a branch pass. (R5)
 - [ ] With the pointer resting on a row, one question opens and another closes
   elsewhere, and every row's place and height is unchanged. (R6)
-- [ ] The count equals the number of rows reading Waiting on you when one session
-  has two questions and when a permission request is among them. (R7)
+- [ ] With every branch unfolded, the count on the list, and on the bar once
+  folded, equals the number of rows reading Waiting on you, when one session
+  has two questions and when a permission request is among them. Folding a
+  branch or searching leaves it the same. (R7)
 - [ ] From the conversation, Overview, Workspaces and the new-session form, with
   the list folded and unfolded, one press on the count shows every open
-  question and permission request in its present words, and a permission
-  request can be answered there. (R8)
-- [ ] With one session's needs read failing, the count reads "9+" for nine others
-  and shows its mark for none, and the full list names the session. While the
-  first read is under way or an answer is old, its sentence says that. (R9)
+  question and permission request in its present words, and each can be
+  answered there as today. (R8)
+- [ ] With one session's questions failing to be read, and again partly read, the
+  list and the bar read "9+" for nine others and "0+" for none, and the
+  accessible name and the full list name the session. While the first read is
+  under way or an answer is old, the plus sign shows with its own sentence.
+  (R9)
 - [ ] Folding leaves only the bar and unfolding only the list. The two buttons
   have the same place on screen at 480, 712, 1024 and 1600 pixels wide, and
   the title bar has neither. (R10)
-- [ ] Pressing each icon, in both widths of window, leaves the list folded and
+- [ ] Pressing each icon, at 480 and at 1200 pixels wide, leaves the list folded and
   shows its screen; Find's has the focus in the search field. Overview's hover
   text holds the word "sessions". (R11, R12)
 - [ ] After two replies in a session left for Overview, Chat shows 2, and
   returning clears it. (R12)
-- [ ] With the list folded and the connection lost, Overview's icon is marked and
-  Overview says it. (R13)
+- [ ] With the list folded, a lost connection, a source that can't be read and a
+  message held for a session no longer listed each mark Overview's icon and
+  are said on Overview. With none of them there's no mark. (R13)
 - [ ] Dragging stops at 240 and 400 pixels. (R14)
-- [ ] Narrowing the window folds the list, widening brings it back, and a list
-  the person folded stays folded. Over the conversation, each of the three
-  ways puts it away. (R15)
+- [ ] With the list at 240 and at 400 wide, narrowing the window folds it when the
+  conversation would be 399 wide and not at 400; widening brings it back, and a list
+  the person folded stays folded. Over the conversation, each of the four ways
+  puts it away. (R15)
 - [ ] "PORT" finds "import from file"; "zzz" shows the words for no match;
-  clearing restores the layout, folded branches and scroll place. (R16)
+  clearing restores the layout, folded branches and scroll place. With the list
+  folded, Overview's field finds and clears the same way. (R16)
 - [ ] With no pointer events, a test finds a session by part of its name and
   opens it, opens the next one, and folds and unfolds the list, with a visible
   focus ring at each stop. (R17)
@@ -223,11 +239,14 @@ dark.
   keeps its least width; without one, no pane control is on the page. (R19)
 - [ ] A window moved, resized, with its list narrowed and folded, comes back so
   after a quit, for two workspaces with different settings. A stored place off
-  every screen comes back on one. (R20)
+  every screen comes back on one. One quit while folded for lack of room comes
+  back unfolded when there's room. (R20)
 - [ ] At 480 by 320, the conversation's text is at least 360 wide, the page
   doesn't scroll sideways and every control can be reached. (R21)
 - [ ] A check over the page's styles fails on text under 12 pixels, and on
-  12-pixel text outside the bar's words and badges. (R22)
+  12-pixel text outside the bar's words and badges, session names that aren't
+  14, conversation text that isn't 15, and another typeface anywhere but on
+  machine values and the wordmark. (R22)
 - [ ] The contrast check holds every pair used, the ones under the pointer and
   while pressed included. (R23)
 - [ ] A test lists every kind of row and button on the page and fails for one
@@ -236,13 +255,15 @@ dark.
 - [ ] The removal question's answers differ in fill as well as colour, the words
   "can't be undone" stand with the removing one, and the focus starts on the
   other. (R25)
-- [ ] A press sent as a row, a full-list entry or the list itself has just moved
-  or arrived under the pointer opens, answers and removes nothing. (R26)
+- [ ] A click, and an Enter or Space, sent within 700 milliseconds of a row, a
+  full-list entry or the list itself moving or arriving at the pointer or the
+  focus opens, answers and removes nothing. (R26)
 - [ ] Each pull request shows pictures of the whole window with today's other
-  parts beside its new ones, in light and dark. (R27)
+  parts beside its new ones, in light and dark, and names each part given a new
+  surface with the test that shows it draws from the window store. (R27)
 - [ ] Each pull request that changes something on the list of what the window
   does changes its entry, and the list's check passes. (R28)
-- [ ] The repository's owner compares the finished window with the repository's
+- [ ] Sign-off, not a test: the repository's owner compares the finished window with the repository's
   design page, in light and dark, and accepts it. (R1 to R25)
 
 ## Out of Scope
