@@ -1,0 +1,251 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+)
+
+// holder answers in bunki-core's place with messages held. Every read of the
+// list gives each message a new id, so a withdrawal is only taken with the id
+// from the read just before.
+type holder struct {
+	holding
+	t        *testing.T
+	b        *bench
+	mu       sync.Mutex
+	reads    int
+	asked    int  // withdrawals
+	afterEnd bool // they come after the removal, not before the stop
+}
+
+// holding is what a holder starts with.
+type holding struct {
+	list pagedata.TaskList
+	// replies are the answers to the first withdrawals; the ones after them
+	// succeed. The message is gone after a 404.
+	replies []statusError
+	noList  bool // the list can't be read until the session is removed
+}
+
+func (s *holder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	removed := len(s.b.verbs("cleanup")) > 0
+	answer := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/api/session":
+		answer(map[string]string{"credential": "stand-in"})
+	case r.Method == http.MethodGet && r.URL.Path == "/api/tasks":
+		if removed {
+			s.list.Tasks = nil
+		} else if s.noList {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		s.reads++
+		n := 0
+		s.each(func(_ string, m *pagedata.Held) bool {
+			n++
+			m.ID = fmt.Sprintf("m%d-%d", s.reads, n)
+			return true
+		})
+		answer(s.list)
+	case r.Method == http.MethodDelete:
+		s.asked++
+		if stopped := len(s.b.verbs("stop")) > 0; stopped != s.afterEnd {
+			s.t.Errorf("a message was withdrawn with the session stopped: %v, want %v", stopped, s.afterEnd)
+		}
+		reply := statusError{code: http.StatusOK}
+		if len(s.replies) > 0 {
+			reply, s.replies = s.replies[0], s.replies[1:]
+		}
+		text, found := "", false
+		s.each(func(task string, m *pagedata.Held) bool {
+			if r.URL.Path != "/api/tasks/"+task+"/held" || r.URL.RawQuery != "message="+m.ID {
+				return true
+			}
+			text, found = m.Text, true
+			return reply.code != http.StatusOK && reply.code != http.StatusNotFound
+		})
+		if !found {
+			s.t.Errorf("%s names no message as the last list gave it", r.URL)
+		}
+		w.WriteHeader(reply.code)
+		answer(map[string]string{"text": text, "reason": reply.reason})
+	default:
+		s.t.Errorf("bunki-core was asked %s %s", r.Method, r.URL)
+		http.NotFound(w, r)
+	}
+}
+
+// each goes through every message in the list, and drops the ones keep
+// returns false for.
+func (s *holder) each(keep func(task string, m *pagedata.Held) bool) {
+	for i := range s.list.Tasks {
+		t := &s.list.Tasks[i]
+		if t.Held != nil && !keep(t.ID, t.Held) {
+			t.Held = nil
+		}
+	}
+	for _, place := range []*[]pagedata.HeldTask{&s.list.HeldBeside, &s.list.HeldElsewhere} {
+		var left []pagedata.HeldTask
+		for _, t := range *place {
+			if keep(t.ID, &t.Held) {
+				left = append(left, t)
+			}
+		}
+		*place = left
+	}
+}
+
+// TestTakeBack removes a session bunki may still hold a message for. What
+// comes of the withdrawal never keeps the removal from following.
+func TestTakeBack(t *testing.T) {
+	const other = "d-0000someoneelse"
+	listed := func(task, state, text string) pagedata.TaskEntry {
+		e := pagedata.TaskEntry{ID: task, Name: task, Mark: pagedata.MarkWorking}
+		if text != "" {
+			e.Held = &pagedata.Held{State: state, Text: text}
+		}
+		return e
+	}
+	apart := func(task, state, text string) []pagedata.HeldTask {
+		return []pagedata.HeldTask{{ID: task, Name: task, Held: pagedata.Held{State: state, Text: text}}}
+	}
+	ownHeld := pagedata.TaskList{Tasks: []pagedata.TaskEntry{listed(dispatchID, pagedata.HeldWaiting, "PING1")}}
+	const failed = "wasn't taken back: "
+
+	setUp := func(t *testing.T, s *holder) (*bench, *hand, string) {
+		t.Helper()
+		b := newBench(t)
+		b.clock = newHandClock()
+		if err := b.check(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		h, err := newHand(b.tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A test's list is shared with its other cases, so it's copied.
+		data, err := json.Marshal(s.list)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.list = pagedata.TaskList{}
+		if err := json.Unmarshal(data, &s.list); err != nil {
+			t.Fatal(err)
+		}
+		s.t, s.b = t, b
+		server := httptest.NewServer(s)
+		t.Cleanup(server.Close)
+		h.dispatched = true
+		h.session = session{task: dispatchID, id: sessionID, path: b.instancePath()}
+		h.sent = []string{"RUN 1", "PING1", "RUN 3"}
+		h.lim.poll = time.Second
+		b.list(listedName(h))
+		b.out.forget()
+		return b, h, server.URL + "/"
+	}
+	removed := func(t *testing.T, b *bench, r removal) {
+		t.Helper()
+		if !r.clean || r.fault != "" {
+			t.Errorf("got %+v, want the session removed; it printed:\n%s", r, b.out)
+		}
+		b.onlyOurs()
+		if s, c := len(b.verbs("stop")), len(b.verbs("cleanup")); s != 1 || c != 1 || len(b.verbs("retask")) != 0 {
+			t.Errorf("niwa was asked for %v, want one stop and one cleanup", b.calls())
+		}
+	}
+
+	for _, c := range []struct {
+		name  string
+		serve holding
+		asked int    // withdrawals
+		says  string // "" for no word of a failure, or of a message left
+	}{
+		{"one waiting for the turn's end", holding{list: ownHeld}, 1, ""},
+		{"one handed back, and one held beside it", holding{list: pagedata.TaskList{
+			Tasks:      []pagedata.TaskEntry{listed(dispatchID, pagedata.HeldReturned, "RUN 3")},
+			HeldBeside: apart(dispatchID, pagedata.HeldWaiting, "PING1"),
+		}}, 2, ""},
+		{"two joined, of a session shown as gone", holding{list: pagedata.TaskList{
+			HeldElsewhere: apart(dispatchID, pagedata.HeldReturned, "RUN 3\n\nPING1"),
+		}}, 1, ""},
+		{"nothing held", holding{list: pagedata.TaskList{
+			Tasks: []pagedata.TaskEntry{listed(dispatchID, "", "")},
+		}}, 0, ""},
+		{"only the notice of one delivered", holding{list: pagedata.TaskList{
+			Tasks: []pagedata.TaskEntry{listed(dispatchID, pagedata.HeldDelivered, "PING1")},
+		}}, 0, ""},
+		{"one this run didn't send", holding{list: pagedata.TaskList{
+			Tasks: []pagedata.TaskEntry{listed(dispatchID, pagedata.HeldWaiting, "a person's words")},
+		}}, 0, "this run didn't send"},
+		{"one joined to words this run didn't send", holding{list: pagedata.TaskList{
+			Tasks: []pagedata.TaskEntry{listed(dispatchID, pagedata.HeldReturned, "PING1\n\na person's words")},
+		}}, 0, "this run didn't send"},
+		{"the same words held for other sessions", holding{list: pagedata.TaskList{
+			Tasks: []pagedata.TaskEntry{listed(dispatchID, "", ""), listed(other, pagedata.HeldWaiting, "PING1")},
+			// One of a session that's gone, too.
+			HeldElsewhere: apart(other+"2", pagedata.HeldReturned, "PING1"),
+		}}, 0, ""},
+		{"one that's already gone", holding{list: ownHeld, replies: []statusError{{code: 404}}}, 1, ""},
+		{"one being sent for a while", holding{list: ownHeld, replies: []statusError{{409, "sending"}, {409, "sending"}}}, 3, ""},
+		{"one being sent to the end", holding{list: pagedata.TaskList{
+			Tasks: []pagedata.TaskEntry{listed(dispatchID, pagedata.HeldSending, "PING1")},
+		}}, 0, failed + "bunki was still sending it"},
+		{"one bunki can't read", holding{list: ownHeld, replies: []statusError{{409, "held-unreadable"}}}, 1, failed + "bunki-core answered 409"},
+		{"one bunki can't let go of", holding{list: ownHeld, replies: []statusError{{500, "held-not-kept"}}}, 1, failed + "bunki-core answered 500"},
+		{"a list that can't be read", holding{list: ownHeld, noList: true}, 0, failed + "bunki's list of sessions couldn't be read"},
+		{"held messages bunki couldn't read", holding{list: pagedata.TaskList{HeldUnreadable: true}}, 0, failed + "bunki couldn't read its held messages"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := &holder{holding: c.serve}
+			b, h, base := setUp(t, s)
+			h.core = &core{base: base}
+			removed(t, b, h.remove(context.Background()))
+			if s.asked != c.asked {
+				t.Errorf("bunki was asked to withdraw %d times, want %d", s.asked, c.asked)
+			}
+			out := b.out.String()
+			if c.says != "" && !strings.Contains(out, c.says) {
+				t.Errorf("it printed:\n%s\nwant %q", out, c.says)
+			}
+			if c.says == "" && (strings.Contains(out, failed) || strings.Contains(out, "didn't send")) {
+				t.Errorf("it printed:\n%s\nwant no word of a failure", out)
+			}
+			// A failure is in the record too.
+			if noted := strings.Contains(strings.Join(h.notes, "\n"), "couldn't be taken back"); noted != strings.HasPrefix(c.says, failed) {
+				t.Errorf("the record's notes are %q", h.notes)
+			}
+		})
+	}
+
+	// It's asked once it runs, since its next start would send the message.
+	t.Run("a bunki-core that wasn't running", func(t *testing.T) {
+		s := &holder{afterEnd: true, holding: holding{list: pagedata.TaskList{
+			HeldElsewhere: apart(dispatchID, pagedata.HeldWaiting, "PING1"),
+		}}}
+		b, h, base := setUp(t, s)
+		h.coreBin = filepath.Join(b.l.Root, "stand-in-core")
+		b.write(h.coreBin, "#!/bin/sh\necho '"+base+"#code'\nexec cat >/dev/null\n")
+		if err := os.Chmod(h.coreBin, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { h.stopCore() })
+		removed(t, b, h.remove(context.Background()))
+		if s.asked != 1 || len(h.notes) != 0 {
+			t.Errorf("bunki was asked to withdraw %d times, want once; the notes are %q", s.asked, h.notes)
+		}
+	})
+}

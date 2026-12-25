@@ -147,10 +147,23 @@ func (c *core) do(ctx context.Context, method, path string, body, v any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("bunki-core answered %d", resp.StatusCode)
+		var why struct {
+			Reason string `json:"reason"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&why)
+		return &statusError{code: resp.StatusCode, reason: why.Reason}
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(v)
 }
+
+// statusError is an answer from bunki-core other than 200, with its reason
+// word if it gave one.
+type statusError struct {
+	code   int
+	reason string
+}
+
+func (e *statusError) Error() string { return fmt.Sprintf("bunki-core answered %d", e.code) }
 
 // session is the one session this run started. Every route and every niwa
 // call that names a session takes the name from here.
@@ -235,6 +248,7 @@ func (h *hand) send(ctx context.Context, text, mode string) fault {
 		what = "bunki-core is asked to run, once the turn has ended"
 	}
 	h.niwa.journal.add(what, c)
+	h.sent = append(h.sent, text) // before the answer, which may not come
 	var answer struct {
 		Result string `json:"result"`
 		Reason string `json:"reason"`

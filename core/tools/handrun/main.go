@@ -46,6 +46,7 @@ type limits struct {
 	retryEvery, retryFor  time.Duration // how often then, and for how long
 	lookupEvery, lookupIn time.Duration // a list of sessions niwa couldn't give
 	drop                  time.Duration // bunki's list dropping the removed session
+	takeBack              time.Duration // taking back what bunki still holds for it
 }
 
 // repeatCleanup is the one switch of the only niwa command this program runs
@@ -61,7 +62,7 @@ var defaults = limits{
 	coreStart: 40 * time.Second, coreStop: 20 * time.Second,
 	retryEvery: 10 * time.Second, retryFor: 2 * time.Minute,
 	lookupEvery: 2 * time.Second, lookupIn: 10 * time.Second,
-	drop: 30 * time.Second,
+	drop: 30 * time.Second, takeBack: 15 * time.Second,
 }
 
 // tool is one run's setting.

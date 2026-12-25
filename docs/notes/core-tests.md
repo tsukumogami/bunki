@@ -365,6 +365,17 @@ trying another step, and no other form is sent. `remove` still runs then. It
 ends at the first refusal of its own, but for the cleanup's repeat, and `leave`
 says what is left to do.
 
+bunki-core keeps a message niwa refuses as busy, and sends it again by itself, so
+a run that ended with one held would have niwa wake the session it had stopped.
+`takeBack` therefore withdraws it before the stop, with
+`DELETE /api/tasks/<id>/held?message=<message id>`, the page's own request, and
+the id bunki's list has just given. That is a call to bunki that starts no niwa,
+koto or `claude` command. It withdraws only what is held for this run's session
+and reads as something this run sent, and with nothing held it isn't sent. bunki
+may answer that the message is already gone. Any other failure is printed and noted
+in the record, and the removal goes on. Until the withdrawal, bunki-core can
+still try the message again, as the same plain `niwa retask --json -- <id> <text>`.
+
 A signal (`SIGINT`, `SIGTERM` or `SIGHUP`) ends the steps through `untilSignal`,
 and `carryOut` still removes the session, under a context the signal doesn't
 end. No record is written. A dispatch under way is told to stop, and niwa takes

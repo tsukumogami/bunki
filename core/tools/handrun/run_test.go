@@ -173,6 +173,43 @@ func TestRun(t *testing.T) {
 		})
 	}
 
+	// bunki-core itself keeps a message niwa refuses as busy, and would send it
+	// again once the session is stopped.
+	t.Run("a message niwa refuses as busy", func(t *testing.T) {
+		b := withCore(t)
+		refuses := false
+		b.play(&standIn{takes: func(s *standIn, text string) bool {
+			if refuses {
+				return true
+			}
+			if text != "PING2" {
+				return false
+			}
+			time.Sleep(time.Second)
+			refuses = true
+			b.answer("retask.stdout.txt", fixture.RetaskBusy)
+			b.answer("retask.exit.txt", "1")
+			s.reply("GOT " + text)
+			return true
+		}})
+		finished(t, b, b.run(context.Background()), 1)
+		if out := b.out.String(); !strings.Contains(out, "taking back a message bunki still holds for the session") ||
+			strings.Contains(out, "wasn't taken back") {
+			t.Errorf("it printed:\n%s\nwant the held message taken back", out)
+		}
+		stopped := false
+		for _, c := range b.calls() {
+			switch c.Args[0] {
+			case "stop":
+				stopped = true
+			case "retask":
+				if stopped {
+					t.Errorf("niwa was run with %q after the session was stopped", c.Args)
+				}
+			}
+		}
+	})
+
 	t.Run("a session whose record names no Claude Code", func(t *testing.T) {
 		b := withCore(t)
 		b.play(&standIn{unnamed: true})

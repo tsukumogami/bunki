@@ -29,6 +29,7 @@ func (h *hand) remove(ctx context.Context) removal {
 	}
 	id := h.session.id
 	h.say("removing session %s", id)
+	h.takeBack(ctx)
 
 	if listed, err := h.confirmed(ctx); err != nil {
 		return h.leave(ctx, unlisted(err, "nothing was stopped"), refusal{}, false)
@@ -80,8 +81,12 @@ func (h *hand) remove(ctx context.Context) removal {
 		}
 	}
 	h.say("niwa removed session %s", id)
-	if h.core == nil && h.startCore(ctx) != nil {
-		return removal{clean: true, fault: "niwa removed the session, but bunki-core wasn't running to show its list"}
+	if h.core == nil {
+		if h.startCore(ctx) != nil {
+			return removal{clean: true, fault: "niwa removed the session, but bunki-core wasn't running to show its list"}
+		}
+		// It wasn't there to be asked before.
+		h.takeBack(ctx)
 	}
 	return removal{clean: true, fault: h.until(ctx, h.lim.drop, "bunki's list still holds the session niwa removed", func() (bool, fault) {
 		e, err := h.entry(ctx)

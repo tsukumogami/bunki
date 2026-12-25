@@ -574,6 +574,11 @@ tool says the list couldn't be read, not that the session isn't in it. An answer
 for this workspace, or one whose state isn't `ok`, counts as one niwa can't give, because
 niwa then leaves out that workspace's sessions.
 
+Before the stop the tool also withdraws any message its bunki-core still holds for the
+session, because bunki-core would send it again and niwa would wake the stopped session for
+it. It asks bunki the way the page does and only for a message the tool itself sent. If that
+fails it says so, notes it in the record and still removes the session.
+
 A program that starts with every session, such as one that archives it, can still be using
 the instance when the cleanup runs, and niwa then refuses. The tool waits for that one
 refusal and no other: `niwa stop` succeeded, the only reason niwa gives is

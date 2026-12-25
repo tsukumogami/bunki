@@ -65,6 +65,7 @@ type hand struct {
 	unnamed    bool // niwa answered that it started one and can't say which
 	asked      []int
 	allowed    map[int]bool
+	sent       []string // every message bunki was asked to send or hold
 	results    map[int]fault
 	over       fault // why no further step is tried
 	unread     fault // what the look being taken couldn't read, or ""
