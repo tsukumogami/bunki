@@ -80,12 +80,12 @@ func TestCheckHookPath(t *testing.T) {
 	}
 }
 
-// TestEndToEndThroughSymlink starts a built bunki-core, named by
+// TestEndToEndHookPathSymlink starts a built bunki-core, named by
 // BUNKI_CORE_BIN, through a symlinked folder, as an app in a linked folder
 // is. hook-path must name that bunki-core, and the hook the plugin installs
 // must reach it: the request gets its card and the answer comes back. Only
 // on macOS does hook-path keep the link; TestCheckHookPath has both forms.
-func TestEndToEndThroughSymlink(t *testing.T) {
+func TestEndToEndHookPathSymlink(t *testing.T) {
 	bin := os.Getenv("BUNKI_CORE_BIN")
 	if bin == "" {
 		t.Skip("set BUNKI_CORE_BIN to a built bunki-core to run the end-to-end test")
@@ -94,7 +94,14 @@ func TestEndToEndThroughSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := fixture.Create(t.TempDir())
+	// t.TempDir's folder holds the test's name, which on macOS makes the hook
+	// socket's path too long to listen on.
+	root, err := os.MkdirTemp("", "bunki")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	l, err := fixture.Create(root)
 	if err != nil {
 		t.Fatal(err)
 	}
