@@ -133,8 +133,9 @@ const notIdentified = "(call not identified) "
 // before the items that may still have waited where they start, and asked what
 // each line's request asked, by the line's id.
 //
-// A line whose call could be in a line too long to read (omittedInTurn) goes
-// among items too, and not beside the call that fits it.
+// A line whose call could be in a line too long to read (omittedInTurn) goes by
+// its time instead (laterPlace), which can still be right after the call that
+// fits it.
 //
 // A burst split in parts keeps its id on the first part, and each later part
 // has the id of its first call, so a part keeps its id as the burst grows.
@@ -325,6 +326,8 @@ func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[i
 func laterPlace(items []pagedata.Item, l pagedata.Item, burst string, calls []transcript.Call, byBurst map[string][]int) (at, call int) {
 	end, _ := itemTime(l)
 	from := slices.IndexFunc(items, func(it pagedata.Item) bool { return it.ID == burst })
+	// The burst of a claimed call is always among items. omittedInTurn holds a
+	// line back when it isn't, and the line then goes by its time from the start.
 	for i := max(from, 0); i < len(items); i++ {
 		it := items[i]
 		if t, ok := itemTime(it); ok && t.After(end) || it.Kind == pagedata.KindNoClosing {
@@ -402,7 +405,10 @@ func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (pla
 
 // mergeLines puts each permission line among items after the item it
 // follows: before the first item with a later time, and otherwise before a
-// closing "no closing message yet" item, or at the end.
+// closing "no closing message yet" item, or at the end. An earlier turn that
+// ended with no closing message has that item too, and a line that reaches it
+// goes there, though it can be a later turn's. laterPlace doesn't do that for
+// the lines layOut holds back.
 func mergeLines(items, lines []pagedata.Item) []pagedata.Item {
 	if len(lines) == 0 {
 		return items
