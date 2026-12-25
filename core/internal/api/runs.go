@@ -11,13 +11,13 @@ import (
 // is told to stop, before it cancels the run and niwarun kills niwa's
 // process group. A make or a retry gets MakeGrace instead. ShutdownLimit,
 // bunki-core's own limit, is longer, and the desktop app's STOP_TIMEOUT_MS in
-// desktop/src/main/core.ts longer again, each counting on niwarun.KillWait for the kill; change them
-// together, with stopTimeout in core/cmd/bunki-core/e2e_test.go. All of them
-// together fit inside the 5 seconds a quit has to end every bunki process,
-// which is what sets this one: a dispatch with --detach or a retask normally
-// answers well inside it, and nothing is lost to a run it cuts off, since a
-// send cut off is kept as a returned held message and a start answers
-// unreadable.
+// desktop/src/main/core.ts longer again, each counting on niwarun.KillWait
+// for the kill; change them together, with stopTimeout in
+// core/cmd/bunki-core/e2e_test.go. All of them together fit inside the 5
+// seconds a quit has to end every bunki process, which is what sets this one:
+// a dispatch with --detach or a retask normally answers well inside it, and
+// nothing is lost to a run it cuts off, since a send cut off is kept as a
+// returned held message and a start answers unreadable.
 const RunGrace = 2 * time.Second
 
 // MakeGrace is the longest a make or a retry gets between SIGTERM and
@@ -53,9 +53,10 @@ const CleaningLine = "bunki-core: waiting for niwa to clean up"
 // bounds only the server's drain and the wait for the task-list and lineage
 // reads with it, and the end-to-end test and the sentinel check the whole
 // stop against it. The desktop app waits longer than this for bunki-core to
-// exit before killing it (STOP_TIMEOUT_MS in desktop/src/main/core.ts, copied as stopTimeout in
-// core/cmd/bunki-core/e2e_test.go), and all of it fits inside the 5 seconds
-// a quit has to end every bunki process; change them together.
+// exit before killing it (STOP_TIMEOUT_MS in desktop/src/main/core.ts, copied
+// as stopTimeout in core/cmd/bunki-core/e2e_test.go), and all of it fits
+// inside the 5 seconds a quit has to end every bunki process; change them
+// together.
 const ShutdownLimit = 3 * time.Second
 
 // runs tracks the niwa runs that start a task or send a message, a held

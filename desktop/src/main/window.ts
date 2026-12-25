@@ -1,7 +1,8 @@
 // The app's windows, each in a sandboxed renderer that has no Node access,
 // with no address bar and no system title bar. Each shows bunki-core's page
 // on one workspace, the tool-check page the app ships when a tool is missing
-// or too old, or the stopped-core page when bunki-core can't start or stops.
+// or too old, or the stopped-core page when bunki-core can't start or stops,
+// or a quit waits for niwa.
 // A window opened on bunki-core's page has a preload script, the sandboxed
 // bridge in preload/bridge.ts, and it keeps its pace without the focus
 // (backgroundThrottling off), so its wait reads still come every 5 seconds
@@ -220,8 +221,8 @@ export function openToolCheckWindow(report: ToolCheckReport): BrowserWindow {
 /**
  * Loads the stopped-core page into win: why bunki-core isn't running, or what
  * a quit is waiting for, its exit status and the last line of its error
- * output. Like the tool-check
- * page, the report travels as JSON in the query string and is set as text.
+ * output. Like the tool-check page, the report travels as JSON in the query
+ * string and is set as text.
  */
 export function showCoreStopped(win: BrowserWindow, report: CoreStoppedReport): void {
   void win.loadFile(join(__dirname, "pages", "core-stopped.html"), { query: { report: JSON.stringify(report) } });

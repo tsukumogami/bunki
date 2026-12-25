@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"io"
 	"os"
 	"os/exec"
@@ -69,13 +70,14 @@ func TestQuitSaysNiwaIsCleaningUp(t *testing.T) {
 	if exists(filepath.Join(niwa, "cleaned")) {
 		t.Error("the line came only after niwa had cleaned up")
 	}
-	again := exec.Command(os.Args[0], "--port", strings.TrimPrefix(c.origin, "http://127.0.0.1:"), "--data-dir", c.data)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	again := exec.CommandContext(ctx, os.Args[0],"--port", strings.TrimPrefix(c.origin, "http://127.0.0.1:"), "--data-dir", c.data)
 	again.Env = c.cmd.Env
 	out, err := again.CombinedOutput()
-	if err == nil {
-		t.Error("a second bunki-core started while the first waited for niwa")
+	if err == nil || !strings.Contains(string(out), "another bunki-core is already using this data directory") {
+		t.Errorf("a second bunki-core started while the first waited for niwa ended with %v: %s", err, out)
 	}
-	t.Logf("one started meanwhile says: %s", out)
 	took := c.waitExit(t, api.ShutdownLimit)
 	if !exists(filepath.Join(niwa, "cleaned")) {
 		t.Error("niwa was killed before it had cleaned up")

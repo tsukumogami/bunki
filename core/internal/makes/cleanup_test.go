@@ -2,9 +2,11 @@ package makes
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,6 +48,10 @@ func TestTimeLimitWaitsForNiwasCleanup(t *testing.T) {
 			t.Fatalf("past its limit the run reads %+v, want it cleaning up", m.State().Current)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	// The page reads it by this name, MakeRun's in ui/src/types.ts.
+	if served, err := json.Marshal(m.State()); err != nil || !strings.Contains(string(served), `"cleaning":true`) {
+		t.Errorf("the run is served as %s (%v), want \"cleaning\":true in it", served, err)
 	}
 	began := time.Now()
 	niwa.release()
