@@ -55,8 +55,8 @@ export const STOP_TIMEOUT_MS = 3500;
 export const CLEANING_LINE = "bunki-core: waiting for niwa to clean up";
 
 /**
- * How long a stop waits for bunki-core, from CLEANING_LINE on, before killing
- * it: longer than the 12 seconds bunki-core then takes at most
+ * How long a stop waits for bunki-core, from CLEANING_LINE on, or from the stop
+ * when the line came first, before killing it: longer than the 12 seconds bunki-core then takes at most
  * (MakeShutdownLimit in core/internal/api/runs.go). Without that line a stop
  * keeps STOP_TIMEOUT_MS.
  */

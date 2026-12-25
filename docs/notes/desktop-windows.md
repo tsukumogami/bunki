@@ -121,28 +121,29 @@ end, and doesn't look for niwa's own exit. So a process that ignores SIGTERM
 and keeps the output open makes the quit take the whole 11 seconds, even when
 niwa itself was done at once (measured with a stand-in: 11 seconds, where niwa
 was done in 5 milliseconds), and is then killed with niwa's process group.
-That cost is accepted: what still holds the output may still be cleaning up, and
-ending the wait at niwa's own exit would cut it short.
-When niwa had already ended by itself before the quit, such a process costs at
-most about 2.5 seconds. bunki-core
-prints `CleaningLine` on its standard output as the stop begins, on every path
-where it waits for a make: told to stop, or its own server failed, which stops
-it the same way but exits 1 (`TestFailedServerSaysNiwaIsCleaningUp`). A make or
-a retry asked for after the stop began is refused with "bunki is stopping."
-(`makes.ErrStopping`). Only the line makes
-the app wait longer, up to 12.5 seconds from it (`CLEANING_LINE` and
+That cost is accepted: what still holds the output may still be cleaning up,
+and ending the wait at niwa's own exit would cut it short. When niwa had
+already ended by itself before the quit, such a process costs at most about 2.5
+seconds. bunki-core prints `CleaningLine` on its standard output as the stop
+begins, on every path where it waits for a make: told to stop, or its own
+server failed, which stops it the same way but exits 1
+(`TestFailedServerSaysNiwaIsCleaningUp`). A make or a retry asked for after the
+stop began is refused with "bunki is stopping." (`makes.ErrStopping`). Only the
+line makes the app wait longer, up to 12.5 seconds from it, or from the quit
+when a failed server's line came first (`CLEANING_LINE` and
 `MAKE_STOP_TIMEOUT_MS` in `core.ts`), and after half a second the app opens the
 stopped-core page saying what it waits for; closing that window ends nothing,
 and opening bunki again while the app waits opens it again, without lengthening
 the wait. On macOS that arrives as Electron's `activate`, elsewhere as
-`second-instance`; `onOpenedAgain` in `windows.ts` handles both.
-A second quit (not a second signal, above) while bunki-core stops, before the line or after it, waits for the
-same stop and can't end the app early (`holdQuits` in
-`desktop/src/main/quit.ts`); it lengthens nothing, since the limits run from the
-first, so a bunki-core that never answers is still killed at them. That holds for
-an ordinary stop too: a second quit no longer ends the app before bunki-core has
-stopped. Without the line the 3.5 seconds stand. An app that dies during a make leaves
-bunki-core holding its data folder for that long. Before it prints the line,
+`second-instance`; `onOpenedAgain` in `windows.ts` handles both. A second quit
+(not a second signal, above) while bunki-core stops, before the line or after
+it, waits for the same stop and can't end the app early (`holdQuits` in
+`desktop/src/main/quit.ts`). It lengthens nothing, since the limits don't start
+again, so a bunki-core that never answers is still killed at them. That holds
+for an ordinary stop too: a second quit no longer ends the app before
+bunki-core has stopped. Without the line the 3.5 seconds stand. An app that
+dies during a make leaves bunki-core holding its data folder for that long.
+Before it prints the line,
 bunki-core also locks the folder's `cleaning` file (`Dir.Cleaning` in
 `core/internal/appdata`), and holds that until it exits. A bunki-core refused at
 `lock` looks at that lock: when it's held it ends with `ErrCleaning`, which the

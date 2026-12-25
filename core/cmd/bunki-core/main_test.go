@@ -84,7 +84,7 @@ const coreEnv = "BUNKI_CORE_AS_CORE"
 // holds to.
 const standingEnv = "BUNKI_TEST_STANDING_SECONDS"
 
-// makeGraceEnv, read as standingEnv is, shortens how long a make or a retry
+// makeGraceEnv, read as standingEnv is, sets how long a make or a retry
 // gets to clean up to that Go duration, so a test of a niwa that never ends
 // doesn't wait the whole of api.MakeGrace.
 const makeGraceEnv = "BUNKI_TEST_MAKE_GRACE"

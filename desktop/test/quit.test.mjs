@@ -92,6 +92,7 @@ async function endsAtLimit(t, a, limit) {
   assert.ok(a.ask(), "a second quit wasn't held back");
   t.mock.timers.tick(limit / 2 - 1);
   assert.ok(a.ask(), "a third quit wasn't held back");
+  // Time for a quit that came too early to show; a slower one would be missed.
   await realTime(500);
   assert.ok(!a.did.includes("quit"), "the app quit before the limit");
   t.mock.timers.tick(1);
@@ -118,15 +119,16 @@ for (const [when, first, then] of [
 ]) {
   test(`a second and a third quit end at the clean-up's limit when bunki-core says ${when} that it waits for niwa, and never exits`, async (t) => {
     const core = await appNeverAnswered(t, first, then);
+    // The test turns the clock, so a slow machine can't use up the stop limit
+    // before the app has read the line.
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     let a;
-    // From the line on, the test turns the clock, so it needn't wait it out.
     await new Promise((resolve) => {
       a = appWith({
         stop: (told) =>
           core.stop((report) => {
-            t.mock.timers.enable({ apis: ["setTimeout"] });
             told(report);
-            resolve();
+            setImmediate(resolve);
           }),
       });
       assert.ok(a.ask());

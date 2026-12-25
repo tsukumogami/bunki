@@ -36,8 +36,8 @@ const MakeGrace = 11 * time.Second
 const MakeShutdownLimit = 12 * time.Second
 
 // CleaningLine is what bunki-core prints on its standard output when it's
-// told to stop, or its server fails, while a make or a retry runs. The desktop app waits for this
-// exact line (CLEANING_LINE in desktop/src/main/core.ts).
+// told to stop, or its server fails, while a make or a retry runs. The desktop
+// app waits for this exact line (CLEANING_LINE in desktop/src/main/core.ts).
 const CleaningLine = "bunki-core: waiting for niwa to clean up"
 
 // ShutdownLimit is the longest bunki-core takes to stop once told to. The

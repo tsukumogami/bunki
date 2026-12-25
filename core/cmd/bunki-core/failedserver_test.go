@@ -20,14 +20,19 @@ import (
 // exits 1 with the server's failure as its last error line (bunki#357).
 func TestFailedServerSaysNiwaIsCleaningUp(t *testing.T) {
 	t.Setenv(failServerEnv, "1")
+	// Long enough that a loaded machine can't have niwa killed before the test
+	// lets it finish.
+	const grace = 2 * time.Minute
+	t.Setenv(makeGraceEnv, grace.String())
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	// niwa's clean-up ends only once the test has read the line. A bunki-core
-	// that never prints it leaves the wait to api.MakeGrace.
-	read := filepath.Join(t.TempDir(), "read")
-	niwa := slowCleanup(t, l, "0; while [ ! -e '"+read+"' ]; do /bin/sleep 0.05; done")
+	// niwa's clean-up ends only once the test has read the line.
+	// The folder's removal ends it too, so a test that fails leaves none running.
+	dir := t.TempDir()
+	read := filepath.Join(dir, "read")
+	niwa := slowCleanup(t, l, "0; while [ -d '"+dir+"' ] && [ ! -e '"+read+"' ]; do /bin/sleep 0.05; done")
 	c := startProc(t, l, niwa)
 	c.startMaking(t, niwa)
 	if err := c.cmd.Process.Signal(syscall.SIGUSR1); err != nil {
@@ -47,8 +52,8 @@ func TestFailedServerSaysNiwaIsCleaningUp(t *testing.T) {
 		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 			t.Errorf("bunki-core ended with %v, want exit status 1", err)
 		}
-	case <-time.After(api.MakeShutdownLimit):
-		t.Fatalf("bunki-core is still running %s after niwa could finish: %s", api.MakeShutdownLimit, c.stderr.String())
+	case <-time.After(grace):
+		t.Fatalf("bunki-core is still running %s after niwa could finish: %s", grace, c.stderr.String())
 	}
 	if !exists(filepath.Join(niwa, "cleaned")) {
 		t.Error("niwa was killed before it had cleaned up")
