@@ -219,11 +219,11 @@ type CallFact struct {
     Kind      string   `json:"kind"`                 // command, read, change, agent or other
     About     string   `json:"about"`                // the row's words, at most 200 characters
     Files     []string `json:"files,omitempty"`      // at most 20
-    FileCount int      `json:"file_count,omitempty"`
-    State     string   `json:"state"`                // open, done, failed or unknown
+    FileCount int      `json:"file_count,omitempty"` // absent when not known
+    State     string   `json:"state"`                // see the table below
     At        string   `json:"at,omitempty"`
     EndedAt   string   `json:"ended_at,omitempty"`
-    Size      int64    `json:"size,omitempty"`       // of the result, in bytes
+    Size      int64    `json:"size,omitempty"`       // of the result, in bytes; absent when not known
     Agent     string   `json:"agent,omitempty"`      // the agent it started
 }
 ```
@@ -237,13 +237,30 @@ type CallFact struct {
   no words of its own but for shared rows.
 - `Files` are relative to the session's folder, and a file outside it is its name
   alone. bunki-core compares paths as text and opens none of them.
-- `State` is what the record says: a result came, or one marked as an error, or
-  none. `unknown` is for a call after which part of the record couldn't be read.
-  The page turns `open` into words by the session's mark, which it has from the same
-  store: "Running" while that's Working or Waiting on you, "Can't tell how it ended"
-  while it's Unknown, "Didn't finish" otherwise. So the words change in the
-  draw that changes the mark, and no fact has two origins. `origins.go` lists
-  the new fields as the harness's.
+- `Files` and `FileCount` are for calls that read or change a file. What a command
+  touched isn't known: both are then absent, and the page says nothing of files.
+- `State` comes from the record alone:
+
+| `state` | When | Words |
+|---------|------|-------|
+| `running` | no result, and no later turn has begun | "Running" while the session is Working or Waiting on you, else "Can't tell how it ended" |
+| `background` | the result says only that it was sent to the background | "Sent to the background" |
+| `done` | a result that's no error, or a notice that it completed | none |
+| `failed` | a result that's an error, or a notice that it failed | "Failed" |
+| `denied` | the error result is marked as a refusal, by a person or a rule | "Refused" |
+| `stopped` | the error result is marked as an interruption, or a notice says it was stopped or killed | "Didn't finish" |
+| `unknown` | a later turn began with no result, the result says its end is unknown, or part of the record after the call couldn't be read | "Can't tell how it ended" |
+
+`done` and `failed` never come from `Call.Done`, which `endCalls` also sets when the next
+turn starts with no result there. The reader keeps the result's own mark in a field of
+its own. A notice names its call by the harness's id. The page judges `running` by the
+session's mark, which it has from the same store, so the words change in the draw that
+changes the mark, and no fact has two origins. `origins.go` lists the new fields as the
+harness's.
+
+`layOut`, which bunki#391 moves to `core/internal/conversation`, splits a burst at a
+permission request and rebuilds `calls` and `tools` from the calls on each side. It
+rebuilds `list` and `more` from the same calls, so each part has its own.
 
 Whether a call is to be drawn in a shared row, and that row's words, is worked out
 on the page in `ui/src/rows.ts` from these facts.
@@ -285,7 +302,8 @@ The read shares the two places for conversation reads and the 10-second limit. T
 answer is `no-store`, has the guard every route has, and no part of it is kept. The
 page asks through one function in `ui/src/output.ts`, which drops an answer that isn't
 for the call now open. It asks when a row is opened, when "Try again" is pressed, when
-the tab comes back into view, and once when an open call's fact changes from `open`.
+the tab comes back into view, and once when an open call's fact changes from `running` or
+`background`.
 An answer that says `running` for a call whose fact says it ended is asked for again
 at the entry's next change.
 
@@ -301,24 +319,35 @@ type Agents struct {
 }
 type AgentFact struct {
     ID, Name, Kind, Parent string
-    State                  string // open, finished, failed or unknown
+    State                  string // working, finished, failed, stopped or unknown
     At, EndedAt            string
 }
 ```
 
 `transcript/agents.go` reads them: the small file about each agent gives its name,
-its kind, the call that started it, its starter and whether it's finished. How it
-finished comes from what the session was told, a completion notice or a result
-marked as an error, in the record already being read. An agent with a record and no
-such file is listed by its id, as `unknown`. The page makes Working or Stopped out
-of `open` by whether its session still has a process, so an agent goes on Working
-after its session's reply.
+its kind, the call that started it and its starter. How it ended comes from the first of
+these that's there: the notice in its starter's record, which says completed, failed,
+stopped or killed; the result of the call that started it, when that call waited for it;
+and the finish mark in the small file, which says only that it ended and so gives
+`finished`. With none of them it's `working`, which the page shows as Working while the
+session is Working or Waiting on you, and as "Can't tell" otherwise. A session's mark
+stays Working while an agent runs on after its reply (`core/internal/marks`), so such an
+agent is still shown as Working. An agent with a record and no small file is listed by its
+id.
+
+Recorded sessions were read for this by line type and field name. Agents' files from
+recent versions of the harness nearly all have the finish mark and older ones mostly
+lack it, so its absence proves nothing, and the mark never says that an agent failed.
+Nearly every agent sent to the background has its notice. For commands sent there the
+notice is missing more often, which is why their rows say where they went and never
+that they're running.
 
 An agent can be given more to do after it finished. One whose record has grown since
-the finish was noted is `open` again. The files' layout is the harness's own and
-undocumented, so the first thing the step that builds this does is to check these
-rules against recorded sessions, and to write down what it found in
-`docs/notes/core-sessions.md`.
+the finish was noted is `working` again. The files' layout and all these marks are the harness's own and
+undocumented, so each step that reads them first checks its rules against recorded
+sessions, and writes down what it found in `docs/notes/core-sessions.md`. Reading couldn't
+settle whether the record of a session bunki started itself gives calls the same
+ids. The first step checks that before anything rests on it.
 
 `agent-talk/<session>/<agent>` is a `Talk`, read by the session's reader with one
 difference: it takes the lines that the reader drops in a session's record for being an
@@ -328,9 +357,8 @@ session's list before it becomes part of a path, and it may hold only letters, d
 and dashes. The conversation counts among the 32 that can be open.
 
 What the loop does each 250 milliseconds for an open conversation with agents: one
-stat of their folder, listed again when it changed, and one of the file about each
-unfinished agent. The record of the agent shown is looked at like the session's. The
-finished ones' records are looked at one eighth at a time, so each every 2 seconds.
+stat of their folder, listed again when it changed, and one of the file about each agent
+with no end whose record changed within the last ten minutes. The record of the agent shown is looked at like the session's. The other agents' files are looked at one eighth at a time, so each every 2 seconds.
 
 ### What reads when, and what it costs
 
@@ -429,17 +457,19 @@ hidden while the pane is over the conversation, whose header can't be seen.
 
 | What | What's shown |
 |------|--------------|
+| A result's line is over 16 MiB | the row, without a size; opening it says that bunki couldn't read the output |
+| Calls past a record's first 256 MiB | not listed, as today (bunki#350) |
 | The record can't be read, or is gone | today's sentence in the conversation; an open output says its own |
 | A line too long to read | today's "part left out"; an open call before it is "Can't tell how it ended" |
 | No description, file or name in a call | "Used" and the tool's name |
 | The agents' folder is missing | no agents, unless the record has calls that started some: then the tab says the list can't be read, and those rows say "Can't tell" |
-| One agent's files can't be read | its row says "Can't tell"; opening it says its conversation can't be read |
+| One agent's files can't be read | its row says "Can't tell" unless a notice gives its end; opening it says its conversation can't be read |
 | koto doesn't answer | the Steps tab and the header say today's sentence |
 | The feed is lost | what's shown stays, marks become Unknown as the store's design says, and open calls read "Can't tell how it ended" |
 
-A session whose process bunki holds fills the same facts from its own events, and
-answers a call's text from what it keeps. That's its own work. Nothing here has to
-change for it.
+A hosted session, whose process bunki holds, fills this from its record; events may make
+it sooner. A call's text is read from that record in the same way, so the pane needs no
+second source.
 
 ### Notes and lists that change
 
@@ -457,7 +487,8 @@ The core's steps change no page file and can start as soon as the conversation i
 the store (its step 9). The page's wait for its step 17, so that no new look stands
 on a part fed by a timer.
 
-1. **Facts of calls** in the items. Nothing on the page uses them yet.
+1. **Facts of calls** in the items, built on bunki#391. bunki#397 touches
+   `transcript.go` too and may go in first. Nothing on the page uses them yet.
 2. **A call's text**: the table, the route and its answers.
 3. **Agents**: the two entries. After 1, and after the feed, the store's step 11.
 4. **Order**: oldest first, the box at the bottom, cards above it. After the store's

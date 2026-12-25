@@ -141,15 +141,18 @@ uses. "The page" is what the window draws.
   files, "Changed reader/rows, 2 files": the deepest folder they share, then how many
   different files. A run of calls with more than six rows shows its last five and "Show 25
   earlier", which opens the others in place and then offers to hide them.
-- **R11.** A row says how its call stands: "Running", "Failed" when the record marks
-  the result as an error, "Didn't finish", or "Can't tell how it ended". A call that
-  ended without an error says nothing more. A shared row says "Running" while any of its
+- **R11.** A row says how its call stands: "Running"; "Sent to the background", until the
+  record says how that ended; "Failed" when the result is an error; "Refused" when a
+  person or a rule said no to it; "Didn't finish" when the record says it was stopped; or
+  "Can't tell how it ended". A call that ended without an error says nothing more. A shared row says "Running" while any of its
   calls runs, and otherwise how many didn't end well, each kind with its count, as "1
-  failed" or "1 failed, 1 didn't finish", since there bunki counted them itself.
-- **R12.** A call without a result is running only while its session is Working or
-  Waiting on you. In any other state it reads "Didn't finish", from the moment the
-  window shows that state. When the session's state can't be told, or its record
-  can't be read far enough, the call reads "Can't tell how it ended".
+  failed" or "1 failed, 1 refused", since there bunki counted them itself.
+- **R12.** Only a result, or a notice of the end of something sent to the background, says
+  how a call ended. A call with neither is running while its session is Working or
+  Waiting on you and no later turn has begun. Otherwise it reads "Can't tell how it
+  ended", from the moment the window shows the session in another state. A result that
+  says only that the call was sent to the background isn't its end, and such a call isn't
+  counted as running.
 - **R13.** A row's words are, in this order: the agent's own description of the call,
   exactly as written; for a call that reads or changes one file, "Read" or "Changed" and
   the file; for a command, "Ran" and the command's first word, or "Ran a command" when that
@@ -202,9 +205,10 @@ uses. "The page" is what the window draws.
   are. The call that started an agent has one row in the conversation, never shared, with
   the agent's name and the agent's state in place of the call's. It opens the agent.
 - **R20.** An agent is Working, Finished, Failed, Stopped or Can't tell, by a shape and
-  a word, worked out from the agent's own record and what the session was told of it,
-  never from the call that started it. An unfinished agent is Stopped once its session
-  is Not running or gone, and not when the session has only Replied.
+  a word, worked out from the agent's own files, what its starter was told of it, and the result
+  of the call that started it only when that call waited for the agent. An agent with no
+  end on record is Working while its session is Working or Waiting on you, and otherwise
+  Can't tell. Stopped is for one the record says was stopped.
 - **R21.** Opening an agent, from the list or its row, shows in the pane its name and
   state, a way back to all agents, "Asked by" and the name of the session or agent that
   started it with what it was asked, or only what it was asked when the starter isn't
@@ -309,9 +313,12 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
   300 characters read as R10, R11 and R13 say, the shared row with "1 failed". A run of
   30 rows shows five and a button. (R10, R11, R13)
 - [ ] A call with no result reads "Running" while its session is Working or Waiting on
-  you, and "Didn't finish" in the same draw that shows the session as Replied, Not
-  running or gone. With the state unknown, or a record that can't be read to its end, it
-  reads "Can't tell how it ended". (R12)
+  you, and "Can't tell how it ended" in the same draw that shows the session in any other
+  state, and once a later turn begins. (R12)
+- [ ] A call a person refused and one a rule refused read "Refused", one that was
+  interrupted "Didn't finish", and one sent to the background "Sent to the background"
+  until the record has its notice, and then what the notice says. A command's row, whose
+  files aren't known, never says that it touched none. (R11, R12)
 - [ ] With the record holding `TOKEN=planted npm test`, `curl -H "Authorization: planted"`
   and a file outside the session's folder, the word "planted" and that file's folder are
   in no row and no message the core sends before the call is opened. (R13)
@@ -338,12 +345,12 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
 - [ ] A session with 205 agents, some started by others, lists 200 in R19's order, a finished
   one with a working one under it among the working, and says "5 more". Each state shows for
   an agent whose files say so, with the call that started it already ended, on its row and
-  in the list. Ending the session's process turns a working agent to Stopped, and the
-  session's reply alone doesn't. (R19, R20)
+  in the list. An agent with no end on record turns from Working to Can't tell when its session is no
+  longer Working or Waiting on you, and one that a notice says was stopped reads Stopped.
+  (R19, R20)
 - [ ] An agent opened from the list and from its row shows what it was asked and its
   conversation, which gains an item within 2 seconds of its record, while the main
-  conversation's scroll place stays. There's no message box in the pane. With the session
-  Replied and the agent Working, the agent's running call reads "Running" and its working
+  conversation's scroll place stays. There's no message box in the pane. While the agent is Working, its running call reads "Running" and its working
   line shows. One agent was started by another, whose name follows "Asked by", and one's
   starter isn't known. (R21)
 - [ ] Each empty tab gives its sentence. The pane is gone on every other screen. With an
@@ -431,10 +438,11 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
     rewriting sentences in any language.
   - An agent's state comes from its own record. The call that starts one often ends at
     once, while the agent works on.
-  - "Newest messages", the button for a long run's earlier rows, and "Didn't finish" and
-    "Can't tell how it ended" aren't in the drawing. Without them a person scrolled up
-    isn't told of news, a long run buries the text round it, and an unfinished call would
-    seem to run forever.
+  - "Newest messages", the button for a long run's earlier rows, and the words
+    "Sent to the background", "Refused", "Didn't finish" and "Can't tell how it ended"
+    aren't in the drawing. Without them a person scrolled up
+    isn't told of news, a long run buries the text round it, an unfinished call would
+    seem to run forever, and a refused one to have failed.
 
 ## Known Limitations
 
@@ -442,4 +450,8 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
   secret shows it, as the agent's messages would.
 - The record, the agents' files and the separately kept outputs belong to the agent's own
   program, which can change them. When it does, rows lose detail and say so.
-- An agent's row can't say what went wrong in it, only that it failed.
+- An agent's row can't say what went wrong in it, only that it failed. Agents in older
+  records often have no end on record and read "Can't tell".
+- The files a command touched aren't known. Its row names none and says nothing of files.
+- A result on a line longer than 16 MiB has no size or text to show, and calls past the
+  first 256 MiB of a record aren't listed (tsukumogami/bunki#350).
