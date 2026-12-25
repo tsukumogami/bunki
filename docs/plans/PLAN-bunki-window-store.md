@@ -239,6 +239,12 @@ The page still reads the routes after this step, not the store.
 - [ ] With the old routes and the loop both asking, at most four waits and two modes run at once in total, held by a test that counts koto's processes.
 - [ ] A session no interest covers has nothing asked of koto. With no feed yet, nothing here runs outside tests.
 - [ ] The wait and mode routes answer as they do today.
+- [ ] koto's folder has a looker of its own, as the harness's folder and each workspace do. While a look at it hangs, waits and modes say they can't be read, the answers they had are kept and stand again when it comes back, and no mark or listing is held up. bunki-core stops inside its limit with that look still out.
+- [ ] A wait read or a mode read that began before a newer one of the same session never puts its answer over the newer one's. A test holds the older read up, moves the sign, lets the newer read finish and then the older one.
+- [ ] A session that starts working again, or leaves the list, while its wait or mode is read gets no answer from that read.
+- [ ] What bunki#358 gave the needs route stays as it is: its longer limit, its line, its rest and its kept answer. Only the slots of waits and modes are shared with the loop here.
+
+Until step 6 is merged, this step is built on top of its branch and its pull request says so.
 
 **Dependencies**: Blocked by <<ISSUE:6>>
 
@@ -246,7 +252,7 @@ The page still reads the routes after this step, not the store.
 
 **Files**: `core/internal/watch/koto.go` (new), `core/internal/watch/koto_test.go` (new), `core/internal/watch/looks.go` (changed), `core/internal/waits/waits.go` (changed), `core/internal/waits/waits_test.go` (changed), `core/internal/waits/mode.go` (changed), `core/internal/waits/mode_test.go` (changed), `core/internal/presence/presence.go` (changed), `core/internal/presence/presence_test.go` (changed), `core/internal/api/shared.go` (changed), `core/internal/api/waits.go` (changed), `core/internal/api/mode.go` (changed), `core/cmd/bunki-core/main.go` (changed), `docs/bunki-core.md` (changed), `docs/notes/core-koto-reads.md` (changed)
 
-**Needs review from**: the window's cards and requests work, for `core/internal/presence/presence.go` and its test.
+**Needs review from**: the window's cards and requests work, for `core/internal/presence/presence.go` and its test. That change goes in one commit of its own, the last.
 
 **Repo**: tsukumogami/bunki
 
