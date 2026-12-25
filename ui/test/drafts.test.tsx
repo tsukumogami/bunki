@@ -273,8 +273,9 @@ test("handed-back text comes back with its warning, also once another message wa
     assert.equal(boxText(root), "heron");
     assert.ok(form(root).textContent.includes(HANDED_BACK), "the text came back without its warning");
 
-    // The warning is the text's: with the text gone, it doesn't come back.
+    // The warning is the text's: it goes with it, and doesn't come back.
     await type(root, "");
+    assert.ok(!form(root).textContent.includes(HANDED_BACK));
     await goHome(root);
     await open(root, "a");
     assert.ok(!form(root).textContent.includes(HANDED_BACK));
@@ -304,5 +305,61 @@ test("a session opened again while its send is on its way doesn't offer the text
     assert.equal(boxText(root), "heron");
     assert.equal(sendButton(root).hasAttribute("disabled"), false);
     assert.ok(form(root).textContent.includes("niwa turned this down."));
+  });
+});
+
+test("a message taken back during a send stays once the sent text is delivered, with its own warning", async (t) => {
+  const core = new Core();
+  const late = heldUp();
+  core.send = late.until;
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    await type(root, "heron");
+    await send(root);
+    core.held.set("a", message("returned", "kestrel", { reason: "unreadable", sentence: HANDED_BACK }));
+    await act(async () => t.mock.timers.tick(POLL_MS));
+    await settle();
+    assert.equal(boxText(root), "heron\n\nkestrel");
+    await late.answer();
+    assert.equal(boxText(root), "kestrel", "the delivered text is offered to be sent again");
+    assert.ok(form(root).textContent.includes(HANDED_BACK));
+    assert.equal(sendButton(root).hasAttribute("disabled"), false);
+  });
+});
+
+test("two texts in one box each keep their warning, whichever came first", async (t) => {
+  const core = new Core();
+  core.sendAnswer = { result: "refused", reason: "busy", sentence: "niwa turned this down.", detail: "" };
+  await withPage(t, core, async (root) => {
+    const handBack = async () => {
+      core.held.set("a", message("returned", "kestrel", { reason: "unreadable", sentence: HANDED_BACK }));
+      await act(async () => t.mock.timers.tick(POLL_MS));
+      await settle();
+    };
+    const bothShow = () => {
+      assert.ok(form(root).textContent.includes("niwa turned this down."));
+      assert.ok(form(root).textContent.includes(HANDED_BACK));
+    };
+    await open(root, "a");
+    await type(root, "heron");
+    await send(root);
+    await handBack();
+    assert.equal(boxText(root), "heron\n\nkestrel");
+    bothShow();
+    await open(root, "b");
+    await open(root, "a");
+    bothShow();
+
+    // The other way round: the message comes back while the send runs.
+    await type(root, "heron");
+    const late = heldUp();
+    core.send = late.until;
+    await send(root);
+    core.held.set("a", message("returned", "kestrel", { created: "2026-12-01T11:00:00Z", reason: "unreadable", sentence: HANDED_BACK }));
+    await act(async () => t.mock.timers.tick(POLL_MS));
+    await settle();
+    await late.answer();
+    assert.equal(boxText(root), "heron\n\nkestrel");
+    bothShow();
   });
 });

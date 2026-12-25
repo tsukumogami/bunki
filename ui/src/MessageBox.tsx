@@ -88,6 +88,13 @@ export function withText(current: string, text: string): string {
   return current.trim() === "" ? text : `${current}\n\n${text}`;
 }
 
+// withoutSent is what the box keeps of its text once sent has left it, when
+// more was put after it during the send, as withText does.
+function withoutSent(current: string, sent: string): string {
+  const before = `${sent}\n\n`;
+  return current.startsWith(before) ? current.slice(before.length) : current;
+}
+
 // heldKey names one state of one held message, so the box handles a
 // delivered or returned message once.
 function heldKey(taskId: string, h: Held): string {
@@ -124,10 +131,10 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   const [own] = useState(() => new Drafts());
   const drafts = kept ?? own;
   const draft = () => drafts.get(taskId);
-  const { text, sending, warning } = useSyncExternalStore(drafts.subscribe, draft, draft);
+  const { text, sending, warnings } = useSyncExternalStore(drafts.subscribe, draft, draft);
   const [withdrawing, setWithdrawing] = useState(false);
   // notice is about something that left the box or couldn't be withdrawn. It
-  // goes when the person leaves; what's about the text is the draft's warning.
+  // goes when the person leaves; what's about the text is in the draft's warnings.
   const [notice, setNotice] = useState<Notice | null>(null);
   const [choice, setChoice] = useState<"hold" | "interrupt">("hold");
   // A choice is made under one mark: the same radio interrupts a Working
@@ -141,17 +148,6 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     setChoice("hold");
   }
   const handled = useRef(new Set<string>());
-
-  // Once the person leaves, a warning with no text left to warn about is
-  // dropped.
-  useEffect(
-    () => () => {
-      if (drafts.get(taskId).warning !== null && drafts.get(taskId).text.trim() === "") {
-        drafts.change(taskId, () => ({ warning: null }));
-      }
-    },
-    [drafts, taskId],
-  );
 
   // A delivered message is shown once and its notice cleared; a returned
   // one comes back to the box with its sentence, and is taken back.
@@ -175,7 +171,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       } else if (r.ok) {
         drafts.change(taskId, (d) => ({
           text: withText(d.text, r.text),
-          warning: { kind: "refused", sentence: held.sentence ?? "", detail: held.detail ?? "" },
+          warnings: [...d.warnings, { kind: "refused", sentence: held.sentence ?? "", detail: held.detail ?? "" }],
         }));
         setNotice(null);
       }
@@ -192,7 +188,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       return;
     }
     const sent = text;
-    drafts.change(taskId, () => ({ sending: true, warning: null }));
+    drafts.change(taskId, () => ({ sending: true, warnings: [] }));
     setNotice(null);
     const r = await sendMessage(fetchFn, taskId, sent, mode);
     const next = afterSend(sent, r, mode);
@@ -201,12 +197,13 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       onRefused?.();
       return;
     }
-    // A delivery clears only what was sent; text typed while it ran stays.
+    // A delivery clears only what was sent; text typed, or taken back, while
+    // it ran stays.
     const left = r.result === "delivered" || r.result === "held";
     drafts.change(taskId, (d) => ({
       sending: false,
-      text: d.text === sent ? next.text : d.text,
-      warning: left ? d.warning : next.notice,
+      text: d.text === sent ? next.text : left ? withoutSent(d.text, sent) : d.text,
+      warnings: left ? d.warnings : [...d.warnings, next.notice],
     }));
     if (left) {
       setNotice(next.notice);
@@ -246,7 +243,8 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
           aria-disabled={isBlocked ? "true" : undefined}
           onChange={(e) => {
             const typed = e.target.value;
-            drafts.change(taskId, () => ({ text: typed }));
+            // The warnings go once their text does.
+            drafts.change(taskId, (d) => ({ text: typed, warnings: typed.trim() === "" ? [] : d.warnings }));
           }}
           rows={3}
         />
@@ -309,7 +307,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
             {sending ? "Sending..." : "Send"}
           </button>
         )}
-        {warning !== null && <NoticeView notice={warning} shown={isBlocked ? blocked : null} />}
+        {warnings.map((w, i) => (
+          <NoticeView key={i} notice={w} shown={isBlocked ? blocked : null} />
+        ))}
         {notice !== null && <NoticeView notice={notice} shown={isBlocked ? blocked : null} />}
       </form>
     </>

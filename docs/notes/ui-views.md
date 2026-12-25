@@ -225,12 +225,13 @@ A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click
 on the selected session each go home. Leaving a session keeps what was typed
-and not sent in its message box until the page is loaded again: `App.tsx` holds
-every session's draft (`drafts.ts`), and the box, drawn anew for each session,
-reads its own. A draft is the text, whether its send is still unanswered, and
-the warning that belongs to the text, such as why bunki handed it back, so text
-never comes back without it and a session opened again during its send doesn't
-offer the text a second time. Answers write to the draft of the session they
+and not sent in its message box until the page is loaded again or its
+credential is refused, as after a bunki-core restart: `App.tsx` holds every
+session's draft (`drafts.ts`), and the box, drawn anew for each session, reads
+its own. A draft is the text, whether its send is still unanswered, and the
+warnings that belong to the text, such as why bunki handed it back. So the text
+comes back with them, they go when the box is emptied or its text is sent, and
+a session opened again during its send doesn't offer the text a second time. Answers write to the draft of the session they
 were asked for, whichever is open; `ui/test/drafts.test.tsx` covers that. The
 choice between holding and interrupting, and notices about a message that left
 the box, go with the view. The form stays mounted while another

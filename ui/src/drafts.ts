@@ -7,18 +7,19 @@ export interface Draft {
   // sending says a send of the box's text hasn't answered yet, so a box
   // opened again meanwhile doesn't offer the text to be sent a second time.
   sending: boolean;
-  // warning is the notice that belongs to the text: why bunki handed it back
-  // or didn't send it. It comes back with the text, so the person doesn't
-  // send again something niwa may already have.
-  warning: Notice | null;
+  // warnings are the notices that belong to the text: why bunki handed it
+  // back or didn't send it. They come back with the text, so the person
+  // doesn't send again something niwa may already have. Two messages joined
+  // in one box each keep their own.
+  warnings: readonly Notice[];
 }
 
-const EMPTY: Draft = { text: "", sending: false, warning: null };
+const EMPTY: Draft = { text: "", sending: false, warnings: [] };
 
 // Drafts holds each session's draft by the session's id, above the
 // conversation, which is drawn anew for each session. An answer that comes
 // after the person left still goes to the session it was asked for. It lives
-// in the page's memory only, so a reload empties it.
+// in the page's memory only, and goes with App.
 export class Drafts {
   private readonly byId = new Map<string, Draft>();
   private readonly listeners = new Set<() => void>();
