@@ -2,6 +2,7 @@ package watch
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -528,22 +529,122 @@ func TestScopeOfOne(t *testing.T) {
 	}
 }
 
-// The workspaces are named with what niwa says of each, and there are none to
-// go by before niwa has answered.
+// The workspaces are the ones of the last listing that worked, and there are
+// none to go by before niwa has answered.
 func TestWorkspaces(t *testing.T) {
 	c := newClocked(t, listed("/one:a", "/two:"))
 	if ws, ok := c.Workspaces(); ok || len(ws) != 0 {
-		t.Errorf("before niwa answered, the workspaces are %+v, %v", ws, ok)
+		t.Errorf("before niwa answered, the workspaces are %q, %v", ws, ok)
 	}
 	c.List(context.Background())
-	want := []tasks.Workspace{{Root: "/one", State: "ok"}, {Root: "/two", State: "ok"}}
+	want := []string{"/one", "/two"}
 	if ws, ok := c.Workspaces(); !ok || !slices.Equal(ws, want) {
-		t.Errorf("the workspaces are %+v, %v, want %+v", ws, ok, want)
+		t.Errorf("the workspaces are %q, %v, want %q", ws, ok, want)
 	}
-	c.niwa.set(func() { c.niwa.result = tasks.SourceResult{Mode: tasks.ModeRecords} })
+	c.niwa.set(func() { c.niwa.result = failing("no answer") })
 	c.List(context.Background())
-	if ws, ok := c.Workspaces(); ok {
-		t.Errorf("a niwa too old to list names %+v", ws)
+	if ws, ok := c.Workspaces(); !ok || !slices.Equal(ws, want) {
+		t.Errorf("after a listing that failed, the workspaces are %q, %v, want %q", ws, ok, want)
+	}
+	c.niwa.set(func() { c.niwa.result = listed("/two:b") })
+	c.List(context.Background())
+	if ws, ok := c.Workspaces(); !ok || !slices.Equal(ws, []string{"/two"}) {
+		t.Errorf("with /one gone from niwa's listing, the workspaces are %q, %v", ws, ok)
+	}
+}
+
+// What niwa prints that's no listing is answered from the session records,
+// which name no workspace. The ones niwa named before stay, and a niwa that has
+// never listed has none.
+func TestWorkspacesOutlastAnswersThatAreNoListing(t *testing.T) {
+	records := tasks.SourceResult{Mode: tasks.ModeRecords}
+	c := newClocked(t, records)
+	c.List(context.Background())
+	if ws, ok := c.Workspaces(); ok || len(ws) != 0 {
+		t.Errorf("a niwa too old to list names %q, %v", ws, ok)
+	}
+	c.niwa.set(func() { c.niwa.result = listed("/one:a") })
+	c.List(context.Background())
+	for range 2 {
+		c.niwa.set(func() { c.niwa.result = records })
+		c.List(context.Background())
+		if ws, ok := c.Workspaces(); !ok || !slices.Equal(ws, []string{"/one"}) {
+			t.Errorf("after an answer that's no listing, the workspaces are %q, %v, want /one still", ws, ok)
+		}
+	}
+	c.niwa.set(func() { c.niwa.result = listed("/two:b") })
+	c.List(context.Background())
+	if ws, ok := c.Workspaces(); !ok || !slices.Equal(ws, []string{"/two"}) {
+		t.Errorf("after the next listing the workspaces are %q, %v, want /two", ws, ok)
+	}
+}
+
+// Whoever waits for the first listing to end shares it, goes on when it has
+// failed too, and stops waiting with their own context.
+func TestFirstEnded(t *testing.T) {
+	c := newClocked(t, failing("no answer"))
+	release := c.niwa.hold()
+	defer release()
+	c.tick()
+	<-c.niwa.entered
+	gone, leave := context.WithCancel(context.Background())
+	leave()
+	if c.FirstEnded(gone) {
+		t.Error("a wait that was given up says the first listing has ended")
+	}
+	ended := make(chan bool, 1)
+	go func() { ended <- c.FirstEnded(context.Background()) }()
+	select {
+	case <-ended:
+		t.Fatal("the wait ended before the listing did")
+	case <-time.After(50 * time.Millisecond):
+	}
+	release()
+	if !<-ended {
+		t.Error("the wait was given up, though its context goes on")
+	}
+	if !c.FirstEnded(gone) {
+		t.Error("once a listing has ended there's still a wait")
+	}
+	if lists, _ := c.niwa.counts(""); lists != 1 {
+		t.Errorf("niwa listed %d times, want once", lists)
+	}
+}
+
+// A workspace has to pass what `niwa workspace list`'s have to: a folder that
+// is a workspace, with an absolute root that holds no control character, each
+// once, and only so many.
+func TestWorkspacesAreChecked(t *testing.T) {
+	res := listed("/one:a")
+	for _, w := range []tasks.Workspace{
+		{Root: "relative", State: tasks.WorkspaceOK},
+		{Root: "", State: tasks.WorkspaceOK},
+		{Root: "/with\na line", State: tasks.WorkspaceOK},
+		{Root: "/one/", State: tasks.WorkspaceOK},
+		{Root: "/no-root", State: "root-missing"},
+		{Root: "/no-workspace", State: "not-a-workspace"},
+		{Root: "/locked", State: tasks.WorkspaceRootUnreadable},
+		{Root: "/refreshing", State: tasks.WorkspaceMidRefresh},
+		{Root: "/no-state"},
+		{Root: "/unread-sessions", State: tasks.WorkspaceSessionsUnreadable},
+		{Root: "/two/../two", State: tasks.WorkspaceOK},
+	} {
+		res.Workspaces = append(res.Workspaces, w)
+	}
+	c := newClocked(t, res)
+	c.List(context.Background())
+	if ws, ok := c.Workspaces(); !ok || !slices.Equal(ws, []string{"/one", "/unread-sessions", "/two"}) {
+		t.Errorf("the workspaces are %q, %v, want /one, /unread-sessions and /two", ws, ok)
+	}
+
+	many := listed()
+	for i := range niwarun.MaxWorkspaces + 1 {
+		many.Workspaces = append(many.Workspaces, tasks.Workspace{Root: fmt.Sprintf("/w%d", i), State: tasks.WorkspaceOK})
+	}
+	c.niwa.set(func() { c.niwa.result = many })
+	c.List(context.Background())
+	if ws, _ := c.Workspaces(); len(ws) != niwarun.MaxWorkspaces || ws[0] != "/w0" {
+		t.Errorf("of %d workspaces, %d are kept, want the first %d", len(many.Workspaces), len(ws), niwarun.MaxWorkspaces)
 	}
 }
 

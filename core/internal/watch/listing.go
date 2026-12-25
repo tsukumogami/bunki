@@ -58,6 +58,13 @@ type known struct {
 	byID      map[string]tasks.Task
 	bySession map[string]tasks.Task
 
+	// named are the workspaces of the last listing niwa itself gave, and
+	// naming is set once there has been one. Output that's no listing is
+	// answered from the session records, which name no workspace and so take
+	// none of these away.
+	named  []tasks.Workspace
+	naming bool
+
 	// failed is since when listings have failed, and why the last one did.
 	failed since
 
@@ -178,6 +185,9 @@ func (l *Loop) tookList(cur *run[Listing]) {
 	k.recent, k.at, k.stale = &cur.answer, l.now(), cur.began < l.list.acts
 
 	k.answered = true
+	if result.Mode == tasks.ModeListing {
+		k.named, k.naming = result.Workspaces, true
+	}
 	shown, kept := l.withUnread(*result)
 	for id, act := range k.unsure {
 		if act <= cur.began && !kept[id] {
@@ -371,15 +381,20 @@ func (l *Loop) find(ctx context.Context, in func(*known) (tasks.Task, bool)) (ta
 // is false when none has worked. A session niwa may have removed is still among
 // them.
 func (l *Loop) Tasks(ctx context.Context) ([]tasks.Task, bool) {
-	l.mu.Lock()
-	asked := l.list.last != nil
-	l.mu.Unlock()
-	if !asked {
-		l.list.get(ctx, false)
-	}
+	l.FirstEnded(ctx)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return slices.Clone(l.known.tasks), l.known.answered
+}
+
+// FirstEnded waits until the first listing has ended, whether it worked or not,
+// and is false when ctx ends first. Asked before any has begun, it begins the
+// one the first tick would. Once a listing has ended it never waits.
+func (l *Loop) FirstEnded(ctx context.Context) bool {
+	l.mu.Lock()
+	ended := l.list.last != nil
+	l.mu.Unlock()
+	return ended || l.list.get(ctx, false) != nil
 }
 
 // Want is told the ids of every session the held messages wait for. Each one that
@@ -403,12 +418,37 @@ func (l *Loop) Want(ids []string) {
 	l.missed = missed
 }
 
-// Workspaces are the ones niwa's last listing named, each with its state, and
-// whether there is such a listing. A niwa too old to list names none.
-func (l *Loop) Workspaces() ([]tasks.Workspace, bool) {
+// Workspaces are the roots of the workspaces in the last listing that worked,
+// in niwa's order, and whether there is such a listing. They don't age: while
+// listings fail, or niwa prints something that's no listing, they're the ones
+// of the last that was. A niwa too old to list names none.
+//
+// They pass the checks niwarun.Workspaces makes of `niwa workspace list`: a
+// folder that is a workspace, a root bunki goes by, each once, and no more than
+// niwarun.MaxWorkspaces. That command says ok of a workspace whose session
+// records can't be read, so the state this listing has for it counts too. niwa
+// lists sessions by resolved root, so one folder under two names is one root
+// here, and no file has to be looked at to tell.
+func (l *Loop) Workspaces() ([]string, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return slices.Clone(l.known.result.Workspaces), l.known.answered && l.known.result.Mode == tasks.ModeListing
+	if !l.known.naming {
+		return nil, false
+	}
+	var roots []string
+	seen := map[string]bool{}
+	for _, w := range l.known.named {
+		if len(roots) == niwarun.MaxWorkspaces {
+			break
+		}
+		root, ok := niwarun.CleanRoot(w.Root)
+		if !ok || seen[root] || w.State != tasks.WorkspaceOK && w.State != tasks.WorkspaceSessionsUnreadable {
+			continue
+		}
+		seen[root] = true
+		roots = append(roots, root)
+	}
+	return roots, true
 }
 
 // Started is told that niwa answered a start, whatever it answered.
