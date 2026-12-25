@@ -300,6 +300,13 @@ Until step 6 is merged, this step is built on top of its branch and its pull req
 - [ ] A record replaced by another under the same name gets another record id, and a start from the old one gets the latest window. So does one that got shorter while bunki-core wasn't running.
 - [ ] The code that places lines in an earlier part (bunki#345) moves with the rest: the route's `items_with_lines` is the same before and after the move, for every case its tests hold.
 - [ ] `api` holds no copy of the assembly code after the move.
+- [ ] A read of a conversation or of a closing message that began before a newer one of the same session never puts its answer over the newer one's. A test holds the older read up, moves the record, lets the newer read finish and then the older one.
+- [ ] A session that starts working again, or leaves the list, while its closing message is read gets none from that read.
+- [ ] Conversations are read by lookers of their own. While one hangs, the marks, the listing, the waits and the other sessions' conversations go on, the entry keeps the items it had, and bunki-core stops inside its limit with the read still out.
+- [ ] After a listing that failed, the conversation route still answers 503 with the reason `sessions-unreadable`, and 404 only when a listing was read without the session (bunki#362).
+- [ ] With no feed yet, nothing here runs outside tests, and the conversation route answers as it does today in every other case.
+
+Until step 6 is merged, this step is built on top of its branch and its pull request says so. The changes in the files named under "Needs review from" go in commits of their own, the last ones.
 
 **Dependencies**: Blocked by <<ISSUE:6>>
 
@@ -598,6 +605,7 @@ It takes the types of the feed's lines from step 15's `store.ts`.
 - [ ] Clicking between ten opened sessions, twice round, never draws an empty or loading conversation. One that grew meanwhile shows its new items within 1 second.
 - [ ] Text typed for one session is in its box after selecting two others and after going to the home view, and stays while three other sessions change. The fix for bunki#339 has the page keep each session's text above the conversation before this step. This step takes that over, and its tests pass unchanged.
 - [ ] Three faults of the message box that are older than step 4 are gone, each with a test. When Withdraw is told that the message is gone, the message leaves the box at once, not at the next list. A notice that a message was sent doesn't take the place of the warning on a handed-back one whose text is still in the box; the fix for bunki#339 did this already, and its test passes unchanged. Withdraw on a list older than what bunki-core holds says so when the message was already delivered, and when the message was handed back in the meantime its text comes with its warning.
+- [ ] `Kept.takeBack` asks bunki-core once for each message. When that asking fails or isn't made, the page asks again by itself, no faster than the next criterion allows, and the text goes into the box once only. `withText` moves out of `MessageBox.tsx` first, or the box and `kept.ts` import each other.
 - [ ] While a box stays open, a delivered or handed-back message whose take-out keeps failing isn't asked for again at every refresh. A test counts the requests; today none does, and removing the box's memory of the messages it dealt with fails no test.
 - [ ] A handed-back message survives the window closing before it was shown, and stands beside a held one without either replacing the other.
 - [ ] The test that said typed text is gone after going home says it's kept, as the PRD asks, which the fix for bunki#339 changes. No other check changes its meaning.
