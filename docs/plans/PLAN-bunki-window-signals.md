@@ -172,6 +172,8 @@ step 2 in a koto that can be tested against.
   that has been due the longest.
 - [ ] A question raised by a session that was made and linked into a shown tree a moment before
   is in the record within 2 seconds plus one more read, though no list held the session yet.
+- [ ] A workflow is made and moved to its next step while the steps read of its start still runs: the
+  record ends on the step it moved to, within 2 seconds of that read's end.
 - [ ] A listed session koto refused as unknown raises its first question: it's in the record within 2
   seconds with lines, and within 70 without.
 - [ ] A stopped session's wait on a question ends in the record within 2 seconds of the answer, and so
@@ -180,13 +182,15 @@ step 2 in a koto that can be tested against.
   made, start no koto. A question in a workspace no window shows starts none, and with no window
   open no line and no look does. The same number of
   lines of an unknown kind, or that aren't JSON, read no tree and no conversation more than 3
-  times, and each at least once after the last line.
+  times, and each at least once after the last line. 100 lines about sessions made read no
+  conversation more than 3 times.
 - [ ] A question raised, one answered and a step taken with no line are each in the record within
   70 seconds, with one read, of that tree or conversation. So is an answer given from a session no
   window shows, and one given from another shown tree, and a question raised with no line in a
   session that then takes a step with one.
-- [ ] A change with a line starts no second read at the next look, also when the line comes up to 10
-  seconds after the file moved. A folder that moved with no changed
+- [ ] A question or a step with a line starts no second read at the next look, also when the line
+  comes up to 10 seconds after the file moved. A question with no line, raised in a session that had
+  one with a line since the look before, is still found within 70 seconds. A folder that moved with no changed
   answer starts at most one read. This also holds on a store a released koto wrote, so the test
   fails when koto moves its files.
 - [ ] With a koto that has both parts, a changed answer with no line sets `late` in the `hearing`
@@ -239,7 +243,8 @@ record step 19, which does so for the step line.
 - [ ] When the cause goes, the words go once the questions and steps have been read again, with no
   restart, and a question raised in between shows.
 - [ ] With a koto that has both parts, a changed answer that no line told of adds "Some changes
-  reach bunki late. A session may be using an older koto." for 30 minutes. It doesn't show with a
+  reach bunki late. A session may be using an older koto, or fetching changes from another
+  computer." for 30 minutes. It doesn't show with a
   koto that has the first part alone, nor beside the words of the first two criteria.
 - [ ] With the pointer or the focus on a question, a permission card or the message box, a question
   that arrives above it, one that leaves, a wait line that goes, and these words appearing or going
@@ -264,7 +269,7 @@ step 3 stayed at zero, and for record step 21, which removes the page's own poll
 
 **Acceptance Criteria**:
 
-- [ ] The pull request names the day or days and gives the count, which is zero.
+- [ ] The pull request names the day or days and gives the count, which is zero, and links koto#1310.
 - [ ] With 20 sessions listed, 10 stopped and 5 of those waiting, two conversations open and two
   questions shown, ten minutes in which nothing changes start no koto and no niwa at all.
 - [ ] With an older koto the timers run as before this feature. They stop within 5 seconds of

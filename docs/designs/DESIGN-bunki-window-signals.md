@@ -244,9 +244,10 @@ trees and which open conversations it belongs to. It's rebuilt from each answer.
   tree. The answer brings the new list, so everything below the link is found with
   it.
 - **Any other session in no list** marks nothing. But the list may be on its way: a link made
-  a moment ago has set off a read that hasn't answered. So such a line is kept until
-  every questions read that was due or running when it came has answered, is compared
-  once more, and is dropped then. Past 4,096 kept lines the place counts as lost.
+  a moment ago, or a session made, has set off a read that hasn't answered. So such a
+  line is kept until every read that was due or running when it came has answered, of
+  questions for a `question` line and of steps for a `step` line. It's compared once more
+  and is dropped then. Past 4,096 kept lines the place counts as lost.
 - **A line bunki doesn't understand** marks everything of the kinds it may be about,
   and each thing is read for such a line at most once in 5 seconds.
 
@@ -307,12 +308,14 @@ never listed ends here.
    names. They place it with no file opened. An anchor of a session shown needs no link:
    its name places it.
 
-Nothing is opened and no program starts. A line that came since the look
-before accounts for a move of its own kind only: a `question` line for `decisions` and
-`aimed` of the session it was given in, a `step` line for the log. So a line about a step
-can't hide a question that had none. bunki waits 10 seconds for a late line. What's left
-marks one read, of the tree for a question and of the open conversation that has the
-session for a log. A session that can't be placed marks nothing.
+Nothing is opened and no program starts. `decisions` and `aimed` lead to the tree's
+questions, a log to the steps of the open conversation that has the session. bunki waits
+10 seconds after it saw the move, for a line that comes late and the read it sets off. If
+a read of that tree or conversation began after the file's change time, it has seen the
+change, and nothing more is needed. If none did, one is marked. So the net compares files
+with reads and not with lines: a line about something else, one that came before a second
+change, or one that was dropped can't hide a change. koto also moves a session's log for a
+link, which may cost one read of steps. A session that can't be placed marks nothing.
 
 On a made-up store, one pass of three looks a session took about 1.4 ms for 300
 sessions, 8 ms for 1,000 and 35 ms for 3,000. Once a minute, the largest is 0.06% of
@@ -350,9 +353,13 @@ another file, which the looker checks every fourth tick. The answer gives the fi
 and the version of its format. An answer without them comes from a koto that leaves no
 lines, and bunki is deaf with the cause `old_koto`; when none can be started the cause is
 `no_koto`. The version also says whether the second part is there. That it goes up with
-that part is assumed, and is to be said on koto#1310. A run that fails is tried again every
-5 seconds, so that bunki hears within 5 seconds of koto being back. That's one quick
-command, and only while deaf.
+that part is assumed, and is to be said on koto#1310. A koto that refuses the command is
+`old_koto` too, and is asked again only when the program changes. Any other failure is
+`no_koto` and is tried again every 5 seconds, so that bunki hears within 5 seconds of koto
+being back. That's one quick command, and only while deaf.
+
+The place is taken only when it's a clean absolute path inside the koto home whose
+sessions folder the same answer gives. Any other is the cause `place`.
 
 The file is checked from its stat at each look: a regular file, of this person,
 written by nobody else. Anything else that exists there, or one that can't be opened,
@@ -365,7 +372,9 @@ questions and steps shown, and takes the words away once they've answered.
 The third case isn't deafness. When a read the net asked for gives a **changed**
 answer, some koto changed the store without a line. The entry then says `late` for 30
 minutes from the last such answer, if the koto bunki runs has the second part. Before
-that a fetched record looks just the same, so nothing is said.
+that, moves and imports by a current koto leave no line either. A change that a mere read
+fetched from a shared store never has one, and bunki can't tell it from an older koto's.
+So the sentence names both.
 
 #### Alternatives Considered
 
@@ -412,7 +421,8 @@ behind it.**
 A change in koto's store appends one line to one file. Within 250 ms bunki-core sees the
 file moved, reads the line, finds the session in the list koto's last answer gave, and
 asks koto about that tree or that conversation. The record commits a changed answer to
-every window. A line about anything no window shows starts nothing.
+every window. A line about anything no window shows starts nothing, but for
+a session just made, which may belong to an open conversation.
 
 Once a minute, a pass over change times finds what no line told of. With an older koto,
 or a file it can't use, bunki asks on the timers it has today and the window says that
@@ -458,7 +468,7 @@ niwa's files -- looks -- listing, lineage --> record -- feed -- page <--+
 | `core/internal/fsread` | a read of new lines that follows no link, doesn't block, checks the opened file's kind, owner and mode and returns its identity; a listing of a folder's names that follows no link |
 | `core/internal/kotolines` (new) | the shared file: place, checks, reading on, lines to values. All of the assumed shape is here. Starts nothing |
 | `core/internal/watch/lines.go` (new) | the index, the table, kept lines, the pace of reads |
-| `core/internal/watch/net.go` (new) | the comparison: what moved, what a line accounts for, what's left |
+| `core/internal/watch/net.go` (new) | the comparison: what moved, and what no read has seen since |
 | `core/internal/watch/koto.go` | `lookKoto` gains the pass over koto's sessions once a minute; needs and steps gain due flags beside their cycles |
 | `core/internal/needs`, `pagedata` | `sessions` from koto's answer, kept in bunki-core and never sent to the page |
 | `core/internal/store` | the `hearing` entry, its origins and its schema |
@@ -498,8 +508,9 @@ lost); a session given by name and id; no text of a question or an answer; a lin
 after its change is on disk and before the command returns; no line from a read, one that
 fetches included; a failed line never fails the command; readable by its owner alone and
 never sent to a shared store; the place and the format's version in `koto session dir
---json`, and promised in `docs/STABILITY.md`. The cap isn't in koto#1310 yet and is to be
-said there, as is a question carried up.
+--json`, and promised in `docs/STABILITY.md`. Four things aren't in koto#1310 yet and
+are to be settled there before the code that needs them: the cap, a question carried up, how
+a line is written down (JSON is assumed), and that the version rises with the second part.
 
 **The reader's rule.** The reader keeps the file's identity, size, its place and the last
 line it read there.
@@ -585,7 +596,7 @@ which a window shows: that tree is read, and the answer lists the new session. A
 it raises while that read runs is kept, placed by the answer, and read.
 
 *A deaf spell.* Someone puts an older koto in place. Within 5 seconds the looker finds
-another file, the version is too old, the timers start and the page says so. When a newer
+another file, its answer has no place for lines, the timers start and the page says so. When a newer
 koto is back, bunki-core takes the file's end, reads what's shown, stops the timers and
 clears the words.
 
@@ -647,7 +658,7 @@ surfaces are a file that several programs append to and bunki reads, and a listi
 in koto's folder.
 
 **Lines are untrusted text.** Any program of this person can append to the file. bunki
-compares the names, ids and folders in a line with ones it already holds, and does nothing
+compares the names and ids in a line with ones it already holds, and does nothing
 else with them: none reaches the page, a log, a path or a command's arguments. A line it
 can't read only causes reads. A forged line can make bunki ask koto something it would ask
 anyway, up to once in 2 seconds for a thing, more often than the timers do. It can't change

@@ -124,7 +124,7 @@ Words used below:
 - **The four kinds**: questions waiting on the person; the wait declared by a
   stopped session, or by the session that raised a shown question; a session's
   mode, which the window shows only through what it says under a stopped session
-  with nothing armed; and the workflow steps of an open conversation.
+  with nothing armed, that is with nothing declared that will wake it; and the workflow steps of an open conversation.
 - **Shown**: in a window that's open, minimised or hidden windows included. With
   no window open bunki reads none of the four kinds, as today.
 - **On this computer**: made by a command that ran on the computer bunki runs on.
@@ -160,7 +160,9 @@ Words used below:
   change to something after a quiet spell is asked about at once. Further changes
   to the same thing are gathered, and asked about no sooner than 2 seconds after
   the last read of it began, so a change in the middle of a burst may take 2
-  seconds longer. R2 and R3 hold whether bunki hears or not, but for a wait on a
+  seconds longer. A workflow started within 5 seconds of another session being made
+  may show up to 5 seconds later, since a line about a new session doesn't say whose
+  it is. R2 and R3 hold whether bunki hears or not, but for a wait on a
   question: its end is known from the question, so while bunki isn't hearing it
   follows the question on the record's timers.
 - **R6. Changes made by time alone** follow the record's own rules: a mode that
@@ -209,8 +211,9 @@ Words used below:
   but for a koto that can't be started, where today's words for that stay. In
   (c) those parts stay as they are and the window adds, for 30 minutes after the
   last such change, "Some changes reach bunki late. A session may be using an
-  older koto." It does so only while the koto bunki runs has koto's second part,
-  since before that a record fetched from a shared store looks the same. While (a)
+  older koto, or fetching changes from another computer." The two look alike from
+  here. It does so only while the koto bunki runs has koto's second part, since
+  before that moves and imports by a current koto leave no line either. While (a)
   or (b) holds, their words show and (c)'s don't. No other part of the window says
   anything, and what was last read stays.
 - **R13. It works as it did before.** While it isn't hearing, bunki asks for
@@ -246,8 +249,9 @@ assumes until that's settled.
   or removed gives child and parent, and so does one for a session that moves in
   its tree with no link. In a first part koto does so for questions, steps, and
   sessions made, linked, moved in their tree and removed. In a second it does for
-  moves of a session between stores, imports and records pulled from a shared
-  store. A line that can't be written never fails the command.
+  moves of a session between stores, imports and records that a command which
+  writes pulled from a shared store. One that a mere read pulled leaves none; R8's
+  look finds those. A line that can't be written never fails the command.
 - **R18. What a reader can rely on.** koto tells a program where the file is and
   which version its format has, and from that a reader knows which of the two parts
   are there. koto's list of stable surfaces promises both. A line never holds what a
@@ -341,8 +345,8 @@ one records how long the read took.
   none of the four kinds is read either, whatever lines come.
 - [ ] AC7 (R8). In AC6's set-up, a question raised, one answered and a step taken
   with no line each show within 70 seconds while koto answers at once, and koto's
-  log shows one read, of that tree or that conversation. A change with a line
-  starts no second read at the next look. A file that moved with no changed answer
+  log shows one read, of that tree or that conversation. A question or a
+  step with a line starts no second read at the next look. A file that moved with no changed answer
   starts at most one read, and shows no words.
 - [ ] AC8 (R9, R26). With 100 lines in 10 seconds about sessions no window shows,
   none of them about a session made, koto isn't started. With two workspaces and a window on one of them, a question
@@ -393,8 +397,8 @@ one records how long the read took.
   gets the new answer. A command that only reads leaves no line. With the file
   unwritable each command gives the same answer and exit code, with one warning on
   its error output. For the second part
-  the same holds for a move between stores, an import and a record fetched from a
-  shared store.
+  the same holds for a move between stores, an import and a record that a command
+  which writes fetched from a shared store.
 - [ ] AC17 (R18). koto's own output gives the file's place and its format's
   version, that version tells the two parts apart, and koto's list of stable surfaces
   promises both. The file can be read and written by its owner
