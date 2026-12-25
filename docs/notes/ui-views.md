@@ -147,9 +147,11 @@ connection to bunki-core is lost, or a session that has just started hasn't
 answered yet, the band shows no tree but those with an ask that was open then,
 and only that ask, even once it's closed (`useShownTrees`). An open ask the
 last read didn't check says "bunki couldn't check this ask again. This is what
-it said last." Only a whole read without it takes it away. The poller also
-keeps a content once read when a later answer has none to give, as just after
-bunki-core restarted.
+it said last." Only a whole read without it takes it away. An answer marked
+`family_unread`, from a koto too old to list the whole family, counts as whole
+here: such a koto never gives a better one, so a settled ask would otherwise
+never leave. The poller also keeps a content once read when a later answer has
+none to give, as just after bunki-core restarted.
 
 Its buttons are behind the permission card's guard (`CardPlace` with
 `everyButton`): for 700 ms after any of them appears or moves, a press does

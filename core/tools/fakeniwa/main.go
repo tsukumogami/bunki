@@ -48,8 +48,8 @@
 // way, from content.stdout.txt and the other content.-prefixed files, or, when
 // a folder content-at/<key> is beside it, from the plain files in that folder,
 // <key> being the last argument, a need's identity, with its slash written as
-// a plus sign. With no stdout.txt there it refuses as koto does a need it
-// holds no content for: exit 2 and {"code":"decision_not_found"} on standard
+// a plus sign. With no stdout.txt and no exit.txt there it refuses as koto does
+// a need it holds no content for: exit 2 and {"code":"decision_not_found"} on standard
 // output, after any sleep.txt wait.
 //
 // As koto, a `wait show ...` run answers the wait read the same way, from

@@ -28,9 +28,11 @@ const maxCommand = 1024
 // doesn't know it can't show the content properly.
 const mustPrefix = "must_"
 
-// contentFields is the part of a need's content the page is given. The keys
-// read are in contentKeys. question is the whole composed text, context and
-// problem and closing question in one, and ask the closing question alone.
+// contentFields is the part of a need's content the page is given, but for its
+// command: parseContent takes that from the raw object, so one of another type
+// is withheld rather than making the whole content not_shown. question is the
+// whole composed text, context and problem and closing question in one, and ask
+// the closing question alone.
 type contentFields struct {
 	Context  *string          `json:"context"`
 	Problem  *string          `json:"problem"`
