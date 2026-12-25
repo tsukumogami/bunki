@@ -616,7 +616,7 @@ func TestFirstEnded(t *testing.T) {
 // once, and only so many.
 func TestWorkspacesAreChecked(t *testing.T) {
 	res := listed("/one:a")
-	for _, w := range []tasks.Workspace{
+	res.Workspaces = append(res.Workspaces, []tasks.Workspace{
 		{Root: "relative", State: tasks.WorkspaceOK},
 		{Root: "", State: tasks.WorkspaceOK},
 		{Root: "/with\na line", State: tasks.WorkspaceOK},
@@ -628,9 +628,7 @@ func TestWorkspacesAreChecked(t *testing.T) {
 		{Root: "/no-state"},
 		{Root: "/unread-sessions", State: tasks.WorkspaceSessionsUnreadable},
 		{Root: "/two/../two", State: tasks.WorkspaceOK},
-	} {
-		res.Workspaces = append(res.Workspaces, w)
-	}
+	}...)
 	c := newClocked(t, res)
 	c.List(context.Background())
 	if ws, ok := c.Workspaces(); !ok || !slices.Equal(ws, []string{"/one", "/unread-sessions", "/two"}) {
