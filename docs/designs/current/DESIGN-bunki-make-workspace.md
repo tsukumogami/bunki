@@ -296,10 +296,10 @@ directory as the fallback. Either the core or the page could compute it.
 
 #### Chosen: the core works out the parent; the page adds the name
 
-`GET /api/makes` answers `default_parent`, computed from the same
-`niwarun.Workspaces` answer `GET /api/workspaces` uses (parents of `ok`
-rows, most rows first, then byte order), else the home directory from the
-environment. The page shows `<default_parent>/<name>` and follows the name
+`GET /api/makes` answers `default_parent`, computed from the workspaces of
+niwa's last session listing (`watch.Loop.Workspaces`: the parents that are
+still folders, most workspaces first, then byte order), else the home directory
+from the environment. The page shows `<default_parent>/<name>` and follows the name
 until the person edits the folder.
 
 #### Alternatives Considered

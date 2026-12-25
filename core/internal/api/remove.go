@@ -41,7 +41,7 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
 	}
-	task, ok := s.findTask(w, r)
+	task, ok := s.findToAct(w, r)
 	if !ok {
 		return
 	}
@@ -105,17 +105,17 @@ func (s *Server) claimRemoval(id string) bool {
 }
 
 // endRemoval settles a removal of task id once niwa has answered, before the
-// answer is written: the id is released whatever the outcome, the task-list
-// read in flight is detached, so the next list request starts a read of its
-// own rather than joining one that began before the removal ended, and on
-// removed the memory-only gone entry for the id is dropped. A message held
+// answer is written: the watch loop is told, so that no listing begun before
+// the removal ended says what's there now and a removed session is gone from
+// every lookup, the id is released whatever the outcome, and on removed the
+// memory-only gone entry for the id is dropped. A message held
 // for the id is left alone: once the session isn't listed, addHeld shows it
 // under held_elsewhere.
 func (s *Server) endRemoval(id string, answer niwarun.Answer) {
+	s.watch.RemovalEnded(id, answer.Outcome)
 	s.mu.Lock()
 	delete(s.removing, id)
 	s.mu.Unlock()
-	s.dropReads()
 	if answer.Outcome == niwarun.Removed {
 		s.goneMu.Lock()
 		delete(s.gone, id)

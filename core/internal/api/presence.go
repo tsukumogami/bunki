@@ -4,6 +4,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"slices"
+	"sync"
+
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
 // maxPresenceBody bounds a presence word's body: a workspace root, a task
@@ -41,22 +46,27 @@ func (s *Server) SetPresence(p Presence) {
 
 // presenceWord takes the page's word on whether the owner is in a task:
 // {"workspace": <root>, "task": <id or null>, "state": "present" | "away" |
-// "left"}. A present names a task. The workspace must be one niwa lists
-// and the task one the last task list, at most RecentList old, or a new one
-// holds in that workspace; both
+// "left"}. A present names a task. The workspace must be, character for
+// character, the root of one niwa's last listing vouches for
+// (watch.Loop.Workspaces), and the task one bunki knows in that workspace; both
 // are checked before the word is recorded, so nothing the page made up
-// reaches koto. The one exception is a left or away naming the task the
-// workspace's lease is held on: it is let through after the task has
-// dropped off the listing, since all it can lead to is the release of a
-// lease already held, and refusing it would leave that lease to lapse. The
-// answer is {"lease": "held" | "pending" | "failed" | "none"}, the lease's
-// last known outcome, at once.
+// reaches koto. Neither check runs niwa, but for a task bunki doesn't know,
+// which gets a fresh listing. Before the first listing no workspace is known,
+// and the word is refused as unreadable; the page says it again. While niwa
+// fails, both checks go by its last listing, however old: a word can only take
+// or release a lease of 120 seconds. The one
+// exception is a left or away naming the task the workspace's lease is held
+// on: it is let through after the task has dropped off the listing, since all
+// it can lead to is the release of a lease already held, and refusing it would
+// leave that lease to lapse. The answer is {"lease": "held" | "pending" |
+// "failed" | "none"}, the lease's last known outcome, at once.
 //
 // The holder of the requests of the sessions bunki runs (Hosted) hears every
 // word that names a task: the conversation is open until the page says left,
 // so a window that lost the focus still has it open. It hears it before the
-// checks. They read niwa's listings, which can take longer than a request
-// waits for its conversation to open, and a slow present could then land after
+// checks. They refuse every word until niwa has answered once, and a task bunki
+// doesn't know waits for a listing, which can take longer than a request
+// waits for its conversation to open; a slow present could then land after
 // the left that followed it. All a word can do there is keep a request on
 // screen or let it run out; an answer has checks of its own.
 func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
@@ -85,21 +95,27 @@ func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	listed, err := s.starting.Niwa.Workspaces(r.Context())
-	if err != nil {
-		if r.Context().Err() == nil {
-			writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonWorkspacesUnread})
+	// Both checks go by one lookup, so a word has niwa list once at most.
+	look := sync.OnceValues(func() (tasks.Task, watch.Found) {
+		return s.watch.ForAct(r.Context(), *body.Task)
+	})
+	roots, ok := s.watch.Workspaces()
+	if ok && body.Task != nil && !slices.Contains(roots, body.Workspace) {
+		// A session just started in a workspace just made is in no listing yet.
+		// Looking for it has niwa list both; one bunki knows runs nothing.
+		_, found := look()
+		if found == watch.NotYet {
+			return
 		}
+		roots, ok = s.watch.Workspaces()
+		// While niwa fails, nobody can say whether there's such a workspace.
+		ok = ok && found != watch.ListingFailed
+	}
+	if !ok {
+		writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonWorkspacesUnread})
 		return
 	}
-	known := false
-	for _, ws := range listed {
-		if ws.Root == body.Workspace {
-			known = true
-			break
-		}
-	}
-	if !known {
+	if !slices.Contains(roots, body.Workspace) {
 		writeStatus(w, http.StatusNotFound, map[string]string{"reason": reasonNoWorkspace})
 		return
 	}
@@ -111,23 +127,15 @@ func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]string{"lease": s.presence.Record(body.Workspace, task, body.State)})
 			return
 		}
-		found, _, unread, ok := s.listFrom(r.Context(), s.lookupRead(r.Context()))
-		if !ok {
-			// The request ended before the list was read.
+		t, found := look()
+		switch {
+		case found == watch.NotYet:
+			// The request ended before niwa answered.
 			return
-		}
-		held := false
-		for _, t := range found {
-			if t.Entry.ID == task && t.Entry.WorkspaceRoot == body.Workspace {
-				held = true
-				break
-			}
-		}
-		if !held {
-			if unread {
-				writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonTasksUnread})
-				return
-			}
+		case found == watch.ListingFailed:
+			writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonTasksUnread})
+			return
+		case found != watch.Listed || t.Entry.WorkspaceRoot != body.Workspace:
 			writeStatus(w, http.StatusNotFound, map[string]string{"reason": reasonNoTask})
 			return
 		}

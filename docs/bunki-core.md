@@ -72,7 +72,8 @@ more than 1 MiB.
 Every refusal reads as a sentence for niwa's reason word, with niwa's own
 detail under it. Once niwa says a session can't take messages any more (it no
 longer knows the session, or its harness entry, instance or conversation
-record is gone), the page stops offering to send to it until bunki restarts.
+record is gone), the page stops offering to send to it until niwa lists it
+under another session id, as after a resume in a terminal, or bunki restarts.
 
 If the page loses its connection to bunki, it says "Lost connection to
 bunki.", shows every session as Unknown, and starts or sends nothing until
@@ -101,6 +102,13 @@ It reads niwa's session and workspace listings, the agent's own conversation
 record, Claude Code's status records for its processes and jobs, its list of
 installed plugins, and the settings that say which plugins a workspace's
 sessions load.
+
+It asks niwa for the sessions, and for which session started which, when
+something about them changes, whether or not a page is open. To notice that, it
+looks once a second at the folders niwa keeps its session records in and at
+Claude Code's status records. With no change it asks once a minute, and while a
+page is open it also asks each time the page refreshes its list, every 5
+seconds. When niwa fails to list the sessions, it's asked again 5 seconds later.
 
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block

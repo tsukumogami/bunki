@@ -41,16 +41,26 @@ func (s *Server) SetHeld(st *held.Store) {
 	s.held = st
 }
 
-// NoteSent is told that niwa took a held message, or may have: the next
-// lookup lists sessions again, as after a message sent from the page.
-func (s *Server) NoteSent() { s.markStale() }
+// NoteSent is told that niwa took a held message, or may have: sessions are
+// listed again, as after a message sent from the page.
+func (s *Server) NoteSent() { s.watch.Sent() }
 
 // Tasks is the task list for bunki-core's own loops, the held messages' and
-// the presence leases', which look their tasks up as often as every second:
-// the read a lookup uses (lookupRead), so neither adds listings of its own
-// while a page is refreshing. It returns false when ctx ended first.
+// the presence leases', which look their tasks up as often as every second. It
+// waits for niwa only until the first listing has ended, and is false when none
+// has worked. A waiting message's session that isn't in it sets off
+// one listing, and the ones that run anyway do after that.
 func (s *Server) Tasks(ctx context.Context) ([]tasks.Task, bool) {
-	found, _, _, ok := s.listFrom(ctx, s.lookupRead(ctx))
+	found, ok := s.watch.Tasks(ctx)
+	if s.held != nil {
+		var ids []string
+		for id, m := range s.held.All() {
+			if m.State == pagedata.HeldWaiting {
+				ids = append(ids, id)
+			}
+		}
+		s.watch.Want(ids)
+	}
 	return found, ok
 }
 

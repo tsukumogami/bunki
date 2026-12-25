@@ -337,7 +337,7 @@ func TestRemovalAnswerIsFollowedByAFreshListRead(t *testing.T) {
 	r := &remover{answer: niwarun.Answer{Outcome: niwarun.Removed}, hold: make(chan struct{}), entered: make(chan struct{})}
 	srv := removeServer(src, r)
 	joined := make(chan struct{}, 10)
-	srv.joined = func() { joined <- struct{}{} }
+	srv.watch.Joined = func() { joined <- struct{}{} }
 	h := srv.Handler()
 	ctx := context.Background()
 

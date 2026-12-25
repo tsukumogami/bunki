@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 
@@ -98,37 +100,103 @@ func (s *Server) makesState(w http.ResponseWriter, r *http.Request) {
 			doc.Records = st.Records
 		}
 	}
-	doc.DefaultParent = s.defaultParent(r, doc.Current != nil)
+	parent, ok := s.defaultParent(r.Context(), doc.Current != nil)
+	if !ok {
+		// The request ended before niwa answered.
+		return
+	}
+	doc.DefaultParent = parent
 	writeJSON(w, doc)
 }
 
+// parentWait is how long the default folder's request waits for a look at the
+// folders on disk. One on a volume that doesn't answer isn't offered.
+const parentWait = 2 * time.Second
+
 // defaultParent is the folder a new workspace's folder goes in by default:
-// the parent shared by the most workspaces niwa lists as ok, ties broken by
-// byte order, else the home directory. While a run is live the page polls
-// every second, so the last answer is given again rather than run niwa.
-func (s *Server) defaultParent(r *http.Request, live bool) string {
+// the parent shared by the most workspaces of niwa's last listing
+// (watch.Loop.Workspaces), ties broken by byte order, else the home directory.
+// The form asks once, so before the first listing has ended this waits for it,
+// and is false when ctx ends first; after that it never waits for niwa. The
+// listing may be older than what's on disk, so a parent that's no folder any
+// more isn't offered, and a workspace made a moment ago counts once the listing
+// its make sets off is in. While a run is live the last answer is given again,
+// so the folder doesn't change under the form.
+func (s *Server) defaultParent(ctx context.Context, live bool) (string, bool) {
 	s.parentMu.Lock()
-	defer s.parentMu.Unlock()
+	s.parentAsks++
+	ask := s.parentAsks
 	if live && s.parent != "" {
-		return s.parent
+		s.parentAsk = ask
+		defer s.parentMu.Unlock()
+		return s.parent, true
 	}
-	var found []niwarun.Workspace
+	s.parentMu.Unlock()
+
+	parent := s.starting.Home
 	if state, _ := s.notReady(); state == "" {
-		if ws, err := s.starting.Niwa.Workspaces(r.Context()); err == nil {
-			found = ws
+		if !s.watch.FirstEnded(ctx) {
+			return "", false
+		}
+		roots, _ := s.watch.Workspaces()
+		parent = DefaultParent(s.inFolders(ctx, roots), parent)
+		if ctx.Err() != nil {
+			return "", false
 		}
 	}
-	s.parent = DefaultParent(found, s.starting.Home)
-	return s.parent
+
+	// A request that asked later may have been answered meanwhile, or a run
+	// begun; their answer stands.
+	s.parentMu.Lock()
+	defer s.parentMu.Unlock()
+	if s.parent == "" || !live && ask > s.parentAsk {
+		s.parent = parent
+	}
+	s.parentAsk = max(s.parentAsk, ask)
+	return s.parent, true
 }
 
-// DefaultParent is the parent shared by the most of found's roots, the
-// first in byte order on a tie, or home when found is empty. found holds
-// only ok workspaces: niwarun.Workspaces leaves the others out.
-func DefaultParent(found []niwarun.Workspace, home string) string {
+// inFolders are the roots whose parent is a folder, as far as a look at each
+// tells inside parentWait and before ctx ends.
+func (s *Server) inFolders(ctx context.Context, roots []string) []string {
+	type look struct {
+		parent string
+		isDir  bool
+	}
+	isDir := map[string]bool{}
+	for _, root := range roots {
+		isDir[filepath.Dir(root)] = false
+	}
+	// There's room for every look, so one that ends late isn't held up.
+	looks := make(chan look, len(isDir))
+	for _, parent := range slices.Collect(maps.Keys(isDir)) {
+		go func() {
+			info, err := s.lookAt(parent)
+			looks <- look{parent, err == nil && info.IsDir()}
+		}()
+	}
+	late := time.NewTimer(parentWait)
+	defer late.Stop()
+	waiting := true
+	for left := len(isDir); waiting && left > 0; left-- {
+		select {
+		case l := <-looks:
+			isDir[l.parent] = l.isDir
+		case <-late.C:
+			waiting = false
+		case <-ctx.Done():
+			waiting = false
+		}
+	}
+	return slices.DeleteFunc(roots, func(root string) bool { return !isDir[filepath.Dir(root)] })
+}
+
+// DefaultParent is the parent shared by the most of roots, the first in byte
+// order on a tie, or home when there are none.
+func DefaultParent(roots []string, home string) string {
 	counts := map[string]int{}
-	for _, ws := range found {
-		counts[filepath.Dir(ws.Root)]++
+	for _, root := range roots {
+		counts[filepath.Dir(root)]++
 	}
 	if len(counts) == 0 {
 		return home

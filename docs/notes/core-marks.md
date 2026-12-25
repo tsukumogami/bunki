@@ -149,8 +149,8 @@ check has planted cases.
 
 A task niwa refused a message to with `unknown-target`,
 `job-entry-gone`, `instance-gone` or `transcript-gone` (a send or a held
-delivery) is listed with `can_message: false` and the reason's sentence; that
-is kept in memory only, so the data directory still holds just `lock`,
+delivery) is listed with `can_message: false` and the reason's sentence until
+niwa lists it with another session id; that is kept in memory only, so the data directory still holds just `lock`,
 `held/`, `makes/`, `plugin/` and `hook-path`, and `hook.sock` while
 bunki-core runs (and `copy-id` and `sessions/` once bunki-core opens the
 session manager, [below](core-own-sessions.md#the-session-manager)). The page then shows that reason in place of the task's
