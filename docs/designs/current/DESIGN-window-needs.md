@@ -26,8 +26,8 @@ rationale: |
   store it can't read from a session with no records. A route per top
   session mirrors the steps read, whose guard work is known, and keeps every
   koto argument a validated value. Working out items in one pure function on
-  the page keeps the tree rule in one place. Batched koto reads, cached
-  answers, a server-side tree rule and matching dialog text against need
+  the page keeps the tree rule in one place. Batched koto reads, caching every
+  answer, a server-side tree rule and matching dialog text against need
   text were rejected: each either adds a second source of truth, lets a
   stale read stand in for a failed one, or infers needs from prose.
 upstream: docs/prds/PRD-window-needs.md
@@ -253,15 +253,15 @@ apart from `StepSlots`, shared by every window. A request that finds both
 slots taken answers 503 at once, as the steps route does. Requests for one
 anchor share a single koto run and its answer, so windows on one workspace
 cost no more than one. The answer of a read that took under 3 seconds isn't
-kept once it's answered.
+kept once it's answered, unless the read waited in line (below).
 
 koto's read slows down as its store grows, so a read may take up to 30 seconds
 (bunki#358). After 3 its requests get 202, still reading, and the read goes on.
 Its answer is kept for the next request: every one gets it for 8 seconds after
 the read ended, in which koto isn't run for that tree, and the first one gets
 it up to 2 minutes later. A tree that found both slots taken also waits in line,
-and bunki-core starts its read itself when a slot frees, so slow or failing
-reads don't keep another tree from being read.
+and bunki-core starts its read itself when a slot frees and keeps its answer the
+same way, so slow or failing reads don't keep another tree from being read.
 
 The PRD's target for one read is 0.5 seconds at 1,000 sessions, which the
 demo measures. At that rate 20 trees fit one cycle over two slots. On a 503
@@ -292,8 +292,8 @@ with items, the "Turn ended" list, the count and the read state (reading,
 some can't be read, some still being read, some maybe out of date, all
 read). The state stays reading until each
 workspace root's lineage has answered once (as the band's `settled` hold
-does today) and every top session then named has had a needs answer, so
-reads don't fan out per task before lineage places them. `waitsOnPerson` is removed. `Band.tsx` draws
+does today) and every top session then named has had a needs answer or turned
+out slow, so reads don't fan out per task before lineage places them. `waitsOnPerson` is removed. `Band.tsx` draws
 the trees, the items and "Turn ended". `Home.tsx` draws the same object, so
 the two can't disagree.
 
@@ -392,7 +392,9 @@ first adds it, and the other adopts it.
   `touchesBunki` stay in `permreq`, which calls `shown`.
 - `core/internal/api/needs.go`: the route, `NeedsSlots = 2` with 503 at once
   when both are taken, single-flight per anchor, and cancellation in the
-  shutdown like the steps reads.
+  shutdown like the steps reads. A slow read's 202, kept answer and line are
+  Decision 4's, in `shared.go`; both the 202 and the 503 renew the names of the
+  tree's last raisers.
 - `core/internal/transcript/dialogtags.go` (new): `DialogTags(task)` reads
   backward to the last non-sidechain assistant line, decodes only an
   `AskUserQuestion` input of at most 64 KiB, and returns at most 16 tags that

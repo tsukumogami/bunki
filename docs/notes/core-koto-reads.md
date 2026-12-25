@@ -81,7 +81,7 @@ its pattern), or a raiser name holding any character `shown.Show` would
 escape, or a newline or tab (`shown.Plain`, the same check the steps read
 holds ids and states to), makes the answer `unreadable`. An anchor has at most one koto read at a
 time, shared by every request made while it runs, and the answer of a read
-that took under 3 seconds isn't kept. At most two needs reads start koto at once (`NeedsSlots` in
+that took under 3 seconds isn't kept, unless it waited in line (below). At most two needs reads start koto at once (`NeedsSlots` in
 `core/internal/api/needs.go`), counted apart from `StepSlots`, the two
 routes each one `sharedReads` (`core/internal/api/shared.go`); a read that
 finds both taken answers 503 at once.

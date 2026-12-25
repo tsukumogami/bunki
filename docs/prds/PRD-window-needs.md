@@ -431,8 +431,8 @@ read the window says so instead of showing an empty list.
   below a top session drop now: the session above them reads them, not the
   person.
 - **A failed read is shown per tree.** Failing the whole band on one tree's
-  failure would hide needs that read fine. Each tree says it can't be read,
-  and the count says some can't.
+  failure would hide needs that read fine. Each tree with an item says it can't
+  be read, and the count ends "· incomplete".
 - **koto changes its read, bunki doesn't guess.** Today koto answers an
   unreadable store and a session with no records the same way. bunki could
   look at koto's store on disk to tell them apart, but that ties bunki to

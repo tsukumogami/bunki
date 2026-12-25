@@ -56,8 +56,8 @@ export function treeLines(tree: BandTree): string[] {
   return lines;
 }
 
-// countEnding is what follows the count, or stands in its place when there's
-// none, and why the sentence it's short for; neither while every tree is read.
+// countEnding is what follows the count, and in why the sentence that ending is
+// short for. There's neither when every tree is read or before the first answers.
 export function countEnding({ state }: NeedsBand): { ending: string; why?: string } {
   return state === "read" || state === "reading" ? { ending: "" } : { ending: ` · ${TROUBLES[state].ending}`, why: TROUBLES[state].why };
 }

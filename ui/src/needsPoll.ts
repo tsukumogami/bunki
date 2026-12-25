@@ -235,8 +235,8 @@ export class NeedsPoller {
     }
     if (!r.ok && (r.reason === "busy" || r.reason === "reading")) {
       const last = this.answers.get(id);
-      // The core had no slot free: nothing was read, so nothing changes.
-      // It's asked again once this cycle, and otherwise next cycle.
+      // No answer yet. A cycle's first busy one is asked again and changes
+      // nothing; any other leaves it reading, or slow once its last is old.
       if (r.reason === "busy" && !top.retried) {
         top.retried = true;
         top.retry = this.clock.set(() => {

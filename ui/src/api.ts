@@ -40,7 +40,7 @@ async function readOrBusy<T>(
 }
 
 // readTimed is readOrBusy, but a read cut off by its own timer answers
-// timeout rather than failed.
+// timeout rather than failed, as does a 202: the core is still at the read.
 async function readTimed<T>(
   fetchFn: Fetch,
   path: string,
@@ -70,6 +70,9 @@ async function readTimed<T>(
     }
     if (busy && resp.status === 503) {
       return { ok: false, reason: "busy" };
+    }
+    if (resp.status === 202) {
+      return { ok: false, reason: "timeout" };
     }
     if (!resp.ok) {
       return { ok: false, reason: "failed" };
@@ -174,14 +177,8 @@ export function needsPath(id: string): string {
 
 // getNeeds reads the open needs of a top session's tree.
 export async function getNeeds(fetchFn: Fetch, id: string): Promise<NeedsResult> {
-  let reading = false;
-  const noting: Fetch = async (input, init) => {
-    const resp = await fetchFn(input, init);
-    reading = resp.status === 202;
-    return resp;
-  };
-  const r = await readTimed<Needs>(noting, needsPath(id), "bunki.needs/v1", FETCH_TIMEOUT_MS, true);
-  return reading || (!r.ok && r.reason === "timeout") ? { ok: false, reason: "reading" } : r;
+  const r = await readTimed<Needs>(fetchFn, needsPath(id), "bunki.needs/v1", FETCH_TIMEOUT_MS, true);
+  return r.ok || r.reason !== "timeout" ? r : { ok: false, reason: "reading" };
 }
 
 // WaitResult is a wait read's result. busy means every one of the core's
