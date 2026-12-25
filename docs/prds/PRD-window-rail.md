@@ -11,7 +11,8 @@ goals: |
   sessions at once, one line each, and reaches every question from one count
   that never hides a failed read. The list folds and unfolds from one spot, the
   window reads well in light and dark, and it opens again as it was left.
-upstream: docs/briefs/BRIEF-window-rail.md
+absorbed:
+  - docs/briefs/BRIEF-window-rail.md
 ---
 
 # PRD: a window that reads at a glance
@@ -19,6 +20,22 @@ upstream: docs/briefs/BRIEF-window-rail.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-window-rail](docs/briefs/BRIEF-window-rail.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+**Why this feature.** A person with twenty sessions looks at bunki for a second
+at a time, and the window makes that look slow: few sessions fit, waiting
+questions push the rows about, the text is small and partly faint, and the list
+can't be put away.
+
+**The outcome a person should have.** Most sessions are in view, one line each,
+with the state in a word. One count says how many wait, shows when something
+couldn't be read, and opens all of them. The list folds and unfolds from one
+spot, everything pressed answers, and the window comes back as it was left.
+The User Stories below are the brief's journeys, and its scope is in the
+Requirements and Out of Scope.
 
 ## Problem Statement
 
