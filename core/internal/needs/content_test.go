@@ -128,7 +128,7 @@ func TestReadContentLeavesStandardErrorOut(t *testing.T) {
 func TestContentTextsAreEscapedAndWhole(t *testing.T) {
 	long := strings.Repeat("b", 5000)
 	b, err := json.Marshal(map[string]any{
-		"needed": "do\u202eit", "ask": "Ship it?", "context": long + "\u202e", "problem": "p\u200bq", "label": "l\u202em", "standing": true,
+		"needed": "do\u202eit", "ask": "Ship\u202eit?", "context": long + "\u202e", "problem": "p\u200bq", "label": "l\u202em", "standing": true,
 		"options": []any{
 			map[string]any{"label": "Yes\u202e", "reason": "r\u202e", "description": "d\u202e", "rule": "always\u202e", "standing": true},
 			map[string]any{"label": "No"},
@@ -147,7 +147,7 @@ func TestContentTextsAreEscapedAndWhole(t *testing.T) {
 		t.Errorf("answers = %+v, want only the first to set a rule", got.Options)
 	}
 	for name, text := range map[string]*pagedata.ShownText{
-		"needed": got.Needed, "context": got.Context, "problem": got.Problem, "label": got.Label, "answer": &yes.Label,
+		"needed": got.Needed, "ask": got.Ask, "context": got.Context, "problem": got.Problem, "label": got.Label, "answer": &yes.Label,
 		"reason": yes.Reason, "description": yes.Description, "rule": yes.Rule, "waiting": &got.Waiting[0],
 	} {
 		if text == nil {

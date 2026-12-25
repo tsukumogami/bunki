@@ -530,6 +530,11 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
     assert.deepEqual(parts(askOf(root, 0)), whole);
     await click(toggle(askOf(root, 0)));
     assert.equal(byClass(root, "ask").length, 1, "closing it doesn't take it away");
+    // Nor when the connection goes then and comes back.
+    await draw(bandOf(both, true));
+    assert.equal(byClass(root, "ask").length, 1);
+    await draw(bandOf(new Map([...both].filter(([id]) => id !== "new"))));
+    assert.equal(byClass(root, "ask").length, 1);
     await click(toggle(askOf(root, 0)));
     await draw(bandOf(both));
 
