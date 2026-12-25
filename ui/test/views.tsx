@@ -310,6 +310,11 @@ export const views: [string, ReactElement, Place?][] = [
     "rail",
   ],
   [
+    "the list, flat, one session selected",
+    <TaskList list={list} rail={railFor(list)} selected="dispatch-0" failed={false} onSelect={noop} viewStore={{ get: () => "flat", set: noop }} />,
+    "rail",
+  ],
+  [
     "the list, flat",
     <TaskList list={list} rail={railFor(list)} selected={null} failed={false} onSelect={noop} viewStore={{ get: () => "flat", set: noop }} />,
     "rail",
@@ -442,6 +447,8 @@ export const views: [string, ReactElement, Place?][] = [
     <TaskList list={treeTasks} rail={treeRail} selected="lead" failed={false} onSelect={noop} />,
     "rail",
   ],
+  ["the list, a waiting session selected", <TaskList list={treeTasks} rail={treeRail} selected="asker" failed={false} onSelect={noop} />, "rail"],
+  ["the list, a session whose turn ended selected", <TaskList list={treeTasks} rail={treeRail} selected="ender" failed={false} onSelect={noop} />, "rail"],
   ["the list, the session that raised a question selected", <TaskList list={treeTasks} rail={treeRail} selected="worker" failed={false} onSelect={noop} />, "rail"],
   ["the home view, a tree with a need, a question and an ended turn", <Home list={treeTasks} rail={treeRail} onSelect={noop} onNew={noop} fetchFn={noFetch} />],
   [

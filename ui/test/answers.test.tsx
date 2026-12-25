@@ -6,6 +6,10 @@
 // The colours a control then shows together have to be pairs of
 // contrast.json, which npm run contrast holds to their floors.
 //
+// A link in running text is the exception: it takes no fill, and its
+// underline and colour answer instead. The rail's selected row answers with
+// fills of its own, so it still reads as selected.
+//
 // A second check reads src/ for the page's controls, so one that no view
 // draws, or that isn't a button, a link or a summary, fails too.
 //
@@ -94,6 +98,16 @@ function fill(on: Sheet, e: El, state: State | null): string {
 // What an answer may change: the fill, and the parts of a mark that are cut
 // out of it.
 const MAY_CHANGE = new Set(["background", "fill"]);
+// What a link in running text may change. Neither takes room.
+const LINK_MAY_CHANGE = new Set(["color", "text-decoration-thickness"]);
+
+function inRunningText(e: El): boolean {
+  let p = e.parent;
+  while (p !== null && !p.classes.has("markdown")) {
+    p = p.parent;
+  }
+  return e.tag === "a" && p !== null;
+}
 
 function hasPair(fg: string, bg: string, kind: "text" | "mark"): boolean {
   return config.pairs.some((p) => p.fg === fg && p.bg === bg && (p.kind === kind || (kind === "mark" && p.kind === "text")));
@@ -107,12 +121,14 @@ function problems(on: Sheet, e: El): string[] {
     ["pressed", { on: e, pressed: true }],
   ];
   const parts = [e, ...all(e)];
+  const link = inRunningText(e);
+  const mayChange = link ? LINK_MAY_CHANGE : MAY_CHANGE;
   for (const [when, state] of looks) {
     for (const part of parts) {
       const rest = on.style(part);
       const now = on.style(part, state);
       for (const property of new Set([...rest.keys(), ...now.keys()])) {
-        if (rest.get(property) !== now.get(property) && (isOff(e) || !MAY_CHANGE.has(property))) {
+        if (rest.get(property) !== now.get(property) && (isOff(e) || !mayChange.has(property))) {
           out.push(`${when}, its ${property} goes from ${rest.get(property) ?? "unset"} to ${now.get(property) ?? "unset"}`);
         }
       }
@@ -121,17 +137,22 @@ function problems(on: Sheet, e: El): string[] {
   if (isOff(e)) {
     return out;
   }
-  const [rest, hover, press] = [fill(on, e, null), fill(on, e, looks[0]![1]), fill(on, e, looks[1]![1])];
+  // look is what answers: the fill, or a link's colour and its underline.
+  const look = (state: State | null) => (link ? token(on, e, on.inherited(e, "color", state) ?? "", state) : fill(on, e, state));
+  const line = (state: State | null) => (link ? (on.style(e, state).get("text-decoration-thickness") ?? "auto") : "");
+  const states = [null, looks[0]![1], looks[1]![1]] as const;
+  const [rest, hover, press] = [look(states[0]), look(states[1]), look(states[2])];
+  const [restLine, hoverLine, pressLine] = [line(states[0]), line(states[1]), line(states[2])];
   for (const mode of ["light", "dark"] as const) {
     const of = (name: string) => colours[mode].get(name);
-    if (of(hover) === of(rest)) {
+    if (of(hover) === of(rest) && hoverLine === restLine) {
       out.push(`in ${mode}, it looks the same under the pointer`);
     }
-    if (of(press) === of(hover) || of(press) === of(rest)) {
+    if ((of(press) === of(hover) && pressLine === hoverLine) || (of(press) === of(rest) && pressLine === restLine)) {
       out.push(`in ${mode}, it has no pressed look`);
     }
   }
-  if (hover === rest || press === rest || press === hover) {
+  if (!link && (hover === rest || press === rest || press === hover)) {
     return out;
   }
   for (const [when, state] of looks) {
@@ -185,7 +206,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
   }
   const want: [string, string][] = [
     ["button.task", "--rail-hover --rail-press"],
-    ["button.task.selected", "--rail-hover --rail-press"],
+    ["button.task.selected", "--rail-selected-hover --rail-selected-press"],
     ["button.tree-toggle", "--rail-hover --rail-press"],
     ["button.rail-new", "--rail-hover --rail-press"],
     ["button.refresh", "--rail-hover --rail-press"],
@@ -203,16 +224,80 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
 });
 
 // The looks come from the shared rules alone.
-test("one rule paints the pointer's look and one the press, and no other rule of the page's gives a control either", () => {
+test("one rule paints the pointer's look and one the press, and only a link in running text has rules of its own", () => {
   const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
     .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
   assert.deepEqual(answering, [
     ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
     ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
+    ":root .markdown a:hover { background: none; text-decoration-thickness: 2px; }",
+    ":root .markdown a:active { background: none; color: var(--ink); }",
     ":root button:enabled:hover .mark-knock { fill: var(--hover); }",
     ":root button:enabled:active .mark-knock { fill: var(--press); }",
   ]);
+});
+
+// without is the page's stylesheet less one of its rules, by its selector.
+function without(selector: string): Sheet {
+  const at = css.indexOf(`\n${selector} {\n`);
+  assert.ok(at >= 0, `the stylesheet has no rule for ${selector}`);
+  return readSheet(css.slice(0, at) + css.slice(css.indexOf("\n}\n", at) + 2), "without.css");
+}
+
+test("a link in running text takes no fill: its underline thickens under the pointer and it turns to the text's ink while pressed", () => {
+  const links = pages.flatMap(([, page]) => all(page).filter(inRunningText));
+  assert.ok(links.length >= 3, `only ${links.length} links were found`);
+  for (const e of links) {
+    const [hovered, pressed] = [false, true].map((p) => ({ on: e, pressed: p }));
+    const at = (state: State | null) => [fill(sheet, e, state), sheet.inherited(e, "color", state), sheet.style(e, state).get("text-decoration-thickness") ?? "auto"];
+    assert.deepEqual(at(null), ["--surface", "var(--accent)", "auto"]);
+    assert.deepEqual(at(hovered!), ["--surface", "var(--accent)", "2px"]);
+    assert.deepEqual(at(pressed!), ["--surface", "var(--ink)", "2px"]);
+  }
+  // Without the first the shared fill comes back, and without the second a
+  // press looks like the pointer alone.
+  assert.match(problems(without(":root .markdown a:hover"), links[0]!).join("\n"), /under the pointer, its background goes from none to var\(--hover\)/);
+  assert.match(problems(without(":root .markdown a:active"), links[0]!).join("\n"), /in light, it has no pressed look\nin dark, it has no pressed look/);
+});
+
+// steps is how far two colours are apart, over the three channels.
+function steps(mode: "light" | "dark", a: string, b: string): number {
+  const channels = (name: string) => [1, 3, 5].map((i) => parseInt((colours[mode].get(name) ?? "").slice(i, i + 2), 16));
+  const [x, y] = [channels(a), channels(b)];
+  return x.reduce((sum, v, i) => sum + Math.abs(v - (y[i] ?? 0)), 0);
+}
+
+// unlike is every way a selected row under the pointer or pressed could be
+// taken for a row that isn't selected, or for itself at rest.
+function unlike(on: Sheet, e: El): string[] {
+  const plain: El = { ...e, classes: new Set([...e.classes].filter((c) => c !== "selected")) };
+  const fills = (row: El) => [null, { on: row, pressed: false }, { on: row, pressed: true }].map((state) => fill(on, row, state));
+  const [rest, ...mine] = fills(e);
+  const others = [...fills(plain), rest ?? ""];
+  return (["light", "dark"] as const).flatMap((mode) =>
+    mine.flatMap((a, i) => others.filter((b) => steps(mode, a, b) < 30).map((b) => `in ${mode}, ${i === 0 ? "hovered" : "pressed"} it's ${a}, too close to ${b}`)),
+  );
+}
+
+test("the selected row keeps fills of its own under the pointer and while pressed, in the tree, the flat list and the band", () => {
+  const seen = new Set<string>();
+  const wrong = new Set<string>();
+  const unruled = without(".tasks .selected");
+  for (const [name, page] of pages) {
+    for (const e of controls(page).filter((c) => c.classes.has("selected"))) {
+      seen.add([...e.classes].join(" "));
+      if (e.classes.has("task")) {
+        seen.add(name.startsWith("the list, flat") ? "flat" : "tree");
+      }
+      for (const p of unlike(sheet, e)) {
+        wrong.add(`${name}: ${describe(e)}: ${p}`);
+      }
+      assert.ok(unlike(unruled, e).length > 0, `${name}: ${describe(e)} passes without its rule`);
+    }
+  }
+  assert.deepEqual([...wrong], []);
+  assert.deepEqual([...seen].sort(), ["band-entry selected", "band-tree-heading selected", "flat", "need-raiser selected", "task selected", "tree", "turn-entry selected"]);
 });
 
 test("a control with a look missing, one that never answers, and a look that changes more than the fill are each reported", () => {

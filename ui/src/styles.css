@@ -14,7 +14,8 @@
 /*
  * What a button or a row turns to under the pointer (--hover) and while it's
  * pressed (--press). Each surface names its own pair, and a filled button
- * one of its own. The one rule that paints them is at the end of this file.
+ * one of its own, as does the selected row, so it still reads as selected
+ * then. The one rule that paints them is at the end of this file.
  */
 :root {
   --hover: var(--main-hover);
@@ -25,6 +26,11 @@
 .topbar {
   --hover: var(--rail-hover);
   --press: var(--rail-press);
+}
+
+.tasks .selected {
+  --hover: var(--rail-selected-hover);
+  --press: var(--rail-selected-press);
 }
 
 /* A held message's button keeps the main surfaces' white fill on the rail. */
@@ -466,6 +472,7 @@ time,
 }
 
 .markdown a {
+  background: none;
   color: var(--accent);
 }
 
@@ -2001,6 +2008,21 @@ time,
 :root summary:active,
 :root a:active {
   background: var(--press);
+}
+
+/*
+ * A link in running text takes no fill, which would sit tight on its letters
+ * and break where it wraps. Its underline thickens, and a press turns it to
+ * the text's ink; neither takes room.
+ */
+:root .markdown a:hover {
+  background: none;
+  text-decoration-thickness: 2px;
+}
+
+:root .markdown a:active {
+  background: none;
+  color: var(--ink);
 }
 
 /* The parts knocked out of a mark take the fill under them. */

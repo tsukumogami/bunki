@@ -21,7 +21,7 @@
   --rail:#17274D; --rail-selected:#24376A; --rail-ink:#EEF1F8; --rail-ink-2:#B9C4DD; --rail-line:#3A4C7C;
   --rail-working:#9DB8FF; --rail-waiting:#F6C453; --rail-idle:#C6CFEA; --rail-off:#A3AEC8; --rail-danger:#FF9486;
   --rail-waiting-tint:#29344D;
-  --main-hover:#E2E8F3; --main-press:#D2DAEA; --rail-hover:#2F4174; --rail-press:#1E305C;
+  --main-hover:#E2E8F3; --main-press:#D2DAEA; --rail-hover:#2F4174; --rail-press:#1E305C; --rail-selected-hover:#2E4A9A; --rail-selected-press:#1E3884;
   --accent-hover:#24439A; --accent-press:#1C3580; --danger-hover:#8F231C; --danger-press:#781C16;
   --knock:var(--surface);
   color-scheme: light;
@@ -38,7 +38,7 @@
   --rail:#101831; --rail-selected:#1C2848; --rail-ink:#EEF1F8; --rail-ink-2:#B9C4DD; --rail-line:#33426B;
   --rail-working:#9DB8FF; --rail-waiting:#F6C453; --rail-idle:#C6CFEA; --rail-off:#A3AEC8; --rail-danger:#FF9486;
   --rail-waiting-tint:#222634;
-  --main-hover:#232F53; --main-press:#1B2543; --rail-hover:#283660; --rail-press:#162040;
+  --main-hover:#232F53; --main-press:#1B2543; --rail-hover:#283660; --rail-press:#162040; --rail-selected-hover:#30498C; --rail-selected-press:#1E3474;
   --accent-hover:#B7CAFF; --accent-press:#85A5F6; --danger-hover:#FFAEA3; --danger-press:#EE7C6D;
   color-scheme: dark;
 }
@@ -60,6 +60,7 @@ code,.mono{font-family:var(--f-mono);font-size:13px;line-height:20px}
 .ans{--hover:var(--main-hover);--press:var(--main-press);border:1px solid var(--line-strong);border-radius:var(--r-1);padding:4px 12px;font:inherit;background:var(--surface);color:var(--ink)}
 .ans.fill{--hover:var(--accent-hover);--press:var(--accent-press);border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
 .ans.rail{--hover:var(--rail-hover);--press:var(--rail-press);border-color:var(--rail-line);background:var(--rail);color:var(--rail-ink)}
+.ans.sel{--hover:var(--rail-selected-hover);--press:var(--rail-selected-press);background:var(--rail-selected)}
 .ans:hover{background:var(--hover)} .ans:active{background:var(--press)}
 
 /* ---------- page shell ---------- */
@@ -670,7 +671,7 @@ th{color:var(--ink-3);font-weight:700}
       <div><small>Machine value 13/20</small><code>manager_bunki_first_release-767184ac</code></div>
       <div><small>Bar word, badge 12/16</small><span style="font-size:12px;line-height:16px">Sessions</span></div>
       <div><small>Wordmark 16/24</small><span style="font-size:16px;line-height:24px;font-family:var(--f-display);font-weight:700">分岐 bunki</span></div>
-      <div><small>Hover, press</small><span><button class="ans">On a surface</button> <button class="ans fill">Filled</button> <button class="ans rail">On the rail</button></span></div>
+      <div><small>Hover, press</small><span><button class="ans">On a surface</button> <button class="ans fill">Filled</button> <button class="ans rail">On the rail</button> <button class="ans rail sel">Selected</button></span></div>
     </div>
     <div class="panel">
       <div class="space">
@@ -700,8 +701,8 @@ th{color:var(--ink-3);font-weight:700}
 
 <script>
 const T={
- light:{canvas:'#F1F3F7',surface:'#FFFFFF',sunken:'#E5E9F0',line:'#CDD3DE','line-strong':'#7C879B',ink:'#131F3A','ink-2':'#404C66','ink-3':'#55617A',accent:'#2B4EAD','on-accent':'#FFFFFF','accent-tint':'#E3EAFB',working:'#2B4EAD','working-tint':'#E3EAFB',waiting:'#704700','waiting-mark':'#A56C00','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#FCEFCB',idle:'#4B5A86','idle-tint':'#E8EBF3',off:'#5A667E','off-tint':'#E5E9F0',danger:'#A52A22','danger-tint':'#FBE4E1',rail:'#17274D','rail-selected':'#24376A','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#3A4C7C','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-waiting-tint':'#29344D','main-hover':'#E2E8F3','main-press':'#D2DAEA','rail-hover':'#2F4174','rail-press':'#1E305C','accent-hover':'#24439A','accent-press':'#1C3580','danger-hover':'#8F231C','danger-press':'#781C16'},
- dark:{canvas:'#0C1222',surface:'#141C30',sunken:'#090E1A',line:'#2B3756','line-strong':'#6F7DA0',ink:'#E8ECF5','ink-2':'#B9C4DD','ink-3':'#A0ACC8',accent:'#9DB8FF','on-accent':'#0C1222','accent-tint':'#1E2C55',working:'#9DB8FF','working-tint':'#1E2C55',waiting:'#F6C453','waiting-mark':'#F6C453','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#3A2E10',idle:'#C6CFEA','idle-tint':'#1C2640',off:'#A3AEC8','off-tint':'#1C2640',danger:'#FF9486','danger-tint':'#45201D',rail:'#101831','rail-selected':'#1C2848','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#33426B','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-waiting-tint':'#222634','main-hover':'#232F53','main-press':'#1B2543','rail-hover':'#283660','rail-press':'#162040','accent-hover':'#B7CAFF','accent-press':'#85A5F6','danger-hover':'#FFAEA3','danger-press':'#EE7C6D'}
+ light:{canvas:'#F1F3F7',surface:'#FFFFFF',sunken:'#E5E9F0',line:'#CDD3DE','line-strong':'#7C879B',ink:'#131F3A','ink-2':'#404C66','ink-3':'#55617A',accent:'#2B4EAD','on-accent':'#FFFFFF','accent-tint':'#E3EAFB',working:'#2B4EAD','working-tint':'#E3EAFB',waiting:'#704700','waiting-mark':'#A56C00','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#FCEFCB',idle:'#4B5A86','idle-tint':'#E8EBF3',off:'#5A667E','off-tint':'#E5E9F0',danger:'#A52A22','danger-tint':'#FBE4E1',rail:'#17274D','rail-selected':'#24376A','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#3A4C7C','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-waiting-tint':'#29344D','main-hover':'#E2E8F3','main-press':'#D2DAEA','rail-hover':'#2F4174','rail-press':'#1E305C','rail-selected-hover':'#2E4A9A','rail-selected-press':'#1E3884','accent-hover':'#24439A','accent-press':'#1C3580','danger-hover':'#8F231C','danger-press':'#781C16'},
+ dark:{canvas:'#0C1222',surface:'#141C30',sunken:'#090E1A',line:'#2B3756','line-strong':'#6F7DA0',ink:'#E8ECF5','ink-2':'#B9C4DD','ink-3':'#A0ACC8',accent:'#9DB8FF','on-accent':'#0C1222','accent-tint':'#1E2C55',working:'#9DB8FF','working-tint':'#1E2C55',waiting:'#F6C453','waiting-mark':'#F6C453','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#3A2E10',idle:'#C6CFEA','idle-tint':'#1C2640',off:'#A3AEC8','off-tint':'#1C2640',danger:'#FF9486','danger-tint':'#45201D',rail:'#101831','rail-selected':'#1C2848','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#33426B','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-waiting-tint':'#222634','main-hover':'#232F53','main-press':'#1B2543','rail-hover':'#283660','rail-press':'#162040','rail-selected-hover':'#30498C','rail-selected-press':'#1E3474','accent-hover':'#B7CAFF','accent-press':'#85A5F6','danger-hover':'#FFAEA3','danger-press':'#EE7C6D'}
 };
 const PAIRS=[
  ['ink','canvas',4.5],['ink','surface',4.5],['ink','sunken',4.5],['ink-2','surface',4.5],['ink-2','canvas',4.5],['ink-2','sunken',4.5],['ink-3','surface',4.5],['ink-3','canvas',4.5],
@@ -719,7 +720,9 @@ const PAIRS=[
  ['surface','danger-hover',4.5],['surface','danger-press',4.5],['working','main-hover',3],['waiting-mark','main-hover',3],['idle','main-hover',3],['off','main-hover',3],
  ['danger','main-hover',3],['working','main-press',3],['waiting-mark','main-press',3],['idle','main-press',3],['off','main-press',3],['danger','main-press',3],
  ['rail-working','rail-hover',3],['rail-waiting','rail-hover',3],['rail-idle','rail-hover',3],['rail-off','rail-hover',3],['rail-danger','rail-hover',3],['rail-working','rail-press',3],
- ['rail-waiting','rail-press',3],['rail-idle','rail-press',3],['rail-off','rail-press',3],['rail-danger','rail-press',3]
+ ['rail-waiting','rail-press',3],['rail-idle','rail-press',3],['rail-off','rail-press',3],['rail-danger','rail-press',3],
+ ['rail-ink','rail-selected-hover',4.5],['rail-ink-2','rail-selected-hover',4.5],['rail-working','rail-selected-hover',3],['rail-waiting','rail-selected-hover',3],['rail-idle','rail-selected-hover',3],['rail-off','rail-selected-hover',3],['rail-danger','rail-selected-hover',3],
+ ['rail-ink','rail-selected-press',4.5],['rail-ink-2','rail-selected-press',4.5],['rail-working','rail-selected-press',3],['rail-waiting','rail-selected-press',3],['rail-idle','rail-selected-press',3],['rail-off','rail-selected-press',3],['rail-danger','rail-selected-press',3]
 ];
 function lum(h){const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4));return .2126*c[0]+.7152*c[1]+.0722*c[2]}
 function ratio(a,b){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
