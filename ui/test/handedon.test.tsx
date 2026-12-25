@@ -34,7 +34,8 @@ function reply(status: number, body: unknown): Response {
 }
 
 // FakeCore answers the page's reads, records every request as
-// "<method> <path>", and takes a held message off its list when asked to.
+// "<method> <path>", query included, and takes a held message off its list
+// when a request names that message's id.
 class FakeCore {
   heldElsewhere: HeldTask[] = [];
   // lost makes every read of the list fail.
@@ -47,9 +48,9 @@ class FakeCore {
     if (method === "POST" && input === "/api/session") {
       return reply(200, { credential: "cred" });
     }
-    const held = /^\/api\/tasks\/([^/]+)\/held$/.exec(input);
+    const held = /^\/api\/tasks\/([^/]+)\/held\?message=([^&]+)$/.exec(input);
     if (method === "DELETE" && held !== null) {
-      const item = this.heldElsewhere.find((h) => h.id === held[1]);
+      const item = this.heldElsewhere.find((h) => h.id === held[1] && h.held.id === held[2]);
       this.heldElsewhere = this.heldElsewhere.filter((h) => h !== item);
       return item === undefined ? reply(404, {}) : reply(200, { text: item.held.text });
     }
@@ -141,7 +142,7 @@ function button(root: FakeElement | undefined, label: string): FakeElement | und
   return root && elements(root).find((e) => e.localName === "button" && e.textContent === label);
 }
 
-const held = (over: Partial<Held>): Held => ({ state: "waiting", text: "heron", declined: [], created: "2026-12-01T10:00:00Z", ...over });
+const held = (over: Partial<Held>): Held => ({ id: "m1", state: "waiting", text: "heron", declined: [], created: "2026-12-01T10:00:00Z", ...over });
 
 for (const [label, message] of [
   ["Withdraw", held({})],
@@ -156,7 +157,7 @@ for (const [label, message] of [
       assert.ok(section?.textContent.includes("old task"), root.textContent);
       const reads = core.count("GET /api/tasks");
       await click(button(section, label));
-      assert.equal(core.count("DELETE /api/tasks/d9/held"), 1, core.calls.join("\n"));
+      assert.equal(core.count("DELETE /api/tasks/d9/held?message=m1"), 1, core.calls.join("\n"));
       assert.ok(core.count("GET /api/tasks") > reads, "the list is read again at once");
       assert.equal(byClass(root, "held-elsewhere").length, 0, "the message is gone");
     });
