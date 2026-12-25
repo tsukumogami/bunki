@@ -400,6 +400,10 @@ drops the session. The run says so, `remove-a-session` is recorded as failed for
 that reason, and the run has to be repeated. A message still held then goes with
 the run's folder, which is removed as the run ends.
 
+One case is left. A bunki-core that hangs when it's told to end is killed after
+20 seconds, and a `niwa retask` it had already started for this run's session can
+outlive it. bunki-core normally ends such a call within about three seconds.
+
 A signal (`SIGINT`, `SIGTERM` or `SIGHUP`) ends the steps through `untilSignal`,
 and `carryOut` still removes the session, under a context the signal doesn't
 end. No record is written. A dispatch under way is told to stop, and niwa takes

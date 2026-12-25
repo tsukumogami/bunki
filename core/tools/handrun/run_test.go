@@ -49,6 +49,14 @@ func TestRun(t *testing.T) {
 		}
 		b.onlyOurs()
 		b.quietOnceStopped()
+		// quietOnceStopped knows a start by this call, so one has to be there.
+		probed := false
+		for _, c := range b.calls() {
+			probed = probed || c.Kind == fixture.RunProbe
+		}
+		if !probed {
+			t.Error("no start of bunki-core shows in niwa's calls")
+		}
 		if len(b.verbs("stop")) != 1 || len(b.verbs("cleanup")) != 1 {
 			t.Errorf("the session was stopped %d times and cleaned up %d times, want one of each", len(b.verbs("stop")), len(b.verbs("cleanup")))
 		}
