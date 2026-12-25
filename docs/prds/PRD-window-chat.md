@@ -13,11 +13,12 @@ goals: |
   step did, and opens an agent, a step's full output or the workflow's steps
   beside the conversation, in a pane they size and put away. It holds for a
   session bunki didn't start.
-upstream: docs/briefs/BRIEF-window-chat.md
 motivating_context: |
   The window's one record of what it shows is being built, and with it the page
   stops asking for the conversation on a timer. That is the first moment the
   conversation can be drawn afresh without what a person reads moving under them.
+absorbed:
+  - docs/briefs/BRIEF-window-chat.md
 ---
 
 # PRD: a conversation that reads as a conversation, with its detail beside it
@@ -25,6 +26,28 @@ motivating_context: |
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-window-chat](docs/briefs/BRIEF-window-chat.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+**Why this feature.** Someone who opens a session wants to know what was asked, what the
+agent answered and what it did in between, and bunki makes each hard to get: the
+conversation reads backwards, nothing tells the person's words from the agent's at a
+glance, what the agent did is a number, the workflow's steps push the messages down, and
+the session's own agents don't show. So people leave the window for a terminal, and the
+window can't replace it.
+
+**What a person gets.** They read a session from top to bottom, with the message box always
+in one place, and see what the agent is working on. What matters opens beside the
+conversation, which stays where it was, and goes away when they're done with it. The user
+stories below are the brief's five journeys: catching up after an hour away, checking a
+result that looks wrong, following an agent, making room to read, and opening a session
+whose detail is gone.
+
+**Where its edges are.** In: the conversation's order and look, what the agent does, a
+session's own agents, the side pane and the button that makes room. Out: what Out of Scope
+lists.
 
 ## Problem Statement
 
