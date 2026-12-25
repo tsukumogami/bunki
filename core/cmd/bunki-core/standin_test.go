@@ -45,10 +45,11 @@ func endOverSlowNiwa(t *testing.T, kill bool) {
 		}
 		// Only the task list's listing is slow: bunki-core waits for the
 		// version probe before it prints its address.
+		// true, and not ":", after which a failed write would end the shell.
 		script := `#!/bin/sh
 if [ ! -e '` + pidFile + `.go' ]; then exec '` + real + `' "$@"; fi
 echo $$ > '` + pidFile + `'
-i=0; while :; do : > '` + l.NiwaDir + `'/late.$i; i=$(((i+1)%500)); done 2>/dev/null
+i=0; while :; do true > '` + l.NiwaDir + `'/late.$i; i=$(((i+1)%500)); done 2>/dev/null
 `
 		if err := os.WriteFile(filepath.Join(l.NiwaDir, "niwa"), []byte(script), 0o755); err != nil {
 			t.Fatal(err)

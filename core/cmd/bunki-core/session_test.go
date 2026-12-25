@@ -35,9 +35,9 @@ func ownSession(t *testing.T, cmd *exec.Cmd) {
 		if cmd.Process == nil {
 			return // it never started.
 		}
-		killed, err := endSession(cmd.Process.Pid)
-		if len(killed) > 0 {
-			t.Logf("killed %v, still running after the test in bunki-core's session", killed)
+		found, err := endSession(cmd.Process.Pid)
+		if len(found) > 0 {
+			t.Logf("bunki-core left %v running; ended them", found)
 		}
 		if err != nil {
 			t.Errorf("ending what bunki-core left running: %v", err)
@@ -47,32 +47,32 @@ func ownSession(t *testing.T, cmd *exec.Cmd) {
 
 // endSession kills every process in session sid, returns once none runs, and
 // says which it found. It refuses the test's own session, and ids no bunki-core can have.
-func endSession(sid int) (killed []int, err error) {
+func endSession(sid int) (found []int, err error) {
 	own, err := sessionOf(os.Getpid())
 	if err != nil {
-		return killed, err
+		return found, err
 	}
 	if sid <= 1 || sid == own {
-		return killed, fmt.Errorf("session %d isn't one a test may end", sid)
+		return found, fmt.Errorf("session %d isn't one a test may end", sid)
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		left, err := inSession(sid)
 		if err != nil {
-			return killed, err
+			return found, err
 		}
 		if len(left) == 0 {
-			return killed, nil
+			return found, nil
 		}
 		if time.Now().After(deadline) {
-			return killed, fmt.Errorf("processes %v of session %d still run after being killed", left, sid)
+			return found, fmt.Errorf("processes %v of session %d still run after being killed", left, sid)
 		}
 		for _, pid := range left {
-			if !slices.Contains(killed, pid) {
-				killed = append(killed, pid)
+			if !slices.Contains(found, pid) {
+				found = append(found, pid)
 			}
 			if err := killIn(sid, pid); err != nil {
-				return killed, err
+				return found, err
 			}
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -183,8 +183,8 @@ func TestEndSessionKillsOnlyThatSession(t *testing.T) {
 	if left, err := inSession(target); err != nil || len(left) != 1 || left[0] != target {
 		t.Errorf("inSession(%d) = %v, %v, want that process alone", target, left, err)
 	}
-	if killed, err := endSession(target); err != nil || !slices.Equal(killed, []int{target}) {
-		t.Errorf("endSession(%d) = %v, %v, want that process alone", target, killed, err)
+	if found, err := endSession(target); err != nil || !slices.Equal(found, []int{target}) {
+		t.Errorf("endSession(%d) = %v, %v, want that process alone", target, found, err)
 	}
 	select {
 	case <-targetEnded:
