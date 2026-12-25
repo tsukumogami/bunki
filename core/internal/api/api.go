@@ -754,11 +754,11 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 			}
 			doc, calls := s.conversations.ConversationWithCalls(r.Context(), t, window)
 			if h != nil {
+				// Before the lines: a request that ends in between then
+				// shows as its line too, and never as neither.
 				doc.Card = h.Card(id)
 				doc.Question = h.Question(id)
-				if doc.Status == pagedata.StatusOK {
-					doc = conversation.Place(r.Context(), s.conversations, t, doc, calls, s.linesOf(h, owned, id))
-				}
+				doc = conversation.Place(r.Context(), s.conversations, t, doc, calls, s.linesOf(h, owned, id))
 			}
 			// A task waiting on something bunki holds no card for gets a
 			// hand-off notice saying where to answer it. A question keeps
@@ -835,7 +835,53 @@ func (s *Server) Watch(ctx context.Context) {
 		status.Own = s.own
 		s.watch.Status = &status
 	}
+	s.watch.Talks = &watch.Talks{Slots: s.convSlots, Read: s.readTalk, Lines: s.talkLines, Closing: s.readClosing}
 	s.watch.Run(ctx)
+}
+
+// Store is where the watch loop puts what it finds.
+func (s *Server) Store() *store.Store { return s.store }
+
+// SetInterest tells the watch loop what all windows show, which says whose
+// conversations and closing messages it reads.
+func (s *Server) SetInterest(in store.Interest) { s.watch.SetInterest(in) }
+
+// readTalk reads a session's conversation for the watch loop, as the
+// conversation route does, without what the entry of the session itself has:
+// its card, its question and its notice.
+func (s *Server) readTalk(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) pagedata.Conversation {
+	doc, calls := s.conversations.ConversationWithCalls(ctx, t, w)
+	if h, owned := s.holder(t.Entry.ID); h != nil {
+		doc = conversation.Place(ctx, s.conversations, t, doc, calls, s.linesOf(h, owned, t.Entry.ID))
+	}
+	return doc
+}
+
+// talkLines tells the permission lines readTalk would put in a session's
+// conversation from any others.
+func (s *Server) talkLines(t tasks.Task) string {
+	h, owned := s.holder(t.Entry.ID)
+	if h == nil {
+		return ""
+	}
+	// Nothing in them can fail to be written.
+	b, _ := json.Marshal(s.linesOf(h, owned, t.Entry.ID))
+	return string(b)
+}
+
+// readClosing reads how a session's last turn ended, for the watch loop.
+func (s *Server) readClosing(t tasks.Task) watch.Ending {
+	var end watch.Ending
+	// First, so that a turn that ends in between is read again.
+	if kind, err := s.status.LastLine(t); err == nil {
+		end.Ended = kind.TurnEnded()
+	}
+	// The smallest window ends as any other does.
+	doc, _ := s.conversations.ConversationWithCalls(context.Background(), t, pagedata.ConversationWindow{Limit: 1})
+	if n := len(doc.Items); n > 0 && doc.Items[n-1].Kind == pagedata.KindClosing {
+		end.Closing = &store.Closing{Time: doc.Items[n-1].Time, Text: doc.Items[n-1].Text}
+	}
+	return end
 }
 
 // lastMade tells one ended workspace make from the next, since each may have

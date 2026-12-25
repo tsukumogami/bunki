@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/appenv"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
@@ -403,6 +404,13 @@ func TestTaskListSpeed(t *testing.T) {
 // credential.
 func testHandler(t *testing.T, path string, roots []string) (http.Handler, string) {
 	t.Helper()
+	srv, cred := handlerServer(t, path, roots)
+	return srv.Handler(), cred
+}
+
+// handlerServer is the server testHandler's handler is of.
+func handlerServer(t *testing.T, path string, roots []string) (*api.Server, string) {
+	t.Helper()
 	g, err := guard.New(fixtureAddr)
 	if err != nil {
 		t.Fatal(err)
@@ -417,7 +425,7 @@ func testHandler(t *testing.T, path string, roots []string) (http.Handler, strin
 		t.Fatal(err)
 	}
 	srv, _, _ := newServer(g, roots, niwarun.Runner{SearchPath: env.SearchPath}, niwarun.VersionReady, nil)
-	return srv.Handler(), cred
+	return srv, cred
 }
 
 // buildFake builds the fake niwa once for a test and returns its path.

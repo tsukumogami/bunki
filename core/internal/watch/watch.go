@@ -92,6 +92,10 @@ type Loop struct {
 	// set before Run.
 	Status *Status
 
+	// Talks is how the Loop reads conversations, nil for one that doesn't.
+	// It's set before Run.
+	Talks *Talks
+
 	// Only tests set these, before a read they bear on. LineageLimit is how
 	// long a lineage read may take, the constant of that name unless a test
 	// shortens it. Joined and LineageJoined are called each time someone joins
@@ -141,6 +145,8 @@ type Loop struct {
 	lastLook harnessLook
 	statuses map[string]status
 	own      Own
+
+	talks talks
 
 	// put are the keys the Loop has in the store.
 	put map[store.Key]bool
@@ -252,6 +258,7 @@ func (l *Loop) tick() {
 	if looks {
 		l.lookAll(now)
 	}
+	l.lookTalks(now, looks)
 }
 
 // runner runs one kind of niwa read, at most one at a time, for whoever asks.
