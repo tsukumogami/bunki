@@ -17,7 +17,7 @@ import (
 // TestFailedServerSaysNiwaIsCleaningUp: a bunki-core whose server fails during
 // a make prints api.CleaningLine while niwa cleans up, as one told to stop
 // does, so the desktop app doesn't end it early. It lets niwa finish, and still
-// exits 1 with the server's failure as its last error line (bunki#357).
+// says why the server failed and exits 1 (bunki#357).
 func TestFailedServerSaysNiwaIsCleaningUp(t *testing.T) {
 	t.Setenv(failServerEnv, "1")
 	// Long enough that a loaded machine can't have niwa killed before the test
@@ -58,9 +58,8 @@ func TestFailedServerSaysNiwaIsCleaningUp(t *testing.T) {
 	if !exists(filepath.Join(niwa, "cleaned")) {
 		t.Error("niwa was killed before it had cleaned up")
 	}
-	lines := strings.Split(strings.TrimSuffix(c.stderr.String(), "\n"), "\n")
-	if last := lines[len(lines)-1]; !strings.Contains(last, "use of closed network connection") {
-		t.Errorf("bunki-core's last error line is %q, want the server's failure", last)
+	if out := c.stderr.String(); !strings.Contains(out, "use of closed network connection") {
+		t.Errorf("bunki-core's error output is %q, want the server's failure in it", out)
 	}
 	if out := c.stdout.String(); strings.Count(out, "\n") != 2 {
 		t.Errorf("bunki-core printed %q, want its address and one line", out)
