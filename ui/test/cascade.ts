@@ -1,0 +1,267 @@
+// The page's stylesheet worked out on static markup, the way a browser would
+// apply it: which rules match an element, which declaration wins, and what
+// an element inherits. The tests have no browser, so this is how they ask
+// what a control looks like at rest, under the pointer and while pressed.
+// It lays nothing out. A selector it can't read throws, so a new kind of
+// selector is added here on purpose instead of being skipped.
+import { readStylesheet, type CssNode } from "../scripts/css.mjs";
+
+export interface El {
+  tag: string;
+  attrs: Map<string, string>;
+  classes: Set<string>;
+  parent: El | null;
+  children: El[];
+  // text says the element holds text of its own, not only its children's.
+  text: boolean;
+}
+
+const VOID = new Set(["input", "br", "hr", "img", "wbr"]);
+
+function element(tag: string, attrs: Map<string, string>, parent: El | null): El {
+  const e: El = { tag, attrs, classes: new Set((attrs.get("class") ?? "").split(/\s+/).filter((c) => c !== "")), parent, children: [], text: false };
+  parent?.children.push(e);
+  return e;
+}
+
+// readMarkup reads renderToStaticMarkup's output under an html element.
+export function readMarkup(html: string): El {
+  const root = element("html", new Map(), null);
+  let at: El = root;
+  let last = 0;
+  for (const m of html.matchAll(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z_:][-a-zA-Z0-9_:.]*(?:="[^"]*")?)*)\s*(\/?)>/g)) {
+    if (html.slice(last, m.index).trim() !== "") {
+      at.text = true;
+    }
+    last = m.index + m[0].length;
+    const tag = (m[2] ?? "").toLowerCase();
+    if (m[1] === "/") {
+      if (at.tag !== tag || at.parent === null) {
+        throw new Error(`the markup closes ${tag} inside ${at.tag}`);
+      }
+      at = at.parent;
+      continue;
+    }
+    const attrs = new Map([...(m[3] ?? "").matchAll(/([a-zA-Z_:][-a-zA-Z0-9_:.]*)(?:="([^"]*)")?/g)].map((a): [string, string] => [a[1] ?? "", a[2] ?? ""]));
+    const e = element(tag, attrs, at);
+    if (!VOID.has(tag) && m[4] !== "/") {
+      at = e;
+    }
+  }
+  if (at !== root) {
+    throw new Error(`the markup never closes ${at.tag}`);
+  }
+  return root;
+}
+
+export function all(e: El): El[] {
+  return e.children.flatMap((c) => [c, ...all(c)]);
+}
+
+// State is what the pointer is on, and whether it's pressing. Both reach the
+// element and everything it's in, as :hover and :active do.
+export interface State {
+  on: El;
+  pressed: boolean;
+}
+
+interface Compound {
+  tag: string | null;
+  classes: string[];
+  attrs: [string, string | null][];
+  pseudos: string[];
+  not: Compound[];
+}
+
+interface Selector {
+  parts: { compound: Compound; child: boolean }[];
+  weight: number;
+}
+
+const PSEUDO = new Set([":root", ":enabled", ":disabled", ":hover", ":active", ":focus", ":focus-visible", ":first-child", ":last-child"]);
+
+function readCompound(text: string): { compound: Compound; weight: number } {
+  const c: Compound = { tag: null, classes: [], attrs: [], pseudos: [], not: [] };
+  let weight = 0;
+  let rest = text;
+  while (rest !== "") {
+    const m =
+      /^([a-z][a-z0-9]*)/.exec(rest) ??
+      /^\.([\w-]+)/.exec(rest) ??
+      /^\[([\w-]+)(?:="([^"]*)")?\]/.exec(rest) ??
+      /^:not\(([^()]+)\)/.exec(rest) ??
+      /^:[a-z-]+/.exec(rest);
+    if (m === null) {
+      throw new Error(`the selector part "${text}" is outside what this reads`);
+    }
+    const found = m[0];
+    if (found.startsWith(".")) {
+      c.classes.push(m[1] ?? "");
+      weight += 100;
+    } else if (found.startsWith("[")) {
+      c.attrs.push([m[1] ?? "", m[2] ?? null]);
+      weight += 100;
+    } else if (found.startsWith(":not(")) {
+      const inner = readCompound(m[1] ?? "");
+      c.not.push(inner.compound);
+      weight += inner.weight;
+    } else if (found.startsWith(":")) {
+      if (!PSEUDO.has(found)) {
+        throw new Error(`the selector part "${text}" is outside what this reads`);
+      }
+      c.pseudos.push(found);
+      weight += 100;
+    } else {
+      c.tag = found;
+      weight += 1;
+    }
+    rest = rest.slice(found.length);
+  }
+  return { compound: c, weight };
+}
+
+// readSelector is null for a ::before or ::after box, which is no element.
+function readSelector(text: string): Selector | null {
+  if (/::(before|after)$/.test(text)) {
+    return null;
+  }
+  const parts: Selector["parts"] = [];
+  let weight = 0;
+  let child = false;
+  for (const token of text.replace(/\s*>\s*/g, " > ").trim().split(/\s+/)) {
+    if (token === ">") {
+      child = true;
+      continue;
+    }
+    const read = readCompound(token);
+    parts.push({ compound: read.compound, child });
+    weight += read.weight;
+    child = false;
+  }
+  return { parts, weight };
+}
+
+function holds(e: El, inside: El): boolean {
+  for (let p: El | null = inside; p !== null; p = p.parent) {
+    if (p === e) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isOff(e: El): boolean {
+  return e.attrs.has("disabled");
+}
+
+const FIELD = new Set(["button", "input", "select", "textarea", "fieldset"]);
+
+function fits(e: El, c: Compound, state: State | null): boolean {
+  const siblings = e.parent?.children ?? [e];
+  const pseudo = (p: string): boolean => {
+    switch (p) {
+      case ":root":
+        return e.parent === null;
+      case ":enabled":
+        return FIELD.has(e.tag) && !isOff(e);
+      case ":disabled":
+        return FIELD.has(e.tag) && isOff(e);
+      case ":hover":
+        return state !== null && holds(e, state.on);
+      case ":active":
+        return state !== null && state.pressed && holds(e, state.on);
+      case ":first-child":
+        return siblings[0] === e;
+      case ":last-child":
+        return siblings[siblings.length - 1] === e;
+      default:
+        // The focus is a look of its own, and nothing here has it.
+        return false;
+    }
+  };
+  return (
+    (c.tag === null || c.tag === e.tag) &&
+    c.classes.every((n) => e.classes.has(n)) &&
+    c.attrs.every(([n, v]) => (v === null ? e.attrs.has(n) : e.attrs.get(n) === v)) &&
+    c.pseudos.every(pseudo) &&
+    !c.not.some((n) => fits(e, n, state))
+  );
+}
+
+function matches(e: El, parts: Selector["parts"], state: State | null, at = parts.length - 1): boolean {
+  const part = parts[at];
+  if (part === undefined || !fits(e, part.compound, state)) {
+    return false;
+  }
+  if (at === 0) {
+    return true;
+  }
+  if (part.child) {
+    return e.parent !== null && matches(e.parent, parts, state, at - 1);
+  }
+  for (let p = e.parent; p !== null; p = p.parent) {
+    if (matches(p, parts, state, at - 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export type Style = Map<string, string>;
+
+export interface Sheet {
+  // style is every declaration that wins on e itself, by property.
+  style(e: El, state?: State | null): Style;
+  // inherited is e's value for a property that children take from their
+  // parents: its own, or its nearest ancestor's that has one.
+  inherited(e: El, property: string, state?: State | null): string | undefined;
+}
+
+// SAME are the properties a shorthand sets with it, so a later shorthand
+// takes the place of an earlier longhand.
+const SAME: Record<string, RegExp> = {
+  background: /^background-/,
+  font: /^(font-|line-height$)/,
+  border: /^border-(?!radius|collapse)/,
+};
+
+export function readSheet(css: string, file: string): Sheet {
+  const rules = (readStylesheet(css, file) as CssNode[]).flatMap((node, order) => {
+    // The page's only conditions are for motion, which this doesn't ask about.
+    if (node.type !== "rule" || node.media !== null) {
+      return [];
+    }
+    return node.selectors.flatMap((text) => {
+      const selector = readSelector(text);
+      return selector === null ? [] : [{ selector, declarations: node.declarations, order }];
+    });
+  });
+  rules.sort((a, b) => a.selector.weight - b.selector.weight || a.order - b.order);
+  const style = (e: El, state: State | null = null): Style => {
+    const out: Style = new Map();
+    for (const rule of rules) {
+      if (!matches(e, rule.selector.parts, state)) {
+        continue;
+      }
+      for (const d of rule.declarations) {
+        for (const name of [...out.keys()]) {
+          if (SAME[d.property]?.test(name) === true) {
+            out.delete(name);
+          }
+        }
+        out.set(d.property, d.value);
+      }
+    }
+    return out;
+  };
+  const inherited = (e: El, property: string, state: State | null = null): string | undefined => {
+    for (let p: El | null = e; p !== null; p = p.parent) {
+      const value = style(p, state).get(property);
+      if (value !== undefined && value !== "inherit") {
+        return value;
+      }
+    }
+    return undefined;
+  };
+  return { style, inherited };
+}

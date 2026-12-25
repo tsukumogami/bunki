@@ -6,51 +6,61 @@
 <title>bunki visual design, second pass</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=M+PLUS+1+Code:wght@400;500&family=Shippori+Mincho+B1:wght@600;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+1+Code:wght@400;500&family=Shippori+Mincho+B1:wght@600;700&display=swap" rel="stylesheet">
 <style>
 /* ---------- tokens ---------- */
 :root, .light {
   --canvas:#F1F3F7; --surface:#FFFFFF; --sunken:#E5E9F0; --line:#CDD3DE; --line-strong:#7C879B;
-  --ink:#131F3A; --ink-2:#404C66; --ink-3:#5A667E;
+  --ink:#131F3A; --ink-2:#404C66; --ink-3:#55617A;
   --accent:#2B4EAD; --on-accent:#FFFFFF; --accent-tint:#E3EAFB;
   --working:#2B4EAD; --working-tint:#E3EAFB;
-  --waiting:#7A4E00; --waiting-mark:#B97A00; --waiting-fill:#F4B92B; --on-waiting-fill:#2B1D00; --waiting-tint:#FCEFCB;
+  --waiting:#704700; --waiting-mark:#A56C00; --waiting-fill:#F4B92B; --on-waiting-fill:#2B1D00; --waiting-tint:#FCEFCB;
   --idle:#4B5A86; --idle-tint:#E8EBF3;
   --off:#5A667E; --off-tint:#E5E9F0;
   --danger:#A52A22; --danger-tint:#FBE4E1;
   --rail:#17274D; --rail-selected:#24376A; --rail-ink:#EEF1F8; --rail-ink-2:#B9C4DD; --rail-line:#3A4C7C;
   --rail-working:#9DB8FF; --rail-waiting:#F6C453; --rail-idle:#C6CFEA; --rail-off:#A3AEC8; --rail-danger:#FF9486;
   --rail-waiting-tint:#29344D;
+  --main-hover:#E2E8F3; --main-press:#D2DAEA; --rail-hover:#2F4174; --rail-press:#1E305C;
+  --accent-hover:#24439A; --accent-press:#1C3580; --danger-hover:#8F231C; --danger-press:#781C16;
   --knock:var(--surface);
   color-scheme: light;
 }
 .dark {
   --canvas:#0C1222; --surface:#141C30; --sunken:#090E1A; --line:#2B3756; --line-strong:#6F7DA0;
-  --ink:#E8ECF5; --ink-2:#B6C0D6; --ink-3:#93A0BB;
+  --ink:#E8ECF5; --ink-2:#B9C4DD; --ink-3:#A0ACC8;
   --accent:#9DB8FF; --on-accent:#0C1222; --accent-tint:#1E2C55;
   --working:#9DB8FF; --working-tint:#1E2C55;
   --waiting:#F6C453; --waiting-mark:#F6C453; --waiting-fill:#F4B92B; --on-waiting-fill:#2B1D00; --waiting-tint:#3A2E10;
-  --idle:#AEB9DA; --idle-tint:#1C2640;
-  --off:#93A0BB; --off-tint:#1C2640;
+  --idle:#C6CFEA; --idle-tint:#1C2640;
+  --off:#A3AEC8; --off-tint:#1C2640;
   --danger:#FF9486; --danger-tint:#45201D;
   --rail:#101831; --rail-selected:#1C2848; --rail-ink:#EEF1F8; --rail-ink-2:#B9C4DD; --rail-line:#33426B;
   --rail-working:#9DB8FF; --rail-waiting:#F6C453; --rail-idle:#C6CFEA; --rail-off:#A3AEC8; --rail-danger:#FF9486;
   --rail-waiting-tint:#222634;
+  --main-hover:#232F53; --main-press:#1B2543; --rail-hover:#283660; --rail-press:#162040;
+  --accent-hover:#B7CAFF; --accent-press:#85A5F6; --danger-hover:#FFAEA3; --danger-press:#EE7C6D;
   color-scheme: dark;
 }
 :root{
   --f-display:"Shippori Mincho B1","Hiragino Mincho ProN","Yu Mincho",serif;
-  --f-ui:"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;
+  --f-ui:system-ui,sans-serif;
   --f-mono:"M PLUS 1 Code","SFMono-Regular",Menlo,Consolas,monospace;
   --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:24px; --s-6:32px; --s-7:48px;
   --r-1:4px; --r-2:8px; --r-3:12px;
 }
 *{box-sizing:border-box}
 html{background:var(--canvas)}
-body{margin:0;font-family:var(--f-ui);font-size:14px;line-height:22px;color:var(--ink);background:var(--canvas)}
+body{margin:0;font-family:var(--f-ui);font-size:14px;line-height:20px;color:var(--ink);background:var(--canvas)}
 a{color:var(--accent)}
 code,.mono{font-family:var(--f-mono);font-size:13px;line-height:20px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* A button's or a row's fill under the pointer and while pressed. Only the fill changes. */
+.ans{--hover:var(--main-hover);--press:var(--main-press);border:1px solid var(--line-strong);border-radius:var(--r-1);padding:4px 12px;font:inherit;background:var(--surface);color:var(--ink)}
+.ans.fill{--hover:var(--accent-hover);--press:var(--accent-press);border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+.ans.rail{--hover:var(--rail-hover);--press:var(--rail-press);border-color:var(--rail-line);background:var(--rail);color:var(--rail-ink)}
+.ans:hover{background:var(--hover)} .ans:active{background:var(--press)}
 
 /* ---------- page shell ---------- */
 .page{max-width:1320px;margin:0 auto;padding:var(--s-7) var(--s-6)}
@@ -305,7 +315,7 @@ th{color:var(--ink-3);font-weight:700}
         <path d="M80 95 V108 C80 115 88 115 96 115 H104"/>
         <path d="M80 195 V202 C80 208 88 208 96 208 H104"/>
       </g>
-      <g font-family="Zen Kaku Gothic New, sans-serif" font-size="13" fill="var(--rail-ink)">
+      <g font-family="system-ui, sans-serif" font-size="13" fill="var(--rail-ink)">
         <use href="#m-working" x="22" y="14" width="16" height="16" class="c-working"/>
         <text x="46" y="27" font-weight="700">manager · bunki first release</text>
         <use href="#m-idle" x="72" y="77" width="16" height="16" class="c-idle"/>
@@ -648,18 +658,19 @@ th{color:var(--ink-3);font-weight:700}
 
 <!-- ================= TYPE & SPACE ================= -->
 <section class="sheet">
-  <header><span class="kicker">Type and space</span><h2>Mincho for names, gothic for the interface, mono for what machines wrote</h2>
-  <p>Shippori Mincho B1 sets session titles and the wordmark: a session's name is the thing a person looks for. Zen Kaku Gothic New sets everything else. M PLUS 1 Code sets addresses, workflow ids, commands and times, which bunki shows exactly as niwa and koto report them. All three are open-licensed and draw Japanese and Latin together.</p></header>
+  <header><span class="kicker">Type and space</span><h2>The system's face for reading, mono for what machines wrote, mincho for the wordmark</h2>
+  <p>The computer's own typeface sets every word a person reads, session names and titles included, so the window reads like the rest of the desktop. Shippori Mincho B1 sets the wordmark alone. M PLUS 1 Code sets addresses, workflow ids, commands and times, which bunki shows exactly as niwa and koto report them. Nothing is smaller than 12 pixels, and 12 is kept for the bar's words and badges. The screens above were drawn before these sizes and faces; where they differ, this scale holds.</p></header>
   <div class="two">
     <div class="panel scale">
-      <div><small>Display 40/48</small><span style="font-family:var(--f-display);font-weight:700;font-size:40px;line-height:48px">分岐 bunki</span></div>
-      <div><small>Title 22/30</small><span style="font-family:var(--f-display);font-weight:700;font-size:22px;line-height:30px">bunki first release</span></div>
-      <div><small>Lead 18/28</small><span style="font-size:18px;line-height:28px">Sessions that start sessions.</span></div>
-      <div><small>Body 14/22</small><span>All four workers have stopped at a safe point.</span></div>
-      <div><small>Row 13.5/20</small><span style="font-size:13.5px">long hold allow</span></div>
-      <div><small>Label 12.5/16</small><span style="font-size:12.5px;font-weight:700">Waiting on its manager</span></div>
-      <div><small>Code 13/20</small><code>manager_bunki_first_release-767184ac</code></div>
-      <div><small>Band 12/16</small><span style="font-size:12px;letter-spacing:.06em;font-weight:700">WAITING ON YOU</span></div>
+      <div><small>Screen title 20/28</small><span style="font-size:20px;line-height:28px;font-weight:700">New session</span></div>
+      <div><small>Session name 17/24</small><span style="font-size:17px;line-height:24px;font-weight:700">bunki first release</span></div>
+      <div><small>Conversation 15/24</small><span style="font-size:15px;line-height:24px">All four workers have stopped at a safe point.</span></div>
+      <div><small>Row, button 14/20</small><span style="font-size:14px;line-height:20px">long hold allow</span></div>
+      <div><small>State word, note 13/18</small><span style="font-size:13px;line-height:18px">Waiting on its manager</span></div>
+      <div><small>Machine value 13/20</small><code>manager_bunki_first_release-767184ac</code></div>
+      <div><small>Bar word, badge 12/16</small><span style="font-size:12px;line-height:16px">Sessions</span></div>
+      <div><small>Wordmark 16/24</small><span style="font-size:16px;line-height:24px;font-family:var(--f-display);font-weight:700">分岐 bunki</span></div>
+      <div><small>Hover, press</small><span><button class="ans">On a surface</button> <button class="ans fill">Filled</button> <button class="ans rail">On the rail</button></span></div>
     </div>
     <div class="panel">
       <div class="space">
@@ -689,8 +700,8 @@ th{color:var(--ink-3);font-weight:700}
 
 <script>
 const T={
- light:{canvas:'#F1F3F7',surface:'#FFFFFF',sunken:'#E5E9F0',line:'#CDD3DE','line-strong':'#7C879B',ink:'#131F3A','ink-2':'#404C66','ink-3':'#5A667E',accent:'#2B4EAD','on-accent':'#FFFFFF','accent-tint':'#E3EAFB',working:'#2B4EAD','working-tint':'#E3EAFB',waiting:'#7A4E00','waiting-mark':'#B97A00','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#FCEFCB',idle:'#4B5A86','idle-tint':'#E8EBF3',off:'#5A667E','off-tint':'#E5E9F0',danger:'#A52A22','danger-tint':'#FBE4E1',rail:'#17274D','rail-selected':'#24376A','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#3A4C7C','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-waiting-tint':'#29344D'},
- dark:{canvas:'#0C1222',surface:'#141C30',sunken:'#090E1A',line:'#2B3756','line-strong':'#6F7DA0',ink:'#E8ECF5','ink-2':'#B6C0D6','ink-3':'#93A0BB',accent:'#9DB8FF','on-accent':'#0C1222','accent-tint':'#1E2C55',working:'#9DB8FF','working-tint':'#1E2C55',waiting:'#F6C453','waiting-mark':'#F6C453','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#3A2E10',idle:'#AEB9DA','idle-tint':'#1C2640',off:'#93A0BB','off-tint':'#1C2640',danger:'#FF9486','danger-tint':'#45201D',rail:'#101831','rail-selected':'#1C2848','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#33426B','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-waiting-tint':'#222634'}
+ light:{canvas:'#F1F3F7',surface:'#FFFFFF',sunken:'#E5E9F0',line:'#CDD3DE','line-strong':'#7C879B',ink:'#131F3A','ink-2':'#404C66','ink-3':'#55617A',accent:'#2B4EAD','on-accent':'#FFFFFF','accent-tint':'#E3EAFB',working:'#2B4EAD','working-tint':'#E3EAFB',waiting:'#704700','waiting-mark':'#A56C00','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#FCEFCB',idle:'#4B5A86','idle-tint':'#E8EBF3',off:'#5A667E','off-tint':'#E5E9F0',danger:'#A52A22','danger-tint':'#FBE4E1',rail:'#17274D','rail-selected':'#24376A','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#3A4C7C','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-waiting-tint':'#29344D','main-hover':'#E2E8F3','main-press':'#D2DAEA','rail-hover':'#2F4174','rail-press':'#1E305C','accent-hover':'#24439A','accent-press':'#1C3580','danger-hover':'#8F231C','danger-press':'#781C16'},
+ dark:{canvas:'#0C1222',surface:'#141C30',sunken:'#090E1A',line:'#2B3756','line-strong':'#6F7DA0',ink:'#E8ECF5','ink-2':'#B9C4DD','ink-3':'#A0ACC8',accent:'#9DB8FF','on-accent':'#0C1222','accent-tint':'#1E2C55',working:'#9DB8FF','working-tint':'#1E2C55',waiting:'#F6C453','waiting-mark':'#F6C453','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#3A2E10',idle:'#C6CFEA','idle-tint':'#1C2640',off:'#A3AEC8','off-tint':'#1C2640',danger:'#FF9486','danger-tint':'#45201D',rail:'#101831','rail-selected':'#1C2848','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#33426B','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-waiting-tint':'#222634','main-hover':'#232F53','main-press':'#1B2543','rail-hover':'#283660','rail-press':'#162040','accent-hover':'#B7CAFF','accent-press':'#85A5F6','danger-hover':'#FFAEA3','danger-press':'#EE7C6D'}
 };
 const PAIRS=[
  ['ink','canvas',4.5],['ink','surface',4.5],['ink','sunken',4.5],['ink-2','surface',4.5],['ink-2','canvas',4.5],['ink-2','sunken',4.5],['ink-3','surface',4.5],['ink-3','canvas',4.5],
@@ -702,7 +713,13 @@ const PAIRS=[
  ['line-strong','surface',3],
  ['rail-ink','rail',4.5],['rail-ink','rail-selected',4.5],['rail-ink-2','rail',4.5],['rail-ink-2','rail-selected',4.5],
  ['rail-working','rail',3],['rail-waiting','rail',4.5],['rail-waiting','rail-selected',4.5],['rail-idle','rail',3],['rail-off','rail',3],['rail-danger','rail',3],['rail','rail-ink',4.5],['on-waiting-fill','rail-waiting',4.5],
- ['rail-ink','rail-waiting-tint',4.5],['rail-ink-2','rail-waiting-tint',4.5],['rail-waiting','rail-waiting-tint',3]
+ ['rail-ink','rail-waiting-tint',4.5],['rail-ink-2','rail-waiting-tint',4.5],['rail-waiting','rail-waiting-tint',3],
+ ['ink','main-hover',4.5],['ink-2','main-hover',4.5],['accent','main-hover',4.5],['ink','main-press',4.5],['ink-2','main-press',4.5],['accent','main-press',4.5],
+ ['rail-ink','rail-hover',4.5],['rail-ink-2','rail-hover',4.5],['rail-ink','rail-press',4.5],['rail-ink-2','rail-press',4.5],['on-accent','accent-hover',4.5],['on-accent','accent-press',4.5],
+ ['surface','danger-hover',4.5],['surface','danger-press',4.5],['working','main-hover',3],['waiting-mark','main-hover',3],['idle','main-hover',3],['off','main-hover',3],
+ ['danger','main-hover',3],['working','main-press',3],['waiting-mark','main-press',3],['idle','main-press',3],['off','main-press',3],['danger','main-press',3],
+ ['rail-working','rail-hover',3],['rail-waiting','rail-hover',3],['rail-idle','rail-hover',3],['rail-off','rail-hover',3],['rail-danger','rail-hover',3],['rail-working','rail-press',3],
+ ['rail-waiting','rail-press',3],['rail-idle','rail-press',3],['rail-off','rail-press',3],['rail-danger','rail-press',3]
 ];
 function lum(h){const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4));return .2126*c[0]+.7152*c[1]+.0722*c[2]}
 function ratio(a,b){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}

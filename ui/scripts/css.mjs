@@ -775,3 +775,129 @@ export function lintSheets(sheets, options) {
   });
   return problems;
 }
+
+// Text no smaller than this, and text of just this size only on the
+// selectors BAR_WORDS lists: the bar's words and badge numbers. There's no
+// bar yet, so the list is empty.
+const SMALLEST = 12;
+const BAR_WORDS = [];
+
+// The selectors that draw in a bundled typeface: machine values (times,
+// folders, repositories, counts, tool lines and a command's text) in the
+// code face, and the wordmark in the display face. All other text is the
+// system's typeface.
+const MACHINE = new Set([
+  "code",
+  "time",
+  ".burst",
+  ".make-folder",
+  ".make-repo-name",
+  ".task-folded",
+  ".tree-unarmed",
+  ".tasks .age",
+  ".band-figure",
+  ".home-age",
+  ".home-figure",
+  ".permission-card .text",
+  ".remove-notice .detail",
+]);
+const DISPLAY = new Set([".wordmark"]);
+
+// The text whose size is fixed: what it is, its size in pixels, the
+// selectors that must set it, and which selectors speak about it at all.
+const FIXED = [
+  {
+    what: "a session's name in the list",
+    size: 14,
+    must: [".task", ".band-entry", ".band-tree-heading", ".turn-entry"],
+    about: /(^|[\s>])[^\s>]*\.(task|band-entry|band-tree-heading|turn-entry|task-name|band-name|band-title)(\.[\w-]+)*$/,
+  },
+  {
+    what: "conversation text",
+    size: 15,
+    must: [".prompt .text", ".message .text", ".closing .text", ".held .text"],
+    about: /^(?!\.permission-card ).*(\.text|\.markdown( (p|li|ul|ol|table|th|td|blockquote|strong|em|a|\.md-(list|item)))?)$/,
+  },
+];
+
+/**
+ * Checks the type the sheets ({ file, text }) draw with against the token
+ * file's text. Every font-size is a --t- token with its own --lh- line
+ * height beside it, or inherit; no text is under 12 pixels, and none is 12
+ * but the bar's words; a session's name in the list is 14 and conversation
+ * text 15; and a typeface other than the system's is only on machine values
+ * and the wordmark. Returns one line per problem.
+ */
+export function lintType(sheets, tokensSource, tokensFile) {
+  const problems = [];
+  const tokens = readTokens(tokensSource, tokensFile).light;
+  const generic = (stack) => stack.split(",").every((f) => GENERIC_FAMILIES.has(f));
+  const ui = tokens.get("--f-ui");
+  if (ui === undefined || !generic(ui.value)) {
+    problems.push(`${tokensFile}:${ui?.line ?? 1}: --f-ui is ${ui?.value ?? "missing"}, not the system's typeface`);
+  }
+  for (const [name, token] of tokens) {
+    if (/^--t-/.test(name) && parseFloat(token.value) < SMALLEST) {
+      problems.push(`${tokensFile}:${token.line}: ${name} is ${token.value}, under ${SMALLEST}px`);
+    }
+  }
+  const bundled = new Set(["--f-mono", "--f-display"].map((n) => /^"([^"]+)"/.exec(tokens.get(n)?.value ?? "")?.[1]));
+  const set = new Set();
+  for (const sheet of sheets) {
+    for (const node of readStylesheet(sheet.text, sheet.file)) {
+      if (node.type === "font-face") {
+        const family = node.declarations.find((d) => d.property === "font-family")?.value.replace(/^["']|["']$/g, "");
+        if (!bundled.has(family)) {
+          problems.push(`${sheet.file}:${node.line}: @font-face brings ${family}, which is neither the code face nor the display face`);
+        }
+        continue;
+      }
+      if (node.type !== "rule") {
+        continue;
+      }
+      const value = (property) => node.declarations.findLast((d) => d.property === property)?.value;
+      for (const d of node.declarations) {
+        const at = `${sheet.file}:${d.line}: "${node.selectors.join(", ")}"`;
+        if (d.property === "font" && d.value !== "inherit") {
+          problems.push(`${at} sets font: ${d.value}; set the size, line height and typeface by their tokens`);
+        }
+        if (d.property === "font-family" && d.value !== "inherit" && d.value !== "var(--f-ui)") {
+          const allowed = d.value === "var(--f-mono)" ? MACHINE : d.value === "var(--f-display)" ? DISPLAY : new Set();
+          for (const s of node.selectors.filter((s) => !allowed.has(s))) {
+            problems.push(`${at} draws ${s} in ${d.value}; only machine values and the wordmark have a typeface other than the system's`);
+          }
+        }
+        if (d.property !== "font-size" || d.value === "inherit") {
+          continue;
+        }
+        const name = /^var\(--t-([a-z]+)\)$/.exec(d.value)?.[1];
+        const length = name === undefined ? d.value : tokens.get(`--t-${name}`)?.value;
+        const px = /^\d+(\.\d+)?px$/.test(length ?? "") ? parseFloat(length) : null;
+        if (px !== null && px < SMALLEST) {
+          problems.push(`${at} is ${px}px, under ${SMALLEST}px`);
+        } else if (px === SMALLEST && !node.selectors.every((s) => BAR_WORDS.includes(s))) {
+          problems.push(`${at} is ${px}px, which only the bar's words and badges are`);
+        }
+        if (name === undefined || px === null) {
+          problems.push(`${at} sets font-size: ${d.value}, which isn't a size token`);
+        } else if (value("line-height") !== `var(--lh-${name})`) {
+          problems.push(`${at} sets --t-${name} without its line height, --lh-${name}`);
+        }
+        for (const fixed of FIXED) {
+          for (const s of node.selectors.filter((s) => fixed.about.test(s))) {
+            set.add(s);
+            if (px !== fixed.size) {
+              problems.push(`${at} makes ${s} ${length}; ${fixed.what} is ${fixed.size}px`);
+            }
+          }
+        }
+      }
+    }
+  }
+  for (const fixed of FIXED) {
+    for (const s of fixed.must.filter((s) => !set.has(s))) {
+      problems.push(`no rule sets the size of ${s}; ${fixed.what} is ${fixed.size}px`);
+    }
+  }
+  return problems;
+}

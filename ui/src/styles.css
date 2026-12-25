@@ -11,13 +11,46 @@
   color-scheme: light dark;
 }
 
+/*
+ * What a button or a row turns to under the pointer (--hover) and while it's
+ * pressed (--press). Each surface names its own pair, and a filled button
+ * one of its own. The one rule that paints them is at the end of this file.
+ */
+:root {
+  --hover: var(--main-hover);
+  --press: var(--main-press);
+}
+
+.tasks,
+.topbar {
+  --hover: var(--rail-hover);
+  --press: var(--rail-press);
+}
+
+/* A held message's button keeps the main surfaces' white fill on the rail. */
+.held-task button {
+  --hover: var(--main-hover);
+  --press: var(--main-press);
+}
+
+.primary,
+.permission-allow {
+  --hover: var(--accent-hover);
+  --press: var(--accent-press);
+}
+
+.remove-danger {
+  --hover: var(--danger-hover);
+  --press: var(--danger-press);
+}
+
 body {
   margin: 0;
   background: var(--canvas);
   color: var(--ink);
   font-family: var(--f-ui);
-  font-size: var(--t-body);
-  line-height: var(--lh-body);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
 }
 
 /* The outline is the accent on the main surfaces and the rail's ink on the rail. */
@@ -117,7 +150,8 @@ time,
   background: none;
   color: inherit;
   font: inherit;
-  font-size: var(--t-word);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
   cursor: pointer;
 }
 
@@ -177,6 +211,7 @@ time,
   text-overflow: ellipsis;
   color: var(--rail-ink-2);
   font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 /* A wait drawn from the read before one that failed keeps its place and
@@ -196,7 +231,8 @@ time,
 .task-folded {
   color: var(--rail-ink-2);
   font-family: var(--f-mono);
-  font-size: var(--t-band);
+  font-size: var(--t-mono);
+  line-height: var(--lh-mono);
 }
 
 /*
@@ -222,7 +258,8 @@ time,
   gap: var(--s-1);
   color: var(--rail-ink-2);
   font-family: var(--f-mono);
-  font-size: var(--t-band);
+  font-size: var(--t-mono);
+  line-height: var(--lh-mono);
 }
 
 .tree-unarmed .mark-shape {
@@ -242,20 +279,12 @@ time,
   cursor: pointer;
 }
 
-.tree-toggle:hover {
-  color: var(--rail-ink);
-}
-
 .tree-toggle svg {
   transition: transform 120ms;
 }
 
 .tree-toggle[aria-expanded="true"] svg {
   transform: rotate(90deg);
-}
-
-.task:hover {
-  border-color: var(--rail-line);
 }
 
 .task.selected {
@@ -293,6 +322,7 @@ time,
   padding-left: var(--s-5);
   color: var(--ink-2);
   font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .conversation-wait-recorded {
@@ -331,8 +361,8 @@ time,
 .message .label,
 .closing .label {
   margin: 0 0 var(--s-1);
-  font-size: var(--t-band);
-  line-height: var(--lh-band);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
   text-transform: uppercase;
 }
 
@@ -347,6 +377,8 @@ time,
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
 }
 
 /*
@@ -388,14 +420,14 @@ time,
 .markdown h5,
 .markdown h6 {
   margin: var(--s-4) 0 var(--s-2);
-  font-size: var(--t-body);
-  line-height: var(--lh-body);
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
   font-weight: 700;
 }
 
 .markdown h3 {
-  font-size: var(--t-title);
-  line-height: var(--lh-title);
+  font-size: var(--t-name);
+  line-height: var(--lh-name);
 }
 
 .markdown code {
@@ -468,8 +500,9 @@ time,
 .permission-line {
   margin-bottom: var(--s-4);
   padding: 0 var(--s-3);
-  font-size: 0.9rem;
-  opacity: 0.7;
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  color: var(--ink-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -543,6 +576,11 @@ time,
   border-left: 3px solid currentColor;
 }
 
+.held .text {
+  font-size: var(--t-talk);
+  line-height: var(--lh-talk);
+}
+
 .held .text,
 .held-elsewhere .text {
   white-space: pre-wrap;
@@ -550,7 +588,8 @@ time,
 }
 
 .held-elsewhere h2 {
-  font-size: var(--t-body);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
 }
 
 .send-mode {
@@ -570,7 +609,8 @@ time,
 }
 
 .new-task h2 {
-  font-size: var(--t-body);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
   margin: 0 0 var(--s-2);
 }
 
@@ -637,6 +677,7 @@ time,
   margin: 0;
   color: var(--ink-2);
   font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .make-trust-help,
@@ -662,7 +703,7 @@ time,
 }
 
 .make-state {
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 
 /*
@@ -687,8 +728,8 @@ time,
   margin: 0 0 var(--s-1);
   color: var(--ink-2);
   font-size: var(--t-word);
-  font-weight: 700;
   line-height: var(--lh-word);
+  font-weight: 700;
 }
 
 .permission-card .text {
@@ -758,7 +799,8 @@ time,
   border-radius: var(--r-2);
   background: var(--surface);
   color: var(--ink);
-  font-size: var(--t-mono);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
   font-weight: 700;
 }
 
@@ -811,10 +853,10 @@ time,
  * error.
  */
 .mark {
-  color: var(--ink-3);
+  color: var(--ink-2);
   font-size: var(--t-word);
-  font-weight: 500;
   line-height: var(--lh-word);
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -984,8 +1026,8 @@ time,
   background: none;
   color: var(--rail-ink-2);
   font: inherit;
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
   cursor: pointer;
 }
 
@@ -999,20 +1041,6 @@ time,
  * what's outside them. */
 .rail-view-part:focus-visible {
   outline-offset: -2px;
-}
-
-/* Refresh, Tree and Flat answer the pointer: a lighter fill under it, and
- * the chosen part's fill while pressed. */
-.refresh:hover,
-.rail-view-part:hover {
-  background: var(--rail-line);
-  color: var(--rail-ink);
-}
-
-.refresh:active,
-.rail-view-part:active {
-  background: var(--rail-selected);
-  color: var(--rail-ink);
 }
 
 /*
@@ -1029,9 +1057,9 @@ time,
 .rail-heading {
   margin: 0 0 var(--s-1);
   color: var(--rail-ink-2);
-  font-size: var(--t-band);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
   font-weight: 700;
-  line-height: var(--lh-band);
   letter-spacing: 0.06em;
 }
 
@@ -1095,8 +1123,8 @@ time,
   margin-left: var(--s-5);
   min-width: 0;
   color: var(--rail-ink-2);
-  font-size: var(--t-band);
-  line-height: var(--lh-band);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
   white-space: nowrap;
 }
 
@@ -1170,6 +1198,7 @@ time,
   text-overflow: ellipsis;
   color: var(--rail-ink-2);
   font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .band-tree-heading.selected,
@@ -1184,7 +1213,8 @@ time,
 .band-figure {
   color: var(--rail-ink-2);
   font-family: var(--f-mono);
-  font-size: var(--t-band);
+  font-size: var(--t-mono);
+  line-height: var(--lh-mono);
 }
 
 .band-note {
@@ -1231,16 +1261,17 @@ time,
   background: none;
   color: var(--rail-ink);
   font: inherit;
-  font-size: var(--t-word);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
 }
 
 /* Turn ended: no gold but the Your turn mark's. */
 .turn-heading {
   margin: var(--s-3) 0 var(--s-1);
   color: var(--rail-ink-2);
-  font-size: var(--t-band);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
   font-weight: 700;
-  line-height: var(--lh-band);
   letter-spacing: 0.06em;
 }
 
@@ -1269,9 +1300,9 @@ time,
 
 .need-kind {
   margin: 0;
-  font-size: var(--t-band);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
   font-weight: 700;
-  line-height: var(--lh-band);
   letter-spacing: 0.06em;
 }
 
@@ -1282,6 +1313,7 @@ time,
 
 .need-shortened {
   font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .need-more {
@@ -1299,6 +1331,7 @@ time,
 
 .need-meaning {
   font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .need-raiser {
@@ -1308,8 +1341,8 @@ time,
   border: 0;
   background: none;
   font: inherit;
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
   text-align: left;
   cursor: pointer;
 }
@@ -1332,12 +1365,14 @@ time,
 .task-workspace {
   color: var(--rail-ink-2);
   font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .tasks .age {
   color: var(--rail-ink-2);
   font-family: var(--f-mono);
-  font-size: var(--t-band);
+  font-size: var(--t-mono);
+  line-height: var(--lh-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1349,8 +1384,8 @@ time,
   margin: 0 0 var(--s-1);
   color: var(--rail-ink-2);
   font-size: var(--t-word);
-  font-weight: 500;
   line-height: var(--lh-word);
+  font-weight: 500;
 }
 
 /*
@@ -1496,6 +1531,7 @@ time,
   overflow: hidden;
   color: var(--rail-ink-2);
   font-size: var(--t-word);
+  line-height: var(--lh-word);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -1524,9 +1560,9 @@ time,
   background: none;
   color: var(--rail-ink);
   font-family: var(--f-display);
-  font-size: 16px;
+  font-size: var(--t-wordmark);
+  line-height: var(--lh-wordmark);
   font-weight: 700;
-  line-height: var(--lh-body);
   cursor: pointer;
 }
 
@@ -1551,9 +1587,8 @@ time,
 }
 
 .conversation h2 {
-  font-family: var(--f-display);
-  font-size: var(--t-title);
-  line-height: var(--lh-title);
+  font-size: var(--t-name);
+  line-height: var(--lh-name);
 }
 
 /* The home view (Home.tsx). Its heading isn't gold; an entry's mark is. */
@@ -1574,9 +1609,9 @@ time,
 .home-heading {
   margin: 0 0 var(--s-2);
   color: var(--ink-3);
-  font-size: var(--t-band);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
   font-weight: 700;
-  line-height: var(--lh-band);
   letter-spacing: 0.06em;
 }
 
@@ -1613,12 +1648,14 @@ time,
 .home-workspace {
   color: var(--ink-2);
   font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .home-age {
-  color: var(--ink-3);
+  color: var(--ink-2);
   font-family: var(--f-mono);
-  font-size: var(--t-band);
+  font-size: var(--t-mono);
+  line-height: var(--lh-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1673,12 +1710,14 @@ time,
 .home-wait {
   color: var(--ink-2);
   font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .home-figure {
   color: var(--ink-2);
   font-family: var(--f-mono);
-  font-size: var(--t-band);
+  font-size: var(--t-mono);
+  line-height: var(--lh-mono);
 }
 
 .home-note {
@@ -1705,9 +1744,9 @@ time,
 .home-turn-heading {
   margin: 0 0 var(--s-2);
   color: var(--ink-3);
-  font-size: var(--t-band);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
   font-weight: 700;
-  line-height: var(--lh-band);
   letter-spacing: 0.06em;
 }
 
@@ -1742,7 +1781,6 @@ time,
 
 .main .new-task h2 {
   margin: 0 0 var(--s-3);
-  font-family: var(--f-display);
   font-size: var(--t-title);
   line-height: var(--lh-title);
 }
@@ -1753,8 +1791,8 @@ time,
 }
 
 .tools-control button {
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
   color: var(--ink-2);
 }
 
@@ -1767,8 +1805,8 @@ time,
 }
 
 .earlier-control button {
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
   color: var(--ink-2);
 }
 
@@ -1867,6 +1905,7 @@ time,
   margin: 0 0 var(--s-3);
   padding: 0;
   font-size: var(--t-row);
+  line-height: var(--lh-row);
   color: var(--ink-2);
 }
 
@@ -1897,6 +1936,11 @@ time,
 }
 
 /* The chooser: a window with no workspace, or one niwa no longer lists. */
+.chooser h2 {
+  font-size: var(--t-title);
+  line-height: var(--lh-title);
+}
+
 .chooser-list {
   display: flex;
   flex-direction: column;
@@ -1928,6 +1972,7 @@ time,
 .chooser-root {
   color: var(--ink-2);
   font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .chooser-make {
@@ -1938,4 +1983,31 @@ time,
   color: var(--ink);
   font: inherit;
   cursor: pointer;
+}
+
+/*
+ * Every button and row answers the pointer and a press, and this is the one
+ * place that says how: the fill alone changes, so nothing moves or resizes.
+ * A press comes after the pointer, since both hold during one. A button
+ * that's off keeps its look. :root puts these over each control's own fill.
+ */
+:root button:enabled:hover,
+:root summary:hover,
+:root a:hover {
+  background: var(--hover);
+}
+
+:root button:enabled:active,
+:root summary:active,
+:root a:active {
+  background: var(--press);
+}
+
+/* The parts knocked out of a mark take the fill under them. */
+:root button:enabled:hover .mark-knock {
+  fill: var(--hover);
+}
+
+:root button:enabled:active .mark-knock {
+  fill: var(--press);
 }

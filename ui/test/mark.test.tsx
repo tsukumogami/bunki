@@ -336,7 +336,7 @@ test("each shape takes its state's token on the main area and the rail's variant
     assert.equal(value(`.tasks .${s.className} .mark-shape`, "color"), `var(${rail})`, `${s.state}, on the rail`);
   }
   // The word keeps a text colour: the mark tokens are held to 3:1 only.
-  assert.equal(value(".mark", "color"), "var(--ink-3)");
+  assert.equal(value(".mark", "color"), "var(--ink-2)");
   assert.equal(value(".tasks .mark", "color"), "var(--rail-ink-2)");
 });
 
@@ -363,7 +363,7 @@ test("contrast.json holds every mark colour as a mark pair on each surface it is
     }
   }
   for (const bg of ["--surface", "--canvas"]) {
-    assert.ok(has("--ink-3", bg, "text"), `the word's --ink-3 on ${bg} isn't a text pair`);
+    assert.ok(has("--ink-2", bg, "text"), `the word's --ink-2 on ${bg} isn't a text pair`);
   }
   for (const bg of ["--rail", "--rail-selected"]) {
     assert.ok(has("--rail-ink-2", bg, "text"), `the word's --rail-ink-2 on ${bg} isn't a text pair`);

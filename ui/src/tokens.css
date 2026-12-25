@@ -18,14 +18,14 @@
   --line-strong: #7C879B;
   --ink: #131F3A;
   --ink-2: #404C66;
-  --ink-3: #5A667E;
+  --ink-3: #55617A;
   --accent: #2B4EAD;
   --on-accent: #FFFFFF;
   --accent-tint: #E3EAFB;
   --working: #2B4EAD;
   --working-tint: #E3EAFB;
-  --waiting: #7A4E00;
-  --waiting-mark: #B97A00;
+  --waiting: #704700;
+  --waiting-mark: #A56C00;
   --waiting-fill: #F4B92B;
   --on-waiting-fill: #2B1D00;
   --waiting-tint: #FCEFCB;
@@ -46,10 +46,18 @@
   --rail-off: #A3AEC8;
   --rail-danger: #FF9486;
   --rail-waiting-tint: #29344D;
+  --main-hover: #E2E8F3;
+  --main-press: #D2DAEA;
+  --rail-hover: #2F4174;
+  --rail-press: #1E305C;
+  --accent-hover: #24439A;
+  --accent-press: #1C3580;
+  --danger-hover: #8F231C;
+  --danger-press: #781C16;
   --knock: var(--surface);
 
   --f-display: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", serif;
-  --f-ui: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
+  --f-ui: system-ui, sans-serif;
   --f-mono: "M PLUS 1 Code", "SFMono-Regular", Menlo, Consolas, monospace;
 
   --s-1: 4px;
@@ -64,18 +72,22 @@
   --r-2: 8px;
   --r-3: 12px;
 
-  --t-body: 14px;
-  --lh-body: 22px;
-  --t-row: 13.5px;
+  --t-title: 20px;
+  --lh-title: 28px;
+  --t-name: 17px;
+  --lh-name: 24px;
+  --t-talk: 15px;
+  --lh-talk: 24px;
+  --t-row: 14px;
   --lh-row: 20px;
-  --t-word: 12.5px;
-  --lh-word: 16px;
-  --t-band: 12px;
-  --lh-band: 16px;
+  --t-word: 13px;
+  --lh-word: 18px;
   --t-mono: 13px;
   --lh-mono: 20px;
-  --t-title: 22px;
-  --lh-title: 30px;
+  --t-bar: 12px;
+  --lh-bar: 16px;
+  --t-wordmark: 16px;
+  --lh-wordmark: 24px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -86,8 +98,8 @@
     --line: #2B3756;
     --line-strong: #6F7DA0;
     --ink: #E8ECF5;
-    --ink-2: #B6C0D6;
-    --ink-3: #93A0BB;
+    --ink-2: #B9C4DD;
+    --ink-3: #A0ACC8;
     --accent: #9DB8FF;
     --on-accent: #0C1222;
     --accent-tint: #1E2C55;
@@ -98,9 +110,9 @@
     --waiting-fill: #F4B92B;
     --on-waiting-fill: #2B1D00;
     --waiting-tint: #3A2E10;
-    --idle: #AEB9DA;
+    --idle: #C6CFEA;
     --idle-tint: #1C2640;
-    --off: #93A0BB;
+    --off: #A3AEC8;
     --off-tint: #1C2640;
     --danger: #FF9486;
     --danger-tint: #45201D;
@@ -115,5 +127,13 @@
     --rail-off: #A3AEC8;
     --rail-danger: #FF9486;
     --rail-waiting-tint: #222634;
+    --main-hover: #232F53;
+    --main-press: #1B2543;
+    --rail-hover: #283660;
+    --rail-press: #162040;
+    --accent-hover: #B7CAFF;
+    --accent-press: #85A5F6;
+    --danger-hover: #FFAEA3;
+    --danger-press: #EE7C6D;
   }
 }

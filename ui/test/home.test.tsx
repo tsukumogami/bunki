@@ -1697,12 +1697,12 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   }
 
   // The selected session's title.
-  assert.equal(value(".conversation h2", "font-size"), "var(--t-title)");
-  assert.equal(value(".conversation h2", "line-height"), "var(--lh-title)");
+  assert.equal(value(".conversation h2", "font-size"), "var(--t-name)");
+  assert.equal(value(".conversation h2", "line-height"), "var(--lh-name)");
   const tokens = readTokens(readFileSync("src/tokens.css", "utf8"), "src/tokens.css");
   const token = (name: string) => tokens.light.get(name)?.value;
-  assert.equal(token("--t-title"), "22px");
-  assert.equal(token("--lh-title"), "30px");
+  assert.equal(token("--t-name"), "17px");
+  assert.equal(token("--lh-name"), "24px");
 
   // No gold on the wordmark or on anything of the home view's own. An
   // entry's mark is gold through the mark's own classes, not these.

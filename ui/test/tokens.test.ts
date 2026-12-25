@@ -34,7 +34,7 @@ function has(pair: ContrastPair): boolean {
 }
 
 test("the design's token blocks are read in full", () => {
-  assert.equal(design.dark.size, 35);
+  assert.equal(design.dark.size, 43);
   assert.equal(design.light.get("--canvas")?.value, "#F1F3F7");
   assert.equal(design.dark.get("--canvas")?.value, "#0C1222");
   assert.equal(design.light.get("--knock")?.value, "var(--surface)");
@@ -75,7 +75,7 @@ test("a colour the design doesn't have fails the comparison", () => {
 
 test("contrast.json holds every pair of the design's contrast table", () => {
   const pairs = designPairs();
-  assert.equal(pairs.length, 43);
+  assert.equal(pairs.length, 77);
   for (const pair of pairs) {
     assert.ok(has(pair), `contrast.json lacks the design's ${pair.kind} pair ${pair.fg} on ${pair.bg}`);
   }

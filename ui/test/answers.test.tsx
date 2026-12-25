@@ -1,0 +1,377 @@
+// Every button and row answers the pointer and a press: its fill changes
+// under the pointer and again while it's pressed, in light and in dark, and
+// nothing else about it does, so nothing moves or resizes. The views of
+// views.tsx are rendered, every control on them is found, and the stylesheet
+// is worked out on each at rest, under the pointer and pressed (cascade.ts).
+// The colours a control then shows together have to be pairs of
+// contrast.json, which npm run contrast holds to their floors.
+//
+// A second check reads src/ for the page's controls, so one that no view
+// draws, or that isn't a button, a link or a summary, fails too.
+//
+// The same rendered views hold the two sizes the design fixes: a session's
+// name in the list and conversation text.
+import { strict as assert } from "node:assert";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
+import { readTokens, resolveColours, type ContrastConfig } from "../scripts/css.mjs";
+import { all, isOff, readMarkup, readSheet, type El, type Sheet, type State } from "./cascade";
+import { views, type Place } from "./views";
+
+const STYLES = "src/styles.css";
+const TOKENS = "src/tokens.css";
+const css = readFileSync(STYLES, "utf8");
+const sheet = readSheet(css, STYLES);
+const tokens = readTokens(readFileSync(TOKENS, "utf8"), TOKENS);
+const colours = { light: resolveColours(tokens, "light", TOKENS), dark: resolveColours(tokens, "dark", TOKENS) };
+const config = JSON.parse(readFileSync("contrast.json", "utf8")) as ContrastConfig;
+
+// drawn is a view where the window draws it, so it takes its region's colours.
+function drawn(view: ReactElement, place: Place = "main"): El {
+  const inPlace =
+    place === "page" ? (
+      view
+    ) : place === "rail" ? (
+      <aside className="column tasks">{view}</aside>
+    ) : (
+      <main className="column main">{view}</main>
+    );
+  return readMarkup(renderToStaticMarkup(<body>{inPlace}</body>));
+}
+
+// A tree row folded over the selected session shows only after a click on its
+// toggle, which static markup can't have, so its button is written out here.
+const FOLDED = (
+  <button type="button" className="task holds-selected">
+    <span className="task-name">lead</span> <span className="task-folded">+1</span>
+  </button>
+);
+
+const pages = [...views, ["a folded row that hides the selected session", FOLDED, "rail"] as [string, ReactElement, Place]].map(
+  ([name, view, place]): [string, El] => [name, drawn(view, place)],
+);
+
+// controls are the things a person clicks: fields, which take typing and the
+// system's own menus, aren't.
+const ROLES = new Set(["button", "link", "tab", "option", "menuitem", "switch", "treeitem"]);
+function controls(root: El): El[] {
+  return all(root).filter((e) => ["button", "summary", "a"].includes(e.tag) || ROLES.has(e.attrs.get("role") ?? ""));
+}
+
+function describe(e: El): string {
+  const up = e.parent !== null && e.classes.size === 0 ? `${describe(e.parent)} > ` : "";
+  return `${up}${[e.tag, ...e.classes].join(".")}`;
+}
+
+// token is the token a value comes down to, following the page's own custom
+// properties (--hover and --press) up from e.
+function token(on: Sheet, e: El, value: string, state: State | null): string {
+  const name = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+  if (name === undefined || colours.light.has(name)) {
+    return name ?? value;
+  }
+  const next = on.inherited(e, name, state);
+  assert.ok(next !== undefined, `${name} has no value on ${describe(e)}`);
+  return token(on, e, next, state);
+}
+
+// fill is the token of what shows behind e: its own background, or that of
+// the nearest element around it that has one.
+function fill(on: Sheet, e: El, state: State | null): string {
+  for (let p: El | null = e; p !== null; p = p.parent) {
+    const value = on.style(p, state).get("background");
+    if (value !== undefined && value !== "none") {
+      return token(on, p, value, state);
+    }
+  }
+  throw new Error(`nothing is behind ${describe(e)}`);
+}
+
+// What an answer may change: the fill, and the parts of a mark that are cut
+// out of it.
+const MAY_CHANGE = new Set(["background", "fill"]);
+
+function hasPair(fg: string, bg: string, kind: "text" | "mark"): boolean {
+  return config.pairs.some((p) => p.fg === fg && p.bg === bg && (p.kind === kind || (kind === "mark" && p.kind === "text")));
+}
+
+// problems is everything wrong with how one control answers.
+function problems(on: Sheet, e: El): string[] {
+  const out: string[] = [];
+  const looks: [string, State][] = [
+    ["under the pointer", { on: e, pressed: false }],
+    ["pressed", { on: e, pressed: true }],
+  ];
+  const parts = [e, ...all(e)];
+  for (const [when, state] of looks) {
+    for (const part of parts) {
+      const rest = on.style(part);
+      const now = on.style(part, state);
+      for (const property of new Set([...rest.keys(), ...now.keys()])) {
+        if (rest.get(property) !== now.get(property) && (isOff(e) || !MAY_CHANGE.has(property))) {
+          out.push(`${when}, its ${property} goes from ${rest.get(property) ?? "unset"} to ${now.get(property) ?? "unset"}`);
+        }
+      }
+    }
+  }
+  if (isOff(e)) {
+    return out;
+  }
+  const [rest, hover, press] = [fill(on, e, null), fill(on, e, looks[0]![1]), fill(on, e, looks[1]![1])];
+  for (const mode of ["light", "dark"] as const) {
+    const of = (name: string) => colours[mode].get(name);
+    if (of(hover) === of(rest)) {
+      out.push(`in ${mode}, it looks the same under the pointer`);
+    }
+    if (of(press) === of(hover) || of(press) === of(rest)) {
+      out.push(`in ${mode}, it has no pressed look`);
+    }
+  }
+  if (hover === rest || press === rest || press === hover) {
+    return out;
+  }
+  for (const [when, state] of looks) {
+    for (const part of parts) {
+      const bg = fill(on, part, state);
+      const colour = on.inherited(part, "color", state);
+      if (colour === undefined || on.style(part, state).get("fill") !== undefined) {
+        continue;
+      }
+      const fg = token(on, part, colour, state);
+      const kind = part.text ? "text" : part.classes.has("mark-shape") ? "mark" : null;
+      if (kind !== null && !hasPair(fg, bg, kind)) {
+        out.push(`${when}, ${fg} on ${bg} (${kind}) isn't a pair of contrast.json`);
+      }
+      // Knocked-out parts take the fill, or a square of another colour shows.
+      if (part.classes.has("mark-knock") && token(on, part, on.style(part, state).get("fill") ?? "", state) !== bg) {
+        out.push(`${when}, a mark's knocked-out part isn't the fill under it`);
+      }
+    }
+  }
+  return out;
+}
+
+test("every button, row and link on every view changes its fill under the pointer and again while pressed, and nothing else", () => {
+  let on = 0;
+  let off = 0;
+  const wrong = new Set<string>();
+  for (const [name, page] of pages) {
+    for (const e of controls(page)) {
+      for (const p of problems(sheet, e)) {
+        wrong.add(`${name}: ${describe(e)}: ${p}`);
+      }
+      if (isOff(e)) {
+        off++;
+      } else {
+        on++;
+      }
+    }
+  }
+  assert.deepEqual([...wrong], []);
+  assert.ok(on > 100, `only ${on} controls were found`);
+  assert.ok(off > 5, `only ${off} controls that are off were found`);
+});
+
+test("the rail's, the main area's, the filled and the removing button's looks are each their own pair", () => {
+  const found = new Map<string, string>();
+  for (const [, page] of pages) {
+    for (const e of controls(page).filter((c) => !isOff(c))) {
+      found.set(describe(e), `${fill(sheet, e, { on: e, pressed: false })} ${fill(sheet, e, { on: e, pressed: true })}`);
+    }
+  }
+  const want: [string, string][] = [
+    ["button.task", "--rail-hover --rail-press"],
+    ["button.task.selected", "--rail-hover --rail-press"],
+    ["button.tree-toggle", "--rail-hover --rail-press"],
+    ["button.rail-new", "--rail-hover --rail-press"],
+    ["button.refresh", "--rail-hover --rail-press"],
+    ["button.wordmark", "--rail-hover --rail-press"],
+    ["button.home-entry", "--main-hover --main-press"],
+    ["button.chooser-choice", "--main-hover --main-press"],
+    ["button.permission-deny", "--main-hover --main-press"],
+    ["button.permission-allow", "--accent-hover --accent-press"],
+    ["button.primary", "--accent-hover --accent-press"],
+    ["button.remove-danger", "--danger-hover --danger-press"],
+  ];
+  for (const [control, pair] of want) {
+    assert.equal(found.get(control), pair, control);
+  }
+});
+
+// The looks come from the shared rules alone.
+test("one rule paints the pointer's look and one the press, and no other rule of the page's gives a control either", () => {
+  const answering = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter((m) => /:(hover|active)\b/.test(m[1] ?? ""))
+    .map((m) => `${(m[1] ?? "").trim().replace(/\s+/g, " ")} { ${(m[2] ?? "").trim().replace(/\s+/g, " ")} }`);
+  assert.deepEqual(answering, [
+    ":root button:enabled:hover, :root summary:hover, :root a:hover { background: var(--hover); }",
+    ":root button:enabled:active, :root summary:active, :root a:active { background: var(--press); }",
+    ":root button:enabled:hover .mark-knock { fill: var(--hover); }",
+    ":root button:enabled:active .mark-knock { fill: var(--press); }",
+  ]);
+});
+
+test("a control with a look missing, one that never answers, and a look that changes more than the fill are each reported", () => {
+  const row = (extra: string, view: ReactElement = <button className="task">a</button>, place: Place = "rail") => {
+    const e = controls(drawn(view, place))[0];
+    assert.ok(e !== undefined, "the planted control wasn't found");
+    return problems(readSheet(css + extra, "plant.css"), e).join("\n");
+  };
+  assert.equal(row(""), "");
+  assert.match(row(":root .tasks .task:hover {\n background: none;\n}"), /looks the same under the pointer/);
+  assert.match(row(":root .tasks .task:active {\n background: var(--rail-hover);\n}"), /has no pressed look/);
+  assert.match(row(":root .tasks .task:enabled:active {\n background: none;\n}"), /has no pressed look/);
+  for (const [property, value] of [
+    ["padding", "var(--s-3)"],
+    ["font-weight", "700"],
+    ["border", "2px solid var(--rail-line)"],
+    ["border-width", "2px"],
+    ["transform", "translateY(1px)"],
+    ["top", "1px"],
+    ["margin-top", "var(--s-1)"],
+    ["width", "50%"],
+  ]) {
+    assert.match(row(`.task:hover {\n ${property}: ${value};\n}`), new RegExp(`under the pointer, its ${property} goes from`), property);
+    assert.match(row(`.task:active {\n ${property}: ${value};\n}`), new RegExp(`pressed, its ${property} goes from`), property);
+  }
+  // A part inside the control counts too.
+  const named = (
+    <button className="task">
+      <span className="task-name">a</span>
+    </button>
+  );
+  assert.match(row(".task:hover .task-name {\n font-size: var(--t-talk);\n}", named), /its font-size goes from/);
+  // A control the shared rule doesn't reach.
+  assert.match(row("", <div role="button">a</div>), /looks the same under the pointer[\s\S]*has no pressed look/);
+  // One that's off and answers all the same.
+  assert.equal(row("", <button disabled>a</button>, "main"), "");
+  assert.match(row("button:hover {\n background: var(--main-hover);\n}", <button disabled>a</button>, "main"), /its background goes from/);
+  // A colour nothing has checked on the fill.
+  assert.match(row(".task {\n color: var(--rail-line);\n}"), /--rail-line on --rail-hover \(text\) isn't a pair/);
+});
+
+// A control in the source: its place, its tag, and what finds it on a page,
+// its own classes or the nearest class around it in its component.
+interface Written {
+  where: string;
+  tag: string;
+  // Each is one way its className comes out: a conditional has several.
+  classes: string[][];
+  around: string[][];
+}
+
+function classWords(node: ts.JsxOpeningLikeElement, sf: ts.SourceFile): string[][] {
+  const ways: string[][] = [];
+  for (const a of node.attributes.properties) {
+    if (ts.isJsxAttribute(a) && a.name.getText(sf) === "className" && a.initializer !== undefined) {
+      const visit = (n: ts.Node): void => {
+        if (ts.isStringLiteralLike(n)) {
+          ways.push(n.text.split(/\s+/).filter((w) => w !== ""));
+        } else if (ts.isConditionalExpression(n)) {
+          visit(n.whenTrue);
+          visit(n.whenFalse);
+        } else {
+          ts.forEachChild(n, visit);
+        }
+      };
+      visit(a.initializer);
+    }
+  }
+  return ways;
+}
+
+function written(file: string, text: string): Written[] {
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const out: Written[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = node.tagName.getText(sf);
+      const clicks = node.attributes.properties.some((a) => ts.isJsxAttribute(a) && a.name.getText(sf) === "onClick");
+      if (["button", "summary", "a"].includes(tag) || (/^[a-z]/.test(tag) && clicks)) {
+        let around: string[][] = [];
+        for (let p: ts.Node | undefined = node.parent.parent; p !== undefined && around.length === 0; p = p.parent) {
+          if (ts.isJsxElement(p)) {
+            around = classWords(p.openingElement, sf);
+          }
+        }
+        const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+        out.push({ where: `${file}:${line + 1}`, tag, classes: classWords(node, sf), around });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+function notDrawn(found: Written[]): string[] {
+  const seen = pages.flatMap(([, page]) => controls(page));
+  return found
+    .filter((w) => {
+      const like = seen.filter((e) => e.tag === w.tag);
+      if (w.classes.length > 0) {
+        return !w.classes.every((way) => like.some((e) => way.every((c) => e.classes.has(c))));
+      }
+      return !like.some((e) => {
+        for (let p = e.parent; p !== null; p = p.parent) {
+          if (w.around.length === 0 || w.around.some((way) => way.every((c) => p?.classes.has(c) === true))) {
+            return true;
+          }
+        }
+        return false;
+      });
+    })
+    .map((w) => `${w.where}: no view draws this ${w.tag}${w.classes.length > 0 ? ` (${w.classes.map((way) => way.join(" ")).join(", ")})` : ""}`);
+}
+
+test("every control written in src/ is a button, a link or a summary, and some view draws it", () => {
+  const found = readdirSync("src")
+    .filter((f) => f.endsWith(".tsx"))
+    .flatMap((f) => written(join("src", f), readFileSync(join("src", f), "utf8")));
+  assert.ok(found.length > 40, `only ${found.length} controls were read`);
+  assert.deepEqual(
+    found.filter((w) => !["button", "summary", "a"].includes(w.tag)).map((w) => `${w.where}: a ${w.tag} takes clicks`),
+    [],
+  );
+  assert.deepEqual(notDrawn(found), []);
+  const plant = written("src/Plant.tsx", `export const P = () => <p className="plant"><button onClick={go}>a</button><button className="planted">b</button><div onClick={go} /></p>;`);
+  assert.deepEqual(plant.map((w) => w.tag), ["button", "button", "div"]);
+  assert.equal(notDrawn(plant.slice(0, 2)).length, 2);
+});
+
+test("as rendered, a session's name in the list is 14 pixels, conversation text 15, and only machine values and the wordmark have a face of their own", () => {
+  const seen = { names: 0, talk: 0, plain: 0 };
+  const MACHINE = /\b(code|time|burst|make-folder|make-repo-name|task-folded|tree-unarmed|age|band-figure|home-age|home-figure|detail|text)\b/;
+  for (const [name, page] of pages) {
+    for (const e of all(page)) {
+      const size = sheet.inherited(e, "font-size");
+      const family = sheet.inherited(e, "font-family");
+      const chain: El[] = [];
+      for (let p: El | null = e; p !== null; p = p.parent) {
+        chain.push(p);
+      }
+      const inside = (c: string) => chain.some((p) => p.classes.has(c));
+      if (inside("tasks") && (e.classes.has("task-name") || e.classes.has("band-name"))) {
+        seen.names++;
+        assert.equal(size, "var(--t-row)", `${name}: ${describe(e)}`);
+      }
+      if (e.classes.has("text") && !inside("permission-card") && ["prompt", "message", "closing", "held"].some(inside)) {
+        seen.talk++;
+        assert.equal(size, "var(--t-talk)", `${name}: ${describe(e)}`);
+      }
+      if (family === "var(--f-display)") {
+        assert.ok(inside("wordmark"), `${name}: ${describe(e)} is in the display face`);
+      } else if (family === "var(--f-mono)") {
+        assert.ok(chain.some((p) => MACHINE.test(`${p.tag} ${[...p.classes].join(" ")}`)), `${name}: ${describe(e)} is in the code face`);
+      } else {
+        seen.plain++;
+        assert.ok(family === "var(--f-ui)" || !all(page).includes(e) || e.tag === "body", `${name}: ${describe(e)} is in ${family}`);
+      }
+    }
+  }
+  assert.ok(seen.names > 10 && seen.talk > 5 && seen.plain > 100, JSON.stringify(seen));
+});

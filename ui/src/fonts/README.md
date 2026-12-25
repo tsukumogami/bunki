@@ -1,8 +1,8 @@
 # The page's typefaces
 
-The page draws in three families, served from bunki-core's own origin:
-Zen Kaku Gothic New for the interface, M PLUS 1 Code for machine values and
-Shippori Mincho B1 for the wordmark and titles. The seven files here are
+The page brings two families, served from bunki-core's own origin:
+M PLUS 1 Code for machine values and Shippori Mincho B1 for the wordmark. All
+other text is drawn in the system's typeface. The four files here are
 subsets, one per family and weight, cut once by hand from the upstream files
 named below. The build copies them into the page as they are; it fetches
 nothing and runs no font tooling.
@@ -15,21 +15,11 @@ this file and the fonts change together.
 
 ## Licences
 
-All three families are published under the SIL Open Font License 1.1, which
+Both families are published under the SIL Open Font License 1.1, which
 allows a subset to be redistributed with its licence. Each family's licence
 text sits beside its files as `<family>-OFL.txt`, unchanged from upstream.
-None of the three names a Reserved Font Name, so the subsets keep their
+Neither names a Reserved Font Name, so the subsets keep their
 family names.
-
-## Faces that borrow a file
-
-Zen Kaku Gothic New draws U+0060 (the backtick), U+00A8, U+00B4 and U+00B8
-as marks with no width, so each sits on the letter after it. `../fonts.css`
-declares, after the family's own faces, one more Zen Kaku Gothic New face per
-weight whose `unicode-range` is those four characters and whose file is
-`m-plus-1-code-400.woff2` (for 400) or `m-plus-1-code-500.woff2` (for 500
-and 700). No file is added; `../../test/fonts.test.ts` checks the faces and
-that the files draw the four characters.
 
 ## Cutting a file again
 
@@ -44,42 +34,6 @@ To add a character, add it to `--unicodes` in the command and to the
 `Characters` line, for every file that should draw it.
 
 ## Files
-
-### zen-kaku-gothic-new-400.woff2
-
-- Family: Zen Kaku Gothic New, weight 400
-- Licence: zen-kaku-gothic-new-OFL.txt
-- Upstream: https://raw.githubusercontent.com/google/fonts/ba225958c40ae6268a256861d80355a84b26e535/ofl/zenkakugothicnew/ZenKakuGothicNew-Regular.ttf
-- Upstream version: 1.002
-- Upstream SHA-256: b840cd07a67d89cacca44249ae49aa99ee7640eb5ce623be8d8983d6aabac801
-- Tool: fontTools 4.60.1, brotli 1.1.0
-- Command: `pyftsubset ZenKakuGothicNew-Regular.ttf --unicodes=U+0020-007E,U+00A0-00FF,U+2013,U+2014,U+2018,U+2019,U+201C,U+201D,U+2022,U+2026 --flavor=woff2 --output-file=zen-kaku-gothic-new-400.woff2`
-- Characters: U+0020-007E, U+00A0-00FF, U+2013-2014, U+2018-2019, U+201C-201D, U+2022, U+2026
-- SHA-256: 9a3938106344b3c72d7a2e3bba85df018bcd266741aa7453ff130aa8d8093b9c
-
-### zen-kaku-gothic-new-500.woff2
-
-- Family: Zen Kaku Gothic New, weight 500
-- Licence: zen-kaku-gothic-new-OFL.txt
-- Upstream: https://raw.githubusercontent.com/google/fonts/ba225958c40ae6268a256861d80355a84b26e535/ofl/zenkakugothicnew/ZenKakuGothicNew-Medium.ttf
-- Upstream version: 1.002
-- Upstream SHA-256: 651a3f7280b7f36262601ee76d8388a8dc4372dcc67aff025a608939a562b525
-- Tool: fontTools 4.60.1, brotli 1.1.0
-- Command: `pyftsubset ZenKakuGothicNew-Medium.ttf --unicodes=U+0020-007E,U+00A0-00FF,U+2013,U+2014,U+2018,U+2019,U+201C,U+201D,U+2022,U+2026 --flavor=woff2 --output-file=zen-kaku-gothic-new-500.woff2`
-- Characters: U+0020-007E, U+00A0-00FF, U+2013-2014, U+2018-2019, U+201C-201D, U+2022, U+2026
-- SHA-256: 42108a1d4fa942db8a54b5953b5a9b7057cfe7ebb70f9a05344783f5e8d8b2b9
-
-### zen-kaku-gothic-new-700.woff2
-
-- Family: Zen Kaku Gothic New, weight 700
-- Licence: zen-kaku-gothic-new-OFL.txt
-- Upstream: https://raw.githubusercontent.com/google/fonts/ba225958c40ae6268a256861d80355a84b26e535/ofl/zenkakugothicnew/ZenKakuGothicNew-Bold.ttf
-- Upstream version: 1.002
-- Upstream SHA-256: 0081cedabc4921982fcd061f845a005664ac7fb642af2dd34b4007bc63ccd235
-- Tool: fontTools 4.60.1, brotli 1.1.0
-- Command: `pyftsubset ZenKakuGothicNew-Bold.ttf --unicodes=U+0020-007E,U+00A0-00FF,U+2013,U+2014,U+2018,U+2019,U+201C,U+201D,U+2022,U+2026 --flavor=woff2 --output-file=zen-kaku-gothic-new-700.woff2`
-- Characters: U+0020-007E, U+00A0-00FF, U+2013-2014, U+2018-2019, U+201C-201D, U+2022, U+2026
-- SHA-256: 4ace6012ab3cedd643f09f23f77194206e430d8caeea9058d18ca9a36db5057d
 
 ### m-plus-1-code-400.woff2
 

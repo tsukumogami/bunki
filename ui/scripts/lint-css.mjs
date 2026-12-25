@@ -14,6 +14,10 @@
 //     mark (mark-unarmed). A selector naming a mark must name an allowed
 //     one: the band's class doesn't let gold onto another mark drawn inside
 //     it, and an error's class doesn't let danger onto one.
+//   - text is a size token with its line height: none under 12 pixels, none
+//     at 12 until the bar exists, a session's name in the list 14 and
+//     conversation text 15. Only machine values and the wordmark have a
+//     typeface other than the system's (lintType in css.mjs).
 //   - anything outside the reader's subset of CSS is an error naming the line.
 //
 //   node scripts/lint-css.mjs              lint the committed stylesheets
@@ -21,12 +25,60 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CssError, lintSheets, readStylesheet, readTokens } from "./css.mjs";
+import { CssError, lintSheets, lintType, readStylesheet, readTokens } from "./css.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const SHEETS = ["src/styles.css", "src/fonts.css"];
 const TOKENS = "src/tokens.css";
+
+// typePlants are the committed sheets with one thing changed in each, so a
+// rule that no longer reaches the page's own selectors is caught too.
+function typePlants() {
+  const read = (file) => readFileSync(join(root, file), "utf8");
+  const tokens = read(TOKENS);
+  const sheets = SHEETS.map((file) => ({ file, text: read(file) }));
+  const add = (text) => sheets.map((s, i) => (i === 0 ? { ...s, text: s.text + text } : s));
+  const swap = (text, from, to) => {
+    if (!text.includes(from)) {
+      throw new Error(`lint-css self-test: nothing to plant over: ${from}`);
+    }
+    return text.replace(from, to);
+  };
+  const size = (selector, name) => add(`${selector} {\n  font-size: var(--t-${name});\n  line-height: var(--lh-${name});\n}\n`);
+  const face = (selector, value) => add(`${selector} {\n  font-family: ${value};\n}\n`);
+  return [
+    { name: "the committed type", sheets, tokens, expect: null },
+    { name: "text under 12px, by a length", sheets: add(".label {\n  font-size: 11.5px;\n}\n"), tokens, expect: /"\.label" is 11\.5px, under 12px$/ },
+    { name: "text under 12px, by its token", sheets, tokens: swap(tokens, "--t-word: 13px;", "--t-word: 11px;"), expect: /--t-word is 11px, under 12px$/ },
+    { name: "12px text", sheets: size(".label", "bar"), tokens, expect: /"\.label" is 12px, which only the bar's words and badges are$/ },
+    { name: "12px text, by a changed token", sheets, tokens: swap(tokens, "--t-word: 13px;", "--t-word: 12px;"), expect: /is 12px, which only the bar's/ },
+    { name: "a size that isn't in pixels", sheets: add(".label {\n  font-size: 0.9rem;\n}\n"), tokens, expect: /font-size: 0\.9rem, which isn't a size token$/ },
+    { name: "a size without its line height", sheets: add(".label {\n  font-size: var(--t-row);\n}\n"), tokens, expect: /without its line height, --lh-row$/ },
+    { name: "a session name that isn't 14", sheets: size(".task-name", "word"), tokens, expect: /makes \.task-name 13px; a session's name in the list is 14px$/ },
+    { name: "a session row that isn't 14", sheets: size(".tasks .turn-entry", "talk"), tokens, expect: /makes \.tasks \.turn-entry 15px; a session's name/ },
+    { name: "session names moved by their token", sheets, tokens: swap(tokens, "--t-row: 14px;", "--t-row: 13px;"), expect: /makes \.task 13px; a session's name/ },
+    { name: "conversation text that isn't 15", sheets: size(".message .text", "row"), tokens, expect: /makes \.message \.text 14px; conversation text is 15px$/ },
+    { name: "a paragraph of the agent's that isn't 15", sheets: size(".markdown p", "row"), tokens, expect: /makes \.markdown p 14px; conversation text/ },
+    { name: "conversation text moved by its token", sheets, tokens: swap(tokens, "--t-talk: 15px;", "--t-talk: 16px;"), expect: /makes \.prompt \.text 16px; conversation text/ },
+    { name: "the code face on a session's name", sheets: face(".task-name", "var(--f-mono)"), tokens, expect: /draws \.task-name in var\(--f-mono\)/ },
+    { name: "the display face on a title", sheets: face(".conversation h2", "var(--f-display)"), tokens, expect: /draws \.conversation h2 in var\(--f-display\)/ },
+    { name: "a typeface by name", sheets: face("code", "Georgia"), tokens, expect: /draws code in Georgia/ },
+    { name: "a typeface by the font shorthand", sheets: add(".label {\n  font: 14px Georgia;\n}\n"), tokens, expect: /sets font: 14px Georgia/ },
+    {
+      name: "an interface typeface other than the system's",
+      sheets,
+      tokens: swap(tokens, "--f-ui: system-ui, sans-serif;", '--f-ui: "Some Face", system-ui, sans-serif;'),
+      expect: /--f-ui is "Some Face",system-ui,sans-serif, not the system's typeface$/,
+    },
+    {
+      name: "a third bundled typeface",
+      sheets: [...sheets, { file: "faces.css", text: '@font-face {\n  font-family: "Some Face";\n}\n' }],
+      tokens,
+      expect: /^faces\.css:1: @font-face brings Some Face/,
+    },
+  ];
+}
 
 function selfTest() {
   const tokens = new Set(["--ink", "--s-1", "--s-2", "--r-1", "--waiting", "--rail-waiting", "--danger", "--rail-danger"]);
@@ -208,11 +260,20 @@ function selfTest() {
       }
     }
   }
+  const type = typePlants();
+  for (const plant of type) {
+    const problems = lintType(plant.sheets, plant.tokens, TOKENS);
+    if (!(plant.expect === null ? problems.length === 0 : problems.some((p) => plant.expect.test(p)))) {
+      bad++;
+      console.error(`lint-css self-test: ${plant.name}: expected ${plant.expect ?? "no problem"}, got:\n  ${problems.join("\n  ") || "no problem"}`);
+    }
+  }
+  const count = plants.length + type.length;
   if (bad > 0) {
-    console.error(`lint-css self-test: ${bad} of ${plants.length} plants went wrong`);
+    console.error(`lint-css self-test: ${bad} of ${count} plants went wrong`);
     process.exit(1);
   }
-  console.log(`lint-css self-test: ${plants.length} plants, each reported as expected`);
+  console.log(`lint-css self-test: ${count} plants, each reported as expected`);
 }
 
 function lint() {
@@ -233,6 +294,14 @@ function lint() {
   }
   const sheets = SHEETS.map((file) => ({ file, text: readFileSync(join(root, file), "utf8") }));
   problems.push(...lintSheets(sheets, { tokens, exceptions: exceptions ?? [] }));
+  try {
+    problems.push(...lintType(sheets, readFileSync(join(root, TOKENS), "utf8"), TOKENS));
+  } catch (err) {
+    // The rules above have reported what the reader refuses.
+    if (!(err instanceof CssError)) {
+      throw err;
+    }
+  }
   // A stylesheet reached by @import and not linted here would be a way round
   // every rule above.
   const known = new Set([TOKENS, ...SHEETS].map((file) => `./${file.slice("src/".length)}`));
@@ -258,7 +327,7 @@ function lint() {
     console.error(`lint-css: ${problems.length} problem${problems.length === 1 ? "" : "s"}`);
     process.exit(1);
   }
-  console.log(`lint-css: ${SHEETS.join(" and ")} hold no colour value, no stray length and no token out of place`);
+  console.log(`lint-css: ${SHEETS.join(" and ")} hold no colour value, no stray length or type size and no token out of place`);
 }
 
 if (process.argv.includes("--self-test")) {
