@@ -73,7 +73,7 @@ func (c *pollCache) window(path, sessionID string, start int64) (window, bool, e
 	caps := fsread.RecordCaps
 	caps.MaxBytes -= at - start
 	if caps.MaxBytes > 0 {
-		end, err = fsread.LinesFrom(path, caps, at, r.line)
+		end, err = fsread.LinesFrom(path, caps, at, r.line, r.omit)
 	}
 	if hit && errors.Is(err, fsread.ErrNotLineStart) {
 		// The record changed under the kept reader: read it again.

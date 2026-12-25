@@ -66,7 +66,9 @@ type questionInput struct {
 // grammar, in the order they appear, and gives none when that line holds no
 // such call, belongs to another session, or carries an input past
 // MaxDialogInput. The record is found as Conversation finds it and read
-// backward from its end, so the read doesn't grow with the record.
+// backward from its end, so the read doesn't grow with the record. When a line
+// too long to read comes after that assistant line, it returns an error: that
+// line may have been a later question, and an earlier one's tags aren't its.
 //
 // The line found is decoded whole, bounded only by fsread.RecordCaps' line
 // cap; MaxDialogInput bounds the question call's input alone. Only the
@@ -93,6 +95,7 @@ func (s Source) DialogTags(t tasks.Task) ([]string, error) {
 	}
 
 	var last []byte
+	skipped := false
 	err := fsread.LinesBack(real, fsread.RecordCaps, -1, func(raw []byte, _ int64) bool {
 		l, ok := parseTurnLine(raw)
 		if !ok || l.Type != "assistant" || l.IsSidechain {
@@ -102,9 +105,15 @@ func (s Source) DialogTags(t tasks.Task) ([]string, error) {
 			last = raw
 		}
 		return false
+	}, func(int64) bool {
+		skipped = true
+		return false
 	})
 	if err != nil {
 		return nil, err
+	}
+	if skipped {
+		return nil, errLineSkipped
 	}
 	return tagsOf(last), nil
 }

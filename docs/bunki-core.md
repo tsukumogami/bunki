@@ -199,7 +199,10 @@ standard input closes, and a `niwa sessions --json` it's running at that
 moment is stopped too. A session start or a message already handed to niwa
 gets 2 seconds to finish and is then stopped, so bunki-core is gone within 3
 seconds and leaves no niwa running. A message cut off that way shows up as
-returned, with its text, the next time bunki-core starts.
+returned, with its text, the next time bunki-core starts. While niwa is making a
+workspace or retrying a repository, it gets up to 11 seconds to clean up
+instead. bunki-core then prints `bunki-core: waiting for niwa to clean up`, and
+is gone within 12 seconds, or as soon as niwa is done.
 
 ## How the app runs it
 

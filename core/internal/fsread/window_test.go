@@ -16,11 +16,17 @@ type placed struct {
 	at   int64
 }
 
+// skippedLine stands in what back and from return for a line the read skipped.
+const skippedLine = "(skipped)"
+
 func back(t *testing.T, path string, c Caps, end int64) []placed {
 	t.Helper()
 	var got []placed
 	err := LinesBack(path, c, end, func(line []byte, at int64) bool {
 		got = append(got, placed{string(line), at})
+		return true
+	}, func(at int64) bool {
+		got = append(got, placed{skippedLine, at})
 		return true
 	})
 	if err != nil {
@@ -34,6 +40,9 @@ func from(t *testing.T, path string, c Caps, start int64) ([]placed, int64) {
 	var got []placed
 	end, err := LinesFrom(path, c, start, func(line []byte, at int64) bool {
 		got = append(got, placed{string(line), at})
+		return true
+	}, func(at int64) bool {
+		got = append(got, placed{skippedLine, at})
 		return true
 	})
 	if err != nil {
@@ -94,9 +103,59 @@ func TestLinesBackSkipsLongLines(t *testing.T) {
 	long := strings.Repeat("z", 3*backChunk)
 	path := writeFile(t, "first\n"+long+"\nshort\n"+long[:20]+"\nlast\n")
 	got := back(t, path, Caps{MaxBytes: 1 << 30, MaxLine: 10}, -1)
-	want := []placed{{"last", int64(6 + len(long) + 1 + 6 + 21)}, {"short", int64(6 + len(long) + 1)}, {"first", 0}}
+	want := []placed{
+		{"last", int64(6 + len(long) + 1 + 6 + 21)}, {skippedLine, int64(6 + len(long) + 1 + 6)},
+		{"short", int64(6 + len(long) + 1)}, {skippedLine, 6}, {"first", 0},
+	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+// A line as long as the limit is read and one a byte longer is skipped, the
+// same in both directions, whether or not the line is longer than a chunk.
+func TestTheLongestLineRead(t *testing.T) {
+	for _, limit := range []int{10, backChunk - 1, backChunk, 2*backChunk + 3} {
+		at, over := strings.Repeat("a", limit), strings.Repeat("b", limit+1)
+		path := writeFile(t, at+"\n"+over+"\n"+at+"\n"+over+"\n"+over)
+		n := int64(limit)
+		want := []placed{{at, 0}, {skippedLine, n + 1}, {at, 2*n + 3}, {skippedLine, 3*n + 4}}
+		c := Caps{MaxBytes: 1 << 30, MaxLine: limit}
+		fwd, end := from(t, path, c, 0)
+		if !slices.Equal(fwd, want) || end != 4*n+6 {
+			t.Errorf("limit %d: LinesFrom gives other lines, or ends at %d, not %d", limit, end, 4*n+6)
+		}
+		got := back(t, path, c, -1)
+		slices.Reverse(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("limit %d: LinesBack gives other lines than LinesFrom", limit)
+		}
+	}
+}
+
+// A read stops at a skipped line when it's told to, and a nil skipped passes
+// over it.
+func TestASkippedLineStopsTheRead(t *testing.T) {
+	path := writeFile(t, "a\ntoo long\nb\n")
+	c := Caps{MaxBytes: 1 << 30, MaxLine: 3}
+	for _, tc := range []struct {
+		name      string
+		skipped   func(int64) bool
+		fwd, back string
+	}{
+		{"stop", func(int64) bool { return false }, "a", "b"},
+		{"go on", func(int64) bool { return true }, "ab", "ba"},
+		{"nil", nil, "ab", "ba"},
+	} {
+		got := ""
+		keep := func(line []byte, _ int64) bool { got += string(line); return true }
+		if _, err := LinesFrom(path, c, 0, keep, tc.skipped); err != nil || got != tc.fwd {
+			t.Errorf("%s: LinesFrom read %q, %v; want %q", tc.name, got, err, tc.fwd)
+		}
+		got = ""
+		if err := LinesBack(path, c, -1, keep, tc.skipped); err != nil || got != tc.back {
+			t.Errorf("%s: LinesBack read %q, %v; want %q", tc.name, got, err, tc.back)
+		}
 	}
 }
 
@@ -114,7 +173,7 @@ func TestLinesBackStopsWhenAsked(t *testing.T) {
 	err := LinesBack(path, RecordCaps, -1, func([]byte, int64) bool {
 		n++
 		return false
-	})
+	}, nil)
 	if err != nil || n != 1 {
 		t.Fatalf("n=%d err=%v, want one call and no error", n, err)
 	}
@@ -123,10 +182,10 @@ func TestLinesBackStopsWhenAsked(t *testing.T) {
 func TestLinesBackAndFromRefuseOffsetsInsideALine(t *testing.T) {
 	path := writeFile(t, "one\ntwo\n")
 	for _, at := range []int64{1, 5, 9, -2} {
-		if err := LinesBack(path, RecordCaps, at, func([]byte, int64) bool { return true }); at >= 0 && !errors.Is(err, ErrNotLineStart) {
+		if err := LinesBack(path, RecordCaps, at, func([]byte, int64) bool { return true }, nil); at >= 0 && !errors.Is(err, ErrNotLineStart) {
 			t.Errorf("LinesBack(%d) = %v, want ErrNotLineStart", at, err)
 		}
-		if _, err := LinesFrom(path, RecordCaps, at, func([]byte, int64) bool { return true }); !errors.Is(err, ErrNotLineStart) {
+		if _, err := LinesFrom(path, RecordCaps, at, func([]byte, int64) bool { return true }, nil); !errors.Is(err, ErrNotLineStart) {
 			t.Errorf("LinesFrom(%d) = %v, want ErrNotLineStart", at, err)
 		}
 	}
@@ -140,13 +199,13 @@ func TestLinesBackAndFromRefuseOffsetsInsideALine(t *testing.T) {
 
 func TestLinesBackRefusals(t *testing.T) {
 	ok := func([]byte, int64) bool { return true }
-	if err := LinesBack(filepath.Join(t.TempDir(), "missing.jsonl"), RecordCaps, -1, ok); !errors.Is(err, fs.ErrNotExist) {
+	if err := LinesBack(filepath.Join(t.TempDir(), "missing.jsonl"), RecordCaps, -1, ok, nil); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing file: got %v, want fs.ErrNotExist", err)
 	}
-	if err := LinesBack(t.TempDir(), RecordCaps, -1, ok); !errors.Is(err, ErrNotRegular) {
+	if err := LinesBack(t.TempDir(), RecordCaps, -1, ok, nil); !errors.Is(err, ErrNotRegular) {
 		t.Errorf("directory: got %v, want ErrNotRegular", err)
 	}
-	if _, err := LinesFrom(t.TempDir(), RecordCaps, 0, ok); !errors.Is(err, ErrNotRegular) {
+	if _, err := LinesFrom(t.TempDir(), RecordCaps, 0, ok, nil); !errors.Is(err, ErrNotRegular) {
 		t.Errorf("LinesFrom directory: got %v, want ErrNotRegular", err)
 	}
 	target := writeFile(t, "secret\n")
@@ -154,10 +213,10 @@ func TestLinesBackRefusals(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := LinesBack(link, RecordCaps, -1, ok); err == nil {
+	if err := LinesBack(link, RecordCaps, -1, ok, nil); err == nil {
 		t.Error("LinesBack followed a final symlink")
 	}
-	if _, err := LinesFrom(link, RecordCaps, 0, ok); err == nil {
+	if _, err := LinesFrom(link, RecordCaps, 0, ok, nil); err == nil {
 		t.Error("LinesFrom followed a final symlink")
 	}
 }

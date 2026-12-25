@@ -39,7 +39,7 @@ var ErrNotRegular = errors.New("not a regular file")
 //
 // A missing file returns an error that matches fs.ErrNotExist.
 func Lines(path string, c Caps, fn func(line []byte) bool) error {
-	_, err := LinesFrom(path, c, 0, func(line []byte, _ int64) bool { return fn(line) })
+	_, err := LinesFrom(path, c, 0, func(line []byte, _ int64) bool { return fn(line) }, nil)
 	return err
 }
 
@@ -88,10 +88,12 @@ func lineStart(f *os.File, size, at int64) error {
 
 // LinesFrom is Lines starting at offset start, which must be the start of a
 // line (ErrNotLineStart otherwise). fn also gets the offset each line starts
-// at. c.MaxBytes bounds what's read from start on. It returns the offset just
-// past the last complete line it read or skipped, which is start when there
-// was none.
-func LinesFrom(path string, c Caps, start int64, fn func(line []byte, at int64) bool) (int64, error) {
+// at. For a line it skips, it calls skipped, unless that's nil, with the
+// offset the line starts at and nothing of what it held; returning false from
+// it stops the read too. c.MaxBytes bounds what's read from start on. It
+// returns the offset just past the last complete line it read or skipped,
+// which is start when there was none.
+func LinesFrom(path string, c Caps, start int64, fn func(line []byte, at int64) bool, skipped func(at int64) bool) (int64, error) {
 	f, info, err := openRecord(path)
 	if err != nil {
 		return start, err
@@ -120,10 +122,15 @@ func LinesFrom(path string, c Caps, start int64, fn func(line []byte, at int64) 
 		case err == nil:
 			lineAt := at
 			at = pos
-			if !skipping {
-				if !fn(bytes.TrimRight(line, "\r\n"), lineAt) {
-					return at, nil
-				}
+			more := true
+			switch {
+			case !skipping:
+				more = fn(bytes.TrimRight(line, "\r\n"), lineAt)
+			case skipped != nil:
+				more = skipped(lineAt)
+			}
+			if !more {
+				return at, nil
 			}
 			line = line[:0]
 			skipping = false
@@ -145,12 +152,13 @@ const backChunk = 64 << 10
 // line before offset end, last line first, with the offset it starts at. A
 // negative end means the file's end, where a last line with no newline is
 // held back; any other end must be the start of a line (ErrNotLineStart
-// otherwise). A line longer than c.MaxLine is skipped, and reading stops
-// after c.MaxBytes, leaving out the line that cut short. Returning false from
-// fn stops the read. fn may keep the slice it receives.
+// otherwise). A line longer than c.MaxLine is skipped, and skipped called with
+// its offset as LinesFrom does. Reading stops after c.MaxBytes, leaving out
+// the line that cut short, for which neither is called. Returning false from
+// fn or skipped stops the read. fn may keep the slice it receives.
 //
 // A missing file returns an error that matches fs.ErrNotExist.
-func LinesBack(path string, c Caps, end int64, fn func(line []byte, at int64) bool) error {
+func LinesBack(path string, c Caps, end int64, fn func(line []byte, at int64) bool, skipped func(at int64) bool) error {
 	f, info, err := openRecord(path)
 	if err != nil {
 		return err
@@ -172,7 +180,7 @@ func LinesBack(path string, c Caps, end int64, fn func(line []byte, at int64) bo
 	started, skipping := false, false
 	emit := func(at int64) bool {
 		if skipping {
-			return true
+			return skipped == nil || skipped(at)
 		}
 		line := make([]byte, 0, held)
 		for i := len(parts) - 1; i >= 0; i-- {
