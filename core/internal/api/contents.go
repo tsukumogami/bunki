@@ -22,6 +22,10 @@ const (
 	// ContentsKept is how many asks' contents are kept at once. An ask past
 	// it is unreadable until another one goes.
 	ContentsKept = 512
+	// ContentUnheard is how long no needs answer has listed an ask before it
+	// may be dropped to make room. The tree of a session that left the list is
+	// never read again, so no answer says its asks are gone.
+	ContentUnheard = time.Hour
 )
 
 // needContents holds each listed ask's content, by the ask's identity, and is
@@ -37,12 +41,14 @@ const (
 //   - read and not_shown are final;
 //   - none is final, but for an ask raised less than ContentSecondLook
 //     before the read: that one stays reading and is read once more, on this
-//     type's own timer, and what that finds is final;
+//     type's own timer, and none is
+//     final then;
 //   - unreadable is read again by the first needs answer that lists the ask
 //     ContentRetry or later after the failure.
 //
 // An ask is dropped once every tree that listed it has had a complete answer
-// without it. Nothing is written down: a restarted core reads each ask once
+// without it, or, when there's no room for a new one, once no answer has listed
+// it for ContentUnheard. Nothing is written down: a restarted core reads each ask once
 // again.
 type needContents struct {
 	// koto runs the read; without one every content is unreadable.
@@ -64,8 +70,10 @@ type needContents struct {
 
 // askContent is what's held for one ask.
 type askContent struct {
-	id      kotorun.NeedID
-	raised  time.Time
+	id     kotorun.NeedID
+	raised time.Time
+	// heard is when a needs answer last listed the ask.
+	heard   time.Time
 	content pagedata.NeedContent
 	// under are the anchors whose last complete answer, or one since, listed
 	// the ask.
@@ -100,7 +108,7 @@ func (c *needContents) heard(life context.Context, anchor string, a needs.Answer
 		listed[key] = true
 		e := c.asks[key]
 		if e == nil {
-			if len(c.asks) >= c.kept {
+			if len(c.asks) >= c.kept && !c.makeRoom(now) {
 				continue
 			}
 			e = &askContent{id: ask.ID, raised: now.Add(-ask.Age), content: pagedata.NeedContent{Status: pagedata.ContentReading}, under: map[string]bool{}}
@@ -108,6 +116,7 @@ func (c *needContents) heard(life context.Context, anchor string, a needs.Answer
 			c.queue(life, e)
 		}
 		e.under[anchor] = true
+		e.heard = now
 		if e.content.Status == pagedata.ContentUnreadable && now.Sub(e.failed) >= c.retry {
 			c.queue(life, e)
 		}
@@ -121,12 +130,28 @@ func (c *needContents) heard(life context.Context, anchor string, a needs.Answer
 		}
 		delete(e.under, anchor)
 		if len(e.under) == 0 {
-			if e.again != nil {
-				e.again.Stop()
-			}
-			delete(c.asks, key)
+			c.drop(key, e)
 		}
 	}
+}
+
+// makeRoom drops the asks no answer has listed for ContentUnheard, and says
+// whether that made room for one more. The caller holds mu.
+func (c *needContents) makeRoom(now time.Time) bool {
+	for key, e := range c.asks {
+		if now.Sub(e.heard) >= ContentUnheard {
+			c.drop(key, e)
+		}
+	}
+	return len(c.asks) < c.kept
+}
+
+// drop forgets e, held under key. The caller holds mu.
+func (c *needContents) drop(key string, e *askContent) {
+	if e.again != nil {
+		e.again.Stop()
+	}
+	delete(c.asks, key)
 }
 
 // queue puts e in line, once, and starts the reads when none runs. The caller

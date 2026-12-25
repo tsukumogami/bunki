@@ -137,11 +137,14 @@ moves to another session's tree is drawn afresh there: it's still open and says
 the same, but focus and scroll place may not follow. One whose top session
 leaves the list goes with it.
 
-An open ask doesn't go because a read failed. A partial read that leaves it out
-keeps it from the read before, marked `unchecked` (`ui/src/needsPoll.ts`), and
-so does an answer held slow; a failed read keeps the whole last answer. While
+An open ask doesn't go because a read failed. A partial read is put together
+with the answer before it (`ui/src/needsPoll.ts`): an ask it leaves out stays as
+that answer had it, marked `unchecked`, and a new one is added. An answer held
+slow is marked the same; a failed read keeps the whole last answer. The poller
+can't tell an open ask from a closed one, so while koto can't read a tree whole,
+a closed ask settled elsewhere stays listed too. While
 the connection to bunki-core is lost the band shows no tree but those with an
-open ask, and only that ask (`useShownTrees`). In each case it says "bunki
+open ask, and only that ask, even once it's closed (`useShownTrees`). In each case it says "bunki
 couldn't check this ask again. This is what it said last." Only a whole read
 without it takes it away. The poller also keeps a content once read when a later
 answer has none to give, as just after bunki-core restarted.

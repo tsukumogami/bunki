@@ -145,10 +145,12 @@ starts the reads, one at a time in the background, so no request waits for
 one, and the page gets the content with a later needs answer. `read` and
 `not_shown` are final. `none` is read once more a minute later when the ask
 was raised less than a minute before, since the tool that raises an ask stores
-its content in a second koto run, and what that finds is final. `unreadable` is
+its content in a second koto run, and a `none` then is final. `unreadable` is
 read again by the first needs answer five minutes or more after it failed. An
 ask is forgotten once every tree that listed it has had a complete answer
-without it, so an answer with `unread` or `family_unread` forgets nothing.
+without it, so an answer with `unread` or `family_unread` forgets nothing. The
+tree of a session that left the list is never read again, so when 512 are held
+and a new ask comes, those no answer has listed for an hour go first.
 Nothing is written down: a restarted bunki-core reads each ask once again.
 `contents_test.go` beside it counts the reads.
 

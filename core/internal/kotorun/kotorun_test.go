@@ -233,8 +233,6 @@ func TestNeedsRefusesAnEmptyAnchorWithoutRunningKoto(t *testing.T) {
 	}
 }
 
-// HarnessIDFor keeps only what koto's token rule takes, so a niwa session
-// id koto would refuse never reaches it.
 func TestNewNeedIDTakesOnlyKotosGrammar(t *testing.T) {
 	for _, good := range []string{testNeed, "anchor-" + testSession + "/000000000001", "~a.b_c/123456789012", strings.Repeat("a", 128) + "/000000000001"} {
 		if id, err := NewNeedID(good); err != nil || id.Arg() != good {
@@ -260,6 +258,8 @@ func TestContentRefusesAnEmptyNeedIDWithoutRunningKoto(t *testing.T) {
 	}
 }
 
+// HarnessIDFor keeps only what koto's token rule takes, so a niwa session
+// id koto would refuse never reaches it.
 func TestHarnessIDForTakesOnlyKotosTokenRule(t *testing.T) {
 	if got := HarnessIDFor(mustSession(t, testSession)).Arg(); got != testSession {
 		t.Fatalf("HarnessIDFor(%q) = %q, want the id itself", testSession, got)

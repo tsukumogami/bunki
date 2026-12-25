@@ -122,8 +122,8 @@ a `sleep.txt` may hold a fraction of a second. A `decisions content read` run
 answers the same way from the `content.`-prefixed files, or from
 `content-at/<identity>/`, the identity's slash written as `+`; with no
 `stdout.txt` and no `exit.txt` there it refuses as koto does a need with no
-content, exit 2 and `decision_not_found` (`fixture.SetContent` and
-`SetContentAt` write them). bunki-core runs that read in the background, so a
+content, exit 2 and `decision_not_found` (`fixture.SetContentAt`
+writes the second). bunki-core runs that read in the background, so a
 test that counts koto's other runs, or reads which came first, counts
 `fixture.WithoutContentReads(calls)`, and one that compares a whole needs
 answer compares `fixture.WithoutContents(doc)`. A `wait show` run answers

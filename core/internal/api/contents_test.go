@@ -347,6 +347,16 @@ func TestAContentThatCantBeKeptIsUnreadable(t *testing.T) {
 	r.want(askOne, pagedata.ContentRead, 1)
 	r.want(askTwo, pagedata.ContentUnreadable, 0)
 
+	// An ask no answer has listed for a while makes room for a new one, and one
+	// still listed doesn't.
+	r.pass(ContentUnheard - time.Second)
+	r.hears(treeB, askList{ids: []string{askTwo}, age: time.Hour})
+	r.want(askTwo, pagedata.ContentUnreadable, 0)
+	r.pass(time.Second)
+	r.hears(treeB, askList{ids: []string{askTwo}, age: time.Hour})
+	r.settled()
+	r.want(askTwo, pagedata.ContentRead, 1)
+
 	bare := &contentsRig{needContents: newNeedContents(), t: t, koto: &contentKoto{}}
 	bare.hears(treeA, askList{ids: []string{askOne}})
 	bare.want(askOne, pagedata.ContentUnreadable, 0)

@@ -27,6 +27,9 @@ export function needContent(v: unknown): NeedContent {
   if (Array.isArray(c.options)) {
     out.options = c.options.flatMap(option);
   }
+  if (c.standing === true) {
+    out.standing = true;
+  }
   if (Array.isArray(c.waiting)) {
     out.waiting = c.waiting.flatMap((w) => shownText(w) ?? []);
   }

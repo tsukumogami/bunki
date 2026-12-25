@@ -22,6 +22,7 @@ export const COMMAND_WITHHELD = "A command came with this ask, but bunki can't s
 export const ANSWERS = "Possible answers";
 export const RULE_LEAD = "Sets a rule for later:";
 export const SETS_RULE = "Sets a rule for later.";
+export const ANSWER_SETS_RULE = "The answer sets a rule for later.";
 export const WAITING = "Waiting on the answer";
 // PENDING is what a person types to answer, and PENDING_LEAD says where.
 export const PENDING_LEAD = "You can't answer in bunki yet. To answer, type this in the session that asked:";
@@ -226,11 +227,10 @@ export function OpenAsk({ identity, need, unchecked, state, onState, clipboard, 
       </p>
       {open && (
         <div className="ask-details" id={detailsId}>
-          {unchecked && (
-            <p className="ask-unchecked" role="status">
-              {UNCHECKED}
-            </p>
-          )}
+          {/* There before its words are, so a screen reader hears them come. */}
+          <p className="ask-unchecked" role="status">
+            {unchecked && UNCHECKED}
+          </p>
           {cut && !all && (
             <p className="need-more">
               <button type="button" onClick={() => onState(identity, { all: true })}>
@@ -305,6 +305,7 @@ export function OpenAsk({ identity, need, unchecked, state, onState, clipboard, 
               </ul>
             </Part>
           )}
+          {read?.standing === true && !answers.some((a) => a.option?.rule !== undefined || a.option?.standing === true) && <p className="need-text">{ANSWER_SETS_RULE}</p>}
           {waiting.length > 0 && (
             <Part heading={WAITING}>
               <ul className="need-choices">

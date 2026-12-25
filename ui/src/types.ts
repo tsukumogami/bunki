@@ -271,6 +271,7 @@ export interface NeedContent {
   label?: ShownText;
   command?: string;
   command_withheld?: boolean;
+  standing?: boolean;
   options?: ContentOption[];
   waiting?: ShownText[];
 }

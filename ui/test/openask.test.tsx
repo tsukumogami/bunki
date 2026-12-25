@@ -13,9 +13,10 @@ import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { NeedsResult } from "../src/api";
 import { useAskStates } from "../src/askStates";
 import { Band } from "../src/Band";
+import { Home } from "../src/Home";
 import { SETTLE_MS } from "../src/cardPlace";
 import { COPIED, COPY_FAILED, type Clipboard } from "../src/HandOffNotice";
-import type { NeedsByTop, RootLineage } from "../src/lineage";
+import type { NeedsByTop, RootLineage, TreeRead } from "../src/lineage";
 import { needContent } from "../src/needContent";
 import { NEEDS_CYCLE_MS, NEEDS_OLD_MS, NeedsPoller, type Clock } from "../src/needsPoll";
 import { OpenAsk } from "../src/OpenAsk";
@@ -306,6 +307,17 @@ test("text shows as its characters, and a shortened one shows whole after Show a
   });
 });
 
+test("a content that says its answer sets a rule says so, unless an answer does", async () => {
+  const standing = need("a", { content: content({ standing: true, options: [{ label: said("Yes") }] }) });
+  const each = need("b", { content: content({ standing: true }) });
+  await drawn(<Asks entries={[{ need: standing }, { need: each }]} clipboard={new FakeClipboard()} />, async ({ root }) => {
+    await click(toggle(askOf(root, 0)));
+    await click(toggle(askOf(root, 1)));
+    assert.ok(askOf(root, 0).textContent.includes("The answer sets a rule for later."));
+    assert.ok(!askOf(root, 1).textContent.includes("The answer sets a rule for later."));
+  });
+});
+
 test("a command bunki-core can't give isn't shown or copied, and the ask says so", async () => {
   const { command: _, ...rest } = content();
   const n = need("a", { content: { ...rest, command_withheld: true } });
@@ -354,7 +366,7 @@ test("an open ask a read couldn't check stays with its text and says so, until a
     assert.deepEqual(parts(entry), whole);
     assert.equal(byClass(entry, "ask-unchecked")[0]?.textContent, "bunki couldn't check this ask again. This is what it said last.");
     await draw(<Asks entries={[{ need: need("a") }]} clipboard={clipboard} />);
-    assert.equal(byClass(entry, "ask-unchecked").length, 0);
+    assert.equal(byClass(entry, "ask-unchecked")[0]?.textContent, "");
     assert.ok(entry.hasClass("ask-open"));
   });
 });
@@ -458,14 +470,22 @@ function list(...ids: string[]): TaskList {
   return { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: ids.map(task) };
 }
 
+// NEW is a second top session, with nothing waiting.
+const NEW: [string, TreeRead] = ["new", { state: "ok", needs: [], unread: false, familyUnread: false }];
+
 const LINEAGE = new Map<string, RootLineage>([[WS, { state: "ok", links: [] }]]);
 
-function bandOf(needs: NeedsByTop, lost = false): ReactElement {
-  return <Band band={railFor(list("top"), { lineage: LINEAGE, needs, lost }).band} selected={null} onSelect={() => {}} now={Date.now()} lost={lost} />;
-}
+const VIEWS: Record<string, (needs: NeedsByTop, lost?: boolean) => ReactElement> = {
+  "Waiting on you": (needs, lost = false) => (
+    <Band band={railFor(list("top", "new"), { lineage: LINEAGE, needs, lost }).band} selected={null} onSelect={() => {}} now={Date.now()} lost={lost} />
+  ),
+  "the home view": (needs, lost = false) => (
+    <Home list={list("top", "new")} rail={railFor(list("top", "new"), { lineage: LINEAGE, needs, lost })} onSelect={() => {}} lost={lost} />
+  ),
+};
 
-test("in Waiting on you an open ask alone stays while the connection is lost, and goes when a whole read no longer has it", async () => {
-  const read = (...needs: Need[]): NeedsByTop => new Map([["top", { state: "ok", needs, unread: false, familyUnread: false }]]);
+async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => ReactElement): Promise<void> {
+  const read = (...needs: Need[]): NeedsByTop => new Map([["top", { state: "ok", needs, unread: false, familyUnread: false }], NEW]);
   const both = read(need("a"), need("b"));
   await drawn(bandOf(both), async ({ root, draw }) => {
     await click(toggle(askOf(root, 0)));
@@ -475,21 +495,42 @@ test("in Waiting on you an open ask alone stays while the connection is lost, an
     assert.equal(byClass(root, "ask").length, 1);
     assert.equal(askOf(root, 0), entry);
     assert.deepEqual(parts(entry), whole);
-    assert.equal(byClass(entry, "ask-unchecked").length, 1);
+    assert.equal(unchecked(root), 1);
+    // Closed while the connection is lost, it's still there to open again.
+    await click(toggle(entry));
+    assert.equal(askOf(root, 0), entry);
+    assert.ok(!entry.hasClass("ask-open"));
+    await click(toggle(entry));
+    assert.deepEqual(parts(entry), whole);
     await draw(bandOf(both));
     assert.equal(byClass(root, "ask").length, 2);
-    assert.equal(byClass(entry, "ask-unchecked").length, 0);
+    assert.equal(unchecked(root), 0);
+
+    // While a session that has just started has no answer yet, it stays too.
+    await draw(bandOf(new Map([...both].filter(([id]) => id !== "new"))));
+    assert.equal(byClass(root, "ask").length, 1);
+    assert.deepEqual(parts(askOf(root, 0)), whole);
+    await draw(bandOf(both));
 
     // A failed read keeps both, and the open one says it wasn't checked.
-    await draw(bandOf(new Map([["top", { state: "ok", needs: [need("a"), need("b")], unread: false, familyUnread: false, held: "failed" }]])));
+    await draw(bandOf(new Map([["top", { state: "ok", needs: [need("a"), need("b")], unread: false, familyUnread: false, held: "failed" }], NEW])));
     assert.equal(byClass(root, "ask").length, 2);
-    assert.equal(byClass(root, "ask-unchecked").length, 1);
+    assert.equal(unchecked(root), 1);
 
     await draw(bandOf(read(need("b"))));
     assert.equal(byClass(root, "ask").length, 1);
     assert.equal(byClass(root, "ask-details").length, 0);
   });
-});
+}
+
+for (const [view, bandOf] of Object.entries(VIEWS)) {
+  test(`in ${view} an open ask alone stays while the connection is lost, and goes when a whole read no longer has it`, () => openAskStays(bandOf));
+}
+
+// unchecked is how many asks say they couldn't be checked.
+function unchecked(root: FakeElement): number {
+  return byClass(root, "ask-unchecked").filter((e) => e.textContent !== "").length;
+}
 
 // FakeClock runs the poller's timers as time is moved on.
 class FakeClock implements Clock {
@@ -554,6 +595,13 @@ test("a partial read that leaves an ask out keeps it, unchecked; a content once 
   for (const status of ["reading", "unreadable"] as const) {
     assert.deepEqual(await next([need("a", { content: { status } })], false), [["a", false, "read"]], status);
   }
+  assert.deepEqual(await next([need("a", { content: { status: "none" } })], false), [["a", false, "none"]]);
+
+  // The content came with a partial read, after the last whole one, and the
+  // next partial read leaves the ask out: it keeps what it had.
+  assert.deepEqual(await next([need("c", { content: { status: "reading" } })], false), [["c", false, "reading"]]);
+  assert.deepEqual(await next([need("c")], true), [["c", false, "read"]]);
+  assert.deepEqual(await next([need("d")], true), [["c", true, "read"], ["d", false, "read"]], "and one raised since is shown");
   assert.deepEqual(await next([need("a", { content: { status: "none" } })], false), [["a", false, "none"]]);
 
   // An answer too long in coming says the ones there weren't checked.

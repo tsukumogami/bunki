@@ -1327,6 +1327,10 @@ time,
   line-height: var(--lh-word);
 }
 
+.ask-unchecked:empty {
+  display: none;
+}
+
 .ask-unchecked,
 .ask-where {
   margin: var(--s-2) 0 var(--s-1);

@@ -230,13 +230,6 @@ func writeReply(dir, prefix string, r NeedsReply) error {
 	return nil
 }
 
-// SetContent makes every content read the fake koto in dir runs answer r from
-// now on, but for a need with an answer of its own (SetContentAt). An r that
-// prints nothing and exits 0 has koto hold no content, as at first.
-func SetContent(dir string, r NeedsReply) error {
-	return writeReply(dir, "content.", r)
-}
-
 // SetContentAt makes the fake koto in dir answer the content read of the need
 // identity with r from now on, from a folder of the need's own, content-at/
 // and the identity with its slash written as a plus sign.

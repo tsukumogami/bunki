@@ -41,12 +41,16 @@ function onlyOpen(trees: readonly BandTree[], states: AskStates): BandTree[] {
 // times the band shows none: while it's still reading, as when a session has
 // just started, and while the connection to bunki-core is lost. An ask the
 // person has open stays then, alone. When the connection is lost it's the one
-// last drawn, in a tree marked failed, since it can't be checked again.
+// last drawn, in a tree marked failed, since it can't be checked again, and it
+// stays when the person closes it, so it can be opened again.
 export function useShownTrees(band: NeedsBand, lost: boolean, states: AskStates): BandTree[] {
   const last = useRef<readonly BandTree[]>([]);
+  const kept = useRef<BandTree[] | undefined>(undefined);
   if (!lost) {
     last.current = band.trees;
+    kept.current = undefined;
     return band.state === "reading" ? onlyOpen(band.trees, states) : band.trees;
   }
-  return onlyOpen(last.current, states).map((tree) => ({ ...tree, failed: true }));
+  kept.current ??= onlyOpen(last.current, states).map((tree) => ({ ...tree, failed: true }));
+  return kept.current;
 }

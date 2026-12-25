@@ -47,16 +47,14 @@ const pageClock: Clock = { ...realClock, time: () => performance.now() };
 
 // Top is what the poller tracks of one top session. retried says its one
 // retry after a busy answer this cycle was used; retry is that retry's
-// timer while it waits. whole is its last ok read that koto read whole, and
-// some its last ok read of any kind; a failed or partial read falls back to
-// them. at is when its last ok read answered.
+// timer while it waits. last is its last ok answer, which a failed or partial
+// read falls back to, and at is when that was read.
 interface Top {
   inFlight: boolean;
   queued: boolean;
   retried: boolean;
   retry: unknown;
-  whole?: TreeRead & { state: "ok" };
-  some?: TreeRead & { state: "ok" };
+  last?: TreeRead & { state: "ok" };
   at: number;
 }
 
@@ -75,9 +73,8 @@ interface Top {
 // A read that fails, or says koto is too old, keeps the session's last good
 // answer, marked held, so the band keeps its place and only notes the
 // failure; a session with no good answer yet reads failed (or update_koto).
-// A read koto left partly unread keeps the needs of the last read koto read
-// whole, when there is one, and otherwise those the last partial read gave; a
-// need it leaves out is marked unchecked, and so is every need of an answer
+// A read koto left partly unread is put together with the answer before it: a
+// need it leaves out stays, marked unchecked. So is every need of an answer
 // held slow. A content once read stays when a later read has none to give, as
 // after bunki-core restarted. onChange gets every answer held, by top session
 // id, each time one changes.
@@ -261,7 +258,7 @@ export class NeedsPoller {
     const read = treeRead(id, r);
     if (read.state === "ok") {
       top.at = this.clock.time();
-      read.needs = keepContents(read.needs, top.some?.needs ?? []);
+      read.needs = keepContents(read.needs, top.last?.needs ?? []);
     }
     this.put(id, held(top, read));
   }
@@ -300,35 +297,26 @@ export function treeRead(id: string, r: NeedsResult): Exclude<TreeRead, { state:
 }
 
 // held is what top's session reads as after read answered, and records an
-// ok read in top. An ok read koto read whole stands as it is. A partial one
-// keeps the needs of the last whole read, when there is one, or else of the
-// partial reads before it (keepLeftOut), and says it's partial. A failed or
-// update_koto read keeps the last ok answer, marked held; with none, it stands
-// as it is.
+// ok read in top. An ok read koto read whole stands as it is. A partial one is
+// put together with the answer before it (merged) and says it's partial. A
+// failed or update_koto read keeps the last ok answer, marked held; with none,
+// it stands as it is.
 function held(top: Top, read: Exclude<TreeRead, { state: "reading" }>): TreeRead {
-  if (read.state === "ok") {
-    if (!read.unread) {
-      top.some = top.whole = read;
-      return read;
-    }
-    const before = top.whole ?? top.some;
-    const needs = before === undefined ? read.needs : keepLeftOut(before.needs, read.needs);
-    if (top.whole === undefined) {
-      const left = new Set(needs.map((n) => n.identity));
-      top.some = { ...read, needs: [...needs, ...read.needs.filter((n) => !left.has(n.identity))] };
-      return top.some;
-    }
-    top.some = { ...top.whole, needs, unread: true, familyUnread: read.familyUnread };
-    return top.some;
+  if (read.state !== "ok") {
+    return top.last === undefined ? read : { ...top.last, held: read.state };
   }
-  return top.some === undefined ? read : { ...top.some, held: read.state };
+  top.last = read.unread && top.last !== undefined ? { ...read, needs: merged(top.last.needs, read.needs) } : read;
+  return top.last;
 }
 
-// keepLeftOut is the needs before, each as the partial read has it now, or
-// marked unchecked when that read leaves it out.
-function keepLeftOut(before: readonly Need[], now: readonly Need[]): Need[] {
+// merged is the needs before, each as the partial read has it now, or marked
+// unchecked when that read leaves it out, and then the ones it has that are
+// new. What's before is the last answer, not the last whole one, so a need the
+// read leaves out keeps what came since, its content above all.
+function merged(before: readonly Need[], now: readonly Need[]): Need[] {
   const read = new Map(now.map((n) => [n.identity, n]));
-  return before.map((n) => read.get(n.identity) ?? { ...n, unchecked: true });
+  const had = new Set(before.map((n) => n.identity));
+  return [...before.map((n) => read.get(n.identity) ?? { ...n, unchecked: true }), ...now.filter((n) => !had.has(n.identity))];
 }
 
 // keepContents is needs with each content an earlier answer had read, where
