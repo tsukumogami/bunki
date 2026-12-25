@@ -114,6 +114,11 @@ func HookInput(session, command string) []byte {
 	return in
 }
 
+// CardOf is the card's text for the call HookInput makes of command.
+func CardOf(command string) string {
+	return "Command:\n$ " + command + "\n\nDescription: Run it"
+}
+
 // RunHook runs the command string the plugin's hooks.json under dataDir
 // holds, through sh -c, as the harness runs it: from dir, which is outside
 // the data directory, with input on its standard input. The hook runs in the
@@ -311,7 +316,7 @@ func permissionRoundTrip(l Layout, c Client, id string, logf func(format string,
 	if err != nil {
 		return err
 	}
-	if card.Tool != "Bash" || card.Text != DeniedCommand || card.ID == "" {
+	if card.Tool != "Bash" || card.Text != CardOf(DeniedCommand) || card.ID == "" {
 		return fmt.Errorf("the card reads %+v, want a Bash card for %q", card, DeniedCommand)
 	}
 	logf("the session asked to run %q: the conversation holds card %s, Bash, %q", DeniedCommand, card.ID, card.Text)
@@ -384,7 +389,7 @@ func permissionRoundTrip(l Layout, c Client, id string, logf func(format string,
 	if err != nil {
 		return err
 	}
-	if second.Tool != "Bash" || second.Text != AllowedCommand {
+	if second.Tool != "Bash" || second.Text != CardOf(AllowedCommand) {
 		return fmt.Errorf("the second card reads %+v, want a Bash card for %q", second, AllowedCommand)
 	}
 	status, body, err = c.Answer(id, second.ID, "allow")
@@ -418,13 +423,13 @@ func permissionRoundTrip(l Layout, c Client, id string, logf func(format string,
 		return err
 	}
 	if err := checkLines(c, id, []ScriptLine{
-		{Tool: "Bash", Text: DeniedCommand, Outcome: "denied"},
-		{Tool: "Bash", Text: AllowedCommand, Outcome: "allowed"},
-		{Tool: "Bash", Text: InSessionCommand, Outcome: "ended_in_session"},
-		{Tool: "Bash", Text: HeldCommand, Outcome: "ended_in_session"},
-		{Tool: "Bash", Text: ReplacingCommand, Outcome: "denied"},
-		{Tool: "Bash", Text: DeclinedCommand, Outcome: "declined"},
-		{Tool: "Bash", Text: BehindCardCommand, Outcome: "allowed"},
+		{Tool: "Bash", Text: CardOf(DeniedCommand), Outcome: "denied"},
+		{Tool: "Bash", Text: CardOf(AllowedCommand), Outcome: "allowed"},
+		{Tool: "Bash", Text: CardOf(InSessionCommand), Outcome: "ended_in_session"},
+		{Tool: "Bash", Text: CardOf(HeldCommand), Outcome: "ended_in_session"},
+		{Tool: "Bash", Text: CardOf(ReplacingCommand), Outcome: "denied"},
+		{Tool: "Bash", Text: CardOf(DeclinedCommand), Outcome: "declined"},
+		{Tool: "Bash", Text: CardOf(BehindCardCommand), Outcome: "allowed"},
 	}); err != nil {
 		return err
 	}
@@ -469,7 +474,7 @@ func answeredInSession(l Layout, c Client, id string, logf func(format string, a
 	if err != nil {
 		return err
 	}
-	if card.Text != InSessionCommand {
+	if card.Text != CardOf(InSessionCommand) {
 		return fmt.Errorf("the card reads %+v, want %q", card, InSessionCommand)
 	}
 	// A reading while the dialog stands keeps the card.
@@ -557,7 +562,7 @@ func replacedAfterOneReading(l Layout, c Client, id string, logf func(format str
 	if err != nil {
 		return err
 	}
-	if next.Text != ReplacingCommand {
+	if next.Text != CardOf(ReplacingCommand) {
 		return fmt.Errorf("the replacing card reads %+v, want %q", next, ReplacingCommand)
 	}
 	if out, err := held.Wait(CardLimit); err != nil || out != "" {
@@ -612,7 +617,7 @@ func declinedByMessage(l Layout, c Client, id string, logf func(format string, a
 	if err != nil {
 		return err
 	}
-	if card.Text != DeclinedCommand {
+	if card.Text != CardOf(DeclinedCommand) {
 		return fmt.Errorf("the card reads %+v, want %q", card, DeclinedCommand)
 	}
 	res, err := c.Send(id, ScriptDecline, "decline")
@@ -655,7 +660,7 @@ func heldBehindCard(l Layout, c Client, id string, logf func(format string, args
 	if err != nil {
 		return err
 	}
-	if card.Text != BehindCardCommand {
+	if card.Text != CardOf(BehindCardCommand) {
 		return fmt.Errorf("the card reads %+v, want %q", card, BehindCardCommand)
 	}
 	res, err := c.Send(id, ScriptBehindCard, "hold")

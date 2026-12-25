@@ -313,7 +313,7 @@ func TestOtherCardsKeepTheirText(t *testing.T) {
 		{"Write", "Write", `{"file_path":"/w/b.txt","content":"one\n- two\n+ three"}`, "/w/b.txt\n\none\n- two\n+ three"},
 		{"an empty Write", "Write", `{"file_path":"/w/b.txt","content":""}`, "/w/b.txt\n\n"},
 		{"Write without content", "Write", `{"file_path":"/w/b.txt"}`, "{\n  \"file_path\": \"/w/b.txt\"\n}"},
-		{"Bash", "Bash", `{"command":"make\nmake test","description":"build"}`, "make\nmake test"},
+		{"Bash", "Bash", `{"command":"make\nmake test"}`, "make\nmake test"},
 		{"Bash outside the sandbox", "Bash", `{"command":"make","dangerouslyDisableSandbox":true}`, "Runs outside the sandbox.\nmake"},
 		{"another tool with an edit's fields", "MultiEdit", `{"file_path":"/w/a","old_string":"x","new_string":"y"}`,
 			"{\n  \"file_path\": \"/w/a\",\n  \"old_string\": \"x\",\n  \"new_string\": \"y\"\n}"},
