@@ -72,7 +72,7 @@ func TestQuitSaysNiwaIsCleaningUp(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	again := exec.CommandContext(ctx, os.Args[0],"--port", strings.TrimPrefix(c.origin, "http://127.0.0.1:"), "--data-dir", c.data)
+	again := exec.CommandContext(ctx, os.Args[0], "--port", strings.TrimPrefix(c.origin, "http://127.0.0.1:"), "--data-dir", c.data)
 	again.Env = c.cmd.Env
 	out, err := again.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "another bunki-core is already using this data directory") {
