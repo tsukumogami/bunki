@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -124,10 +125,23 @@ func (s *source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceRe
 	if id == "" {
 		id = "s1"
 	}
-	return tasks.SourceResult{Mode: tasks.ModeListing, Sessions: []tasks.Session{{
+	sessions := []tasks.Session{{
 		DispatchID: "d1", SessionID: id, SessionName: "fix the report", CurrentName: s.currentName,
 		InstancePath: "/ws/inst", WorkspaceRoot: "/ws", Agent: "claude",
-	}}}
+	}}
+	return tasks.SourceResult{Mode: tasks.ModeListing, Sessions: sessions, Workspaces: workspacesOf(sessions)}
+}
+
+// workspacesOf are the workspaces of sessions, each once and ok, as niwa's
+// listing names them.
+func workspacesOf(sessions []tasks.Session) []tasks.Workspace {
+	var out []tasks.Workspace
+	for _, s := range sessions {
+		if w := (tasks.Workspace{Root: s.WorkspaceRoot, State: tasks.WorkspaceOK}); !slices.Contains(out, w) {
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 // stats reports the calls so far, whether two were ever in flight at once,

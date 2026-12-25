@@ -92,6 +92,12 @@ func (n *overlapNiwa) begin(kind string) chan struct{} {
 	return n.gates[kind][n.calls[kind]]
 }
 
+func (n *overlapNiwa) count(kind string) int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.calls[kind]
+}
+
 func (n *overlapNiwa) wait(kind string, gate chan struct{}) {
 	if gate != nil {
 		n.entered <- kind
@@ -101,7 +107,10 @@ func (n *overlapNiwa) wait(kind string, gate chan struct{}) {
 
 func (n *overlapNiwa) Sessions(context.Context, tasks.Roots) tasks.SourceResult {
 	n.mu.Lock()
-	res := tasks.SourceResult{Mode: tasks.ModeListing, Sessions: slices.Clone(n.sessions)}
+	res := tasks.SourceResult{
+		Mode: tasks.ModeListing, Sessions: slices.Clone(n.sessions),
+		Workspaces: []tasks.Workspace{{Root: overlapRoot, State: tasks.WorkspaceOK}},
+	}
 	if n.broken {
 		res = tasks.SourceResult{Mode: tasks.ModeListing, Unread: true}
 	}
@@ -251,6 +260,9 @@ func TestAnOlderListingNeverWins(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			n := newOverlapNiwa("a", "b")
 			srv, sends := overlapServer(n)
+			holder := &fakeHosted{open: map[string]bool{"d-a": true, "d-b": true, "d-c": true}}
+			srv.SetHosted(holder)
+			srv.SetPresence(&presenceTable{answer: "held"})
 			h := srv.Handler()
 			ctx := context.Background()
 			<-serve(ctx, h, "/api/tasks")
@@ -313,8 +325,109 @@ func TestAnOlderListingNeverWins(t *testing.T) {
 				if want := slices.Contains(c.want, id); (rec.Code == 200) != want || sends.sent(id) != want {
 					t.Errorf("a send to %s answered %d and reached niwa: %v, want %v", id, rec.Code, sends.sent(id), want)
 				}
+				if rec := postPresence(t, srv, presentIn(overlapRoot, "d-"+id)); (rec.Code == 200) != slices.Contains(c.want, id) {
+					t.Errorf("a presence word for %s answered %d %s", id, rec.Code, rec.Body)
+				}
+				rec = send(t, h, "POST", "/api/tasks/d-"+id+"/requests/r1", allowIt, acting)
+				if want := slices.Contains(c.want, id); (rec.Code == 200) != want || slices.Contains(holder.applied, "d-"+id) != want {
+					t.Errorf("an answer to %s got %d, and %q were applied, want it applied: %v", id, rec.Code, holder.applied, want)
+				}
 			}
 		})
+	}
+}
+
+// A session niwa has only just started, which bunki's last listing doesn't
+// hold, gets one new listing before a presence word or an answer to a request is
+// refused, however recent the last one is. After that listing it's known, and
+// nothing more is listed for it.
+func TestASessionJustStartedGetsOneListing(t *testing.T) {
+	for _, what := range []string{"a presence word", "an answer"} {
+		t.Run(what, func(t *testing.T) {
+			n := newOverlapNiwa("a")
+			srv, _ := overlapServer(n)
+			table, holder := &presenceTable{answer: "held"}, &fakeHosted{open: map[string]bool{"d-b": true}}
+			srv.SetPresence(table)
+			srv.SetHosted(holder)
+			srv.Tasks(context.Background())
+			n.add("b")
+			post := func() *httptest.ResponseRecorder {
+				if what == "an answer" {
+					return send(t, srv.Handler(), "POST", "/api/tasks/d-b/requests/r1", allowIt, acting)
+				}
+				return postPresence(t, srv, presentIn(overlapRoot, "d-b"))
+			}
+			if rec := post(); rec.Code != 200 || n.count(listRead) != 2 {
+				t.Fatalf("got %d %s after %d listings, want 200 after 2", rec.Code, rec.Body, n.count(listRead))
+			}
+			if len(table.recorded())+len(holder.applied) != 1 {
+				t.Errorf("recorded %q, applied %q, want one of them", table.recorded(), holder.applied)
+			}
+			// A second answer finds the request gone, but the session known.
+			if rec := post(); rec.Code == 404 || n.count(listRead) != 2 {
+				t.Errorf("the second got %d after %d listings, want the session known after 2", rec.Code, n.count(listRead))
+			}
+		})
+	}
+}
+
+// A session niwa says it removed takes neither a presence word nor an answer to
+// a request, though bunki's last listing holds it.
+func TestASessionJustRemovedTakesNoWordOrAnswer(t *testing.T) {
+	n := newOverlapNiwa("a", "b")
+	srv, _ := overlapServer(n)
+	table, holder := &presenceTable{answer: "held"}, &fakeHosted{open: map[string]bool{"d-b": true}}
+	srv.SetPresence(table)
+	srv.SetHosted(holder)
+	srv.Tasks(context.Background())
+	if rec := postRemove(t, srv, "d-b", "{}"); !strings.Contains(rec.Body.String(), `"removed"`) {
+		t.Fatalf("the removal answered %d %s", rec.Code, rec.Body)
+	}
+	if rec := postPresence(t, srv, presentIn(overlapRoot, "d-b")); rec.Code != 404 || !strings.Contains(rec.Body.String(), reasonNoTask) {
+		t.Errorf("a presence word got %d %s, want 404 %s", rec.Code, rec.Body, reasonNoTask)
+	}
+	rec := send(t, srv.Handler(), "POST", "/api/tasks/d-b/requests/r1", allowIt, acting)
+	if rec.Code != 404 || strings.TrimSpace(rec.Body.String()) != noSuchSession {
+		t.Errorf("an answer got %d %s, want 404", rec.Code, rec.Body)
+	}
+	if len(table.recorded())+len(holder.applied) != 0 {
+		t.Errorf("recorded %q, applied %q, want nothing", table.recorded(), holder.applied)
+	}
+}
+
+// A session removed outside bunki is one bunki knows until a listing no longer
+// has it. Until then it takes a presence word, and an answer only to a request
+// that's still open; after, neither, though the request is.
+func TestASessionRemovedElsewhere(t *testing.T) {
+	n := newOverlapNiwa("a", "b")
+	srv, _ := overlapServer(n)
+	table, holder := &presenceTable{answer: "held"}, &fakeHosted{open: map[string]bool{"d-b": true}}
+	srv.SetPresence(table)
+	srv.SetHosted(holder)
+	srv.Tasks(context.Background())
+	n.drop("b")
+	answer := func() *httptest.ResponseRecorder {
+		return send(t, srv.Handler(), "POST", "/api/tasks/d-b/requests/r1", allowIt, acting)
+	}
+	wantPresence(t, srv, "before a listing without the session, a presence word", presentIn(overlapRoot, "d-b"), 200, "held")
+	if rec := answer(); rec.Code != 200 {
+		t.Errorf("before a listing without the session, an answer got %d %s, want 200", rec.Code, rec.Body)
+	}
+	if rec := answer(); rec.Code != 409 {
+		t.Errorf("an answer to a request that's gone got %d %s, want 409", rec.Code, rec.Body)
+	}
+	if got := n.count(listRead); got != 1 {
+		t.Errorf("niwa listed %d times, want 1", got)
+	}
+
+	<-serve(context.Background(), srv.Handler(), "/api/tasks")
+	holder.open["d-b"] = true
+	wantPresence(t, srv, "after a listing without the session, a presence word", presentIn(overlapRoot, "d-b"), 404, reasonNoTask)
+	if rec := answer(); rec.Code != 404 || strings.TrimSpace(rec.Body.String()) != noSuchSession {
+		t.Errorf("after a listing without the session, an answer got %d %s, want 404", rec.Code, rec.Body)
+	}
+	if len(table.recorded()) != 1 || !slices.Equal(holder.applied, []string{"d-b"}) {
+		t.Errorf("recorded %q, applied %q, want only what came before the listing", table.recorded(), holder.applied)
 	}
 }
 

@@ -46,7 +46,7 @@ func (s *Server) lineageDoc(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
 	}
-	found, _, unread, ok := s.listFrom(r.Context(), s.lookupRead(r.Context()))
+	found, _, unread, ok := s.listFrom(s.lookupRead(r.Context()))
 	if !ok {
 		// The request ended before the list was read; nobody is there to
 		// answer.

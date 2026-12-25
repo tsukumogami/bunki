@@ -167,7 +167,7 @@ func TestMakesState(t *testing.T) {
 	}
 	m := &maker{state: makes.State{Current: &makes.Run{ID: "id1", Kind: "make", Name: "acme", Folder: "/w/acme", Steps: []makes.Step{}, Repos: []makes.Repo{}}}}
 	rec = get(t, makeServer(m, niwarun.VersionReady).Handler(), "GET", "/api/makes", nil)
-	want := `{"schema":"bunki.makes/v1","default_parent":"","current":{"id":"id1","kind":"make","name":"acme","folder":"/w/acme","listed":false,"steps":[],"repos":[]},"last":null,"records":[]}`
+	want := `{"schema":"bunki.makes/v1","default_parent":"/","current":{"id":"id1","kind":"make","name":"acme","folder":"/w/acme","listed":false,"steps":[],"repos":[]},"last":null,"records":[]}`
 	if got := rec.Body.String(); rec.Code != 200 || got != want+"\n" && got != want {
 		t.Fatalf("makes = %d %s, want %s", rec.Code, got, want)
 	}

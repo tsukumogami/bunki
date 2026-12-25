@@ -1005,34 +1005,47 @@ func TestMakeForm(t *testing.T) {
 	}
 }
 
-// TestDefaultParent serves fixture listings and checks the folder a new
-// workspace's folder goes in by default.
+// TestDefaultParent serves fixture session listings and checks the folder a new
+// workspace's folder goes in by default. The workspace list, which names
+// another folder, has no say in it.
 func TestDefaultParent(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	base := t.TempDir()
+	at := func(path string) string { return filepath.Join(base, path) }
+	for _, dir := range []string{"src", "work", "zz", "aa"} {
+		if err := os.Mkdir(at(dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	s, _ := startIn(t, l, l.NiwaDir, filepath.Join(t.TempDir(), "data"))
 	cred := s.exchange(t)
-	row := func(name, root, state string) map[string]any {
-		return map[string]any{"name": name, "root": root, "state": state, "instances": 1, "repos": 1}
+	row := func(root, state string) map[string]any {
+		return map[string]any{"root": at(root), "names": []string{filepath.Base(root)}, "state": state}
 	}
 	list := func(rows ...map[string]any) string {
-		b, _ := json.Marshal(map[string]any{"schema": "niwa.workspace.list/v1", "workspaces": rows})
+		b, _ := json.Marshal(map[string]any{"schema": "niwa.session.list/v1", "workspaces": rows, "sessions": []any{}})
 		return string(b)
 	}
 	for _, c := range []struct {
 		what, listing, exit, want string
 	}{
-		{"a majority parent", list(row("a", "/src/a", "ok"), row("b", "/work/b", "ok"), row("c", "/work/c", "ok")), "0", "/work"},
-		{"a tie", list(row("a", "/zz/a", "ok"), row("b", "/aa/b", "ok")), "0", "/aa"},
-		{"only rows not ok", list(row("a", "/work/a", "missing"), row("b", "/work/b", "broken")), "0", l.Home},
-		{"not-ok rows don't count", list(row("a", "/src/a", "ok"), row("b", "/work/b", "missing"), row("c", "/work/c", "missing")), "0", "/src"},
-		{"a failing listing", "", "1", l.Home},
-		{"an unreadable listing", "not json", "0", l.Home},
+		{"a majority parent", list(row("src/a", "ok"), row("work/b", "ok"), row("work/c", "ok")), "0", at("work")},
+		{"a tie", list(row("zz/a", "ok"), row("aa/b", "ok")), "0", at("aa")},
+		{"only rows not ok", list(row("work/a", "root-missing"), row("work/b", "not-a-workspace")), "0", l.Home},
+		{"not-ok rows don't count", list(row("src/a", "ok"), row("work/b", "root-missing"), row("work/c", "root-missing")), "0", at("src")},
+		{"a parent that's gone", list(row("src/a", "ok"), row("gone/b", "ok"), row("gone/c", "ok")), "0", at("src")},
+		{"a failing listing, after one that worked", "", "1", at("src")},
+		{"an unreadable listing, after one that worked", "not json", "0", at("src")},
 	} {
-		niwaFile(t, l, "workspace.stdout.txt", c.listing)
-		niwaFile(t, l, "workspace.exit.txt", c.exit)
+		niwaFile(t, l, "sessions.stdout.txt", c.listing)
+		niwaFile(t, l, "sessions.exit.txt", c.exit)
+		// The first may join a listing begun before the files were written; the
+		// second can't.
+		s.list(t, cred)
+		s.list(t, cred)
 		if got := s.makes(t, cred).DefaultParent; got != c.want {
 			t.Errorf("%s: default_parent = %q, want %q", c.what, got, c.want)
 		}

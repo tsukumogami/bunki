@@ -5,8 +5,9 @@
 // the page's exact Origin. Every answer carries the security headers. niwa's
 // session list is read by package watch, one listing at a time: requests that
 // need a new one share it, a request that only looks a task up takes the last
-// one while it's at most RecentList old, and a message or a removal goes ahead
-// on what's known of its session, however old.
+// one while it's at most RecentList old, and a message, a removal, an answer to
+// a request or a presence word goes ahead on what's known of its session,
+// however old.
 package api
 
 import (
@@ -21,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/marks"
@@ -181,9 +183,16 @@ type Server struct {
 	makes Maker
 
 	// parent is the default parent GET /api/makes worked out last, answered
-	// again while a run is live so the page's poll doesn't run niwa.
-	parentMu sync.Mutex
-	parent   string
+	// again while a run is live (see defaultParent). parentAsks numbers the
+	// requests, and parentAsk is the latest one parent has answered. parentMu
+	// isn't held while niwa or a folder is waited for.
+	parentMu   sync.Mutex
+	parent     string
+	parentAsks int
+	parentAsk  int
+
+	// lookAt looks at a folder on disk; fsread.Stat unless a test sets it.
+	lookAt func(path string) (fs.FileInfo, error)
 
 	// gone holds the tasks niwa said can't take messages any more, each
 	// with what it said (see noteRefusal). It's kept in memory
@@ -228,6 +237,7 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		waitReads:     newSharedReads(WaitSlots, waits.Of(pagedata.WaitUnreadable)),
 		raisers:       newRaiserNames(time.Now),
 		modeReads:     newSharedReads(ModeSlots, pagedata.ModeDoc{Status: pagedata.ModeUnreadable}),
+		lookAt:        fsread.Stat,
 		now:           time.Now,
 	}
 	s.watch = watch.New(watch.Config{
@@ -516,12 +526,12 @@ func (s *Server) markOf(task tasks.Task) string {
 // noSuchSession is what a request gets that names a session niwa doesn't list.
 const noSuchSession = "no session with that id is listed"
 
-// findToAct finds the listed task the request's path names, for a message or a
-// removal. One bunki already knows is found at once, so a niwa that doesn't
-// answer holds up neither; one it doesn't know has one fresh listing first, and
-// so has one niwa may have removed. It answers 404 itself when there's none, a
-// listing that failed included, as it did before the watch loop, and nothing
-// when the request ended first.
+// findToAct finds the listed task the request's path names, for a message, a
+// removal or an answer to a request. One bunki already knows is found at once,
+// so a niwa that doesn't answer holds up none of them; one it doesn't know has
+// one fresh listing first, and so has one niwa may have removed. It answers 404
+// itself when there's none, a listing that failed included, as it did before
+// the watch loop, and nothing when the request ended first.
 func (s *Server) findToAct(w http.ResponseWriter, r *http.Request) (tasks.Task, bool) {
 	t, found := s.watch.ForAct(r.Context(), r.PathValue("id"))
 	if found == watch.Listed {
@@ -531,13 +541,6 @@ func (s *Server) findToAct(w http.ResponseWriter, r *http.Request) (tasks.Task, 
 		http.Error(w, noSuchSession, http.StatusNotFound)
 	}
 	return tasks.Task{}, false
-}
-
-// findTask is findToAct for an answer to a request, which waits for a new
-// listing.
-func (s *Server) findTask(w http.ResponseWriter, r *http.Request) (tasks.Task, bool) {
-	t, _, ok := s.findIn(w, r, s.sharedRead(r.Context()))
-	return t, ok
 }
 
 // findListed finds the listed task for a request that only reads something of
@@ -551,7 +554,7 @@ func (s *Server) findListed(w http.ResponseWriter, r *http.Request) (tasks.Task,
 // findIn finds the listed task the request's path names in read, which is nil
 // when the request ended before the listing did.
 func (s *Server) findIn(w http.ResponseWriter, r *http.Request, read *watch.Listing) (tasks.Task, []tasks.Task, bool) {
-	found, _, _, ok := s.listFrom(r.Context(), read)
+	found, _, _, ok := s.listFrom(read)
 	if !ok {
 		return tasks.Task{}, nil, false
 	}
@@ -624,7 +627,7 @@ func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("recent") == "1" {
 		read = s.recentRead
 	}
-	found, list, _, ok := s.listFrom(r.Context(), read(r.Context()))
+	found, list, _, ok := s.listFrom(read(r.Context()))
 	if !ok {
 		return
 	}
@@ -700,7 +703,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release(s.convSlots)
 
-	found, _, _, ok := s.listFrom(r.Context(), s.lookupRead(r.Context()))
+	found, _, _, ok := s.listFrom(s.lookupRead(r.Context()))
 	if !ok {
 		return
 	}
@@ -751,7 +754,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 // SourceResult.Unread, for a caller that must tell a list that doesn't hold
 // something from a list that wasn't read. ok is false for no listing, which is
 // what a request that ended first gets.
-func (s *Server) listFrom(_ context.Context, read *watch.Listing) (found []tasks.Task, list pagedata.TaskList, unread, ok bool) {
+func (s *Server) listFrom(read *watch.Listing) (found []tasks.Task, list pagedata.TaskList, unread, ok bool) {
 	if read == nil {
 		return nil, pagedata.TaskList{}, false, false
 	}
@@ -781,9 +784,6 @@ func (s *Server) recentRead(ctx context.Context) *watch.Listing { return s.watch
 // message since, else a new one. Were it a new one each time, the page's
 // lookups would keep niwa listing back to back (bunki#215).
 func (s *Server) lookupRead(ctx context.Context) *watch.Listing { return s.watch.Newest(ctx) }
-
-// markStale is told that niwa answered a start.
-func (s *Server) markStale() { s.watch.Started() }
 
 // Watch keeps the store right until ctx ends: it notices what changes about
 // the sessions niwa lists and runs niwa only then, or once a minute. Call it

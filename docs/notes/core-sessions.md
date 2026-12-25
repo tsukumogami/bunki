@@ -88,9 +88,8 @@ again, with no restart, when the page asks for the workspaces, the makes, a
 start, a make or a retry and the reading isn't ready, the niwa found on the search path is
 another file (what a link leads to, its size and its time, an older time
 counting too), or the workspace listing the page or a start asks for couldn't be read or a
-start was refused as `usage` since (a make or a retry refused so, or the listing
-read for a make's default folder, doesn't count: the page's next listing or
-start shows the same fault). While niwa is ready, its file stays and those calls succeed,
+start was refused as `usage` since (a make or a retry refused so doesn't count:
+the page's next listing or start shows the same fault). While niwa is ready, its file stays and those calls succeed,
 it runs no probe, and none runs on a timer. A niwa gone from the search path
 reads missing at once, with no run. One probe runs at a time, and whoever asks
 meanwhile waits for it; within 2 seconds of its end (`ProbeGap`), or three
@@ -261,17 +260,17 @@ two in a row thrown away the next one stands, or steady sends would keep the
 list from ever coming; whoever asked after the last of them still gets a newer
 one, and a session removed meanwhile stays out of it. A start does the same to
 the lineage reads. A session niwa says it removed is out of every lookup before
-the removal is answered. One niwa gave no readable answer about takes no message
-or removal from the page until a listing has told of it, and a listing that can't
-read its workspace hasn't. A message already held for it is still tried when it's
+the removal is answered. One niwa gave no readable answer about takes nothing
+from the page, a message or a permission answer say, until a listing has told of
+it, and a listing that can't read its workspace hasn't. A message already held for it is still tried when it's
 due, as one for a session that isn't listed is, and niwa refuses it when the
 session is gone.
 
 Who looks a session up decides how long it may wait:
 
-- A message, a removal and the permission hook's match (`ForAct`, `BySession`)
-  go ahead on what's known, however old, so a niwa that hangs holds up none of
-  them. A session that isn't known has one new listing, or the one another miss
+- A message, a removal, a permission answer, a presence word and the permission
+  hook's match (`ForAct`, `BySession`) go ahead on what's known, however old, so
+  a niwa that hangs holds up none of them. A session that isn't known has one new listing, or the one another miss
   has just set off. Since a message can go to the session id a resume elsewhere
   has just replaced, a refusal that takes the message box away holds only until
   niwa lists the session with another id.
@@ -279,13 +278,38 @@ Who looks a session up decides how long it may wait:
   the first listing has ended. A waiting message's session that isn't known sets
   off one listing, not one per look.
 - A request that only reads something of a session (its conversation, steps,
-  wait, raiser's wait and mode, the lineage), and a presence word, take the
+  wait, raiser's wait and mode, the lineage) takes the
   listing under way, else the last one while it's at most `RecentList` (10 s,
   twice the page's refresh) old and nothing was started or sent since, else a new
   one (bunki#215). `recent=1` and the needs reads go on with the last one after a
   start or a message too, since both only need the session to be listed.
-- The page's list and a permission answer take a new listing, or the one
-  under way.
+- The page's list takes a new listing, or the one under way.
+
+The workspaces a presence word may name, and the ones the default folder for a
+new workspace is worked out from, are the last listing's too (`Workspaces`), so
+neither runs `niwa workspace list`; a start and the new-session form still do.
+Before the first listing there are none. A presence word is refused then, and the
+page says it again; the default folder waits for that listing (`FirstEnded`),
+since the form asks for it once, and is the home folder when the listing fails.
+niwa lists sessions by resolved root, so for a workspace registered through a
+symlink the default is the folder the link leads to. A workspace made a moment
+ago counts once the listing its make's end sets off is in. A folder that's gone
+since the last listing isn't offered, nor one that doesn't answer a look within 2
+seconds (`parentWait`).
+
+The workspace check has no age limit. While niwa fails, it goes by the last
+listing niwa gave, however long ago that was, and so does the session's. A
+presence word for a session bunki knows is therefore answered 200 where it was a
+503 when each word ran `niwa workspace list`. All such a word can do is take or
+release the 120-second lease on that session. A permission answer goes ahead the
+same way, but still has to match a request that's held. A word for a session
+bunki doesn't know is a 503 while niwa fails, whichever workspace it names.
+
+What niwa prints that's neither a listing nor a refusal is answered from the
+session records (`core/internal/tasks/records`). That counts as a listing that
+worked, so its sessions replace the ones known: none at all unless workspaces
+were named with `--workspace-root`. The records name no workspace, so
+`Workspaces` keeps the ones of the last listing niwa gave.
 
 Marks, waits and permission
 requests are read afresh on every request, not taken from the list, but for

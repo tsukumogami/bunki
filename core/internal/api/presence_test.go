@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
 // presenceTable records each word it's given and answers answer.
@@ -40,13 +41,18 @@ func (p *presenceTable) recorded() []string {
 	return append([]string(nil), p.words...)
 }
 
-// presenceServer is a server over the one-session source, niwa listing the
-// workspace /ws, and a presence table answering held. It returns the
+// presentIn is the page's word that the owner is in task of workspace.
+func presentIn(workspace, task string) string {
+	return `{"workspace":"` + workspace + `","task":"` + task + `","state":"present"}`
+}
+
+// presenceServer is a server that has listed the one-session source, whose
+// workspace is /ws, and a presence table answering held. It returns the
 // listed task's id.
 func presenceServer(t *testing.T) (*Server, *presenceTable, string) {
 	t.Helper()
 	srv := testServer(nil, &source{}, &conversations{}, nil)
-	srv.SetStarting(Starting{Niwa: &starter{workspaces: []niwarun.Workspace{{Name: "ws", Root: "/ws"}}}, Version: niwarun.VersionReady})
+	srv.SetStarting(Starting{Niwa: &starter{}, Version: niwarun.VersionReady})
 	p := &presenceTable{answer: "held"}
 	srv.SetPresence(p)
 	found, ok := srv.Tasks(context.Background())
@@ -130,15 +136,99 @@ func TestPresenceIsGuardedAndUnavailableWithoutATable(t *testing.T) {
 	}
 }
 
-func TestPresenceAnswersUnreadableWorkspaces(t *testing.T) {
-	srv, p, id := presenceServer(t)
-	srv.SetStarting(Starting{Niwa: &starter{wsErr: niwarun.ErrUnreadable}, Version: niwarun.VersionReady})
-	rec := postPresence(t, srv, `{"workspace":"/ws","task":"`+id+`","state":"present"}`)
-	if rec.Code != 503 || !strings.Contains(rec.Body.String(), reasonWorkspacesUnread) {
-		t.Fatalf("answered %d %s, want 503 %s", rec.Code, rec.Body.String(), reasonWorkspacesUnread)
+// presenceOver is a server over src that has listed nothing yet.
+func presenceOver(src tasks.TaskSource) (*Server, *presenceTable) {
+	srv := testServer(nil, src, &conversations{}, nil)
+	srv.SetStarting(Starting{Niwa: &starter{}, Version: niwarun.VersionReady})
+	p := &presenceTable{answer: "held"}
+	srv.SetPresence(p)
+	return srv, p
+}
+
+func wantPresence(t *testing.T, srv *Server, what, body string, code int, reason string) {
+	t.Helper()
+	if rec := postPresence(t, srv, body); rec.Code != code || !strings.Contains(rec.Body.String(), reason) {
+		t.Errorf("%s answered %d %s, want %d %s", what, rec.Code, rec.Body.String(), code, reason)
 	}
+}
+
+// Until a listing has worked no workspace is known, so every word is refused as
+// unreadable, and none has niwa run. One that fails later takes away nothing
+// that's known, but a session bunki doesn't know can't be told from one that
+// isn't there.
+func TestPresenceAnswersUnreadableListings(t *testing.T) {
+	src := &listing{sessions: []tasks.Session{session("/ws", "d1", "s1")}}
+	srv, p := presenceOver(src)
+	wantPresence(t, srv, "before any listing, a word", presentIn("/ws", "d1"), 503, reasonWorkspacesUnread)
+	if n := src.count(); n != 0 {
+		t.Errorf("the word had niwa list %d times, want none", n)
+	}
+	src.fail(true)
+	srv.Tasks(context.Background())
+	wantPresence(t, srv, "after a failed listing, a word", presentIn("/ws", "d1"), 503, reasonWorkspacesUnread)
 	if got := p.recorded(); len(got) != 0 {
 		t.Fatalf("a word was recorded: %q", got)
+	}
+
+	src.fail(false)
+	<-serve(context.Background(), srv.Handler(), "/api/tasks")
+	src.fail(true)
+	<-serve(context.Background(), srv.Handler(), "/api/tasks")
+	wantPresence(t, srv, "with the last listing failed, a word for a known session", presentIn("/ws", "d1"), 200, "held")
+	wantPresence(t, srv, "with the last listing failed, a word for another", presentIn("/ws", "d9"), 503, reasonTasksUnread)
+	wantPresence(t, srv, "with the last listing failed, a word for another in a workspace bunki doesn't know", presentIn("/made", "d9"), 503, reasonWorkspacesUnread)
+	if got := p.recorded(); len(got) != 1 {
+		t.Errorf("recorded %q, want the known session's word alone", got)
+	}
+}
+
+// Only a workspace niwa vouches for takes a word, and only for a session of its
+// own. One whose sessions niwa can't read is still a workspace, so a lease held
+// there can be let go.
+func TestPresenceChecksTheWorkspace(t *testing.T) {
+	src := &listing{sessions: []tasks.Session{session("/ws", "d1", "s1")}}
+	src.name(
+		tasks.Workspace{Root: "/ws", State: tasks.WorkspaceOK},
+		tasks.Workspace{Root: "/other", State: tasks.WorkspaceOK},
+		tasks.Workspace{Root: "/missing", State: "root-missing"},
+		tasks.Workspace{Root: "/not-one", State: "not-a-workspace"},
+		tasks.Workspace{Root: "/locked", State: tasks.WorkspaceRootUnreadable},
+		tasks.Workspace{Root: "/refreshing", State: tasks.WorkspaceMidRefresh},
+		tasks.Workspace{Root: "/unread", State: tasks.WorkspaceSessionsUnreadable},
+	)
+	srv, p := presenceOver(src)
+	p.holds = map[string]bool{"/unread|d7": true}
+	srv.Tasks(context.Background())
+	for _, root := range []string{"/missing", "/not-one", "/locked", "/refreshing", "/unnamed", "/ws/", "/other/../ws"} {
+		wantPresence(t, srv, root, `{"workspace":"`+root+`","task":null,"state":"left"}`, 404, reasonNoWorkspace)
+	}
+	wantPresence(t, srv, "a session of another workspace", presentIn("/other", "d1"), 404, reasonNoTask)
+	if got := p.recorded(); len(got) != 0 {
+		t.Fatalf("refused words were recorded: %q", got)
+	}
+	wantPresence(t, srv, "leaving a session whose lease is held", `{"workspace":"/unread","task":"d7","state":"left"}`, 200, "held")
+}
+
+// A session just started in a workspace just made gets its one listing too,
+// though it's the workspace bunki doesn't know first. A workspace nobody has
+// heard of takes no word from a session bunki knows, and has niwa list nothing.
+func TestPresenceInAWorkspaceJustMade(t *testing.T) {
+	src := &listing{sessions: []tasks.Session{session("/ws", "d1", "s1")}}
+	srv, p := presenceOver(src)
+	srv.Tasks(context.Background())
+	src.mu.Lock()
+	src.sessions = append(src.sessions, session("/made", "d2", "s2"))
+	src.mu.Unlock()
+	wantPresence(t, srv, "a known session elsewhere", presentIn("/made", "d1"), 404, reasonNoWorkspace)
+	if n := src.count(); n != 1 {
+		t.Errorf("a known session's word had niwa list %d times in all, want 1", n)
+	}
+	wantPresence(t, srv, "the new session", presentIn("/made", "d2"), 200, "held")
+	if n := src.count(); n != 2 {
+		t.Errorf("the new session's word had niwa list %d times in all, want 2", n)
+	}
+	if got := p.recorded(); !slices.Equal(got, []string{"/made|d2|present"}) {
+		t.Errorf("recorded %q, want the new session's word alone", got)
 	}
 }
 

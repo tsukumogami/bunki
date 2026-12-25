@@ -9,6 +9,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
 
 // heldRetask is a niwa whose retask answers delivered once hold is closed,
@@ -85,8 +86,9 @@ func TestADeliveryIsFollowedByAFreshListRead(t *testing.T) {
 }
 
 // With niwa's listing hanging, a message to a session bunki knows, a held one, its
-// withdrawal and a removal go ahead at once, and a permission request finds its
-// session.
+// withdrawal, a removal, an answer to a request and a presence word go ahead at
+// once, and a permission request finds its session. The presence word has niwa
+// list no workspaces either.
 func TestActsDontWaitForAHangingListing(t *testing.T) {
 	src := &stagedSource{started: make(chan int, 10), gates: map[int]chan struct{}{2: make(chan struct{}), 3: make(chan struct{})}}
 	m := &messenger{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
@@ -98,6 +100,11 @@ func TestActsDontWaitForAHangingListing(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.SetHeld(st)
+	reqs := &requests{card: &pagedata.Card{ID: "r1", Tool: "Bash", Text: "ls"}}
+	srv.SetRequests(reqs)
+	table, niwa := &presenceTable{answer: "held"}, &starter{}
+	srv.SetPresence(table)
+	srv.SetStarting(Starting{Niwa: niwa, Version: niwarun.VersionReady})
 	checkTaskList(t, <-serve(context.Background(), srv.Handler(), "/api/tasks"))
 	<-src.started
 	hanging := serve(context.Background(), srv.Handler(), "/api/tasks")
@@ -125,6 +132,17 @@ func TestActsDontWaitForAHangingListing(t *testing.T) {
 	defer done()
 	if id, ok := srv.TaskForSession(second, "s1"); !ok || id != "d1" {
 		t.Errorf("a permission request found %q, %v, want d1", id, ok)
+	}
+	post("an answer to a request", "POST", "/api/tasks/d1/requests/r1", allowIt, `"applied":true`)
+	if len(reqs.applied) != 1 {
+		t.Errorf("applied %q, want one answer", reqs.applied)
+	}
+	post("a presence word", "POST", "/api/presence", presentIn("/ws", "d1"), `"lease":"held"`)
+	if got := table.recorded(); len(got) != 1 || niwa.listings != 0 {
+		t.Errorf("recorded %q after niwa listed its workspaces %d times, want one word and no run", got, niwa.listings)
+	}
+	if n := src.count(); n != 2 {
+		t.Errorf("niwa listed its sessions %d times, want only the listing that hangs since the first", n)
 	}
 	post("a held message", "POST", "/api/tasks/d1/messages", `{"text":"plover","mode":"hold"}`, `"held"`)
 	post("its withdrawal", "DELETE", "/api/tasks/d1/held", "", "")

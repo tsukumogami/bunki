@@ -69,8 +69,11 @@ func bash(command string) child.Request {
 	return child.Request{ID: "theirs", Tool: "Bash", Input: input}
 }
 
+// says posts the page's word on task, once niwa has answered a listing: no word
+// is taken before that.
 func (s *hostedStage) says(t *testing.T, state, task string) {
 	t.Helper()
+	s.srv.Tasks(context.Background())
 	if rec := postPresence(t, s.srv, `{"workspace":"/ws","task":"`+task+`","state":"`+state+`"}`); rec.Code != 200 {
 		t.Fatalf("%s %s: %d %s", state, task, rec.Code, rec.Body.String())
 	}
@@ -297,9 +300,9 @@ func TestHostedRequestStaysWhileItsConversationIsOpen(t *testing.T) {
 	}
 }
 
-// The holder hears that a conversation opened before niwa's listings are read:
-// they can take longer than a request waits for its conversation. A word that
-// isn't in shape doesn't reach it.
+// The holder hears that a conversation opened even while niwa has answered no
+// listing and the word itself is refused. A word that isn't in shape doesn't
+// reach it.
 func TestHostedHearsPresenceBeforeTheListings(t *testing.T) {
 	s := newHostedStage(t)
 	s.list.fail(true)
