@@ -746,6 +746,7 @@ const (
 
 	RunSteps   = "steps"
 	RunNeeds   = "needs"
+	RunContent = "content"
 	RunWait    = "wait"
 	RunMode    = "mode"
 	RunLease   = "lease"
@@ -758,7 +759,7 @@ const (
 // niwaRuns and kotoRuns are the kinds each fake runs.
 var (
 	niwaRuns = []string{RunListing, RunProbe, RunLineage, RunWorkspaces, RunMake, RunRetry, RunDispatch, RunRetask, RunCleanup}
-	kotoRuns = []string{RunSteps, RunNeeds, RunWait, RunMode, RunLease, RunRelease, RunLaunch}
+	kotoRuns = []string{RunSteps, RunNeeds, RunContent, RunWait, RunMode, RunLease, RunRelease, RunLaunch}
 )
 
 // Trouble is what a fake does in place of answering at once. The answers set

@@ -112,6 +112,55 @@ answer (`raiserNames.renew`), so the needs a page goes on showing keep their
 stop marks. `core/internal/api/needslow_test.go` covers all of it with a koto
 held by channels and short times set on the reads.
 
+## What an ask says
+
+Each need also carries `content`: what the session that raised it wrote beside
+the question, such as what's needed, the background, a command, a reason for
+each answer and what waits on it. bunki-core reads it by running `koto
+decisions content read -- <identity>` from `/`, through `kotorun`'s `Content`,
+with the needs read's 30-second limit and an answer cap of 64 KiB
+(`kotorun.ContentMaxAnswer`). The identity is a `kotorun.NeedID`, made only by
+`NewNeedID` and only from a needs answer, never from a request; the `--` is
+there because a koto name may start with `-`. The needs parse and
+`ReadContent` are in `core/internal/needs`.
+
+`content.status` is one of five:
+
+- `reading`: not read yet;
+- `read`: koto exited 0 with a JSON object in shape, whatever it wrote to
+  stderr, which is never read;
+- `not_shown`: koto exited 0 with anything else, or with a key that starts
+  with `must_`, which its writer uses for something a reader has to know
+  about;
+- `none`: koto exited 2 refusing with `decision_not_found`, and nothing else
+  does this;
+- `unreadable`: every other exit or refusal, a reason bunki doesn't know
+  included, a run cut at the limit and a koto without the command. The ask
+  still shows, with its question.
+
+`needContents` in `core/internal/api/contents.go` is the one place that decides
+when a content is read. The rule it keeps: once koto has given a content, no
+page load or refresh reads it again while its ask is listed. The needs answer
+starts the reads, one at a time in the background, so no request waits for
+one, and the page gets the content with a later needs answer. `read` and
+`not_shown` are final. `none` is read once more a minute later when the ask
+was raised less than a minute before, since the tool that raises an ask stores
+its content in a second koto run, and what that finds is final. `unreadable` is
+read again by the first needs answer five minutes or more after it failed. An
+ask is forgotten once every tree that listed it has had a complete answer
+without it, so an answer with `unread` or `family_unread` forgets nothing.
+Nothing is written down: a restarted bunki-core reads each ask once again.
+`contents_test.go` beside it counts the reads.
+
+Every text goes through `shown.Show`, as a question does, with `shortened` and
+`full_text`. The command doesn't: it's sent whole, for copying, or not at all.
+One that isn't a single line of printable ASCII of at most 1,024 bytes is left
+out and `command_withheld` is true.
+
+A label the page shows can differ from koto's own when it holds invisible
+characters, since `shown.Show` writes those out. Whatever sends an answer back
+to koto has to send koto's label, not the one shown.
+
 ## A stopped session's wait
 
 `GET /api/tasks/{id}/wait` answers

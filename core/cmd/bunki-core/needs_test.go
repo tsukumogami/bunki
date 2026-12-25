@@ -45,7 +45,7 @@ func TestNeedsRoute(t *testing.T) {
 	if err := json.Unmarshal(body, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if want := fixture.WantNeeds(id); !reflect.DeepEqual(doc, want) {
+	if got, want := fixture.WithoutContents(doc), fixture.WantNeeds(id); !reflect.DeepEqual(got, want) {
 		t.Fatalf("needs = %+v, want %+v", doc, want)
 	}
 
@@ -53,6 +53,7 @@ func TestNeedsRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	calls = fixture.WithoutContentReads(calls)
 	if len(calls) != 1 || !slices.Equal(calls[0].Args, fixture.NeedsArgs()) || calls[0].Dir != "/" {
 		t.Fatalf("koto calls = %+v, want one %q from /", calls, fixture.NeedsArgs())
 	}
@@ -70,7 +71,7 @@ func TestNeedsRoute(t *testing.T) {
 	if status != 404 {
 		t.Fatalf("an unknown task's needs = %d, want 404", status)
 	}
-	if calls, _ := fixture.ReadCalls(l.KotoLog()); len(calls) != 1 {
+	if calls, _ := fixture.ReadCalls(l.KotoLog()); len(fixture.WithoutContentReads(calls)) != 1 {
 		t.Fatalf("koto ran %d times after an unknown task's read, want still once", len(calls))
 	}
 	status, _ = do(t, "GET", s.base+"api/tasks/"+id+"/needs", "", nil)
@@ -234,6 +235,48 @@ func needsAnswer(unread string, items ...string) string {
 	return `{"v":1,"items":[` + strings.Join(items, ",") + `],"unread":` + unread + `,"limits":[],"covered":["anchor-` + fixture.SessionID + `"]}` + "\n"
 }
 
+// TestContentRoute reads one task's needs again and again through bunki-core
+// and the fake koto: the need's content comes in a later answer than the
+// first, in the schema's form, from one `decisions content read` run from /
+// with koto's local backend, and no later read runs another. A koto that
+// takes its time over the content holds up no answer.
+func TestContentRoute(t *testing.T) {
+	e := newNeedsEnv(t)
+	if err := fixture.SetContentAt(e.l.KotoDir, fixture.NeedIdentity, fixture.NeedsReply{Stdout: fixture.NeedContent, Sleep: 2}); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	doc, _ := e.needs(t, fixture.TaskName)
+	if got := doc.Needs[0].Content; !reflect.DeepEqual(got, pagedata.NeedContent{Status: pagedata.ContentReading}) {
+		t.Fatalf("the first answer, after %s, has the content %+v, want one being read", time.Since(began), got)
+	}
+	for end := time.Now().Add(20 * time.Second); doc.Needs[0].Content.Status == pagedata.ContentReading; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the content was never read")
+		}
+		doc, _ = e.needs(t, fixture.TaskName)
+	}
+	for range 3 {
+		if got, want := doc.Needs[0].Content, fixture.WantContent(); !reflect.DeepEqual(got, want) {
+			t.Fatalf("the content = %+v, want %+v", got, want)
+		}
+		doc, _ = e.needs(t, fixture.TaskName)
+	}
+	calls, err := fixture.ReadCalls(e.l.KotoLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reads []fixture.Call
+	for _, c := range calls {
+		if c.Kind == fixture.RunContent {
+			reads = append(reads, c)
+		}
+	}
+	if len(reads) != 1 || !slices.Equal(reads[0].Args, fixture.ContentArgs(fixture.NeedIdentity)) || reads[0].Dir != "/" || !slices.Contains(reads[0].Env, "KOTO_SESSION_BACKEND=local") {
+		t.Fatalf("koto's content reads = %+v, want one %q from / on the local backend", reads, fixture.ContentArgs(fixture.NeedIdentity))
+	}
+}
+
 // TestNeedsFixtures reads the needs through the route against the fake
 // koto, one fixture for each row of the mapping from koto's answer to the
 // document: an answer in shape with covered is ok with the needs waiting
@@ -281,7 +324,7 @@ func TestNeedsFixtures(t *testing.T) {
 	t.Run("the fixture's own answer", func(t *testing.T) {
 		doc, calls := e.needs(t, task)
 		readOnce(t, calls, fixture.SessionID)
-		if want := fixture.WantNeeds(e.ids[task]); !reflect.DeepEqual(doc, want) {
+		if got, want := fixture.WithoutContents(doc), fixture.WantNeeds(e.ids[task]); !reflect.DeepEqual(got, want) {
 			t.Fatalf("needs = %+v, want %+v", doc, want)
 		}
 	})
@@ -425,7 +468,7 @@ func (e needsEnv) answered(t *testing.T, f needsFetched, name string) {
 	}
 	want := fixture.WantNeeds(e.ids[name])
 	want.Needs[0].RaisedBy.TaskID = e.ids[fixture.TaskName]
-	if !reflect.DeepEqual(f.doc, want) {
+	if !reflect.DeepEqual(fixture.WithoutContents(f.doc), want) {
 		t.Fatalf("needs of %s = %+v, want %+v", name, f.doc, want)
 	}
 }

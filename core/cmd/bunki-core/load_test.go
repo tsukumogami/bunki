@@ -205,8 +205,8 @@ func loadTreeAnswer(t *testing.T, anchor string, needs []loadNeed) string {
 
 // kotoRead is one koto read in koto-calls.log, classed.
 type kotoRead struct {
-	kind  string // "wait", "raiser", "mode" or "needs"
-	value string // the harness id, koto name or anchor read
+	kind  string // "wait", "raiser", "mode", "needs" or "content"
+	value string // the harness id, koto name, anchor or need read
 	call  fixture.Call
 }
 
@@ -224,6 +224,8 @@ func classify(c fixture.Call) kotoRead {
 		if i := slices.Index(a, "--at"); i > 0 && i+1 < len(a) {
 			return kotoRead{"needs", a[i+1], c}
 		}
+	case len(a) == 5 && slices.Equal(a, fixture.ContentArgs(a[4])):
+		return kotoRead{"content", a[4], c}
 	}
 	return kotoRead{}
 }
@@ -561,7 +563,7 @@ func TestLoadWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	byKind := map[string][]kotoRead{}
-	read := map[string]map[string]int{"wait": {}, "raiser": {}, "mode": {}, "needs": {}}
+	read := map[string]map[string]int{"wait": {}, "raiser": {}, "mode": {}, "needs": {}, "content": {}}
 	for _, c := range calls {
 		r := classify(c)
 		if r.kind == "" {
@@ -591,6 +593,7 @@ func TestLoadWaits(t *testing.T) {
 		{"wait", slices.Concat(byKind["wait"], byKind["raiser"]), api.WaitSlots},
 		{"mode", byKind["mode"], api.ModeSlots},
 		{"needs", byKind["needs"], api.NeedsSlots},
+		{"content", byKind["content"], 1},
 	} {
 		most := mostAtOnce(b.reads)
 		t.Logf("koto ran %d %s reads, at most %d at once (limit %d)", len(b.reads), b.what, most, b.limit)
@@ -635,6 +638,16 @@ func TestLoadWaits(t *testing.T) {
 		if read["needs"]["anchor-"+top.id] == 0 {
 			t.Errorf("the needs of tree %s were never read", top.name)
 		}
+	}
+	for id, n := range read["content"] {
+		// Its needs are under a minute old and have no content, so each is owed
+		// one second look and nothing more.
+		if n > 2 {
+			t.Errorf("koto read the content of %s %d times, want at most twice", id, n)
+		}
+	}
+	if len(read["content"]) == 0 {
+		t.Error("koto never read a need's content")
 	}
 	if n := len(read["needs"]); n != loadTrees {
 		t.Errorf("koto read the needs of %d anchors, want the %d tops", n, loadTrees)

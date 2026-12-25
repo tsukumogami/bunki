@@ -42,11 +42,12 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
 
-// Timeout is the longest a koto run may take, but for a needs read's. A run
+// Timeout is the longest a koto run may take, but for a needs or content
+// read, which NeedsTimeout holds. A run
 // still going then is killed with its whole process group.
 const Timeout = 3 * time.Second
 
-// NeedsTimeout is the longest a needs read may take. koto goes through its
+// NeedsTimeout is the longest a needs or content read may take. koto goes through its
 // whole local store for one, and takes 5 seconds or more once the store is
 // large (bunki#358). This is six times that, for a busier machine and a store
 // that keeps growing, and still gives back the slot of a koto that never

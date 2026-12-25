@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -78,11 +80,44 @@ func TestReadContentStatuses(t *testing.T) {
 		{"nothing asked", fakeContent{res: kotorun.Result{Stdout: []byte(`{}`)}}, pagedata.ContentNotShown},
 		{"no content", fakeContent{res: kotorun.Result{ExitCode: 2, Stdout: []byte(`{"code":"decision_not_found"}`)}}, pagedata.ContentNone},
 		{"another refusal", fakeContent{res: kotorun.Result{ExitCode: 2, Stdout: []byte(`{"code":"invalid"}`)}}, pagedata.ContentUnreadable},
+		{"a reason never seen, nothing on stdout", fakeContent{res: kotorun.Result{ExitCode: 3}}, pagedata.ContentUnreadable},
+		{"exit 2 with a reason never seen", fakeContent{res: kotorun.Result{ExitCode: 2, Stdout: []byte(`{"code":"made_up_reason"}`)}}, pagedata.ContentUnreadable},
+		{"exit 2 with nothing on stdout", fakeContent{res: kotorun.Result{ExitCode: 2}}, pagedata.ContentUnreadable},
+		{"not found with another exit code", fakeContent{res: kotorun.Result{ExitCode: 3, Stdout: []byte(`{"code":"decision_not_found"}`)}}, pagedata.ContentUnreadable},
 		{"a failed run", fakeContent{err: errors.New("cut")}, pagedata.ContentUnreadable},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := ReadContent(context.Background(), c.k, kotorun.NeedID{}); got.Status != c.want {
 				t.Fatalf("content = %+v, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// What koto prints on standard error, run for real through a stand-in, never
+// changes an answer: a content beside a note there is read, without a word of
+// the note, and a reason given only there is one more failure.
+func TestReadContentLeavesStandardErrorOut(t *testing.T) {
+	id, err := kotorun.NewNeedID("anchor-a/000000000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, script, want string }{
+		{"a note beside the content", `echo 'note: look here' >&2; printf '{"question":"Ship it?"}'; echo 'more' >&2`, pagedata.ContentRead},
+		{"a made-up reason and nothing on stdout", `echo '{"code":"made_up_reason"}' >&2; exit 3`, pagedata.ContentUnreadable},
+		{"not found, said on standard error only", `echo '{"code":"decision_not_found"}' >&2; exit 2`, pagedata.ContentUnreadable},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "koto"), []byte("#!/bin/sh\n"+c.script+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			got := ReadContent(context.Background(), kotorun.Runner{SearchPath: []string{dir, "/usr/bin", "/bin"}}, id)
+			if got.Status != c.want {
+				t.Fatalf("content = %+v, want %s", got, c.want)
+			}
+			if c.want == pagedata.ContentRead && got.Ask.Text != "Ship it?" {
+				t.Fatalf("ask = %+v, want the content's own words", got.Ask)
 			}
 		})
 	}

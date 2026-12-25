@@ -197,6 +197,11 @@ func TestKotoCallsProblem(t *testing.T) {
 	wait := Call{Args: WaitArgs(SessionID), Dir: "/"}
 	raiser := Call{Args: RaiserWaitArgs("anchor-" + SessionID), Dir: "/"}
 	mode := Call{Args: ModeArgs(SessionID), Dir: "/"}
+	content := Call{Args: ContentArgs(NeedIdentity), Dir: "/"}
+	contentInInstance := content
+	contentInInstance.Dir = inst
+	otherContent := Call{Args: ContentArgs("anchor-other/000000000001"), Dir: "/"}
+	contentMore := Call{Args: append(ContentArgs(NeedIdentity), "--all"), Dir: "/"}
 	waitInInstance := wait
 	waitInInstance.Dir = inst
 	otherWait := Call{Args: WaitArgs("b2000000-0000-4000-8000-000000000001"), Dir: "/"}
@@ -219,9 +224,10 @@ func TestKotoCallsProblem(t *testing.T) {
 		}
 		return calls
 	}
-	// needsOnly are the given calls and the script's needs and wait reads,
-	// with no lease.
+	// needsOnly are the given calls and the script's needs, content and wait
+	// reads, with no lease.
 	needsOnly := func(calls ...Call) []Call {
+		calls = append(calls, content)
 		for range ScriptNeedsReads {
 			calls = append(calls, needs)
 		}
@@ -236,6 +242,9 @@ func TestKotoCallsProblem(t *testing.T) {
 	// names too few, and the lease round trip.
 	short := func(skip string) []Call {
 		calls := []Call{steps, plain}
+		if skip != "content" {
+			calls = append(calls, content)
+		}
 		n := ScriptNeedsReads
 		if skip == "needs" {
 			n--
@@ -246,44 +255,49 @@ func TestKotoCallsProblem(t *testing.T) {
 		return append(append(calls, waitReads(skip)...), lease, release)
 	}
 	for name, calls := range map[string][]Call{
-		"one steps read":        reads(steps, plain),
-		"the needs reads first": append(reads(), steps, plain),
-		"two steps reads":       reads(steps, plain, steps, plain),
-		"a steps read kept":     reads(steps, steps, plain),
-		"a needs read between":  append(reads(steps, plain), needs),
+		"one steps read":                      reads(steps, plain),
+		"the needs reads first":               append(reads(), steps, plain),
+		"two steps reads":                     reads(steps, plain, steps, plain),
+		"a steps read kept":                   reads(steps, steps, plain),
+		"a needs read between":                append(reads(steps, plain), needs),
+		"a content read between the listings": reads(steps, content, plain),
 	} {
 		if err := kotoCallsProblem(calls, inst, ws); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	for name, calls := range map[string][]Call{
-		"no call":                         nil,
-		"no plain listing":                reads(steps),
-		"no needs read":                   {steps, plain},
-		"one needs read too few":          short("needs"),
-		"one wait read too few":           short("wait"),
-		"one raiser read too few":         short("raiser"),
-		"one mode read too few":           short("mode"),
-		"a wait read from the instance":   append(reads(steps, plain), waitInInstance),
-		"a wait read of another session":  append(reads(steps, plain), otherWait),
-		"a plain listing alone":           reads(plain),
-		"a plain listing first":           reads(plain, steps),
-		"a plain listing after the needs": append(reads(steps), plain),
-		"two plain listings in a row":     reads(steps, plain, plain),
-		"a plain listing from elsewhere":  reads(steps, other),
-		"a steps listing from elsewhere":  reads(stepsElsewhere, plain),
-		"--steps after the folder":        reads(stepsAfter, plain),
-		"a needs read from the instance":  append(reads(steps, plain), needsInInstance),
-		"a needs read of another anchor":  append(reads(steps, plain), otherAnchor),
-		"a needs read with a flag more":   append(reads(steps, plain), needsMore),
-		"no lease":                        needsOnly(steps, plain),
-		"a lease never released":          append(needsOnly(steps, plain), lease),
-		"a release before the lease":      append(needsOnly(steps, plain), release, lease),
-		"two leases":                      append(reads(steps, plain), lease),
-		"a lease from the instance":       append(needsOnly(steps, plain), leaseInInstance, release),
-		"a lease under another holder":    append(reads(steps, plain), otherHolder),
-		"a lease for 60 seconds":          append(reads(steps, plain), leaseFor60),
-		"a session mode set":              append(reads(steps, plain), modeSet),
+		"no call":                          nil,
+		"no plain listing":                 reads(steps),
+		"no needs read":                    {steps, plain},
+		"one needs read too few":           short("needs"),
+		"no content read":                  short("content"),
+		"a content read from the instance": append(reads(steps, plain), contentInInstance),
+		"a content read of another need":   append(reads(steps, plain), otherContent),
+		"a content read with a flag more":  append(reads(steps, plain), contentMore),
+		"one wait read too few":            short("wait"),
+		"one raiser read too few":          short("raiser"),
+		"one mode read too few":            short("mode"),
+		"a wait read from the instance":    append(reads(steps, plain), waitInInstance),
+		"a wait read of another session":   append(reads(steps, plain), otherWait),
+		"a plain listing alone":            reads(plain),
+		"a plain listing first":            reads(plain, steps),
+		"a plain listing after the needs":  append(reads(steps), plain),
+		"two plain listings in a row":      reads(steps, plain, plain),
+		"a plain listing from elsewhere":   reads(steps, other),
+		"a steps listing from elsewhere":   reads(stepsElsewhere, plain),
+		"--steps after the folder":         reads(stepsAfter, plain),
+		"a needs read from the instance":   append(reads(steps, plain), needsInInstance),
+		"a needs read of another anchor":   append(reads(steps, plain), otherAnchor),
+		"a needs read with a flag more":    append(reads(steps, plain), needsMore),
+		"no lease":                         needsOnly(steps, plain),
+		"a lease never released":           append(needsOnly(steps, plain), lease),
+		"a release before the lease":       append(needsOnly(steps, plain), release, lease),
+		"two leases":                       append(reads(steps, plain), lease),
+		"a lease from the instance":        append(needsOnly(steps, plain), leaseInInstance, release),
+		"a lease under another holder":     append(reads(steps, plain), otherHolder),
+		"a lease for 60 seconds":           append(reads(steps, plain), leaseFor60),
+		"a session mode set":               append(reads(steps, plain), modeSet),
 	} {
 		if err := kotoCallsProblem(calls, inst, ws); err == nil {
 			t.Errorf("%s: no problem reported", name)
