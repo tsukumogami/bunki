@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   Nothing tells bunki that a session has asked a question, declared a wait,
   changed its mode or moved to another workflow step. bunki finds out by asking
@@ -23,7 +23,7 @@ motivating_context: |
 
 ## Status
 
-Draft
+Accepted
 
 This brief frames one feature of bunki that depends on changes in koto, and
 possibly in niwa. What each of those has to write is for the requirements and
