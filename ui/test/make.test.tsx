@@ -8,7 +8,7 @@ import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getMakes, MAKE_POLL_MS, startMake, UNREADABLE_MAKE, type Fetch } from "../src/api";
 import { afterMake, canMake, EMPTY_FIELDS, MakeFormView, MakeNoticeView, MAKING, repoLines, TRUST_LABEL, trusts, type MakeFields } from "../src/MakeForm";
-import { MakeView, STARTING_SENTENCE, stepLabel } from "../src/MakeView";
+import { CLEANING_SENTENCE, MakeView, STARTING_SENTENCE, stepLabel } from "../src/MakeView";
 import { afterMakeEnded, madeWorkspace, NewTask, NOT_FINISHED, UNREADABLE_END } from "../src/NewTask";
 import type { MakeLast, MakeRecord, MakeRun, Makes, Workspaces } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
@@ -171,6 +171,17 @@ test("with no steps yet the view shows only the Starting sentence", () => {
   assert.ok(html.includes(STARTING_SENTENCE), html);
   assert.ok(html.includes("Making acme") && html.includes("/ws/acme"), html);
   assert.ok(!html.includes("make-repo"), html);
+});
+
+test("a run bunki has stopped says niwa is cleaning up, and offers no retry", () => {
+  const steps = [{ name: "clone", state: "running" }];
+  const repos = [{ name: "api", state: "failed", reason: "clone-failed", detail: "" }];
+  for (const extra of [{ steps, repos }, {}]) {
+    const html = renderToStaticMarkup(<MakeView run={run({ ...extra, cleaning: true })} />);
+    assert.ok(html.includes(CLEANING_SENTENCE), html);
+    assert.ok(!html.includes(STARTING_SENTENCE) && !html.includes("<button"), html);
+  }
+  assert.ok(!renderToStaticMarkup(<MakeView run={run({ steps, repos })} />).includes(CLEANING_SENTENCE));
 });
 
 test("the view shows each step and repository with its state, as text", () => {

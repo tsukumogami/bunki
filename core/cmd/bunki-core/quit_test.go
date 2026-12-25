@@ -15,7 +15,6 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/makes"
-	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
 
@@ -23,17 +22,21 @@ import (
 // holds api's clone for a minute.
 const stuckPauses = "0s 0s 0s 0s 0s 0s 0s 0s 0s 60s"
 
+// quitGrace is the make's grace in quitMidMake, in place of api.MakeGrace,
+// and quitLimit the longest the stop may then take: what
+// api.MakeShutdownLimit leaves beyond api.MakeGrace, beyond quitGrace.
+// TestMakeStopLimits holds the real ones.
+const (
+	quitGrace = 2 * time.Second
+	quitLimit = quitGrace + api.MakeShutdownLimit - api.MakeGrace
+)
+
 // TestQuitEndsTheMake: quitting bunki-core, by an interrupt or by the
 // termination signal the desktop app sends, while niwa makes a workspace
-// and ignores SIGTERM, ends niwa and writes the record back as cut off, all
-// within api.ShutdownLimit; the next start shows the cut-off view.
+// and ignores SIGTERM, ends niwa once its grace is up and writes the record
+// back as cut off, all within quitLimit; the next start shows the cut-off
+// view.
 func TestQuitEndsTheMake(t *testing.T) {
-	if api.ShutdownLimit != 3*time.Second {
-		t.Fatalf("api.ShutdownLimit = %s, want 3s", api.ShutdownLimit)
-	}
-	if api.RunGrace+niwarun.KillWait >= api.ShutdownLimit {
-		t.Fatalf("ending niwa takes up to %s, past api.ShutdownLimit %s", api.RunGrace+niwarun.KillWait, api.ShutdownLimit)
-	}
 	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
 		t.Run(sig.String(), func(t *testing.T) { quitMidMake(t, sig) })
 	}
@@ -54,7 +57,7 @@ func quitMidMake(t *testing.T, sig os.Signal) {
 	core := exec.Command(os.Args[0], "--port", "0", "--data-dir", data)
 	// A race-detecting build sleeps a second at exit unless told not to;
 	// that second isn't bunki-core's.
-	core.Env = append(os.Environ(), coreEnv+"=1", "PATH="+l.NiwaDir, "HOME="+l.Home, "CLAUDE_CONFIG_DIR="+l.ClaudeHome, "GORACE=atexit_sleep_ms=0")
+	core.Env = append(os.Environ(), coreEnv+"=1", "PATH="+l.NiwaDir, "HOME="+l.Home, "CLAUDE_CONFIG_DIR="+l.ClaudeHome, "GORACE=atexit_sleep_ms=0", makeGraceEnv+"="+quitGrace.String())
 	var stdout, stderr syncBuffer
 	core.Stdout, core.Stderr = &stdout, &stderr
 	if err := core.Start(); err != nil {
@@ -110,16 +113,16 @@ func quitMidMake(t *testing.T, sig os.Signal) {
 		if err != nil {
 			t.Fatalf("bunki-core exited with %v: %s", err, stderr.String())
 		}
-	case <-time.After(api.ShutdownLimit):
+	case <-time.After(quitLimit):
 		select {
 		case err := <-exited:
 			exited <- err
 		case <-time.After(10 * time.Second):
 		}
-		t.Fatalf("bunki-core didn't exit within %s of %s; took %s: %s", api.ShutdownLimit, sig, time.Since(began), stderr.String())
+		t.Fatalf("bunki-core didn't exit within %s of %s; took %s: %s", quitLimit, sig, time.Since(began), stderr.String())
 	}
 	took := time.Since(began)
-	if took < api.RunGrace-200*time.Millisecond {
+	if took < quitGrace-200*time.Millisecond {
 		t.Errorf("bunki-core exited %s after %s, before the grace a niwa ignoring SIGTERM gets", took, sig)
 	}
 	if !procEnded(niwaPid) {

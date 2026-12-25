@@ -421,6 +421,8 @@ export interface MakeRun {
   listed: boolean;
   steps: MakeStep[];
   repos: MakeRepo[];
+  // cleaning is set once bunki has told niwa to end and niwa hasn't yet.
+  cleaning?: boolean;
 }
 
 export type MakeResult = "finished" | "not-finished" | "refused" | "unreadable";

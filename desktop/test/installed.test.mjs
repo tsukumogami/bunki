@@ -1185,6 +1185,29 @@ test("a bunki-core that ignores the stop is killed with its niwa's process group
   assert.ok(!alive(niwaPid), "the hanging niwa outlived the bunki-core the app killed");
 });
 
+test("a quit during niwa's clean-up says what bunki waits for, and closing that window doesn't cut it short", async (t) => {
+  const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const cleaned = join(work, "cleaned");
+  // The real bunki-core shows its page; once it has stopped, the stand-in
+  // goes on as one with a make in flight does, past the app's usual limit.
+  swapCore(t, (real) => `'${real}' "$@"\necho 'bunki-core: waiting for niwa to clean up'\nsleep 5\necho done > '${cleaned}'`);
+  const { app, exited } = await launch(t, env);
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+
+  const closedAt = Date.now();
+  await app.closeWindow();
+  const waiting = () => app.pages().find((p) => p.url().includes("/pages/core-stopped.html?"));
+  assert.ok(await waitFor(() => waiting() !== undefined, 4_000), "no window says what bunki is waiting for");
+  const text = await stoppedPageText(waiting());
+  assert.ok(text.includes("Waiting for niwa to clean up"), `the window doesn't say what bunki waits for:\n${text}`);
+  await app.closeWindow();
+  const how = await Promise.race([exited, sleep(15_000).then(() => "timeout")]);
+  t.diagnostic(`the app exited (${how}) ${Date.now() - closedAt} ms after its window closed`);
+  assert.equal(how, 0, "the app didn't quit once the clean-up was done");
+  assert.ok(existsSync(cleaned), "bunki-core was killed before the clean-up was done");
+});
+
 test("a second launch over the task list brings the first window forward and starts no second bunki-core", async (t) => {
   const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const { app, proc, exited } = await launch(t, env);
