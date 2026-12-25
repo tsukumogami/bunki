@@ -8,8 +8,8 @@
 # - a write that fails turns the job red;
 # - no event but the schedule writes anything;
 # - only an issue and comments this workflow wrote count as its own;
-# - GitHub being unreadable, a runner that isn't ready and a job that never
-#   finished each read differently from a failed install;
+# - GitHub being unreadable, a failed step before or after the install and a job
+#   that never finished each read differently from a failed install;
 # - a run started again is reported with the attempt it speaks of;
 # - a label that's gone or refused doesn't stop the issue;
 # - text a job could have made up is never written;
@@ -116,14 +116,15 @@ fresh() {
   : > "$GH_STORE/calls"
 }
 
-# job <system> <conclusion> <read step's conclusion> <install step's>
+# job <system> <conclusion> <read step's conclusion> <install step's, or "" for
+# none>
 job() {
   jq -n --arg n "published-install ($1)" --arg c "$2" --arg r "$3" --arg i "$4" \
     --arg read "$read_step" --arg install "$install_step" --argjson id "$((${#1} + 7000))" \
     '{id: $id, name: $n, status: "completed", conclusion: $c, steps: [
       {name: "Set up job", conclusion: "success"},
       {name: $read, conclusion: $r},
-      {name: $install, conclusion: $i}]}'
+      {name: $install, conclusion: (if $i == "" then null else $i end)}]}'
 }
 
 # jobs <ubuntu's> <macos's>: what the run's jobs did. The issue job itself is
@@ -137,6 +138,8 @@ jobs() {
       install) each+=("$(job "$name" failure success failure)") ;;
       unread) each+=("$(job "$name" failure failure skipped)") ;;
       setup) each+=("$(job "$name" failure skipped skipped)") ;;
+      later) each+=("$(job "$name" failure success success)") ;;
+      lost) each+=("$(job "$name" failure success "")") ;;
       cancelled) each+=("$(job "$name" cancelled success cancelled)") ;;
     esac
     name=macos-latest
@@ -264,12 +267,29 @@ ends 0
 says "**The install failed.**"
 says "GitHub couldn't be read after several tries"
 
-fresh "a runner that wasn't made ready"
+fresh "a step before the install failed"
 jobs setup passed
 run
 ends 0
-says "**The run stopped before the install could be judged.**"
-says "the runner couldn't be made ready"
+says "**The run didn't pass, but no install was seen to fail.**"
+says "a step before the install failed, so nothing was installed"
+omits "the install failed;"
+
+fresh "a step after the install failed"
+jobs later passed
+run
+ends 0
+says "**The run didn't pass, but no install was seen to fail.**"
+says "the install passed, but a later step of the job failed"
+omits "nothing was installed"
+
+fresh "a runner lost during the install"
+jobs lost passed
+run
+ends 0
+says "**The run didn't pass, but no install was seen to fail.**"
+says "the job didn't finish"
+omits "nothing was installed"
 omits "install failed"
 
 fresh "a job that was stopped"

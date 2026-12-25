@@ -8,8 +8,8 @@ name: Published install
 # changes, or a download moves.
 #
 # Each job's summary says how long the command took. That's a figure to
-# watch: the command never fails for being slow, so no job sets a time limit of
-# its own.
+# watch: the command never fails for being slow, so no install job sets a time
+# limit of its own.
 on:
   # After a release. release.yml publishes with its own GITHUB_TOKEN, and an
   # event made with that token starts no workflow, so the check follows the
@@ -98,6 +98,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # One at a time, so two runs can't both find no issue and open one each.
+    # GitHub keeps one waiting: a third at once would replace it, unwritten.
     concurrency:
       group: published-install-issue
       cancel-in-progress: false

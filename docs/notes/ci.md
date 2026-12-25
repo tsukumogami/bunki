@@ -98,8 +98,8 @@ the daily run writes one.
 When the daily run fails, its `tell-maintainers` job opens an issue titled "The
 daily published-install run failed", from `github-actions[bot]`, with the run's
 link, which system's job failed, and whether the install failed, GitHub couldn't
-be read, the runner couldn't be made ready or the job didn't finish. The checks
-that failed are in the linked run's summary: the job uses nothing the install
+be read, a step before or after the install failed, or the job didn't finish. The
+checks that failed are in the linked run's summary: the job uses nothing the install
 jobs wrote, since those run other projects' installers. While that issue is open:
 
 - a later failed run adds a comment;

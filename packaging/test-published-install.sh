@@ -6,8 +6,8 @@
 # The command comes from the README at that release's tag, not from this
 # checkout: main's README names the next release from its version bump until
 # that release is out. read-published-release.sh reads both from GitHub first,
-# in a step of its own, so that this failing never means GitHub couldn't be
-# read. When it found no release, or no README at its tag, this fails naming
+# in a step of its own, so this never fails for want of those two. The command
+# makes downloads of its own, and one that fails is a failed install. When it found no release, or no README at its tag, this fails naming
 # that. The command runs in an empty environment, so none of
 # install.sh's BUNKI_ overrides can be set. The tools come through their own
 # real installers.

@@ -14,7 +14,8 @@
 # Between tries it waits READ_GITHUB_WAITS seconds, one number per wait, so
 # there is one try more than there are numbers. A try is stopped after
 # READ_GITHUB_LIMIT seconds, since gh sets no limit of its own. With the
-# defaults a read ends within three minutes.
+# defaults a read ends within three minutes. Only the tests set the two, so
+# they needn't wait that long.
 #
 # It is for reads only. A write whose answer was lost may have been made, and a
 # second try would make it twice.

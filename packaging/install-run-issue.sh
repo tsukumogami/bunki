@@ -67,8 +67,10 @@ run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 attempt="$run/attempts/$GITHUB_RUN_ATTEMPT"
 
 # One line for each system: its name, its job's number and one word for how it
-# ended. A job GitHub hasn't recorded as finished yet is an error to jq, so the
-# read is tried again.
+# ended. A runner lost midway leaves the install step with no ending, so
+# "nothing was installed" is said only when GitHub says that step was skipped.
+# A job GitHub hasn't recorded as finished yet is an error to jq, so the read is
+# tried again.
 # shellcheck disable=SC2016 # jq's variables, not the shell's
 filter='.jobs as $jobs | "'"$systems"'" | split(" ")[] | . as $system
   | [$jobs[] | select(.name == "published-install (\($system))")]
@@ -76,12 +78,14 @@ filter='.jobs as $jobs | "'"$systems"'" | split(" ")[] | . as $system
   | if .status != "completed" then error("the job for \($system) has not ended yet") else . end
   | (.id | tonumber) as $id
   | (.steps // []) as $steps
-  | def ended($name): any($steps[]; .name == $name and .conclusion == "failure");
+  | def ended($name; $as): any($steps[]; .name == $name and .conclusion == $as);
     (if .conclusion == "success" then "passed"
      elif .conclusion != "failure" then "unfinished"
-     elif ended("'"$read_step"'") then "unread"
-     elif ended("'"$install_step"'") then "failed"
-     else "unready" end) as $how
+     elif ended("'"$read_step"'"; "failure") then "unread"
+     elif ended("'"$install_step"'"; "failure") then "failed"
+     elif ended("'"$install_step"'"; "skipped") then "unready"
+     elif ended("'"$install_step"'"; "success") then "later"
+     else "unfinished" end) as $how
   | "\($system) \($id) \($how)"'
 read_github "$work/jobs" "$repo/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" --jq "$filter" ||
   fail "how the install jobs ended couldn't be read from GitHub, so nothing was written"
@@ -98,7 +102,8 @@ while read -r system id how; do
       any_failed=true
       ;;
     unread) words="GitHub couldn't be read after several tries, so nothing was installed; this says nothing about the install" ;;
-    unready) words="the runner couldn't be made ready, so nothing was installed" ;;
+    unready) words="a step before the install failed, so nothing was installed" ;;
+    later) words="the install passed, but a later step of the job failed" ;;
     unfinished) words="the job didn't finish" ;;
     *) fail "install-run-issue doesn't know the result '$how'" ;;
   esac
@@ -137,7 +142,7 @@ else
   elif [ "$all_unread" = true ]; then
     verdict="GitHub couldn't be read."
   else
-    verdict="The run stopped before the install could be judged."
+    verdict="The run didn't pass, but no install was seen to fail."
   fi
   body="$failed_marker
 **$verdict**
@@ -158,8 +163,9 @@ While this issue is open, each later scheduled run that fails adds a comment, an
 issue=$(gh api "$repo/issues" -f title="$title" -f body="$body" --jq .number) ||
   fail "the issue couldn't be opened"
 echo "Opened $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/issues/$issue"
-# The issue matters and its label doesn't. It's put on afterwards, and only
-# when the repository still has it, since GitHub would make one it lacks.
+# The label lists the issue with other nightly failures. The issue matters and
+# its label doesn't, so it's put on afterwards, and only when the repository
+# still has it, since GitHub would make one it lacks.
 if ! gh api "$repo/labels/$label" --silent || ! gh api "$repo/issues/$issue/labels" -f "labels[]=$label" --silent; then
   echo "::warning::the label $label couldn't be put on issue $issue"
 fi
