@@ -67,6 +67,7 @@ type hand struct {
 	allowed    map[int]bool
 	sent       []string // every message bunki was asked to send or hold
 	unanswered bool     // bunki gave no answer to one of them
+	prompt     string   // the last prompt a read of the conversation showed, by its id
 	results    map[int]fault
 	over       fault // why no further step is tried
 	unread     fault // what the look being taken couldn't read, or ""
@@ -334,6 +335,9 @@ func (h *hand) ready(ctx context.Context) fault {
 	const next = "NEXT"
 	declined, before := false, 0
 	return h.until(ctx, h.lim.reply, notReady, func() (bool, fault) {
+		// A session just started or woken can read as at the person's turn until
+		// its prompt arrives, so the mark counts only for a prompt seen before it.
+		seen := h.prompt
 		e, err := h.entry(ctx)
 		if err != nil || e == nil {
 			return false, ""
@@ -357,12 +361,14 @@ func (h *hand) ready(ctx context.Context) fault {
 		if declined && prompts(doc.Items, next) <= before {
 			return false, "" // its own turn hasn't shown yet
 		}
-		return e.Mark == pagedata.MarkYourTurn && replied(doc.Items), ""
+		return e.Mark == pagedata.MarkYourTurn && h.prompt == seen && replied(doc.Items), ""
 	})
 }
 
-// replied reports whether the last prompt's turn has ended with something
-// said or done.
+// replied reports whether bunki shows an end of the last prompt's turn: its
+// closing message, or that it has none. bunki shows one or the other after a
+// turn that is still going too, so only a mark read once the prompt showed can
+// say that the turn is over.
 func replied(items []pagedata.Item) bool {
 	for _, item := range slices.Backward(items) {
 		switch item.Kind {
@@ -509,6 +515,11 @@ func (h *hand) ask(ctx context.Context, n int) (*pagedata.Card, fault) {
 // twice sends text and looks for what should follow. When the session ends
 // that turn without it, late is what look returns, and text is sent once more;
 // the record then says so.
+//
+// over tells look whether the turn has ended. The mark is read after the items
+// look brings, so what should follow can come between the two. over is
+// therefore true only when the look just before found the turn ended as well:
+// what this look read, it read after that mark.
 func (h *hand) twice(ctx context.Context, text string, look func(over func([]pagedata.Item) bool) (bool, fault), late fault) fault {
 	var f fault
 	for try := 1; try <= 2; try++ {
@@ -527,13 +538,17 @@ func (h *hand) twice(ctx context.Context, text string, look func(over func([]pag
 		if f := h.send(ctx, text, now); f != "" {
 			return f
 		}
+		ended := false
 		f = h.until(ctx, h.lim.reply, late, func() (bool, fault) {
+			endedBefore := ended
+			ended = false
 			return look(func(items []pagedata.Item) bool {
 				if prompts(items, text) <= before || !replied(items) {
 					return false
 				}
 				e, err := h.entry(ctx)
-				return err == nil && e != nil && e.Mark == pagedata.MarkYourTurn
+				ended = err == nil && e != nil && e.Mark == pagedata.MarkYourTurn
+				return ended && endedBefore
 			})
 		})
 		if f != late || try == 2 || ctx.Err() != nil {

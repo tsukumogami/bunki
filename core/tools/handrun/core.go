@@ -217,6 +217,10 @@ func (h *hand) conversation(ctx context.Context) (pagedata.Conversation, error) 
 	if err != nil && h.unread == "" {
 		h.unread = talkUnread
 	}
+	// Any prompt holds the empty text.
+	if at := lastPrompt(doc.Items, ""); err == nil && at >= 0 {
+		h.prompt = doc.Items[at].ID
+	}
 	return doc, err
 }
 

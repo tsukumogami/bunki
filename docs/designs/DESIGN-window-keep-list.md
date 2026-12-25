@@ -536,8 +536,11 @@ decline and the message niwa carries aren't sent again, since a second one would
 something else than the step is about. niwa can answer that a message is delivered before the
 session has written it down, and until then the turn before still reads as the last one,
 ended. So a turn counts as over without what was asked for only once the conversation holds
-one more prompt with that message than before it was sent. No card or reply
-within a step's limit is a failure, not a skip.
+one more prompt with that message than before it was sent, and a read made after bunki showed
+the session at the person's turn still doesn't hold it. bunki shows a turn that is still going
+like one that ended without a closing message, and what was asked for can come between a read
+of the conversation and one of the list. No card or reply within a step's limit is a failure,
+not a skip.
 
 Several steps pass because something is gone: a request, or the session itself at the end.
 bunki answers even when it couldn't read niwa's list, with a problem and no sessions, so such
