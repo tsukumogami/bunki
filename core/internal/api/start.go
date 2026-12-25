@@ -153,9 +153,7 @@ func (s *Server) notReady() (string, string) {
 // listWorkspaces asks niwa for its workspaces. An answer bunki can't read may
 // come from another version than the one read last, so it puts that reading in
 // doubt. A niwa that's gone is seen without that, and a listing cut short
-// because the page went away says nothing of niwa. defaultParent, in makes.go,
-// asks niwa without this on purpose: it falls back to the home directory, and
-// the page's own listing meets the same fault.
+// because the page went away says nothing of niwa.
 func (s *Server) listWorkspaces(ctx context.Context) ([]niwarun.Workspace, error) {
 	found, err := s.starting.Niwa.Workspaces(ctx)
 	if err != nil && !errors.Is(err, niwarun.ErrNotFound) && ctx.Err() == nil {
@@ -363,7 +361,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	// Whatever niwa answered, the next list the page asks for is read after
 	// it, so a started task is in it. The last list still answers a
 	// permission request from a session it holds.
-	s.markStale()
+	s.watch.Started()
 	if answer.Outcome == niwarun.Started {
 		writeJSON(w, StartResult{
 			ActResult:       ActResult{Result: resultStarted, Declined: []niwarun.Declined{}},

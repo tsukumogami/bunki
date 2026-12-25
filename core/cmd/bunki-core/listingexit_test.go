@@ -87,6 +87,13 @@ func TestEndToEndExitWithStdinEndsTheListingNiwa(t *testing.T) {
 			t.Fatalf("exchange = %d %s", status, body)
 		}
 
+		// bunki-core lists the sessions by itself as it starts. This request
+		// joins that listing or comes after it, so none is under way once it's
+		// answered.
+		if status, body := do(t, "GET", base+"api/tasks?recent=1", "", map[string]string{guard.CredentialHeader: session.Credential}); status != 200 {
+			t.Fatalf("the first list = %d %s", status, body)
+		}
+
 		// A task-list read whose niwa hangs, then the request that started
 		// it given up, so no request holds the shutdown open.
 		before := len(listings())

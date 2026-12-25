@@ -289,8 +289,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// away, the standing time runs out, or bunki-core stops, which closes
 	// every one unanswered before the data directory is closed.
 	if hookLn != nil {
-		// A request is matched in the recent task-list read when it names
-		// the session, and in one fresh read when it doesn't, so a request
+		// A request is matched in the last listing that worked when that has
+		// the session, and in one fresh one when it doesn't, so a request
 		// is held, and its task marked Waiting, without waiting for a whole
 		// niwa listing first (bunki#121).
 		requests := permreq.New(server.TaskForSession, standingTime)
@@ -330,6 +330,20 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// niwa run in flight is cancelled, with its process group, the moment
 	// the core is told to stop.
 	srv := server.HTTPServer(ctx)
+
+	// The watch loop looks for signs that the sessions changed and runs
+	// niwa's listing and lineage reads on them, whether or not a page is
+	// open. Its niwa runs are the server's reads, so the wait for those
+	// covers them too.
+	watching := make(chan struct{})
+	go func() {
+		defer close(watching)
+		server.Watch(ctx)
+	}()
+	defer func() {
+		cancelRun()
+		<-watching
+	}()
 
 	// The delivery loop runs whether or not a page is open, and stops
 	// before the data directory is closed. It stops ticking when ctx ends,
@@ -495,8 +509,8 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		// A delivery refused because the task can't take messages any more
 		// takes the message box away, as a refused send does.
 		Refused: srv.NoteRefusal,
-		// One niwa took makes the last list too old for a lookup, as a
-		// message sent from the page does.
+		// One niwa took has the sessions listed again, as a message sent
+		// from the page does.
 		Sent: srv.NoteSent,
 		// Each retask is counted in with the page's sends, so shutdown
 		// gives it RunGrace before killing it, whether the window closed

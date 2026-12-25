@@ -148,8 +148,8 @@ func (c *changingSource) count() int {
 	return c.reads
 }
 
-// The permission hook's lookup finds a session's task in the recent read
-// without running niwa; a session the recent read doesn't have, one started
+// The permission hook's lookup finds a session's task in the last read, however
+// old, without running niwa; a session that read doesn't have, one started
 // since, is looked up in one fresh read rather than refused, and one no
 // read lists is refused after that one read.
 func TestTaskForSession(t *testing.T) {
@@ -176,6 +176,6 @@ func TestTaskForSession(t *testing.T) {
 	find("a session no read lists is refused after one fresh read", "s9", "", false, 3)
 	find("an empty session id matches nothing, without niwa", "", "", false, 3)
 	at = at.Add(RecentList + time.Millisecond)
-	find("once the recent read is older than RecentList, a lookup reads niwa", "s1", "t1", true, 4)
+	find("a session bunki knows is found without niwa however old the last read is", "s1", "t1", true, 3)
 
 }

@@ -74,8 +74,8 @@ type Koto interface {
 // acts on it.
 type Table struct {
 	Koto Koto
-	// Tasks reads a task list at most twice the page's refresh old, false
-	// when none could be read; the loop finds the open task's session id
+	// Tasks is the task list as niwa last reported it, however long ago,
+	// false when it never has; the loop finds the open task's session id
 	// there.
 	Tasks func(ctx context.Context) ([]tasks.Task, bool)
 	// Now is the clock the renewals and cutoffs are measured on; nil is

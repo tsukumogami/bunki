@@ -1,0 +1,558 @@
+// Package watch notices what changes about the sessions niwa lists and puts it
+// in the store. One Loop looks at files once a second and runs niwa when it's
+// asked to, on a sign that it could answer differently, or a minute after the
+// last run without one.
+//
+// The Loop also answers bunki-core's own lookups of a session. ForAct and
+// BySession find one the last listing had at once, so a niwa that hangs doesn't
+// hold them up. Everything that needs a listing, the page's requests included,
+// gets it from the Loop's one runner.
+//
+// The Loop's lock is held for as long as it takes to compare and commit what's
+// in memory, never while a file is looked at or niwa runs. Only the store's lock
+// and the run counter's are taken under it, and neither takes another.
+package watch
+
+import (
+	"context"
+	"io/fs"
+	"sync"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/fsread"
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/store"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+)
+
+// The Loop's times.
+const (
+	// Tick is how often the Loop compares what it knows, the last make
+	// included. It looks at files every lookEvery ticks.
+	Tick      = 250 * time.Millisecond
+	lookEvery = 4
+
+	// signGap is the least time between the end of a niwa read and the start
+	// of the next one that only a sign asks for.
+	signGap = 2 * time.Second
+
+	// retryGap is how long after a listing failed it's tried again.
+	retryGap = 5 * time.Second
+
+	// idleGap is how long after a niwa read ended it's run again with no sign.
+	idleGap = time.Minute
+
+	// limit is how long a listing or a look may take before what it was for
+	// is said to be out of date. The reason tick gives names it in words.
+	limit = 10 * time.Second
+
+	// jump is the least difference between two ticks that means the clock was
+	// set, or the machine slept.
+	jump = 5 * time.Second
+)
+
+// maxThrown is how many runs in a row may be thrown away for beginning too
+// early. The next one stands, or a steady run of sends would keep the list from
+// ever being read; what bunki did since then still holds over it, and another
+// run follows.
+const maxThrown = 2
+
+// maxStuck is how many listings, or lineage reads of one workspace, may be under
+// way with the Loop no longer waiting for them. Past it no other of that kind is
+// run, so a volume that doesn't answer for a night can't use up the machine's
+// processes, a retry at a time.
+const maxStuck = 4
+
+// Config is what a Loop is made from.
+type Config struct {
+	// Roots are the workspaces the Loop is held to; with none, it takes in
+	// every workspace niwa lists.
+	Roots []string
+
+	// List asks niwa which sessions there are.
+	List func(ctx context.Context, roots tasks.Roots) tasks.SourceResult
+
+	// Store takes what the Loop finds.
+	Store *store.Store
+
+	// Now is the time of day. Made is what tells one ended workspace make
+	// from the next, empty for none.
+	Now  func() time.Time
+	Made func() string
+}
+
+// Loop keeps the store's list, sessions and lineage right.
+type Loop struct {
+	// HarnessHome is the harness's folder, empty when it isn't known. It's set
+	// before Run, and only the ticks read it.
+	HarnessHome string
+
+	// Only tests set these, before a read they bear on. LineageLimit is how
+	// long a lineage read may take, the constant of that name unless a test
+	// shortens it. Joined and LineageJoined are called each time someone joins
+	// a read under way.
+	LineageLimit  time.Duration
+	Joined        func()
+	LineageJoined func()
+
+	cfg  Config
+	look func(path string) (fs.FileInfo, error)
+
+	// life is what niwa runs under. reads counts the runs under way.
+	life  context.Context
+	reads counter
+
+	readLineage func(ctx context.Context, root string) (niwarun.Result, error)
+	slots       chan struct{}
+
+	// mu guards everything below, the runners' fields included.
+	mu    sync.Mutex
+	ticks int
+	last  time.Time // of the last tick
+	made  string
+
+	list  *runner[Listing]
+	known known
+	trees map[string]*tree
+
+	places map[string]*place
+
+	// records are the harness sessions its status records name, with when the
+	// record was written that first did, and foreign the ones of them that
+	// have had their listing and aren't niwa's. missed are the ids a loop
+	// looked for and missed.
+	records map[string]time.Time
+	foreign map[string]bool
+	missed  map[string]bool
+
+	// put are the keys the Loop has in the store.
+	put map[store.Key]bool
+}
+
+// New makes a Loop, and tells the store it waits for niwa.
+func New(cfg Config) *Loop {
+	l := &Loop{
+		LineageLimit: LineageLimit,
+		cfg:          cfg,
+		look:         fsread.Lstat,
+		life:         context.Background(),
+		slots:        make(chan struct{}, LineageSlots),
+		trees:        map[string]*tree{},
+		places:       map[string]*place{},
+		foreign:      map[string]bool{},
+		missed:       map[string]bool{},
+		put:          map[store.Key]bool{},
+	}
+	l.list = &runner[Listing]{l: l, read: l.readList, failed: unread, took: l.tookList, retry: retryGap, joined: func() {
+		if l.Joined != nil {
+			l.Joined()
+		}
+	}}
+	l.known.clear()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.publish()
+	return l
+}
+
+// SetLife has every niwa read end when ctx does.
+func (l *Loop) SetLife(ctx context.Context) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.life = ctx
+}
+
+// WaitReads waits until no niwa read is under way, true, or ctx ends, false.
+func (l *Loop) WaitReads(ctx context.Context) bool { return l.reads.wait(ctx) }
+
+// Run ticks until ctx ends. A look that hangs doesn't hold up its return; the
+// niwa reads it leaves are WaitReads's to wait for.
+func (l *Loop) Run(ctx context.Context) {
+	t := time.NewTicker(Tick)
+	defer t.Stop()
+	for {
+		l.tick()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// now is the time of day, without the reading that stands still while the
+// machine sleeps.
+func (l *Loop) now() time.Time { return l.cfg.Now().Round(0) }
+
+// tick starts what's due.
+func (l *Loop) tick() {
+	made := ""
+	if l.cfg.Made != nil {
+		made = l.cfg.Made()
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	looks := l.ticks%lookEvery == 0
+	if l.ticks > 0 {
+		if since := now.Sub(l.last); since > jump || since < -jump {
+			l.list.signed = true
+			for _, t := range l.trees {
+				t.run.signed = true
+			}
+			looks = true
+			// What was under way hasn't been for all that time. The run
+			// looks as if it began now, so what was written since it did
+			// begin would pass for known: signed, set above, has another
+			// run follow it.
+			if cur := l.list.running; cur != nil {
+				cur.at = now
+			}
+			for _, p := range l.places {
+				p.out = now
+			}
+		}
+		if made != "" && made != l.made {
+			l.list.overtake()
+		}
+	}
+	l.ticks++
+	l.last, l.made = now, made
+
+	if cur := l.list.running; cur != nil && now.Sub(cur.at) >= limit {
+		l.list.giveUp("niwa didn't answer in 10 seconds")
+	}
+	if l.list.due(now) {
+		l.list.start(false)
+	}
+	if l.readLineage != nil {
+		for root := range l.known.roots {
+			if t := l.tree(root); t.run.due(now) {
+				t.run.start(false)
+			}
+		}
+	}
+	if looks {
+		l.lookAll(now)
+	}
+}
+
+// runner runs one kind of niwa read, at most one at a time, for whoever asks.
+// The Loop's lock guards its fields.
+type runner[T any] struct {
+	l *Loop
+
+	// read runs niwa, and says why when there's no answer. failed is what a
+	// run that never came back gives those who wait for it. took is told of
+	// each run that stands, with the Loop's lock held.
+	read   func(ctx context.Context) (answer T, reason string)
+	failed func(reason string) T
+	took   func(*run[T])
+	joined func()
+
+	// retry is how soon after a failure to run again; 0 waits as after an
+	// answer.
+	retry time.Duration
+
+	// acts counts what bunki did that a run begun before can't know of.
+	acts int
+
+	// signed is set when something moved since the last run began.
+	signed bool
+
+	// count numbers the runs, and thrown is how many of the last ones in a
+	// row were thrown away.
+	count  int
+	thrown int
+
+	// running is the run under way, last the last one that stood, and ended
+	// when. leaving is the last run told to end before it had, and out is how
+	// many reads haven't come back.
+	running *run[T]
+	last    *run[T]
+	ended   time.Time
+	leaving *run[T]
+	out     int
+}
+
+// run is one niwa read. The Loop's lock guards its fields until done is closed,
+// and nothing changes after.
+type run[T any] struct {
+	n int
+
+	// began is the runner's acts, and at the time, when niwa was started.
+	// Until then started is false, and an act takes nothing from the run.
+	began   int
+	at      time.Time
+	started bool
+
+	// miss is set when someone who missed a session asked for the run.
+	miss bool
+
+	// thrown is set when bunki did something the run can't know of. Nobody
+	// goes by its answer.
+	thrown bool
+
+	cancel context.CancelFunc
+
+	// told is when the run was told to end, on the machine's own clock.
+	told time.Time
+
+	// done is closed when those who wait may go on, and returned when niwa is
+	// gone.
+	over     bool
+	done     chan struct{}
+	returned chan struct{}
+
+	answer T
+	reason string
+}
+
+// stopGrace is how long a run waits for the one before it, told to end, to be
+// gone. niwarun kills niwa and waits KillWait at most, so this passes only for a
+// niwa that can't be killed, as one stuck on a volume that doesn't answer, or a
+// read that doesn't heed its context.
+const stopGrace = niwarun.KillWait + 500*time.Millisecond
+
+// start begins a run. The Loop's lock is held and no run is under way.
+func (r *runner[T]) start(miss bool) *run[T] {
+	ctx, cancel := context.WithCancel(r.l.life)
+	r.count++
+	cur := &run[T]{n: r.count, began: r.acts, at: r.l.now(), miss: miss, cancel: cancel,
+		done: make(chan struct{}), returned: make(chan struct{})}
+	before := r.leaving
+	r.leaving = nil
+	r.running = cur
+	r.signed = false
+	r.l.reads.begin()
+	go r.do(ctx, cur, before)
+	return cur
+}
+
+func (r *runner[T]) do(ctx context.Context, cur, before *run[T]) {
+	defer r.l.reads.end()
+	answer, reason := r.failed(failedUnexpectedly), failedUnexpectedly
+	defer func() {
+		// A panic here would stop bunki-core. Those who wait get a failed
+		// read instead.
+		_ = recover()
+		cur.cancel()
+		r.l.mu.Lock()
+		defer r.l.mu.Unlock()
+		close(cur.returned)
+		if !cur.over {
+			cur.answer, cur.reason = answer, reason
+			r.settle(cur)
+		}
+	}()
+	before.leave(ctx)
+	r.l.mu.Lock()
+	// Whatever bunki did while the run waited to begin, niwa hasn't been asked
+	// yet, so its answer will know of it.
+	cur.began, cur.at, cur.started = r.acts, r.l.now(), true
+	full := r.out >= maxStuck
+	if !full {
+		r.out++
+	}
+	r.l.mu.Unlock()
+	if full {
+		answer, reason = r.failed(stuck), stuck
+		return
+	}
+	defer func() {
+		r.l.mu.Lock()
+		defer r.l.mu.Unlock()
+		r.out--
+	}()
+	if ctx.Err() != nil {
+		answer, reason = r.failed(stopped), stopped
+		return
+	}
+	answer, reason = r.read(ctx)
+}
+
+// Why a run gave no answer, when niwa has no say in it.
+const (
+	failedUnexpectedly = "reading the session list failed unexpectedly"
+	stopped            = "bunki stopped the read"
+	stuck              = "earlier runs of niwa haven't ended"
+)
+
+// leave waits for a run that was told to end, for stopGrace at most.
+func (cur *run[T]) leave(ctx context.Context) {
+	if cur == nil {
+		return
+	}
+	t := time.NewTimer(stopGrace - time.Since(cur.told))
+	defer t.Stop()
+	select {
+	case <-cur.returned:
+	case <-t.C:
+	case <-ctx.Done():
+	}
+}
+
+// settle lets go of those who wait for cur and, unless it was thrown away, has
+// it stand. The Loop's lock is held.
+func (r *runner[T]) settle(cur *run[T]) {
+	cur.over = true
+	if !cur.thrown {
+		r.running = nil
+		r.last = cur
+		r.ended = r.l.now()
+		r.thrown = 0
+		r.took(cur)
+	}
+	close(cur.done)
+}
+
+// overtake is told that bunki did something no run begun before can know of.
+// The one under way is thrown away, and the next tick starts another. Whoever
+// waits for it goes on to the next once its niwa is gone. The Loop's lock is
+// held.
+func (r *runner[T]) overtake() {
+	r.acts++
+	cur := r.running
+	if cur == nil || !cur.started || r.thrown == maxThrown {
+		return
+	}
+	r.thrown++
+	cur.thrown = true
+	r.end(cur)
+	r.running = nil
+}
+
+// giveUp has the run under way stand as failed, though it hasn't come back.
+// The Loop's lock is held.
+func (r *runner[T]) giveUp(reason string) {
+	cur := r.running
+	r.end(cur)
+	cur.answer, cur.reason = r.failed(reason), reason
+	r.settle(cur)
+}
+
+// end tells cur to end. The Loop's lock is held.
+func (r *runner[T]) end(cur *run[T]) {
+	cur.told = time.Now()
+	cur.cancel()
+	r.leaving = cur
+}
+
+// due says whether the tick should start a run. The Loop's lock is held.
+func (r *runner[T]) due(now time.Time) bool {
+	if r.running != nil {
+		return false
+	}
+	if r.last == nil || r.last.began < r.acts {
+		return true
+	}
+	since := now.Sub(r.ended)
+	switch {
+	case since < -jump:
+		return true
+	case r.last.reason != "" && r.retry > 0:
+		return since >= r.retry
+	case r.signed && since >= signGap:
+		return true
+	}
+	return since > idleGap
+}
+
+// covers says whether something written at the given time is known to the last
+// run that began. With none, the first one will know it. The Loop's lock is
+// held.
+func (r *runner[T]) covers(written time.Time) bool {
+	switch {
+	case r.running != nil:
+		return written.Before(r.running.at)
+	case r.last != nil:
+		return written.Before(r.last.at)
+	}
+	return true
+}
+
+// get waits for the run under way, or one it starts, and returns the one that
+// stands. Its answer knows everything bunki did before get was called. It
+// returns nil when ctx ends first; the run goes on for the others.
+func (r *runner[T]) get(ctx context.Context, miss bool) *run[T] {
+	mu := &r.l.mu
+	mu.Lock()
+	acts := r.acts
+	for {
+		cur := r.running
+		join := cur != nil
+		if !join {
+			cur = r.start(miss)
+		}
+		mu.Unlock()
+		if join {
+			r.joined()
+		}
+		select {
+		case <-cur.done:
+		case <-ctx.Done():
+			return nil
+		}
+		mu.Lock()
+		if cur.thrown && r.last != nil && r.last.n > cur.n {
+			// Another run stood while this one was ending.
+			cur = r.last
+		}
+		if !cur.thrown && cur.began >= acts {
+			mu.Unlock()
+			return cur
+		}
+	}
+}
+
+// counter counts the niwa reads under way. Each runs under the Loop's own
+// context, apart from whoever asked for it, so the server ending cancels it and
+// its niwa's process group is killed. That kill is sent from os/exec's own
+// goroutine, though, and with no request open to hold the shutdown, bunki-core
+// could exit before it went out and leave niwa running (bunki#59). WaitReads
+// lets the shutdown wait for each read to end, its niwa killed and reaped.
+//
+// Unlike a sync.WaitGroup it may be added to while a wait is under way: a read
+// started after the context ended runs no niwa and ends at once.
+type counter struct {
+	mu   sync.Mutex
+	n    int
+	idle chan struct{}
+}
+
+// begin counts a read in; end counts it out.
+func (c *counter) begin() {
+	c.mu.Lock()
+	c.n++
+	c.mu.Unlock()
+}
+
+func (c *counter) end() {
+	c.mu.Lock()
+	c.n--
+	if c.n == 0 && c.idle != nil {
+		close(c.idle)
+		c.idle = nil
+	}
+	c.mu.Unlock()
+}
+
+// wait returns once no read is under way, true, or when ctx ends first, false.
+func (c *counter) wait(ctx context.Context) bool {
+	c.mu.Lock()
+	if c.n == 0 {
+		c.mu.Unlock()
+		return true
+	}
+	if c.idle == nil {
+		c.idle = make(chan struct{})
+	}
+	idle := c.idle
+	c.mu.Unlock()
+	select {
+	case <-idle:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}

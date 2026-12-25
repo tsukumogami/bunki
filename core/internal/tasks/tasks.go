@@ -55,6 +55,15 @@ type Session struct {
 	Exists string
 }
 
+// ID is what the page knows the session by: its dispatch id, or its session id
+// when it has none.
+func (s Session) ID() string {
+	if s.DispatchID != "" {
+		return s.DispatchID
+	}
+	return s.SessionID
+}
+
 // Activity is what niwa knows of a person's last activity in a session. The
 // zero value is that niwa can't tell, so a source that says nothing is never
 // taken for one that found nobody there.
@@ -87,19 +96,35 @@ const (
 	ModeRecords Mode = "records"
 )
 
-// SourceResult is everything a source found on one read. Unread is set when
-// the read gave no session list at all (niwa didn't run, refused, or printed
-// something that isn't a listing), so a session missing from Sessions may
-// well exist. A read that worked and found no sessions leaves it false.
-type SourceResult struct {
-	Sessions []Session
-	Problems []Problem
-	Mode     Mode
-	Unread   bool
+// Workspace is one workspace niwa's listing names, and what niwa says of it.
+type Workspace struct {
+	Root, State string
 }
 
-// TaskSource reads the sessions behind the task list. It's called on every
-// request and keeps nothing between calls.
+// The states niwa gives a workspace that bunki tells apart. In the last three
+// niwa couldn't read the workspace's sessions, so its listing holds none.
+const (
+	WorkspaceOK                 = "ok"
+	WorkspaceRootUnreadable     = "root-unreadable"
+	WorkspaceMidRefresh         = "mid-refresh"
+	WorkspaceSessionsUnreadable = "sessions-unreadable"
+)
+
+// SourceResult is everything a source found on one read. Workspaces are the
+// ones niwa's listing names; the records fallback names none. Unread is set
+// when the read gave no session list at all (niwa didn't run, refused, or
+// printed something that isn't a listing), so a session missing from Sessions
+// may well exist. A read that worked and found no sessions leaves it false.
+type SourceResult struct {
+	Sessions   []Session
+	Workspaces []Workspace
+	Problems   []Problem
+	Mode       Mode
+	Unread     bool
+}
+
+// TaskSource reads the sessions behind the task list. It's called for every
+// listing and keeps nothing between calls.
 type TaskSource interface {
 	Sessions(ctx context.Context, roots Roots) SourceResult
 }
@@ -159,9 +184,9 @@ func ResolveRoots(named []string) Roots {
 	return rs
 }
 
-// includes reports whether path is one of the usable roots, by its named or
+// Includes reports whether path is one of the usable roots, by its named or
 // its resolved form.
-func (rs Roots) includes(path string) bool {
+func (rs Roots) Includes(path string) bool {
 	p := filepath.Clean(path)
 	for _, r := range rs.Usable {
 		if p == r.Path || p == r.Resolved {
@@ -211,7 +236,7 @@ func Shape(r SourceResult, roots Roots) ([]Task, pagedata.TaskList) {
 		list.Problems = append(list.Problems, pagedata.Problem{Subject: p.Subject, Error: p.Error})
 	}
 	for _, p := range r.Problems {
-		if p.Workspace && roots.Named && !roots.includes(p.Subject) {
+		if p.Workspace && roots.Named && !roots.Includes(p.Subject) {
 			continue
 		}
 		list.Problems = append(list.Problems, pagedata.Problem{Subject: p.Subject, Error: p.Error})
@@ -224,13 +249,10 @@ func Shape(r SourceResult, roots Roots) ([]Task, pagedata.TaskList) {
 			list.Problems = append(list.Problems, pagedata.Problem{Subject: subject(s), Error: err})
 			continue
 		}
-		if roots.Named && !roots.includes(s.WorkspaceRoot) {
+		if roots.Named && !roots.Includes(s.WorkspaceRoot) {
 			continue
 		}
-		key := s.DispatchID
-		if key == "" {
-			key = s.SessionID
-		}
+		key := s.ID()
 		prev, seen := byKey[key]
 		if !seen {
 			order = append(order, key)
