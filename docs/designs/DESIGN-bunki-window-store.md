@@ -324,10 +324,11 @@ too, keeps them with the answer and works out the moment it turns, in the order
 koto documents, so no process runs for it. Anything that moves the moment, such
 as a person using the session again, changes the mode file, which is a sign.
 bunki's own lease for a person who's there sits in that file too, so its first
-take and its release are signs. A renewal isn't, if a look just before it found
-the file unmoved and koto's answer to it, which gives the whole mode, differs
-only in that lease and in `read_at`, the time of the answer: bunki-core
-then moves the end of the lease it keeps and takes the file's new stat as seen. Otherwise it's a sign.
+take and its release are signs. A renewal isn't, if koto's answer to it, which
+gives the whole mode, differs only in that lease and in `read_at`, the time of
+the answer: bunki-core then moves the end of the lease it keeps and takes the
+file's new stat as seen. Otherwise it's a sign. There's no look at the file just
+before a renewal, since the answer already shows what was written until then.
 A change something else makes after koto wrote the lease and before koto ends
 can't be told from the renewal. The next renewal's answer or the release shows
 it. Going away only stops the renewals, so when the end of a lease of bunki's
@@ -669,6 +670,18 @@ there has been no feed for 10 seconds, or 15 from the last sign of life. When
 its clock has jumped, as after sleep, it reconnects first and counts from
 there. A refused credential isn't a break: it's the answer a restarted
 bunki-core gives, and the window says what it says today.
+
+**When the worker itself dies.** A shared worker that dies after it has loaded
+tells its windows nothing, and without a rule of their own they'd go on showing
+what they had as current. It asks each window every 5 seconds, so a window takes
+12 seconds without a word from it as its end, as the worker does for the feed.
+The window starts the worker again by the same address, so all windows that
+notice meet in the same new one, and says what it shows. What's on the page
+stays meanwhile. If no feed is back 15 seconds after the last word, the window
+says that the connection is lost. While the new worker doesn't answer either,
+the window runs the hub itself, and goes back to the worker once that speaks. A
+window whose own timer was late, or whose clock jumped, starts its count over
+first.
 
 **Several windows.** One connection of the six is the feed's, however many
 windows there are, and the other five are for what people do. Without the
@@ -1483,7 +1496,7 @@ here changes that.
 - The 2 seconds for an ordinary turn end rest on a timing of the harness's that
   has yet to be established.
 - A shared worker is a second place where page code runs, and its errors don't
-  show in a window's console.
+  show in a window's console. No event tells a window that it died.
 - Tests that pin the timers have to be rewritten.
 
 ### Mitigations

@@ -480,6 +480,7 @@ This one is about a claim, and holds from the start:
 - [ ] A client that stops answering is reported with its seconds of silence; one that says goodbye is gone at once.
 - [ ] A conversation's tail put together by the client equals the whole conversation, for every case the feed's Go tests hold.
 - [ ] A refused credential is told apart from a lost connection.
+- [ ] When the worker dies under its windows, each one notices after 12 seconds without a word from it and starts it again, and they meet in the same new one. Each says the connection is lost 15 seconds after the last word if no feed is back by then, and never when one is. Its entries stay shown meanwhile. While the new worker doesn't answer, the window runs the hub itself.
 - [ ] The build writes the worker under a name with its content's hash that the HTML carries. `core/cmd/bunki-core/e2e_test.go` finds bunki-core serving it under that name, with the script type and the page's own headers.
 - [ ] In the packaged app, a window under the page's own content policy starts the worker, two windows get the same one, and the policy refuses nothing.
 
