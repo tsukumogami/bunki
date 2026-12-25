@@ -113,7 +113,17 @@ beside it), whether the window closed or the app sent SIGTERM,
 before bunki-core kills that niwa run's process group and waits up to half a
 second for it (`KillWait` in `core/internal/niwarun/niwarun.go`), so no niwa
 run outlives it; a send cut off that way is kept as a returned held message,
-shown after the next start. The steps and needs reads in flight are cancelled and
+shown after the next start. A make or a retry in flight gets longer: niwa has
+11 seconds to clean up (`MakeGrace`), and bunki-core stops within 12
+(`MakeShutdownLimit`), sooner when niwa does. bunki-core then prints
+`CleaningLine` on its standard output as the stop begins. Only that line makes
+the app wait longer, up to 12.5 seconds from it (`CLEANING_LINE` and
+`MAKE_STOP_TIMEOUT_MS` in `core.ts`), and after half a second the app opens the
+stopped-core page saying what it waits for; closing that window ends nothing.
+Without the line the 3.5 seconds stand. An app that dies during a make leaves
+bunki-core holding its port and data folder for that long. Tests on both sides
+hold the line and the limits together (`TestMakeStopLimits` and
+`desktop/test/core.test.mjs`). The steps and needs reads in flight are cancelled and
 waited for in the same shutdown: the cancel kills each koto's process group
 and `kotorun` stops waiting for it soon after, well inside `ShutdownLimit`,
 so no koto run outlives bunki-core either. The server's drain closes at

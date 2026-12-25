@@ -259,6 +259,11 @@ func failedStream(err error) (<-chan Line, func() StreamResult) {
 // run, so they're named here beside the run they end.
 var EndSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
 
+// BrokenPipe is the signal that ends a Go program writing to a standard
+// output nobody reads any more, unless it asked to be told of it. That would
+// cut a streaming run's clean-up short too.
+var BrokenPipe os.Signal = syscall.SIGPIPE
+
 // exitCheck is how often a streaming run asks whether niwa has exited. It
 // asks rather than waits: a wait would reap niwa, and free its process id,
 // while a cancel is about to signal that id's group.
@@ -268,7 +273,7 @@ const exitCheck = 20 * time.Millisecond
 // line. inv.timeout, inv.max and inv.warnings aren't used: a streaming run
 // ends with its context, its output is bounded per line, and what niwa prints
 // on standard error is drained and shown nowhere. inv.grace is the longest
-// time between SIGTERM and SIGKILL; bunki-core passes api.RunGrace.
+// time between SIGTERM and SIGKILL; bunki-core passes api.MakeGrace.
 //
 // niwa runs in its own process group. Ending ctx sends SIGTERM to the group,
 // then SIGKILL inv.grace later, or once niwa's output ends if that's sooner,

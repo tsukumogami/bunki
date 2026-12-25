@@ -264,11 +264,12 @@ Key assumptions:
 
 `niwarun` starts `Make` and `Retry` in their own process group. Cancelling the
 run's context (time limit, core shutdown) sends `SIGTERM` to the group, then
-`SIGKILL` after `api.RunGrace` (2 seconds), then waits at most
-`niwarun.KillWait` (half a second). These are the core's quit constants, the
-same ones a task start or send uses, and the whole quit, the make's record
-written back included, fits in `ShutdownLimit` (3 seconds), before the
-desktop app's own limit. On Linux the child also gets `SIGKILL` as its
+`SIGKILL` after `api.MakeGrace` (11 seconds, since niwa may take 10 to clean
+up) or once niwa's output ends, then waits at most `niwarun.KillWait` (half a
+second). That's longer than a task start or send gets, and the whole quit, the
+make's record written back included, fits in `MakeShutdownLimit` (12 seconds).
+bunki-core says so on its standard output as such a quit begins, and the
+desktop app then waits past that limit instead of its usual one. On Linux the child also gets `SIGKILL` as its
 parent-death signal, so a core that is killed outright still takes niwa with
 it. That signal is tied to the operating-system thread that started the
 child, not the process, so the goroutine that starts niwa holds its thread

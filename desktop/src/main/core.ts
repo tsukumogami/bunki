@@ -49,6 +49,20 @@ export const START_TIMEOUT_MS = 25000;
 export const STOP_TIMEOUT_MS = 3500;
 
 /**
+ * What bunki-core prints when it's told to stop while niwa makes a workspace
+ * or retries a clone (CleaningLine in core/internal/api/runs.go).
+ */
+export const CLEANING_LINE = "bunki-core: waiting for niwa to clean up";
+
+/**
+ * How long a stop waits for bunki-core, from CLEANING_LINE on, before killing
+ * it: longer than the 12 seconds bunki-core then takes at most
+ * (MakeShutdownLimit in core/internal/api/runs.go). Without that line a stop
+ * keeps STOP_TIMEOUT_MS.
+ */
+export const MAKE_STOP_TIMEOUT_MS = 12500;
+
+/**
  * How long a kill of bunki-core may spend listing the process groups it
  * started. ps answers in a few milliseconds; one that hasn't answered by
  * then is killed, and bunki-core is killed alone.
@@ -63,9 +77,11 @@ export interface RunningCore {
   url: string;
   /**
    * Closes bunki-core's standard input and waits for it to exit, killing it,
-   * with the process groups it started, after STOP_TIMEOUT_MS.
+   * with the process groups it started, after STOP_TIMEOUT_MS. When it says
+   * niwa is cleaning up (CLEANING_LINE), that's MAKE_STOP_TIMEOUT_MS instead,
+   * and onCleaning is called with a report for the stopped-core page.
    */
-  stop(): Promise<void>;
+  stop(onCleaning?: (report: CoreStoppedReport) => void): Promise<void>;
   /**
    * Writes one more setup line on bunki-core's standard input, adding the
    * line break. It never throws: a line for a bunki-core that has exited, or
@@ -240,17 +256,31 @@ export function startCore(opts: StartOptions): Promise<RunningCore> {
     sendSetup(opts.setupLine);
   }
 
+  const lines = createInterface({ input: child.stdout });
+  const cleaning = new Promise<"cleaning">((resolve) => {
+    lines.on("line", (line) => {
+      if (line === CLEANING_LINE) {
+        resolve("cleaning");
+      }
+    });
+  });
+
   let stopRequested = false;
   const exitListeners: Array<(report: CoreStoppedReport) => void> = [];
 
-  const stop = async (): Promise<void> => {
+  const stop = async (onCleaning?: (report: CoreStoppedReport) => void): Promise<void> => {
     stopRequested = true;
     if (child.exitCode !== null || child.signalCode !== null) {
       return;
     }
     child.stdin.end();
-    const timer = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), STOP_TIMEOUT_MS));
-    if ((await Promise.race([exited, timer])) === "timeout") {
+    const after = (ms: number) => new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), ms));
+    let ended = await Promise.race([exited, cleaning, after(STOP_TIMEOUT_MS)]);
+    if (ended === "cleaning") {
+      onCleaning?.(report("cleaning", null, null));
+      ended = await Promise.race([exited, after(MAKE_STOP_TIMEOUT_MS)]);
+    }
+    if (ended === "timeout") {
       await killCore(child);
       await exited;
     }
@@ -304,7 +334,6 @@ export function startCore(opts: StartOptions): Promise<RunningCore> {
       });
     });
 
-    const lines = createInterface({ input: child.stdout });
     lines.once("line", (line) => {
       if (settled) {
         return;

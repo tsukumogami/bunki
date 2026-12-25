@@ -226,7 +226,7 @@ export function showCoreStopped(win: BrowserWindow, report: CoreStoppedReport): 
   void win.loadFile(join(__dirname, "pages", "core-stopped.html"), { query: { report: JSON.stringify(report) } });
 }
 
-/** Opens a window on the stopped-core page, for a bunki-core that never started. */
+/** Opens a window on the stopped-core page, for a bunki-core that never started or one a quit is waiting for. */
 export function openCoreStoppedWindow(report: CoreStoppedReport): BrowserWindow {
   const win = newWindow(900, 600, null, null, "none");
   showCoreStopped(win, report);

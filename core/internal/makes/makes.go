@@ -182,7 +182,8 @@ type Repo struct {
 // Run is the make or retry in progress, as the page draws it. Steps and
 // Repos are empty, never nil, before niwa's first line of a make; a retry
 // starts with the record's repositories. Repo is the repository a retry
-// clones.
+// clones. Cleaning says bunki has told niwa to end, at the run's time limit
+// or because bunki is quitting, and niwa hasn't ended yet.
 type Run struct {
 	ID     string `json:"id"`
 	Kind   string `json:"kind"`
@@ -192,6 +193,8 @@ type Run struct {
 	Repo   string `json:"repo,omitempty"`
 	Steps  []Step `json:"steps"`
 	Repos  []Repo `json:"repos"`
+
+	Cleaning bool `json:"cleaning,omitempty"`
 }
 
 // Last is the answer of the most recent run that ended. It's kept in memory
@@ -337,6 +340,9 @@ type run struct {
 	// running is the record's running field: the kind of the live run, or
 	// "" between runs.
 	running string
+	// told is closed once the live run is told to end: its time limit has
+	// passed or bunki is quitting.
+	told <-chan struct{}
 	// retryRepo is the repository a live retry clones.
 	retryRepo string
 	// noRetry is why the record can't be retried, or "".
@@ -358,7 +364,7 @@ type run struct {
 // under ctx: ending ctx ends a make in progress, and the run reads as cut
 // off. A make also ends after MakeLimit and a retry after RetryLimit. An
 // ended run's niwa gets SIGTERM, then SIGKILL at most grace later, sooner
-// once its output ends; bunki-core passes api.RunGrace.
+// once its output ends; bunki-core passes api.MakeGrace.
 func New(ctx context.Context, dir *appdata.Dir, niwa Niwa, grace time.Duration) *Manager {
 	return &Manager{
 		ctx: ctx, dir: dir, niwa: niwa, now: time.Now, grace: grace, records: map[string]*run{}, unread: map[string]string{},
@@ -491,7 +497,7 @@ func parseRecord(id string, data []byte) (*run, bool) {
 func (m *Manager) Start(req Request) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.run != nil {
+	if m.busy() {
 		return "", ErrBusy
 	}
 	if len(m.records)+len(m.unread) >= MaxRecords {
@@ -525,6 +531,7 @@ func (m *Manager) Start(req Request) (string, error) {
 	m.run = r
 	m.last = nil
 	runCtx, cancel := context.WithTimeout(m.ctx, m.makeLimit)
+	r.told = runCtx.Done()
 	lines, wait := m.niwa.Make(runCtx, m.grace, req.Name, req.Folder, req.Repos)
 	m.group.Add(1)
 	go func() {
@@ -533,6 +540,13 @@ func (m *Manager) Start(req Request) (string, error) {
 		m.watch(r, lines, wait, runCtx)
 	}()
 	return id, nil
+}
+
+// busy reports whether no run can start: one holds the slot, or bunki is
+// quitting. So once bunki-core has been told to stop and State shows no run,
+// none follows. The caller holds m.mu.
+func (m *Manager) busy() bool {
+	return m.run != nil || m.ctx.Err() != nil
 }
 
 // Retry claims the run slot for a retry of repo in the record id, writes
@@ -544,7 +558,7 @@ func (m *Manager) Start(req Request) (string, error) {
 func (m *Manager) Retry(id, repo string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.run != nil {
+	if m.busy() {
 		return ErrBusy
 	}
 	if _, ok := m.unread[id]; ok {
@@ -598,6 +612,7 @@ func (m *Manager) Retry(id, repo string) error {
 	m.run = r
 	m.last = nil
 	runCtx, cancel := context.WithTimeout(m.ctx, m.retryLimit)
+	r.told = runCtx.Done()
 	lines, wait := m.niwa.Retry(runCtx, m.grace, folder, name, repoName)
 	m.group.Add(1)
 	go func() {
@@ -645,6 +660,11 @@ func (m *Manager) State() State {
 		cur := m.run.Run
 		cur.Steps = append([]Step{}, cur.Steps...)
 		cur.Repos = withSentences(cur.Repos)
+		select {
+		case <-m.run.told:
+			cur.Cleaning = true
+		default:
+		}
 		st.Current = &cur
 	}
 	if m.last != nil {
