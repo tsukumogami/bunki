@@ -12,6 +12,10 @@ import (
 // These tests overlap two reads as late_readings_test.go does: A is held up,
 // the record changes, B reads it and finishes, and then A goes on.
 
+// overlapPatience is how long B gets to finish while A is held up. B waits
+// for nothing here, so it's long: a slow machine mustn't let A go first.
+const overlapPatience = 10 * time.Second
+
 // settles is how long after from the marker first says Your turn.
 func (o *overlap) settles(from time.Time) time.Duration {
 	for d := 100 * time.Millisecond; d < 20*time.Second; d += 100 * time.Millisecond {
@@ -42,7 +46,7 @@ func TestOverlapIdleTable(t *testing.T) {
 		t.Run(string(place)+"/A idle, B busy, next look busy", func(t *testing.T) {
 			o := newOverlap(t, T)
 			o.record(t, "idle", T.Add(-s))
-			b, _ := o.run(t, place, 500*time.Millisecond, func() { o.record(t, "busy", T.Add(s)); o.set(T.Add(s)) })
+			b, _ := o.run(t, place, overlapPatience, func() { o.record(t, "busy", T.Add(s)); o.set(T.Add(s)) })
 			if b != pagedata.MarkWorking {
 				t.Errorf("B says %s, want Working", b)
 			}
@@ -57,30 +61,29 @@ func TestOverlapIdleTable(t *testing.T) {
 	t.Run("transcript/A idle, B busy, idle again before the next look", func(t *testing.T) {
 		o := newOverlap(t, T)
 		o.record(t, "idle", T.Add(-s))
-		o.run(t, atTranscript, 500*time.Millisecond, func() { o.record(t, "busy", T.Add(s)); o.set(T.Add(s)) })
+		o.run(t, atTranscript, overlapPatience, func() { o.record(t, "busy", T.Add(s)); o.set(T.Add(s)) })
 		o.record(t, "idle", T.Add(10*s))
 		settled(t, o)
 	})
 	t.Run("clock/A idle, busy unseen, B idle at a later time", func(t *testing.T) {
 		o := newOverlap(t, T)
 		o.record(t, "idle", T.Add(-s))
-		o.run(t, atClock, 500*time.Millisecond, func() { o.record(t, "idle", T.Add(10*s)); o.set(T.Add(10 * s)) })
+		o.run(t, atClock, overlapPatience, func() { o.record(t, "idle", T.Add(10*s)); o.set(T.Add(10 * s)) })
 		settled(t, o)
 	})
 	// A busy record reads no transcript, so A is held at the clock only.
 	t.Run("clock/A busy, B idle, record with a time", func(t *testing.T) {
 		o := newOverlap(t, T)
 		o.record(t, "busy", T)
-		o.run(t, atClock, 500*time.Millisecond, func() { o.record(t, "idle", T.Add(10*s)); o.set(T.Add(10 * s)) })
+		o.run(t, atClock, overlapPatience, func() { o.record(t, "idle", T.Add(10*s)); o.set(T.Add(10 * s)) })
 		settled(t, o)
 	})
 }
 
 // TestOverlapOrder has A read two sessions and be held up in the transcript
-// read of one of them, so its reading of s1 can be handed over after B's
-// newer one whichever transcript was slow. That order is allowed. What the
-// late reading must not do is count toward closing s1's card, or forget why
-// its request was handed back.
+// read of one of them, while s1's record changes and B reads it. Whichever
+// reading of s1 is handed over last, no card closes early and no hand-off
+// reason is forgotten.
 func TestOverlapOrder(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -96,7 +99,7 @@ func TestOverlapOrder(t *testing.T) {
 			o.ts = c.list
 			o.record(t, "idle", time.Time{})
 			o.h.write(t, "102.json", `{"sessionId":"s2","status":"idle"}`)
-			o.run(t, atTranscript, 500*time.Millisecond, func() {
+			o.run(t, atTranscript, overlapPatience, func() {
 				between()
 				o.record(t, "waiting", time.Time{})
 			})
@@ -149,4 +152,52 @@ func TestOverlapOrder(t *testing.T) {
 			}
 		})
 	}
+
+	// A sees the wait that lies between two misses. Its reading has to reach
+	// the table before the second miss does, though s2's transcript is slow.
+	t.Run("the older reading is the permission wait", func(t *testing.T) {
+		o := newOverlap(t, time.Now())
+		o.ts = []tasks.Task{task("s2", "yes"), task("s1", "yes")}
+		tb, raise := o.requests(t)
+		id := raise()
+		from := time.Now()
+		at := func(k int) time.Time { return from.Add(time.Duration(k)*2*permreq.ReadingGap + time.Millisecond) }
+		o.h.write(t, "102.json", `{"sessionId":"s2","status":"busy"}`)
+		o.record(t, "busy", time.Time{})
+		o.set(at(1))
+		o.read()
+		o.h.write(t, "102.json", `{"sessionId":"s2","status":"idle"}`)
+		o.record(t, "waiting", time.Time{})
+		o.set(at(2))
+		o.run(t, atTranscript, overlapPatience, func() {
+			o.record(t, "busy", time.Time{})
+			o.set(at(3))
+		})
+		if got := tb.Card("d1"); got == nil || got.ID != id {
+			t.Fatal("the card closed, though a permission wait came between the two misses")
+		}
+		o.set(at(4))
+		o.read()
+		if tb.Card("d1") != nil {
+			t.Error("the card is still there after two misses in a row")
+		}
+	})
+
+	// Neither look sees a wait, so the two close the card between them. A's
+	// miss would count for nothing if it came after B's.
+	t.Run("both readings are misses", func(t *testing.T) {
+		o := newOverlap(t, time.Now())
+		tb, raise := o.requests(t)
+		raise()
+		from := time.Now()
+		o.set(from.Add(2 * permreq.ReadingGap))
+		o.record(t, "idle", time.Time{})
+		o.run(t, atTranscript, overlapPatience, func() {
+			o.record(t, "busy", time.Time{})
+			o.set(from.Add(4 * permreq.ReadingGap))
+		})
+		if tb.Card("d1") != nil {
+			t.Error("the card is still there after two misses in a row")
+		}
+	})
 }

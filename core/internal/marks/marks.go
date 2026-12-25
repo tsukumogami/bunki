@@ -423,6 +423,11 @@ func (m *Marker) MarkRecords(ts []tasks.Task, recs Records, now time.Time) []Mar
 // markAll marks each task from one reading and hands each listed session's
 // Reading to Observe. idle gives the mark of the task at i, whose process
 // has been idle since since; like Observe, it's called without m.mu.
+//
+// The Readings go out before any call of idle, which may read a transcript:
+// they rest on the status records alone, and a slow transcript, any listed
+// session's, would otherwise let a newer look's Readings pass them. A
+// permission wait passed that way comes too late to keep a card open.
 func (m *Marker) markAll(ts []tasks.Task, r reading, at, now time.Time, idle func(i int, since time.Time) string) []Mark {
 	held := make([]bool, len(ts))
 	if m.held != nil {
@@ -431,33 +436,33 @@ func (m *Marker) markAll(ts []tasks.Task, r reading, at, now time.Time, idle fun
 		}
 	}
 	out, since := m.statuses(ts, r, now)
-	var readings []Reading
-	for i, t := range ts {
-		if since[i] != nil {
-			out[i] = Mark{Mark: idle(i, *since[i])}
-		}
-		if m.observe != nil && t.Session.SessionID != "" {
-			rd := Reading{At: at, Session: t.Session.SessionID}
+	if m.observe != nil {
+		for i, t := range ts {
+			if t.Session.SessionID == "" {
+				continue
+			}
+			// Idle is Working or Your turn, whichever idle says below.
+			rd := Reading{At: at, Session: t.Session.SessionID, Out: since[i] != nil}
 			switch out[i].Mark {
-			case pagedata.MarkWorking, pagedata.MarkYourTurn, pagedata.MarkNotRunning, pagedata.MarkGone:
+			case pagedata.MarkWorking, pagedata.MarkNotRunning, pagedata.MarkGone:
 				// The record reads a state other than waiting, so whatever
 				// stood in the session isn't standing now.
 				rd.Out = true
 			case pagedata.MarkWaiting:
 				rd.Permission = out[i].Wait != nil && out[i].Wait.Kind == pagedata.WaitPermission
 			}
-			readings = append(readings, rd)
+			m.observe(rd)
+		}
+	}
+	for i := range ts {
+		if since[i] != nil {
+			out[i] = Mark{Mark: idle(i, *since[i])}
 		}
 		if held[i] {
 			// A held request is the session's permission dialog standing
 			// now, whatever the record says or whether it reads at all.
 			out[i] = Mark{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: pagedata.WaitPermission, Card: true}}
 		}
-	}
-	// Handed over once every task is marked and outside m.mu, so the receiver
-	// may take locks of its own.
-	for _, rd := range readings {
-		m.observe(rd)
 	}
 	return out
 }

@@ -56,6 +56,18 @@ conversation's notice use `Read`, which reads no record for them. A task whose
 permission request bunki holds is `waiting` with kind `permission` and
 `card: true` whatever its record says.
 
+## Two ways in, and looks that overlap
+
+`Read`, `ReadWithTags` and `Marks` read the harness's files themselves.
+`MarkRecords` takes records its caller has read, which must be the whole
+sessions folder, opens nothing, and also says what an idle session's mark rests
+on. Both share the table of when each process went idle. The marker's lock
+guards that table alone and is never held during a read, so looks overlap, and
+one that started earlier can finish later. The table is brought up to date, and
+each reading goes to `permreq.Table.Observe`, before any job state or
+transcript is read. Keep that order: a reading held back by a slow transcript
+can lose the permission wait that keeps a card open.
+
 ## The hand-off notice, and sending to a waiting session
 
 A Waiting task with no card has a
