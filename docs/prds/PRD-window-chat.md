@@ -187,13 +187,12 @@ page" is what the window draws.
   shows the new one's, and an open output keeps its row's words and state in the pane.
 - **R18.** A call's command, input and output stay on the computer, and leave bunki-core
   only as the answer for a call a person opened, or as the messages of an agent they
-  opened (R16). They're in no log, no notification, no
-  crash or error report, no window title or address, and no file or storage of bunki's.
-  The words of a row are in none of those either. The page forgets a call's text once the
-  pane shows something else, is folded or belongs to another conversation. It remembers,
-  until the window closes, which call was open, and reads it again when that comes back in
-  view. All of it is shown as plain text, so nothing in it becomes a link, formatting or a
-  picture.
+  opened (R16). They're in no log, no notification, no crash or error report, no window
+  title or address, and no file or storage of bunki's. The words of a row are in none of
+  those either. The page forgets a call's text once the pane shows something else, is
+  folded or belongs to another conversation. It remembers, until the window closes, which
+  call was open, and reads it again when that comes back in view. All of it is shown as
+  plain text, so nothing in it becomes a link, formatting or a picture.
 
 ### The session's own agents
 
@@ -241,8 +240,9 @@ page" is what the window draws.
   person's. A fold for lack of room, the pane enlarged or laid over, and which call or
   agent was open aren't remembered.
 - **R27.** The Steps tab holds the workflow's step history, in today's words with its
-  times as R7 gives them, and the header names the current step after the session's state. Nothing of it stands above the
-  messages any more. When the step can't be read, both say so as today.
+  times as R7 gives them, and the header names the current step after the session's state.
+  Nothing of it stands above the messages any more. When the step can't be read, both say
+  so as today.
 
 ### Room to read
 
@@ -373,8 +373,8 @@ Each is checked on made-up sessions, in light and dark, unless it says otherwise
   while folded for lack of room or enlarged comes back open beside. The first opening of a
   workspace has the pane folded. (R22, R26)
 - [ ] The Steps tab shows every case the step tests hold today, in the same words with
-  times as R7 gives them, and nothing of it is above the messages. The header gives the current step after the state.
-  (R27)
+  times as R7 gives them, and nothing of it is above the messages. The header gives the
+  current step after the state. (R27)
 - [ ] The button, with the count in view each time (R28, R29):
   - both open: a press folds both and it offers to go back; a second press opens both
   - the pane folded by hand and then the list: it offers to go back, and a press opens the
