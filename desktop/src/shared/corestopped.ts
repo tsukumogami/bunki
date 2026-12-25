@@ -1,5 +1,6 @@
-// Why bunki-core isn't running, as data the main process hands the
-// stopped-core page, and the words the page shows for it.
+// Why bunki-core isn't running, or what a quit is waiting for it to do, as
+// data the main process hands the stopped-core page, and the words the page
+// shows for it.
 //
 // Like toolcheck.ts, this file imports nothing, Node or DOM, and uses only
 // erasable TypeScript syntax: the main process and the page bundle it, and

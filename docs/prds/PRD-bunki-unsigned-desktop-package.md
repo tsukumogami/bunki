@@ -216,7 +216,9 @@ closes the window, which quits bunki.
 
 **R12. Closing quits.** Closing bunki's window, choosing Quit from its menu, or
 pressing the system's quit shortcut quits bunki on both systems. Within five
-seconds no bunki process is left running.
+seconds no bunki process is left running. A quit while niwa is making a
+workspace or retrying a repository may take a little over ten seconds, so niwa
+can clean up, and a window says so.
 
 **R13. Nothing outlives a crash.** If the app's main process ends without a
 clean quit (killed or crashed), bunki-core and every process it started end

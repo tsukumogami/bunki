@@ -218,8 +218,9 @@ export function openToolCheckWindow(report: ToolCheckReport): BrowserWindow {
 }
 
 /**
- * Loads the stopped-core page into win: why bunki-core isn't running, its
- * exit status and the last line of its error output. Like the tool-check
+ * Loads the stopped-core page into win: why bunki-core isn't running, or what
+ * a quit is waiting for, its exit status and the last line of its error
+ * output. Like the tool-check
  * page, the report travels as JSON in the query string and is set as text.
  */
 export function showCoreStopped(win: BrowserWindow, report: CoreStoppedReport): void {

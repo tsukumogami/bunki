@@ -10,8 +10,8 @@ import (
 // retask, from the page or from the held-message loop, go on once bunki-core
 // is told to stop, before it cancels the run and niwarun kills niwa's
 // process group. A make or a retry gets MakeGrace instead. ShutdownLimit,
-// bunki-core's own limit, is longer, and the desktop app's STOP_TIMEOUT_MS in desktop/src/main/core.ts longer
-// again, each counting on niwarun.KillWait for the kill; change them
+// bunki-core's own limit, is longer, and the desktop app's STOP_TIMEOUT_MS in
+// desktop/src/main/core.ts longer again, each counting on niwarun.KillWait for the kill; change them
 // together, with stopTimeout in core/cmd/bunki-core/e2e_test.go. All of them
 // together fit inside the 5 seconds a quit has to end every bunki process,
 // which is what sets this one: a dispatch with --detach or a retask normally
@@ -52,8 +52,8 @@ const CleaningLine = "bunki-core: waiting for niwa to clean up"
 // data directory is closed. It's a budget: core/cmd/bunki-core/main.go
 // bounds only the server's drain and the wait for the task-list and lineage
 // reads with it, and the end-to-end test and the sentinel check the whole
-// stop against it. The desktop app waits longer than this for bunki-core to exit before killing
-// it (STOP_TIMEOUT_MS in desktop/src/main/core.ts, copied as stopTimeout in
+// stop against it. The desktop app waits longer than this for bunki-core to
+// exit before killing it (STOP_TIMEOUT_MS in desktop/src/main/core.ts, copied as stopTimeout in
 // core/cmd/bunki-core/e2e_test.go), and all of it fits inside the 5 seconds
 // a quit has to end every bunki process; change them together.
 const ShutdownLimit = 3 * time.Second
