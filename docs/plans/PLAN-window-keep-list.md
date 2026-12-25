@@ -692,7 +692,94 @@ only), `CLAUDE.md`, `docs/notes/releases.md`, `.claude/shirabe-extensions/releas
 
 ### Step 5: the first real hand run lets a release through
 
-An agent session runs the command on the newest niwa, koto, shirabe and Claude Code, the record it writes is committed, and `scripts/check-window-record.sh` accepts it for the version being prepared.
+**Goal**: An agent session does the hand part for real, for bunki 0.12.1, on code that holds main, with
+niwa 0.70.0 or later and the installed koto, shirabe and Claude Code. The record it writes is
+committed, and `scripts/check-window-record.sh` accepts it for 0.12.1. Until then everything about the
+hand part was shown with stand-ins only. First the list takes in what main changed in the window, and
+three sentences step 4 left inexact are put right. No page code and no behaviour of the window changes.
+
+**Acceptance Criteria**:
+
+The list holds what main brought:
+
+- [ ] The branch holds main at f61f454f or later, with #341, #343 and #344 in it.
+- [ ] `get-around-by-keyboard` and `see-home-summary` name the desktop test "the window opens on the
+      home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a
+      second click go home", which #343 changed. Each entry is read against the changed test before
+      its fingerprint is refreshed, and reworded if it no longer says what a person can do.
+- [ ] A new entry says what #343 lets a person do: text typed to a session and not sent is still in its
+      message box after they open another session or go home, until the page is loaded again. It names
+      the tests in `ui/test/drafts.test.tsx` and `ui/test/home.test.tsx` that show it. `keep-a-draft`
+      is about the form for a new session and stays as it is.
+- [ ] `answer-a-permission-request` is read against #344, and names `TestCardAnswerAfterReadings` in
+      `core/internal/permreq/reopened_test.go` if that test shows what the entry says.
+- [ ] Anything else main brought that changes what a person can do in the window has its entry.
+- [ ] `go run ./core/tools/windowlist` passes.
+
+Three sentences:
+
+- [ ] `docs/notes/releases.md` no longer says that a record dated ahead "would never grow old". It
+      would pass for longer than 7 days, and the page says that. The check's own message and the other
+      places that say it are read too, and agree.
+- [ ] The comment by `max_age_days` in `scripts/check-window-record.sh` leads to every place that states
+      the limit. A search for "7 days" misses the script's own "at most a week ago", and the design's
+      summary, where the number and the word are on two lines.
+- [ ] The header of `scripts/release-preflight.sh` names `date` among the programs it needs.
+
+Before the run:
+
+- [ ] The changes above are committed and pushed, and all ten jobs of `ci.yml` and "Release required
+      checks" have passed at that commit, the three macOS jobs among them. The pull request is marked
+      ready for review for that, since a draft skips them.
+- [ ] At least three reviewers have read the whole pull request at that commit, and nothing they found
+      is left that would change code. A change to code after the run asks for a new run.
+
+The run:
+
+- [ ] A dispatched agent session makes it in the background at that commit, with a clean tree, and the
+      record names that commit.
+- [ ] The versions are read just before it. niwa is 0.70.0 or later, and Claude Code is on its latest
+      minor version.
+- [ ] The command exits 0, and the record has a pass for every `hand:` line of the list. It's committed
+      as the command wrote it, with nothing edited or retyped.
+- [ ] Afterwards the session it started isn't listed, every session listed before the run is still
+      there unless its own owner ended it, the installed bunki still answers, and the command's own
+      folder in `/tmp` is gone.
+- [ ] The time from dispatch to the end is compared with "about ten minutes" in the PRD's user story.
+      If it's clearly different, that story and `docs/notes/releases.md` are corrected. The limits of
+      five minutes and ten don't change.
+- [ ] If a step fails, the step stops there and the failure is reported. The defect isn't fixed here,
+      the record isn't changed by hand, and only the owner can waive a failed step. If the session
+      couldn't be removed, its id and the command that removes it are reported.
+
+After the run:
+
+- [ ] Only the record, wording and a merge of main are added. A merge that changes a listed test or
+      `core/tools/handrun` is reported before anything goes on.
+- [ ] The check exits 0 for 0.12.1 on the record's commit. A warning is reported and stops nothing.
+      For 0.13.0 it exits 1 and names bunki, since that release needs a hand run on its own code.
+
+**Check**: from the repository root:
+
+1. With the list and the sentences committed, run `go run ./core/tools/windowlist`,
+   `bash scripts/check-window-record_test.sh`, `bash scripts/release-preflight_test.sh`,
+   `go test ./core/tools/handrun` and `shellcheck scripts/*.sh`, and see each pass. Push, and read
+   every hosted job at that commit.
+2. Run `bash scripts/hand-run.sh 0.12.1; echo "exit $?"` from a dispatched agent session, in the
+   background, with `--instance <folder>` when the checkout is in another instance than the session's.
+   See `exit 0` and a new `docs/window-hand-run.md`. Note when it began and ended.
+3. Commit the record and nothing else. Run
+   `bash scripts/check-window-record.sh 0.12.1 "$(git rev-parse HEAD)"; echo "exit $?"`, and see both
+   commits and `exit 0`. Run it for 0.13.0 and see `exit 1`.
+4. Run `RELEASE_VERSION=0.12.1 bash scripts/release-preflight.sh`, and see it say nothing against the
+   record. Its other checks are about the release itself and may still refuse.
+5. Push, and see "Release required checks" and all ten jobs of `ci.yml` pass at that head.
+
+**Dependencies**: Step 4
+
+**Files**: `docs/window-hand-run.md`, `docs/window-list.md`, `docs/notes/releases.md`,
+`scripts/check-window-record.sh` and `scripts/release-preflight.sh` (wording only), a test that holds
+a changed sentence, and, if the time differs, `docs/prds/PRD-window-keep-list.md`
 
 ## Implementation Sequence
 
