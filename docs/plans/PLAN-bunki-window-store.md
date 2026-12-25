@@ -198,7 +198,7 @@ Each step is one pull request and one group. A step that changes behaviour updat
 - [ ] A held message whose session isn't listed is in `list`, moves to its session's entry when niwa lists it, and is never in both. `list` also says when requests can only be answered in the terminal, as the list route does today.
 - [ ] The entries and the list route give the same request, notice, held messages and can-message answer for the same state.
 - [ ] A session nothing changed about keeps the same mark at every sample over five minutes while twenty others change.
-- [ ] A held permission request that's answered in its own terminal is closed after the readings the request table asks for today, with no window open and none ever opened. The readings come about once a second and start at the first look that finds the request held.
+- [ ] A held permission request that's answered in its own terminal is closed after the readings the request table asks for today, with no window open and none ever opened. The loop looks about once a second. It gives the request table a wait at once, and a reading without one only after 5 seconds of looks that all lacked it. The table closes a request on two such readings, a rule made for looks a page refresh apart: two of them a second apart could close one that's still open.
 - [ ] With niwa's listing hanging, the marks of listed sessions go on changing.
 - [ ] The list route's marks keep the times they have today, held by a test.
 - [ ] The harness's folder not answering marks every workspace's list out of date and keeps the entries; the mark goes when the folder answers.
