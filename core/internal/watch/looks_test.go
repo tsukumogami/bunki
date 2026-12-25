@@ -199,8 +199,8 @@ func TestJobState(t *testing.T) {
 	}
 }
 
-// A sessions folder that's a link counts as missing, so no record in it is
-// read.
+// The records in a sessions folder that's a link are read, as the marker reads
+// them for the page's list.
 func TestLinkedSessionsFolder(t *testing.T) {
 	c := newClocked(t, listed("/ws:a"))
 	home := withHarness(t, c)
@@ -217,8 +217,8 @@ func TestLinkedSessionsFolder(t *testing.T) {
 	if p := c.places[harness]; p == nil || !p.looked {
 		t.Fatal("the harness's folder wasn't looked at")
 	}
-	if len(c.records) != 0 {
-		t.Errorf("the records %+v were read through a link", c.records)
+	if _, ok := c.records["s-a"]; !ok || len(c.records) != 1 {
+		t.Errorf("behind a link, the records are %+v, want the one of s-a", c.records)
 	}
 }
 

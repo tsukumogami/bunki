@@ -13,6 +13,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/hookclient"
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
@@ -140,6 +141,64 @@ func TestHeldMessageKeepsANewRequest(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestTheLastLookBesideTheWatchLoop has the delivery loop's last look asked
+// again and again, by the record and by a held request, while the watch loop
+// bunki-core wires marks the same session through the same marker. It says
+// waiting exactly when one of the two does. The watch loop alone then closes
+// the request, since no page reads anything here.
+func TestTheLastLookBesideTheWatchLoop(t *testing.T) {
+	e := newConvEnv(t)
+	t.Setenv("CLAUDE_CONFIG_DIR", e.home)
+	record := func(status string) {
+		t.Helper()
+		if err := fixture.ProcessRecord(e.home, 4100, e.sessionID, status, "permission prompt"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record("busy")
+	g, err := guard.New(fixtureAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := niwaDir(t, buildFake(t), sessionListing(t, e), nil, 0)
+	srv, loop, marker := newServer(g, nil, niwarun.Runner{SearchPath: []string{path}}, niwarun.VersionReady, nil)
+	table, raise := hookedTable(t, e.sessionID)
+	srv.SetRequests(table)
+	marker.SetHeld(table.Card)
+	marker.SetObserve(func(rd marks.Reading) { table.Observe(rd.Session, rd.At, rd.Permission, rd.Out) })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	watching := make(chan struct{})
+	go func() { defer close(watching); srv.Watch(ctx) }()
+	defer func() { cancel(); <-watching }()
+	listed, ok := loop.Tasks(ctx)
+	if !ok || len(listed) != 1 {
+		t.Fatalf("niwa lists %+v (%v), want the one session", listed, ok)
+	}
+	look := func(what string, want bool, long time.Duration) {
+		t.Helper()
+		for end := time.Now().Add(long); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			if got := loop.Waiting(listed[0]); got != want {
+				t.Fatalf("with %s, the last look says waiting: %v", what, got)
+			}
+		}
+	}
+	for range 3 {
+		record("waiting")
+		look("a record that waits", true, 400*time.Millisecond)
+		record("busy")
+		look("a record that's busy", false, 400*time.Millisecond)
+	}
+	raise()
+	look("a request held", true, 1200*time.Millisecond)
+	for end := time.Now().Add(15 * time.Second); table.Pending(convTaskID) != ""; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the watch loop didn't close a request whose session isn't waiting")
+		}
+	}
+	look("the request closed", false, 100*time.Millisecond)
 }
 
 // hookedTable is a real request table on a hook socket of its own, which
