@@ -563,9 +563,10 @@ This one is about a claim, and holds from the start:
 - [ ] With two windows on a session that has a handed-back message, both may put its text in the box. The one bunki-core tells that it's gone already takes it out again, unless the person has changed it, so the text is left in one box. A window whose own request to take it out got no answer keeps the text when it asks again and is told the message is gone.
 - [ ] A half-typed message, a conversation scrolled part way, a list scrolled part way and the selection are all unchanged after three other sessions each change and three items arrive in the open conversation. One test holds them together.
 - [ ] Clicking between ten opened sessions, twice round, never draws an empty or loading conversation. One that grew meanwhile shows its new items within 1 second.
-- [ ] Text typed for one session is in its box after selecting two others and after going to the home view, and stays while three other sessions change.
+- [ ] Text typed for one session is in its box after selecting two others and after going to the home view, and stays while three other sessions change. The fix for bunki#339 has the page keep each session's text above the conversation before this step. This step takes that over, and its tests pass unchanged.
+- [ ] Three faults of the message box that are older than step 4 are gone, each with a test. When Withdraw is told that the message is gone, the message leaves the box at once, not at the next list. A notice that a message was sent doesn't take the place of the warning on a handed-back one whose text is still in the box. Withdraw on a list older than what bunki-core holds says so when the message was already delivered, and when the message was handed back in the meantime its text comes with its warning.
 - [ ] A handed-back message survives the window closing before it was shown, and stands beside a held one without either replacing the other.
-- [ ] The test that says typed text is gone after going home is changed to say it's kept, as the PRD asks. No other check changes its meaning.
+- [ ] The test that said typed text is gone after going home says it's kept, as the PRD asks, which the fix for bunki#339 changes. No other check changes its meaning.
 
 **Dependencies**: Blocked by <<ISSUE:10>>, <<ISSUE:17>>
 
