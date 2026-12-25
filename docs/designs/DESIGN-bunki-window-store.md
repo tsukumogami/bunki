@@ -1260,12 +1260,15 @@ yet and doesn't wait either. The page's steps from Phase 7 on wait until the
 list of what the window does today, which bunki#286 brings, is merged with its
 checks, and until the page work now open in other pull requests has landed.
 
-The phases group the work by subject. Two parts are built out of their order.
+The phases group the work by subject. Some parts are built out of their order.
 The hold on a stop, from Phase 3, comes after the feed, so its limits can be
 timed end to end on the stream in the same step. No window reads the feed before
 Phase 7, so nobody sees a stop arrive in two commits meanwhile. The ids of held
 messages, from Phase 4, come before Phase 2: they need nothing else here, and
-Phase 2 changes the same routes.
+Phase 2 changes the same routes. The sent messages of Phase 4 come after the
+feed, and the time one takes to arrive is measured with them. The page's own
+store, from Phase 6, waits for nothing and is built early, so the session list
+can move to it as soon as a stop shows whole.
 
 ### Phase 1: The record
 

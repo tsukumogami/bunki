@@ -329,13 +329,14 @@ Until step 6 is merged, this step is built on top of its branch and its pull req
 - [ ] An id that isn't 32 hexadecimal digits is refused. A send with no id is answered as today.
 - [ ] A session keeps at most 50 messages on their way or taken, and 1 MiB of text over all it keeps. One more is refused before niwa is asked. A message niwa took goes after an hour if the record never holds it.
 - [ ] A known limit step 4 left: each message cut off as bunki-core stops rewrites its session's file, so 128 messages of 8 KiB on their way to one session took 5 to 12 seconds to keep, against the 3 seconds a stop allows, and some could be lost. With the bound of 50 above and 1 MiB of text, a stop at that moment keeps every message within the 3 seconds, by writing the file once for all of them if that's what it takes. A test cuts off 50 sends to one session at a stop and finds each text once afterwards; the time is measured and named in the pull request.
+- [ ] End to end on the stream, a sent message arrives within 1 second, also with six readers on six workspaces. This check moved here from step 11, which is built before this step and doesn't show it.
 - [ ] A held message becomes a sent one, already taken, only when niwa takes it, and then shows once. While niwa calls the session busy, it stays a held message.
 
-**Dependencies**: Blocked by <<ISSUE:4>>, <<ISSUE:7>>, <<ISSUE:9>>
+**Dependencies**: Blocked by <<ISSUE:4>>, <<ISSUE:7>>, <<ISSUE:9>>, <<ISSUE:11>>
 
 **Type**: code
 
-**Files**: `core/internal/watch/talk.go` (changed), `core/internal/watch/sent_test.go` (new), `core/internal/watch/koto.go` (changed), `core/internal/watch/koto_test.go` (changed), `core/internal/api/api.go` (changed), `core/internal/api/api_test.go` (changed), `core/internal/api/held.go` (changed), `core/internal/api/held_test.go` (changed), `core/tools/schemagen/main.go` (changed), `core/internal/held/held.go` (changed), `core/internal/held/deliver.go` (changed), `core/internal/held/held_test.go` (changed), `core/internal/pagedata/pagedata.go` (changed), `core/internal/store/values.go` (changed), `core/internal/store/origins.go` (changed), `schema/bunki.conversation.v1.json` (changed), `core/cmd/bunki-core/main.go` (changed), `core/cmd/bunki-core/send_test.go` (changed), `docs/bunki-core.md` (changed), `docs/notes/core-sessions.md` (changed)
+**Files**: `core/internal/watch/talk.go` (changed), `core/internal/watch/sent_test.go` (new), `core/internal/watch/koto.go` (changed), `core/internal/watch/koto_test.go` (changed), `core/internal/api/api.go` (changed), `core/internal/api/api_test.go` (changed), `core/internal/api/held.go` (changed), `core/internal/api/held_test.go` (changed), `core/tools/schemagen/main.go` (changed), `core/internal/held/held.go` (changed), `core/internal/held/deliver.go` (changed), `core/internal/held/held_test.go` (changed), `core/internal/pagedata/pagedata.go` (changed), `core/internal/store/values.go` (changed), `core/internal/store/origins.go` (changed), `schema/bunki.conversation.v1.json` (changed), `core/cmd/bunki-core/main.go` (changed), `core/cmd/bunki-core/send_test.go` (changed), `core/cmd/bunki-core/feed_test.go` (changed), `docs/bunki-core.md` (changed), `docs/notes/core-sessions.md` (changed)
 
 **Needs review from**: the window's cards and requests work, for `core/internal/pagedata/pagedata.go`.
 
@@ -348,7 +349,7 @@ Until step 6 is merged, this step is built on top of its branch and its pull req
 **Goal**: Serve the store: `POST /api/feed`, the interest route, `POST /api/refresh` and the feed's schema. `open.go` works out which conversations are open over all feeds. Telling the holders of requests and questions comes with step 13.
 
 **Acceptance Criteria**:
-- [ ] End to end on the stream, a sent message arrives within 1 second and a reply within 2. The same limits hold with six readers on six workspaces, and with 20 windows named, each gets every change. The limits for a stop come with step 12.
+- [ ] End to end on the stream, a reply arrives within 2 seconds. The same limit holds with six readers on six workspaces, and with 20 windows named, each gets every change. The limits for a stop come with step 12. The check that a sent message arrives within 1 second moved to step 10, which comes after this one: this step doesn't show it, and its pull request says so.
 - [ ] While six readers are receiving changes, a send, a selection and an answered request each reach bunki-core within 1 second.
 - [ ] The benchmark from step 5, run again with every look in place on 50 unchanged sessions, stays under 1% of one processor core.
 - [ ] Over ten idle minutes, with a feed open and every session covered, no niwa or koto process runs for state or turns, listing runs at most ten times in all, and lineage at most ten times per workspace.
@@ -363,7 +364,7 @@ Until step 6 is merged, this step is built on top of its branch and its pull req
 - [ ] Every kind of line the feed writes is checked against `schema/bunki.feed.v1.json`.
 - [ ] `POST /api/refresh` runs a listing and a lineage read of the workspace and reads the open session's wait again.
 
-**Dependencies**: Blocked by <<ISSUE:8>>, <<ISSUE:10>>
+**Dependencies**: Blocked by <<ISSUE:8>>, <<ISSUE:9>>
 
 **Type**: code
 
@@ -473,7 +474,11 @@ This one is about a claim, and holds from the start:
 - [ ] The build writes the worker under a name with its content's hash that the HTML carries. `core/cmd/bunki-core/e2e_test.go` finds bunki-core serving it under that name, with the script type and the page's own headers.
 - [ ] In the packaged app, a window under the page's own content policy starts the worker, two windows get the same one, and the policy refuses nothing.
 
-**Dependencies**: Blocked by <<ISSUE:11>>
+It can be built before step 11 is merged, from the lines `core/internal/store/reader.go` has declared since step 1. It merges after step 11, whose interest route, refusals and test cases the client has to pass.
+
+It takes the types of the feed's lines from step 15's `store.ts`.
+
+**Dependencies**: Blocked by <<ISSUE:11>>, <<ISSUE:15>>
 
 **Type**: code
 
@@ -495,7 +500,7 @@ This one is about a claim, and holds from the start:
 - [ ] A sent message shown at the press is matched by its id with the one the feed brings, and is there once at every step.
 - [ ] With the redraw count off, as it is by default, nothing is counted or kept. It can be switched on in a release build and read from the page.
 
-**Dependencies**: Blocked by <<ISSUE:14>>
+**Dependencies**: None
 
 **Type**: code
 
@@ -527,7 +532,7 @@ This one is about a claim, and holds from the start:
 - [ ] The timer tests for these parts now feed commits, and what they say about words, order and behaviour is unchanged. The open conversation still works as before this step. Until step 17, a commit that changes the open session's entry has its conversation read again at once, and the one-second change check stays for it. So does its read every 5 seconds, which shows new items and has a terminal session's question held for the page.
 - [ ] After this step, `ui/src/poller.ts` and `ui/src/needsPoll.ts` are imported by nothing in the page but each other, and by `ui/test/needs.test.ts` alone among the tests. No test imports `ui/test/needsfake.ts`.
 
-**Dependencies**: Blocked by <<ISSUE:8>>, <<ISSUE:12>>, <<ISSUE:15>>
+**Dependencies**: Blocked by <<ISSUE:8>>, <<ISSUE:12>>, <<ISSUE:14>>, <<ISSUE:15>>
 
 **Type**: code
 
@@ -742,14 +747,16 @@ graph TD
     I7 --> I10
     I9 --> I10
     I8 --> I11
-    I10 --> I11
+    I9 --> I11
+    I11 --> I10
     I7 --> I12
     I8 --> I12
     I9 --> I12
     I11 --> I12
     I11 --> I13
     I11 --> I14
-    I14 --> I15
+    I15 --> I14
+    I14 --> I16
     I8 --> I16
     I12 --> I16
     I15 --> I16
@@ -769,8 +776,8 @@ graph TD
     classDef ready fill:#bbdefb
     classDef blocked fill:#fff9c4
 
-    class I1,I2,I3,I4 ready
-    class I5,I6,I7,I8,I9,I10,I11,I12,I13,I14,I15,I16,I17,I18,I19,I20,I21,I22 blocked
+    class I1,I2,I3,I4,I15 ready
+    class I5,I6,I7,I8,I9,I10,I11,I12,I13,I14,I16,I17,I18,I19,I20,I21,I22 blocked
 ```
 
 **Legend**: Green = done, Blue = ready, Yellow = blocked
@@ -783,13 +790,15 @@ Once bunki#286 is merged, any two steps side by side may both change `docs/windo
 
 **Start now, side by side**: 1, 2, 3 and 4. That list aside, they share no file, and none uses a type another changes.
 
-**The core**: 5, then 6. After 6, two lines run side by side: 7 then 8, and 9 then 10. They meet at 11, the feed. The two lines share `core/internal/watch/looks.go`, `core/internal/watch/koto.go`, `core/internal/pagedata/pagedata.go`, `core/internal/store/values.go`, `core/internal/store/origins.go`, `core/cmd/bunki-core/main.go` and `docs/bunki-core.md`, so the second to merge takes the first's changes in. Step 10 also waits for 7, since a message sent to a stopped session is a sign for its wait.
+**The core**: 5, then 6. After 6, two lines run side by side: 7 then 8, and 9. They meet at 11, the feed. 10 comes after it, when there's room. The two lines share `core/internal/watch/looks.go`, `core/internal/watch/koto.go`, `core/internal/pagedata/pagedata.go`, `core/internal/store/values.go`, `core/internal/store/origins.go`, `core/cmd/bunki-core/main.go` and `docs/bunki-core.md`, so the second to merge takes the first's changes in. Step 10 also waits for 7, since a message sent to a stopped session is a sign for its wait, and for 11, since it times a sent message on the stream.
 
 **After the feed**: 12, 13 and 14 can go side by side. 12 and 14 wait for no gate, and 13 waits for its own. 12 and 13 both change `core/internal/watch/status.go` and `docs/bunki-core.md`, and the second to merge takes the first's changes in. 22 follows 12 and 13, since its requests are let go by the method 13 adds, so the four pull requests before 13 hold it up too, and so does bunki#231, which its own gate names. It can run beside the page's steps. It shares `docs/bunki-core.md` with 20 and 21, and `core/cmd/bunki-core/main.go` with 21. The timed run of the turn-end line holds up no step, only the claim of 2 seconds for an ordinary turn's end.
 
-**The page**: 14, 15, 16, 17, then 18 and 19 side by side with `ui/src/App.tsx`, `ui/test/refresh.test.tsx` and `docs/window-list.md` in common, then 20 and 21. Step 16 waits for 12, since its rows show a stop whole. Step 17 waits for 13 as well, since moving the conversation off its route would otherwise end the signal that has a terminal session's question held.
+**The page**: 15, 14, 16, 17, then 18 and 19 side by side with `ui/src/App.tsx`, `ui/test/refresh.test.tsx` and `docs/window-list.md` in common, then 20 and 21. Step 16 waits for 12, since its rows show a stop whole. Step 17 waits for 13 as well, since moving the conversation off its route would otherwise end the signal that has a terminal session's question held.
 
-The longest line is 1, 5, 6, 7, 8, 11, 14, 15, 16, 17, 18, 20, 21.
+15 waits for nothing and comes first here. 14 follows it and can be built beside the core's steps, so 16 comes as early as it can: once 12 is in, since 16 merges after 12. Steps 17 to 21 come after 16 and take in whatever has changed the page since, the session list's new look among it.
+
+The longest line is 1, 5, 6, 7, 8, 11, 12, 16, 17, 18, 20, 21.
 
 ### Where each requirement lands
 
