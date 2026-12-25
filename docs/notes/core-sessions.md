@@ -149,9 +149,9 @@ it when either limit goes up.
 
 The page reads one message per session, `held` on its entry or in
 `held_elsewhere`. With two, that's the one handed back, and the other is in
-the list's `held_beside`: every field a session's entry has besides `held` has
-to be one of `store.Session` too (`TestSessionDeclaresItsFields`), and that
-type keeps no held message. `DELETE /api/tasks/{id}/held?message=<id>` takes
+the list's `held_beside`. In the store both are on the session's own entry, or
+together in the list's `held_elsewhere` when niwa doesn't list the session or
+it's marked gone, and never in both places. `DELETE /api/tasks/{id}/held?message=<id>` takes
 out the one named, and the page always names the one it shows (`ui-views.md`);
 an id that's neither's is 404 and changes nothing. Without a query, as a page
 from before messages had ids asks, it takes the one handed back, else the held
@@ -256,7 +256,8 @@ itself did and a make's end don't wait for that. The folder looks are one
 goroutine per place, since a look at a volume that doesn't answer never returns;
 after 10 seconds its workspace alone is marked out of date, or every one when
 it's the harness's folder. A link, or anything else that isn't the kind of file
-expected, counts as missing.
+expected, counts as missing. The look at the harness's folder also marks the
+sessions ([core-marks.md](core-marks.md#marks-in-the-watch-loop)).
 
 A listing that fails, or takes 10 seconds, marks the list out of date and why,
 keeps the sessions, and is tried again 5 seconds later. When four that were

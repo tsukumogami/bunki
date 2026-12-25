@@ -221,15 +221,15 @@ func TestALullKeepsARequestOpen(t *testing.T) {
 }
 
 // A request that ended in its session is closed with no page reading, once the
-// record has been without the wait for lullLasts and one look more. A page's
-// readings beside the Loop's never bring that under lullLasts.
+// record has been without the wait for pageReads and one look more. A page's
+// readings beside the Loop's never bring that under pageReads.
 func TestALullThatLastsClosesTheRequest(t *testing.T) {
 	for _, how := range []string{outOfWaiting, unreadable} {
 		for _, page := range []time.Duration{noPage, 0, time.Second, 2 * time.Second, 3 * time.Second, 4 * time.Second} {
 			got := lullFor(t, how, 4*pageReads, page, true)
 			t.Logf("%s, the page's first reading %v into it: closed after %v", how, page, got.closed)
-			if got.closed < lullLasts || got.closed > lullLasts+3*time.Second {
-				t.Errorf("%s, the page's first reading %v into it: closed after %v, want %v to %v", how, page, got.closed, lullLasts, lullLasts+3*time.Second)
+			if got.closed < pageReads || got.closed > pageReads+3*time.Second {
+				t.Errorf("%s, the page's first reading %v into it: closed after %v, want %v to %v", how, page, got.closed, pageReads, pageReads+3*time.Second)
 			}
 		}
 	}
@@ -255,7 +255,7 @@ func TestAWaitBetweenLullsStartsAgain(t *testing.T) {
 	}
 }
 
-// The next request of the same session has the whole of lullLasts too, however
+// The next request of the same session has the whole of pageReads too, however
 // long the record was without a wait for the one before. The test's clock runs
 // ahead of the table's own, which so counts every reading it's given.
 func TestTheNextRequestStartsAgain(t *testing.T) {
@@ -293,15 +293,15 @@ func TestTheNextRequestStartsAgain(t *testing.T) {
 			}
 			second := h.asks()
 			closed, _ := h.runs(second, 4*pageReads)
-			if closed < lullLasts || closed > lullLasts+3*time.Second {
-				t.Errorf("the first %s, the second %v after: closed after %v, want %v to %v", name, wait, closed, lullLasts, lullLasts+3*time.Second)
+			if closed < pageReads || closed > pageReads+3*time.Second {
+				t.Errorf("the first %s, the second %v after: closed after %v, want %v to %v", name, wait, closed, pageReads, pageReads+3*time.Second)
 			}
 		}
 	}
 }
 
 // A question is held the same way, though its wait isn't a permission's: a lull
-// under lullLasts leaves it open, and one that lasts has it let go. When the
+// under pageReads leaves it open, and one that lasts has it let go. When the
 // page's reading catches a lull, the Loop's next look at the wait has the
 // question take an answer again.
 func TestALullKeepsAQuestionOpen(t *testing.T) {
@@ -323,7 +323,7 @@ func TestALullKeepsAQuestionOpen(t *testing.T) {
 		return -1
 	}
 	run(2 * time.Second) // Past the table's first second.
-	// Caught by the page within lullLasts of the question's coming, when its
+	// Caught by the page within pageReads of the question's coming, when its
 	// record has been without a permission's wait for less than that.
 	h.reads(outOfWaiting)
 	h.page = h.at
@@ -345,7 +345,7 @@ func TestALullKeepsAQuestionOpen(t *testing.T) {
 		run(time.Second)
 	}
 	h.reads(outOfWaiting)
-	if closed := run(4 * pageReads); closed < lullLasts || closed > lullLasts+3*time.Second {
-		t.Errorf("closed after %v out of waiting, want %v to %v", closed, lullLasts, lullLasts+3*time.Second)
+	if closed := run(4 * pageReads); closed < pageReads || closed > pageReads+3*time.Second {
+		t.Errorf("closed after %v out of waiting, want %v to %v", closed, pageReads, pageReads+3*time.Second)
 	}
 }

@@ -166,9 +166,26 @@ takes the answer and the conversation gets an `allowed` or `denied` line for a
 request already answered in the terminal (measured). When no reading catches the
 session out of `waiting` between the two requests, the old card can be answered
 the same way, and the next request, closed unanswered, doesn't replace it.
-Closing either case needs a record that names the request. Two misses in a row with no permission
-wait, an unreadable reading counting, close the card and the hook's
-connection unanswered. A second connection for a held session is closed
+Closing either case needs a record that names the request. Two misses in a row
+with no permission wait, an unreadable reading counting, close the card and the
+hook's connection unanswered.
+
+Two readings were meant to be a page's refresh apart, 5 seconds. The watch loop
+looks once a second, and two of its looks could close a request that's still
+open, when its record is out of `waiting`, or can't be read, for a moment. So the
+loop picks which readings it hands on (`handOn` in
+`core/internal/watch/status.go`): a permission wait at once, and one without it
+only after 5 seconds of looks that all lacked it (`lullLasts`, which goes with
+the page's `POLL_MS`). The 5 seconds start again at each wait and with each new
+request. For a question, any reading that isn't out of `waiting` goes on at once,
+since that's what keeps one open. A request answered in its terminal so closes
+about 6 to 7 seconds later with no window open; a page's own readings count
+beside the loop's, as they always did, and with a page alone it's 5 to 10. When a
+page's reading catches the record out for a moment, answers are refused until the
+next reading that sees the wait, which is the loop's next look. The loop never
+calls `Viewed`, so it keeps no question held.
+
+A second connection for a held session is closed
 unanswered unless a counted reading has seen the held request's session out of
 `waiting`, whether or not a wait has cleared the mark since; then it replaces
 it, closing the old connection unanswered. A request that ends leaves one line
