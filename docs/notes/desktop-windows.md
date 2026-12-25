@@ -121,7 +121,8 @@ the app wait longer, up to 12.5 seconds from it (`CLEANING_LINE` and
 `MAKE_STOP_TIMEOUT_MS` in `core.ts`), and after half a second the app opens the
 stopped-core page saying what it waits for; closing that window ends nothing,
 and opening bunki again while the app waits opens it again, without lengthening
-the wait.
+the wait. On macOS that arrives as Electron's `activate`, elsewhere as
+`second-instance`; `onOpenedAgain` in `windows.ts` handles both.
 Without the line the 3.5 seconds stand. An app that dies during a make leaves
 bunki-core holding its data folder for that long. Before it prints the line,
 bunki-core also locks the folder's `cleaning` file (`Dir.Cleaning` in
@@ -132,8 +133,9 @@ still cleaning up". When it isn't, `lock` is tried once more, since the earlier
 one may just have gone, and only then is the folder said to be in use. The lock
 is the record, not the file, so a killed bunki-core leaves nothing that could
 mislead a later start. A second start in the moment between the stop signal and
-that lock, or beside a bunki-core whose server failed during a make, still reads
-that the folder is in use. Tests on both sides
+that lock, beside a bunki-core whose server failed during a make, or beside one
+still stopping an ordinary start or send (up to 3 seconds), still reads that the
+folder is in use. Tests on both sides
 hold the line and the limits together (`TestMakeStopLimits` and
 `desktop/test/core.test.mjs`). The steps and needs reads in flight are cancelled and
 waited for in the same shutdown: the cancel kills each koto's process group

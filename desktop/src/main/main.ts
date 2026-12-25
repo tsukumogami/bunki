@@ -31,6 +31,7 @@ import { clickWindow, NotifyState, type Shown } from "../shared/notify.ts";
 import {
   CLOSE_GRACE_MS,
   EMPTY_RECORD,
+  onOpenedAgain,
   OpenWindows,
   parseRecord,
   RECORD_FILE,
@@ -533,15 +534,11 @@ function startNotify(origin: string): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-    if (win !== undefined) {
-      bringForward(win);
-    } else {
-      // A quit is waiting for niwa, and the window that says so isn't open
-      // yet or was closed.
-      showCleaning?.();
-    }
+  onOpenedAgain(app, {
+    openWindow: () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0],
+    bringForward,
+    // Set only while a quit waits for niwa.
+    showCleaning: () => showCleaning?.(),
   });
   main();
 }
