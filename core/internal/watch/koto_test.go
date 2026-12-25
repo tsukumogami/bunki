@@ -38,10 +38,23 @@ type fakeKoto struct {
 	broken, tooOld bool
 	gates          [kinds]chan struct{}
 	waits, modes   map[string]int
+
+	// door, when there's one, holds a read up before koto has begun it, and
+	// running is how many koto has begun and not ended.
+	door    chan struct{}
+	running int
 }
 
 func (k *fakeKoto) read(kind int, id string, counts map[string]int, answers map[string]func(int) string, none string) (kotorun.Result, error) {
 	k.mu.Lock()
+	door := k.door
+	k.mu.Unlock()
+	if door != nil {
+		<-door
+	}
+	defer k.set(func() { k.running-- })
+	k.mu.Lock()
+	k.running++
 	counts[id]++
 	text := none
 	if answer := answers[id]; answer != nil {
@@ -147,6 +160,21 @@ func (c *stopping) shows(these ...string) {
 		}
 	}
 	c.Show(in)
+}
+
+// stepWith also waits until koto has begun every read the Loop has started. The
+// Loop counts one as it starts its goroutine, and koto only once that runs.
+func (c *stopping) stepWith(hung string, d time.Duration) {
+	c.t.Helper()
+	c.marking.stepWith(hung, d)
+	c.until("koto to begin the reads", func() bool {
+		c.Loop.mu.Lock()
+		out := c.Loop.koto.out
+		c.Loop.mu.Unlock()
+		c.koto.mu.Lock()
+		defer c.koto.mu.Unlock()
+		return c.koto.running == out
+	})
 }
 
 func (c *stopping) file(path string, text string) {
@@ -408,6 +436,79 @@ func TestSignDuringARead(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// No sign is lost around a read's beginning, whichever of the two is held up
+// there: the read, before koto has begun it, or the look that finds the sign.
+func TestSignAsAReadBegins(t *testing.T) {
+	for _, held := range []string{"the first read", "the second read", "a look from before the sign", "a look from after it"} {
+		t.Run(held, func(t *testing.T) {
+			c := newStopping(t, "/ws:a")
+			c.koto.wait["s-a"] = waiting("report-check")
+			c.file(pointerOfA, "one")
+			c.says(1, "s-a", questionRecord)
+			c.jump(time.Minute)
+			c.step(5*time.Second, false)
+			gate := make(chan struct{})
+			pass := sync.OnceFunc(func() { close(gate) })
+			defer pass()
+			release := c.koto.hold(waitRead)
+			defer release()
+			started := func(want int) {
+				t.Helper()
+				c.Loop.mu.Lock()
+				defer c.Loop.mu.Unlock()
+				if c.Loop.koto.out != want {
+					t.Fatalf("the Loop has %d reads out, want %d", c.Loop.koto.out, want)
+				}
+			}
+			door := func() { c.koto.set(func() { c.koto.door = gate }) }
+			hung := "koto"
+			switch held {
+			case "the first read":
+				door()
+			case "a look from before the sign", "a look from after it":
+				hung = "koto's folder"
+				c.look = func(path string) (fs.FileInfo, error) {
+					if path != filepath.Join(c.dir, pointerOfA) {
+						return fsread.Lstat(path)
+					}
+					if held == "a look from after it" {
+						<-gate
+						return fsread.Lstat(path)
+					}
+					info, err := fsread.Lstat(path)
+					<-gate
+					return info, err
+				}
+			}
+			c.shows("/ws")
+			c.marking.stepWith(hung, 2*time.Second)
+			started(1)
+			if held == "the second read" {
+				c.stepWith(hung, 0)
+				door()
+			}
+			c.file(pointerOfA, "two")
+			c.marking.stepWith(hung, 2*time.Second)
+			if held == "the second read" {
+				// The sign was found, and koto has yet to begin the read.
+				started(2)
+				c.wantReads("with the second read held up", 1, 0)
+			}
+			pass()
+			c.stepWith("koto", 3*time.Second)
+			started(2)
+			c.wantReads("once nothing but koto is held up", 2, 0)
+			release()
+			c.settle()
+			c.step(5*time.Second, false)
+			c.wantReads("in all", 2, 0)
+			if e := c.entry("d-a").WaitAnswer; e == nil || e.Status != pagedata.WaitOK {
+				t.Errorf("the entry has the wait answer %+v", e)
+			}
+		})
 	}
 }
 
