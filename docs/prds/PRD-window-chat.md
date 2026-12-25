@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   Someone who opens a session in bunki can't easily read what was asked and
   answered, and can't see what the agent did. The conversation runs newest
@@ -25,7 +25,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-window-chat](docs/briefs/BRIEF-window-chat.md); carried in Absorbed Brief.
 
