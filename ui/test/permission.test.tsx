@@ -156,6 +156,19 @@ test("an answer that didn't reach the session says so and reads the conversation
   }
 });
 
+test("an answer bunki couldn't look the session up for asks to try again, and the card stays", async () => {
+  for (const label of ["Allow once", "Deny"]) {
+    const { container, root } = await render(
+      <PermissionCard taskId="d1" card={card} fetchFn={async () => reply(503, { reason: "sessions-unreadable" })} onAnswered={() => {}} />,
+    );
+    await clickButton(container, label);
+    assert.ok(container.textContent.includes("bunki isn't responding. Try again."), container.textContent);
+    assert.ok(!container.textContent.includes("no longer listed"), container.textContent);
+    assert.ok(!button(container, label)?.hasAttribute("disabled"), `${label} can be pressed again`);
+    await act(() => root.unmount());
+  }
+});
+
 function button(container: FakeElement, label: string): FakeElement | undefined {
   return elements(container).find((e) => e.tagName.toLowerCase() === "button" && e.textContent === label);
 }

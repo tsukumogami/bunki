@@ -79,7 +79,8 @@ gives the id and start time to keep for it. Its tests run
 replace the program. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
 `core/internal/fsread` may open files to read, only `core/internal/appdata` may
-write, and only under the data directory, `core/internal/wstrust` aside, only `core/internal/hookclient` may
+write, and only under the data directory (its `cleaning` lock is described in
+[desktop-windows.md](desktop-windows.md)), `core/internal/wstrust` aside, only `core/internal/hookclient` may
 dial, only `core/internal/niwarun` may
 run niwa, only `core/internal/kotorun` may run koto and only
 `core/internal/child` may run claude), `core/tools/readonlycheck` checks the whole dependency graph of the

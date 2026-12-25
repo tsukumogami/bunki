@@ -93,7 +93,7 @@ class FakeCore {
   // startId is the id a start's answer names; undefined leaves it out.
   startId: string | undefined = "started-1";
   // startWarned is what a start's answer carries of niwa's warnings.
-  startWarned: { warnings?: unknown; warnings_left_out?: unknown } = {};
+  startWarned: { warnings?: unknown; warnings_left_out?: unknown; warnings_cut_short?: unknown } = {};
   // slots is how many conversation reads are answered at once; a read that
   // finds them all taken gets 503 at once, as bunki-core's ConversationSlots
   // answers. refused counts those.
@@ -970,6 +970,19 @@ test("a start whose answer names no session still closes the form, and shows the
     assert.deepEqual(core.changes(), ["POST /api/tasks"]);
     assert.equal(view(root), "home");
     assert.ok(shownStarted(root), `expected "${STARTED_NOTICE}" over the home view; saw: ${main(root).textContent}`);
+    // With no id there's no session to lead to.
+    const inForm = new Set(elements(form(root)));
+    const notice = one(
+      elements(main(root)).filter(
+        (e) => !inForm.has(e) && e.getAttribute("role") === "status" && e.textContent.includes(STARTED_NOTICE),
+      ),
+      "Started notice",
+    );
+    assert.deepEqual(
+      elements(notice).filter((e) => e.localName === "a" || e.localName === "button"),
+      [],
+      "the notice leads to a session it can't name",
+    );
     assert.deepEqual(current(root), []);
     assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
   });
@@ -1061,6 +1074,58 @@ test("a start with no warnings shows and keeps nothing, and one with only a coun
     await startOne(root);
     assert.match(one(startWarnings(root), "warnings notice").textContent, /niwa printed 1 more warning, or part of one\. bunki doesn't show it, because/);
   });
+});
+
+// What a start says when bunki stopped waiting for the rest of niwa's output.
+const MAY_BE_MISSING = "This session started. bunki stopped waiting for the rest of niwa's output, so some of its warnings may be missing.";
+
+// said are the notice's own paragraphs, niwa's lines among them.
+function said(root: FakeElement): string[] {
+  return elements(one(startWarnings(root), "warnings notice"))
+    .filter((e) => e.localName === "p")
+    .map((e) => e.textContent);
+}
+
+test("a start whose warnings were cut short says so with none read, across a reload, until dismissed, and starts once", async (t) => {
+  const items = new Map<string, string>();
+  withStorage(t, items);
+  const core = warnedCore();
+  core.startWarned = { warnings_cut_short: true };
+  await withPage(t, core, async (root) => {
+    await startOne(root);
+    assert.equal(title(root), "fresh");
+    assert.deepEqual(said(root), [MAY_BE_MISSING], "nothing says that niwa printed warnings");
+    await tick(t, 2 * POLL_MS);
+    assert.deepEqual(core.changes(), ["POST /api/tasks"], "the page doesn't start it again");
+  });
+  await withPage(t, core, async (root) => {
+    await click(row(root, "fresh"));
+    assert.deepEqual(said(root), [MAY_BE_MISSING], "after a reload");
+    await click(button(one(startWarnings(root), "warnings notice"), "Dismiss"));
+    assert.equal(startWarnings(root).length, 0);
+  });
+  await withPage(t, core, async (root) => {
+    await click(row(root, "fresh"));
+    assert.equal(startWarnings(root).length, 0, "dismissed for good");
+  });
+});
+
+test("a start whose warnings were cut short shows the ones it has, and only a true mark counts", async (t) => {
+  const core = warnedCore();
+  core.startWarned = { warnings: ["niwa: warning: x"], warnings_cut_short: true };
+  await withPage(t, core, async (root) => {
+    await startOne(root);
+    assert.deepEqual(said(root), ["niwa printed warnings as it started this session.", "niwa: warning: x", MAY_BE_MISSING]);
+  });
+  for (const mark of [false, "true", 1, null]) {
+    const other = warnedCore();
+    other.startWarned = { warnings_cut_short: mark };
+    await withPage(t, other, async (root) => {
+      await startOne(root);
+      assert.equal(title(root), "fresh");
+      assert.equal(startWarnings(root).length, 0, String(mark));
+    });
+  }
 });
 
 // holdStart keeps core's next start waiting for its answer until the

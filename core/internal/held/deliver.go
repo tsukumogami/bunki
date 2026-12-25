@@ -72,9 +72,9 @@ type Deliverer struct {
 }
 
 // Run ticks every Tick until ctx ends, then waits for the attempts in
-// flight. An attempt cut short is returned as unreadable, as a crash would
-// leave it: with Begin, by bunki-core's shutdown once the grace is over,
-// and without it by ctx ending.
+// flight. An attempt that's stopped is returned as unreadable, as a crash
+// would leave it: with Begin, by bunki-core's shutdown once the grace is
+// over, and without it by ctx ending.
 func (d *Deliverer) Run(ctx context.Context) {
 	t := time.NewTicker(Tick)
 	defer t.Stop()

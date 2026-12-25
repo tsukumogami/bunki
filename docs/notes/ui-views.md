@@ -142,7 +142,13 @@ there. A start handed over from another window always opens its session.
 What niwa warned of on standard error as it started the session shows there
 too, above the conversation, until the person presses Dismiss
 (`StartWarningsView` in `ui/src/NewTask.tsx`). The start's answer carries it as
-`warnings` and `warnings_left_out`, each left out when empty. The filter in
+`warnings` and `warnings_left_out`, each left out when empty, and
+`warnings_cut_short`, set when bunki stopped waiting for the rest of niwa's
+output ([core-sessions.md](core-sessions.md#a-run-whose-output-is-cut-short)).
+The notice then ends with "This session started. bunki stopped waiting for the
+rest of niwa's output, so some of its warnings may be missing." (`CUT_SHORT`),
+and shows for that alone when no warning arrived, without the line that says
+niwa printed warnings. The filter in
 `core/internal/niwarun/dispatch.go` (`warningLines`) reads every line as it
 comes, so niwa never waits on a full pipe, and keeps the first 20 that start
 with `niwa dispatch: warning:` or `niwa: warning:`, each cut at 1,000 bytes;
@@ -158,7 +164,8 @@ blank or starts with `niwa`, so an ordinary line there is counted too. What's
 counted is kept nowhere, and the notice says how many were left out. Any other
 line is dropped, a warning niwa words without `warning:` included, and so are
 the warnings of a start that was refused or whose answer can't be read, which
-has no session to show them by.
+has no session to show them by. When the output was cut short, a last line with
+no newline is dropped too, since it may be half read.
 The browser keeps the warnings of the last 20 starts under
 `bunki.start.warnings` in `localStorage` (`keepWarnings` in `ui/src/api.ts`),
 by session, so they survive a reload; a start that names no session shows its

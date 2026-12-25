@@ -23,7 +23,10 @@ import {
 } from "../src/main/setup.ts";
 import { toSetupLine } from "../src/shared/toolcheck.ts";
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// The real one, taken before any test puts mock timers in its place, so sleep
+// and waitFor still wait while the limits are on a clock the test moves.
+const realSetTimeout = setTimeout;
+const sleep = (ms) => new Promise((resolve) => realSetTimeout(resolve, ms));
 
 function newDir(t) {
   const dir = mkdtempSync(join(tmpdir(), "bunki-setup-test-"));
@@ -59,6 +62,18 @@ async function waitFor(check, ms) {
     await sleep(25);
   }
   return true;
+}
+
+/**
+ * The process ids a stand-in writes to file, one a line, once all count of
+ * them are there. How soon that is depends on the machine: a check that has
+ * reached its limit doesn't show they've been written.
+ */
+async function pidsIn(file, count) {
+  const read = () => (existsSync(file) ? readFileSync(file, "utf8").split("\n").slice(0, -1).map(Number) : []);
+  const written = () => read().length === count && read().every((pid) => Number.isInteger(pid) && pid > 0);
+  assert.ok(await waitFor(written, 10_000), `the stand-in didn't write ${count} process id(s) to ${file}`);
+  return read();
 }
 
 /** Ends a stand-in's process group at the end of a test, whatever the test did. */
@@ -161,7 +176,7 @@ test("a later check while a slow auth status is still running waits on it and st
   const { path } = standIn(t, `echo called >> '${callsFile}'\necho $$ > '${pidFile}'\nexec sleep 30`);
   killGroupAfter(t, pidFile);
   assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 300 }), "unknown");
-  const pid = Number(readFileSync(pidFile, "utf8").trim());
+  const [pid] = await pidsIn(pidFile, 1);
   assert.ok(alive(pid), "the first auth status isn't running any more");
   assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 300 }), "unknown");
   assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 300 }), "unknown");
@@ -188,10 +203,19 @@ test("an auth status still running after the kill limit is ended with its whole 
   // The stand-in starts a child of its own, which stays in its group.
   const { path } = standIn(t, `echo $$ > '${pidFile}'\nsleep 30 &\necho $! > '${kidFile}'\nwait`);
   killGroupAfter(t, pidFile);
-  assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 300, killAfterMs: 1200 }), "unknown");
-  const pid = Number(readFileSync(pidFile, "utf8").trim());
-  const kid = Number(readFileSync(kidFile, "utf8").trim());
+  // The test moves the clock, so neither limit passes before both processes
+  // are there, however slow the machine is to start them.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let answer;
+  void checkSignIn(env(dir), path, { timeoutMs: 300, killAfterMs: 1200 }).then((r) => (answer = r));
+  const [pid] = await pidsIn(pidFile, 1);
+  const [kid] = await pidsIn(kidFile, 1);
+  assert.equal(answer, undefined, "the check answered before its limit");
+  t.mock.timers.tick(300);
+  assert.ok(await waitFor(() => answer !== undefined, 4000), "the check didn't answer at its limit");
+  assert.equal(answer, "unknown");
   assert.ok(alive(pid) && alive(kid), "the stand-in and its child were gone before the kill limit");
+  t.mock.timers.tick(900);
   assert.ok(await waitFor(() => !alive(pid) && !alive(kid), 4000), "the process group outlived the kill limit");
 });
 
@@ -553,10 +577,16 @@ test("a gh that sleeps past the limit is unknown, and is ended with what it star
   assert.equal(GITHUB_TIMEOUT_MS, 5000);
   const pids = join(newDir(t), "pids");
   const gh = standInGh(t, `echo $$ > '${pids}'\nsleep 30 &\necho $! >> '${pids}'\nwait`);
-  const started = Date.now();
-  assert.equal(await checkGithub(gh.env, { timeoutMs: 700 }), "unknown");
-  assert.ok(Date.now() - started < 3000);
-  const [pid, kid] = readFileSync(pids, "utf8").trim().split("\n").map(Number);
+  // On a clock the test moves, as in the sign-in check's kill-limit test.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let answer;
+  void checkGithub(gh.env, { timeoutMs: 700 }).then((r) => (answer = r));
+  const [pid, kid] = await pidsIn(pids, 2);
+  assert.equal(answer, undefined, "the check answered before its limit");
+  assert.ok(alive(pid) && alive(kid), "gh and its child were gone before the limit");
+  t.mock.timers.tick(700);
+  assert.ok(await waitFor(() => answer !== undefined, 4000), "the check didn't answer at its limit");
+  assert.equal(answer, "unknown");
   assert.ok(await waitFor(() => !alive(pid) && !alive(kid), 4000), "gh outlived its limit");
 });
 

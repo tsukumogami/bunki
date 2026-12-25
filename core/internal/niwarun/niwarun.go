@@ -14,7 +14,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -25,10 +24,12 @@ import (
 )
 
 // KillWait is how long a run waits for niwa's process group to end after
-// it's killed, and how long a streaming run waits for the pipe its group holds
-// once niwa, sent SIGKILL, has been waited for; RunGrace, ShutdownLimit and
-// MakeShutdownLimit in core/internal/api/runs.go and STOP_TIMEOUT_MS and
-// MAKE_STOP_TIMEOUT_MS in desktop/src/main/core.ts count on it.
+// it's killed, how long it reads on once niwa has ended by itself with an
+// output still open (a streaming run reads on for leftoverWait more), and how
+// long a streaming run waits for the pipe its group holds once niwa, sent
+// SIGKILL, has been waited for; RunGrace, ShutdownLimit and MakeShutdownLimit
+// in core/internal/api/runs.go and STOP_TIMEOUT_MS and MAKE_STOP_TIMEOUT_MS in
+// desktop/src/main/core.ts count on it.
 const KillWait = 500 * time.Millisecond
 
 // Time limits, per command. bunki-core runs the version probe, and the
@@ -67,10 +68,14 @@ const (
 	endOfOptions = "--"
 )
 
-// Result is what one niwa run printed and how it exited.
+// Result is what one niwa run printed and how it exited. CutShort says that
+// niwa exited 0 by itself and bunki stopped waiting for the rest of its
+// output KillWait later, so Stdout and the warnings may lack their end. They
+// may also lack it after another exit code, which is never marked.
 type Result struct {
 	Stdout   []byte
 	ExitCode int
+	CutShort bool
 }
 
 // Runner runs niwa from its search path.
@@ -94,8 +99,14 @@ type invocation struct {
 	stdin   []byte
 	timeout time.Duration
 	max     int
-	// warnings takes what niwa prints on standard error; nil discards it.
+	// warnings takes what niwa prints on standard error. With nil, run gives
+	// niwa the null device instead of a pipe, so nothing niwa leaves running
+	// can keep bunki waiting for the end of it.
 	warnings *warningLines
+	// keepCutShort asks for the Result of a run that was cut short. Without
+	// it such a run is an error, and what it printed is dropped. A command
+	// that sets it passes the answer it read through Result.ifWhole.
+	keepCutShort bool
 	// grace is, for a streaming run, the longest time between the SIGTERM
 	// sent to niwa's process group when ctx ends and the SIGKILL that
 	// follows, which goes sooner when niwa's output ends.
@@ -105,7 +116,7 @@ type invocation struct {
 // Sessions runs `niwa sessions --json`. A run that starts and exits, with any
 // exit code, returns its output and exit code and a nil error; the caller
 // decides what the output means. An error means niwa couldn't be found or
-// started, was killed at the time limit, or printed too much.
+// started, was killed at the time limit, printed too much, or was cut short.
 func (r Runner) Sessions(ctx context.Context) (Result, error) {
 	return r.run(ctx, invocation{
 		args:    []string{subSessions, flagJSON},
@@ -138,7 +149,8 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 	cmd.WaitDelay = KillWait
 	out := &cappedBuffer{max: inv.max}
 	cmd.Stdout = out
-	cmd.Stderr = io.Discard
+	// Left unset without a reader: any writer, io.Discard too, would get a
+	// pipe that exec waits for. A nil *warningLines set here isn't unset.
 	if inv.warnings != nil {
 		cmd.Stderr = inv.warnings
 	}
@@ -157,10 +169,27 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 	if errors.As(err, &exitErr) {
 		return Result{Stdout: out.buf, ExitCode: exitErr.ExitCode()}, nil
 	}
+	// exec reports ErrWaitDelay only for a niwa that exited 0, and only once
+	// its own reads have ended, so nothing writes to out or the warnings now.
+	if inv.keepCutShort && errors.Is(err, exec.ErrWaitDelay) {
+		return Result{Stdout: out.buf, CutShort: true}, nil
+	}
 	if err != nil {
 		return Result{}, err
 	}
 	return Result{Stdout: out.buf}, nil
+}
+
+// ifWhole is a, the answer read from res, unless the run was cut short: then
+// only success counts, and any other answer is unreadable. An answer reads as
+// success only when its whole document is there, so the document lacks
+// nothing. Called unreadable, it would hide that the thing was done, and invite
+// the person to start or send the same thing twice.
+func (res Result) ifWhole(a Answer, success Outcome) Answer {
+	if res.CutShort && a.Outcome != success {
+		return Answer{Outcome: Unreadable}
+	}
+	return a
 }
 
 // find returns the first executable regular file named niwa in an absolute

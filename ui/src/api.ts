@@ -291,7 +291,7 @@ export function getRunAs(fetchFn: Fetch): Promise<Result<RunAsList>> {
   return read<RunAsList>(fetchFn, "/api/run-as", "bunki.run-as/v1");
 }
 
-// refusalReason reads the reason word of a 403 or 409 answer, or "" when
+// refusalReason reads the reason word of a 403, 409 or 503 answer, or "" when
 // there's none.
 async function refusalReason(resp: Response, timedOut?: Promise<never>): Promise<string> {
   try {
@@ -438,7 +438,7 @@ export type SendMode = "now" | "interrupt" | "decline" | "hold";
 // SendResult is what came of a send. "delivered", "held", "refused" and
 // "unreadable" are the core's answers; "credential" means the core didn't
 // take the page's credential, and "not-sent" means the core turned the
-// request down before asking niwa.
+// request down before giving niwa the message.
 // A delivered result's requestDeclined is set when the message ended the
 // permission request bunki held for the task, as declined.
 export type SendResult =
@@ -453,7 +453,9 @@ export type SendResult =
 export const UNREADABLE = "bunki couldn't read niwa's answer. Check the session list before trying again.";
 
 // sendMessage sends text to the task in mode, now unless told otherwise. A
-// busy task's answer comes back held. Anything that leaves the page unsure
+// busy task's answer comes back held. A 503 is not-sent only with the reason
+// the core gives when it couldn't read the session list, since it looks there
+// before it sends or holds anything. Anything that leaves the page unsure
 // whether niwa acted, a timeout or a network failure included, is
 // unreadable; the page never sends again on its own.
 export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode: SendMode = "now"): Promise<SendResult> {
@@ -471,6 +473,9 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode
       return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "not-sent" };
     }
     if (resp.status >= 400 && resp.status < 500) {
+      return { result: "not-sent" };
+    }
+    if (resp.status === 503 && (await refusalReason(resp)) === "sessions-unreadable") {
       return { result: "not-sent" };
     }
     const doc: unknown = resp.ok ? await resp.json() : null;
@@ -553,19 +558,23 @@ export interface StartRequest {
 
 // StartWarnings is what niwa warned of as it started a session: its own
 // lines, already escaped by the core, and how many more it printed, or parts
-// of them, that the core only counted.
+// of them, that the core only counted. cutShort is set when bunki stopped
+// waiting for the rest of niwa's output, so there may be more than these.
 export interface StartWarnings {
   lines: string[];
   leftOut: number;
+  cutShort?: true;
 }
 
-// startWarnings reads a start's warnings, or null when there are none.
-function startWarnings(lines: unknown, leftOut: unknown): StartWarnings | null {
-  const w = {
+// startWarnings reads a start's warnings, or null when there are none and
+// none may be missing.
+function startWarnings(lines: unknown, leftOut: unknown, cutShort: unknown): StartWarnings | null {
+  const w: StartWarnings = {
     lines: Array.isArray(lines) ? lines.filter((l): l is string => typeof l === "string") : [],
     leftOut: typeof leftOut === "number" && Number.isInteger(leftOut) && leftOut > 0 ? leftOut : 0,
+    ...(cutShort === true && { cutShort }),
   };
-  return w.lines.length === 0 && w.leftOut === 0 ? null : w;
+  return w.lines.length === 0 && w.leftOut === 0 && w.cutShort === undefined ? null : w;
 }
 
 export const START_WARNINGS_KEY = "bunki.start.warnings";
@@ -584,8 +593,8 @@ export function keptWarnings(): KeptWarnings[] {
   try {
     const doc: unknown = JSON.parse(window.localStorage.getItem(START_WARNINGS_KEY) ?? "[]");
     return (Array.isArray(doc) ? doc : []).flatMap((e: unknown) => {
-      const { id, lines, leftOut } = (typeof e === "object" && e !== null ? e : {}) as Record<string, unknown>;
-      const w = startWarnings(lines, leftOut);
+      const { id, lines, leftOut, cutShort } = (typeof e === "object" && e !== null ? e : {}) as Record<string, unknown>;
+      const w = startWarnings(lines, leftOut, cutShort);
       return typeof id === "string" && id !== "" && w !== null ? [{ id, ...w }] : [];
     });
   } catch {
@@ -607,7 +616,7 @@ export function keepWarnings(id: string, warnings: StartWarnings | null): void {
 }
 
 // StartTaskResult is what came of a start, read like a send's result. A start
-// carries warnings only when niwa printed some.
+// carries warnings only when niwa printed some, or may have.
 export type StartTaskResult =
   | { result: "started"; id: string; warnings?: StartWarnings }
   | { result: "refused"; reason: string; sentence: string; detail: string }
@@ -644,7 +653,7 @@ export async function startTask(fetchFn: Fetch, req: StartRequest): Promise<Star
     const str = (v: unknown) => (typeof v === "string" ? v : "");
     switch (d.result) {
       case "started": {
-        const warnings = startWarnings(d.warnings, d.warnings_left_out);
+        const warnings = startWarnings(d.warnings, d.warnings_left_out, d.warnings_cut_short);
         return { result: "started", id: str(d.id), ...(warnings !== null && { warnings }) };
       }
       case "refused":

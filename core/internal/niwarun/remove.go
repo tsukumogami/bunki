@@ -46,7 +46,8 @@ func (id SessionID) Arg() string { return id.s }
 // Remove runs `niwa cleanup --json -- <session-id>` from root, the session's
 // workspace root. It never asks niwa to skip a check: no force, no discard
 // of unpushed work, no keeping the session. A zero root or id answers
-// Unreadable without running niwa.
+// Unreadable without running niwa. An answer that says the session was removed
+// counts also when the run was cut short (see ifWhole).
 func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) Answer {
 	if root.s == "" || id.s == "" {
 		return Answer{Outcome: Unreadable}
@@ -56,11 +57,13 @@ func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) Answer {
 		dir:     root.Arg(),
 		timeout: RemoveTimeout,
 		max:     maxAnswer,
+
+		keepCutShort: true,
 	})
 	if err != nil {
 		return Answer{Outcome: Unreadable}
 	}
-	return readCleanup(res)
+	return res.ifWhole(readCleanup(res), Removed)
 }
 
 // readCleanup reads a cleanup run's output: a niwa.cleanup/v1 document on
