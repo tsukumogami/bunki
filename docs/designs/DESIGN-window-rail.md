@@ -295,9 +295,10 @@ the page saw it; a reload starts again from none.
 with branch lines. A folded branch keeps today's `+n` and its count of stuck
 sessions. Rows keep today's order, which no question changes. One row is a Tab
 stop; Up, Down, Home and End move, Enter opens, Left and Right fold and unfold a
-branch. A card beside the row, after 500 milliseconds or on keyboard focus, has
-nothing to press, swallows a press that lands on it, and holds the full name, state, age, who started it, what it
-waits for, and its workspace in Flat.
+branch. A card beside the row, after 500 milliseconds or on keyboard focus,
+takes no presses, goes as soon as the pointer moves off the row, and holds the
+full name, state, age, who started it, what it waits for, and its workspace in
+Flat.
 
 | Word | Shape | When |
 |------|-------|------|
