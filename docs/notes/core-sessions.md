@@ -275,6 +275,45 @@ until every listed root's lineage has answered once (`settled` in
 `arrange`) and every top session has had a needs answer, so the first
 count drawn is the one those reads leave.
 
+## Conversations in the store
+
+The watch loop keeps each open conversation in the store under `talk/<id>`, and
+a stopped session's closing message in its session's entry
+(`core/internal/watch/talk.go`). What's open comes from `Server.Show`, the
+one word the loop gets of what windows show, for the koto reads too. Only tests
+call it until there's a feed; without it no record is looked at.
+
+`core/internal/conversation` puts a window's items and its permission lines
+together, for the route and the loop alike, so the two can't differ. The route
+keeps what only it does: saying that a conversation is on screen (`Viewed`), the
+card, the question and the notice. The loop must never call `Viewed`: no window
+has asked it for the card. `sameInStore` in `core/cmd/bunki-core` compares the
+two in every case the route's tests read.
+
+- An open conversation's record is looked at each tick, by one goroutine per
+  session that no other look waits for. It's read when the look differs from the
+  one before the last read, in size, time or file, when the session's permission
+  lines did, or when it's opened. Don't compare the record's time with when a
+  read began: a line written just after can carry a time from just before.
+- The loop and the route share two places for reads (`ConversationSlots`). The
+  route answers 503 when both are taken. The loop waits, closing messages behind
+  open conversations, and one closing message at a time.
+- A read that takes 10 seconds loses its place and counts for nothing once a
+  newer one has stood. Four can be out for one session, and then no more start.
+  Shutdown doesn't wait for them, since they run no program.
+- `Talk.record` is another name when the file is another one, got shorter, or
+  nothing starts where the entry did. Starts in the old one then count for
+  nothing. A file written over in place that's no shorter and has a line at the
+  same place isn't noticed, nor is it by the polls (`pollCache`).
+- `TalkItem.at` is `pagedata.Item.Offset`, where the item's line starts, which the
+  page isn't sent. A `no_closing` item has the place of its turn's last line that
+  made anything, so a window that starts in that turn keeps it.
+- A closing message is read once per stop: while the mark is `your_turn` and the
+  record's `statusUpdatedAt` is the same, since a whole turn can pass between two
+  looks. When the record had no turn-end line, it's looked at once a second and
+  read again when it moved. The message is the last turn's own; a turn that ended
+  without one has none.
+
 ## How often niwa lists sessions
 
 Every listing and lineage read is run by `core/internal/watch`: one `Loop`,

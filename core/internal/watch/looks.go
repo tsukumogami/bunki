@@ -267,6 +267,9 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 	p.jobs = jobs
 	l.lastLook, l.statuses, l.own = k, statuses, own
 	l.koto.said = says
+	if l.Talks != nil {
+		l.talks.changed = statusChanges(k.recs.Status)
+	}
 	failed := p.failed
 	p.failed = since{}
 	if err := k.recs.Err; err != nil && !errors.Is(err, fs.ErrNotExist) {

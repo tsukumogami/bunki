@@ -97,6 +97,10 @@ type Loop struct {
 	// set before Run.
 	Status *Status
 
+	// Talks is how the Loop reads conversations, nil for one that doesn't.
+	// It's set before Run and Show.
+	Talks *Talks
+
 	// Only tests set these, before a read they bear on. LineageLimit is how
 	// long a lineage read may take, the constant of that name unless a test
 	// shortens it, and GlanceWait how long a lease renewal waits for a look,
@@ -149,7 +153,8 @@ type Loop struct {
 	statuses map[string]status
 	own      Own
 
-	koto kotoState
+	koto  kotoState
+	talks talks
 
 	// put are the keys the Loop has in the store.
 	put map[store.Key]bool
@@ -192,6 +197,16 @@ func (l *Loop) SetLife(ctx context.Context) {
 // WaitReads waits until no niwa or koto read is under way, true, or ctx ends,
 // false.
 func (l *Loop) WaitReads(ctx context.Context) bool { return l.reads.wait(ctx) }
+
+// Show is told what all windows show, in place of what it was told before. It's
+// the one word of that the Loop gets: which conversations and closing messages
+// it reads, and whose waits and modes, all go by it.
+func (l *Loop) Show(in store.Interest) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.showTalks(in)
+	l.showKoto(in)
+}
 
 // Run ticks until ctx ends. A look that hangs doesn't hold up its return; the
 // niwa and koto reads it leaves are WaitReads's to wait for.
@@ -265,6 +280,7 @@ func (l *Loop) tick() {
 		l.lookAll(now)
 	}
 	l.askKoto(now)
+	l.lookTalks(now, looks)
 }
 
 // runner runs one kind of niwa read, at most one at a time, for whoever asks.
