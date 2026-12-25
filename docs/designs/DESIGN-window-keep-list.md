@@ -475,10 +475,10 @@ writes on standard error can carry identifiers, so the tool never prints or reco
 
 **Every niwa command is printed before it first runs,** whole, with its options, whether the
 tool runs it or asks its bunki-core to. What the tool runs itself is printed each time.
-bunki-core reads niwa's lists by itself whenever it needs them, and those commands are printed
-once at each of its starts. It also tries the held `PING1` again by itself, and only the first
-is printed. Two arguments are left out and the line says so: the text
-of the first prompt and the calling session's id. The commands are built in one file, and a
+bunki-core reads niwa's lists by itself whenever it needs them, who started whom in the run's
+workspace among them, and those commands are printed once at each of its starts. It also tries
+the held `PING1` again by itself, and only the first is printed. Two arguments are left out and
+the line says so: the text of the first prompt and the calling session's id. The commands are built in one file, and a
 test fails when one is added, or when one has a word such as "force" or "discard" in it. The
 record lists them too, each once, with a placeholder for a folder, a session's id or a name.
 

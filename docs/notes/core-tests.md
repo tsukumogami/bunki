@@ -330,6 +330,10 @@ The bunki-core it starts, on a free port and never 7471, runs:
 
 - `niwa sessions --json bunki-version-probe`, from `/`, and `niwa sessions --json`,
   by itself, whenever it needs them
+- `niwa lineage list --json`, from the workspace's folder, by itself too: once its
+  list holds a session there, when that workspace's record of who started whom
+  changes, and otherwise once a minute. `--workspace-root` keeps it to this run's
+  workspace.
 - `niwa workspace list --json`, when it starts with a held message left from
   before
 - `niwa retask --json -- <id> <text>`, for `RUN <number>`, `QUESTION`, `NEXT`,
@@ -349,10 +353,10 @@ The bunki-core it starts, on a free port and never 7471, runs:
 
 It runs koto only when this run asks for the session's steps, needs, wait or
 mode, and every one of those only reads. It has other niwa and koto commands,
-which no route this run calls leads to: its own `dispatch` and `cleanup`,
-`niwa lineage list`, and making a workspace. It has no `niwa stop`. The two koto
-commands that write, `session mode lease` and `session mode launch`, need a page
-that says a person is there, and this run never does. `TestRun` reads the calls
+which no route this run calls leads to: its own `dispatch` and `cleanup`, and
+making a workspace. It has no `niwa stop`. The two koto commands that write,
+`session mode lease` and `session mode launch`, need a page that says a person
+is there, and this run never does. `TestRun` reads the calls
 the fake niwa and koto were given, with other sessions in niwa's list, and fails
 when one writes to koto or names another session.
 

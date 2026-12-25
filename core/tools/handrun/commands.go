@@ -49,13 +49,15 @@ func workspacesCommand() command {
 func sessionsCommand() command { return command{args: []string{"sessions", "--json"}} }
 
 // coreCommands are the reads bunki-core makes by itself, whenever it needs
-// one: which form niwa's list has, the list, and the workspaces a held message
-// left from before its start may be in.
+// one: which form niwa's list has, the list, the workspaces a held message
+// left from before its start may be in, and who started whom in the workspace
+// it's held to.
 func coreCommands() []command {
 	return []command{
 		{args: []string{"sessions", "--json", "bunki-version-probe"}},
 		sessionsCommand(),
 		workspacesCommand(),
+		{args: []string{"lineage", "list", "--json"}},
 	}
 }
 

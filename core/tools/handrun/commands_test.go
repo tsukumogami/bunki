@@ -37,7 +37,7 @@ func TestCommands(t *testing.T) {
 		"workspacesCommand": {[]command{workspacesCommand()}, []string{"niwa workspace list --json"}},
 		"sessionsCommand":   {[]command{sessionsCommand()}, []string{"niwa sessions --json"}},
 		"coreCommands": {coreCommands(),
-			[]string{"niwa sessions --json bunki-version-probe", "niwa sessions --json", "niwa workspace list --json"}},
+			[]string{"niwa sessions --json bunki-version-probe", "niwa sessions --json", "niwa workspace list --json", "niwa lineage list --json"}},
 		"dispatchCommand": {[]command{dispatchCommand("a-name", "a prompt")},
 			[]string{"niwa dispatch --detach --json --interactive --keep-alive=false --permission-mode default --environment - --model opus --name <session name> -- <first prompt>"}},
 		"retaskCommand":    {[]command{retaskCommand(id, text)}, []string{"niwa retask --json -- <session id> PING1"}},

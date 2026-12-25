@@ -127,6 +127,17 @@ func TestRun(t *testing.T) {
 				t.Errorf("niwa was run with %q without the caller's key", c.Args)
 			}
 		}
+		// bunki-core reads who started whom by itself, and niwa takes the
+		// workspace from the folder it's run in.
+		lineages := b.verbs("lineage")
+		if len(lineages) == 0 {
+			t.Error("bunki-core never read who started whom, so nothing shows where it does")
+		}
+		for _, c := range lineages {
+			if resolve(c.Dir) != resolve(b.l.Workspace) {
+				t.Errorf("niwa was run with %q from %s, want this run's workspace, %s", c.Args, c.Dir, b.l.Workspace)
+			}
+		}
 		everyCommandIsRecorded(t, b)
 		kotoIsOnlyRead(t, b)
 		// finished has held every message to this session, with somebody else's
