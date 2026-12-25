@@ -20,7 +20,9 @@ that draws questions has the session's conversation open: a `GET
 /api/tasks/{id}/conversation` with `?from=` and `questions=1`
 (`drawsQuestions` in `core/internal/api/api.go`) in the last 15 seconds
 (`ViewedFor`; the page adds `questions=1` to every read with `from`, and the
-home view reads without `from` and draws no question, so it holds none). It
+home view reads without `from` and draws no question, so it holds none; the
+page's first read of a conversation has no `from` either, so a question raised
+before the page's next read goes to the session's terminal). It
 shows as the conversation document's `question`, beside the hand-off notice,
 which the page leaves out while it can answer the question itself, and a newer
 question of the session takes an older one's place. The page draws it as the

@@ -8,7 +8,9 @@ import type { Question, QuestionPart } from "./types";
 export const TEXT_LIMIT = 2000;
 
 // The sentences for a question answered in the session's terminal, by why
-// (answer_in_session); IN_TERMINAL is for a reason this page doesn't know.
+// (answer_in_session); IN_TERMINAL is for a reason this page doesn't know. A
+// session bunki runs itself has no terminal, and no question of it has a reason;
+// the sentences further down can be said of one, so they promise no terminal.
 export const FOR_RECORD =
   "This answer goes into a record that only takes it from the session's terminal, so it can't be given here. Answer it there.";
 export const STOOD_TOO_LONG =
@@ -17,7 +19,7 @@ export const IN_TERMINAL = "This question can't be answered here. Answer it in t
 
 // What came of a reply.
 export const SENT = "Your answer was sent.";
-export const DISMISSED = "Question closed here with no answer sent. It was left to the session's terminal.";
+export const DISMISSED = "Question closed here with no answer sent. If the session has a terminal, the question still waits there.";
 export const NOT_CHOSEN = "Nothing was sent: bunki found no answer in that. The question still waits, so choose again.";
 export const OVER = "Nothing was sent this time: this question is already over.";
 export const NOT_DELIVERED = "Nothing was sent: bunki couldn't reach the session.";
@@ -29,7 +31,7 @@ export const UNSURE = "bunki isn't responding, so this page can't tell whether t
 export const NOT_OPEN = "The question is no longer open here.";
 
 // HELD_BRIEFLY says the card won't wait for long. The core sets how long.
-export const HELD_BRIEFLY = "If it isn't answered here soon, the question goes back to the session's terminal.";
+export const HELD_BRIEFLY = "If it isn't answered here soon, the question goes back to the session without an answer.";
 
 // SESSION_REGION names a shaded block to a screen reader, which can't tell
 // that it's shaded.
@@ -351,7 +353,7 @@ function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
             >
               Send answer
             </button>
-            <button type="button" disabled={busy} title="Closes the question here with no answer and leaves it to the session's terminal" onClick={() => void send("dismiss")}>
+            <button type="button" disabled={busy} title="Closes the question here and sends no answer" onClick={() => void send("dismiss")}>
               Dismiss
             </button>
           </div>

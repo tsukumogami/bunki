@@ -278,4 +278,6 @@ says a reply failed, stay there until the person closes them or leaves the
 conversation. What came of an answer or a Dismiss stays until the next question.
 While a question the page can answer shows, the message box says to answer it in
 the card below, as it does for a permission card, and that "Decline and send"
-turns it down. `ui/test/question.test.tsx` covers the card.
+turns it down. A session bunki runs itself has no terminal, so what the card says
+of a question the page can answer promises none.
+`ui/test/question.test.tsx` covers the card.

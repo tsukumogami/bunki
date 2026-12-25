@@ -547,13 +547,22 @@ test("an answer is sent once: a second click does nothing, and then the card say
   });
 });
 
+test("a question the page can answer promises no terminal, since a session bunki runs itself has none", async () => {
+  await mounted(question([database]), async (m) => {
+    assert.ok(!m.text().includes("terminal"), m.text());
+    const title = m.button("Dismiss").getAttribute("title") ?? "";
+    assert.match(title, /no answer/);
+    assert.doesNotMatch(title, /terminal/);
+  });
+});
+
 test("dismissing closes the question and carries no answer, whatever was chosen", async () => {
   await mounted(question([database]), async (m) => {
     await m.tick("SQLite");
     await m.click("Dismiss");
     assert.deepEqual(m.sent, [{ id: "q1", reply: "dismiss" }]);
     assert.ok(m.text().includes(DISMISSED), m.text());
-    assert.ok(DISMISSED.includes("terminal"), "the question still stands there");
+    assert.match(DISMISSED, /If the session has a terminal, the question still waits there/);
     assert.ok(!m.text().includes(SENT));
     assert.deepEqual(m.controls(), []);
   });
