@@ -70,7 +70,9 @@ with its button. Nothing else in it can be taken out and leave a finished window
 **What merges when.** Drafts can be opened at any time. No step merges before bunki#286 is
 on `main` with its checks passed, and none while `main` is closed for cutting bunki
 0.13.0. Step 1 builds on bunki#397, which is on `main` and changed
-`core/internal/transcript/transcript.go`.
+`core/internal/transcript/transcript.go`. bunki#401 changes `ui/src/cardPlace.tsx` and
+`ui/src/styles.css`, which steps 4 and 5 meet, and `core/internal/api/api.go`,
+`core/cmd/bunki-core/main.go` and `core/tools/schemagen/main.go`, which step 2 meets.
 
 **The bar for every step.**
 
