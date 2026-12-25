@@ -117,6 +117,57 @@ func TestSecondOpenIsRefusedUntilTheFirstCloses(t *testing.T) {
 	again.Close()
 }
 
+func TestCleaningIsWhatASecondOpenSaysUntilClose(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bunki")
+	first, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Cleaning(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path); !errors.Is(err, ErrCleaning) || errors.Is(err, ErrLocked) {
+		t.Fatalf("Open during the clean-up = %v, want ErrCleaning", err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open after Close: %v", err)
+	}
+	defer again.Close()
+	// The file is still there, but nothing holds its lock.
+	if _, err := os.Lstat(filepath.Join(path, "cleaning")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path); !errors.Is(err, ErrLocked) || errors.Is(err, ErrCleaning) {
+		t.Fatalf("Open beside a leftover cleaning file = %v, want ErrLocked", err)
+	}
+}
+
+func TestCleaningFollowsNoSymlinkOut(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "outside")
+	path := filepath.Join(t.TempDir(), "bunki")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := os.Symlink(outside, filepath.Join(path, "cleaning")); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Cleaning(); err == nil {
+		t.Fatal("Cleaning followed a symlink out of the directory")
+	}
+	if _, err := os.Lstat(outside); !os.IsNotExist(err) {
+		t.Fatalf("Cleaning made a file outside: %v", err)
+	}
+	if _, err := Open(path); !errors.Is(err, ErrLocked) {
+		t.Fatalf("second Open err = %v, want ErrLocked", err)
+	}
+}
+
 func TestFilesInASubdirectory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bunki")
 	d, err := Open(path)

@@ -28,7 +28,9 @@ list --steps --execution-dir <folder>` from that folder, through
 older refuse `--steps` so) or prints more than 1 MiB
 (`kotorun.ErrAnswerTooLarge`), `koto session list --execution-dir <folder>`
 under the same deadline and slot, whose runs then carry no history; any
-other failure of either run is `unreadable`, koto's stderr is never read,
+other failure of either run is `unreadable`, koto's stderr is never read (it
+goes to the null device, so nothing koto leaves running can cost an answer by
+holding it open),
 and nothing is remembered between reads. `kotorun` bounds each run by
 `kotorun.Timeout` (3 seconds), within the one 3-second deadline of the
 read, and kills koto's process group when it's cut short. koto runs on its local session backend
