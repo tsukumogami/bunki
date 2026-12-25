@@ -68,3 +68,4 @@ export interface LintOptions {
 
 export function lintCss(file: string, source: string, options: LintOptions): { problems: string[]; used: Set<number> };
 export function lintSheets(sheets: { file: string; text: string }[], options: LintOptions): string[];
+export function lintType(sheets: { file: string; text: string }[], tokensSource: string, tokensFile: string): string[];

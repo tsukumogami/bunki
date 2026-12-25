@@ -5,7 +5,7 @@ main screens. It's what the page and the desktop window should look like.
 Whoever styles bunki's page, or adds a screen to it, starts here.
 
 Open `index.html` in a browser. It's one self-contained page with inline CSS
-and SVG. The only thing it fetches is three fonts from Google Fonts; offline
+and SVG. The only thing it fetches is two fonts from Google Fonts; offline
 it falls back to system faces and everything else still draws. The packaged
 app must bundle the fonts rather than fetch them, since bunki-core's page
 makes no outside requests.
@@ -53,12 +53,21 @@ are everything else.
 
 A red square is kept for refusals and errors, never for a session's mark.
 
-**Type.** Shippori Mincho B1 for the wordmark and session titles, Zen Kaku
-Gothic New for the interface, M PLUS 1 Code for machine values. All three
-are open-licensed and draw Japanese and Latin together. The scale is on the
-page, as are spacing (4, 8, 12, 16, 24, 32, 48) and radius (4, 8, 12).
+**Type.** The computer's own typeface for every word a person reads, Shippori
+Mincho B1 for the wordmark alone, and M PLUS 1 Code for machine values. The
+two bundled faces are open-licensed. The scale is on the page, as are spacing
+(4, 8, 12, 16, 24, 32, 48) and radius (4, 8, 12). No text is smaller than 12
+pixels.
 
-**Colour tokens.** Light and dark, each about forty named tokens with hex
+**Answers.** Every button and row changes its fill under the pointer and again
+while it's pressed, and nothing else about it changes. Each surface has its own
+pair of fills (`--main-hover` and `--main-press`, `--rail-hover` and
+`--rail-press`), and so do each filled button and the rail's selected row
+(`--rail-selected-hover` and `--rail-selected-press`), which still reads as
+selected then. A link in running text takes no fill: its underline thickens
+under the pointer, and it turns to the text's ink while it's pressed.
+
+**Colour tokens.** Light and dark, each about fifty named tokens with hex
 values, listed at the bottom of `index.html` in the `T` object and as CSS
 custom properties at its top. The page computes every pair's contrast in
 the browser and shows the table: text pairs need 4.5:1 (WCAG AA), marks

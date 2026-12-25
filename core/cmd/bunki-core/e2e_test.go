@@ -152,12 +152,10 @@ func TestEndToEnd(t *testing.T) {
 				fonts[f[1]] = true
 			}
 		}
-		// Seven files, so a stylesheet that names its fonts another way fails
-		// here instead of leaving the loop above with nothing to check. Counted
-		// as distinct files: the interface face borrows two code files for the
-		// characters it draws with no width, so they're named twice.
-		if len(fonts) != 7 {
-			t.Errorf("the page's stylesheet names %d font files, want 7", len(fonts))
+		// Four files, so a stylesheet that names its fonts another way fails
+		// here instead of leaving the loop above with nothing to check.
+		if len(fonts) != 4 {
+			t.Errorf("the page's stylesheet names %d font files, want 4", len(fonts))
 		}
 		// The served page reads the step and draws its line; where the line
 		// sits, under the header, is checked by ui/test/steps.test.tsx,
