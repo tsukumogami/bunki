@@ -517,8 +517,18 @@ func (c *handClock) Advance(d time.Duration) {
 	}
 }
 
+// run has a clock that stood still move by itself from now on.
+func (c *handClock) run() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.still = false
+}
+
 func (c *handClock) Sleep(ctx context.Context, d time.Duration) error {
-	if c.still {
+	c.mu.Lock()
+	still := c.still
+	c.mu.Unlock()
+	if still {
 		return realClock{}.Sleep(ctx, 10*time.Millisecond)
 	}
 	c.Advance(d)

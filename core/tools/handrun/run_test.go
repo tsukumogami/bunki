@@ -562,6 +562,50 @@ func TestRun(t *testing.T) {
 		}
 	})
 
+	// The wait for the program is cut short so that the last cleanup, and what
+	// follows it, end by themselves: none begins at 8:40 or later.
+	t.Run("a step that never finishes, and a program that never lets go", func(t *testing.T) {
+		b := withCore(t)
+		clock := newHandClock()
+		clock.still = true
+		b.clock = clock
+		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
+		b.answer("cleanup.exit.txt", "1")
+		b.lim.reply = time.Hour
+		b.play(&standIn{takes: func(*standIn, string) bool { return true }}) // it never replies
+		code := make(chan int, 1)
+		go func() { code <- b.run(context.Background()) }()
+		waitFor(t, "the first message", func() bool { return len(b.verbs("retask")) > 0 })
+		clock.Advance(7*time.Minute - time.Second)
+		clock.run()
+		if got := <-code; got != 2 {
+			t.Errorf("exit %d, want 2", got)
+		}
+		b.onlyOurs()
+		b.quietOnceStopped()
+		if s, c := len(b.verbs("stop")), len(b.verbs("cleanup")); s != 1 || c != 10 {
+			t.Errorf("niwa was asked to stop %d times and clean up %d times, want 1 and 10", s, c)
+		}
+		// The last try is the last thing before the record.
+		if line := lineOf(b.record(), "- date: "); line != "- date: 2027-01-12T09:08:30Z" {
+			t.Errorf("the record says %q", line)
+		}
+		if line := lineOf(b.record(), "- remove-a-session: "); line != "- remove-a-session: fail ("+string(stillInUse)+")" {
+			t.Errorf("the record says %q; it printed:\n%s", line, b.out)
+		}
+		out := b.out.String()
+		for _, want := range []string{"trying again for up to 1m40s\n", "in the way, in niwa's words: instance-in-use\n", "still using its instance: node\n",
+			"couldn't confirm that session " + sessionID + " was removed: " + string(stillInUse), "the session may still be there: the removal wasn't confirmed",
+			"in its workspace: niwa cleanup -- " + sessionID + "\n"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("it doesn't say %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "didn't finish in the time kept for it") {
+			t.Errorf("a cleanup was cut off:\n%s", out)
+		}
+	})
+
 	// bunki's own start and this command's have to stay the same but for the
 	// two things named here.
 	t.Run("the dispatch is bunki's own", func(t *testing.T) {
