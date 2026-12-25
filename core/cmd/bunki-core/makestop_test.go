@@ -151,14 +151,14 @@ func TestQuitDuringARetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	niwa := t.TempDir()
-	// Its sleep starts before the handler is set, and the clean-up kills it
-	// first, for the reasons slowCleanup gives.
+	// Its order, its kill and its loop have the reasons slowCleanup gives.
 	script := `#!/bin/sh
 if [ "$1 $2" != "workspace retry" ]; then exec '` + filepath.Join(l.NiwaDir, "niwa") + `' "$@"; fi
 /bin/sleep 60 &
 trap 'kill -KILL $! 2>/dev/null; /bin/sleep 3; echo done > "` + niwa + `/cleaned"; exit 1' TERM
 echo $$ > '` + niwa + `/retrying'
-wait
+# Not a wait: a SIGTERM that lands around one can go untaken or crash the shell.
+while :; do /bin/sleep 0.05; done
 `
 	if err := os.WriteFile(filepath.Join(niwa, "niwa"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)

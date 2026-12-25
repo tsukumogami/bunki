@@ -102,7 +102,8 @@ func TestEndingNiwa(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.what, func(t *testing.T) {
 			pids := filepath.Join(t.TempDir(), "pids")
-			dir := fakeNiwa(t, c.start+"\necho '{}'\necho \"$$ $!\" > '"+pids+"'\nwait\n")
+			// The loop isn't a wait: a SIGTERM that lands around one can go untaken or crash the shell.
+			dir := fakeNiwa(t, c.start+"\necho '{}'\necho \"$$ $!\" > '"+pids+"'\nwhile :; do /bin/sleep 0.05; done\n")
 			name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()

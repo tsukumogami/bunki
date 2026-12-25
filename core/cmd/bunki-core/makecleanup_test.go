@@ -20,10 +20,13 @@ import (
 // and cleaned once the clean-up is done, which a SIGKILL before then
 // prevents. Everything but a make goes to l's fake niwa.
 //
-// The sleep the make waits for starts before the handler is set: a child
-// forked with one set loses a SIGTERM that lands before its exec, and would
-// then hold niwa's output until the grace is up. The clean-up kills the sleep
-// first all the same, so one that ignores SIGTERM doesn't hold it either.
+// The long sleep, standing in for git, starts before the handler is set: a
+// child forked with one set loses a SIGTERM that lands before its exec, and
+// would then hold niwa's output until the grace is up. The clean-up kills it
+// first all the same, so one that ignores SIGTERM doesn't hold it either. The
+// script then loops over short sleeps: in macOS's bash 3.2 a signal that lands
+// around a wait can go untaken until the child ends, or crash the shell. A
+// short sleep that misses the signal delays the handler by its length at most.
 func slowCleanup(t *testing.T, l fixture.Layout, cleanup string) (dir string) {
 	t.Helper()
 	dir = t.TempDir()
@@ -32,7 +35,8 @@ if [ "$1 $2" != "workspace make" ]; then exec '` + filepath.Join(l.NiwaDir, "niw
 /bin/sleep 60 &
 trap 'kill -KILL $! 2>/dev/null; /bin/sleep ` + cleanup + `; echo done > "` + dir + `/cleaned"; exit 1' TERM
 echo $$ > '` + dir + `/making'
-wait
+# Not a wait: a SIGTERM that lands around one can go untaken or crash the shell.
+while :; do /bin/sleep 0.05; done
 `
 	if err := os.WriteFile(filepath.Join(dir, "niwa"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
