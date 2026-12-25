@@ -43,9 +43,9 @@ neither documented nor measured;
 these is so. `core/internal/permreq` holds
 one request per session, matched to a listed task by session id, and shows
 it as the conversation document's `card`. The match (`Server.TaskForSession`
-in `core/internal/api/changes.go`) looks in the last task-list read that gave
-a list while it's at most `RecentList` old, and only when the session isn't
-there, one started since, in one fresh read, so a request is held without
+in `core/internal/api/changes.go`) looks in the last listing that worked,
+however old, and only when the session isn't
+there, one started since, in one fresh one, so a request is held without
 waiting for a whole niwa listing. The table counts every change to the set
 it holds (`Table.Changes`: a request or a question held, and one ended however
 it ends, answered, declined, replaced, dropped or closed by readings), and `GET

@@ -144,7 +144,7 @@ func heldServer() (*source, http.Handler, chan struct{}) {
 	src := &source{hold: make(chan struct{}), started: make(chan struct{})}
 	srv := testServer(nil, src, &conversations{}, nil)
 	joined := make(chan struct{})
-	srv.joined = func() { joined <- struct{}{} }
+	srv.watch.Joined = func() { joined <- struct{}{} }
 	return src, srv.Handler(), joined
 }
 
@@ -767,6 +767,20 @@ func TestCanMessage(t *testing.T) {
 	s.NoteRefusal("d1", "transcript-gone")
 	if e := canMessage(t, h); e.CanMessage || e.MessageReason != "transcript-gone" {
 		t.Fatalf("a held delivery's transcript-gone: %+v", e)
+	}
+
+	// The refusal was about the session the message went to. Once niwa lists
+	// the task with another, as after a resume in a terminal, it can take
+	// messages again.
+	src := &changingSource{sessions: map[string]string{"d1": "s-old"}}
+	h = testServer(nil, src, &conversations{}, &messenger{answer: niwarun.Answer{Outcome: niwarun.Refused, Reason: "unknown-target"}}).Handler()
+	canMessage(t, h)
+	src.add("d1", "s-new")
+	if rec := send(t, h, "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"now"}`, own); rec.Code != 200 {
+		t.Fatalf("send %d %s", rec.Code, rec.Body.String())
+	}
+	if e := canMessage(t, h); !e.CanMessage || e.MessageReason != "" {
+		t.Fatalf("listed with another session since the refusal: %+v, want can_message true", e)
 	}
 }
 

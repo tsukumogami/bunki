@@ -38,9 +38,9 @@ type Retasker interface {
 type Deliverer struct {
 	Store *Store
 	Niwa  Retasker
-	// Tasks is the task list as niwa last reported it, up to
-	// api.RecentList ago, false when it couldn't be read. Each task's mark
-	// is read afresh, through Mark.
+	// Tasks is the task list as niwa last reported it, however long ago,
+	// false when it never has. Each task's mark is read afresh, through
+	// Mark.
 	Tasks func(ctx context.Context) ([]tasks.Task, bool)
 	// Mark marks one task, through the Marker the task list uses.
 	Mark func(t tasks.Task) string

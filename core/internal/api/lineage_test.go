@@ -17,7 +17,10 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 )
+
+const LineageSlots = watch.LineageSlots
 
 // listing is a task source that reports the sessions it holds. failing makes
 // it report none, a problem and an unread list, as a niwa run that failed
@@ -388,7 +391,7 @@ func TestLineageSharedRead(t *testing.T) {
 	n.set("/ws/alpha", lineageOut("s-b", "s-a"))
 	srv, _ := lineageServer(n, session("/ws/alpha", "", "s-a"), session("/ws/alpha", "", "s-b"))
 	joined := make(chan struct{})
-	srv.lineageReads.joined = func() { joined <- struct{}{} }
+	srv.watch.LineageJoined = func() { joined <- struct{}{} }
 	h := srv.Handler()
 
 	first, leave := context.WithCancel(context.Background())
@@ -436,7 +439,7 @@ func TestLineageSlots(t *testing.T) {
 		sessions = append(sessions, session(root, "", "s-a-"+root[4:]), session(root, "", "s-b-"+root[4:]))
 	}
 	srv, _ := lineageServer(n, sessions...)
-	srv.lineageReads.limit = time.Second
+	srv.watch.LineageLimit = time.Second
 	h := srv.Handler()
 
 	answers := map[string]chan *httptest.ResponseRecorder{}

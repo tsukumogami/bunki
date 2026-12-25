@@ -929,6 +929,18 @@ func callCount(t *testing.T, l fixture.Layout) int {
 	return strings.Count(string(data), "\n")
 }
 
+// waitStartReads waits until niwa has begun the last of the reads bunki-core
+// makes by itself as it starts: a listing and, once that has named the fixture's
+// one workspace, its lineage. After them bunki-core runs niwa only when asked, on
+// a sign that something changed, or a minute later, so a test can count runs from
+// here.
+func waitStartReads(t *testing.T, l fixture.Layout) {
+	t.Helper()
+	waitFor(t, "the reads at start", time.Now(), 20*time.Second, func() bool {
+		return len(lineageCalls(t, l)) > 0
+	})
+}
+
 // TestMakeForm posts each case the form refuses and checks that the core
 // answers the field and its sentence, makes no directory, and runs no niwa
 // at all.
@@ -948,6 +960,7 @@ func TestMakeForm(t *testing.T) {
 	acting := map[string]string{guard.CredentialHeader: cred, "Origin": s.origin}
 	repos := []string{"https://example.test/api.git"}
 	many := slices.Repeat([]string{"https://example.test/r.git"}, 21)
+	waitStartReads(t, l)
 	before := callCount(t, l)
 
 	for _, c := range []struct {

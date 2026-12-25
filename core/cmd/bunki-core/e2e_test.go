@@ -567,7 +567,7 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var calls, retasks, interrupts, dispatches, makes, retries, lineages, cleanups int
+		var calls, retasks, interrupts, dispatches, makes, retries, lineages, beforeStart, cleanups int
 		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 			var c fixture.Call
 			if err := json.Unmarshal([]byte(line), &c); err != nil {
@@ -585,6 +585,7 @@ func TestEndToEnd(t *testing.T) {
 				interrupts++
 			} else if len(c.Args) > 0 && c.Args[0] == "dispatch" {
 				dispatches++
+				beforeStart = lineages
 				if !sameDir(t, c.Dir, l.Workspace) {
 					t.Errorf("dispatch ran in %s, want %s", c.Dir, l.Workspace)
 				}
@@ -641,13 +642,13 @@ func TestEndToEnd(t *testing.T) {
 		if calls < 4 || retasks != 4 || interrupts != 1 || dispatches != 1 || makes != 3 || retries != 1 {
 			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts, %d dispatches, %d makes and %d retries, want at least 4, 4 retasks, 3 makes and 1 of the others", calls, retasks, interrupts, dispatches, makes, retries)
 		}
-		if lineages != 1 {
-			t.Fatalf("niwa listed the workspace's lineage %d times, want once, for the script's read", lineages)
+		if err := fixture.CheckLineages(beforeStart, lineages-beforeStart); err != nil {
+			t.Fatal(err)
 		}
 		if cleanups != fixture.ScriptCleanups {
 			t.Fatalf("niwa ran %d cleanups, want %d", cleanups, fixture.ScriptCleanups)
 		}
-		t.Logf("niwa listed the workspace's lineage once, from the workspace's folder")
+		t.Logf("niwa listed the workspace's lineage %d times before the start and %d after, each from the workspace's folder", beforeStart, lineages-beforeStart)
 		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask four times (sent now, delivered when held, Decline and send on a card without --interrupt, and delivered from behind a card), retask --interrupt once, dispatch once, workspace make three times (the script's and one per line order), workspace retry once and cleanup twice (one session removed, one refused), each in the workspace's folder", calls)
 		entries, err := os.ReadDir(l.DataDir())
 		if err != nil {
@@ -1405,8 +1406,9 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 		t.Fatalf("exchange = %d %s", status, body)
 	}
 
-	// niwa hangs from here on, past the version probe the core ran at start.
-	// Only a run logged after this point counts.
+	// niwa hangs from here on, past the version probe and the reads the core
+	// ran at start. Only a run logged after this point counts.
+	waitStartReads(t, l)
 	logged := func() []string {
 		data, err := os.ReadFile(l.CallsLog())
 		if err != nil {

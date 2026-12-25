@@ -289,8 +289,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// away, the standing time runs out, or bunki-core stops, which closes
 	// every one unanswered before the data directory is closed.
 	if hookLn != nil {
-		// A request is matched in the recent task-list read when it names
-		// the session, and in one fresh read when it doesn't, so a request
+		// A request is matched in the last listing that worked when that has
+		// the session, and in one fresh one when it doesn't, so a request
 		// is held, and its task marked Waiting, without waiting for a whole
 		// niwa listing first (bunki#121).
 		requests := permreq.New(server.TaskForSession, standingTime)
@@ -328,6 +328,20 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// niwa run in flight is cancelled, with its process group, the moment
 	// the core is told to stop.
 	srv := server.HTTPServer(ctx)
+
+	// The watch loop looks for signs that the sessions changed and runs
+	// niwa's listing and lineage reads on them, whether or not a page is
+	// open. Its niwa runs are the server's reads, so the wait for those
+	// covers them too.
+	watching := make(chan struct{})
+	go func() {
+		defer close(watching)
+		server.Watch(ctx)
+	}()
+	defer func() {
+		cancelRun()
+		<-watching
+	}()
 
 	// The delivery loop runs whether or not a page is open, and stops
 	// before the data directory is closed. It stops ticking when ctx ends,

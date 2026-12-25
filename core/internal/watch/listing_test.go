@@ -1,0 +1,565 @@
+package watch
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/store"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+)
+
+// Before niwa has answered, the store says bunki waits for it, and after, what
+// niwa listed.
+func TestFirstListing(t *testing.T) {
+	c := newClocked(t, listed("/ws:a", "/ws:b"))
+	release := c.niwa.hold()
+	defer release()
+	c.tick()
+	if l := c.listEntry(); !l.Waiting || l.OutOfDate != nil || len(l.Sessions) != 0 {
+		t.Errorf("before niwa's first answer the list reads %+v, want one that waits for niwa", l)
+	}
+	release()
+	c.settle()
+	if l := c.listEntry(); l.Waiting || l.OutOfDate != nil {
+		t.Errorf("after niwa's first answer the list reads %+v", l)
+	}
+	c.wantSessions("after niwa's first answer", "d-a", "d-b")
+}
+
+// A listing that fails keeps the sessions, says since when they're out of date
+// and why, and is tried again 5 seconds later, sign or no sign.
+func TestListingFails(t *testing.T) {
+	c := newClocked(t, listed("/ws:a"))
+	c.step(3*time.Second, false)
+	since := stamped(c.now())
+	c.niwa.set(func() { c.niwa.result = failing("the registry is locked") })
+	c.Sent()
+	c.tick()
+	c.settle()
+	outOfDate := func(when string) {
+		t.Helper()
+		l := c.listEntry()
+		if l.OutOfDate == nil || l.OutOfDate.Since != since || l.OutOfDate.Reason != "the registry is locked" {
+			t.Errorf("%s, the list is out of date: %+v, want since %s for the registry", when, l.OutOfDate, since)
+		}
+		c.wantSessions(when, "d-a")
+	}
+	outOfDate("after a listing failed")
+
+	c.Loop.mu.Lock()
+	c.list.signed = true
+	c.Loop.mu.Unlock()
+	c.jump(Tick)
+	c.step(5*time.Second-2*Tick, false)
+	if lists, _ := c.niwa.counts(""); lists != 2 {
+		t.Errorf("inside 5 seconds of a failure, %d listings ran, want 2", lists)
+	}
+	c.step(3*Tick, false)
+	if lists, _ := c.niwa.counts(""); lists != 3 {
+		t.Errorf("5 seconds after a failure, %d listings ran, want 3", lists)
+	}
+	outOfDate("after a second one failed")
+
+	c.niwa.set(func() { c.niwa.result = listed("/ws:b") })
+	c.step(5*time.Second+Tick, false)
+	if l := c.listEntry(); l.OutOfDate != nil {
+		t.Errorf("once niwa answered again, the list is out of date: %+v", l.OutOfDate)
+	}
+	c.wantSessions("once niwa answered again", "d-b")
+}
+
+// A listing that runs 10 seconds has failed, though it hasn't come back: the
+// next one starts 5 seconds later, and what the old one says counts for
+// nothing.
+func TestListingHangs(t *testing.T) {
+	c := newClocked(t, listed("/ws:a"))
+	c.step(3*time.Second, false)
+	c.niwa.set(func() { c.niwa.result = listed("/ws:late") })
+	c.niwa.hold()
+	c.Sent()
+	c.tick()
+	<-c.niwa.entered
+	c.jump(Tick)
+	c.step(10*time.Second-2*Tick, true)
+	if l := c.listEntry(); l.OutOfDate != nil {
+		t.Errorf("inside 10 seconds, the list is out of date: %+v", l.OutOfDate)
+	}
+	c.step(2*Tick, true)
+	if l := c.listEntry(); l.OutOfDate == nil || l.OutOfDate.Reason != "niwa didn't answer in 10 seconds" {
+		t.Errorf("after 10 seconds, the list is out of date: %+v", l.OutOfDate)
+	}
+	c.wantSessions("after 10 seconds", "d-a")
+
+	gate := c.niwa.gate
+	c.niwa.set(func() { c.niwa.gate, c.niwa.result = nil, listed("/ws:a", "/ws:b") })
+	c.step(5*time.Second+Tick, false)
+	if lists, _ := c.niwa.counts(""); lists != 3 {
+		t.Errorf("%d listings ran, want a third 5 seconds after the second was given up", lists)
+	}
+	if l := c.listEntry(); l.OutOfDate != nil {
+		t.Errorf("once niwa answered again, the list is out of date: %+v", l.OutOfDate)
+	}
+	close(gate)
+	if !c.WaitReads(context.Background()) {
+		t.Fatal("the listing that hung never ended")
+	}
+	c.wantSessions("after the listing that hung ended", "d-a", "d-b")
+}
+
+// A listing begun before niwa answered a start, a removal or a send is thrown
+// away and run again, whoever waits for it.
+func TestListingBegunTooEarly(t *testing.T) {
+	for name, act := range map[string]func(*clocked){
+		"a start":   func(c *clocked) { c.Started() },
+		"a send":    func(c *clocked) { c.Sent() },
+		"a removal": func(c *clocked) { c.RemovalEnded("d-b", niwarun.Removed) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newClocked(t, listed("/ws:a", "/ws:b"))
+			c.step(3*time.Second, false)
+			release := c.niwa.hold()
+			defer release()
+			got := make(chan *Listing, 1)
+			go func() { got <- c.List(context.Background()) }()
+			<-c.niwa.entered
+
+			c.niwa.set(func() { c.niwa.result = listed("/ws:a", "/ws:c") })
+			act(c)
+			release()
+			l := <-got
+			if s := l.Result.Sessions; len(s) != 2 || s[1].DispatchID != "d-c" {
+				t.Errorf("whoever waited got %+v, want what niwa lists since", s)
+			}
+			c.wantSessions("after the newer listing", "d-a", "d-c")
+			if lists, _ := c.niwa.counts(""); lists != 3 {
+				t.Errorf("%d listings ran, want 3", lists)
+			}
+		})
+	}
+}
+
+// A run of acts can't keep the list from ever being read: after two listings
+// thrown away the next one stands, but for a session removed meanwhile, and
+// another follows it.
+func TestListingUnderASteadyRunOfActs(t *testing.T) {
+	c := newClocked(t, listed("/ws:a", "/ws:b"))
+	c.niwa.hold()
+	for i := range maxThrown + 1 {
+		c.tick()
+		<-c.niwa.entered
+		if i == maxThrown {
+			break
+		}
+		gate := c.niwa.gate
+		c.niwa.set(func() { c.niwa.gate = make(chan struct{}) })
+		c.Sent()
+		close(gate)
+	}
+	c.RemovalEnded("d-b", niwarun.Removed)
+	gate := c.niwa.gate
+	c.niwa.set(func() { c.niwa.gate, c.niwa.result = nil, listed("/ws:a", "/ws:c") })
+	close(gate)
+	c.settle()
+	c.wantSessions("after the listing that stands", "d-a")
+	c.tick()
+	c.settle()
+	c.wantSessions("after the one that follows", "d-a", "d-c")
+}
+
+// A session niwa removed is gone from every lookup at once, and one niwa gave
+// no readable answer about isn't acted on until a listing has said.
+func TestRemovalEnds(t *testing.T) {
+	c := newClocked(t, listed("/ws:a", "/ws:b"))
+	c.step(3*time.Second, false)
+	c.niwa.set(func() { c.niwa.result = listed("/ws:b") })
+
+	c.RemovalEnded("d-a", niwarun.Removed)
+	if _, found := c.Session("d-a"); found != NotYet {
+		t.Errorf("a removed session is %v at once, want not listed yet", found)
+	}
+	c.wantSessions("right after a removal", "d-b")
+	if _, found := c.ForAct(context.Background(), "d-a"); found != NotListed {
+		t.Errorf("an act on a removed session finds it %v, want not listed", found)
+	}
+
+	c.RemovalEnded("d-b", niwarun.Refused)
+	if _, found := c.ForAct(context.Background(), "d-b"); found != Listed {
+		t.Errorf("an act on a session niwa wouldn't remove finds it %v, want listed", found)
+	}
+	if lists, _ := c.niwa.counts(""); lists != 2 {
+		t.Errorf("%d listings ran, want 2: a refusal needs none", lists)
+	}
+	c.niwa.set(func() { c.niwa.result = listed("/ws:") })
+	c.RemovalEnded("d-b", niwarun.Unreadable)
+	if _, found := c.ForAct(context.Background(), "d-b"); found != NotListed {
+		t.Errorf("an act on a session niwa may have removed finds it %v, want not listed", found)
+	}
+}
+
+// A session niwa may have removed isn't acted on while its workspace can't be
+// read either: a listing that says nothing of the session hasn't said it's
+// still there.
+func TestRemovalEndsWithItsWorkspaceUnread(t *testing.T) {
+	ctx := context.Background()
+	c := newClocked(t, listed("/one:a", "/one:b", "/two:c"))
+	c.List(ctx)
+	unread := listed("/two:c")
+	unread.Workspaces = append(unread.Workspaces, tasks.Workspace{Root: "/one", State: tasks.WorkspaceSessionsUnreadable})
+	c.niwa.set(func() { c.niwa.result = unread })
+	c.RemovalEnded("d-b", niwarun.Unreadable)
+	for range 2 {
+		if _, found := c.ForAct(ctx, "d-b"); found != NotListed {
+			t.Errorf("with its workspace unread, an act on a session niwa may have removed finds it %v, want not listed", found)
+		}
+		if _, found := c.BySession(ctx, "s-b"); found != NotListed {
+			t.Errorf("with its workspace unread, a permission request of a session niwa may have removed finds it %v, want not listed", found)
+		}
+	}
+	if _, found := c.ForAct(ctx, "d-a"); found != Listed {
+		t.Errorf("with its workspace unread, an act on another session finds it %v, want listed", found)
+	}
+	c.niwa.set(func() { c.niwa.result = listed("/one:a", "/one:b", "/two:c") })
+	if _, found := c.ForAct(ctx, "d-b"); found != Listed {
+		t.Errorf("once niwa lists it again, an act on the session finds it %v, want listed", found)
+	}
+
+	// One niwa said it removed stays out, whatever can't be read.
+	c.niwa.set(func() { c.niwa.result = unread })
+	c.RemovalEnded("d-b", niwarun.Removed)
+	if _, found := c.ForAct(ctx, "d-b"); found != NotListed {
+		t.Errorf("with its workspace unread, an act on a removed session finds it %v, want not listed", found)
+	}
+	c.wantSessions("with the removed session's workspace unread", "d-a", "d-c")
+}
+
+// The listing after one that was thrown away starts once niwa is gone, so they
+// never run side by side.
+func TestThrownAwayListingEndsFirst(t *testing.T) {
+	c := newClocked(t, listed("/ws:a"))
+	list, began := c.cfg.List, make(chan struct{}, 10)
+	c.cfg.List = func(ctx context.Context, roots tasks.Roots) tasks.SourceResult {
+		c.niwa.set(func() { c.niwa.running++; c.niwa.most = max(c.niwa.most, c.niwa.running) })
+		defer c.niwa.set(func() { c.niwa.running-- })
+		began <- struct{}{}
+		if len(began) > 1 {
+			return list(ctx, roots)
+		}
+		<-ctx.Done()
+		time.Sleep(50 * time.Millisecond)
+		return failing("niwa was stopped")
+	}
+	c.tick()
+	c.until("the first listing to begin", func() bool { return len(began) == 1 })
+	c.Sent()
+	c.tick()
+	c.settle()
+	c.wantSessions("after the second listing", "d-a")
+	c.niwa.mu.Lock()
+	defer c.niwa.mu.Unlock()
+	// The one that answers is counted twice, by this test and by the fake.
+	if c.niwa.most != 2 {
+		t.Errorf("the count of listings side by side reached %d, want 2", c.niwa.most)
+	}
+}
+
+// Listings that never come back don't pile up: past maxStuck no further one is
+// started, the list says why, and one that comes back makes room again.
+func TestStuckListingsDontPileUp(t *testing.T) {
+	c := newClocked(t, listed("/ws:a"))
+	c.step(3*time.Second, false)
+	release := c.niwa.hold()
+	defer release()
+	c.Sent()
+	for range 3 * maxStuck {
+		c.Loop.mu.Lock()
+		if c.list.leaving != nil {
+			// As if the time a run waits for the one before had passed.
+			c.list.leaving.told = time.Time{}
+		}
+		c.Loop.mu.Unlock()
+		before, _ := c.niwa.counts("")
+		c.tick()
+		began := false
+		c.until("a listing to begin or to be refused", func() bool {
+			lists, _ := c.niwa.counts("")
+			c.Loop.mu.Lock()
+			defer c.Loop.mu.Unlock()
+			began = lists > before
+			return began || c.list.running == nil
+		})
+		if began {
+			c.Loop.mu.Lock()
+			c.list.giveUp("niwa didn't answer in 10 seconds")
+			c.Loop.mu.Unlock()
+		}
+		c.jump(5 * time.Second)
+	}
+	if lists, _ := c.niwa.counts(""); lists != 1+maxStuck {
+		t.Errorf("%d listings ran with none coming back, want %d after the first", lists, maxStuck)
+	}
+	if l := c.listEntry(); l.OutOfDate == nil || l.OutOfDate.Reason != stuck {
+		t.Errorf("with every listing stuck, the list is out of date: %+v", l.OutOfDate)
+	}
+	c.wantSessions("with every listing stuck", "d-a")
+	release()
+	if !c.WaitReads(context.Background()) {
+		t.Fatal("the stuck listings never ended")
+	}
+	c.List(context.Background())
+	if l := c.listEntry(); l.OutOfDate != nil {
+		t.Errorf("once the stuck listings came back, the list is out of date: %+v", l.OutOfDate)
+	}
+}
+
+// Every way a lookup can end.
+func TestFound(t *testing.T) {
+	ctx := context.Background()
+	c := newClocked(t, listed("/ws:a"))
+	want := func(when, id string, want Found) {
+		t.Helper()
+		if task, found := c.Session(id); found != want || (found == Listed) != (task.Entry.ID == id) {
+			t.Errorf("%s, %s is %v, want %v", when, id, found, want)
+		}
+	}
+	want("before niwa answered", "d-a", NotYet)
+	c.List(ctx)
+	want("once listed", "d-a", Listed)
+	want("once listed", "d-b", NotListed)
+	c.Started()
+	want("after a start", "d-a", Listed)
+	want("after a start", "d-b", NotYet)
+	c.niwa.set(func() { c.niwa.result = failing("no") })
+	c.List(ctx)
+	want("after a failure", "d-a", Listed)
+	want("after a failure", "d-b", ListingFailed)
+	if _, found := c.ForAct(ctx, "d-b"); found != ListingFailed {
+		t.Errorf("an act after a failure ends %v, want the listing failed", found)
+	}
+	ended, end := context.WithCancel(ctx)
+	end()
+	release := c.niwa.hold()
+	defer release()
+	if _, found := c.ForAct(ended, "d-b"); found != NotYet {
+		t.Errorf("an act whose request ended finds %v, want not listed yet", found)
+	}
+}
+
+// With niwa hanging, a lookup of a session bunki knows doesn't wait, however
+// old what it knows is.
+func TestKnownSessionDoesntWait(t *testing.T) {
+	c := newClocked(t, listed("/ws:a"))
+	c.step(3*time.Second, false)
+	c.jump(time.Hour)
+	release := c.niwa.hold()
+	defer release()
+	c.Sent()
+	c.tick()
+	<-c.niwa.entered
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if _, found := c.ForAct(ctx, "d-a"); found != Listed {
+		t.Errorf("a send with niwa hanging finds its session %v, want listed", found)
+	}
+	if _, found := c.BySession(ctx, "s-a"); found != Listed {
+		t.Errorf("a permission request with niwa hanging finds its session %v, want listed", found)
+	}
+	if ts, ok := c.Tasks(ctx); !ok || len(ts) != 1 {
+		t.Errorf("a loop with niwa hanging gets %d sessions and %v, want 1", len(ts), ok)
+	}
+}
+
+// Ten acts on sessions niwa doesn't list set off one listing between them, and
+// a listing that had begun before an act isn't taken as the last word.
+func TestMisses(t *testing.T) {
+	ctx := context.Background()
+	c := newClocked(t, listed("/ws:a"))
+	c.List(ctx)
+	joined := make(chan struct{}, 20)
+	c.Joined = func() { joined <- struct{}{} }
+	release := c.niwa.hold()
+	found := make(chan Found, 10)
+	miss := func(id string) {
+		_, f := c.ForAct(ctx, id)
+		found <- f
+	}
+	go miss("d-x")
+	<-c.niwa.entered
+	for range 9 {
+		go miss("d-x")
+		<-joined
+	}
+	release()
+	for range 10 {
+		if f := <-found; f != NotListed {
+			t.Errorf("an act on no session ends %v, want not listed", f)
+		}
+	}
+	if lists, _ := c.niwa.counts(""); lists != 2 {
+		t.Errorf("ten misses at once made it %d listings, want 2", lists)
+	}
+
+	// The page's own listing is under way, without the session just started.
+	release = c.niwa.hold()
+	go c.List(ctx)
+	<-c.niwa.entered
+	c.niwa.set(func() { c.niwa.result = listed("/ws:a", "/ws:new") })
+	go miss("d-new")
+	<-joined
+	release()
+	if f := <-found; f != Listed {
+		t.Errorf("an act on a session started a moment ago ends %v, want listed", f)
+	}
+	if lists, _ := c.niwa.counts(""); lists != 4 {
+		t.Errorf("%d listings ran, want 4", lists)
+	}
+}
+
+// A loop that looks every second for a session niwa doesn't list sets off one
+// listing in 30 seconds.
+func TestWant(t *testing.T) {
+	c := newClocked(t, listed("/ws:a"))
+	c.step(10*time.Second, false)
+	for range 30 {
+		c.Tasks(context.Background())
+		c.Want([]string{"d-a", "d-x"})
+		c.step(time.Second, false)
+	}
+	if lists, _ := c.niwa.counts(""); lists != 2 {
+		t.Errorf("30 seconds of looking for a missing session made it %d listings, want 2", lists)
+	}
+	c.Want(nil)
+	c.Want([]string{"d-x"})
+	c.step(time.Second, false)
+	if lists, _ := c.niwa.counts(""); lists != 3 {
+		t.Errorf("wanted anew, the session made it %d listings, want 3", lists)
+	}
+}
+
+// Listings run one at a time, and one only a sign asks for starts at least 2
+// seconds after the one before ended.
+func TestOneListingAtATime(t *testing.T) {
+	c := newClocked(t, listed("/ws:a"))
+	c.tick()
+	c.settle()
+	c.Loop.mu.Lock()
+	c.list.signed = true
+	c.Loop.mu.Unlock()
+	c.jump(Tick)
+	c.step(2*time.Second-2*Tick, false)
+	if lists, _ := c.niwa.counts(""); lists != 1 {
+		t.Fatalf("inside 2 seconds of a listing, a sign made it %d, want 1", lists)
+	}
+	release := c.niwa.hold()
+	defer release()
+	c.step(2*Tick, true)
+	<-c.niwa.entered
+	joined := make(chan struct{}, 5)
+	c.Joined = func() { joined <- struct{}{} }
+	for range 5 {
+		go c.List(context.Background())
+	}
+	for range 5 {
+		<-joined
+	}
+	c.step(5*time.Second, true)
+	release()
+	c.settle()
+	c.niwa.mu.Lock()
+	defer c.niwa.mu.Unlock()
+	if c.niwa.most != 1 || c.niwa.lists != 2 {
+		t.Errorf("%d listings ran, %d at once, want 2, one at a time", c.niwa.lists, c.niwa.most)
+	}
+}
+
+// A workspace niwa can't read keeps its sessions as last listed, and is said to
+// be out of date by itself, while the others go on.
+func TestUnreadWorkspace(t *testing.T) {
+	for _, state := range []string{tasks.WorkspaceSessionsUnreadable, tasks.WorkspaceMidRefresh, tasks.WorkspaceRootUnreadable} {
+		c := newClocked(t, listed("/one:a", "/two:b"))
+		c.step(3*time.Second, false)
+		since := stamped(c.now())
+		res := listed("/two:c")
+		res.Workspaces = append(res.Workspaces, tasks.Workspace{Root: "/one", State: state})
+		c.niwa.set(func() { c.niwa.result = res })
+		c.List(context.Background())
+		c.jump(3 * time.Second)
+		c.List(context.Background())
+		c.wantSessions("with /one "+state, "d-a", "d-c")
+		stale := c.listEntry().StaleWorkspaces
+		if len(stale) != 1 || stale[0].Root != "/one" || stale[0].Since != since || stale[0].Reason == "" {
+			t.Errorf("with /one %s, the workspaces out of date are %+v, want /one since %s", state, stale, since)
+		}
+		c.niwa.set(func() { c.niwa.result = listed("/one:", "/two:c") })
+		c.List(context.Background())
+		c.wantSessions("once /one reads again", "d-c")
+		if stale := c.listEntry().StaleWorkspaces; len(stale) != 0 {
+			t.Errorf("once /one reads again, the workspaces out of date are %+v", stale)
+		}
+	}
+}
+
+// A Loop held to one workspace has nothing of another's in the store.
+func TestScopeOfOne(t *testing.T) {
+	one, two := workspace(t), workspace(t)
+	res := listed(one+":a", one+":b", two+":c")
+	res.Workspaces = append(res.Workspaces, tasks.Workspace{Root: two + "/broken", State: tasks.WorkspaceSessionsUnreadable})
+	res.Problems = []tasks.Problem{{Subject: two + "/broken", Error: "unreadable", Workspace: true}}
+	c := newClocked(t, res, one)
+	c.niwa.links = map[string][]string{one: {"s-b", "s-a"}, two: {"s-c", "s-a"}}
+	c.SetLineage(c.niwa.lineage)
+	c.step(10*time.Second, false)
+	c.wantSessions("held to one workspace", "d-a", "d-b")
+	if l := c.listEntry(); len(l.Problems) != 0 || len(l.StaleWorkspaces) != 0 {
+		t.Errorf("held to one workspace, the list tells of another's trouble: %+v", l)
+	}
+	for _, key := range []store.Key{store.SessionKey("d-c"), store.LineageKey(two)} {
+		if _, ok := c.store.Get(key); ok {
+			t.Errorf("held to one workspace, the store holds %s", key)
+		}
+	}
+	if _, trees := c.niwa.counts(two); trees != 0 {
+		t.Errorf("held to one workspace, the other's lineage was read %d times", trees)
+	}
+	if _, looked := c.places[two]; looked {
+		t.Error("held to one workspace, the other's folder was looked at")
+	}
+}
+
+// The workspaces are named with what niwa says of each, and there are none to
+// go by before niwa has answered.
+func TestWorkspaces(t *testing.T) {
+	c := newClocked(t, listed("/one:a", "/two:"))
+	if ws, ok := c.Workspaces(); ok || len(ws) != 0 {
+		t.Errorf("before niwa answered, the workspaces are %+v, %v", ws, ok)
+	}
+	c.List(context.Background())
+	want := []tasks.Workspace{{Root: "/one", State: "ok"}, {Root: "/two", State: "ok"}}
+	if ws, ok := c.Workspaces(); !ok || !slices.Equal(ws, want) {
+		t.Errorf("the workspaces are %+v, %v, want %+v", ws, ok, want)
+	}
+	c.niwa.set(func() { c.niwa.result = tasks.SourceResult{Mode: tasks.ModeRecords} })
+	c.List(context.Background())
+	if ws, ok := c.Workspaces(); ok {
+		t.Errorf("a niwa too old to list names %+v", ws)
+	}
+}
+
+// A listing that panics fails like any other.
+func TestListingPanics(t *testing.T) {
+	c := newClocked(t, listed("/ws:a"))
+	c.List(context.Background())
+	list := c.cfg.List
+	c.cfg.List = func(context.Context, tasks.Roots) tasks.SourceResult { panic("the source failed") }
+	l := c.List(context.Background())
+	if !l.Result.Unread || len(l.Result.Problems) != 1 || l.Result.Problems[0].Subject != "bunki-core" {
+		t.Errorf("a listing that panicked gave %+v", l.Result)
+	}
+	c.wantSessions("after a listing panicked", "d-a")
+	c.cfg.List = list
+	if l := c.List(context.Background()); l.Result.Unread {
+		t.Errorf("the listing after one that panicked gave %+v", l.Result)
+	}
+}

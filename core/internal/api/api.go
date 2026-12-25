@@ -2,14 +2,11 @@
 // on loopback. Every request passes the guard first (core/internal/guard):
 // the Host must be the printed address, every /api/ request but the start-code
 // exchange needs the credential, and a request that changes something needs
-// the page's exact Origin. Every answer carries the security headers. Requests
-// in flight at the same time share one task-list read, so a request that
-// joins a read already running can get a result up to about one niwa run
-// old. The task list itself, and a request that acts on a task, start a read
-// when none is running; a request that only looks a task up takes the last
-// list instead, while it's at most RecentList old, so the page's refresh sets
-// how often niwa lists sessions and its other requests add nothing to it.
-// That list is all the server keeps once a read is done.
+// the page's exact Origin. Every answer carries the security headers. niwa's
+// session list is read by package watch, one listing at a time: requests that
+// need a new one share it, a request that only looks a task up takes the last
+// one while it's at most RecentList old, and a message or a removal goes ahead
+// on what's known of its session, however old.
 package api
 
 import (
@@ -32,9 +29,11 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
 	"github.com/tsukumogami/bunki/core/internal/steps"
+	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
 	"github.com/tsukumogami/bunki/core/internal/waits"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
 // ConversationSlots is how many conversation requests may be in flight at
@@ -80,8 +79,6 @@ type Marker interface {
 type Server struct {
 	guard         *guard.Guard
 	messenger     Messenger
-	roots         []string
-	tasks         tasks.TaskSource
 	conversations ConversationSource
 	page          fs.FS
 	convSlots     chan struct{}
@@ -90,14 +87,9 @@ type Server struct {
 	// ends, every request and every task-list, steps and needs read in flight is
 	// cancelled, but for the niwa runs that start a task or send a message,
 	// which runs tracks and StopRuns ends. nil means the server never stops
-	// the reads. The task-list and lineage reads are counted in niwaReads,
-	// since nothing else waits for them; the koto reads are waited for by
-	// their sharedReads, through StopRuns.
+	// the reads. The task-list and lineage reads are waited for through
+	// WaitReads, and the koto reads by their sharedReads, through StopRuns.
 	life context.Context
-
-	// niwaReads counts the task-list and lineage reads in flight, so the
-	// shutdown can wait for their cancelled niwa runs to end (WaitReads).
-	niwaReads niwaReads
 
 	// runs tracks the niwa runs that start a task or send a message.
 	runs runs
@@ -188,63 +180,40 @@ type Server struct {
 	parent   string
 
 	// gone holds the tasks niwa said can't take messages any more, each
-	// with the reason word it gave (see NoteRefusal). It's kept in memory
+	// with what it said (see noteRefusal). It's kept in memory
 	// only, so the data directory holds nothing but the held messages; a
 	// restart offers the message box again, and the next send finds out.
 	goneMu sync.Mutex
-	gone   map[string]string
+	gone   map[string]goneSession
 
 	// remover removes a session through niwa; without one, every removal
 	// answers unreadable and niwa isn't run.
 	remover Remover
 
-	// mu guards reading, the task-list read in flight or nil when there's
-	// none, recent and recentAt, the last task-list read that gave a list
-	// and when it finished (see recentRead), stale, whether niwa has started
-	// a session or taken a message since that read (see markStale), and
-	// removing, the ids of the tasks a removal runs for now.
+	// mu guards removing, the ids of the tasks a removal runs for now.
 	mu       sync.Mutex
-	reading  *taskRead
-	recent   *taskRead
-	recentAt time.Time
-	stale    bool
 	removing map[string]bool
 
-	// now is the clock recentRead ages a read by; time.Now unless a test
+	// watch asks niwa which sessions there are and who started whom, for
+	// itself and for every request, and keeps the last answers.
+	watch *watch.Loop
+
+	// now is the clock a listing's age is told by; time.Now unless a test
 	// sets it.
 	now func() time.Time
-
-	// joined, when set, is called each time a request joins a read already
-	// in flight. Only tests set it, to know a request is waiting.
-	joined func()
-
-	// lineageReads reads which session dispatched which, per workspace root
-	// (lineage.go).
-	lineageReads lineageReads
 
 	// presence takes the page's word on whether the owner is in a task;
 	// without it, every word is refused (presence.go).
 	presence Presence
 }
 
-// taskRead is one shared read of the task list: the roots are checked and the
-// source runs once, and every request waiting on the read gets the same
-// result. roots and result are set before done is closed and never after.
-type taskRead struct {
-	done   chan struct{}
-	roots  tasks.Roots
-	result tasks.SourceResult
-}
-
 // New returns a server guarded by g. roots are the workspace roots named with
 // --workspace-root, absolute; with none, every workspace niwa lists is shown.
 // page holds index.html and the assets/ directory.
 func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSource, m Messenger, page fs.FS) *Server {
-	return &Server{
+	s := &Server{
 		guard:         g,
 		messenger:     m,
-		roots:         roots,
-		tasks:         ts,
 		conversations: cs,
 		page:          page,
 		convSlots:     make(chan struct{}, ConversationSlots),
@@ -255,6 +224,17 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		modeReads:     newSharedReads(ModeSlots, pagedata.ModeDoc{Status: pagedata.ModeUnreadable}),
 		now:           time.Now,
 	}
+	s.watch = watch.New(watch.Config{
+		Roots: roots,
+		List: func(ctx context.Context, roots tasks.Roots) tasks.SourceResult {
+			return ts.Sessions(ctx, roots)
+		},
+		Store: store.New(),
+		// A test may set the server's clock later.
+		Now:  func() time.Time { return s.now() },
+		Made: s.lastMade,
+	})
+	return s
 }
 
 // SetMarks has the server mark each listed task through m.
@@ -273,6 +253,7 @@ func (s *Server) SetMarks(m Marker) {
 // which it would otherwise wait on past ShutdownLimit (see unusedConns).
 func (s *Server) HTTPServer(ctx context.Context) *http.Server {
 	s.life = ctx
+	s.watch.SetLife(ctx)
 	unused := &unusedConns{}
 	srv := &http.Server{
 		Handler:           s.Handler(),
@@ -433,7 +414,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, ok := s.findTask(w, r)
+	task, ok := s.findToAct(w, r)
 	if !ok {
 		return
 	}
@@ -492,10 +473,10 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	}
 	done()
 	if answer.Outcome != niwarun.Refused {
-		s.markStale()
+		s.watch.Sent()
 	}
 	if answer.Outcome == niwarun.Refused {
-		s.NoteRefusal(task.Entry.ID, answer.Reason)
+		s.noteRefusal(task.Entry.ID, task.Session.SessionID, answer.Reason)
 	}
 	if answer.Outcome == niwarun.Refused && answer.Reason == reasonBusy && s.held != nil {
 		s.hold(w, task, body.Text, &answer)
@@ -526,40 +507,55 @@ func (s *Server) markOf(task tasks.Task) string {
 	return read[0].Mark
 }
 
-// findTask finds the listed task the request's path names, for a request
-// that acts on it: a message, a removal or an answer. It looks in the read in
-// flight or a new one, never the recent read, so bunki acts on what niwa
-// lists now. It answers 404 itself when there's none, and nothing when the
-// request ended first.
+// noSuchSession is what a request gets that names a session niwa doesn't list.
+const noSuchSession = "no session with that id is listed"
+
+// findToAct finds the listed task the request's path names, for a message or a
+// removal. One bunki already knows is found at once, so a niwa that doesn't
+// answer holds up neither; one it doesn't know has one fresh listing first, and
+// so has one niwa may have removed. It answers 404 itself when there's none, a
+// listing that failed included, as it did before the watch loop, and nothing
+// when the request ended first.
+func (s *Server) findToAct(w http.ResponseWriter, r *http.Request) (tasks.Task, bool) {
+	t, found := s.watch.ForAct(r.Context(), r.PathValue("id"))
+	if found == watch.Listed {
+		return t, true
+	}
+	if r.Context().Err() == nil {
+		http.Error(w, noSuchSession, http.StatusNotFound)
+	}
+	return tasks.Task{}, false
+}
+
+// findTask is findToAct for an answer to a request, which waits for a new
+// listing.
 func (s *Server) findTask(w http.ResponseWriter, r *http.Request) (tasks.Task, bool) {
 	t, _, ok := s.findIn(w, r, s.sharedRead(r.Context()))
 	return t, ok
 }
 
-// findListed is findTask for a request that only reads something of the
-// task, which the page repeats every few seconds: it looks in lookupRead, so
+// findListed finds the listed task for a request that only reads something of
+// it, which the page repeats every few seconds: it looks in lookupRead, so
 // it starts no listing while the page's refresh keeps the list recent. It
 // also returns every task listed in the same read.
 func (s *Server) findListed(w http.ResponseWriter, r *http.Request) (tasks.Task, []tasks.Task, bool) {
 	return s.findIn(w, r, s.lookupRead(r.Context()))
 }
 
-// findIn finds the listed task the request's path names in read, waiting for
-// it to finish.
-func (s *Server) findIn(w http.ResponseWriter, r *http.Request, read *taskRead) (tasks.Task, []tasks.Task, bool) {
-	select {
-	case <-read.done:
-	case <-r.Context().Done():
+// findIn finds the listed task the request's path names in read, which is nil
+// when the request ended before the listing did.
+func (s *Server) findIn(w http.ResponseWriter, r *http.Request, read *watch.Listing) (tasks.Task, []tasks.Task, bool) {
+	found, _, _, ok := s.listFrom(r.Context(), read)
+	if !ok {
 		return tasks.Task{}, nil, false
 	}
-	found, _ := tasks.Shape(read.result, read.roots)
 	id := r.PathValue("id")
 	for _, t := range found {
 		if t.Entry.ID == id {
 			return t, found, true
 		}
 	}
-	http.Error(w, "no session with that id is listed", http.StatusNotFound)
+	http.Error(w, noSuchSession, http.StatusNotFound)
 	return tasks.Task{}, nil, false
 }
 
@@ -636,38 +632,53 @@ func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	s.addGone(&list)
+	s.addGone(&list, found)
 	s.addHeld(&list)
 	list.RequestsInTerminal = s.requestsInTerminal
 	writeJSON(w, list)
 }
 
-// NoteRefusal records niwa's refusal of a message to task id, a direct send
-// or a held delivery. A reason saying the task can't take messages any more
-// (refusal.Gone) makes the task list show it with can_message false from
-// then on; any other reason changes nothing.
+// goneSession is why niwa said a task can't take messages any more, and the
+// harness's id for its session then, empty when bunki didn't know it.
+type goneSession struct{ reason, session string }
+
+// NoteRefusal records niwa's refusal of a held message to task id.
 func (s *Server) NoteRefusal(id, reason string) {
+	task, _ := s.watch.Session(id)
+	s.noteRefusal(id, task.Session.SessionID, reason)
+}
+
+// noteRefusal records niwa's refusal of a message to task id, whose session the
+// harness knows by session. A reason saying the task can't take messages any
+// more (refusal.Gone) makes the task list show it with can_message false until
+// niwa lists it with another session id: a message goes ahead on the last
+// listing, so one sent just after a session was resumed elsewhere may have gone
+// to the id it had before. Any other reason changes nothing.
+func (s *Server) noteRefusal(id, session, reason string) {
 	if !refusal.Gone(reason) {
 		return
 	}
 	s.goneMu.Lock()
 	defer s.goneMu.Unlock()
 	if s.gone == nil {
-		s.gone = map[string]string{}
+		s.gone = map[string]goneSession{}
 	}
-	s.gone[id] = reason
+	s.gone[id] = goneSession{reason, session}
 }
 
-// addGone marks each listed task niwa said can't take messages.
-func (s *Server) addGone(list *pagedata.TaskList) {
+// addGone marks each listed task niwa said can't take messages. found are the
+// list's tasks, in its order.
+func (s *Server) addGone(list *pagedata.TaskList, found []tasks.Task) {
 	s.goneMu.Lock()
 	defer s.goneMu.Unlock()
-	for i := range list.Tasks {
-		if reason, ok := s.gone[list.Tasks[i].ID]; ok {
-			list.Tasks[i].CanMessage = false
-			list.Tasks[i].MessageReason = reason
-			list.Tasks[i].MessageSentence = refusal.Sentence(reason)
+	for i, t := range found {
+		gone, ok := s.gone[t.Entry.ID]
+		if !ok || gone.session != "" && gone.session != t.Session.SessionID {
+			continue
 		}
+		list.Tasks[i].CanMessage = false
+		list.Tasks[i].MessageReason = gone.reason
+		list.Tasks[i].MessageSentence = refusal.Sentence(gone.reason)
 	}
 }
 
@@ -717,181 +728,66 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	http.Error(w, "no session with that id is listed", http.StatusNotFound)
+	http.Error(w, noSuchSession, http.StatusNotFound)
 }
 
-// listFrom waits for read's result and shapes it. read is the shared read
-// (sharedRead), the recent one (recentRead) or whichever a lookup takes
-// (lookupRead). Roots are checked on every read, so a root created or removed
-// after start counts from the next one. unread is the read's
+// listFrom shapes a listing (sharedRead, recentRead, lookupRead). unread is its
 // SourceResult.Unread, for a caller that must tell a list that doesn't hold
-// something from a list that wasn't read. ok is false when ctx ends first;
-// the read goes on for the others waiting on it.
-func (s *Server) listFrom(ctx context.Context, read *taskRead) (found []tasks.Task, list pagedata.TaskList, unread, ok bool) {
-	select {
-	case <-read.done:
-	case <-ctx.Done():
+// something from a list that wasn't read. ok is false for no listing, which is
+// what a request that ended first gets.
+func (s *Server) listFrom(_ context.Context, read *watch.Listing) (found []tasks.Task, list pagedata.TaskList, unread, ok bool) {
+	if read == nil {
 		return nil, pagedata.TaskList{}, false, false
 	}
-	found, list = tasks.Shape(read.result, read.roots)
-	return found, list, read.result.Unread, true
+	found, list = tasks.Shape(read.Result, read.Roots)
+	return found, list, read.Result.Unread, true
 }
 
-// sharedRead returns the task-list read in flight, starting one when there's
-// none. The read runs apart from the request that starts it, under the
-// server's own context (or ctx without its cancellation when there's none),
-// so a starter whose client goes away doesn't end the read others wait on;
-// niwarun bounds each niwa run, and the server stopping cancels it. Once the read is
-// done it's cleared before done is closed, so a request arriving after that
-// starts a new read rather than getting an old result. A start, a delivered
-// message and a removal detach the read in flight when niwa answers
-// (dropReads, markStale), so a request after that answer doesn't join a read
-// that started before it.
-func (s *Server) sharedRead(ctx context.Context) *taskRead {
-	s.mu.Lock()
-	if read := s.reading; read != nil {
-		s.mu.Unlock()
-		if s.joined != nil {
-			s.joined()
-		}
-		return read
-	}
-	read := &taskRead{done: make(chan struct{})}
-	s.reading = read
-	s.mu.Unlock()
-	ctx = context.WithoutCancel(ctx)
-	if s.life != nil {
-		ctx = s.life
-	}
-	s.niwaReads.begin()
-	go func() {
-		defer s.niwaReads.end()
-		defer func() {
-			// net/http recovers a panic in a handler, but not in this
-			// goroutine, where it would stop the server. Every waiter gets
-			// a failed read instead, as a problem on the task list, and
-			// the next request starts a new read.
-			if recover() != nil {
-				read.result = readFailed()
-			}
-			// dropReads or markStale may have detached this read already
-			// and a newer one may be in flight; only this read is cleared.
-			// A read that gave a list becomes the recent one, unless it was
-			// detached; one that gave none ends the recent one, so no list
-			// outlives a failed read.
-			s.mu.Lock()
-			if s.reading == read {
-				s.reading = nil
-				if read.result.Unread {
-					s.recent = nil
-				} else {
-					s.recent = read
-					s.recentAt = s.now()
-					s.stale = false
-				}
-			} else if read.result.Unread {
-				s.recent = nil
-			}
-			s.mu.Unlock()
-			close(read.done)
-		}()
-		read.roots = tasks.ResolveRoots(s.roots)
-		read.result = s.tasks.Sessions(ctx, read.roots)
-	}()
-	return read
+// RecentList is how long a finished listing may stand in for a new one.
+const RecentList = watch.RecentList
+
+// sharedRead is a new listing, or the one under way unless niwa answered a
+// start, a send or a removal since it began. It's nil when ctx ended first;
+// the listing goes on for the others waiting on it.
+func (s *Server) sharedRead(ctx context.Context) *watch.Listing { return s.watch.List(ctx) }
+
+// recentRead is the listing a needs request and GET /api/tasks?recent=1 use:
+// the last one, while it's at most RecentList old and none has failed and niwa
+// has answered no removal since, whatever the answer. A needs request otherwise
+// waits for a whole niwa listing, seconds on a busy workspace, before koto even
+// starts, and the page can read only a few trees a cycle (bunki#178). A start
+// or a message doesn't end it: the sessions these two ask about are still
+// listed.
+func (s *Server) recentRead(ctx context.Context) *watch.Listing { return s.watch.Recent(ctx) }
+
+// lookupRead is the listing a request that looks one task up uses: the one
+// under way, else the recent one unless niwa has started a session or taken a
+// message since, else a new one. Were it a new one each time, the page's
+// lookups would keep niwa listing back to back (bunki#215).
+func (s *Server) lookupRead(ctx context.Context) *watch.Listing { return s.watch.Newest(ctx) }
+
+// markStale is told that niwa answered a start.
+func (s *Server) markStale() { s.watch.Started() }
+
+// Watch keeps the store right until ctx ends: it notices what changes about
+// the sessions niwa lists and runs niwa only then, or once a minute. Call it
+// once everything has been set.
+func (s *Server) Watch(ctx context.Context) {
+	s.watch.HarnessHome = s.starting.HarnessHome
+	s.watch.Run(ctx)
 }
 
-// RecentList is how long a finished task-list read may stand in for a new
-// one: twice the page's 5-second refresh. While a page is open its own
-// refresh replaces the list well before that, so a lookup sees the list the
-// page last drew and never starts a listing of its own, even when a refresh
-// runs a little late. With no page refreshing, a lookup's list is never older
-// than this.
-const RecentList = 10 * time.Second
-
-// recentRead is the task-list read a needs request, a permission hook's
-// lookup and GET /api/tasks?recent=1 use: the last read that gave a list,
-// while it's at most RecentList old and no read has failed and niwa has
-// answered no removal since, whatever the answer (dropReads), else the read in
-// flight or a new one (sharedRead). A needs request otherwise waits for a
-// whole niwa listing, seconds on a busy workspace, before koto even starts,
-// and the page can read only a few trees a cycle (bunki#178). A start or a
-// message doesn't end the recent read here (markStale): the sessions these
-// three ask about are still listed, and a permission request raised just after
-// either has to be held and marked without waiting for a listing. The started
-// session's own request finds no match and gets a new list (TaskForSession).
-func (s *Server) recentRead(ctx context.Context) *taskRead {
-	s.mu.Lock()
-	read := s.recentLocked()
-	s.mu.Unlock()
-	if read != nil {
-		return read
+// lastMade tells one ended workspace make from the next, since each may have
+// left another workspace for niwa to list. It's empty when none has ended.
+func (s *Server) lastMade() string {
+	if s.makes == nil {
+		return ""
 	}
-	return s.sharedRead(ctx)
-}
-
-// lookupRead is the task-list read a request that looks one task up uses, and
-// bunki-core's own loops: the read in flight, else the recent one unless niwa
-// has started a session or taken a message since (markStale), else a new one. It prefers the read
-// in flight, which is newer, so what a request made with the page's refresh
-// answers is as new as the list beside it. Before
-// this, each lookup that came just after a listing ended started another, and
-// the page's lookups kept niwa listing back to back (bunki#215).
-func (s *Server) lookupRead(ctx context.Context) *taskRead {
-	s.mu.Lock()
-	var read *taskRead
-	if s.reading == nil && !s.stale {
-		read = s.recentLocked()
+	last := s.makes.State().Last
+	if last == nil {
+		return ""
 	}
-	s.mu.Unlock()
-	if read != nil {
-		return read
-	}
-	return s.sharedRead(ctx)
-}
-
-// recentLocked is the last read that gave a list while it's at most
-// RecentList old, or nil. The caller holds mu.
-func (s *Server) recentLocked() *taskRead {
-	if s.recent != nil && s.now().Sub(s.recentAt) <= RecentList {
-		return s.recent
-	}
-	return nil
-}
-
-// dropReads makes the next request for the task list start a listing of its
-// own, once niwa has answered a removal, whatever the answer: the recent read
-// is forgotten and the read in flight, which began before niwa answered, is
-// detached. That read still answers the requests already waiting on it, and
-// sharedRead clears only its own read, so its finishing can't clear a newer
-// one.
-func (s *Server) dropReads() {
-	s.mu.Lock()
-	s.reading = nil
-	s.recent = nil
-	s.mu.Unlock()
-}
-
-// markStale is dropReads for a start, and for a message niwa didn't refuse,
-// sent from the page or held and delivered later. The started session isn't in
-// the last list, and niwa may have restarted a session to deliver a message,
-// so the next list request or lookup (lookupRead) starts a listing of its own;
-// but neither removes a session, so recentRead goes on using the last list.
-func (s *Server) markStale() {
-	s.mu.Lock()
-	s.reading = nil
-	s.stale = true
-	s.mu.Unlock()
-}
-
-// readFailed is the result of a read whose task source panicked. Like a niwa
-// run that fails, it's a task list with no sessions and one problem.
-func readFailed() tasks.SourceResult {
-	return tasks.SourceResult{
-		Mode:     tasks.ModeListing,
-		Problems: []tasks.Problem{{Subject: "bunki-core", Error: "reading the session list failed unexpectedly"}},
-		Unread:   true,
-	}
+	return last.ID + " " + last.Result
 }
 
 func take(slots chan struct{}) bool {
