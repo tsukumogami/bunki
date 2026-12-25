@@ -26,7 +26,9 @@ type sharedReads[A any] struct {
 	// The rest is for the needs reads (newNeedReads) and 0 for the others. A
 	// read that takes slow or longer outlives its requests, so its answer is
 	// kept: every request gets it for rest after the read ended, and the first
-	// one however late, up to keep; no new read of the key starts before that.
+	// one however late, up to keep; no new read of the key starts before that,
+	// and an answer given and rested is never given again, so an older answer
+	// never follows a newer one.
 	// A key that finds every slot taken waits in line, and its read starts by
 	// itself once a slot is free, so reads that are always slow can't keep
 	// another from ever running. One not asked for within keep leaves the
@@ -117,9 +119,6 @@ func (r *sharedReads[A]) get(life context.Context, key string, joined func(), re
 func (r *sharedReads[A]) start(l lined[A], waited bool) *sharedRead[A] {
 	life, key, read := l.life, l.key, l.read
 	r.running.Add(1)
-	// The key's last answer goes as its next read starts, so an older answer
-	// never follows a newer one.
-	delete(r.kept, key)
 	ctx := context.Background()
 	if life != nil {
 		ctx = life

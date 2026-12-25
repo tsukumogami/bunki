@@ -95,8 +95,10 @@ which the page takes as still reading, never as a failure. Its answer is kept
 anchor, and the first request gets it however late, up to `NeedsKept` (2
 minutes), after which it's dropped. The rest is over the page's longest cycle,
 so each open window or reload gets the answer; `NeedsKept` is for a browser
-that holds a hidden page's timers to one a minute. An anchor's kept answer goes
-as its next read starts, so an older answer never follows a newer one.
+that holds a hidden page's timers to one a minute. Once a
+kept answer has been given and its rest is over, it isn't served again, and
+the next read's answer replaces it, so an older answer never follows a newer
+one.
 
 A read that finds both slots taken also waits in line, once for each anchor,
 and core starts the first in line itself when a slot frees and keeps its
