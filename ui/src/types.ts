@@ -36,7 +36,10 @@ export type HeldState = "waiting" | "sending" | "delivered" | "returned";
 
 // Held is a task's held message. A delivered one carries the calls niwa
 // declined; a returned one niwa's reason, bunki's sentence and niwa's detail.
+// id names it to the request that takes it out, and is a new one once other
+// text joins a returned message.
 export interface Held {
+  id: string;
   state: HeldState;
   text: string;
   reason?: string;

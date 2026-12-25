@@ -3,6 +3,90 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "held_beside": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "held": {
+            "additionalProperties": false,
+            "properties": {
+              "created": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "declined": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "tool": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "tool"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "last_attempt": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "sentence": {
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "waiting",
+                  "sending",
+                  "delivered",
+                  "returned"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "created",
+              "declined",
+              "id",
+              "state",
+              "text"
+            ],
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "held",
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
     "held_elsewhere": {
       "items": {
         "additionalProperties": false,
@@ -36,6 +120,9 @@
               "detail": {
                 "type": "string"
               },
+              "id": {
+                "type": "string"
+              },
               "last_attempt": {
                 "format": "date-time",
                 "type": "string"
@@ -62,6 +149,7 @@
             "required": [
               "created",
               "declined",
+              "id",
               "state",
               "text"
             ],
@@ -187,6 +275,9 @@
               "detail": {
                 "type": "string"
               },
+              "id": {
+                "type": "string"
+              },
               "last_attempt": {
                 "format": "date-time",
                 "type": "string"
@@ -213,6 +304,7 @@
             "required": [
               "created",
               "declined",
+              "id",
               "state",
               "text"
             ],

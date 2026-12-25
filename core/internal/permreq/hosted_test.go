@@ -853,3 +853,14 @@ func TestRefusalWords(t *testing.T) {
 		}
 	}
 }
+
+// A line says when it ended to the millisecond, in UTC, as Table's do and as
+// the session's record writes its own times.
+func TestHostedLineTimes(t *testing.T) {
+	h := NewHosted(nil)
+	at := time.Date(2026, 1, 2, 5, 4, 5, 123_456_789, time.FixedZone("", 2*60*60))
+	h.Restore("d1", []Line{{ID: "r1", At: at}})
+	if got := h.Lines("d1")[0].Time; got != "2026-01-02T03:04:05.123Z" {
+		t.Errorf("the line's time is %s", got)
+	}
+}

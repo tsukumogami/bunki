@@ -235,7 +235,7 @@ test("a list read that runs past its timeout keeps the marks and Send, and only 
 
 test("a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn", async (t) => {
   const core = new FakeCore();
-  const held: Held = { state: "waiting", text: "held text", declined: [], created: "2026-11-30T10:00:00Z" };
+  const held: Held = { id: "m1", state: "waiting", text: "held text", declined: [], created: "2026-11-30T10:00:00Z" };
   const sentence = "niwa no longer knows this session, so it can't take messages.";
   core.tasks = [
     task("t-a", "alpha", { can_message: false, message_reason: "unknown-target", message_sentence: sentence, mark: "working", held }),
@@ -258,7 +258,7 @@ test("a task that can't take messages shows the sentence in place of Send, and i
     const withdraw = button(root, "Withdraw");
     assert.ok(withdraw, root.textContent);
     await dispatch(withdraw, "click");
-    assert.ok(core.calls.includes("DELETE /api/tasks/t-a/held"), core.calls.join(", "));
+    assert.ok(core.calls.includes("DELETE /api/tasks/t-a/held?message=m1"), core.calls.join(", "));
   });
 });
 

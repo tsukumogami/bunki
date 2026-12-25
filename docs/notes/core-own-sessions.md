@@ -83,8 +83,16 @@ another, with holds listed and not).
 
 `permreq.Hosted` (`core/internal/permreq/hosted.go`) holds the permission requests
 and the questions of the sessions bunki runs itself, as `permreq.Table` holds the
-permission requests of the sessions niwa runs. Only the session manager uses it,
-so nothing on the page comes from it yet. `Answerer` gives the function a process's
+permission requests of the sessions niwa runs. The session manager fills it, and
+the API serves it once `Server.SetHosted` is called, which bunki-core doesn't do
+yet, so nothing on the page comes from it. For a session it owns (`Hosted.Owns`,
+by the id niwa dispatched it with), the conversation document's `card`,
+`question` and lines and the answer route go to it and never to `permreq.Table`,
+with no hand-off notice, since the session has no terminal. Its lines say nothing
+of their calls, so they go among the messages by time alone. Every presence word
+that names a session goes to `Hosted.Viewed` before niwa's listings are read:
+`present` and `away` both mean its conversation is open, and only `left` closes
+it. `Answerer` gives the function a process's
 requests go to. Refused at once, each in words of its own, are a call a card
 couldn't show (no tool name, an input that isn't an object, two keys that differ
 only in case), a question the page couldn't (`readQuestions` in `question.go`) and

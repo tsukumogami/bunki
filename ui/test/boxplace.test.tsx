@@ -246,7 +246,7 @@ const CARDS = [
 for (const [name, shown] of CARDS) {
   test(`a ${name} that comes, grows and goes, its session's mark unchanged, leaves the message box, its text, Withdraw and Send where they were`, async (t) => {
     await withPage(t, { items: items(1) }, async (page) => {
-      page.held = { state: "waiting", text: "then the docs", declined: [], created: "2026-12-01T10:00:00Z" };
+      page.held = { id: "h1", state: "waiting", text: "then the docs", declined: [], created: "2026-12-01T10:00:00Z" };
       await page.poll({ items: items(1) });
       await page.type("half a thought");
       const field = page.field();

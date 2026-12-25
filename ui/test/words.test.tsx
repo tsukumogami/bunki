@@ -88,6 +88,7 @@ const heldStates: HeldState[] = ["waiting", "sending", "delivered", "returned"];
 
 function held(state: HeldState): Held {
   return {
+    id: "m1",
     state,
     text: "Also update the changelog.",
     reason: "busy",

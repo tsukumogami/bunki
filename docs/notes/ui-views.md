@@ -233,13 +233,37 @@ starts with `permission-`, which would be measured as a card's.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click
-on the selected session each go home, and leaving a session drops what was
-typed and not sent in its message box. The form stays mounted while another
+on the selected session each go home. Leaving a session keeps what was typed
+and not sent in its message box until the page is loaded again or its
+credential is refused, as after a bunki-core restart: `App.tsx` holds every
+session's draft (`drafts.ts`), and the box, drawn anew for each session, reads
+its own. A draft is the text, whether its send is still unanswered, and the
+warnings that belong to the text, such as why bunki handed it back. So the text
+comes back with them, and a session opened again during its send doesn't offer
+the text a second time. Emptying the box drops its warnings, and so does
+pressing Send, which the person does having read them: a send that then fails
+puts its own there. Answers write to the draft of the session they were asked
+for, whichever is open; `ui/test/drafts.test.tsx` covers that. The choice
+between holding and interrupting, and notices about a message that left the
+box, go with the view. The form stays mounted while another
 view shows, under a `hidden` attribute, so its fields, a make's progress and
 the workspace names the rail reads from it are kept. The wordmark's two
 characters are written once, in `App.tsx`, and are the only characters the
 display face is subset for beyond its Latin; the fonts test sets them aside
 by name. `ui/test/home.test.tsx` covers these.
+
+The message box, and the rail's row for a session no longer listed, take a held
+message out by the `id` of the one they show (`withdrawHeld`). A list can be
+older than what bunki-core holds, and another window can have taken that
+message already: the answer is then "gone", and whatever else is held stays.
+The box knows a delivered or handed-back message it has dealt with by that id
+too (`heldKey`), since one that other text joined keeps its time.
+`ui/test/held.test.tsx` covers it with a fake that keeps messages by id.
+What the box has dealt with goes with the view, unlike the draft: a session
+opened again while a handed-back message is on its way can ask for that id
+once more. The answer that carries the text puts it, with its warning, in the
+session's draft; the other finds nothing and shows nothing.
+`ui/test/drafts.test.tsx` covers that through the whole page.
 
 ## The question card
 

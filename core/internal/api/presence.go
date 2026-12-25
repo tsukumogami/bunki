@@ -51,6 +51,14 @@ func (s *Server) SetPresence(p Presence) {
 // lease already held, and refusing it would leave that lease to lapse. The
 // answer is {"lease": "held" | "pending" | "failed" | "none"}, the lease's
 // last known outcome, at once.
+//
+// The holder of the requests of the sessions bunki runs (Hosted) hears every
+// word that names a task: the conversation is open until the page says left,
+// so a window that lost the focus still has it open. It hears it before the
+// checks. They read niwa's listings, which can take longer than a request
+// waits for its conversation to open, and a slow present could then land after
+// the left that followed it. All a word can do there is keep a request on
+// screen or let it run out; an answer has checks of its own.
 func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Workspace string  `json:"workspace"`
@@ -68,6 +76,9 @@ func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
 		body.Task != nil && *body.Task == "":
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
+	}
+	if s.hosted != nil && body.Task != nil {
+		s.hosted.Viewed(body.Workspace, *body.Task, body.State != presenceLeft)
 	}
 	if s.presence == nil || s.starting.Niwa == nil {
 		writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonPresenceUnhandled})
