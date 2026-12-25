@@ -627,7 +627,8 @@ then, and while a message is on its way its text can't be sent a second time.
 
 Remove a session from the window after confirming it, or change your mind and keep it; a double
 click on either choice does no more than one click. When the removal is refused, the window says why
-and the session stays.
+and the session stays. Known fault: niwa 0.59.1 and later refuse a removal that comes from the
+opened app, and nothing is deleted (tsukumogami/niwa#1947).
 
 - test: `core/internal/api/remove_test.go` "TestRemoveAnswers" 7a41b81ce075
 - test: `ui/test/remove.test.tsx` "a listed ${mark} session's header offers Remove session, and the confirmation names it" c90bdb96b735
@@ -639,8 +640,9 @@ and the session stays.
 - test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" b8206c547530
 - hand: Stop and clean up the session with niwa. Passes when niwa answers that it removed it,
   niwa's list no longer holds its id, its folder is gone and bunki's list drops it. niwa is called
-  directly here, so this shows that niwa still accepts what bunki asks of it, not bunki asking.
-  Hosted tests can't show it: their niwa is a stand-in.
+  directly here, as the calling session, so this shows that niwa's command still removes a
+  session, not that niwa takes it from bunki. Hosted tests can't show it: their niwa is a
+  stand-in.
 
 ### answer-a-permission-request
 
@@ -758,9 +760,9 @@ niwa has started it, unless the person has moved to another view by then, and sh
 - test: `ui/test/home.test.tsx` "a session picked while a start waits for its answer stays open, and the start's warnings show once the new session is opened" 2779b3f8bc25
 - test: `ui/test/home.test.tsx` "the home view, gone to while a start waits for its answer, stays" bc9a5a9fed83
 - hand: Start a session with niwa, passing what bunki passes and a model as well. Passes when niwa
-  answers with the session's id and bunki lists that session. niwa is called directly here, so
-  this shows that niwa still accepts what bunki asks of it, not bunki asking. Hosted tests can't
-  show it: their niwa is a stand-in that starts nothing.
+  answers with the session's id and bunki lists that session. niwa is called directly here, as
+  the calling session, so this shows that niwa's command still starts a session, not that niwa
+  takes it from bunki. Hosted tests can't show it: their niwa is a stand-in that starts nothing.
 
 ### choose-how-it-runs
 
