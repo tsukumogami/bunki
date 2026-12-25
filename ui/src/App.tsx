@@ -4,6 +4,7 @@ import { Chooser, listedState } from "./Chooser";
 import { ContextPanel } from "./ContextPanel";
 import { CardPlace, usePointer } from "./cardPlace";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
+import { Drafts } from "./drafts";
 import { HandOffNotice } from "./HandOffNotice";
 import { Home, NEW_SESSION } from "./Home";
 import { arrange, lineageRoots, needsBand, needsTops, placementOf, railOrder, useLineage, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
@@ -165,6 +166,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // selected, the form closed), the selected session's conversation, or the
   // new-session form. A session is never selected while the form is open.
   const [selected, setSelected] = useState<string | null>(null);
+  // Each session's unsent text, kept while another view shows.
+  const [drafts] = useState(() => new Drafts());
   const [formAsked, setFormOpen] = useState(false);
   const [conversation, setConversation] = useState<ConversationDoc | null>(null);
   const [conversationState, setConversationState] = useState<ConversationState>("loading");
@@ -664,9 +667,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     }
   }, [selected, formOpen]);
 
-  // leave drops the selected session, if any. Its conversation is unmounted,
-  // and with it whatever was typed and not sent in its message box; a late
-  // answer for it is dropped by the generation.
+  // leave drops the selected session, if any. Its conversation is unmounted;
+  // the text typed and not sent in its message box stays in drafts, and a
+  // late read of the conversation is dropped by the generation.
   const leave = useCallback(() => {
     if (selection.current.id === null) {
       return;
@@ -1029,6 +1032,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
                   lost={lost}
                   blocked={selectedTask?.can_message === false ? (selectedTask.message_sentence ?? "") : null}
                   onChanged={started}
+                  drafts={drafts}
                 />
               )
             }

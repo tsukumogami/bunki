@@ -17,8 +17,8 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/shown"
 )
 
-// OutsideSandbox is the line a Bash card's text starts with when the call
-// asks to run outside the sandbox.
+// OutsideSandbox is the line before a Bash card's command when the call asks
+// to run outside the sandbox.
 const OutsideSandbox = "Runs outside the sandbox."
 
 // cardFor is the text a card shows for a call of tool with input, and whether
@@ -54,40 +54,20 @@ func spelled(spellings []string) []string {
 }
 
 // cardText is what the card shows for a call of tool with input, before
-// escaping: a Bash call's command, after a line saying so when it asks to
-// run outside the sandbox; a Write call's file path, then its content; an
-// Edit or NotebookEdit call's parts under bunki's own labels (editText,
-// notebookText); and any other call's input as indented JSON. A call whose
-// input lacks the fields its tool's text needs shows as indented JSON too.
-// Bash and Write calls are read into structs, which take a key in any case;
-// only the edits' parts are read by exact key (fields).
+// escaping: a Bash call's command and what else it asks for (bashText); a
+// Write call's file path and content (writeText); an Edit or NotebookEdit
+// call's parts under bunki's own labels (editText, notebookText); and any
+// other call's input as indented JSON. A call whose input lacks the fields its
+// tool's text needs shows as indented JSON too.
 func cardText(tool string, input json.RawMessage) string {
-	switch tool {
-	case "Bash":
-		var bash struct {
-			Command                   string `json:"command"`
-			DangerouslyDisableSandbox bool   `json:"dangerouslyDisableSandbox"`
-		}
-		if err := json.Unmarshal(input, &bash); err == nil && bash.Command != "" {
-			if bash.DangerouslyDisableSandbox {
-				return OutsideSandbox + "\n" + bash.Command
-			}
-			return bash.Command
-		}
-	case "Write":
-		var write struct {
-			FilePath string  `json:"file_path"`
-			Content  *string `json:"content"`
-		}
-		if err := json.Unmarshal(input, &write); err == nil && write.FilePath != "" && write.Content != nil {
-			return write.FilePath + "\n\n" + *write.Content
-		}
-	case "Edit":
-		if text, ok := editText(input); ok {
-			return text
-		}
-	case "NotebookEdit":
-		if text, ok := notebookText(input); ok {
+	read := map[string]func(json.RawMessage) (string, bool){
+		"Bash":         bashText,
+		"Write":        writeText,
+		"Edit":         editText,
+		"NotebookEdit": notebookText,
+	}[tool]
+	if read != nil {
+		if text, ok := read(input); ok {
 			return text
 		}
 	}
@@ -98,17 +78,206 @@ func cardText(tool string, input json.RawMessage) string {
 	return out.String()
 }
 
-// The markers a line of an edit's text starts with on its card: removed for
-// text that goes, added for text that comes, and unknown for a field bunki
-// has no label for. Every line of the call's text has one, and a value on a
-// label's own line keeps to that line (oneLine), so no line of the call's
+// The markers a line of the call's own text starts with on a card with labels
+// of bunki's: command for a command's, removed for text that goes, added for
+// text that comes, and unknown for a field bunki has no label for. A value on
+// a label's own line keeps to that line (oneLine), so no line of the call's
 // starts as one of bunki's labels does. The piece of a long line that wraps
-// has no marker; the page sets it in from where the labels stand.
+// has no marker; the page sets it in from where the labels stand. A Bash or
+// Write card with nothing to label shows the call's lines as they are, unless
+// one of them reads as a line of bunki's (imitates).
 const (
+	command = "$ "
 	removed = "- "
 	added   = "+ "
 	unknown = "* "
 )
+
+// bashText is a Bash call's card text: the command, after a line saying so
+// when it asks to run outside the sandbox. When the call says more, the
+// command stands under a label, with whether it runs in the background before
+// it, where a long command can't put that past the cut, and its time limit and
+// what the agent says it's for after it, then any field bunki doesn't know
+// (withUnknown). A field but the command holding another type than its own
+// counts as one of those, so that it can't cost the card its first lines. ok is
+// false for an input whose command it can't read.
+func bashText(input json.RawMessage) (text string, ok bool) {
+	in := readFields(input)
+	run := in.text("command")
+	if in.bad || run == nil || *run == "" {
+		return "", false
+	}
+	outside, background := in.flag("dangerouslyDisableSandbox"), in.flag("run_in_background")
+	timeout, about := in.number("timeout"), in.text("description")
+	in.leaveBad()
+	var first, last []string
+	if outside {
+		first = append(first, OutsideSandbox)
+	}
+	labelled := len(in.unknown()) > 0 || imitates(*run)
+	// One of another type isn't known any more (leaveBad): it shows below.
+	if in.known["run_in_background"] && in.has("run_in_background") {
+		labelled = true
+		said := "no"
+		if background {
+			said = "yes"
+		}
+		first = append(first, backgroundLabel+" "+said)
+	}
+	if timeout != "" {
+		labelled = true
+		last = append(last, timeoutLabel+" "+timeout+" ms")
+	}
+	if about != nil {
+		labelled = true
+		said := "none"
+		if *about != "" {
+			said = oneLine(*about)
+		}
+		last = append(last, aboutLabel+" "+said)
+	}
+	if !labelled {
+		return strings.Join(append(first, *run), "\n"), true
+	}
+	text = strings.TrimPrefix(strings.Join(first, "\n")+part(commandLabel, command, *run), "\n\n")
+	if len(last) > 0 {
+		text += "\n\n" + strings.Join(last, "\n")
+	}
+	return in.withUnknown(text), true
+}
+
+// writeText is a Write call's card text: the file's path, then its content.
+// Both stand under labels when the call holds a field bunki doesn't know
+// (withUnknown), or when a line of theirs reads as one of bunki's. ok is false
+// for an input it can't read in full.
+func writeText(input json.RawMessage) (text string, ok bool) {
+	in := readFields(input)
+	path, content := in.text("file_path"), in.text("content")
+	if in.bad || path == nil || *path == "" || content == nil {
+		return "", false
+	}
+	file := oneLine(*path)
+	if len(in.unknown()) == 0 && !imitates(file) && !imitates(*content) {
+		return file + "\n\n" + *content, true
+	}
+	return in.withUnknown(fileLabel + " " + file + part(contentLabel, added, *content)), true
+}
+
+// The labels of a Bash or Write card, and saysUnknown, what each of
+// withUnknown's own lines says somewhere.
+const (
+	backgroundLabel = "Runs in the background:"
+	commandLabel    = "Command:"
+	timeoutLabel    = "Timeout:"
+	aboutLabel      = "Description:"
+	fileLabel       = "File:"
+	contentLabel    = "Content:"
+	saysUnknown     = "bunki doesn't know"
+)
+
+// ownLines is how bunki's lines on a Bash or Write card start. A new one goes
+// here too, or a command could imitate it.
+var ownLines = []string{
+	OutsideSandbox, backgroundLabel, commandLabel, timeoutLabel, aboutLabel, fileLabel, contentLabel,
+}
+
+// imitates reports whether a line of text would read as one of bunki's own, so
+// that the text can't go on a card without its markers. It compares what is
+// left once spaces and what a reader could miss are gone (plain), and a
+// character outside ASCII can stand for one it may be drawn like (standsFor).
+// What draws as nothing needs no care here: shown.Show makes it visible.
+// It takes many lines that are only close: an ordinary "timeout: 5", a row of
+// symbols, or a short word in another script before a colon. That puts the text
+// behind its markers and does nothing else.
+func imitates(text string) bool {
+	says := plain(saysUnknown)
+	var owns [][]rune
+	for _, own := range ownLines {
+		owns = append(owns, plain(own))
+	}
+	for line := range strings.Lines(text) {
+		start := plain(line)
+		for _, own := range owns {
+			if reads(start, own, false) {
+				return true
+			}
+		}
+		if reads(start, says, true) {
+			return true
+		}
+	}
+	return false
+}
+
+// drawnAlike is letters that read as one.
+var drawnAlike = strings.NewReplacer("rn", "m", "vv", "w")
+
+// plain is s without spaces, combining marks and capitals, and without the
+// differences a reader could miss: between i, l, 1 and |, between o and 0, and
+// those of drawnAlike.
+func plain(s string) []rune {
+	var out strings.Builder
+	for _, r := range s {
+		switch r = unicode.ToLower(r); {
+		case unicode.IsSpace(r), unicode.In(r, unicode.Mn, unicode.Me):
+			continue
+		case r == 'i', r == '1', r == '|':
+			r = 'l'
+		case r == '0':
+			r = 'o'
+		case r == '\ufb01', r == '\ufb02':
+			// The ligatures of fi and fl, one character drawn as two. An i
+			// reads as an l here.
+			out.WriteRune('f')
+			r = 'l'
+		}
+		out.WriteRune(r)
+	}
+	return []rune(drawnAlike.Replace(out.String()))
+}
+
+// reads reports whether line starts with own, or holds it anywhere, in
+// characters that are own's or can stand for them. A mark that takes room of
+// its own may be drawn as one of own's characters, as U+0903 is as a colon, or
+// be an extra mark beside one, so both are tried. at[i] says that own's first i
+// characters have been read: one pass over the line, however many such marks
+// it holds.
+func reads(line, own []rune, anywhere bool) bool {
+	at := make([]bool, len(own)+1)
+	at[0] = true
+	for _, r := range line {
+		extra := unicode.Is(unicode.Mc, r)
+		some := false
+		// From the end, so that at[i-1] still says what was read before r.
+		for i := len(own); i > 0; i-- {
+			at[i] = at[i] && extra || at[i-1] && (r == own[i-1] || standsFor(r, own[i-1]))
+			some = some || at[i]
+		}
+		if at[len(own)] {
+			return true
+		}
+		at[0] = anywhere || at[0] && extra
+		if !some && !at[0] {
+			return false
+		}
+	}
+	return false
+}
+
+// standsFor reports whether r, from outside ASCII, may be drawn like want. Any
+// may for a letter: symbols and numbers have such shapes too. For a colon, a
+// stop or an apostrophe, a letter of another script people write in doesn't
+// count, nor does the long vowel mark of Japanese, or most lines in Russian or
+// Japanese would read as a label. The letters drawn as those marks, such as
+// U+02D0 and U+A78C, are of no such script.
+func standsFor(r, want rune) bool {
+	if r < utf8.RuneSelf {
+		return false
+	}
+	return unicode.IsLetter(want) || r != '\u30fc' && r != '\uff70' && (!unicode.IsLetter(r) ||
+		!unicode.In(r, unicode.Greek, unicode.Cyrillic, unicode.Hebrew, unicode.Arabic,
+			unicode.Devanagari, unicode.Thai, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul))
+}
 
 // editText is an Edit call's card text: the file, a line saying so when the
 // edit replaces every match, then the replaced text and the new text, or the
@@ -183,7 +352,7 @@ func notebookText(input json.RawMessage) (text string, ok bool) {
 	return in.withUnknown(text), true
 }
 
-// part is one labelled text of an edit, each of its lines after mark. A last
+// part is one labelled text of a call, each of its lines after mark. A last
 // newline shows as a line with the mark alone, so two texts that differ only
 // there read differently.
 func part(label, mark, text string) string {
@@ -193,8 +362,8 @@ func part(label, mark, text string) string {
 	return "\n\n" + label + "\n" + mark + strings.ReplaceAll(text, "\n", "\n"+mark)
 }
 
-// oneLine is a value that stands on a label's own line, a path or a cell's
-// id or type, with its newlines as escapes so that it can't start a line. One
+// oneLine is a value that stands on a label's own line, a path, a description
+// or a cell's id or type, with its newlines as escapes so that it can't start a line. One
 // that holds a backslash and an n reads the same as one with a newline.
 func oneLine(s string) string {
 	return strings.ReplaceAll(s, "\n", `\n`)
@@ -203,11 +372,14 @@ func oneLine(s string) string {
 // fields is a call's input, read by exact key: encoding/json fills a struct
 // from a key in any case, which would let `OLD_STRING` stand in for the
 // `old_string` the harness acts on. bad is set once a field that was read
-// held a value of another type. known is the keys text and flag were asked
-// for, there or not; the rest are fields bunki has no label for.
+// held a value of another type, and wrong names each such field. known is the
+// keys text, flag and number were asked for, there or not, less those leaveBad
+// takes out for holding another type; the rest are fields bunki has no label
+// for.
 type fields struct {
 	values map[string]json.RawMessage
 	known  map[string]bool
+	wrong  []string
 	bad    bool
 }
 
@@ -222,7 +394,8 @@ func (in *fields) text(key string) *string {
 	in.known[key] = true
 	var s *string
 	if v, there := in.values[key]; there && json.Unmarshal(v, &s) != nil {
-		in.bad = true
+		in.bad, in.wrong = true, append(in.wrong, key)
+		return nil
 	}
 	return s
 }
@@ -232,31 +405,71 @@ func (in *fields) flag(key string) bool {
 	in.known[key] = true
 	var b bool
 	if v, there := in.values[key]; there && json.Unmarshal(v, &b) != nil {
-		in.bad = true
+		in.bad, in.wrong = true, append(in.wrong, key)
 	}
 	return b
 }
 
-// withUnknown is text, an edit's card text, with the call's fields that no
+// has reports whether the call holds key, with a value other than null.
+func (in *fields) has(key string) bool {
+	v, there := in.values[key]
+	return there && string(v) != "null"
+}
+
+// number is the number key holds, digit for digit, "" when it's missing or
+// null. A json.Number would take a quoted one too, which is another type.
+func (in *fields) number(key string) string {
+	in.known[key] = true
+	if !in.has(key) {
+		return ""
+	}
+	v := in.values[key]
+	var n json.Number
+	if v[0] == '"' || json.Unmarshal(v, &n) != nil {
+		in.bad, in.wrong = true, append(in.wrong, key)
+		return ""
+	}
+	return n.String()
+}
+
+// leaveBad takes the known fields that hold another type than the one they were
+// read as for fields bunki doesn't know.
+func (in *fields) leaveBad() {
+	for _, key := range in.wrong {
+		delete(in.known, key)
+	}
+}
+
+// unknown is the names of the call's fields that no label was read for, in
+// order. Call it once every known field was read.
+func (in *fields) unknown() []string {
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(in.values)) {
+		if !in.known[name] {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// withUnknown is text, a labelled card's text, with the call's fields that no
 // label was read for: a last part holding each one's name and value on a line
 // of its own, by name, and a first line saying they're there. That line comes
 // before anything of the call's, so a card cut short still says so, however
 // long the path or the texts are. Call it once every known field was read.
 func (in *fields) withUnknown(text string) string {
 	var lines []string
-	for _, name := range slices.Sorted(maps.Keys(in.values)) {
-		if !in.known[name] {
-			lines = append(lines, unknown+oneLineJSON(name)+": "+oneLineJSON(in.values[name]))
-		}
+	for _, name := range in.unknown() {
+		lines = append(lines, unknown+oneLineJSON(name)+": "+oneLineJSON(in.values[name]))
 	}
 	if len(lines) == 0 {
 		return text
 	}
-	said := "The call has a field bunki doesn't know. It's shown last."
+	said := "The call has a field " + saysUnknown + ". It's shown last."
 	if len(lines) > 1 {
-		said = fmt.Sprintf("The call has %d fields bunki doesn't know. They're shown last.", len(lines))
+		said = fmt.Sprintf("The call has %d fields %s. They're shown last.", len(lines), saysUnknown)
 	}
-	return said + "\n" + text + "\n\nFields bunki doesn't know:\n" + strings.Join(lines, "\n")
+	return said + "\n" + text + "\n\nFields " + saysUnknown + ":\n" + strings.Join(lines, "\n")
 }
 
 // oneLineJSON is v, a string or a field's raw value, as JSON on one line: a
