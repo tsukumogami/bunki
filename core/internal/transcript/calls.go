@@ -16,10 +16,10 @@ import (
 type Call struct {
 	// Burst is the id of the burst item the call is counted in, and ID the
 	// id a burst starting at this call has. Both are empty for a call made
-	// before the window.
+	// before the window, or after an earlier one (CallsWithLater).
 	Burst, ID string
 	// Tool is the call's tool, as the burst names it. It's empty for a call
-	// that stands for ones before the window that weren't read, which could
+	// that stands for ones outside the window that weren't read, which could
 	// be any tool's.
 	Tool string
 	// Input is the call's InputDigest.

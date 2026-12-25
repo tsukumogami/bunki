@@ -186,6 +186,32 @@ When the 4 MB end first, that turn's lines all go ahead of the first item. The
 read back is made when a window opens and once more on its first poll, then not
 again while bunki-core keeps that window's reader.
 
+The answer for an earlier part of a conversation (`before=`) can hold a second
+list, `items_with_lines`. `items` never has a line that ended after that part,
+so a page that reads only `items` shows what it always did: the marked line stays
+where it is. `items_with_lines` is `items` with each such line whose call is in
+that part put right after the call, under the id it has ahead of the later window
+and without the mark. The field is left out when no line is added. To use it, a
+page draws that list for the part and takes out the line it holds under the same
+id.
+
+- A line's id is made once, when its request arrives, and never changes.
+- A line that splits a group leaves the group's id to the first piece. A later
+  piece takes the id of its first call: its record line's uuid, followed by
+  `#1`, `#2` and so on for a block after the first in that line.
+- When another line cuts a piece again, that piece keeps its id with fewer
+  calls, and only the new piece has a new id. So every id a part was given with
+  is still there when it's read again.
+- Take out the added lines and join the pieces they split, and the list is
+  `items`.
+
+A line is added only when exactly one call fits it and no other line fits that
+call. The part alone can't show that: its calls' results, and equal calls, can be
+past its end. `CallsWithLater` in `core/internal/transcript/later.go` reads on
+from there until every call that waited has its result or the turn ends, at most
+4 MB. When the 4 MB end first, no line that a call not reached could fit is
+added, and when the record can't be read none is; the page keeps the marked one.
+
 A request that isn't the main conversation's own, a subagent's, or whose call
 isn't in the record yet, could still be put beside an equal call that is
 running at that moment. The lines are

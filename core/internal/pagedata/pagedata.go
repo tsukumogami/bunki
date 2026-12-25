@@ -306,6 +306,13 @@ type Conversation struct {
 	Error  string           `json:"error,omitempty"`
 	Items  []Item           `json:"items"`
 
+	// ItemsWithLines is Items and the permission lines of later windows
+	// whose call is one of this window's, each beside its call, under the
+	// id it has ahead of a later window and without that line's mark. It's
+	// absent unless the window ends before another and such a line is
+	// there. Items never holds those lines.
+	ItemsWithLines []Item `json:"items_with_lines,omitempty"`
+
 	// Start is the cursor of the window's first line, a decimal byte
 	// offset into the record, and End the cursor where its items stop. The
 	// page polls with from=Start and asks for the window before its
