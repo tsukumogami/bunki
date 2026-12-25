@@ -366,11 +366,15 @@ func (l *Loop) follow() {
 				state = "stopped"
 			}
 		}
-		if state != before {
-			k.moves++
-			k.moved[session] = k.moves
+		// Two entries can name one session. The first speaks for it, or two
+		// marks that differ would be a move each time.
+		if _, twice := states[session]; !twice {
+			if state != before {
+				k.moves++
+				k.moved[session] = k.moves
+			}
+			states[session] = state
 		}
-		states[session] = state
 		if _, kept := k.shows(t); !kept || !waits.Stopped(mark) {
 			continue
 		}

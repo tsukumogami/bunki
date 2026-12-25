@@ -3,6 +3,10 @@ package waits
 import (
 	"context"
 	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,5 +129,107 @@ func TestReadModeKotoWinsOverNiwa(t *testing.T) {
 				t.Fatalf("ReadMode = %s, want %s", got.Status, c.want)
 			}
 		})
+	}
+}
+
+// ending is koto's answer for a session interactive by because, which a person
+// last used at active, with leases that end at the times given.
+func ending(because, record string, active time.Time, leases ...time.Time) string {
+	stamp := func(at time.Time) string { return `"` + at.Format(time.RFC3339Nano) + `"` }
+	var ls []string
+	for i, at := range leases {
+		ls = append(ls, `{"holder":"h`+string(rune('a'+i))+`","kind":"program","expires_at":`+stamp(at)+`}`)
+	}
+	activity := "null"
+	if !active.IsZero() {
+		activity = `{"at":` + stamp(active) + `}`
+	}
+	return `{"v":1,"interactive":true,"because":"` + because + `","record":` + record + `,"leases":[` + strings.Join(ls, ",") + `],"activity":` + activity + `}`
+}
+
+func modeOf(t *testing.T, stdout string) Mode {
+	t.Helper()
+	m, ok := ModeOf(kotorun.Result{Stdout: []byte(stdout)}, nil)
+	if !ok {
+		t.Fatalf("%s is no mode", stdout)
+	}
+	return m
+}
+
+// TestModeAtALaterMoment checks when an answer koto gave stops standing by the
+// clock alone, and what it's followed by.
+func TestModeAtALaterMoment(t *testing.T) {
+	const auto = `{"mode":"auto"}`
+	now := time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC)
+	in := func(d time.Duration) time.Time { return now.Add(d) }
+	unattended := NiwaFacts{Mode: "auto", Activity: tasks.Activity{Known: true}}
+	for _, c := range []struct {
+		name  string
+		text  string
+		niwa  NiwaFacts
+		turns time.Duration // 0 for never
+	}{
+		{"used, with a record", ending(becauseActivity, auto, now), NiwaFacts{}, 15 * time.Minute},
+		{"used, with no record, where niwa says nobody's there", ending(becauseActivity, "null", now), unattended, 15 * time.Minute},
+		{"used, with no record, where niwa says nothing", ending(becauseActivity, "null", now), NiwaFacts{}, 0},
+		{"a lease", ending(becauseLease, auto, time.Time{}, in(time.Minute)), NiwaFacts{}, time.Minute},
+		{"two leases", ending(becauseLease, auto, time.Time{}, in(time.Minute), in(3*time.Minute)), NiwaFacts{}, 3 * time.Minute},
+		{"a lease that ends inside the person's window", ending(becauseLease, auto, now, in(time.Minute)), NiwaFacts{}, 15 * time.Minute},
+		{"set by hand", ending("hand", `{"mode":"interactive"}`, now, in(time.Minute)), unattended, 0},
+		{"no times given", ending(becauseActivity, auto, time.Time{}), NiwaFacts{}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := modeOf(t, c.text)
+			if c.turns == 0 {
+				if got := m.At(c.niwa, in(24*time.Hour)); got.Status != pagedata.ModeInteractive {
+					t.Errorf("a day later it's %s", got.Status)
+				}
+				return
+			}
+			before, after := m.At(c.niwa, in(c.turns-time.Millisecond)), m.At(c.niwa, in(c.turns))
+			if before.Status != pagedata.ModeInteractive || after.Status != pagedata.ModeNotInteractive {
+				t.Errorf("just before %v it's %s, and then %s", c.turns, before.Status, after.Status)
+			}
+		})
+	}
+}
+
+// TestRenews checks what tells a renewal of a lease from any other change, on
+// the answers koto itself gave.
+func TestRenews(t *testing.T) {
+	answer := func(name string) Mode {
+		text, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "koto", "store", "answers", name+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return modeOf(t, string(text))
+	}
+	holder := kotorun.HolderFor("/ws")
+	mine := func(m Mode) Mode {
+		// The fixture's lease has another holder than any root gives.
+		m.leases = maps.Clone(m.leases)
+		for who, until := range m.leases {
+			delete(m.leases, who)
+			m.leases[leaseKind+" "+holder.Arg()] = until
+		}
+		return m
+	}
+	none, taken, renewed, released := answer("mode-get"), mine(answer("lease-take")), mine(answer("lease-renew")), answer("lease-release")
+	if !renewed.Renews(taken, holder) {
+		t.Error("koto's answer to a renewal doesn't read as one")
+	}
+	other := mine(answer("lease-renew"))
+	other.leases["program another"] = time.Now()
+	for name, pair := range map[string][2]Mode{
+		"a first take": {taken, none}, "a release": {released, renewed},
+		"another's lease": {other, taken}, "another's lease gone": {renewed, other},
+		"another record": {mine(answer("mode-hand")), taken},
+	} {
+		if pair[0].Renews(pair[1], holder) {
+			t.Errorf("%s reads as a renewal", name)
+		}
+	}
+	if renewed.Renews(taken, kotorun.HolderFor("/another")) {
+		t.Error("a lease of another workspace reads as this one's")
 	}
 }

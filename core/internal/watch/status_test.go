@@ -56,8 +56,9 @@ func newMarking(t *testing.T, sessions ...string) *marking {
 	return c
 }
 
-// stepWith is step while niwa or the harness hangs: each tick's other reads and
-// looks end before the next, so that the clock doesn't make them late as well.
+// stepWith is step while niwa, the harness, koto or koto's folder hangs: each
+// tick's other reads and looks end before the next, so that the clock doesn't
+// make them late as well.
 func (c *marking) stepWith(hung string, d time.Duration) {
 	c.t.Helper()
 	for ; d > 0; d -= Tick {
@@ -66,7 +67,7 @@ func (c *marking) stepWith(hung string, d time.Duration) {
 			c.Loop.mu.Lock()
 			defer c.Loop.mu.Unlock()
 			for root, p := range c.places {
-				if p.busy && (root != harness || hung != "the harness") {
+				if p.busy && (root != harness || hung != "the harness") && (root != kotoPlace || hung != "koto's folder") {
 					return false
 				}
 			}
