@@ -145,6 +145,12 @@ removed doesn't say plainly that one of its answers can't be undone.
   session or a menu item in it, pressing outside it or Escape puts it away.
   Laying it over doesn't change what the person had chosen for a wider window.
 
+- **R29.** Overview lists every session the window has, each once, in a group by
+  its state: those waiting on the person first, then the stuck, the replied,
+  those in progress, those not running, and those that can't be told or are
+  gone. Pressing one opens its conversation. Questions are answered on the full
+  list and in the conversation, never on Overview.
+
 ### Finding and moving
 
 - **R16.** Typing part of a name, in any letter case, in the list's search field
@@ -233,6 +239,10 @@ dark.
 - [ ] Pressing each icon, at 480 and at 1200 pixels wide, leaves the list folded and
   shows its screen; Find's has the focus in the search field. Overview's hover
   text holds the word "sessions". (R11, R12)
+- [ ] With a session in each of the eight states, one of them started by
+  another, Overview shows each once and in its group, those waiting first, with
+  nothing to answer on it. Pressing any of them opens it. The group waiting on
+  the person holds as many sessions as the count says. (R29)
 - [ ] After two replies in a session left for Overview, Chat shows 2, and
   returning clears it. (R12)
 - [ ] With the list folded, a lost connection, a source that can't be read and a

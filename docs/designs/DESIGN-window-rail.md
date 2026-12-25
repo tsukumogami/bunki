@@ -130,8 +130,8 @@ the folded list would need a second place for the questions anyway.
 Resolved inline.
 
 `cardPlace.tsx` already keeps a permission card's buttons still and drops a press
-for 700 milliseconds after they move. Rows, full-list entries and the list laid
-over the conversation need the same promise.
+for 700 milliseconds after they move. Rows, full-list entries, Overview's entries
+and the list laid over the conversation need the same promise.
 
 #### Chosen: one guard round the frame
 
@@ -276,9 +276,28 @@ follow the panel's.
   up, and keeps what's open and half typed by identity, outside the rows. It
   moves to this screen as it is, with its tests. The entries below one move only
   when the person opens or closes it, and the guard covers the entries around it.
-- **Overview** has In progress, Replied (with each session's closing line) and
-  Needs a look, then the troubles. While the list is folded it has a search field
-  over every session.
+- **Overview** lists every session once, children too, one entry each: mark,
+  name, word and age. The groups, in this order, are Waiting on you, Needs a look
+  (Stuck), Replied, In progress (Working and Will resume), Not running, and Can't
+  tell or gone. What needs the person comes first and what's over comes last, so
+  a long list is still read from the top. A group with nothing in it isn't drawn,
+  and within one the order is the list's Flat order. The troubles and the
+  notifications-off line follow the counts line, above the groups, where a long
+  list can't push them out of sight.
+
+  The first group is `Waiting.ids`, the set the count and the rows read. An entry
+  there opens its session like any other. It shows no question and no answer,
+  which stay on the Waiting screen and in the conversation. A Replied entry has a
+  second line for the closing message, with its room kept from the first draw,
+  so the line arriving moves nothing.
+
+  An entry whose state changes goes to its new group at once. The guard covers
+  the entries as it does rows, so one that moves or arrives at the pointer or the
+  focus takes no press for 700 milliseconds, and focus stays on the entry that
+  had it. While the connection is lost each entry reads Can't tell and keeps the
+  group it had, so losing it doesn't move the whole page. While the list is
+  folded there's a search field over every session, and its matches are one flat
+  run.
 - **Workspaces** is today's chooser, and **new** today's form.
 
 ### The list and the bar
@@ -364,7 +383,7 @@ down. That's what keeps a stop to one redraw of one row.
 | The card beside a row | the same session's entry in full, while the card is open |
 | The count and the bar's badge | `Waiting.text` and `Waiting.why` |
 | The Waiting screen | `needsBand`'s trees, whose cards and notices come with each `session/` |
-| Overview | the sessions outside `Waiting.ids`, with `closing` for each reply |
+| Overview | the ids of each group, one derived value over every session's state and `Waiting.ids`; each entry then reads its own session, with `closing` for a reply |
 | The foot, and the mark on Overview's icon | one derived list of notices: `list`'s `problems`, `out_of_date` and `stale_workspaces`, the lineage that failed, the connection, held messages, notifications off |
 
 The derived values are declared once at the top of a module. One gives plain
