@@ -47,6 +47,14 @@ test("a bunki-core that stopped while its page showed says so, with the signal",
   assert.ok(text.lines.includes("bunki-core was ended by SIGKILL."), text.lines.join("\n"));
 });
 
+test("a quit that waits for niwa says so, and that bunki closes by itself", () => {
+  const text = describeCoreStopped({ ...base, kind: "cleaning", lastErrorLine: "bunki-core: something else" });
+  assert.equal(text.heading, "Waiting for niwa to clean up");
+  assert.ok(text.lines.join("\n").includes("when you quit"), text.lines.join("\n"));
+  assert.equal(text.errorLine, null, "an unrelated error line shows");
+  assert.equal(text.footer, "bunki closes by itself when niwa is done.");
+});
+
 test("a busy port names the port as busy", () => {
   const text = describeCoreStopped({
     ...base,

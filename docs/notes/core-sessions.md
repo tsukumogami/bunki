@@ -49,8 +49,10 @@ every repository is cloned or the person dismisses it, and removed at once when
 niwa refuses the make; a make is ended after 60 minutes and a retry after 30,
 and reads as unreadable; a record found still running at start, or a run bunki
 ends because it is quitting, reads as cut off; either way niwa's process group
-gets SIGTERM, then SIGKILL 2 seconds later or once niwa's output ends, both
-sent before bunki-core reaps niwa, so the group's number can't be another's yet
+gets SIGTERM, then SIGKILL 11 seconds later (`api.MakeGrace`; niwa cleans up on
+SIGTERM and ends by itself after 10) or once niwa's output ends; until niwa has
+ended the run stays current, with `cleaning` set, so the page says niwa is
+cleaning up and offers no retry; both signals are sent before bunki-core reaps niwa, so the group's number can't be another's yet
 (`endGroup` in `core/internal/niwarun/make.go`); at most 100 records are read, any that
 doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
 agent's own record: every prompt (a slash command a person ran, a skill start

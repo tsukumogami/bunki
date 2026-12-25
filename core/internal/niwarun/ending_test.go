@@ -71,8 +71,8 @@ func waitEnded(t *testing.T, pids []int, d time.Duration) {
 	}
 }
 
-// testGrace is the grace these tests give a streaming run: api.RunGrace, the
-// one bunki-core passes, which niwarun can't import.
+// testGrace is the grace these tests give a streaming run, shorter than the
+// api.MakeGrace bunki-core passes so they don't take as long.
 const testGrace = 2 * time.Second
 
 // TestEndingNiwa: ending a run sends SIGTERM to niwa's process group first,
@@ -126,15 +126,15 @@ func TestEndingNiwa(t *testing.T) {
 
 // TestEndingNiwaThatEndedOnItsOwn: a niwa that ends by itself gets no
 // signal, and a child it left holding the output doesn't hold the run past
-// the grace and the wait.
+// leftoverWait and KillWait, however long the grace is.
 func TestEndingNiwaThatEndedOnItsOwn(t *testing.T) {
 	pids := filepath.Join(t.TempDir(), "pids")
 	dir := fakeNiwa(t, "echo '{}'\nsleep 60 &\necho \"$$ $!\" > '"+pids+"'\nexit 0\n")
 	name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
 	began := time.Now()
-	got, res := collect(Runner{SearchPath: []string{dir, "/bin", "/usr/bin"}}.Make(context.Background(), testGrace, name, f, repos))
+	got, res := collect(Runner{SearchPath: []string{dir, "/bin", "/usr/bin"}}.Make(context.Background(), 10*testGrace, name, f, repos))
 	t.Cleanup(func() { _ = syscall.Kill(pidsOf(t, pids)[1], syscall.SIGKILL) })
-	if took := time.Since(began); took > testGrace+KillWait+time.Second {
+	if took := time.Since(began); took > leftoverWait+KillWait+time.Second {
 		t.Fatalf("the run took %s with a child holding the output", took)
 	}
 	if len(got) != 1 || res.Cancelled || res.Err != nil || res.ExitCode != 0 {

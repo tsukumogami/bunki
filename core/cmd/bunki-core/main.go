@@ -267,12 +267,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		setup.attach(server.SetSetup)
 	}
 	// A make runs under ctx, so bunki ending ends niwa's make, which gets
-	// SIGTERM and then SIGKILL at most api.RunGrace later, sooner once its
+	// SIGTERM and then SIGKILL at most api.MakeGrace later, sooner once its
 	// output ends; Wait lets the run write its record, as cut off, before
 	// the data directory is closed. The wait ends ctx first, so a return on
 	// a server failure doesn't wait out a make. Ending niwa takes at most
-	// api.RunGrace and niwarun.KillWait, inside api.ShutdownLimit.
-	maker := makes.New(ctx, data, niwa, api.RunGrace)
+	// api.MakeGrace and niwarun.KillWait, inside api.MakeShutdownLimit.
+	maker := makes.New(ctx, data, niwa, makeGrace)
 	defer func() {
 		cancelRun()
 		maker.Wait()
@@ -409,14 +409,24 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	case <-ctx.Done():
 	}
 
+	// A make or a retry in flight may keep this stop going for up to
+	// api.MakeShutdownLimit, so the desktop app is told to wait for it. The
+	// app may be gone, and its end of the pipe with it, so asking for
+	// niwarun.BrokenPipe keeps the write from ending bunki-core here.
+	if maker.State().Current != nil {
+		signal.Notify(make(chan os.Signal, 1), niwarun.BrokenPipe)
+		fmt.Fprintln(stdout, api.CleaningLine)
+	}
+
 	// The server drains while StopRuns gives a task start or a send in
 	// flight, a held message's delivery among them, up to api.RunGrace to
 	// finish, then kills what's left, so no niwa run outlives bunki-core.
 	// Closing stdin and SIGTERM both end ctx, so both come through here.
 	// niwa's make was told to end when ctx ended, so it ends meanwhile. The
-	// drain is bounded by api.ShutdownLimit; StopRuns and the make by
-	// RunGrace and niwarun.KillWait, which fit inside it, and the wait for
-	// the task-list and lineage reads below by KillWait too.
+	// drain is bounded by api.ShutdownLimit; StopRuns by RunGrace and
+	// niwarun.KillWait, which fit inside it, the wait for the task-list and
+	// lineage reads below by KillWait too, and the make, waited for as run
+	// returns, by api.MakeShutdownLimit.
 	runsStopped := make(chan struct{})
 	go func() {
 		defer close(runsStopped)
@@ -605,6 +615,11 @@ func dataDirSpellings(dir string) []string {
 // serving; nothing in the binary reads an environment variable for it,
 // which readonlycheck holds to.
 var standingTime = permreq.StandingTime
+
+// makeGrace is the longest niwa gets to clean up a make or a retry that is
+// ended. A test build's TestMain may shorten it before serving, as it may
+// standingTime.
+var makeGrace = api.MakeGrace
 
 // writePlugin writes the hook's plugin, pointing it at this executable. A
 // test may swap it for one that fails.

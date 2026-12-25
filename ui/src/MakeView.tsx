@@ -3,6 +3,9 @@ import type { MakeRecord, MakeRepo, MakeRun, MakeTrust } from "./types";
 // STARTING_SENTENCE is shown until niwa prints its first line.
 export const STARTING_SENTENCE = "Starting: niwa is preparing the workspace.";
 
+// CLEANING_SENTENCE is shown once bunki has told niwa to end the run.
+export const CLEANING_SENTENCE = "bunki has stopped this, and niwa is cleaning up. That can take a few seconds.";
+
 // The not-finished view's words.
 export const RETRY = "Retry";
 export const GO_ON = "Go on without them";
@@ -102,11 +105,12 @@ export function MakeView({ run }: { run: MakeRun }) {
     <div className="make-view">
       <p className="make-title">{run.kind === "retry" ? `Retrying ${run.repo ?? ""} in ${run.name}` : `Making ${run.name}`}</p>
       <p className="make-folder">{run.folder}</p>
-      {run.steps.length === 0 ? (
+      {(run.cleaning === true || run.steps.length === 0) && (
         <p className="notice" role="status">
-          {STARTING_SENTENCE}
+          {run.cleaning === true ? CLEANING_SENTENCE : STARTING_SENTENCE}
         </p>
-      ) : (
+      )}
+      {run.steps.length > 0 && (
         <>
           <ul className="make-steps" aria-label="Steps">
             {run.steps.map((s, i) => (

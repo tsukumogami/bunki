@@ -39,6 +39,14 @@ func TestMain(m *testing.M) {
 			fmt.Fprintf(os.Stderr, "test build: %v\n", err)
 			os.Exit(2)
 		}
+		if v := os.Getenv(makeGraceEnv); v != "" {
+			d, err := time.ParseDuration(v)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "test build: %s: %v\n", makeGraceEnv, err)
+				os.Exit(2)
+			}
+			makeGrace = d
+		}
 	}
 	if os.Getenv(writerEnv) == "1" {
 		if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), writtenFile), []byte("written\n"), 0o600); err != nil {
@@ -63,6 +71,11 @@ const coreEnv = "BUNKI_CORE_AS_CORE"
 // binary holds no code that reads it, which readonlycheck's test-env rule
 // holds to.
 const standingEnv = "BUNKI_TEST_STANDING_SECONDS"
+
+// makeGraceEnv, read as standingEnv is, shortens how long a make or a retry
+// gets to clean up to that Go duration, so a test of a niwa that never ends
+// doesn't wait the whole of api.MakeGrace.
+const makeGraceEnv = "BUNKI_TEST_MAKE_GRACE"
 
 // setStandingTime sets standingTime from v, a positive number of seconds;
 // an empty v leaves it as it is.

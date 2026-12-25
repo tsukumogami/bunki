@@ -9,34 +9,54 @@ import (
 // RunGrace is how long StopRuns lets a task start's dispatch or a send's
 // retask, from the page or from the held-message loop, go on once bunki-core
 // is told to stop, before it cancels the run and niwarun kills niwa's
-// process group. It's also the longest a make or a retry gets between
-// SIGTERM and SIGKILL. ShutdownLimit, bunki-core's own limit, is longer, and
-// the desktop app's STOP_TIMEOUT_MS in desktop/src/main/core.ts longer
-// again, each counting on niwarun.KillWait for the kill; change them
-// together, with stopTimeout in core/cmd/bunki-core/e2e_test.go. All of them
-// together fit inside the 5 seconds a quit has to end every bunki process,
-// which is what sets this one: a dispatch with --detach or a retask normally
-// answers well inside it, and nothing is lost to a run it cuts off, since a
-// send cut off is kept as a returned held message and a start answers
-// unreadable.
+// process group. A make or a retry gets MakeGrace instead. ShutdownLimit,
+// bunki-core's own limit, is longer, and the desktop app's STOP_TIMEOUT_MS in
+// desktop/src/main/core.ts longer again, each counting on niwarun.KillWait
+// for the kill; change them together, with stopTimeout in
+// core/cmd/bunki-core/e2e_test.go. All of them together fit inside the 5
+// seconds a quit has to end every bunki process, which is what sets this one:
+// a dispatch with --detach or a retask normally answers well inside it, and
+// nothing is lost to a run it cuts off, since a send cut off is kept as a
+// returned held message and a start answers unreadable.
 const RunGrace = 2 * time.Second
+
+// MakeGrace is the longest a make or a retry gets between SIGTERM and
+// SIGKILL, when it passes its time limit or bunki-core is told to stop. On
+// SIGTERM niwa stops its clones and takes back what the run made, and ends by
+// itself 10 seconds after the signal if that isn't done, so this is a little
+// longer. SIGKILL goes sooner once niwa's output ends, so a niwa that is
+// quick, or doesn't clean up, costs no wait.
+const MakeGrace = 11 * time.Second
+
+// MakeShutdownLimit is what ShutdownLimit is, for a stop with a make or a
+// retry in flight: MakeGrace, niwarun.KillWait and half a second for the
+// record. bunki-core prints CleaningLine at the start of such a stop, and
+// only then does the desktop app wait this long (MAKE_STOP_TIMEOUT_MS in
+// desktop/src/main/core.ts); change them together.
+const MakeShutdownLimit = 12 * time.Second
+
+// CleaningLine is what bunki-core prints on its standard output when it's
+// told to stop while a make or a retry runs. The desktop app waits for this
+// exact line (CLEANING_LINE in desktop/src/main/core.ts).
+const CleaningLine = "bunki-core: waiting for niwa to clean up"
 
 // ShutdownLimit is the longest bunki-core takes to stop once told to. The
 // HTTP server drains and, alongside it, StopRuns gives a task start or a send
 // in flight RunGrace to finish, then niwarun.KillWait for niwarun to kill
-// what's left and half a second for the answer to be recorded. A make or
-// retry in flight is told to end at the same moment: niwa's process group
-// gets SIGTERM, then SIGKILL at most RunGrace later, sooner once niwa's
-// output ends. The run then waits for niwa itself, which SIGKILL has ended,
-// and at most niwarun.KillWait more for the output, and the make's record is
-// written back as cut off before the data directory is closed. It's a
-// budget: core/cmd/bunki-core/main.go bounds only the server's drain and the
-// wait for the task-list and lineage reads with it, and the end-to-end test,
-// TestQuitEndsTheMake and the sentinel check the whole stop against it. The
-// desktop app waits longer than this for bunki-core to exit before killing
-// it (STOP_TIMEOUT_MS in desktop/src/main/core.ts, copied as stopTimeout in
-// core/cmd/bunki-core/e2e_test.go), and all of it fits inside the 5 seconds
-// a quit has to end every bunki process; change them together.
+// what's left and half a second for the answer to be recorded. A stop with a
+// make or a retry in flight may take MakeShutdownLimit instead: niwa's
+// process group is told to end at the same moment, with SIGTERM, then SIGKILL
+// at most MakeGrace later, sooner once niwa's output ends. The run then waits
+// for niwa itself, which SIGKILL has ended, and at most niwarun.KillWait more
+// for the output, and the make's record is written back as cut off before the
+// data directory is closed. It's a budget: core/cmd/bunki-core/main.go
+// bounds only the server's drain and the wait for the task-list and lineage
+// reads with it, and the end-to-end test and the sentinel check the whole
+// stop against it. The desktop app waits longer than this for bunki-core to
+// exit before killing it (STOP_TIMEOUT_MS in desktop/src/main/core.ts, copied
+// as stopTimeout in core/cmd/bunki-core/e2e_test.go), and all of it fits
+// inside the 5 seconds a quit has to end every bunki process; change them
+// together.
 const ShutdownLimit = 3 * time.Second
 
 // runs tracks the niwa runs that start a task or send a message, a held
