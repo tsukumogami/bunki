@@ -29,28 +29,33 @@ export function useAskStates(): AskStates {
   return { of: (identity) => states.get(identity) ?? CLOSED, change };
 }
 
-// onlyOpen leaves the open asks of trees, and the trees that have one.
-function onlyOpen(trees: readonly BandTree[], states: AskStates): BandTree[] {
+// only leaves the asks of trees that ids holds, and the trees that have one.
+function only(trees: readonly BandTree[], ids: ReadonlySet<string>): BandTree[] {
   return trees.flatMap((tree) => {
-    const items = tree.items.filter((i) => i.kind === "need" && states.of(i.need.identity).open);
+    const items = tree.items.filter((i) => i.kind === "need" && ids.has(i.need.identity));
     return items.length === 0 ? [] : [{ ...tree, items }];
   });
 }
 
 // useShownTrees is the trees a view draws. That's the band's, but for two
 // times the band shows none: while it's still reading, as when a session has
-// just started, and while the connection to bunki-core is lost. An ask the
-// person has open stays then, alone. When the connection is lost it's the one
-// last drawn, in a tree marked failed, since it can't be checked again, and it
-// stays when the person closes it, so it can be opened again.
+// just started, and while the connection to bunki-core is lost. The asks the
+// person had open when it began stay then, alone, and one they close stays
+// too, so it can be opened again. While the connection is lost they're the
+// ones last drawn, in trees marked failed, since they can't be checked again.
 export function useShownTrees(band: NeedsBand, lost: boolean, states: AskStates): BandTree[] {
   const last = useRef<readonly BandTree[]>([]);
-  const kept = useRef<BandTree[] | undefined>(undefined);
+  const kept = useRef<ReadonlySet<string> | undefined>(undefined);
   if (!lost) {
     last.current = band.trees;
-    kept.current = undefined;
-    return band.state === "reading" ? onlyOpen(band.trees, states) : band.trees;
+    if (band.state !== "reading") {
+      kept.current = undefined;
+      return band.trees;
+    }
   }
-  kept.current ??= onlyOpen(last.current, states).map((tree) => ({ ...tree, failed: true }));
-  return kept.current;
+  kept.current ??= new Set(
+    last.current.flatMap((tree) => tree.items.flatMap((i) => (i.kind === "need" && states.of(i.need.identity).open ? [i.need.identity] : []))),
+  );
+  const trees = only(last.current, kept.current);
+  return lost ? trees.map((tree) => ({ ...tree, failed: true })) : trees;
 }

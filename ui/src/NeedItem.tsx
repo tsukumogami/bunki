@@ -25,8 +25,9 @@ export function kindWord(kind: NeedKind): string {
 
 interface Props {
   need: Need;
-  // unchecked says the last read of the need's tree failed, or was partial
-  // and left the need out.
+  // unchecked says the need couldn't be checked again: the last read of its
+  // tree failed, was partial and left it out, or is slow to answer, or the
+  // connection to bunki-core is lost.
   unchecked: boolean;
   // states holds what the person did to each ask, by its identity.
   states: AskStates;

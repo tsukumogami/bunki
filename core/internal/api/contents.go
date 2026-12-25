@@ -102,21 +102,28 @@ func (c *needContents) heard(life context.Context, anchor string, a needs.Answer
 		return
 	}
 	now := c.now()
+	// Every ask held is marked before any is added, so making room for a new
+	// one never drops one this answer lists.
 	listed := map[string]bool{}
 	for _, ask := range a.Asks {
 		key := ask.ID.Arg()
 		listed[key] = true
+		if e := c.asks[key]; e != nil {
+			e.heard = now
+		}
+	}
+	for _, ask := range a.Asks {
+		key := ask.ID.Arg()
 		e := c.asks[key]
 		if e == nil {
 			if len(c.asks) >= c.kept && !c.makeRoom(now) {
 				continue
 			}
-			e = &askContent{id: ask.ID, raised: now.Add(-ask.Age), content: pagedata.NeedContent{Status: pagedata.ContentReading}, under: map[string]bool{}}
+			e = &askContent{id: ask.ID, raised: now.Add(-ask.Age), heard: now, content: pagedata.NeedContent{Status: pagedata.ContentReading}, under: map[string]bool{}}
 			c.asks[key] = e
 			c.queue(life, e)
 		}
 		e.under[anchor] = true
-		e.heard = now
 		if e.content.Status == pagedata.ContentUnreadable && now.Sub(e.failed) >= c.retry {
 			c.queue(life, e)
 		}

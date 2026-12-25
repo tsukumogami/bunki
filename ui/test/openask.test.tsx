@@ -307,6 +307,24 @@ test("text shows as its characters, and a shortened one shows whole after Show a
   });
 });
 
+test("each possible answer says what it does, in koto's own word when the page has none", async () => {
+  const meanings = [["confirmed", "confirms"], ["declined", "declines"], ["overturned", "overturns"], ["done", "marks done"], ["a_new_word", "a_new_word"]] as const;
+  const choices = meanings.map(([meaning], i) => ({ label: `L${i}`, label_shortened: false, meaning, meaning_shortened: false }));
+  await drawn(<Asks entries={[{ need: need("a", { choices, content: { status: "none" } }) }]} clipboard={new FakeClipboard()} />, async ({ root }) => {
+    await click(toggle(askOf(root, 0)));
+    assert.deepEqual(byClass(root, "need-meaning").map((e) => e.textContent), meanings.map(([, word]) => word));
+  });
+});
+
+test("an ask's unchecked line is there for a screen reader before its words are", async () => {
+  await drawn(<Asks entries={[{ need: need("a") }]} clipboard={new FakeClipboard()} />, async ({ root }) => {
+    await click(toggle(askOf(root, 0)));
+    assert.equal(byClass(root, "ask-unchecked")[0]?.getAttribute("role"), "status");
+  });
+  const css = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css");
+  assert.deepEqual(declared(css, ".ask-unchecked:empty"), { margin: "0" }, "never taken out with display");
+});
+
 test("a content that says its answer sets a rule says so, unless an answer does", async () => {
   const standing = need("a", { content: content({ standing: true, options: [{ label: said("Yes") }] }) });
   const each = need("b", { content: content({ standing: true }) });
@@ -510,6 +528,9 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
     await draw(bandOf(new Map([...both].filter(([id]) => id !== "new"))));
     assert.equal(byClass(root, "ask").length, 1);
     assert.deepEqual(parts(askOf(root, 0)), whole);
+    await click(toggle(askOf(root, 0)));
+    assert.equal(byClass(root, "ask").length, 1, "closing it doesn't take it away");
+    await click(toggle(askOf(root, 0)));
     await draw(bandOf(both));
 
     // A failed read keeps both, and the open one says it wasn't checked.

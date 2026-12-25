@@ -138,16 +138,18 @@ the same, but focus and scroll place may not follow. One whose top session
 leaves the list goes with it.
 
 An open ask doesn't go because a read failed. A partial read is put together
-with the answer before it (`ui/src/needsPoll.ts`): an ask it leaves out stays as
-that answer had it, marked `unchecked`, and a new one is added. An answer held
-slow is marked the same; a failed read keeps the whole last answer. The poller
-can't tell an open ask from a closed one, so while koto can't read a tree whole,
-a closed ask settled elsewhere stays listed too. While
-the connection to bunki-core is lost the band shows no tree but those with an
-open ask, and only that ask, even once it's closed (`useShownTrees`). In each case it says "bunki
-couldn't check this ask again. This is what it said last." Only a whole read
-without it takes it away. The poller also keeps a content once read when a later
-answer has none to give, as just after bunki-core restarted.
+with the answer before it (`ui/src/needsPoll.ts`): an ask it leaves out stays
+as that answer had it, marked `unchecked`, and a new one is added. An answer
+held slow is marked the same; a failed read keeps the whole last answer. The
+poller can't tell an open ask from a closed one, so while koto can't read a
+tree whole, a closed ask settled elsewhere stays listed too. While the
+connection to bunki-core is lost, or a session that has just started hasn't
+answered yet, the band shows no tree but those with an ask that was open then,
+and only that ask, even once it's closed (`useShownTrees`). An open ask the
+last read didn't check says "bunki couldn't check this ask again. This is what
+it said last." Only a whole read without it takes it away. The poller also
+keeps a content once read when a later answer has none to give, as just after
+bunki-core restarted.
 
 Its buttons are behind the permission card's guard (`CardPlace` with
 `everyButton`): for 700 ms after any of them appears or moves, a press does

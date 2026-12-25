@@ -1327,15 +1327,17 @@ time,
   line-height: var(--lh-word);
 }
 
-.ask-unchecked:empty {
-  display: none;
-}
-
 .ask-unchecked,
 .ask-where {
   margin: var(--s-2) 0 var(--s-1);
   font-size: var(--t-word);
   line-height: var(--lh-word);
+}
+
+/* No height while it has nothing to say, but still there: with display none a
+   screen reader would meet it and its words at once, and might not read them. */
+.ask-unchecked:empty {
+  margin: 0;
 }
 
 .ask-copy {

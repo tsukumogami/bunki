@@ -122,3 +122,43 @@ func TestReadContentLeavesStandardErrorOut(t *testing.T) {
 		})
 	}
 }
+
+// Every text is escaped, and one too long for the page comes shortened with
+// the whole of it beside it; what says an answer sets a rule comes through.
+func TestContentTextsAreEscapedAndWhole(t *testing.T) {
+	long := strings.Repeat("b", 5000)
+	b, err := json.Marshal(map[string]any{
+		"needed": "do\u202eit", "ask": "Ship it?", "context": long + "\u202e", "problem": "p\u200bq", "label": "l\u202em", "standing": true,
+		"options": []any{
+			map[string]any{"label": "Yes\u202e", "reason": "r\u202e", "description": "d\u202e", "rule": "always\u202e", "standing": true},
+			map[string]any{"label": "No"},
+		},
+		"waiting": []string{"w\u202e"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := parseContent(b)
+	if got.Status != pagedata.ContentRead || !got.Standing || len(got.Options) != 2 || len(got.Waiting) != 1 {
+		t.Fatalf("content = %+v, want it read, with its rule, two answers and one waiting", got)
+	}
+	yes := got.Options[0]
+	if !yes.Standing || got.Options[1].Standing || got.Options[1].Rule != nil {
+		t.Errorf("answers = %+v, want only the first to set a rule", got.Options)
+	}
+	for name, text := range map[string]*pagedata.ShownText{
+		"needed": got.Needed, "context": got.Context, "problem": got.Problem, "label": got.Label, "answer": &yes.Label,
+		"reason": yes.Reason, "description": yes.Description, "rule": yes.Rule, "waiting": &got.Waiting[0],
+	} {
+		if text == nil {
+			t.Errorf("%s is missing", name)
+			continue
+		}
+		if strings.ContainsAny(text.Text+text.FullText, "\u202e\u200b") || !strings.Contains(text.Text+text.FullText, `\u`) {
+			t.Errorf("%s = %+v, want its invisible character escaped", name, *text)
+		}
+	}
+	if c := got.Context; c == nil || !c.Shortened || len(c.Text) >= len(long) || !strings.HasPrefix(c.FullText, long) {
+		t.Errorf("the background isn't shortened with its whole text beside it")
+	}
+}
