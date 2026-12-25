@@ -9,8 +9,9 @@ name: Release required checks
 # suffix, any other needs its exact version. A README change runs it too, so
 # one that names no release fails its own pull request rather than the next
 # release. The last test is check-window-record.sh's, which refuses a release
-# whose hand-run record is missing or out of date; a change to the window's
-# list or to that record runs this too.
+# whose hand-run record is missing, too old, or made for an older minor version
+# of bunki or on an older one of Claude Code; a change to the window's list or
+# to that record runs this too.
 
 on:
   pull_request:

@@ -27,12 +27,41 @@ number and no suffix, so it needs no README change; a README naming a newer
 version never passes.
 
 The `release` job also needs `window-record`, which runs
-`scripts/check-window-record.sh` on the same commit with a read-only token. A
-release is refused unless `docs/window-hand-run.md` has a result for every
-`hand:` line of `docs/window-list.md`, from a run on this minor version of
-bunki or a newer one and on the newest minor versions of niwa, koto, shirabe
-and Claude Code; a later patch of any of them doesn't refuse it. The table at
-the top of that script says what a record behind on each one does.
+`scripts/check-window-record.sh` on the same commit with a read-only token. It
+reads `docs/window-hand-run.md`, the record of the last hand run, and refuses
+the release when:
+
+- there's no record, it can't be read, or a `hand:` line of
+  `docs/window-list.md` has no result or a failed one the owner hasn't waived
+  for this version;
+- the hand run was more than 7 days ago;
+- it was made for an older minor version of bunki than this release;
+- it was made on an older minor version of Claude Code than the newest, or the
+  newest can't be read.
+
+A newer minor version of niwa, koto or shirabe than the record names, or one
+that can't be read, is a warning and holds nothing up. Patch versions never
+count, so a patch release passes on the record of its minor version while that
+record is 7 days old at most. The table at the top of the script, with the
+limit beside it, is the one place to change any of this.
+
+The preflight asks the same question first, on the releaser's machine and
+before a draft exists, about the commit being released, so a record nobody has
+merged doesn't count. To make a new record, a dispatched agent session runs
+`scripts/hand-run.sh <version>`, and the file it writes is merged. It takes
+fifteen minutes at most: up to five for its checks and bunki-core's build, then
+up to ten from the dispatch, removing its session included. It stops itself at
+each limit; compiling the command itself comes first and has none. "The hand
+run" in [core-tests.md](core-tests.md) says how it works.
+
+The first release of a minor version needs a hand run of its own. Run
+`scripts/hand-run.sh <version>` with the new version on the code to be
+released, merge the record, then cut the release. Nothing in the source changes
+first, since the command is given the version. That also means the version in
+the record is what the caller said it was preparing, and nothing proves the
+code it ran on became that release. A pass prints the commit the record was
+made on beside the one being released. Compare them: they differ at least by
+the record's own pull request, which stops nothing.
 
 `release-required-checks.yml` runs
 `scripts/check-release-required-checks.sh` on any pull request that changes

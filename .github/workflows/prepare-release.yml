@@ -25,7 +25,9 @@ name: Prepare Release
 #
 # The release job waits on window-record too: what docs/window-list.md asks to
 # be tried by hand has a result in docs/window-hand-run.md, on the commit being
-# released, for this version of bunki and current versions of its tools.
+# released. That record is at most 7 days old, made for this minor version of
+# bunki and on Claude Code's newest one. A newer niwa, koto or shirabe than the
+# record names is a warning.
 #
 # dry-run: true checks everything, the README's version, the hand-run record
 # and the required checks included, and prints what the release would tag and
@@ -80,9 +82,9 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: bash scripts/check-readme-version.sh "$VERSION"
 
-  # What hosted tests can't show was tried by hand on current versions: the
-  # record in docs/window-hand-run.md covers this version of bunki and the
-  # newest minor versions of the tools it stands on.
+  # What hosted tests can't show was tried by hand in the last 7 days: the
+  # record in docs/window-hand-run.md covers this minor version of bunki and
+  # Claude Code's newest one. A newer niwa, koto or shirabe is a warning.
   window-record:
     runs-on: ubuntu-latest
     timeout-minutes: 5

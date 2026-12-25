@@ -11,7 +11,7 @@ goals: |
   A person who relies on the window keeps what it does from one release to the
   next. Something goes away only when a contributor replaces it on purpose and
   says so in the same change, and a release that would lose something by
-  accident, or that nobody has tried on current tools, stops before it is cut.
+  accident, or that nobody has tried on recent tools, stops before it is cut.
 absorbed:
   - docs/briefs/BRIEF-window-keep-list.md
 ---
@@ -33,8 +33,8 @@ unless the owner decided, on record, to ship with something known to be broken.
 It meets people at five moments. A contributor breaks something without meaning to and
 learns it from their own pull request. A contributor replaces something on purpose and
 passes by saying what a person does now. A contributor only tidies a test, and one step
-moves them on. A releaser finds out, before a draft exists, that the hand part was done on
-an older tool. The owner lets one release out with a known failure, and the next one stops
+moves them on. A releaser finds out, before a draft exists, that the hand part is too old to
+count. The owner lets one release out with a known failure, and the next one stops
 again.
 
 The list holds what works today, in terms of what a person can do. It catches accidents,
@@ -84,9 +84,9 @@ broken.
 - As a contributor whose open pull request renames a variable inside a listed test, I
   want the failure to give me the one command to run when nothing a person sees has
   changed, so that my pull request isn't stuck.
-- As a releaser, a week after Claude Code's last minor version, I want to be told before
-  a draft exists that the hand part was done on the older one and what to run, so that an
-  agent session can run it in about ten minutes and the release can go ahead.
+- As a releaser, when the hand part is more than 7 days old or was done on Claude Code's
+  last minor version, I want to be told so before a draft exists, and what to run, so that
+  an agent session can run it in about ten minutes and the release can go ahead.
 - As bunki's owner, on the day of an urgent fix, I want to let one release out with a
   hand check known to fail, writing what fails and what it means for a person, so that
   the next release stops again until it's fixed or decided on afresh.
@@ -146,25 +146,29 @@ started the session.
   and doesn't report a pass.
 - **R15.** The command never talks to the installed bunki, uses its port or data folder,
   or sends anything to a session it didn't start.
-- **R16.** The command writes the record's content itself: the date, the versions of
-  niwa, koto, shirabe, Claude Code and bunki, the bunki commit, and a result for each hand
-  step. bunki's version exists only in the release's tag, so whoever runs the command gives
-  it the version being prepared, and the record says the hand part was done for that one.
+- **R16.** The command writes the record's content itself: the UTC time its steps were
+  over, to the second, the versions of niwa, koto, shirabe, Claude Code and bunki, the bunki
+  commit, and a result for each hand step. bunki's version exists only in the release's
+  tag, so whoever runs the command gives it the version being prepared, and the record says
+  the hand part was done for that one.
 - **R17.** The repository holds that dated record. Git history keeps the earlier ones.
 - **R18.** The hand part has only steps that hosted tests can't stand in for, and its
   steps between them use niwa, koto, shirabe and Claude Code for real.
 
 ### Stopping a release
 
-- **R19.** A release is refused when the record is behind the newest minor version of
-  niwa, koto, shirabe, Claude Code or bunki. For the first four, newest means the latest
-  published release that isn't a draft or a prerelease, not what is installed. For bunki it
-  means the version being released, compared with the one the record was made for.
-- **R20.** A release is refused when the newest version of any of those can't be read,
-  or when the record is missing or can't be read.
-- **R21.** Which tools stop a release and which would only warn, and a limit on the
-  record's age, are set in one place, so that changing any of them is a small edit. Today
-  all five stop and the age limit is off.
+- **R19.** A release is refused when the record is more than 7 days old, when it was made
+  for an older minor version of bunki than the one being released, or when it was made on an
+  older minor version of Claude Code than the newest. A newer minor version of niwa, koto or
+  shirabe than the record names is a warning and refuses nothing. For the four tools, newest
+  means the latest published release that isn't a draft or a prerelease, not what is
+  installed. A patch version never counts. A record dated more than five minutes ahead is
+  refused too, since it would never grow old.
+- **R20.** A release is refused when Claude Code's newest version can't be read, or when the
+  record is missing or can't be read. When niwa's, koto's or shirabe's newest can't be read,
+  the check warns that it couldn't be.
+- **R21.** Which tools stop a release and which only warn, and the limit on the record's
+  age, are set in one place, so that changing any of them is a small edit.
 - **R22.** A release is refused when the list has a hand step with no result in the
   record, or with a failed one that isn't waived.
 - **R23.** The owner can waive a failed hand step in the record, beside its result. The
@@ -174,8 +178,9 @@ started the session.
 - **R24.** The release workflow refuses before any tag or build exists, on dry runs too. The
   releaser's preflight script reports the same refusal earlier, on the commit being
   released, before a draft release exists.
-- **R25.** Every refusal names the entry or the tool, the version recorded and the
-  version needed, and what to run or edit.
+- **R25.** Every refusal says what to run or edit. It names the entry; the tool, the
+  version recorded and the version needed; or the record's time and the limit. A pass says
+  which commit the record was made on and which is being released, for a person to compare.
 
 ### The rule
 
@@ -188,7 +193,9 @@ started the session.
 
 ### Non-functional
 
-- **R27.** The hand part takes ten minutes at most, and stops itself at that limit.
+- **R27.** The hand part takes fifteen minutes at most: up to five for its checks and for
+  building bunki-core, then up to ten from the dispatch, removing the session included. It
+  stops itself at each limit.
 - **R28.** The scripts and tools use only bash or Go's standard library, as the
   repository's others do, and each has a test that runs in continuous integration.
 - **R29.** The feature changes nothing about what the window does or how it looks.
@@ -228,11 +235,13 @@ The check:
 
 The hand part:
 
-- [ ] Run by a dispatched agent session with no screen, it ends within ten minutes.
+- [ ] Run by a dispatched agent session with no screen, it ends within fifteen minutes: five
+      at most for its checks and bunki-core's build, and ten at most from the dispatch to the
+      end of the session's removal.
 - [ ] A run where every step passes, one where a step fails, and one with a tool missing
       end with three different exit statuses.
-- [ ] A step that never finishes is stopped at the limit, its session is removed, and the
-      run isn't a pass.
+- [ ] A step that never finishes is stopped in time for the removal, its session is
+      removed, and the run isn't a pass.
 - [ ] Afterwards none of the sessions the command started is listed, and it asked niwa to
       message, stop or remove no other session.
 - [ ] Interrupted with Ctrl-C or a terminate signal while its session is running a step, it
@@ -241,19 +250,24 @@ The hand part:
       removes it, and the exit status isn't the passing one.
 - [ ] With the installed bunki running, the command uses another port, the installed page
       still answers afterwards, and the installed data folder holds nothing from the run.
-- [ ] Its output holds the date, the five versions, the bunki commit and one result for
+- [ ] Its output holds the time in UTC, the five versions, the bunki commit and one result for
       each hand step, and goes into the record without retyping any of them.
 - [ ] Each hand step in the list says what hosted tests can't show about it.
 - [ ] The delivered record comes from a real run on the then-newest versions.
 
 Stopping a release:
 
-- [ ] For each of the five, a record one minor version behind makes the check fail, and
-      its message names the tool and both versions. A record behind by a patch only
-      passes.
+- [ ] For bunki and Claude Code, a record one minor version behind makes the check fail, and
+      its message names the tool and both versions. For each of niwa, koto and shirabe it's a
+      warning that names them, and the check passes. A record behind by a patch only passes.
 - [ ] A record made for 0.12.0 lets 0.12.0 and 0.12.1 through, and not 0.13.0.
-- [ ] For each of niwa, koto, shirabe and Claude Code, an unreadable newest version makes
-      it fail and says which couldn't be read. So does a bunki version that isn't one.
+- [ ] A record exactly 7 days old passes, and one a minute older fails. So does one dated
+      more than five minutes ahead.
+- [ ] An unreadable newest version of Claude Code makes it fail and says so, and one of niwa,
+      koto or shirabe is a warning that says which couldn't be read. A bunki version that
+      isn't one makes it fail.
+- [ ] A pass prints the record's commit and the one being released, and passes when they
+      differ.
 - [ ] A draft or prerelease version isn't taken as the newest.
 - [ ] A missing record, one that can't be parsed, a hand step with no result, and a failed
       step with no waiver each make it fail and name what's wrong.
@@ -261,7 +275,7 @@ Stopping a release:
       what it means for a person, who waived it, when, or the bunki version is refused.
 - [ ] An entry marked for a person's eye doesn't make it fail.
 - [ ] Every refusal says what to run or edit.
-- [ ] Making one tool warn instead of stop, or turning on an age limit, is an edit to one
+- [ ] Making one tool warn instead of stop, or changing the age limit, is an edit to one
       place in one file.
 - [ ] In the release workflow, the job that creates the tag waits on this check, a dry run
       runs it, and after a refusal there's no tag and no build.
@@ -294,8 +308,12 @@ The rule and the bounds:
 - A fingerprint says a test changed, not that a behaviour did. The reverse is worse: a
   behaviour can change while its test still passes, and nothing here notices.
 - Each refresh is a small cost to contributors, pull requests already open included.
-- The four tools release often, so a rule that stops on every minor version can ask for
-  the hand part before most releases.
+- A release can go out untried on the newest niwa, koto or shirabe, when that one came out
+  after the hand part was done, which is 7 days before the release at most.
+- The bunki version in the record is what whoever ran the hand part said they were
+  preparing. Nothing proves that the code it ran on became that release. The two commits a
+  pass prints are what a releaser can compare.
+- Building the hand part's own command comes before its first limit and has none.
 - The hand part can't start or remove a session through bunki itself when an agent
   session runs it. bunki-core doesn't pass on the variable by which niwa recognises the
   calling session, so niwa would refuse to remove a session started that way. The hand
@@ -323,11 +341,14 @@ The rule and the bounds:
 - **An agent session runs the hand part.** A walk that needs a person at a screen before
   each release wouldn't get done. That shapes the steps: they go through niwa and
   bunki-core's own routes, not the window.
-- **All five tools stop a release.** The list promises that what a person relies on works
-  on current tools, and each of the five can break it. R21 keeps the choice easy to
-  revisit.
-- **An unreadable version stops a release.** Passing would make a network failure look
-  like proof.
+- **The record's age stops a release, and a newer niwa, koto or shirabe doesn't.** Each of
+  the three ships a minor version every few days, so stopping on them would ask for the hand
+  part before most releases. A record at most 7 days old has met a recent version of each.
+  Claude Code rarely moves its minor version, so stopping on that costs little, and an older
+  minor version of bunki had other features. R21 keeps the choice easy to revisit.
+- **An unreadable version is never taken for an up-to-date one.** Where a newer version
+  would stop a release, one that can't be read does too: passing would make a network
+  failure look like proof. Where it would warn, the check warns.
 - **The record needn't name the released commit.** Its own pull request moves the main
   branch past the commit that was tried, so that rule could never be met. A change to
   bunki after the hand part, within the same minor version, isn't noticed.

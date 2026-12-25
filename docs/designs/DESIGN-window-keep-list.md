@@ -14,9 +14,10 @@ decision: |
   exists, runs and still matches a fingerprint of its own source. Another Go
   command, started by an agent session, runs the hand steps against one real
   session and writes a dated record. A bash script refuses a release, in the
-  preflight and in a job the release waits on, when the record is behind the
-  newest minor version of niwa, koto, shirabe, Claude Code or bunki, or when
-  a hand step has no passing or waived result.
+  preflight and in a job the release waits on, when the record is more than 7
+  days old, when it was made for an older minor version of bunki or on an older
+  one of Claude Code, or when a hand step has no passing or waived result. A
+  newer niwa, koto or shirabe is a warning.
 rationale: |
   Each part runs where its needs are met: finding a test's extent takes a
   parser, so the list check is Go, while the release check needs only gh and
@@ -160,7 +161,10 @@ record, from the working tree or, given a commit, with `git show`. A new job,
 `window-record`, runs it in `prepare-release.yml` beside `readme-version`, and
 `release-preflight.sh` runs it with `RELEASE_VERSION` and `RELEASE_COMMIT`. A table at the
 top of the script says, per tool, where its releases are and whether being behind stops
-the release or warns, and beside it stands the age limit, off. Today every row stops.
+the release or warns, and beside it stands the age limit, 7 days. bunki and Claude Code
+stop a release; niwa, koto and shirabe warn. Each of those three ships a minor version every
+few days, so stopping on them would ask for a new hand run before most releases, and a record
+at most 7 days old has met a recent version of each.
 
 The newest version of a tool is the highest plain `v<major>.<minor>.<patch>` among its
 latest 100 releases that are neither draft nor prerelease. GitHub's own "latest" release
@@ -178,6 +182,10 @@ Rejected because a new niwa release would turn every open pull request red.
 **Comparing with the versions installed on the releaser's machine.** No network. Rejected
 because the promise is about tools people have now, and the hosted job has none
 installed.
+
+**No age limit, with every tool stopping a release.** One rule for all five. Rejected
+because niwa, koto and shirabe would then ask for a run before most releases, while a bunki
+patch on an unchanged Claude Code minor could rest on a record months old.
 
 ### Decision 4: how the hand steps run unattended
 
@@ -234,14 +242,22 @@ things to do. With `-refresh`, the same command rewrites the fingerprints and no
 
 Before a release, a dispatched agent session runs `scripts/hand-run.sh <version>`. It builds
 what it needs, then dispatches one session, takes it through every hand step, removes it,
-and writes `docs/window-hand-run.md`: the date, five versions, the commit, and a result per
+and writes `docs/window-hand-run.md`: the time, five versions, the commit, and a result per
 hand step. From the dispatch to the end of the removal takes a few minutes, and never more
-than ten. That file goes in with a pull request.
+than ten; the checks and bunki-core's build before it never take more than five. That file
+goes in with a pull request.
 
 When the release starts, the preflight and then the `window-record` job run
-`scripts/check-window-record.sh`. It refuses when the record is behind the newest minor
-version of niwa, koto, shirabe, Claude Code or bunki, when one of those can't be read,
-or when a hand step has no result or a failed one without a waiver for this exact version.
+`scripts/check-window-record.sh`. It refuses when the record is more than 7 days old, when it
+was made for an older minor version of bunki or on an older one of Claude Code, when Claude
+Code's newest version can't be read, or when a hand step has no result or a failed one
+without a waiver for this exact version. It warns when niwa, koto or shirabe has a newer
+minor version than the record names, or one that can't be read.
+
+The first release of a minor version needs a record made for it. The source doesn't change
+first: `scripts/hand-run.sh <version>` is given the version and runs on the code to be
+released, the record is merged, and the release is cut. Its patch releases pass on that
+record for as long as it isn't too old.
 
 The four parts meet only in two text files. The list's `hand:` lines say what the run must
 cover and what the record must answer, so an entry that gains a hand step stops the next
@@ -250,6 +266,12 @@ that parse code or drive a session have a Go toolchain, the part that runs at re
 has `gh`. Three choices trade reach for quiet: a fingerprint covers one test and not its
 helpers, the record isn't tied to the released commit, and the run starts its session
 itself. Each is stated where a reader of the list or the record will meet it.
+
+The version in the record is what the caller of the hand run said it was preparing, and
+nothing proves the code it ran on became that release. When the check passes, it prints the
+commit the record was made on beside the one being released, so a releaser can compare them.
+A difference stops nothing, because the record's own pull request moves `main` past the
+commit it names.
 
 ## Solution Architecture
 
@@ -385,8 +407,9 @@ exits 2, so the owner has a result to waive.
 
 There's no new record in four cases, and the earlier one stays as it was: when it couldn't
 run the steps, after a signal, when the record couldn't be written, and when it can't read
-which Claude Code ran the session. The last is always so when the dispatch gave no id and no session of the name was found, as when
-niwa refused it, because a record has to name the Claude Code it was made with.
+which Claude Code ran the session. The last is always so when the dispatch gave no id and no
+session of the name was found, as when niwa refused it, because a record has to name the
+Claude Code it was made with.
 `scripts/hand-run_test.sh` checks the wrapper's exit statuses and signals with a stand-in
 command.
 
@@ -416,8 +439,10 @@ niwa then answers `not-dispatched`, never a false `bound`, and the message says 
 Any of these failing is exit 2 with nothing started. The message says what to put right, and
 holds neither the session's id nor what niwa printed. The checks and bunki-core's build have
 five minutes together, so a program that hangs there can't hold a run nobody watches. That
-limit is apart from the ten minutes below, which count from the dispatch: the checks and the
-build normally take seconds, and only a first build on a machine takes longer.
+limit is apart from the ten minutes below, which count from the dispatch, so the command
+takes fifteen at most. The checks and the build normally take seconds, and only a first build
+on a machine takes longer. The wrapper's own build of the command comes before all of that
+and has no limit.
 
 **What it starts.** It builds bunki-core without the page and starts it with `--port 0`, a
 new data folder of mode 0700 under a short path, `--exit-with-stdin` and `--workspace-root`.
@@ -486,10 +511,11 @@ within a step's limit is a failure, not a skip.
 
 **Time.** The dispatch and the steps stop at seven minutes, whatever is running, and three are
 kept for removal. A dispatch still going is told to end twelve seconds before that, so that
-the time it's given to end is over by seven minutes too. A removal still going at ten is reported like one niwa refused, saying it
-was cut short. bunki itself allows a removal five minutes and a dispatch ten, and source
-readings put a whole run at four to six. One real dispatch and removal, timed before the
-tool was built, took 58 and 18 seconds, so the split stands. The page tells the agent to run the command in the background, since a tool's own
+the time it's given to end is over by seven minutes too. A removal still going at ten is
+reported like one niwa refused, saying it was cut short. bunki itself allows a removal five
+minutes and a dispatch ten, and source readings put a whole run at four to six. One real
+dispatch and removal, timed before the tool was built, took 58 and 18 seconds, so the split
+stands. The page tells the agent to run the command in the background, since a tool's own
 time limit would kill it before it cleans up.
 
 **Removal.** The session's id is kept from the moment niwa prints it. niwa makes a slug of
@@ -506,15 +532,15 @@ tool says Claude Code may still be running it, that niwa can't stop it and that 
 to end it. `failed` is niwa's word for any other error, before the launch or after it. After
 that one, as after a dispatch that was cut short or gave no readable answer, the tool says
 only that niwa lists none, since one may be running unlisted. Whenever no session can be
-found, the exit is 2. A signal that
-comes before the dispatch starts no session, so there's none to remove. On every other way out, `SIGINT`,
-`SIGTERM` and `SIGHUP` included, the tool releases every `hold.sh`, runs `niwa stop` and
-`niwa cleanup` on that one id, closes bunki-core's input and removes its folder. Before
-either verb it reads the session back from niwa and goes on only when the id and the name
-both match. A list niwa can't give is read again for ten seconds, because giving up on it
-leaves the session running; after that the tool says the list couldn't be read, not that the
-session isn't in it. An answer with no row for this workspace, or one whose state isn't `ok`,
-counts as one niwa can't give, because niwa then leaves out that workspace's sessions.
+found, the exit is 2. A signal that comes before the dispatch starts no session, so there's
+none to remove. On every other way out, `SIGINT`, `SIGTERM` and `SIGHUP` included, the tool
+releases every `hold.sh`, runs `niwa stop` and `niwa cleanup` on that one id, closes
+bunki-core's input and removes its folder. Before either verb it reads the session back from
+niwa and goes on only when the id and the name both match. A list niwa can't give is read
+again for ten seconds, because giving up on it leaves the session running; after that the
+tool says the list couldn't be read, not that the session isn't in it. An answer with no row
+for this workspace, or one whose state isn't `ok`, counts as one niwa can't give, because
+niwa then leaves out that workspace's sessions.
 
 A program that starts with every session, such as one that archives it, can still be using
 the instance when the cleanup runs, and niwa then refuses. The tool waits for that one
@@ -551,7 +577,7 @@ One file, replaced by each run; git history keeps the rest.
 
 Written by scripts/hand-run.sh. Only a `waived` block is added by hand.
 
-- date: 2027-01-12
+- date: 2027-01-12T09:30:00Z
 - bunki: 0.12.0
 - bunki commit: 0123456789abcdef0123456789abcdef01234567
 - niwa: 0.69.0
@@ -570,6 +596,9 @@ Written by scripts/hand-run.sh. Only a `waived` block is added by hand.
   - waived on: 2027-01-13
 ```
 
+`date` is the UTC time the steps were over, to the second. The release check counts the
+record's age from it, so it reads no other form there. `waived on` is a day.
+
 ### The release check: `scripts/check-window-record.sh`
 
 Usage: `check-window-record.sh <version> [<commit>]`. Exit 0 the release may go on, 1 it's
@@ -577,16 +606,17 @@ refused with every reason printed, 2 usage or a missing program. At its top:
 
 ```bash
 # What stops a release, in one place. Each line: the tool as the record names
-# it | where its releases are | stop or warn when the record is behind.
+# it | where its releases are | stop or warn when the record is behind, or when
+# the tool's latest version can't be read.
 policy='
-niwa|tsukumogami/niwa|stop
-koto|tsukumogami/koto|stop
-shirabe|tsukumogami/shirabe|stop
+niwa|tsukumogami/niwa|warn
+koto|tsukumogami/koto|warn
+shirabe|tsukumogami/shirabe|warn
 claude code|anthropics/claude-code|stop
 bunki||stop
 '
 # Days after which a record is too old. 0 turns the limit off.
-max_age_days=0
+max_age_days=7
 ```
 
 - For bunki the needed version is `<version>`. For the rest it's read with
@@ -594,8 +624,16 @@ max_age_days=0
 - Behind means the record's major and minor, compared as numbers, are lower than the
   needed ones. A lower patch passes, and so does a newer version. A prerelease `<version>`
   is compared by its major and minor.
-- A newest version that can't be read is handled as its row says: today, a refusal naming
-  the tool.
+- A newest version that can't be read is handled as its row says: a refusal for Claude Code,
+  and for niwa, koto and shirabe a warning that it couldn't be read, so nobody takes the
+  record's version for the newest.
+- A record is too old when its time lies more than 7 days before now, to the second: one
+  exactly 7 days old passes. `date` gives the time now and `awk` turns both times into
+  seconds, since GNU's and macOS's `date` read a time in different ways. The caller can't set
+  the time now. A record dated more than five minutes ahead is a refusal, because it would
+  never grow old; five minutes allows for two clocks that differ.
+- A pass prints the commit the record was made on and the one being released: the commit
+  given, or the work tree's `HEAD`.
 - A missing file, a key that is missing, repeated or not in its form, or a result for an id
   the list doesn't give a hand step, is a refusal. So is a hand step with no result.
 - A failed result needs all five waiver lines, and `waived for bunki` must equal `<version>`
@@ -603,11 +641,13 @@ max_age_days=0
 - Values from the record are matched against strict forms and printed with `%q`. None is
   run or used as a pattern.
 
-A refusal reads like this:
+A warning and a refusal read like this:
 
 ```
-check-window-record: niwa: the hand part was done on 0.69.0 and 0.70.0 is out. Have an agent
-session run scripts/hand-run.sh 0.12.0 with niwa 0.70.0 installed, and merge the record.
+check-window-record: warning: niwa: the hand part was done on 0.69.0 and 0.70.0 is out
+check-window-record: claude code: the hand part was done on 2.1.358 and 2.2.0 is out. Have an
+agent session run scripts/hand-run.sh 0.12.0 with claude code 2.2.0 installed, and merge the
+record.
 ```
 
 ### Where they run
@@ -630,9 +670,9 @@ line.
 `prepare-release.yml` gains a job, and `release` waits on both:
 
 ```yaml
-  # What hosted tests can't show was tried by hand on current versions: the
-  # record in docs/window-hand-run.md covers this version of bunki and the
-  # newest minor versions of the tools it stands on.
+  # What hosted tests can't show was tried by hand in the last 7 days: the
+  # record in docs/window-hand-run.md covers this minor version of bunki and
+  # Claude Code's newest one. A newer niwa, koto or shirabe is a warning.
   window-record:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -655,10 +695,12 @@ line.
 ```
 
 `release-required-checks.yml` runs both scripts' tests and gains `docs/window-list.md` and
-`docs/window-hand-run.md` in its paths. `release-preflight.sh` calls the script when
-`RELEASE_VERSION` is set and prints a note when it isn't. With no `RELEASE_COMMIT` it reads
-`HEAD`, as a release of the branch's tip does. A `RELEASE_COMMIT` the clone doesn't have is
-a refusal that says to fetch.
+`docs/window-hand-run.md` in its paths. `release-preflight.sh` calls the script first when
+`RELEASE_VERSION` is set and prints a note when it isn't. With no `RELEASE_COMMIT`, or an
+empty one, it gives the script the sha of `HEAD`, as a release of the branch's tip does. It
+always gives a commit, because without one the script reads the work tree, where a record
+nobody has committed would pass. A `RELEASE_COMMIT` the clone doesn't have is a refusal that
+says to fetch.
 
 ### The rule and the pages
 
@@ -669,8 +711,9 @@ away, whose description says why. CI limits that file's size, so what the releas
 the record is told in `docs/notes/releases.md`, and nothing longer than the rule and the
 check's command goes in `CLAUDE.md`.
 `.claude/shirabe-extensions/release.md` gains the hand part under "Before a release": the
-command, who runs it (an agent session, not the owner), the waiver's form, and that a failed
-step blocks a release unless the owner waives it. `docs/walks/WALK-terminal-sessions.md`
+command, who runs it (an agent session, not the owner), what its exit statuses mean, that the
+record is merged within the 7 days, the waiver's form, and that a failed step blocks a
+release unless the owner waives it. `docs/walks/WALK-terminal-sessions.md`
 keeps its record and says at its top that the command now covers its steps.
 
 ## Implementation Approach
@@ -683,8 +726,9 @@ The order puts the workflow lines early, so they can be read before the rest is 
 `core/tools/windowlist` with its tests, a first `docs/window-list.md` holding its opening
 text and one group, the `ci.yml` step, `scripts/check-window-record.sh` with its test, the
 `window-record` job, `CLAUDE.md`'s command line, the job's note in
-`docs/notes/releases.md`, and the changes to `release-required-checks.yml`. A release started from this branch would be refused, since
-there's no record yet, and nothing releases from a branch.
+`docs/notes/releases.md`, and the changes to `release-required-checks.yml`. A release started
+from this branch would be refused, since there's no record yet, and nothing releases from a
+branch.
 
 ### Phase 2: the whole list
 
@@ -697,8 +741,8 @@ and refresh. Defects found are reported, not fixed.
 
 ### Phase 4: the rule
 
-`CLAUDE.md`'s rule, `docs/notes/releases.md`, the release page, the walk page, and the
-preflight's call.
+What stops a release and what warns, in the check's table with its age limit, `CLAUDE.md`'s
+rule, `docs/notes/releases.md`, the release page, the walk page, and the preflight's call.
 
 ### Phase 5: the first record
 
@@ -747,11 +791,11 @@ and never quotes the conversation, a path, a workspace or a session's name. A wa
 written by a person, who knows it's public.
 
 **What's left.** The release list comes from GitHub, so whoever can publish a release of
-one of the tools can make bunki's release wait. A release withdrawn or
-marked as a prerelease by mistake lets an older record through. A run killed outright can't
-clean up; the name and id it printed first say what to remove. Nothing checks
-who wrote a waiver or a record; review does, as for any file. Guarding against somebody
-who means to get past the check is out of scope.
+Claude Code can make bunki's release wait. A release withdrawn or marked as a prerelease by
+mistake lets a record on an older version through, until it's 7 days old. A run killed
+outright can't clean up; the name and id it printed first say what to remove. Nothing checks
+who wrote a waiver or a record; review does, as for any file. Guarding against somebody who
+means to get past the check is out of scope.
 
 ## Consequences
 
@@ -760,17 +804,18 @@ who means to get past the check is out of scope.
 - A contributor can look up what the window must keep doing, in one file, and learns from
   their own pull request when they touch it.
 - A listed test that is renamed, dropped from a file list or skipped fails at once.
-- Trying bunki on current tools becomes one command an agent session runs, and a release
-  can't go out without it.
-- Changing what stops a release is one word in one table.
+- Trying bunki on recent tools becomes one command an agent session runs, and a release
+  can't go out unless that was done in the 7 days before it.
+- Changing what stops a release is one word in one table, or one number beside it.
 
 ### Negative
 
 - Any edit inside a listed test needs a refresh, and a merge between two pull requests can
   leave `main` with a stale fingerprint that neither had.
-- niwa, koto and shirabe release a minor version often, so most releases will need a new
-  hand run. Claude Code rarely moves its minor version, so months of its patch releases can
-  pass without the check asking for one.
+- A release more than 7 days after the last hand run needs a new one, whether or not a tool
+  has moved.
+- A release can go out untried on a niwa, koto or shirabe that came out in the 7 days before
+  it, and on a newer patch of Claude Code, with a warning for the first only.
 - The hand run depends on a model following a prompt, and on Claude Code and niwa behaviour
   that isn't documented.
 - bunki's own start and removal against real niwa stay unproven.
@@ -780,7 +825,8 @@ who means to get past the check is out of scope.
 
 - The failure gives the one command, and the stale fingerprint turns `core` red on `main`,
   which a release needs green, so it can't slip into one.
-- A hand run takes minutes and no person, and the table's rows can be changed to warn.
+- A hand run takes minutes and no person, and the warning names both versions, so a releaser
+  who wants the newest niwa, koto or shirabe tried can ask for a run first.
 - One retry per prompt, fixed limits, and a record that says what was seen. A waiver lets an
   urgent release out.
 - The list says which steps go through niwa directly.

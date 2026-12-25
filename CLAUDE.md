@@ -58,6 +58,11 @@ bunki-core's source and allows only the wire names it lists, and
 `ui/test/words.test.tsx` renders every view from fixtures and reads every string
 in `ui/src`. A new wire name that holds "task" goes on `wordcheck`'s list.
 
+A change to what a person can do in the window edits its entry in
+[window-list.md](docs/window-list.md) in the same pull request, and a new thing
+they can do gets an entry. An entry is retired by deleting it in the pull request
+that takes the behaviour away, whose description says why.
+
 The CI job `skeleton` lists the required files; add a file to its list when it
 becomes required too.
 

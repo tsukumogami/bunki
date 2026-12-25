@@ -1,5 +1,7 @@
 # Walk: sessions started from a terminal, and sessions outliving bunki
 
+`scripts/hand-run.sh` now covers this walk's six steps: starting a session with `niwa dispatch`, building and starting bunki-core, reading the session in bunki and messaging it, stopping bunki-core, messaging the session with `niwa retask` while bunki-core is stopped, and removing the session. An agent session runs it before a release, and it writes what came of it to `docs/window-hand-run.md`. The one difference is who starts the session: here it's a terminal with no parent session, there an agent session niwa dispatched. The procedure and the record below stay as they were.
+
 You can use the window and your terminal on the same machine, and neither should lock you in or out. That rests on two things staying true:
 
 - A session you start from a terminal with `niwa dispatch` shows in the window and can be driven there.
