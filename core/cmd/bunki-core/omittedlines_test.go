@@ -37,6 +37,20 @@ func TestLatestWindowDoesNotGuessPastALineLeftOutBefore(t *testing.T) {
 	s.want("the first answer", s.read("").Items, "Tidy up.", "", "2: Bash, Read", "allowed make", "no closing")
 }
 
+// When the group ends with the equal call, the line's time still puts it right
+// after that call: it goes after the group whichever call is last, unmarked, as
+// a line that fits several calls does.
+func TestLineGoesAfterAGroupThatEndsWithTheEqualCall(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	s.prompt("p1", "Tidy up.")
+	s.tooLong(longCall("c1", "Bash", bash("make")))
+	s.call("c2", "Read", map[string]any{"file_path": "/ws/a.go"})
+	s.call("c3", "Bash", bash("make"))
+	s.raise("Bash", bash("make"))
+	s.allow()
+	s.want("the first answer", s.read("").Items, "Tidy up.", "", "2: Read, Bash", "allowed make", "no closing")
+}
+
 // A call's own result can be the line too long to read. Nothing says that it
 // was the result, so the line goes by its time, after what was left out.
 func TestLineOfACallWhoseResultIsTooLong(t *testing.T) {

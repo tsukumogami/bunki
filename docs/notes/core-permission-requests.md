@@ -187,13 +187,16 @@ call, the line goes after the item it follows.
 
 So does a line whose call fits when a line of the record too long to read (an
 `omitted` item) stands in that call's turn: it can hold an equal call beside a
-long text, so the request can be that one's. The exception is an item with a
-message written after the request between it and the call, since it's newer than
-the request (`omittedInTurn`). The line then stands where its time puts it, with
-its usual text and beside no call it's known to be for. A call's own result can
-be the line too long to read. Nothing says so, so the call's line moves from
-beside it to after that item. Every window's `items` follow this rule. The lines
-of a session bunki runs itself go by time alone, so it changes none of them.
+long text, so the request can be that one's. An omitted item doesn't count when
+a message written after the request stands between the call and it, because the
+item is then newer than the request (`omittedInTurn`). The line then stands where
+its time puts it, with its usual text. When the omitted item is before the calls,
+that's after their whole group. The group can end with the equal call, so the
+line can still stand right after a call that may not be its own, as a line that
+fits several calls can. A call's own result can be the line too long to read.
+Nothing says so, so the call's line moves from beside it to after that item.
+Every window's `items` follow this rule. The lines of a session bunki runs itself
+go by time alone, so this rule doesn't affect them.
 
 A call from before the window that may still wait counts too. A line that is
 its, or could be, goes ahead of the window's first item, beside none of the
