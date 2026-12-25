@@ -155,23 +155,15 @@ func (l *Loop) lookWorkspace(p *place, root string) {
 	}
 }
 
-// recordName is the name of the harness's status record for a process, and
-// jobFolder that of the folder a session's job state is in, as package marks
-// has them.
-var (
-	recordName = regexp.MustCompile(`^[0-9]{1,10}\.json$`)
-	jobFolder  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`)
-)
+// recordName is the name of the harness's status record for a process, as
+// package marks has it.
+var recordName = regexp.MustCompile(`^[0-9]{1,10}\.json$`)
 
 // jobLooks are the listed sessions' job state files. The Loop's lock is held.
 func (l *Loop) jobLooks() []jobLook {
 	var out []jobLook
 	for _, t := range l.known.tasks {
-		dir := t.Session.ShortID
-		if dir == "" && len(t.Session.SessionID) >= 8 {
-			dir = t.Session.SessionID[:8]
-		}
-		if jobFolder.MatchString(dir) {
+		if dir, ok := marks.JobDir(t); ok {
 			out = append(out, jobLook{
 				session: t.Session.SessionID,
 				path:    filepath.Join(l.HarnessHome, "jobs", dir, "state.json"),
