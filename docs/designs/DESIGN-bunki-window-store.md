@@ -300,10 +300,12 @@ another read does changes nothing, and only sessions a window shows are read.
 Retries take their turns in the order they fell due, after what a sign or an
 opened session asks for, so with very many failing reads a turn can take longer
 than 5 minutes but every read gets one. bunki's own renewal of a lease is no
-sign, for a failing read either. These retries are the only wait or mode reads
-a timer starts, so a window with no failed read still runs none while idle. An earlier rule stopped after three tries and
-guessed from other reads when koto was back. Overlapping reads always left
-another case in which a session stayed unreadable. A mode that failed for want of niwa's facts
+sign, for a failing read either. Beside the one read as a lease of bunki's ends,
+these retries are the only wait or mode reads a timer starts, so a window with
+no failed read and no such lease runs none while idle. An earlier rule stopped
+after three tries and guessed from other reads when koto was back. Overlapping
+reads always left another case in which a session stayed unreadable. A mode
+that failed for want of niwa's facts
 needs no koto run: every listing's answer works out again the mode of each
 session koto had no record of. The next good answer clears the words. An answer
 that koto is too old isn't a failure, and isn't asked again until the koto on
@@ -326,6 +328,11 @@ take and its release are signs. A renewal isn't, if a look just before it found
 the file unmoved and koto's answer to it, which gives the whole mode, differs
 only in that lease and in `read_at`, the time of the answer: bunki-core
 then moves the end of the lease it keeps and takes the file's new stat as seen. Otherwise it's a sign.
+A change something else makes after koto wrote the lease and before koto ends
+can't be told from the renewal. The next renewal's answer or the release shows
+it. Going away only stops the renewals, so when the end of a lease of bunki's
+passes with neither, the mode is read once. That's one mode read about two
+minutes after the last renewal, and none after it while the person stays away.
 
 Needs keep the page's cycle, 5 seconds or up to 7 with many trees, two reads at
 a time, for the trees of the workspaces some window shows. A stop in a tree
@@ -1209,7 +1216,7 @@ scope of one and finds nothing of the other's.
 | A sent message within a second of the press, once (R10) | shown at the press, matched by id | a send with niwa slowed to 5 seconds |
 | A send doesn't wait on a listing (R11) | lookup in the store | a send, and a permission answer, with the listing hanging |
 | A reply within 2 seconds of being written (R12) | a stat of the open record each tick | an appended item, timed |
-| An idle window starts no niwa or koto process for state or turns (R17) | signs instead of timers | ten idle minutes with the runs counted by kind |
+| An idle window starts no niwa or koto process for state or turns (R17) | signs instead of timers, but for one mode read as a lease of bunki's ends | ten idle minutes with the runs counted by kind |
 | A listing that hangs marks the list and recovers by itself (R13, R14) | the `list` entry, retries after 5 seconds | a hanging, failing and unreadable niwa; one that hangs from the first load; a failing koto and a failing lineage read |
 | A conversation that can't be read is asked for once (R15) | its status in the entry | one minute on a missing record, then the record appears; opened again with no sign from the record, it's read once more |
 | Lost connection only when bunki-core can't be reached (R16) | beats and the worker's retries | the connection cut and restored, with every mark Unknown and Start and Send off meanwhile |
