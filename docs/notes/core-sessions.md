@@ -134,18 +134,20 @@ its end as for any other.
 A dispatch, a send, a held message's delivery and a removal ask for what a
 cut-short run printed (`keepCutShort`), and a whole answer that says the thing
 was done counts as started, delivered or removed (`Result.ifWhole`): called
-unreadable, it would invite the person to start the same session or send the
-same message twice. A dispatch's answer counts also when it names no session,
-as it does when it's read to its end. It says that warnings may be missing
-(`Warnings.CutShort`), and a last warning line with no newline is dropped, since
-it may be half read. A send or a removal says nothing more than usual: bunki
+unreadable, it would hide that the thing was done, and invite the person to
+start the same session or send the same message twice. A dispatch's answer
+counts also when it names no session, as it does when it's read to its end. It
+says that warnings may be missing (`Warnings.CutShort`), and a last warning line
+with no newline is dropped, since it may be half read. A send or a removal says nothing more than usual: bunki
 never shows what niwa prints on standard error for those. Any other answer from
 a cut-short run is unreadable, a broken one and one with text after it
 included. So is an answer that says the thing was done from a niwa that exited
 with another code or was stopped from outside, that bunki stopped at its time
 limit or as it shut down, or that printed more than bunki reads. The listings
 and the version probe don't ask for a cut-short run, so they get an error and
-none of the output: a listing fails, and the probe counts niwa as ready.
+none of the output: a listing fails, and the probe counts niwa as ready. A koto
+run whose standard output is cut short is an error too, even when its whole
+answer arrived.
 `workspace make` and `workspace retry` go through `Runner.stream`
 (`core/internal/niwarun/make.go`) instead: it passes their lines on as they
 arrive, and once niwa has ended by itself it waits for the end of the output

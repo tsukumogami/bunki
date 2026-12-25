@@ -182,8 +182,8 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 // ifWhole is a, the answer read from res, unless the run was cut short: then
 // only success counts, and any other answer is unreadable. An answer reads as
 // success only when its whole document is there, so the document lacks
-// nothing; called unreadable, it would invite the person to do the same thing
-// twice.
+// nothing. Called unreadable, it would hide that the thing was done, and invite
+// the person to start or send the same thing twice.
 func (res Result) ifWhole(a Answer, success Outcome) Answer {
 	if res.CutShort && a.Outcome != success {
 		return Answer{Outcome: Unreadable}
