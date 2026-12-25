@@ -54,7 +54,7 @@ func (t *tool) readVersions(ctx context.Context) error {
 	t.versions.koto = string(m[1])
 
 	if t.versions.shirabe, t.versions.shirabePath = shirabe(t.claudeHome); t.versions.shirabe == "" {
-		return errors.New("Claude Code's record of installed plugins names no shirabe with a released version: install shirabe first")
+		return errors.New("no shirabe with a released version is in Claude Code's record of installed plugins: install shirabe first")
 	}
 	return nil
 }

@@ -127,7 +127,7 @@ func TestVersionsHaveToBeReleased(t *testing.T) {
 		}, "koto version doesn't name a released version"},
 		{"no shirabe", func(b *bench) {
 			b.write(filepath.Join(b.l.ClaudeHome, "plugins", "installed_plugins.json"), `{"version":2,"plugins":{}}`)
-		}, "names no shirabe with a released version"},
+		}, "no shirabe with a released version is in"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := newBench(t)

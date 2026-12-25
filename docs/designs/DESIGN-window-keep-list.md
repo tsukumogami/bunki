@@ -496,7 +496,7 @@ the instance when the cleanup runs, and niwa then refuses. The tool waits for th
 refusal and no other: `niwa stop` succeeded, the only reason niwa gives is
 `instance-in-use`, and the id and name have matched again. It then runs the same plain
 `niwa cleanup` about every ten seconds, for at most two minutes, inside the three kept for
-removal. It ends no process and adds no option. The record says when it had to wait. Any
+removal; a list niwa can't give just before the last try can add its ten seconds. It ends no process and adds no option. The record says when it had to wait. Any
 other reason, one beside it, or an answer the tool doesn't recognise stops it at once.
 
 When niwa refuses for good, or the two minutes run out, the tool prints the id, what niwa
