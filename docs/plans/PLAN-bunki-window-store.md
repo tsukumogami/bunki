@@ -670,13 +670,14 @@ This one is about a claim, and holds from the start:
 - [ ] A session listed by niwa and held by the manager has one entry, and its state comes from the manager.
 - [ ] With two windows on one workspace and a request in each one's conversation, closing one window lets only its own request run out. In a crashed window, a request or a question that came in since is let go by 30 seconds.
 - [ ] `Viewed` is called with the task's id for both arguments, held by a test in which the task's id and the harness session's id differ, and a request in the open conversation is still held after 3 seconds.
+- [ ] A message held for such a session stays held while the session has a request or a question open, one that came up just before the send included. The last check before a send finds both in what bunki holds itself. Until this step it finds a held question only by the session's status record, since `Pending` in `core/internal/permreq` answers for permission requests alone.
 - [ ] Nothing in the entry says which kind of session it is, beyond what the page shows today.
 
 **Dependencies**: Blocked by <<ISSUE:11>>, <<ISSUE:12>>, <<ISSUE:13>>
 
 **Type**: code
 
-**Files**: `core/internal/watch/hosted.go` (new), `core/internal/watch/hosted_test.go` (new), `core/internal/watch/watch.go` (changed), `core/internal/watch/open.go` (changed), `core/internal/watch/open_test.go` (changed), `core/cmd/bunki-core/main.go` (changed), `core/cmd/bunki-core/hosted_test.go` (new), `docs/bunki-core.md` (changed), `docs/notes/core-own-sessions.md` (changed)
+**Files**: `core/internal/watch/hosted.go` (new), `core/internal/watch/hosted_test.go` (new), `core/internal/watch/watch.go` (changed), `core/internal/watch/open.go` (changed), `core/internal/watch/open_test.go` (changed), `core/cmd/bunki-core/main.go` (changed), `core/cmd/bunki-core/hosted_test.go` (new), `core/internal/api/held.go` (changed), `docs/bunki-core.md` (changed), `docs/notes/core-marks.md` (changed), `docs/notes/core-own-sessions.md` (changed)
 
 **Needs review from**: the sessions work, whose manager this reads. A change found necessary in `core/internal/sessions` or `core/internal/child` is theirs to make first.
 
