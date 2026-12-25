@@ -46,13 +46,14 @@ Each step is one pull request in one repository.
 ### Step 1: a question raised with koto leaves a line that leads a reader to it
 
 **Goal**: When a session raises, answers, settles, withdraws or passes up a
-question, a program outside koto learns it from a new line in `<sessions
-dir>/.changes.jsonl` and knows which trees to ask koto about. This crosses the
-koto command, the line and a reader outside koto, on one question raised for the
-person by a session in a small tree in a throwaway home. Before any code, koto's
-reads are timed on a throwaway store of realistic size, and a maintainer accepts
-the issue in koto that holds the timings and the ask. It lands as one pull request
-in tsukumogami/koto, covers questions only and promises nothing yet.
+question, a program outside koto learns it from a new line in
+`<sessions dir>/.changes.jsonl` and knows which trees to ask koto about. This
+crosses the koto command, the line and a reader outside koto, on one question
+raised for the person by a session in a small tree in a throwaway home. Before any
+code, koto's reads are timed on a throwaway store of realistic size, and a
+maintainer accepts the issue in koto that holds the timings and the ask. It lands
+as one pull request in tsukumogami/koto, covers questions only and promises
+nothing yet.
 
 **Acceptance Criteria**:
 
@@ -69,12 +70,13 @@ in tsukumogami/koto, covers questions only and promises nothing yet.
   none). When the command recorded its entry in another session, that session is
   named too. `koto decisions content write`, which can store a question's options
   after the raise, leaves such a line as well.
-- [ ] A reader that was already following the file, and runs `koto decisions open
-  --at <anchor>` as soon as the line appears, gets the new answer on its first ask
-  for each of the five commands. The order is tested without a race: a test holds
-  each of them, and `koto decisions content write`, just before its last write to
-  the store. The file has no new line while the command is held and has it once
-  the command goes on. A command killed while it's held leaves none.
+- [ ] A reader that was already following the file, and runs
+  `koto decisions open --at <anchor>` as soon as the line appears, gets the new
+  answer on its first ask for each of the five commands. The order is tested
+  without a race: a test holds each of them, and `koto decisions content write`,
+  just before its last write to the store. The file has no new line while the
+  command is held and has it once the command goes on. A command killed while it's
+  held leaves none.
 - [ ] When the raiser's anchor was dispatched from another anchor, itself
   dispatched from a third, the line gives the raiser's own anchor in `anchors` and
   both others in `above`. In tests of their own, `above` also holds an anchor
@@ -90,8 +92,8 @@ in tsukumogami/koto, covers questions only and promises nothing yet.
   missing. So do `koto decisions open`, `show`, `list` and `content read`.
 - [ ] With a folder, a read-only file or a named pipe nobody reads at the file's
   path, each of the five commands returns without waiting, with the exit code and
-  stdout it gives when the line can be written (ids and times aside), and `koto
-  decisions open` shows its change.
+  stdout it gives when the line can be written (ids and times aside), and
+  `koto decisions open` shows its change.
 - [ ] After a run with a distinct made-up word in each question, text, option,
   reason and answer, a search of the file for those words finds none, while the
   raiser's session name is found.
@@ -159,10 +161,10 @@ koto decisions answer worker "$q" --in worker --outcome withdrawn \
   --reason "no longer needed" --by session
 ```
 
-After the raise the reader prints `anchor-child: Which cache?` and `anchor-top:
-Which cache?`. After the withdrawal it prints both names again with no question.
-Then `grep -c "Which cache" "$f"` in the first shell, once the loop is stopped,
-prints `0`.
+After the raise the reader prints `anchor-child: Which cache?` and
+`anchor-top: Which cache?`. After the withdrawal it prints both names again with
+no question. Then `grep -c "Which cache" "$f"` in the first shell, once the loop
+is stopped, prints `0`.
 
 **Dependencies**: None
 
@@ -236,103 +238,75 @@ set to a minute, so the cycle can't do the follower's work.
   the file, never runs `koto session dir`, and finds a question at its cycle as
   before.
 
-**Check**: Run `go test -count=1 -run '^TestAnnouncedQuestion$' -v
-./core/internal/watch`, which uses the scripted koto, and look for `--- PASS:
-TestAnnouncedQuestion` and its subtests' lines, among them
-`/before_the_next_cycle`, `/only_the_named_tree`, `/during_a_read` and
-`/link_in_its_place`. Then build koto from step 1's change, set `BUNKI_TEST_KOTO`
-to that binary's path and run `go test -count=1 -run
-'^TestAnnouncedQuestionRealKoto$' -v ./core/internal/watch`. That test makes a
-throwaway home, clears every `KOTO_*` setting, raises a question with the real
-koto and answers it, and prints how long after each command returned the record
-followed. It shows several trees, starts from a file that already holds a line,
-sets the cycle to a minute, and once the reads of the start have ended fails if
-bunki-core asked koto about a tree the line didn't name. Look for `--- PASS:
-TestAnnouncedQuestionRealKoto` and two times under 2 seconds. Without the variable
-it prints `--- SKIP` and names `BUNKI_TEST_KOTO`, as the test against a shirabe
-checkout does with its own variable, so a skip doesn't count as this check. Last,
-run `go test -race ./...` and `go run ./core/tools/readonlycheck`, and see both
-exit 0.
+**Check**: Run
+`go test -count=1 -run '^TestAnnouncedQuestion$' -v ./core/internal/watch`, which
+uses the scripted koto, and look for `--- PASS: TestAnnouncedQuestion` and its
+subtests' lines, among them `/before_the_next_cycle`, `/only_the_named_tree`,
+`/during_a_read` and `/link_in_its_place`. Then build koto from step 1's change,
+set `BUNKI_TEST_KOTO` to that binary's path and run
+`go test -count=1 -run '^TestAnnouncedQuestionRealKoto$' -v ./core/internal/watch`.
+That test makes a throwaway home, clears every `KOTO_*` setting, raises a question
+with the real koto and answers it, and prints how long after each command returned
+the record followed. It shows several trees, starts from a file that already holds
+a line, sets the cycle to a minute, and once the reads of the start have ended
+fails if bunki-core asked koto about a tree the line didn't name. Look for
+`--- PASS: TestAnnouncedQuestionRealKoto` and two times under 2 seconds. Without
+the variable it prints `--- SKIP` and names `BUNKI_TEST_KOTO`, as the test against
+a shirabe checkout does with its own variable, so a skip doesn't count as this
+check. Last, run `go test -race ./...` and `go run ./core/tools/readonlycheck`,
+and see both exit 0.
 
 **Dependencies**: Step 1
 
-**Files**: `core/internal/kotosigns/`, `core/internal/watch/signs.go`,
-`core/internal/watch/koto.go`, `core/internal/watch/watch.go`,
-`core/internal/fsread/fsread.go`, `core/tools/fixture/signs.go`,
-`docs/notes/core-koto-reads.md`, `docs/notes/core-guards.md`,
-`docs/notes/core-tests.md`
+**Files**: `core/internal/kotosigns/`, `core/internal/watch/signs.go`, `core/internal/watch/koto.go`, `core/internal/watch/watch.go`, `core/internal/fsread/fsread.go`, `core/tools/fixture/signs.go`, `docs/notes/core-koto-reads.md`, `docs/notes/core-guards.md`, `docs/notes/core-tests.md`
 
 ### Step 3: a wait and a mode leave a line when they change
 
-In koto, a wait set, cleared or ended by its session going on, and a mode set,
-leased or released, each leave a line naming the sessions whose answer they turn,
-and a renewed lease leaves none.
+In koto, a wait set, cleared or ended by its session going on, and a mode set, leased or released, each leave a line naming the sessions whose answer they turn, and a renewed lease leaves none.
 
 ### Step 4: a workflow's start, move and end leave a line
 
-In koto, a session created, moved, finished, renamed, replaced, removed, pruned or
-pulled from a shared store leaves a line with its anchors and its folder.
+In koto, a session created, moved, finished, renamed, replaced, removed, pruned or pulled from a shared store leaves a line with its anchors and its folder.
 
 ### Step 5: the line stays dependable on a busy or broken store
 
-In koto, lines written by many commands at once stay whole, the file is cut at its
-limit with the next line saying so, a long command sends a line before a gate
-runs, and a file that can't be written changes no command's output or exit code.
+In koto, lines written by many commands at once stay whole, the file is cut at its limit with the next line saying so, a long command sends a line before a gate runs, and a file that can't be written changes no command's output or exit code.
 
 ### Step 6: koto says where it announces
 
-`koto session dir --json` prints the file's place and format version, koto's
-guides state the promise, and koto's own tests fail when a new write path leaves
-no line.
+`koto session dir --json` prints the file's place and format version, koto's guides state the promise, and koto's own tests fail when a new write path leaves no line.
 
 ### Step 7: niwa mode set reaches koto at once
 
-In niwa, a mode set with `niwa mode set` is in koto's own answer as soon as the
-command returns, and the guide states that the state file is always replaced
-whole.
+In niwa, a mode set with `niwa mode set` is in koto's own answer as soon as the command returns, and the guide states that the state file is always replaced whole.
 
 ### Step 8: waits, modes and steps follow koto's lines in the window
 
-In bunki, an announced wait, mode or workflow step changes what the window shows
-within two seconds, still beside the timers, once bunki has found the place from
-koto's own command.
+In bunki, an announced wait, mode or workflow step changes what the window shows within two seconds, still beside the timers, once bunki has found the place from koto's own command.
 
 ### Step 9: bunki catches up after losing its place
 
-In bunki, waking from a sleep reads everything shown once, and so does each lost
-place that step 2 handles for questions, now for waits, modes and steps as well,
-at most once in five seconds for each tree and folder.
+In bunki, waking from a sleep reads everything shown once, and so does each lost place that step 2 handles for questions, now for waits, modes and steps as well, at most once in five seconds for each tree and folder.
 
 ### Step 10: bunki counts the changes no line explained
 
-bunki-core's log says, for each answer that changed with no line to explain it,
-which kind it was and how many there have been, so a day of real use can be
-judged.
+bunki-core's log says, for each answer that changed with no line to explain it, which kind it was and how many there have been, so a day of real use can be judged.
 
 ### Step 11: the window can say it may be out of date
 
-In bunki, with an older koto, an unusable file or an unexplained change the window
-shows its line and each thing is read once a minute until it's put right, shown in
-tests while the entry is still held back in real use.
+In bunki, with an older koto, an unusable file or an unexplained change the window shows its line and each thing is read once a minute until it's put right, shown in tests while the entry is still held back in real use.
 
 ### Step 12: nothing in the window rests on repeated reads
 
-In bunki, still beside the timers, a wait or a mode that time alone turns changes
-at its moment, a question's age goes on counting between reads, and its
-notification is sent whichever read found it.
+In bunki, still beside the timers, a wait or a mode that time alone turns changes at its moment, a question's age goes on counting between reads, and its notification is sent whichever read found it.
 
 ### Step 13: a quiet window starts no koto
 
-In bunki, the timers are gone: ten quiet minutes start no koto for questions,
-waits, modes or steps, everything shown is read once after 30 minutes, the
-window's line is live, and the two older requirement documents name the bounds
-this replaced.
+In bunki, the timers are gone: ten quiet minutes start no koto for questions, waits, modes or steps, everything shown is read once after 30 minutes, the window's line is live, and the two older requirement documents name the bounds this replaced.
 
 ### Step 14: the released tools hold the two seconds together
 
-With the released koto and niwa in a throwaway home, a timed run shows each
-question, wait, mode and step in the window within two seconds of its command
-returning.
+With the released koto and niwa in a throwaway home, a timed run shows each question, wait, mode and step in the window within two seconds of its command returning.
 
 ## Implementation Sequence
 
