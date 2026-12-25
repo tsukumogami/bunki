@@ -218,7 +218,7 @@ func TestConversationFixtures(t *testing.T) {
 		wantUnreadable(t, doc, path, "isn't a regular file")
 	})
 
-	t.Run("an oversized line is skipped", func(t *testing.T) {
+	t.Run("an oversized line is said to be left out", func(t *testing.T) {
 		e := newConvEnv(t)
 		long := strings.Repeat("x", 16<<20)
 		record := recordLines(t,
@@ -229,6 +229,7 @@ func TestConversationFixtures(t *testing.T) {
 		e.writeRecord(t, record)
 		wantConversation(t, conversation(t, fake, e), "ok", []string{
 			`prompt p1 request=true 2026-11-30T13:00:00Z "Summarise the logs."`,
+			"omitted line@198",
 			`closing t1 2026-11-30T13:00:02Z "The logs are summarised."`,
 		})
 	})
