@@ -970,6 +970,19 @@ test("a start whose answer names no session still closes the form, and shows the
     assert.deepEqual(core.changes(), ["POST /api/tasks"]);
     assert.equal(view(root), "home");
     assert.ok(shownStarted(root), `expected "${STARTED_NOTICE}" over the home view; saw: ${main(root).textContent}`);
+    // With no id there's no session to lead to.
+    const inForm = new Set(elements(form(root)));
+    const notice = one(
+      elements(main(root)).filter(
+        (e) => !inForm.has(e) && e.getAttribute("role") === "status" && e.textContent.includes(STARTED_NOTICE),
+      ),
+      "Started notice",
+    );
+    assert.deepEqual(
+      elements(notice).filter((e) => e.localName === "a" || e.localName === "button"),
+      [],
+      "the notice leads to a session it can't name",
+    );
     assert.deepEqual(current(root), []);
     assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
   });

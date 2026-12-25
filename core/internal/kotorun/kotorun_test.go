@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -442,6 +443,28 @@ func TestEachReadKillsTheGroupAtTheTimeLimit(t *testing.T) {
 				if time.Now().After(deadline) {
 					t.Fatalf("koto's child %d outlived the run", pid)
 				}
+			}
+		})
+	}
+}
+
+// Nobody reads what koto prints on standard error, so something koto left
+// running that holds it open costs no answer. Held standard output may lack
+// its end, so that run is still an error.
+func TestEachReadKeepsItsAnswerWithErrorOutputHeldOpen(t *testing.T) {
+	for _, read := range reads {
+		run := func(t *testing.T, sleepOutput string) (Result, error) {
+			bin := fakeKoto(t, "printf '{}'\nsleep 5 </dev/null "+sleepOutput+" &\nexit 0\n")
+			return read.run(Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}, context.Background(), mustDir(t, cleanTemp(t)))
+		}
+		t.Run(read.name+", standard error held open", func(t *testing.T) {
+			if res, err := run(t, ">/dev/null"); err != nil || string(res.Stdout) != "{}" || res.ExitCode != 0 {
+				t.Fatalf("%s = %q, exit %d, %v; want the answer {}", read.name, res.Stdout, res.ExitCode, err)
+			}
+		})
+		t.Run(read.name+", standard output held open", func(t *testing.T) {
+			if res, err := run(t, "2>/dev/null"); !errors.Is(err, exec.ErrWaitDelay) || len(res.Stdout) != 0 {
+				t.Fatalf("%s = %q, %v; want no output and %v", read.name, res.Stdout, err, exec.ErrWaitDelay)
 			}
 		})
 	}
