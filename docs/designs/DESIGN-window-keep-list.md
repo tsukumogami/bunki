@@ -192,12 +192,13 @@ session's, and niwa refuses to remove it.
 #### Chosen: a Go command that dispatches one session itself and drives it through its own bunki-core
 
 `core/tools/handrun` builds bunki-core from the checkout, starts it on a free port with a
-new data folder, and calls `niwa dispatch` from the caller's workspace root with the
-arguments bunki uses and the same short list of variables plus `NIWA_CALLER_KEY`. The
-session is then in the caller's own subtree, so `niwa stop` and `niwa cleanup` work. It
-drives everything between those through bunki-core's HTTP routes with `fixture.Client`,
-which exists for that. `scripts/hand-run.sh` builds and starts it, because `go run` reports
-every failure as exit 1.
+new data folder, and calls `niwa dispatch` from the workspace's root with the arguments
+bunki uses and the same short list of variables plus `NIWA_CALLER_KEY`. The session is then
+in the caller's own subtree, so `niwa stop` and `niwa cleanup` work. It drives everything
+between those through bunki-core's HTTP routes with a small client of its own.
+`fixture.Client` was first meant for that, but it belongs to the tests and would bring
+their stand-ins into a command that acts on real sessions. `scripts/hand-run.sh` builds and
+starts it, because `go run` reports every failure as exit 1.
 
 What this doesn't show is bunki itself starting or removing a session against real niwa.
 Tests against a stand-in niwa hold bunki's side of both.
@@ -230,7 +231,7 @@ named test is missing, ambiguous, always skipped or run by no step, or a test's 
 longer matches its fingerprint. The message carries the entry's words and says which of two
 things to do. With `-refresh`, the same command rewrites the fingerprints and nothing else.
 
-Before a release, an agent session runs `scripts/hand-run.sh <version>`. In a few minutes,
+Before a release, a dispatched agent session runs `scripts/hand-run.sh <version>`. In a few minutes,
 and never more than ten, it dispatches one session, takes it through every hand step,
 removes it, and writes `docs/window-hand-run.md`: the date, five versions, the commit, and a
 result per hand step. That file goes in with a pull request.
@@ -372,29 +373,48 @@ are vouching for.
 
 ### The hand run: `scripts/hand-run.sh` and `core/tools/handrun`
 
-`scripts/hand-run.sh <version>` takes the bunki version being prepared, builds the command
-into a new private folder and replaces itself with it, so signals and the exit status reach
-the caller. Exit 0 is every step passed; 1 a step failed; 2 it couldn't run or couldn't
-clean up. It writes `docs/window-hand-run.md` once the steps are over, whatever they gave.
-When its session can't be removed it still writes the record, with `remove-a-session`
-failed, and exits 2, so the owner has a result to waive. When it couldn't run the steps, it
-writes nothing. `scripts/hand-run_test.sh` checks the wrapper's exit statuses and signals
-with a stand-in command.
+`scripts/hand-run.sh <version> [--instance <folder>]` takes the bunki version being
+prepared, builds the command into a new private folder and replaces itself with it, so
+signals and the exit status reach the caller. Exit 0 is every step passed; 1 a step failed;
+2 it couldn't run or couldn't clean up. It writes `docs/window-hand-run.md` once the steps
+are over, whatever they gave. When its session can't be removed it still writes the record,
+with `remove-a-session` failed, and exits 2, so the owner has a result to waive. When it
+couldn't run the steps, it writes nothing. `scripts/hand-run_test.sh` checks the wrapper's
+exit statuses and signals with a stand-in command.
+
+A signal ends the steps, removes the session as any other end does, and exits 2 with no
+record written. A record made then would hold a failure for every step not reached and would
+replace the last full one, over a run nobody let finish. If the removal fails too, the tool
+prints what it prints for any failed removal, and there is still no record: the caller who
+sent the signal has the output, and a run that ends by itself is the one to waive.
 
 **Before starting anything** it checks that:
 
 - the checkout has no uncommitted change outside `docs/`, so the commit it records is what
   it built;
 - niwa, koto and git are on the search path;
-- it could remove a session: `NIWA_CALLER_KEY` is set and `niwa authority check --json`
-  answers `"state": "bound"`. A person at a terminal is turned away, because niwa lets a
-  person remove any session and the run would lose that guard.
+- it could remove a session. `NIWA_CALLER_KEY` is set, `CLAUDE_CODE_SESSION_ID` is a
+  lower-case UUID, and `niwa authority check --json --session <that id> -C <folder>` exits 0
+  with the schema `niwa.authority.check/v1` and `"state": "bound"`: niwa dispatched this
+  session into the instance that holds the folder. A person at a terminal is turned away,
+  because niwa lets a person remove any session and the run would lose that guard;
+- niwa, koto and shirabe each give a released version for the record.
 
-Any of these failing is exit 2 with nothing started.
+The folder is the checkout's root, or the one `--instance` names. A checkout can be a
+worktree in one instance while the session that runs the command was dispatched into another.
+niwa then answers `not-dispatched`, never a false `bound`, and the message says to pass
+`--instance` with a folder in the session's own instance.
+
+Any of these failing is exit 2 with nothing started. The message says what to put right, and
+holds neither the session's id nor what niwa printed.
 
 **What it starts.** It builds bunki-core without the page and starts it with `--port 0`, a
-new data folder of mode 0700 under a short path, `--exit-with-stdin` and `--workspace-root`
-set to the caller's workspace root. It then dispatches one session, named `hand-run-` and
+new data folder of mode 0700 under a short path, `--exit-with-stdin` and `--workspace-root`.
+That root isn't the folder above, which is inside an instance. bunki takes the root of a new
+session from a row of `niwa workspace list --json`, and the tool reads the same list and
+takes the listed root that holds the folder. An instance is inside its workspace's root, so
+this finds it whichever instance of the workspace the checkout is in. No listed root holding
+the folder is exit 2. The tool then dispatches one session, named `hand-run-` and
 eight random hexadecimal digits, with bunki's own argument list and an environment document
 naming that data folder's plugin, so permission requests reach this bunki-core and no other.
 niwa's own environment is the list `niwarun.Env` keeps, plus `NIWA_CALLER_KEY`. The name is
@@ -411,9 +431,13 @@ in the tool holds the recorded id, and every niwa call and every session route t
 target from there. A test lists a second session and checks nothing reaches it.
 
 **Making a session act on cue.** The tool writes one script, `hold.sh`, in its folder. Run
-with a number, it creates `started-<n>`, waits for `release-<n>` or 120 seconds, and exits.
-The first prompt asks the session to run exactly that command when told a number, and to
-answer any other message `GOT <message>`. Running it needs permission, its effect is a file
+with a number, it creates `started-<n>`, waits for `release-<n>`, for its folder to go or for
+120 seconds, creates `ended-<n>` and exits. `ended-<n>` tells a command that was cut off from
+one that came to its own end: without it, step 7 would pass when the message had only waited
+for the command. The first prompt asks the session to run exactly that command when told
+`RUN` and a number, to put one question with two options when told `QUESTION`, and to answer
+any other message `GOT <message>`. A bare number could be taken from inside other text, and
+step 9 needs a cue of its own. Running the command needs permission, its effect is a file
 the tool can see, and the turn lasts until the tool lets go. A person's own rules can allow
 a command with no request, so a `started-<n>` that appears before the tool allowed it ends
 the steps, says so, and goes to removal.
@@ -426,10 +450,10 @@ the steps, says so, and goes to removal.
 | 4 | hold-a-message | hold `PING1`; restart bunki-core; release 1 | still held after the restart, then `GOT PING1` |
 | 5 | answer-a-permission-request | ask for `hold.sh 2`; deny | no `started-2`, and the turn ends |
 | 6 | send-a-message, read-a-conversation | send `PING2` at the person's turn | delivered, and prompt and `GOT PING2` read in order |
-| 7 | interrupt-a-session | allow `hold.sh 3`, then interrupt with `PING3` | `GOT PING3`, with 3 never released |
+| 7 | interrupt-a-session | allow `hold.sh 3`, then interrupt with `PING3` | `GOT PING3`, with 3 never released and no `ended-3` |
 | 8 | decline-with-a-message | ask for `hold.sh 4`; decline with `PING4` | card gone, no `started-4`, `GOT PING4` |
-| 9 | answer-in-the-terminal | ask it to put one question | waiting on a question, with the hand-off notice and its attach command |
-| 10 | follow-workflow-steps | `GET` steps, needs, wait and mode | koto answers each in the shape bunki reads |
+| 9 | answer-in-the-terminal | send `QUESTION` | waiting on a question, with the hand-off notice and its attach command |
+| 10 | follow-workflow-steps | at the person's turn, `GET` steps, needs, wait and mode | koto answers each in the shape bunki reads |
 | 11 | keep-sessions-after-quitting | stop bunki-core; `niwa retask` with `PONG`; start it again | bunki-core exits 0, and `GOT PONG` shows |
 | 12 | remove-a-session | `niwa stop`, `niwa cleanup` | niwa removes it and bunki's list drops it |
 
@@ -440,7 +464,10 @@ asks, not bunki asking. Step 10 shows koto answering for a session with no workf
 An entry that two steps cover passes only when both do. A step that fails is recorded with a
 fixed sentence for what was missing, and the run goes on where the next step doesn't depend
 on it; one that couldn't be tried is recorded as failed, naming the step it depended on. A
-prompt the session didn't follow is sent once more, and the record says so. No card or reply
+prompt the session didn't follow is sent once more, and the record says so. That goes for
+`RUN`, `QUESTION` and `PING2`, sent at the person's turn. A held message, an interruption, a
+decline and the message niwa carries aren't sent again, since a second one would show
+something else than the step is about. No card or reply
 within a step's limit is a failure, not a skip.
 
 **Time.** The dispatch and the steps stop at seven minutes, whatever is running, and three are
@@ -475,7 +502,8 @@ different refusal, and niwa's own form of the name.
 
 **Versions.** niwa's and koto's come from their `version` commands, shirabe's from the
 installed-plugins record bunki itself reads, which the tool opens at `skills.RecordPath` and
-parses itself, taking the highest version as bunki does, and Claude Code's from the
+parses itself, taking a user-scope install ahead of the rest and then the highest version,
+as bunki does, and Claude Code's from the
 `version` field in the session's own conversation record, so the version recorded is the one
 that ran. A version that can't be read, or isn't in a strict form, is exit 2.
 
@@ -659,8 +687,13 @@ new workflow pieces use the action pin the file already has.
 **What the hand run is allowed to do.** It starts a real Claude Code session with the
 caller's access, in the `default` permission mode, where a command asks first unless the
 person's own rules allow it. If one runs unasked, the run ends. The tool allows a request
-only when it's its own session's, for the shell tool, unshortened, and its whole text is the
-`hold.sh` command asked for; any other is denied and recorded as a failure. The session gets
+only when it's its own session's, for the shell tool, unshortened, and its command is exactly
+the `hold.sh` command asked for. bunki shows every field of a call, so the rest of the text
+is accounted for as well: beside the command there may be a one-line description, a time
+limit and a word that it runs in the foreground, which a session adds by itself and which
+change nothing the command does. A call that would run in the background or outside the
+sandbox, or that has any other field, is denied like one for another command, and recorded
+as a failure. The session gets
 the short list of variables bunki gives it, not the caller's whole environment. The first
 prompt is fixed text. The credential for its bunki-core stays in memory, the data folder is
 readable only by its user, and the port is on 127.0.0.1.
