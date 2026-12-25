@@ -185,12 +185,18 @@ function depth(e: FakeElement): number {
   return n;
 }
 
-function control(root: FakeElement, label: RailView): FakeElement {
-  const word = label === "tree" ? "Tree" : "Flat";
-  return one(
-    elements(root).filter((e) => e.localName === "button" && e.textContent === word),
-    `${word} control`,
+// control is the one button that switches the layout; view is the layout a
+// click on it brings, so a click for the layout already shown is a mistake in
+// the test.
+function control(root: FakeElement, view?: RailView): FakeElement {
+  const button = one(
+    elements(root).filter((e) => e.localName === "button" && e.textContent === "Flat"),
+    "Flat control",
   );
+  if (view) {
+    assert.equal(button.getAttribute("aria-pressed"), String(view === "tree"), `a click brings ${view}`);
+  }
+  return button;
 }
 
 async function click(el: FakeElement): Promise<void> {
@@ -613,25 +619,25 @@ test("the control switches between the tree and one flat run, and says which is 
   ];
   const tree = lineage([WS, links(link("B", "A"))], [OTHER, { state: "unreadable" }]);
   await mounted(listOf(doc(tasks), { lineage: tree }), async (root) => {
-    const pressed = () => [control(root, "tree").getAttribute("aria-pressed"), control(root, "flat").getAttribute("aria-pressed")];
-    assert.deepEqual(pressed(), ["true", "false"], "a first draw is the tree");
+    const pressed = () => control(root).getAttribute("aria-pressed");
+    assert.equal(pressed(), "false", "a first draw is the tree");
     assert.deepEqual(drawn(root), ["tsuku: A[B]", "koto: k1, undated"]);
     assert.ok(root.textContent.includes(TREE_UNREADABLE));
     const band = entryNames(root);
     assert.deepEqual(band, ["k1"]);
 
-    // The control sits above the band, in a named group of two buttons.
+    // The control sits above the band, in a named group of one button.
     const group = one(byClass(root, "rail-view"), "control");
     assert.equal(group.getAttribute("role"), "group");
     assert.deepEqual(
       kids(group, "button").map((b) => b.textContent),
-      ["Tree", "Flat"],
+      ["Flat"],
     );
     const order = elements(root);
     assert.ok(order.indexOf(group) < order.indexOf(bandOf(root)), "the control comes before the band");
 
     await click(control(root, "flat"));
-    assert.deepEqual(pressed(), ["false", "true"]);
+    assert.equal(pressed(), "true");
     assert.deepEqual(groups(root), [], "no group");
     assert.equal(elements(root).filter((e) => e.localName === "h3" && !bandOf(root).contains(e)).length, 0, "no group heading");
     assert.equal(root.textContent.includes(TREE_UNREADABLE), false, "no line, even for the unreadable workspace");
@@ -648,8 +654,8 @@ test("the control switches between the tree and one flat run, and says which is 
     assert.deepEqual(entryNames(root), band, "the band is the same in both");
 
     await click(control(root, "tree"));
-    assert.deepEqual(pressed(), ["true", "false"]);
-    assert.deepEqual(drawn(root), ["tsuku: A[B]", "koto: k1, undated"], "Tree brings the groups back");
+    assert.equal(pressed(), "false");
+    assert.deepEqual(drawn(root), ["tsuku: A[B]", "koto: k1, undated"], "a second press brings the groups back");
     assert.equal(part(row(root, "A"), "task-workspace"), null, "a row under its group's heading doesn't repeat the workspace");
   });
 });
@@ -684,7 +690,7 @@ test("the choice is kept under its own key, and anything but a stored flat reads
   await mounted(listOf(doc(tasks), { viewStore: storedRailView(storage) }), async (root) => {
     assert.equal(groups(root).length, 0, "Flat after a reload");
     assert.equal(byClass(root, "flat").length, 1);
-    assert.equal(control(root, "flat").getAttribute("aria-pressed"), "true");
+    assert.equal(control(root).getAttribute("aria-pressed"), "true");
     await click(control(root, "tree"));
     assert.equal(storage.held.get(RAIL_VIEW_KEY), "tree");
   });
@@ -865,11 +871,11 @@ test("the selected session's band entry and row are both current, and every clic
   });
 });
 
-test("band entries, rows and both parts of the control are plain buttons a keyboard reaches", async () => {
+test("band entries, rows and the control are plain buttons a keyboard reaches", async () => {
   const tasks = [task("turn", { mark: "your_turn" }), task("busy")];
   await mounted(listOf(doc(tasks)), async (root) => {
-    const reached = [...entries(root), ...rows(root), control(root, "tree"), control(root, "flat")];
-    assert.equal(reached.length, 5);
+    const reached = [...entries(root), ...rows(root), control(root)];
+    assert.equal(reached.length, 4);
     for (const b of reached) {
       // A button element takes Tab, Enter and Space from the browser unless
       // it's disabled or taken out of the tab order.
@@ -886,7 +892,7 @@ test("the rail keeps its lines: loading, empty, problems, records, held messages
   await mounted(listOf(null), async (root) => {
     assert.ok(root.textContent.includes("Loading sessions..."));
     assert.equal(elements(root).filter((e) => e.hasClass("band")).length, 0, "no band before the first list");
-    assert.equal(control(root, "tree").getAttribute("aria-pressed"), "true", "the control is there from the start");
+    assert.equal(control(root).getAttribute("aria-pressed"), "false", "the control is there from the start");
   });
   await mounted(listOf(doc([])), async (root) => {
     assert.ok(root.textContent.includes("No sessions yet."));
@@ -935,8 +941,8 @@ test("the list has a place at its very top, above the control, that leaves the b
     const filled = one(byClass(root, "rail-top"), "place at the top");
     assert.equal(filled.textContent, "Start one");
     const order = elements(root);
-    assert.ok(order.indexOf(filled) < order.indexOf(control(root, "tree")), "above the control");
-    assert.ok(order.indexOf(control(root, "flat")) < order.indexOf(bandOf(root)), "which is above the band");
+    assert.ok(order.indexOf(filled) < order.indexOf(control(root)), "above the control");
+    assert.ok(order.indexOf(control(root)) < order.indexOf(bandOf(root)), "which is above the band");
     assert.deepEqual(
       order.filter((e) => e.textContent !== "Start one" || e === filled).map((e) => e.localName + "." + e.className),
       before,

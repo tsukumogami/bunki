@@ -2370,8 +2370,8 @@ test("the rail opens as a tree, keeps Flat across a reload, and reads any other 
       pressed: [...document.querySelectorAll(".rail-view button")].map((b) => `${b.textContent}=${b.getAttribute("aria-pressed")}`),
       stored: window.localStorage.getItem("bunki.rail.view"),
     }));
-  const tree = (stored) => ({ groups: 1, flat: 0, pressed: ["Tree=true", "Flat=false"], stored });
-  const flat = { groups: 0, flat: 1, pressed: ["Tree=false", "Flat=true"], stored: "flat" };
+  const tree = (stored) => ({ groups: 1, flat: 0, pressed: ["Flat=false"], stored });
+  const flat = { groups: 0, flat: 1, pressed: ["Flat=true"], stored: "flat" };
 
   assert.deepEqual(await shown(), tree(null), "a first launch");
 

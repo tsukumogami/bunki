@@ -1408,7 +1408,7 @@ test("Tab goes from the wordmark through the rail's button, the control, the ban
           order.filter((e) => e.textContent === text && !main(root).contains(e)),
           text,
         );
-      const expected = [wordmark(root), named(NEW_SESSION), named("Tree"), named("Flat"), ...bandButtons(root), ...rows(root)];
+      const expected = [wordmark(root), named(NEW_SESSION), named("Flat"), ...bandButtons(root), ...rows(root)];
       assert.equal(bandButtons(root).length, 2);
       assert.equal(rows(root).length, 3);
       const at = expected.map((e) => order.indexOf(e));

@@ -48,9 +48,9 @@ export function foldedTitle(n: number, holds = false): string {
 // TaskListHeader opens the rail's list: a place for whatever the caller puts
 // at the very top (top, drawn first so nothing below it moves when it's
 // filled), then the control that chooses between the tree and the flat run.
-// The control is two ordinary buttons, each reached with Tab and worked with
-// Enter or Space, and aria-pressed tells assistive technology which is
-// chosen.
+// The control is one ordinary button, reached with Tab and worked with Enter
+// or Space: pressed is the flat run, and pressing it again brings the tree
+// back.
 export function TaskListHeader({
   view,
   onView,
@@ -60,22 +60,18 @@ export function TaskListHeader({
   onView: (view: RailView) => void;
   top?: ReactNode;
 }) {
-  const part = (value: RailView, label: string) => (
-    <button
-      type="button"
-      className={view === value ? "rail-view-part chosen" : "rail-view-part"}
-      aria-pressed={view === value}
-      onClick={() => onView(value)}
-    >
-      {label}
-    </button>
-  );
   return (
     <div className="rail-header">
       <div className="rail-top">{top}</div>
       <div className="rail-view" role="group" aria-label="Session list layout">
-        {part("tree", "Tree")}
-        {part("flat", "Flat")}
+        <button
+          type="button"
+          className={view === "flat" ? "rail-view-part chosen" : "rail-view-part"}
+          aria-pressed={view === "flat"}
+          onClick={() => onView(view === "flat" ? "tree" : "flat")}
+        >
+          Flat
+        </button>
       </div>
     </div>
   );
