@@ -420,8 +420,9 @@ conversation and a send's check alike, so two can land milliseconds apart
 just after the card shows, and the status record can trail the hook by a
 moment; without the gap they'd end a request still waiting in the session.
 A reading inside the gap changes nothing, except that one showing a
-permission wait still starts the count of misses again. Such a reading also
-clears the mark, so a card still on the page can be answered again. A second
+permission wait still starts the count of misses again. Inside the gap or
+not, a permission wait that starts the count again also clears the mark, so a
+card still on the page can be answered again. A second
 connection for a session replaces the held request once a counted reading has
 seen the session out of `waiting`, even when a permission wait has cleared the
 mark since: the record doesn't say which request a wait is for, so that wait
@@ -432,7 +433,8 @@ session no counted reading has seen out of `waiting` since the held request's
 card was shown is closed unanswered, and that
 request stands in the session. A process that forges requests (decision
 1's socket is reachable by anything running as the person, a steered agent
-included) therefore can't push a real card out. An answer is
+included) therefore can't push out a card whose session never left
+`waiting`. An answer is
 applied only when its id is the session's current request, that request isn't
 marked ended, and the hook's connection is still open. Otherwise nothing is
 applied. For a request that isn't current or is marked ended, the page says
