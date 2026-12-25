@@ -352,29 +352,23 @@ func TestNeedsFixtures(t *testing.T) {
 			readOnce(t, calls, fixture.SessionID)
 		})
 	}
-	t.Run("unreadable within 4 seconds for a koto that sleeps 10", func(t *testing.T) {
-		e.koto(t, needsAnswer(`[]`), 0, 10, false)
+	// The page's request can't wait for this one; a later request gets the
+	// answer of the one koto run, which goes on without it.
+	t.Run("202 within 4 seconds for a koto that takes 5, and then its answer", func(t *testing.T) {
+		e.koto(t, fixture.NeedsAnswer+"\n", 0, 5, false)
+		before := len(e.kotoCalls(t))
 		began := time.Now()
-		doc, _ := e.needs(t, task)
-		took := time.Since(began)
-		none(t, doc, pagedata.NeedsUnreadable)
-		if took > 4*time.Second {
-			t.Fatalf("the read took %s, want at most 4s", took)
+		f := <-e.fetchNeeds(context.Background(), e.ids[task])
+		if f.err != nil || f.status != http.StatusAccepted || f.took > 4*time.Second {
+			t.Fatalf("the first request = %d %q (%v) after %s, want 202 within 4s", f.status, f.doc.Status, f.err, f.took)
 		}
-		t.Logf("answered unreadable after %s", took.Round(time.Millisecond))
-	})
-	t.Run("no process left of a koto that ignores SIGTERM", func(t *testing.T) {
-		e.koto(t, needsAnswer(`[]`), 0, 10, true)
-		began := time.Now()
-		doc, calls := e.needs(t, task)
-		none(t, doc, pagedata.NeedsUnreadable)
-		if len(calls) != 1 || calls[0].Pid <= 0 {
-			t.Fatalf("koto calls = %+v, want one with its pid", calls)
+		for f.status == http.StatusAccepted && time.Since(began) < 20*time.Second {
+			time.Sleep(100 * time.Millisecond)
+			f = <-e.fetchNeeds(context.Background(), e.ids[task])
 		}
-		time.Sleep(time.Until(began.Add(4 * time.Second)))
-		if err := syscall.Kill(-calls[0].Pid, 0); !errors.Is(err, syscall.ESRCH) {
-			t.Fatalf("koto's process group %d is still there 4s after the read began (kill -0: %v)", calls[0].Pid, err)
-		}
+		e.answered(t, f, task)
+		t.Logf("answered after %s", time.Since(began).Round(time.Millisecond))
+		readOnce(t, e.kotoCalls(t)[before:], fixture.SessionID)
 	})
 }
 
@@ -441,7 +435,7 @@ func (e needsEnv) answered(t *testing.T, f needsFetched, name string) {
 // which the fake koto's log shows as one call, and that nothing of a read
 // is kept once it's answered; that only reads that start koto count
 // against the two needs slots, so a third anchor gets 503 at once while
-// both are taken; that the needs slots are apart from the steps slots; and
+// both are taken, and its read starts by itself after; that the needs slots are apart from the steps slots; and
 // that a waiter that goes away leaves the read running for the others.
 func TestNeedsRouteSharesReads(t *testing.T) {
 	e := newNeedsEnv(t)
@@ -491,16 +485,21 @@ func TestNeedsRouteSharesReads(t *testing.T) {
 		}
 		e.answered(t, <-a, needsOtherA)
 		e.answered(t, <-b, needsOtherB)
+		// The third anchor waited in line: its one read starts by itself once
+		// one of the two has ended, and a request gets that read's answer.
+		e.answered(t, <-e.fetchNeeds(bg, e.ids[needsOtherC]), needsOtherC)
 		var needsCalls []fixture.Call
 		for _, call := range e.kotoCalls(t)[before:] {
 			if call.Args[0] == "decisions" {
 				needsCalls = append(needsCalls, call)
 			}
 		}
-		if len(needsCalls) != 2 || slices.ContainsFunc(needsCalls, func(c fixture.Call) bool { return c.Args[5] == "anchor-needs-0003-other-c" }) {
-			t.Fatalf("koto needs calls = %+v, want the two held anchors' alone", needsCalls)
+		if len(needsCalls) != 3 || needsCalls[2].Args[5] != "anchor-needs-0003-other-c" {
+			t.Fatalf("koto needs calls = %+v, want the two held anchors' and then the third's", needsCalls)
 		}
-		e.answered(t, <-e.fetchNeeds(bg, e.ids[needsOtherC]), needsOtherC)
+		if third := needsCalls[2].At; third.Before(needsCalls[0].End) && third.Before(needsCalls[1].End) {
+			t.Fatalf("the third anchor's read began at %s, before either of %+v ended", third, needsCalls[:2])
+		}
 	})
 
 	t.Run("a waiter that goes away leaves the read for the others", func(t *testing.T) {
