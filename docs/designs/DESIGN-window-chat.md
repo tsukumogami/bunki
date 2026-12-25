@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Accepted
+status: Planned
 problem: |
   A conversation reaches the page as items in which a run of tool calls is a
   count and a list of tool names. bunki-core reads each call's input and result
@@ -34,7 +34,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Accepted
+Planned
 
 ## Context and Problem Statement
 
@@ -233,7 +233,7 @@ type CallFact struct {
     At        string   `json:"at,omitempty"`
     EndedAt   string   `json:"ended_at,omitempty"`
     Size      int64    `json:"size,omitempty"`       // of the result, in bytes; absent when not known
-    }
+}
 ```
 
 - `list` has a burst's calls in order, the latest 200 at most, and `more` says how many
