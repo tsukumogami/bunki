@@ -322,8 +322,8 @@ window. Four more terms:
   row again, or clicking the wordmark clears the selection and shows the
   home view. While focus is in an `input`, a `textarea` or a `select`, Esc
   is left to that control and doesn't clear the selection. Going home
-  keeps unsent text in the session's message box while the window is open,
-  as selecting another session does.
+  keeps unsent text in the message box, as selecting another session
+  does.
 - **R24. The wordmark.** The wordmark reads "分岐 bunki" in the top bar. It
   is a button, reachable and operable by keyboard, with the accessible name
   "bunki, home".
