@@ -89,7 +89,7 @@ export function withText(current: string, text: string): string {
 
 // heldKey names one state of one held message, so the box handles a
 // delivered or returned message once. A returned one that other text joined
-// keeps its time, and only its id says it's new.
+// keeps its created time and may keep its last attempt, but has a new id.
 function heldKey(taskId: string, h: Held): string {
   return `${taskId} ${h.id} ${h.state} ${h.created} ${h.last_attempt ?? ""}`;
 }
