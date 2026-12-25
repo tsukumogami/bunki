@@ -168,9 +168,11 @@ export class Hub {
     return (message) => this.said(window, message);
   }
 
-  // stop ends the feed and the timer, for good.
+  // stop ends the hub for good: it opens no feed and tells no window anything
+  // from then on.
   stop(): void {
     this.stopped = true;
+    this.windows.clear();
     this.end();
   }
 
@@ -240,6 +242,10 @@ export class Hub {
 
   // open asks for a feed with the latest credential that wasn't refused.
   private open(): void {
+    // The timer runs once more after a stop.
+    if (this.stopped) {
+      return;
+    }
     this.retryAt = undefined;
     const credential = [...this.credentials].at(-1);
     if (credential === undefined) {

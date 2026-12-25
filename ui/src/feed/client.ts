@@ -15,7 +15,8 @@ const SPEAK_MS = 5_000;
 // Link carries what the window says to the hub.
 export interface Link {
   send(message: ToHub): void;
-  // again is for a hub that has gone quiet: it connects to another one.
+  // again is for a worker that has gone quiet: it connects to another hub. A
+  // window that runs its own already keeps that.
   again(): void;
 }
 
@@ -142,8 +143,9 @@ export class Client {
   private heard: number;
   private quiet = SILENCE_MS;
   private told: FeedState | undefined;
-  // anew is set while a hub taken in place of a quiet one hasn't said how the
-  // feed is, and lostAt is when the window is told that it's lost by then.
+  // anew is set while a hub taken in place of another hasn't said how the feed
+  // is, and lostAt is when the window is told that it's lost if none has by
+  // then.
   private anew = false;
   private lostAt: number | undefined;
 

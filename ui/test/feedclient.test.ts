@@ -191,13 +191,13 @@ test("a window that opens another session and comes back starts afresh", async (
 });
 
 // Process is one run of the shared worker. Once it has ended nothing it holds
-// says or does anything more, and its feed is broken off. A stuck one takes no
-// message until it's freed.
+// says or does anything more, and its feed is broken off. A stuck one takes and
+// sends no message until it's freed.
 class Process {
   private readonly hub: Hub;
   private readonly cut = new AbortController();
   private held: (() => void)[] = [];
-  private stuck: boolean;
+  stuck: boolean;
 
   constructor(core: StandInCore, clock: FakeClock, stuck: boolean) {
     this.stuck = stuck;
@@ -221,9 +221,9 @@ class Process {
   }
 
   join(send: (message: FromHub) => void): (message: ToHub) => void {
-    const said = this.hub.join((message) => queueMicrotask(() => this.ended || send(message)));
-    const take = (message: ToHub): void => queueMicrotask(() => this.ended || said(message));
-    return (message) => (this.stuck ? void this.held.push(() => take(message)) : take(message));
+    const pass = (run: () => void): void => (this.stuck ? void this.held.push(() => pass(run)) : queueMicrotask(() => this.ended || run()));
+    const said = this.hub.join((message) => pass(() => send(message)));
+    return (message) => pass(() => said(message));
   }
 }
 
@@ -375,6 +375,59 @@ test("a window runs its own hub while the worker started again says nothing, and
   assert.deepEqual([runs.length, core.open, window.said.at(-1)], [3, 1, "connected"]);
 });
 
+test("a window's own hub that's waiting to try again when the worker speaks opens no feed after it", async (t) => {
+  const { clock, core, worker, runs, open } = browser(t);
+  const window = open();
+  await clock.pass(6_000);
+  worker.stuck = true;
+  core.down = true;
+  runs[0]?.end();
+  await clock.pass(40_000);
+  assert.equal(core.open, 0);
+  // Half a second before its next try, which is 5 seconds after the last.
+  const tried = core.opens.at(-1)?.at ?? 0;
+  await clock.pass(tried + 4_500 - clock.now());
+  core.down = false;
+  runs[1]?.free();
+  await clock.pass(60_000);
+  assert.deepEqual([core.open, window.said.at(-1)], [1, "connected"]);
+  runs[1]?.end();
+  assert.equal(core.open, 0, "the window's own hub opened a feed");
+});
+
+test("a worker that was only stuck takes its windows back, each once", async (t) => {
+  const { clock, core, runs, open } = browser(t);
+  const windows = [open(), open({ start: 20, record: "r1" })];
+  await clock.pass(6_000);
+  const [run] = runs;
+  assert.ok(run);
+  run.stuck = true;
+  await clock.pass(20_000);
+  run.free();
+  // Before the hub would drop a window that no longer answers.
+  for (const window of windows) {
+    window.client.show({ workspace: A, open: "a", start: 10, record: "r1" });
+  }
+  await clock.pass(5_000);
+  assert.deepEqual([runs.length, core.open], [1, 1]);
+  assert.deepEqual(core.interests.at(-1)?.windows, [{ workspace: A, open: "a", start: 10, record: "r1" }]);
+  assert.deepEqual(windows.map(texts), ["i1 i2 i3", "i1 i2 i3"]);
+});
+
+test("a window that sleeps while it changes hubs has its time to say lost start over", async (t) => {
+  const { clock, core, runs, open } = browser(t);
+  const window = open();
+  await clock.pass(6_000);
+  core.down = true;
+  runs[0]?.end();
+  await clock.pass(12_500);
+  clock.sleep(3_600_000);
+  await clock.pass(5_000);
+  assert.ok(!window.said.includes("lost"), "lost right after the sleep");
+  await clock.pass(12_000);
+  assert.equal(window.said.at(-1), "lost");
+});
+
 test("a window whose timers slept, or whose clock was set, keeps its worker", async (t) => {
   const { clock, core, runs, open } = browser(t);
   const window = open();
@@ -396,6 +449,16 @@ test("a window that's away starts no worker, and one that comes back after its w
   const { clock, core, runs, open } = browser(t);
   const window = open();
   await clock.pass(6_000);
+  // One whose worker lives is taken back by that, though it takes a while.
+  window.page.dispatchEvent(new Event("pagehide"));
+  await clock.pass(60_000);
+  assert.ok(runs[0]);
+  runs[0].stuck = true;
+  window.page.dispatchEvent(new Event("pageshow"));
+  await clock.pass(3_000);
+  runs[0].free();
+  await clock.pass(6_000);
+  assert.equal(FakeWorker.made.length, 1);
   window.page.dispatchEvent(new Event("pagehide"));
   runs[0]?.end();
   await clock.pass(60_000);
