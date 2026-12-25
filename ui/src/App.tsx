@@ -85,6 +85,7 @@ export const NEW_WINDOW = "New window";
 
 // SESSION_GONE stands where the message box would for a session read as
 // gone: its Claude Code job no longer exists, so nothing can take a message.
+// When the box holds typed words, they stay above it, read-only.
 // bunki-core gives the same sentence for its session-gone refusal.
 export const SESSION_GONE = "This session was removed from Claude Code, so it can't be resumed or messaged.";
 
@@ -937,7 +938,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const lost = listFailed;
   const noticed = conversation?.card === undefined && !asking && !lost ? conversation?.notice : undefined;
   // With nothing to show, the conversation gets no card at all rather than an
-  // empty one: it keeps the reading position by whether there is one.
+  // empty one: it keeps the reading position by whether there is one. Once the
+  // session has asked a question, its slot counts as one, empty or not.
   const carded = conversation?.card !== undefined || asked !== null || noticed !== undefined;
   const shownWarnings = warned.find((w) => w.id === (selected ?? ""));
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
