@@ -513,3 +513,64 @@ func TestHostedEarlierPartHasNoSecondList(t *testing.T) {
 		t.Errorf("the earlier part has %+v and the second list %+v, want its one item and no list", doc.Items, doc.ItemsWithLines)
 	}
 }
+
+// madeOf answers a read with the items and the calls it has.
+type madeOf struct {
+	*conversations
+	items []pagedata.Item
+	calls []transcript.Call
+}
+
+func (m *madeOf) ConversationWithCalls(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []transcript.Call) {
+	doc, _ := m.conversations.ConversationWithCalls(ctx, t, w)
+	doc.Items = m.items
+	return doc, m.calls
+}
+
+// linedHosted is a fakeHosted whose sessions have lines.
+type linedHosted struct {
+	*fakeHosted
+	lines []pagedata.Item
+}
+
+func (l *linedHosted) Lines(string) []pagedata.Item { return l.lines }
+
+// The lines of a session bunki runs go by their times alone. A line of the
+// record too long to read moves none of them, before it or after it.
+func TestHostedLinesGoByTimeNearALineLeftOut(t *testing.T) {
+	at := func(sec int) string { return time.Date(2026, 1, 2, 3, 4, sec, 0, time.UTC).Format(time.RFC3339) }
+	line := func(id string, sec int) pagedata.Item {
+		return pagedata.Item{ID: id, Kind: pagedata.KindPermission, Tool: "Bash", Text: "make", Outcome: pagedata.OutcomeAllowed, Time: at(sec)}
+	}
+	prompt := pagedata.Item{ID: "p", Kind: pagedata.KindPrompt, Time: at(1)}
+	burst := pagedata.Item{ID: "a", Kind: pagedata.KindBurst, Calls: 2, Tools: []string{"Bash", "Read"}}
+	omitted := pagedata.Item{ID: "o", Kind: pagedata.KindOmitted}
+	message := pagedata.Item{ID: "m", Kind: pagedata.KindMessage, Time: at(20)}
+
+	for name, c := range map[string]struct {
+		items []pagedata.Item
+		want  string
+	}{
+		"nothing left out":     {[]pagedata.Item{prompt, burst, message}, "p a l1 m l2"},
+		"one after the calls":  {[]pagedata.Item{prompt, burst, omitted, message}, "p a o l1 m l2"},
+		"one before the calls": {[]pagedata.Item{prompt, omitted, burst, message}, "p o a l1 m l2"},
+		"one after a message":  {[]pagedata.Item{prompt, burst, message, omitted}, "p a l1 m o l2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newHostedStage(t)
+			// The calls would split the group, if anything went by them.
+			s.srv.conversations = &madeOf{conversations: &conversations{}, items: c.items, calls: []transcript.Call{
+				{Burst: "a", ID: "a", Tool: "Bash", Input: "x"}, {Burst: "a", ID: "b", Tool: "Read", Input: "y"},
+			}}
+			s.srv.SetHosted(&linedHosted{&fakeHosted{open: map[string]bool{"d1": false}}, []pagedata.Item{line("l1", 5), line("l2", 25)}})
+			s.reqs.asked = map[string]permreq.Asked{"l1": {At: time.Date(2026, 1, 2, 3, 4, 4, 0, time.UTC), Input: "x"}}
+			var got []string
+			for _, it := range s.read(t, "d1").Items {
+				got = append(got, it.ID)
+			}
+			if strings.Join(got, " ") != c.want {
+				t.Fatalf("the items are %q, want %q", got, c.want)
+			}
+		})
+	}
+}
