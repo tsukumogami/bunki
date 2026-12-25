@@ -250,12 +250,14 @@ func (s *Server) runAsOptions() []RunAs {
 // StartResult is the answer to a start request. Warnings are niwa's own
 // warnings about a task it started, escaped to be shown as plain text, and
 // WarningsLeftOut is how many more it printed, or parts of them, that aren't
-// among them.
+// among them. WarningsCutShort says that bunki stopped waiting for the rest of
+// what niwa printed, so there may be more that neither counts.
 type StartResult struct {
 	ActResult
-	ID              string   `json:"id,omitempty"`
-	Warnings        []string `json:"warnings,omitempty"`
-	WarningsLeftOut int      `json:"warnings_left_out,omitempty"`
+	ID               string   `json:"id,omitempty"`
+	Warnings         []string `json:"warnings,omitempty"`
+	WarningsLeftOut  int      `json:"warnings_left_out,omitempty"`
+	WarningsCutShort bool     `json:"warnings_cut_short,omitempty"`
 }
 
 // start starts one task: it checks the request, checks the workspace against
@@ -349,8 +351,8 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Once niwa is starting the task, it finishes whether or not the page
-	// waits, unless bunki-core stops first (see StopRuns). A dispatch cut
-	// short then reads as unreadable, as one killed at its time limit does.
+	// waits, unless bunki-core stops first (see StopRuns). A dispatch ended
+	// that way reads as unreadable, as one killed at its time limit does.
 	ctx, done, ok := s.runs.begin()
 	if !ok {
 		writeJSON(w, refused(reasonStopping, StoppingSentence))
@@ -364,10 +366,11 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	s.watch.Started()
 	if answer.Outcome == niwarun.Started {
 		writeJSON(w, StartResult{
-			ActResult:       ActResult{Result: resultStarted, Declined: []niwarun.Declined{}},
-			ID:              answer.ID,
-			Warnings:        shownWarnings(answer.Warnings.Lines),
-			WarningsLeftOut: answer.Warnings.LeftOut,
+			ActResult:        ActResult{Result: resultStarted, Declined: []niwarun.Declined{}},
+			ID:               answer.ID,
+			Warnings:         shownWarnings(answer.Warnings.Lines),
+			WarningsLeftOut:  answer.Warnings.LeftOut,
+			WarningsCutShort: answer.Warnings.CutShort,
 		})
 		return
 	}
