@@ -153,10 +153,10 @@ func TestUnreadIsNotGone(t *testing.T) {
 		"with the list unreadable":                              {forever, 0, false, listUnread},
 		"with the conversation unreadable":                      {0, forever, false, talkUnread},
 		"with both unreadable":                                  {forever, forever, false, listUnread},
-		"with the session not listed":                           {0, 0, true, noAnswer},
-		"with the session not listed and no conversation":       {0, forever, true, noAnswer},
+		"with the session not listed":                           {0, 0, true, notListed},
+		"with the session not listed and no conversation":       {0, forever, true, notListed},
 		"with the session not listed and the list unreadable":   {forever, 0, true, listUnread},
-		"with the session not listed once the list can be read": {3, 0, true, noAnswer},
+		"with the session not listed once the list can be read": {3, 0, true, notListed},
 	} {
 		t.Run("the question "+name, func(t *testing.T) {
 			b := newBench(t)

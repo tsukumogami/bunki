@@ -198,6 +198,7 @@ func (h *hand) runSteps(steps, run context.Context) {
 // The faults more than one step can end with.
 const (
 	noAnswer   fault = "bunki didn't show the session"
+	notListed  fault = "at the last look, bunki's list didn't hold the session"
 	unasked    fault = "a command ran with no request, so nothing after it could be told apart"
 	strange    fault = "the session asked for something other than the command it was given, and was denied"
 	notReady   fault = "the session didn't come back to the person's turn"
@@ -567,7 +568,7 @@ func (h *hand) question(ctx context.Context) fault {
 		// is read either way, and says which of the two it was.
 		e, err := h.entry(ctx)
 		if err == nil && e == nil {
-			h.unread = noAnswer
+			h.unread = notListed
 		}
 		if talkErr != nil || err != nil || e == nil {
 			return false, ""

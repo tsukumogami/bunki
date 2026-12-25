@@ -323,10 +323,10 @@ func TestQuestion(t *testing.T) {
 		}, late, true, nil, nil},
 		{"a session bunki doesn't list", func(s *talk) {
 			s.missing = func() bool { return true }
-		}, noAnswer, true, listed, nil},
+		}, notListed, true, listed, nil},
 		{"a session bunki lists no more at the last look", func(s *talk) {
 			s.missing = s.lastLook()
-		}, noAnswer, true, listed, nil},
+		}, notListed, true, listed, nil},
 		{"a session bunki lists only at the last look", func(s *talk) {
 			last := s.lastLook()
 			s.missing = func() bool { return !last() }
