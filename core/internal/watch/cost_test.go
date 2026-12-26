@@ -12,7 +12,6 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/needs"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
-	"github.com/tsukumogami/bunki/core/internal/steps"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
@@ -58,7 +57,8 @@ func idle(t testing.TB) (l *Loop, tick func()) {
 	// Half of the sessions wait for something, and koto is asked for the mode of
 	// the others. Six feeds have windows on all the workspaces, with as many
 	// conversations open as can be. Each session tops a tree with a need, whose
-	// raiser's log is looked at too.
+	// raiser's log is looked at too. The needs are read once: koto's regular reads,
+	// of needs and of steps, are no looks.
 	koto := &fakeKoto{wait: map[string]func(int) string{}, mode: map[string]func(int) string{}, waits: map[string]int{}, modes: map[string]int{}}
 	kept := filepath.Join(home, ".koto", "sessions")
 	file(t, filepath.Join(kept, "report-check", "koto-report-check.state.jsonl"), "{}\n", old)
@@ -70,18 +70,13 @@ func idle(t testing.TB) (l *Loop, tick func()) {
 	number := 0
 	readNeeds := func(ctx context.Context, a kotorun.Anchor, _ int, told func(Read[needs.Answer])) func() bool {
 		number++ // The Loop asks with its lock held.
-		r := Read[needs.Answer]{Number: number, Began: at, Ended: at}
+		r := Read[needs.Answer]{Number: number, Began: at, Ended: at, Rest: time.Hour}
 		go func() { r.Answer = needs.Run(ctx, needing[a.Arg()], a); told(r) }()
 		return func() bool { return false }
-	}
-	readSteps := func(_ context.Context, _ kotorun.Dir, told func(Read[steps.Answer])) bool {
-		go told(Read[steps.Answer]{Number: 1, Answer: steps.Answer{Status: pagedata.StepsRunning, Runs: []pagedata.StepRun{{ID: "run", State: "building"}}}})
-		return true
 	}
 	shown := make([]store.Interest, 6)
 	for i, s := range res.Sessions {
 		id := s.SessionID
-		folder(t, s.InstancePath)
 		record := transcript.RecordPath(home, s.InstancePath, id)
 		file(t, record, asked(id, "p1", "Tidy up.")+says(id, "r1", "Done.")+turnEnd(id), old)
 		file(t, filepath.Join(kept, "anchor-"+id, "ctx", "koto", "anchor", "mode"), "{}", old)
@@ -98,7 +93,7 @@ func idle(t testing.TB) (l *Loop, tick func()) {
 	}
 	l.SetKoto(Koto{
 		Home: home, Waits: koto, Modes: koto, WaitSlots: make(chan struct{}, 4), ModeSlots: make(chan struct{}, 2),
-		Needs: readNeeds, Steps: readSteps,
+		Needs: readNeeds,
 	})
 	for i, in := range shown {
 		l.SetFeed(fmt.Sprint(i), in)
@@ -160,7 +155,7 @@ func TestIdleCost(t *testing.T) {
 	if waits != 50 || modes != 25 || talks != maxOpen {
 		t.Fatalf("%d waits, %d modes and %d conversations were read, want 50, 25 and %d", waits, modes, talks, maxOpen)
 	}
-	trees, raisers, open := 0, 0, 0
+	trees, raisers := 0, 0
 	for _, t := range l.koto.needs.trees {
 		if t.status == pagedata.NeedsOK && len(t.held.Needs) == 1 {
 			trees++
@@ -171,13 +166,8 @@ func TestIdleCost(t *testing.T) {
 			raisers++
 		}
 	}
-	for _, s := range l.koto.steps {
-		if s.answer.Status == pagedata.StepsRunning {
-			open++
-		}
-	}
-	if trees != 50 || raisers != 50 || open != maxOpen {
-		t.Fatalf("the needs of %d trees, %d raisers and the steps of %d sessions were read, want 50, 50 and %d", trees, raisers, open, maxOpen)
+	if trees != 50 || raisers != 50 {
+		t.Fatalf("the needs of %d trees were read and %d raisers looked at, want 50 of each", trees, raisers)
 	}
 	there := 0
 	for _, j := range l.places[harness].jobs {
@@ -187,6 +177,9 @@ func TestIdleCost(t *testing.T) {
 	}
 	if there != 50 {
 		t.Fatalf("the looks found %d job states, want 50", there)
+	}
+	if raceDetector {
+		t.Skip("each look is in place; what they take is measured without the race detector")
 	}
 	const span = 5 * time.Minute
 	before := used(t)

@@ -242,6 +242,10 @@ jobs:
       - name: Feed lines against their schema
         run: go test -run TestFeedSchema -v ./core/cmd/bunki-core
 
+      # The unit tests above run under the race detector, which skips its limit.
+      - name: Processor time of an idle core
+        run: go test -run TestIdleCost -v ./core/internal/watch
+
       - name: Build
         run: CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
 
