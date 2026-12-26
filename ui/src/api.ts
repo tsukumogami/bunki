@@ -885,15 +885,20 @@ export async function removeSession(fetchFn: Fetch, id: string): Promise<RemoveR
 
 // PresenceState is the page's word on whether the person is in the open
 // session: present, away (the window lost focus or went idle) or left (the
-// session was closed, or the page is going away).
-export type PresenceState = "present" | "away" | "left";
+// session was closed, or the page is going away). open says only that the window
+// has the session open: a window that's away repeats it, and any window says it
+// for the next session while the last one's left is unanswered.
+export type PresenceState = "present" | "away" | "left" | "open";
 
 // PresenceWord is one word to POST /api/presence: the window's workspace
-// root, the session it's about, and the state.
+// root, the session it's about, the state, the id of the window that says it,
+// and the word's number, which counts up in each window.
 export interface PresenceWord {
   workspace: string;
   task: string;
   state: PresenceState;
+  window: string;
+  word: number;
 }
 
 // Lease is bunki-core's last known outcome of the lease for the word's
@@ -903,8 +908,8 @@ export type Lease = "held" | "pending" | "failed" | "none";
 
 // PresenceResult is what came of a word: the lease's outcome, a credential
 // the core didn't take (401 or 403), or anything else (a refusal, an answer
-// the page can't read, no answer at all), which tells the page nothing about
-// the lease.
+// the page can't read, no answer at all, the 204 to an open), which tells the
+// page nothing about the lease.
 export type PresenceResult = { result: "lease"; lease: Lease } | { result: "credential" } | { result: "unreadable" };
 
 // PRESENCE_TIMEOUT_MS is how long a word waits for the core, which answers at
@@ -925,7 +930,7 @@ export async function postPresence(fetchFn: Fetch, word: PresenceWord, keepalive
     const init: RequestInit = {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ workspace: word.workspace, task: word.task, state: word.state }),
+      body: JSON.stringify({ workspace: word.workspace, task: word.task, state: word.state, window: word.window, word: word.word }),
       cache: "no-store",
       signal: controller.signal,
     };
