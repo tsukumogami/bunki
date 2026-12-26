@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -104,6 +105,15 @@ var NeedsOwnTree = needsAnswer(true, false)
 // NeedsStoreUnreadable is koto's v1 refusal, printed with exit 3, when it
 // can't read its decision store.
 const NeedsStoreUnreadable = `{"v":1,"error":{"code":"store_unreadable","message":"the decision store can't be read"}}`
+
+// NeedContent is what the fake koto holds beside the open need's question, in
+// the form its raiser writes it: what's needed, the background, a command,
+// two possible answers and what waits, with a key bunki-core doesn't read.
+const NeedContent = `{"v":1,"needed":"Approve the report before it ships","label":"Report approval",` +
+	`"question":"The report is ready.\n\nNobody has read the last page.\n\nShip the report?",` +
+	`"context":"The report is ready.","problem":"Nobody has read the last page.","ask":"Ship the report?",` +
+	`"command":"open report.pdf","options":[{"label":"Ship","reason":"It's due today."},{"label":"Hold","description":"Send it tomorrow."}],` +
+	`"waiting":["The release"]}`
 
 func needsAnswer(open, covered bool) string {
 	tail := `],"unread":[],"limits":[]}`
@@ -218,6 +228,37 @@ func writeReply(dir, prefix string, r NeedsReply) error {
 		}
 	}
 	return nil
+}
+
+// SetContentAt makes the fake koto in dir answer the content read of the need
+// identity with r from now on, from a folder of the need's own, content-at/
+// and the identity with its slash written as a plus sign.
+func SetContentAt(dir, identity string, r NeedsReply) error {
+	key := strings.ReplaceAll(identity, "/", "+")
+	if key == "" || key[0] == '.' {
+		return fmt.Errorf("%q can't name a folder", identity)
+	}
+	own := filepath.Join(dir, "content-at", key)
+	if err := os.MkdirAll(own, 0o700); err != nil {
+		return err
+	}
+	return writeReply(own, "", r)
+}
+
+// ContentArgs are koto's arguments for the content read of the need identity.
+func ContentArgs(identity string) []string {
+	return []string{"decisions", "content", "read", "--", identity}
+}
+
+// WithoutContentReads is calls less every content read. Those run in the
+// background, apart from the reads a request makes, so they may land between
+// any two others: a test of the others counts and orders these.
+func WithoutContentReads(calls []Call) []Call {
+	return slices.DeleteFunc(slices.Clone(calls), isContentRead)
+}
+
+func isContentRead(c Call) bool {
+	return len(c.Args) == 5 && slices.Equal(c.Args[:4], ContentArgs("")[:4])
 }
 
 // NeedsArgs are koto's arguments for the fixture session's needs read.
@@ -486,6 +527,9 @@ func Create(root string) (Layout, error) {
 		return l, err
 	}
 	if err := os.WriteFile(filepath.Join(l.KotoDir, "needs.stdout.txt"), []byte(NeedsAnswer+"\n"), 0o600); err != nil {
+		return l, err
+	}
+	if err := SetContentAt(l.KotoDir, NeedIdentity, NeedsReply{Stdout: NeedContent}); err != nil {
 		return l, err
 	}
 	if err := SetLease(l.KotoDir, NeedsReply{Stdout: LeaseAnswer}); err != nil {

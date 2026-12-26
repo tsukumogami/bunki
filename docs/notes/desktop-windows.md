@@ -158,7 +158,7 @@ mislead a later start. A second start in the moment between the stop signal and
 that lock, or beside one still stopping an ordinary start or send (up to 3 seconds), still reads that the
 folder is in use. Tests on both sides
 hold the line and the limits together (`TestMakeStopLimits` and
-`desktop/test/core.test.mjs`). The steps and needs reads in flight are cancelled and
+`desktop/test/core.test.mjs`). The koto reads in flight are cancelled and
 waited for in the same shutdown: the cancel kills each koto's process group
 and `kotorun` stops waiting for it soon after, well inside `ShutdownLimit`,
 so no koto run outlives bunki-core either. The server's drain closes at

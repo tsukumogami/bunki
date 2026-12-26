@@ -278,7 +278,8 @@ is Not running in the same role order, then gone ones, newest first within
 each (`byRole` in `ui/src/lineage.ts`). The role is read from nothing else.
 Siblings, the flat run and the band aren't grouped, and with a niwa that
 leaves the field out the tree is newest first as before. The band and the
-home view hold, saying "Reading needs..." with no count and no entry,
+home view hold, saying "Reading needs..." with no count and no entry but an
+ask that was open ([ui-views.md](ui-views.md), "An ask, closed and open"),
 until every listed root's lineage has answered once (`settled` in
 `arrange`) and every top session has had a needs answer, so the first
 count drawn is the one those reads leave.
