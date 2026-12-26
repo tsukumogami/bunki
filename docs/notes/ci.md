@@ -75,8 +75,8 @@ passes when the command reports the app at that version and niwa, koto, shirabe
 and the plugin as `installed`, and the installed app, started by
 `packaging/ask-installed-app.mjs`, opens bunki-core's page and not its
 tool-check page. Claude Code is a stand-in. The job summary says how long the
-command took; however long that is, it fails nothing, so the jobs set no time
-limit (the installed app does have a minute to open its page). It
+command took; however long that is, it fails nothing, so the install jobs set no
+time limit (the installed app does have a minute to open its page). It
 runs after each run of the Release workflow (which publishes with
 `github.token`, so its release starts no workflow by itself), on a release
 published by hand, every day, by hand, and on a pull request that changes the
@@ -111,12 +111,13 @@ jobs wrote, since those run other projects' installers. While that issue is open
 
 The job finds the issue by its author and either its title or a hidden marker in
 its text, so changing one of those, or the `nightly-failure` label, loses
-nothing. When it can't list the open issues, or a write fails, the job is red
-and nothing is opened. A run started again by hand from a daily one counts as a
-daily run, and its link names the attempt. Runs from a pull request, a release or
-by hand never write. `packaging/install-run-issue.sh` is the job's script; it and
+nothing. When it can't list the open issues, or can't write the issue or the
+comment, the job is red and nothing is opened. When only the label can't be put
+on, the issue stays and the job passes with a warning. A run started again by
+hand from a daily one counts as a daily run, and its link names the attempt. Runs
+from a pull request, a release or by hand never write. `packaging/install-run-issue.sh` is the job's script; it and
 the reading script are tested against a stand-in for `gh` by the `alert-tests`
-job, on a pull request that changes the check.
+job, on Linux and macOS, on a pull request that changes the check.
 
 `skeleton` also fails when `CLAUDE.md` is over the limit its step sets
 (`CLAUDE_MD_LIMIT`, in bytes, counted with `wc -c`). Every session loads that file whole, so a note about one part of bunki
