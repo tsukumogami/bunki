@@ -65,7 +65,8 @@ func hosted() (*Hosted, *testClock) {
 // words numbers the words of every window.
 var words atomic.Int64
 
-// says is a window's next word, about a session the holder has in /w.
+// says is a window's next word, about a session it first gives the holder in /w.
+// So it can't show what a word for a session the holder doesn't have does.
 func says(h *Hosted, window, task string, open bool) {
 	h.mu.Lock()
 	h.session(task).workspace = "/w"

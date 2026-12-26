@@ -898,8 +898,9 @@ export async function removeSession(fetchFn: Fetch, id: string): Promise<RemoveR
 
 // PresenceState is the page's word on whether the person is in the open
 // session: present, away (the window lost focus or went idle) or left (the
-// session was closed, or the page is going away). open repeats that a window
-// that's away still has the session open.
+// session was closed, or the page is going away). open says only that the window
+// has the session open: a window that's away repeats it, and any window says it
+// for the next session while the last one's left is unanswered.
 export type PresenceState = "present" | "away" | "left" | "open";
 
 // PresenceWord is one word to POST /api/presence: the window's workspace

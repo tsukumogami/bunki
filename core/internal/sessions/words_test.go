@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/child"
 )
 
 // A session's workspace is still known after a restart, by its log's first line
@@ -81,4 +83,14 @@ func TestAWordBeforeTheProcessStarts(t *testing.T) {
 	if !owned {
 		t.Error("the holder didn't have the session once it was registered")
 	}
+}
+
+// The workspace the log names counts before the folder the instance is in.
+func TestTheHolderGetsTheLogsWorkspace(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	m.own(&session{history: history{dispatchID: "d", workspace: "/work", instance: "/elsewhere/instance-1"}}, nil)
+	w.says("d", "/work", true)
+	go w.requests.Answerer("d", nil)(t.Context(), child.Request{ID: "r", Tool: "Bash", Input: []byte(ls)})
+	eventually(t, "the card", func() bool { return w.requests.Card("d") != nil })
 }

@@ -51,11 +51,11 @@ func (s *Server) SetPresence(p Presence) {
 
 // presenceWord takes the page's word on whether the owner is in a task:
 // {"workspace": <root>, "task": <id or null>, "state": "present" | "away" |
-// "left" | "open", "window": <id>, "word": <number>}. A present names a task. The workspace must be, character for
-// character, the root of one niwa's last listing vouches for
-// (watch.Loop.Workspaces), and the task one bunki knows in that workspace; both
-// are checked before the word is recorded, so nothing the page made up
-// reaches koto. Neither check runs niwa, but for a task bunki doesn't know,
+// "left" | "open", "window": <id>, "word": <number>}. A present names a task.
+// The workspace must be, character for character, the root of one niwa's last
+// listing vouches for (watch.Loop.Workspaces), and the task one bunki knows in
+// that workspace; both are checked before the word is recorded, so nothing the
+// page made up reaches koto. Neither check runs niwa, but for a task bunki doesn't know,
 // which gets a fresh listing. Before the first listing no workspace is known,
 // and the word is refused as unreadable; the page says it again. While niwa
 // fails, both checks go by its last listing, however old: a word can only take
@@ -67,7 +67,8 @@ func (s *Server) SetPresence(p Presence) {
 // "failed" | "none"}, the lease's last known outcome, at once.
 //
 // The holder of the requests of the sessions bunki runs (Hosted) is handed
-// every word that names a task, a window and the word's number: the conversation
+// every word that names a task, a window and the word's number. The last two may
+// be missing from a word that's for the lease alone. The conversation
 // is open until the page says left, so a window that lost the focus still has it
 // open. It gets the word before the checks here, which refuse every word until
 // niwa has answered once, and wait for a listing over a task bunki doesn't know,
@@ -79,8 +80,10 @@ func (s *Server) SetPresence(p Presence) {
 // open is for that holder alone. The page repeats it while the window is away,
 // so that one which crashed can be told from one that's behind another. An away
 // repeated instead would let go of the lease of a window in front, since the
-// presence table keeps one state for a workspace. Its answer is 204 whatever it
-// names, and promises nothing about the session.
+// presence table keeps one state for a workspace. The page also says it, away or
+// not, as it goes from one session to the next while the first one's left has no
+// answer yet: the present or away for the next waits for that. Its answer is 204
+// whatever it names, and promises nothing about the session.
 func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Workspace string  `json:"workspace"`

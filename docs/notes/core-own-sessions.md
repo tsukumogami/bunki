@@ -15,9 +15,9 @@ which bunki picks new for each start, in the manager's methods and its log's
 file name (`SessionID.Valid` first). A start checks the tools and niwa's
 admission, then calls Prepare, logs `prepared`, calls Register and
 ComposeLaunch (`manager.register`, the one place that knows that order), and
-logs `registered`. The `prepared` line holds the folder and the first message:
-it comes before Register so that a crash can't leave a session niwa holds and
-bunki doesn't know, and niwa keeps the first message nowhere. Every start, a
+logs `registered`. The `prepared` line holds the workspace, the folder and the
+first message: it comes before Register so that a crash can't leave a session niwa
+holds and bunki doesn't know, and niwa keeps the first message nowhere. Every start, a
 resume's too, then goes through `manager.run`: log `starting`, start the
 process, log `started` (or `resumed`) with its process id and start time, wait
 for the library's `ConfirmHooks` (up to 30 seconds), and only then send the
@@ -48,8 +48,9 @@ memory it takes doesn't grow with the log, though the file and the time an open
 takes do. A line may be 1 MiB (`maxLine`); a
 longer one isn't written, so a start whose first message needs one is refused
 before niwa registers the session. The requests are held by `permreq.Hosted` (`Config.Requests`), under
-the session's dispatch id: the manager gives each process its `Answerer`, hands
-the `request` lines back with `Restore` at open, and calls `Forget` at a dismiss.
+the session's dispatch id: the manager names its workspace with `Restore` as soon as
+niwa has it registered, hands the `request` lines back with it at open, gives
+each process its `Answerer`, and calls `Forget` at a dismiss.
 An interrupt, a stop, an end and a quit call `Refuse` before they touch the
 process, since one that has gone can't be told why; a stop and an end share one
 reason. A quit waits at most 100 milliseconds (`quitRefuses`) for that before it
@@ -90,8 +91,8 @@ by the id niwa dispatched it with), the conversation document's `card`,
 `question` and lines and the answer route go to it and never to `permreq.Table`,
 with no hand-off notice, since the session has no terminal. Its lines say nothing
 of their calls, so they go among the messages by time alone. Every presence word
-that names a session goes to `Hosted.Viewed` before bunki checks its workspace and
-session with niwa, so also when no listing is in yet and the word is refused:
+that names a session, a window and its number goes to `Hosted.Viewed` before
+bunki checks its workspace and session with niwa, so also when no listing is in yet and the word is refused:
 `present`, `away` and `open` all mean its conversation is open, and only `left`
 closes it. The holder checks the word itself. It counts only for a session the
 holder has, named with that session's own workspace character for character, which

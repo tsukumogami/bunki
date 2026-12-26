@@ -144,8 +144,8 @@ type hostedSession struct {
 	requests []*hostedRequest
 	lines    []hostedLine
 	left     time.Time // when its conversation was last closed
-	// silent is left when it was the last window's silence that closed it, and
-	// zero when a word did.
+	// silent is left when its last window was dropped without a left, and zero
+	// when a word closed it.
 	silent time.Time
 }
 
@@ -493,7 +493,7 @@ func (h *Hosted) Refuse(taskID string, why Why, closing bool) {
 }
 
 // Restore gives a session its workspace and the lines its log holds, oldest
-// first. They have no text.
+// first, which is none for one just registered. They have no text.
 func (h *Hosted) Restore(taskID, workspace string, lines []Line) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

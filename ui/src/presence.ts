@@ -79,7 +79,8 @@ const COUNTED = ["keydown", "pointerdown", "wheel", "pointermove"];
 // PresenceTracker works out the person's presence in the open session and
 // posts it. It posts only when the state or the session changes, plus the
 // beat; switching sessions says left for the old one before anything for the
-// new one.
+// new one. An open for the new one follows at once, and its present or away once
+// that left is answered.
 export class PresenceTracker {
   // id names this window to bunki-core. It's kept in memory only: a page
   // loaded again counts its words from 1, and a copied tab copies what the

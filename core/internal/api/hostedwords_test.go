@@ -37,8 +37,8 @@ func TestAWordForAnotherSession(t *testing.T) {
 	}
 }
 
-// A present that arrives after the left that followed it opens nothing, and
-// nor does such an open.
+// A present that arrives after the left that followed it opens nothing, nor
+// does such an open.
 func TestAWordOvertakenByALeft(t *testing.T) {
 	s := newHostedStage(t)
 	s.says(t, "present", "d1")
@@ -111,7 +111,7 @@ func TestHostedHearsPresenceWhileNiwaIsSlow(t *testing.T) {
 			t.Errorf("a word for a session niwa doesn't list got %d", got.Code)
 		}
 	}
-	// Refused for the conversation being closed, not shown: d9 isn't open.
+	// The first request goes, so that a second can show whether the left counted.
 	h.Refuse("d9", permreq.WhyInterrupted, false)
 	<-ended
 	go func() { h.Answerer("d9", nil)(ctx, bash("ls")) }()
@@ -250,5 +250,29 @@ func TestAPresentAfterItsOpen(t *testing.T) {
 	}
 	if got := table.recorded(); len(got) != 1 || got[0] != "/ws|d1|present" {
 		t.Errorf("the table heard %q, want the present", got)
+	}
+}
+
+// Two windows have d1 open. One leaving doesn't close it.
+func TestTwoWindowsAtTheRoute(t *testing.T) {
+	s := newHostedStage(t)
+	s.says(t, "present", "d1")
+	other := `{"workspace":"/ws","task":"d1","state":"open","window":"other","word":1}`
+	if rec := postPresence(t, s.srv, other); rec.Code != 204 {
+		t.Fatalf("the other window's open gave %d", rec.Code)
+	}
+	answer := s.ask(bash("ls"))
+	s.card(t)
+	s.says(t, "left", "d1")
+	s.advance(permreq.LeftWait)
+	card := s.hosted.Card("d1")
+	if card == nil {
+		t.Fatal("the request is gone while a window has the conversation open")
+	}
+	if got := s.hosted.ApplyAnswer("d1", card.ID, true, ""); got != "" {
+		t.Errorf("the click gave %q", got)
+	}
+	if a := answered(t, answer); !a.Allow {
+		t.Error("the request was refused")
 	}
 }
