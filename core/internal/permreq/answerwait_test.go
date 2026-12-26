@@ -198,3 +198,28 @@ func TestAClickSaysWhatIsKnown(t *testing.T) {
 		}
 	}
 }
+
+// The limit the notes state is the one a click has.
+func TestAClickWaitsAtMostHandWait(t *testing.T) {
+	if h := NewHosted(nil); h.wait != HandWait || HandWait != 5*time.Second {
+		t.Errorf("a click waits up to %s, and HandWait is %s", h.wait, HandWait)
+	}
+}
+
+// Requests that ended while the log is stuck take no room from a new one.
+func TestEndedRequestsLeaveRoom(t *testing.T) {
+	t.Parallel()
+	s := newStage(t)
+	s.h.mu.Lock()
+	for range MaxHosted {
+		r := &hostedRequest{raised: s.h.time(), claimed: make(chan struct{}), queued: make(chan struct{})}
+		close(r.claimed)
+		close(r.queued)
+		s.h.sessions["d1"].requests = append(s.h.sessions["d1"].requests, r)
+	}
+	s.h.mu.Unlock()
+	id := s.asks(t, "permission")
+	if got := s.h.ApplyAnswer(t.Context(), "d1", id, true, ""); got != "" {
+		t.Errorf("the click gave %q", got)
+	}
+}

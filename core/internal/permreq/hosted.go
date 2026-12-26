@@ -20,7 +20,8 @@ import (
 // Limits on the requests Hosted holds.
 const (
 	// MaxHosted is how many requests of one session may be held at once; one
-	// more is refused. One that has ended counts until its line is written.
+	// more is refused. One whose reply was queued or dropped no longer counts,
+	// though its line may still be on its way to the log.
 	MaxHosted = 50
 	// NotOpenWait is how long a request waits for its conversation to open.
 	NotOpenWait = 3 * time.Second
@@ -154,6 +155,16 @@ type hostedRequest struct {
 	finished chan struct{}
 }
 
+// handedOn reports whether child has queued r's answer or dropped it.
+func (r *hostedRequest) handedOn() bool {
+	select {
+	case <-r.queued:
+		return true
+	default:
+		return false
+	}
+}
+
 func (r *hostedRequest) isOpen() bool {
 	select {
 	case <-r.claimed:
@@ -243,7 +254,13 @@ func (h *Hosted) hold(ctx context.Context, taskID string, s *hostedSession, p *h
 	h.mu.Lock()
 	r.raised = h.time()
 	h.expire(taskID, s)
-	full := len(s.requests) >= MaxHosted
+	held := 0
+	for _, o := range s.requests {
+		if !o.handedOn() {
+			held++
+		}
+	}
+	full := held >= MaxHosted
 	s.requests = append(s.requests, r)
 	switch {
 	case p.closing != "":
@@ -296,7 +313,7 @@ func (r *hostedRequest) refuse(why Why) {
 }
 
 // finish shows r's line, lets a click waiting on r go, and then has the line
-// logged, which can take long. r counts among the session's requests until that's
+// logged, which can take long. r stays among the session's requests until that's
 // done, so Refuse waits for it. An answer child dropped isn't how r ended: its
 // context says what came first.
 func (h *Hosted) finish(ctx context.Context, s *hostedSession, p *hostedProcess, r *hostedRequest, sent bool) {

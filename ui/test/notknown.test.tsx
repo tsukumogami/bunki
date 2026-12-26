@@ -50,68 +50,83 @@ async function click(target: FakeElement | undefined): Promise<void> {
   await settle();
 }
 
-for (const [end, line] of [
-  [{ outcome: "allowed" }, "Allowed Bash: ls"],
-  [{ outcome: "refused", reason: "exited" }, "Bash request answered or ended in the session: ls"],
+// The usual order: the page's read takes the card away while the click still
+// waits, and the 202 that comes after puts nothing back.
+for (const [when, late] of [
+  ["at once", false],
+  ["once the card has gone", true],
 ] as const) {
-  test(`an answer not known yet leaves no card behind, and ${end.outcome} then shows as a line`, async (t) => {
-    t.mock.timers.enable({ apis: ["setInterval"] });
-    // What bunki-core has. A claimed request has no card, for any window.
-    let card: Card | undefined = { id: "r1", tool: "Bash", text: "ls", shortened: false, touches_bunki: false, raised_at: "2026-12-20T10:01:00Z" };
-    const items: Item[] = [];
-    let seq = 7;
-    const session: TaskEntry = { id: "d1", name: "d1", created: "2026-12-20T10:00:00Z", agent: "claude", workspace_root: WS, mark: "working" };
-    const fetchFn: Fetch = withNeeds(async (input, init) => {
-      if (init?.method === "POST" && input === "/api/tasks/d1/requests/r1") {
-        card = undefined;
-        return reply(202, { reason: "not_known" });
-      }
-      if (input === "/api/changes") {
-        return reply(200, { schema: "bunki.changes/v1", seq });
-      }
-      if (input.startsWith("/api/tasks/d1/conversation")) {
-        return reply(200, { schema: "bunki.conversation/v1", task: { id: "d1", name: "d1" }, status: "ok", items, ...(card === undefined ? {} : { card }) });
-      }
-      if (input.startsWith("/api/lineage?root=")) {
-        return reply(200, { schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links: [] });
-      }
-      if (input === "/api/tasks" || input === "/api/tasks?recent=1") {
-        return reply(200, { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: [session] });
-      }
-      return reply(404, {});
-    });
-    const open = async () => {
-      const container = dom.document.createElement("div");
-      dom.document.body.appendChild(container);
-      const root = createRoot(container as unknown as Element);
-      await act(async () => {
-        root.render(<App fetchFn={fetchFn} />);
+  for (const [end, line] of [
+    [{ outcome: "allowed" }, "Allowed Bash: ls"],
+    [{ outcome: "refused", reason: "exited" }, "Bash request answered or ended in the session: ls"],
+  ] as const) {
+    test(`an answer not known yet, said ${when}, leaves no card behind, and ${end.outcome} then shows as a line`, async (t) => {
+      t.mock.timers.enable({ apis: ["setInterval"] });
+      // What bunki-core has. A claimed request has no card, for any window.
+      let card: Card | undefined = { id: "r1", tool: "Bash", text: "ls", shortened: false, touches_bunki: false, raised_at: "2026-12-20T10:01:00Z" };
+      const items: Item[] = [];
+      let seq = 7;
+      let say = () => {};
+      const session: TaskEntry = { id: "d1", name: "d1", created: "2026-12-20T10:00:00Z", agent: "claude", workspace_root: WS, mark: "working" };
+      const fetchFn: Fetch = withNeeds(async (input, init) => {
+        if (init?.method === "POST" && input === "/api/tasks/d1/requests/r1") {
+          card = undefined;
+          if (late) {
+            await new Promise<void>((resolve) => (say = resolve));
+          }
+          return reply(202, { reason: "not_known" });
+        }
+        if (input === "/api/changes") {
+          return reply(200, { schema: "bunki.changes/v1", seq });
+        }
+        if (input.startsWith("/api/tasks/d1/conversation")) {
+          return reply(200, { schema: "bunki.conversation/v1", task: { id: "d1", name: "d1" }, status: "ok", items, ...(card === undefined ? {} : { card }) });
+        }
+        if (input.startsWith("/api/lineage?root=")) {
+          return reply(200, { schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links: [] });
+        }
+        if (input === "/api/tasks" || input === "/api/tasks?recent=1") {
+          return reply(200, { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: [session] });
+        }
+        return reply(404, {});
       });
+      const open = async () => {
+        const container = dom.document.createElement("div");
+        dom.document.body.appendChild(container);
+        const root = createRoot(container as unknown as Element);
+        // Left mounted by a failure, the page's timers would keep node running.
+        t.after(() => act(async () => root.unmount()));
+        await act(async () => {
+          root.render(<App fetchFn={fetchFn} />);
+        });
+        await settle();
+        await click(elements(container).find((e) => e.localName === "button" && e.childNodes.some((c) => c instanceof FakeElement && c.hasClass("task-name"))));
+        return container;
+      };
+      const first = await open();
+      await tick(t, 1000); // the page has read where the change count stands
+      await click(buttons(first, "Allow once")[0]);
+      assert.equal(first.textContent.includes(NOT_KNOWN), !late, first.textContent);
+
+      // A second window opened meanwhile shows nothing of the request.
+      const second = await open();
+      assert.equal(buttons(second, "Allow once").length + buttons(second, "Deny").length, 0, second.textContent);
+      assert.ok(!second.textContent.includes("Bash"), second.textContent);
+
+      await tick(t, 5000);
+      assert.equal(buttons(first, "Allow once").length, 0, "the card is still there");
+      say();
       await settle();
-      await click(elements(container).find((e) => e.localName === "button" && e.childNodes.some((c) => c instanceof FakeElement && c.hasClass("task-name"))));
-      return { container, root };
-    };
-    const first = await open();
-    await tick(t, 1000); // the page has read where the change count stands
-    await click(buttons(first.container, "Allow once")[0]);
-    assert.ok(first.container.textContent.includes(NOT_KNOWN), first.container.textContent);
+      assert.equal(buttons(first, "Allow once").length + buttons(first, "Deny").length, 0, "the late answer brought the card back");
+      assert.ok(!first.textContent.includes(NOT_KNOWN), first.textContent);
 
-    // A second window opened meanwhile shows nothing of the request.
-    const second = await open();
-    assert.equal(buttons(second.container, "Allow once").length + buttons(second.container, "Deny").length, 0, second.container.textContent);
-    assert.ok(!second.container.textContent.includes("Bash"), second.container.textContent);
-
-    await tick(t, 5000);
-    assert.equal(buttons(first.container, "Allow once").length, 0, "the card is still there");
-    assert.ok(!first.container.textContent.includes(NOT_KNOWN), first.container.textContent);
-
-    // The page's types don't name refused yet; it draws such a line as any other end.
-    items.push({ id: "request-r1", kind: "permission", time: "2026-12-20T10:01:09Z", tool: "Bash", text: "ls", ...end } as unknown as Item);
-    seq++;
-    await tick(t, 1000);
-    for (const { container, root } of [first, second]) {
-      assert.ok(container.textContent.includes(line), container.textContent);
-      await act(async () => root.unmount());
-    }
-  });
+      // The page's types don't name refused yet; it draws such a line as any other end.
+      items.push({ id: "request-r1", kind: "permission", time: "2026-12-20T10:01:09Z", tool: "Bash", text: "ls", ...end } as unknown as Item);
+      seq++;
+      await tick(t, 1000);
+      for (const page of [first, second]) {
+        assert.ok(page.textContent.includes(line), page.textContent);
+      }
+    });
+  }
 }

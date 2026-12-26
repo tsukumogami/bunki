@@ -68,7 +68,8 @@ type Config struct {
 	Credential string
 
 	// Log is bunki-core's own log. A line there names a session and quotes
-	// nothing of that session's log.
+	// nothing of that session's log. Several sessions write to it at once, each
+	// line in one call.
 	Log io.Writer
 
 	NiwaPath string // the niwa bunki runs, an absolute path

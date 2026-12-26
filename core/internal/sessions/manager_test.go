@@ -1450,9 +1450,9 @@ func TestOpenFailsWhenTheHoldsCantBeRead(t *testing.T) {
 	if _, err := Open(t.Context(), c); err == nil || !strings.Contains(err.Error(), "own log") {
 		t.Errorf("err = %v, want it to ask for bunki-core's own log", err)
 	}
-	c.Credential = ""
-	if _, err := Open(t.Context(), c); err == nil {
-		t.Error("it opened without a credential to look for")
+	c.Log, c.Credential = &w.own, ""
+	if _, err := Open(t.Context(), c); err == nil || !strings.Contains(err.Error(), "credential") {
+		t.Errorf("err = %v, want it to ask for the credential to look for", err)
 	}
 }
 
