@@ -142,10 +142,11 @@ func withLive(left []hostlib.LiveProcess, live *hostlib.LiveProcess) []hostlib.L
 
 // skip takes the place of a line that can't be read. Any line may have been the
 // one that moved the session, until a later one settles it: a process starting,
-// a stop that left none, an end or a removal. Nothing moves a session after its
+// a stop that left none, or an end. A removal doesn't, since the session goes on
+// where it stood when niwa lists its hold again. Nothing moves a session after its
 // end but its removal, which niwa's holds say better.
 func (h *history) skip() {
-	if h.finished || h.removed {
+	if h.finished {
 		return
 	}
 	h.damaged = true
@@ -177,7 +178,7 @@ func (h *history) apply(e entry) bool {
 		h.dispatchID = e.DispatchID
 	case eventRemoved:
 		h.removed = true
-		h.left, h.unknown, h.damaged = nil, false, false // no more is known of a process by now
+		h.left, h.unknown = nil, false // no more is known of a process by now
 		return true
 	case eventStarting:
 		h.why, h.left, h.unknown, h.damaged = "", nil, true, false

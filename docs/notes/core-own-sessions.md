@@ -93,13 +93,14 @@ Never add any of the line's text to it: a log holds the first message.
 
 Any skipped line may have been the one that moved the session, so from there on
 the log is `damaged`, until a later line settles where the session stands by
-itself: a process starting, a stop that left none, `ended` or `removed`. A line
-skipped after `ended` changes nothing. A damaged session reads stopped, with
-`WhyDamaged` as its reason, or `WhyUnconfirmed` while a process the log or niwa
-names can't be confirmed gone, and never "app ended" or finished on the word of
-the lines that are left. The open logs no `stopped` line for it, since the next
-open would take that line's word. While the first message may not have gone, a
-skipped line also makes it unsure, so no resume sends it twice.
+itself: a process starting, a stop that left none, or `ended`. A line skipped
+after `ended` changes nothing. `removed` settles nothing: niwa can list the hold
+again, and the session then goes on from where it stood. A damaged session reads
+stopped, with `WhyDamaged` as its reason, or `WhyUnconfirmed` while a process the
+log or niwa names can't be confirmed gone, and never "app ended" or finished on
+the word of the lines that are left. The open logs no `stopped` line for it, since
+the next open would take that line's word. While the first message may not have
+gone, a skipped line also makes it unsure, so no resume sends it twice.
 
 A damaged session can be ended, and its `ended` line settles the log. It can be
 resumed where niwa lists holds and names no live process. Where niwa lists none, a

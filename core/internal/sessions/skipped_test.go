@@ -63,7 +63,9 @@ func TestWhatASkippedLineLeavesUnknown(t *testing.T) {
 		{"before another process", sent + badLine + line("starting"), 1, false, false},
 		{"before the end", sent + badLine + line("ended"), 1, false, false},
 		{"after the end", sent + line("ended") + badLine, 1, false, false},
-		{"before the removal", sent + badLine + line("removed"), 1, false, false},
+		{"before the removal", sent + badLine + line("removed"), 1, true, false},
+		{"after the removal", sent + line("removed") + badLine, 1, true, false},
+		{"after the removal, with the first message unsent", first + line("registered") + line("removed") + badLine, 1, true, true},
 		{"two", sent + badLine + line("acted") + badLine, 2, true, false},
 		{"an event bunki doesn't write", sent + line("endee"), 1, true, false},
 		{"no event", sent + "{}\n", 1, true, false},
@@ -211,6 +213,65 @@ func TestADamagedLogRemovedWhileOpen(t *testing.T) {
 	}
 	if got := m.List(); len(got) != 0 {
 		t.Errorf("still listed: %+v", got)
+	}
+}
+
+// A session logged as removed goes on when niwa lists its hold again, and so
+// does what a damaged line means for it.
+func TestADamagedLogWhoseHoldCameBack(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		first bool // the resume sends the first message
+		spoil []string
+	}{
+		{"the end", false, []string{eventEnded}},
+		{"the first message's", true, []string{eventSending, eventSent}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.open()
+			s := w.start()
+			w.kill()
+			if c.first {
+				w.spoil(s.ID, func(lines [][]byte) [][]byte { return lines[:2] }) // prepared, registered
+			}
+			holds, err := w.lib.OwnHolds(t.Context(), w.m.copyID)
+			if err != nil || len(holds) != 1 {
+				t.Fatalf("holds = %+v, %v", holds, err)
+			}
+			m := w.open()
+			w.lib.DropHold(s.ID)
+			m.sweep()
+			m.acts.Wait()
+			w.kill()
+			if r := w.readLog(s.ID); !r.history.removed {
+				t.Fatal("the removal wasn't logged")
+			}
+			holds[0].Live = nil
+			w.lib.AddHold(m.copyID, holds[0])
+			m = w.open()
+			if err := m.Resume(t.Context(), s.ID); err != nil {
+				t.Fatal(err)
+			}
+			if !c.first {
+				if err := m.End(t.Context(), s.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w.kill()
+			w.spoil(s.ID, blank(t, c.spoil...))
+			m = w.open()
+			wantState(t, only(t, m), Stopped, WhyDamaged)
+			if !c.first {
+				return
+			}
+			if err := m.Resume(t.Context(), s.ID); err != nil {
+				t.Fatal(err)
+			}
+			if got := w.procs.latest().messages(); len(got) != 0 {
+				t.Errorf("the first message went again: %q", got)
+			}
+		})
 	}
 }
 
