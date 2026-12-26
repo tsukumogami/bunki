@@ -356,6 +356,9 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 			l.list.signed = true
 		}
 	}
+	if k.recs.Err == nil || errors.Is(k.recs.Err, fs.ErrNotExist) {
+		l.signEnds(records, jobs)
+	}
 	for session := range records {
 		// The harness writes a record again and again. When it first named
 		// the session is what a listing has to be newer than.

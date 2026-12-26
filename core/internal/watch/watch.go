@@ -21,6 +21,8 @@ package watch
 import (
 	"context"
 	"io/fs"
+	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -158,6 +160,13 @@ type Loop struct {
 
 	// marked is each harness session's last mark that wasn't unknown.
 	marked map[string]string
+
+	// ran are the harness sessions a process had a status record for at the last
+	// look that could read them. doubted are the listed sessions of which niwa's
+	// answer didn't go with their job state at that look, and which have had a
+	// listing for it.
+	ran     map[string]bool
+	doubted map[string]bool
 
 	koto kotoState
 
@@ -505,11 +514,22 @@ func (r *runner[T]) idle(now time.Time) bool {
 
 // unsighted says whether something that would tell of a change can't be looked
 // at, by bunki or by niwa. What changes there meanwhile gives no sign, and
-// neither may its being readable again, as when a permission is given back. The
-// Loop's lock is held.
+// neither may its being readable again, as when a permission is given back.
+//
+// So it is with a list from the session records, given in place of an answer from
+// niwa that's no listing: a niwa put right moves nothing bunki looks at. And so it
+// is with a workspace named with --workspace-root that isn't there, since the Loop
+// looks only at the ones that are. The Loop's lock is held.
 func (l *Loop) unsighted() bool {
-	p := l.places[niwaPlace]
-	return p != nil && p.late || len(l.staleWorkspaces()) > 0
+	if p := l.places[niwaPlace]; p != nil && p.late {
+		return true
+	}
+	k := &l.known
+	if k.result.Mode == tasks.ModeRecords || len(l.staleWorkspaces()) > 0 {
+		return true
+	}
+	// A root that's no absolute path never becomes one.
+	return slices.ContainsFunc(k.within.Problems, func(p tasks.Problem) bool { return filepath.IsAbs(p.Subject) })
 }
 
 // clockLag is how far a file's time may be behind bunki-core's own clock when

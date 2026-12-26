@@ -181,6 +181,11 @@ func TestNiwaOnSignsAlone(t *testing.T) {
 	t.Run("a session's process ends", testEndSigns)
 	t.Run("two sessions' processes end together", testEndTogether)
 	t.Run("a session's process ends while a listing runs", testEndInAListing)
+	t.Run("a session's process ends out of sight", testEndOutOfSight)
+	t.Run("niwa can't tell whether a session is there", testExistsUnknown)
+	t.Run("an answer that's no listing", testNoListing)
+	t.Run("a workspace comes back", testWorkspaceBack)
+	t.Run("a named workspace comes back", testNamedWorkspaceBack)
 	t.Run("a workspace that can't be looked at", testHungWorkspace)
 	t.Run("a workspace niwa can't read", testUnreadWorkspaceRuns)
 	t.Run("niwa's configuration that can't be looked at", testHungConfig)
@@ -605,7 +610,7 @@ func testBeforeTheFirstLook(t *testing.T) {
 		age(t, filepath.Dir(c.NiwaConfig), c.now().Add(-time.Hour))
 		// The first look is held back, so that the change comes before it.
 		c.Loop.mu.Lock()
-		c.ticks = 1
+		c.ticks, c.last = 1, c.now()
 		c.Loop.mu.Unlock()
 		c.tick()
 		c.settle()

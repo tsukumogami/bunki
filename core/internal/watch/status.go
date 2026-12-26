@@ -250,9 +250,8 @@ func (l *Loop) refresh() {
 	l.publish()
 }
 
-// signStops has the sessions listed when one stopped in a way that only niwa can
-// tell all of. When its process ends, niwa may now count the session as gone. When
-// it stops working and niwa holds its mode, a person may have used it meanwhile. A
+// signStops has the sessions listed when one of which niwa holds the mode stopped
+// working, since a person may have used it meanwhile, which only niwa can tell. A
 // mark that's unknown for a while in between says neither. The Loop's lock is held.
 func (l *Loop) signStops() {
 	marked := map[string]string{}
@@ -266,13 +265,47 @@ func (l *Loop) signStops() {
 			mark = before
 		}
 		marked[session] = mark
-		ended := mark == pagedata.MarkNotRunning && (before == pagedata.MarkWorking || waits.Stopped(before))
-		stopped := waits.Stopped(mark) && before == pagedata.MarkWorking
-		if ended || stopped && t.Session.NiwaMode != "" {
+		if waits.Stopped(mark) && before == pagedata.MarkWorking && t.Session.NiwaMode != "" {
 			l.list.signed = true
 		}
 	}
 	l.marked = marked
+}
+
+// signEnds has the sessions listed when one's last process ended, whatever it was
+// doing, since niwa may now count the session as gone.
+//
+// An end between a listing and the first look at its session leaves no record to
+// miss. What shows it is that niwa counted the session as there and it has neither
+// a process nor a job state. The other way round, niwa couldn't tell whether a
+// session is there, as when its job state was half written, and by now that can be
+// read. Either has the sessions listed once. records and jobs are what a look that
+// could read the harness's records found. The Loop's lock is held.
+func (l *Loop) signEnds(records map[string]time.Time, jobs map[string]job) {
+	ran, doubted := map[string]bool{}, map[string]bool{}
+	for session := range records {
+		ran[session] = true
+	}
+	for _, t := range l.known.tasks {
+		session := t.Session.SessionID
+		if ran[session] {
+			continue
+		}
+		if l.ran[session] {
+			l.list.signed = true
+		}
+		j, looked := jobs[session]
+		if !looked || !marks.KeepsRecords(t) {
+			continue
+		}
+		if t.Session.Exists == "yes" && !j.there || t.Session.Exists == "unknown" && j.data != nil {
+			doubted[session] = true
+			if !l.doubted[session] {
+				l.list.signed = true
+			}
+		}
+	}
+	l.ran, l.doubted = ran, doubted
 }
 
 // readRecords reads the harness's status records, each only when it changed.

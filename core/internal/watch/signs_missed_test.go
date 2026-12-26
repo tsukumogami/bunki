@@ -1,0 +1,197 @@
+package watch
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+)
+
+// Cases of TestNiwaOnSignsAlone in which a change could be missed: no look saw
+// what it changed from, or nothing on disk moves when it comes.
+
+// A session whose end no mark tells of has its listing too, once: one that ended
+// before the first look at it, one whose mark was unknown all along, and one niwa
+// can't tell of.
+func testEndOutOfSight(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		job   string // its job state's name as the first look comes, "" for none
+		lists int
+	}{
+		{"with no job state", "", 2},
+		{"with its job state there", "a", 1},
+	} {
+		t.Run("before the first look, "+tc.name, func(t *testing.T) {
+			root := workspace(t)
+			c := &signing{marking: newMarking(t, root+":a"), root: root}
+			c.jobs = filepath.Join(c.HarnessHome, "jobs")
+			c.lists(func(res *tasks.SourceResult) {
+				res.Sessions[0].ShortID, res.Sessions[0].CurrentName = "short-a", "a"
+			})
+			file(t, c.job("a"), `{"name":"a"}`, c.now().Add(-time.Hour))
+			c.says(1, "s-a", busyRecord)
+			// The first look is held back, so that the end comes before it.
+			c.Loop.mu.Lock()
+			c.ticks, c.last = 1, c.now()
+			c.Loop.mu.Unlock()
+			c.tick()
+			c.settle()
+			c.wantRuns("at the start", 1, 0)
+			remove(t, filepath.Join(c.HarnessHome, "sessions", "1.json"))
+			want := pagedata.MarkNotRunning
+			if tc.job == "" {
+				// niwa counts it as gone only once its job is.
+				remove(t, filepath.Dir(c.job("a")))
+				c.lists(func(res *tasks.SourceResult) { res.Sessions[0].Exists = "no" })
+				want = pagedata.MarkGone
+			}
+			c.jump(Tick)
+			c.passes(5 * time.Second)
+			c.wantMark("5 seconds later", "d-a", want)
+			c.passes(time.Hour)
+			c.wantRuns("an hour later", tc.lists, 0)
+		})
+	}
+	t.Run("with two processes", func(t *testing.T) {
+		c := newSigning(t)
+		c.says(1, "s-a", busyRecord)
+		c.says(3, "s-a", busyRecord)
+		c.passes(time.Minute)
+		c.wantMark("while both run", "d-a", pagedata.MarkUnknown)
+		remove(t, filepath.Join(c.HarnessHome, "sessions", "3.json"))
+		c.ends(1)
+		c.passes(5 * time.Second)
+		c.wantMark("once both ended", "d-a", pagedata.MarkGone)
+		c.passes(time.Hour)
+		c.wantRuns("an hour after both ended", 2, 1)
+	})
+	t.Run("while niwa can't tell of it", func(t *testing.T) {
+		c := newSigning(t)
+		c.lists(func(res *tasks.SourceResult) { res.Sessions[0].Exists = "unknown" })
+		// Its job state stays half written, so that only the end is a sign.
+		file(t, c.job("a"), `{"na`, c.now())
+		c.says(1, "s-a", busyRecord)
+		c.touch(folders[0])
+		c.passes(time.Minute)
+		c.wantMark("while it works", "d-a", pagedata.MarkWorking)
+		lists, _ := c.niwa.counts(c.root)
+		c.ends(1)
+		c.passes(5 * time.Second)
+		c.wantMark("once it ended", "d-a", pagedata.MarkGone)
+		c.passes(time.Hour)
+		c.wantRuns("an hour after it ended", lists+1, 1)
+	})
+}
+
+// niwa can't tell whether a session is there while its job state is half written.
+// Once that can be read, the sessions are listed once more, and not again if niwa
+// still can't tell.
+func testExistsUnknown(t *testing.T) {
+	for _, tc := range []struct{ name, exists, mark string }{
+		{"niwa can then", "yes", pagedata.MarkNotRunning},
+		{"niwa still can't", "unknown", pagedata.MarkUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newSigning(t)
+			c.lists(func(res *tasks.SourceResult) { res.Sessions[0].Exists = "unknown" })
+			file(t, c.job("a"), `{"na`, c.now())
+			c.touch(folders[0])
+			c.passes(time.Minute)
+			c.wantMark("while it's half written", "d-a", pagedata.MarkUnknown)
+			lists, _ := c.niwa.counts(c.root)
+
+			c.lists(func(res *tasks.SourceResult) { res.Sessions[0].Exists = tc.exists })
+			file(t, c.job("a"), `{"name":"a"}`, c.now())
+			c.passes(5 * time.Second)
+			c.wantMark("5 seconds after it was whole", "d-a", tc.mark)
+			c.passes(time.Hour)
+			c.wantRuns("an hour after it was whole", lists+1, 1)
+		})
+	}
+}
+
+// An answer that's no listing is served from the session records, and niwa is
+// asked again once a minute until it lists, though nothing on disk moves.
+func testNoListing(t *testing.T) {
+	c := newSigning(t)
+	was := c.niwa.result
+	c.niwa.set(func() { c.niwa.result = tasks.SourceResult{Mode: tasks.ModeRecords} })
+	c.touch(folders[0])
+	c.passes(5 * time.Second)
+	c.wantRuns("with an answer that's no listing", 2, 1)
+	c.wantSessions("from the records")
+	c.niwa.set(func() { c.niwa.result = was })
+	c.passes(50 * time.Second)
+	c.wantRuns("within a minute of it", 2, 1)
+	c.passes(15 * time.Second)
+	c.wantSessions("a minute after it", "d-a", "d-b")
+	lists, trees := c.niwa.counts(c.root)
+	if lists != 3 {
+		t.Errorf("a minute after it, %d listings ran in all, want 3", lists)
+	}
+	c.passes(time.Hour)
+	c.wantRuns("an hour after niwa listed again", lists, trees)
+}
+
+// comesBack has the folder at root go and come back as it was, as when its disk is
+// taken out and put in again: the times on its files are the old ones.
+func comesBack(t *testing.T, root string, away func()) {
+	t.Helper()
+	if err := os.Rename(root, root+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	away()
+	if err := os.Rename(root+"-away", root); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range append([]string{workspaceConfig}, folders[:]...) {
+		info, err := os.Stat(filepath.Join(root, path))
+		if err != nil || time.Since(info.ModTime()) < time.Hour/2 {
+			t.Fatalf("%s came back with a new time (%v), so the test shows nothing", path, err)
+		}
+	}
+}
+
+// A workspace that goes has one listing, and one more when it comes back.
+func testWorkspaceBack(t *testing.T) {
+	c := newSigning(t)
+	was := c.niwa.result
+	comesBack(t, c.root, func() {
+		c.lists(func(res *tasks.SourceResult) { res.Workspaces[0].State, res.Sessions = "root-missing", nil })
+		c.passes(10 * time.Minute)
+		c.wantSessions("while it's away")
+		if lists, _ := c.niwa.counts(c.root); lists != 2 {
+			t.Errorf("while it's away, %d listings ran in all, want 2", lists)
+		}
+		c.niwa.set(func() { c.niwa.result = was })
+	})
+	c.passes(5 * time.Second)
+	c.wantSessions("5 seconds after it came back", "d-a", "d-b")
+	_, trees := c.niwa.counts(c.root)
+	c.passes(time.Hour)
+	c.wantRuns("an hour after it came back", 3, trees)
+}
+
+// A workspace named with --workspace-root isn't looked at while it's away, so niwa
+// is asked once a minute until it's back.
+func testNamedWorkspaceBack(t *testing.T) {
+	root := workspace(t)
+	c := newClocked(t, listed(root+":a"), root)
+	c.step(5*time.Second, false)
+	c.wantSessions("at the start", "d-a")
+	comesBack(t, root, func() {
+		c.step(5*time.Second, false)
+		c.wantSessions("while it's away")
+	})
+	c.step(65*time.Second, false)
+	c.wantSessions("a minute after it came back", "d-a")
+	lists, _ := c.niwa.counts("")
+	c.step(time.Hour, false)
+	if after, _ := c.niwa.counts(""); after != lists {
+		t.Errorf("the hour after it came back ran %d listings, want none", after-lists)
+	}
+}

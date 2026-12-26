@@ -299,21 +299,37 @@ a second the loop looks at:
   in stands for it.
 - The harness's status records and the listed sessions' job state files. A record
   of a session niwa hasn't listed has one listing run, and so does a job state that
-  came, went or names the session differently. So does a session whose process ends,
-  since only niwa can tell that it's gone, and one that stops after working when
-  niwa holds its mode: when a person last used it, which its mode goes by, has no
-  file of its own bunki looks at.
+  came, went or names the session differently. So does a session whose last status
+  record goes, whatever its mark was, since only niwa can tell that it's gone, and
+  one that stops after working when niwa holds its mode: when a person last used it,
+  which its mode goes by, has no file of its own bunki looks at.
+- Whether niwa's answer goes with those files, for a session with no process. One
+  niwa counted as there with no job state left ended before the first look at it.
+  One niwa couldn't tell of has a job state that can be read by now. Each has one
+  listing run (`signEnds` in `core/internal/watch/status.go`).
 
-Two things have no sign. niwa counts another agent's session as ended once it has
-been idle for a day, but bunki shows those as Unknown whatever niwa says. And a
+Three things have no sign. niwa counts another agent's session as ended once it has
+been idle for a day, but bunki shows those as Unknown whatever niwa says. A
 folder niwa may no longer read, though its time can still be read, shows as out of
-date only after the next listing that something else runs.
+date only after the next listing that something else runs. And a person's use of a
+session that no look saw working, as when a second question follows the first
+within a second, counts from the next stop on.
 
-The clock runs niwa only to try again what couldn't be read. While a workspace is
-marked out of date, because niwa couldn't read it or bunki's own look hangs, or
-while the look at niwa's configuration hangs, the sessions are listed a minute
-after the last listing: giving a permission back moves no time. A lineage read that
-failed is tried again after a minute, or 2 seconds after it ended on a sign.
+The clock runs niwa only to try again what couldn't be read: a minute after the
+last listing the sessions are listed again (`unsighted` in
+`core/internal/watch/watch.go`) in each of these cases.
+
+- A workspace is marked out of date, because niwa couldn't read it, bunki's own look
+  hangs, or the harness's `sessions` folder can't be read. Giving a permission back
+  moves no time.
+- The look at niwa's configuration hangs.
+- niwa's last answer was no listing, so the session records stand in for it. A niwa
+  that's updated or repaired moves nothing bunki looks at.
+- A workspace named with `--workspace-root` isn't there. The loop looks only at the
+  ones that are.
+
+A lineage read that failed is tried again after a minute, or 2 seconds after it
+ended on a sign.
 
 A file dated up to 50 milliseconds (`clockLag`) before a run began counts as
 written after it, since Linux dates files by a clock that's a little behind;
