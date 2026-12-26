@@ -3,7 +3,9 @@ package watch
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -102,7 +104,7 @@ func idle(t testing.TB) (l *Loop, tick func()) {
 		l.tick()
 		for busy := true; busy; {
 			l.mu.Lock()
-			busy = l.list.running != nil || l.koto.out > 0
+			busy = l.list.running != nil || l.koto.out > 0 || l.talks.round != nil
 			for _, t := range l.talks.by {
 				busy = busy || t.out > 0 || t.looking
 			}
@@ -124,11 +126,18 @@ func idle(t testing.TB) (l *Loop, tick func()) {
 // settled is how many ticks it takes until all that idle shows was read.
 const settled = 200
 
+// idleLooks is how many looks five minutes take: at the records of the maxOpen
+// open conversations at each tick, and at everything else once a second.
+const idleLooks = 142200
+
 // Looking at 50 sessions that don't change, with feeds that show them all, takes
 // under 1% of one core: five minutes of ticks in under 3 seconds of processor
-// time.
+// time, with no look left out.
 func TestIdleCost(t *testing.T) {
 	l, tick := idle(t)
+	var looks atomic.Int64
+	look := l.look
+	l.look = func(path string) (fs.FileInfo, error) { looks.Add(1); return look(path) }
 	for range settled {
 		tick()
 	}
@@ -182,11 +191,15 @@ func TestIdleCost(t *testing.T) {
 		t.Skip("each look is in place; what they take is measured without the race detector")
 	}
 	const span = 5 * time.Minute
-	before := used(t)
+	before, looked := used(t), looks.Load()
 	for range int(span / Tick) {
 		tick()
 	}
-	if spent := used(t) - before; spent > span/100 {
+	spent := used(t) - before
+	if n := looks.Load() - looked; n < idleLooks {
+		t.Errorf("%s of ticks took %d looks, want %d", span, n, idleLooks)
+	}
+	if spent > span/100 {
 		t.Errorf("%s of ticks took %s of processor time, want under %s", span, spent, span/100)
 	} else {
 		t.Logf("%s of ticks took %s of processor time", span, spent)

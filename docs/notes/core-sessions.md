@@ -308,14 +308,20 @@ card, the question and the notice. The loop must never call `Viewed`: no window
 has asked it for the card. `sameInStore` in `core/cmd/bunki-core` compares the
 two in every case the route's tests read.
 
-- An open conversation's record is looked at each tick, by one goroutine per
-  session that no other look waits for. It's read when the look differs from the
-  one before the last read, in size, time or file, when the session's permission
-  lines did, when it's opened, or when a window asks for an earlier start. One
-  that's missing, can't be read or was given up on is also read once a minute,
-  and a start that's asked for doesn't hurry that. Don't compare the record's
-  time with when a read began: a line written just after can carry a time from
-  just before.
+- An open conversation's record is looked at each tick. It's read when the look
+  differs from the one before the last read, in size, time or file, when the
+  session's permission lines did, when it's opened, or when a window asks for an
+  earlier start. One that's missing, can't be read or was given up on is also read
+  once a minute, and a start that's asked for doesn't hurry that. Don't compare the
+  record's time with when a read began: a line written just after can carry a time
+  from just before.
+- One goroutine takes a tick's looks at records in turn (`takeRound`). With one for
+  each, waking threads for 32 of them cost a third of what an idle bunki-core
+  takes. A round that isn't done by the next tick has a look that hangs or is slow.
+  That tick then gives each of its looks a goroutine of its own, those the round
+  didn't get to included, so looks that hang, however many, hold the others up for
+  a tick (250 milliseconds) at most. While a look is out, no other is sent to that
+  record, and from the tick after that one goroutine takes the rest again.
 - The loop and the route share two places for reads (`ConversationSlots`). The
   route answers 503 when both are taken. The loop waits, closing messages behind
   open conversations, and one closing message at a time. A route's read has no
