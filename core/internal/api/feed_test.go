@@ -842,15 +842,26 @@ func (f *feeding) bigWrites() (wait func()) {
 
 // halfRead opens a feed whose page has read the answer's head and nothing since.
 // No feed may be on its way out: the new one is known by there being one more.
+// Its receive buffer is a small one, so that it's soon full.
 func (f *feeding) halfRead(windows string) net.Conn {
+	f.t.Helper()
+	return f.unread(windows, 4<<10)
+}
+
+// unread is halfRead with a receive buffer of a size, or the system's own for 0.
+// A reader that goes on needs that one: Linux let 8 KiB through a small one every
+// 200 milliseconds, however fast it was read.
+func (f *feeding) unread(windows string, buffer int) net.Conn {
 	f.t.Helper()
 	conn, err := net.Dial("tcp", strings.TrimPrefix(f.origin, "http://"))
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	f.t.Cleanup(func() { _ = conn.Close() })
-	if err := conn.(*net.TCPConn).SetReadBuffer(4 << 10); err != nil {
-		f.t.Fatal(err)
+	if buffer > 0 {
+		if err := conn.(*net.TCPConn).SetReadBuffer(buffer); err != nil {
+			f.t.Fatal(err)
+		}
 	}
 	before := f.open()
 	if err := f.request(f.t.Context(), "POST", "/api/feed", strings.NewReader(`{"windows":`+windows+`}`)).Write(conn); err != nil {
@@ -898,8 +909,8 @@ func TestStalledReader(t *testing.T) {
 	began := time.Now()
 	f.commits(map[store.Key]store.Value{"talk/x": big("a")})
 	f.until("the stalled feed to end", func() bool { return f.open() == 1 })
-	if took := time.Since(began); took < stall {
-		t.Errorf("the stalled feed ended after %s, want it given %s", took, stall)
+	if took := time.Since(began); took < stall || took > 2*stall {
+		t.Errorf("the stalled feed ended after %s, want %s and little more", took, stall)
 	}
 	if logs := f.logged.String(); logs != "" {
 		t.Errorf("a write that failed was logged: %q", logs)
@@ -907,7 +918,7 @@ func TestStalledReader(t *testing.T) {
 	other.close()
 	f.until("the other feed to end", func() bool { return f.open() == 0 })
 
-	slow := f.halfRead(`[{"workspace":"/ws","open":"x"}]`)
+	slow := f.unread(`[{"workspace":"/ws","open":"x"}]`, 0)
 	_ = slow.SetReadDeadline(time.Now().Add(time.Minute))
 	in := bufio.NewReaderSize(slow, 64<<10)
 	resp, err := http.ReadResponse(in, nil)
@@ -925,6 +936,49 @@ func TestStalledReader(t *testing.T) {
 	}
 	if took := time.Since(began); took < stall {
 		t.Errorf("the slow reader took %s, too little to tell anything", took)
+	}
+}
+
+// steady reads n bytes of conn in every stall, a little at a time, until the feed
+// ends or so many stalls have passed. It says how long that was, and whether the
+// feed was still open. A reading that comes late is made up for.
+func (f *feeding) steady(conn net.Conn, n, stalls int) (time.Duration, bool) {
+	const parts = 16
+	began, b := time.Now(), make([]byte, n/parts)
+	for i := range stalls * parts {
+		time.Sleep(time.Until(began.Add(time.Duration(i+1) * f.srv.feeds.stall / parts)))
+		if f.open() == 0 {
+			return time.Since(began), false
+		}
+		if _, err := io.ReadFull(conn, b); err != nil {
+			return time.Since(began), false
+		}
+	}
+	return time.Since(began), f.open() == 1
+}
+
+// A reader that takes 512 KiB in the time it's given keeps its feed, and one that
+// takes 8 KiB, half a piece, loses it. The time is 2 seconds here and not 5: what's
+// held back is a number of bytes, whatever the time. Without sendBuffer the first
+// one loses its feed on Linux; macOS doesn't show that.
+func TestSteadyReader(t *testing.T) {
+	if keepsUp != 512<<10 || feedPiece != 16<<10 {
+		t.Errorf("a feed asks for %d bytes and writes %d at a time, which isn't what's tested here", keepsUp, feedPiece)
+	}
+	var both sync.WaitGroup
+	defer both.Wait()
+	for takes, keeps := range map[int]bool{512 << 10: true, 8 << 10: false} {
+		f := quiet(t)
+		f.srv.feeds.stall = 2 * time.Second
+		writing := f.bigWrites()
+		f.commits(map[store.Key]store.Value{"talk/x": big("a")})
+		conn := f.unread(`[{"workspace":"/ws","open":"x"}]`, 0)
+		writing()
+		both.Go(func() {
+			if took, open := f.steady(conn, takes, 5); open != keeps {
+				t.Errorf("with %d bytes taken every %s, the feed was open: %v after %s, want %v", takes, f.srv.feeds.stall, open, took, keeps)
+			}
+		})
 	}
 }
 

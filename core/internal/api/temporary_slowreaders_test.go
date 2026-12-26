@@ -180,7 +180,7 @@ func TestTemporarySlowReaders(t *testing.T) {
 		var conn net.Conn
 		var encoding time.Duration
 		f := newFeeding(t, testServer(nil, &source{}, &conversations{}, nil), func(f *feeding) {
-			f.http.ConnContext = func(ctx context.Context, c net.Conn) context.Context { conn = c; return ctx }
+			f.http.ConnContext = func(ctx context.Context, c net.Conn) context.Context { conn = c; return withConn(ctx, c) }
 			h := f.http.Handler
 			f.http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				h.ServeHTTP(timed{w, http.NewResponseController(w), s}, r)
@@ -261,8 +261,111 @@ func TestTemporarySlowReaders(t *testing.T) {
 	fromFeed("2. the feed, an ordinary receive buffer", slow(0, 4<<20))
 	fromPlain("3. a plain server, a 4 KiB receive buffer", slow(4<<10, 384<<10))
 	fromPlain("4. a plain server, an ordinary receive buffer", slow(0, 4<<20))
-	// 100 KB a second is over seven times what a feed asks of its reader, so it has to
-	// stay open.
+	// 100 KB a second is about what a feed asks of its reader. On Linux it lost its feed
+	// before the send buffer was set.
 	fromFeed("5. the feed, an ordinary receive buffer, a reader that takes 100 KB a second", pace{0, 16 << 10, 1 << 30, 160 * time.Millisecond})
+	measureSizes(t, &said, line)
 	t.Errorf("MEASURED, not a failure:\n%s", said.String())
+}
+
+// sized is a connection that sets its send buffer to a size of the test's choice, or
+// leaves it as it was for 0, whatever the feed asks for.
+type sized struct {
+	net.Conn
+	size int
+}
+
+func (c sized) SetWriteBuffer(int) error {
+	if c.size == 0 {
+		return nil
+	}
+	return c.Conn.(*net.TCPConn).SetWriteBuffer(c.size)
+}
+
+// measureSizes says how fast a reader that never pauses gets the big line, and how
+// slow a steady one may be, with each size of the send buffer.
+func measureSizes(t *testing.T, said *strings.Builder, line []byte) {
+	sizes := []int{0, 8 << 10, 16 << 10, 32 << 10, 64 << 10}
+	name := func(size int) string {
+		if size == 0 {
+			return "as it was"
+		}
+		return fmt.Sprintf("%d KiB", size>>10)
+	}
+	open := func(size int, stall time.Duration) (*feeding, net.Conn, chan time.Time) {
+		f := newFeeding(t, testServer(nil, &source{}, &conversations{}, nil), func(f *feeding) {
+			f.http.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
+				return withConn(ctx, sized{c, size})
+			}
+		})
+		f.srv.feeds.stall = stall
+		encode, ready := f.srv.feeds.encode, make(chan time.Time, 1)
+		f.srv.feeds.encode = func(l store.Line) ([]byte, error) {
+			if l.Kind != store.LineCommit {
+				return encode(l)
+			}
+			b := slices.Clone(line)
+			ready <- time.Now()
+			return b, nil
+		}
+		f.commits(nil, store.ListKey)
+		return f, f.unread(`[{"workspace":"/ws"}]`, 0), ready
+	}
+
+	const runs, limit = 5, 2 * time.Second
+	took := map[int][]time.Duration{}
+	for range runs {
+		for _, size := range sizes {
+			f, conn, ready := open(size, stallLimit)
+			began := <-ready
+			_ = conn.SetReadDeadline(began.Add(limit))
+			b := make([]byte, 64<<10)
+			for read := 0; read < len(line); {
+				n, err := conn.Read(b)
+				read += n
+				if err != nil {
+					fmt.Fprintf(said, "\n  %s: only %d bytes in %s: %v", name(size), read, time.Since(began), err)
+					break
+				}
+			}
+			took[size] = append(took[size], time.Since(began))
+			_ = conn.Close()
+			f.until("the feed to end", func() bool { return f.open() == 0 })
+		}
+	}
+	fmt.Fprintf(said, "\n6. a reader that never pauses, %d bytes, %d runs for each send buffer\n", len(line), runs)
+	for _, size := range sizes {
+		all := slices.Sorted(slices.Values(took[size]))
+		fmt.Fprintf(said, "  %-10s median %s, from %s to %s\n", name(size), all[len(all)/2], all[0], all[len(all)-1])
+	}
+
+	shares := []int{512 << 10, 384 << 10, 256 << 10, 128 << 10, 64 << 10, 32 << 10, 8 << 10}
+	ends := make([][]string, len(sizes))
+	var wg sync.WaitGroup
+	for i, size := range sizes {
+		ends[i] = make([]string, len(shares))
+		for j, share := range shares {
+			f, conn, ready := open(size, 2*time.Second)
+			<-ready
+			wg.Go(func() {
+				after, kept := f.steady(conn, share, 5)
+				ends[i][j] = "kept"
+				if !kept {
+					ends[i][j] = fmt.Sprintf("ended %.1fs", after.Seconds())
+				}
+			})
+		}
+	}
+	wg.Wait()
+	fmt.Fprintf(said, "\n7. a steady reader given 2 seconds, by what it takes in them\n  %-10s", "")
+	for _, share := range shares {
+		fmt.Fprintf(said, " %-12s", name(share))
+	}
+	for i, size := range sizes {
+		fmt.Fprintf(said, "\n  %-10s", name(size))
+		for _, end := range ends[i] {
+			fmt.Fprintf(said, " %-12s", end)
+		}
+	}
+	said.WriteString("\n")
 }

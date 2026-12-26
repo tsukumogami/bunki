@@ -300,6 +300,7 @@ func (s *Server) HTTPServer(ctx context.Context) *http.Server {
 		Handler:           s.Handler(),
 		ConnState:         unused.track,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
+		ConnContext:       withConn,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		// A start waits for niwa's dispatch and a send for its retask, each

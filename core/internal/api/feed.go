@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -31,12 +32,27 @@ const (
 const (
 	beatEvery = 5 * time.Second
 
-	// stallLimit is how long a reader has to take a whole piece before its feed
-	// ends, and feedPiece how much a piece is: a slow reader that keeps up with
-	// that gets a line of any length.
+	// A reader that takes keepsUp in every stallLimit gets a line of any length.
+	// One that takes clearly less than a feedPiece in it has its feed ended, and
+	// one in between may have: that's up to the reader's system, which on macOS
+	// was seen to let nothing through until 256 KiB had been taken.
 	stallLimit = 5 * time.Second
-	feedPiece  = 64 << 10
+	keepsUp    = 512 << 10
+
+	// feedPiece is how much is written under one stallLimit, and sendBuffer how
+	// much the system is asked to hold of what the reader hasn't taken. A write
+	// that found that full may go on only once a good part of it is free. Left
+	// alone it grew to 2.6 MB on Linux, and a reader at keepsUp lost its feed.
+	feedPiece  = 16 << 10
+	sendBuffer = 32 << 10
 )
+
+// connKey is where a request's context has its connection.
+type connKey struct{}
+
+func withConn(ctx context.Context, c net.Conn) context.Context {
+	return context.WithValue(ctx, connKey{}, c)
+}
 
 // Refusals of an interest or a refresh.
 const (
@@ -182,6 +198,10 @@ func (s *Server) openFeed(w http.ResponseWriter, r *http.Request) {
 	if !s.feeds.add(id, f) {
 		writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonTooMany})
 		return
+	}
+	if c, ok := r.Context().Value(connKey{}).(interface{ SetWriteBuffer(int) error }); ok {
+		// It fails only on a connection that's gone, which the first write finds.
+		_ = c.SetWriteBuffer(sendBuffer)
 	}
 	// Also when something below panics.
 	defer s.endFeed(id, f)

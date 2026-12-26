@@ -208,12 +208,16 @@ end. What the page says its windows show decides what the watch loop reads
   lasts past both. net/http lifts the limit on reading once the request's body has
   been read to its end, and from then on notices a page that goes away. The feed
   sets a limit of its own on each write.
-- Each 64 KiB written has 5 seconds to be taken (`stallLimit`), so a slow reader
-  goes on and one that has stopped is dropped. That's noticed only once the
+- Each 16 KiB written has 5 seconds to find room (`stallLimit`). A reader that takes
+  512 KiB in that time keeps its feed, and one that takes clearly less than 16 KiB,
+  or has stopped, is dropped. In between it's up to the reader's system. The feed
+  asks for a small send buffer: Linux let it grow to 2.6 MB, went on writing only
+  once a good part of that was free, and so dropped a reader of 100 KB a second.
+  That a reader is behind is noticed only once the
   system's buffers are full. On a quiet feed it can take very long, and until then
   the reader costs one of the 32 places, a goroutine, and the reads its windows
-  ask for. What ends it is a line that no longer fits (beats alone take a day or
-  more to get there), its connection closing, or bunki-core stopping.
+  ask for. What ends it is a line that no longer fits (beats alone take hours to
+  get there), its connection closing, or bunki-core stopping.
 - No lock is held while a line is encoded or written, so no reader holds up
   another, a send or an answer.
 - A feed ends as the run's context does: `context.AfterFunc` moves the write
