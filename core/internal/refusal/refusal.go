@@ -2,7 +2,7 @@
 // v0.49.0 documents for `niwa dispatch`, `niwa retask`, `niwa workspace make`,
 // `niwa workspace retry` and `niwa cleanup` refusals, for each clone reason niwa gives a
 // repository that didn't clone, and for each make form field bunki refuses
-// before niwa runs. A sentence
+// before niwa runs. One retask word is newer: copy-kept, from v0.71.0. A sentence
 // is chosen by the reason word alone, never by niwa's wording; niwa's detail
 // is shown beneath it as plain text, except for the retask words Unsure names.
 package refusal
@@ -34,7 +34,7 @@ var sentences = map[string]string{
 	"build-forks":      "The installed harness is too old for niwa to continue this session.",
 
 	// niwa retask, when niwa took what the wake started for a copy of the
-	// session. Unsure names these three too. copy-kept came with v0.71.0.
+	// session. Unsure names these three too.
 	"copy-left":    "niwa couldn't confirm that this session took your message, so bunki can't tell whether it arrived. Look at the conversation before sending it again.",
 	"copy-started": "niwa reported that a copy of this session started and was removed, so bunki can't tell whether your message arrived. Look at the conversation before sending it again.",
 	"copy-kept":    "niwa reported that it stopped a copy of this session and kept its files, so bunki can't tell whether your message arrived. Look at the conversation before sending it again.",
@@ -80,7 +80,8 @@ var unsure = map[string]bool{
 	"copy-kept":    true,
 }
 
-// Unsure reports whether reason leaves it open whether the message arrived.
+// Unsure reports whether reason is one bunki treats as leaving it open whether
+// the message arrived.
 func Unsure(reason string) bool {
 	return unsure[reason]
 }

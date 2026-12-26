@@ -711,6 +711,9 @@ func TestARefusalJoinsTheReturnedMessage(t *testing.T) {
 	}{
 		"after another refusal":   {niwarun.Answer{Outcome: niwarun.Refused, Reason: "unknown-target", Detail: "gone"}, "launch-config", "why"},
 		"after an unreadable one": {niwarun.Answer{Outcome: niwarun.Unreadable}, ReasonUnreadable, ""},
+		"after copy-left":         {niwarun.Answer{Outcome: niwarun.Refused, Reason: "copy-left", Detail: "copy"}, "copy-left", "copy"},
+		"after copy-started":      {niwarun.Answer{Outcome: niwarun.Refused, Reason: "copy-started", Detail: "copy"}, "copy-started", "copy"},
+		"after copy-kept":         {niwarun.Answer{Outcome: niwarun.Refused, Reason: "copy-kept", Detail: "copy"}, "copy-kept", "copy"},
 	} {
 		d, _ := openDir(t)
 		s := newStore(t, d, &clock{})
@@ -731,30 +734,6 @@ func TestARefusalJoinsTheReturnedMessage(t *testing.T) {
 		k := s.Both()["d1"]
 		if got := k.Returned; k.Held.There() || got.Text != "heron\n\negret" || got.Reason != c.reason || got.Detail != c.detail {
 			t.Errorf("%s: %+v, want both texts for %s", name, k, c.reason)
-		}
-	}
-}
-
-// A returned message whose refusal left it open whether it arrived keeps that
-// reason when a later refusal joins it: its text is still among what the
-// person may send again.
-func TestARefusalJoinsACopyRefusal(t *testing.T) {
-	for _, word := range []string{"copy-left", "copy-started", "copy-kept"} {
-		d, _ := openDir(t)
-		s := newStore(t, d, &clock{})
-		for _, step := range []struct{ text, reason string }{{"heron", word}, {"egret", "launch-config"}} {
-			if _, err := s.Hold(task1, step.text); err != nil {
-				t.Fatal(err)
-			}
-			if _, _, err := s.begin("d1"); err != nil {
-				t.Fatal(err)
-			}
-			if err := s.finish("d1", niwarun.Answer{Outcome: niwarun.Refused, Reason: step.reason, Detail: "about " + step.text}); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if got := s.Both()["d1"].Returned; got.Text != "heron\n\negret" || got.Reason != word || got.Detail != "about heron" {
-			t.Errorf("%+v, want both texts for %s, with its own detail", got, word)
 		}
 	}
 }

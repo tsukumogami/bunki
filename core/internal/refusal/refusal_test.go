@@ -6,7 +6,7 @@ import (
 )
 
 // documented are the reason words niwa v0.49.0 documents for dispatch and
-// retask refusals, and bunki's own session-gone, each with the sentence the
+// retask refusals, copy-kept from v0.71.0, and bunki's own session-gone, each with the sentence the
 // page shows for it.
 var documented = []struct{ word, sentence string }{
 	{"not-in-workspace", "niwa couldn't tell which workspace this belongs to."},
@@ -78,8 +78,8 @@ func TestGoneWords(t *testing.T) {
 	}
 }
 
-// Only the three copy words leave it open whether the message arrived, and
-// only theirs lose niwa's detail.
+// bunki treats only the three copy words as leaving it open whether the message
+// arrived, and only they lose niwa's detail.
 func TestUnsureWordsLoseNiwasDetail(t *testing.T) {
 	const detail = "a person stops and removes it in Claude Code"
 	words := []string{"made-up-reason", ""}
