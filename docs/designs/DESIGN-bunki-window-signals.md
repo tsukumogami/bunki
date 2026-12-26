@@ -685,7 +685,7 @@ steps once.
 | koto's read of the tree | see below |
 | from the answer to the card | not measured |
 
-The local questions read took 0.4 to 0.9 seconds on a store of 2,523 sessions. On made-up
+The local questions read took 0.4 to 0.9 seconds on a store of about 2,500 sessions. On made-up
 stores it took 0.01 seconds with 41 sessions and one open question, 0.02 with 41 sessions
 and 40 open questions, and 0.3 to 0.8 with 2,521 sessions and 40 open questions. So the
 size of the store costs, and the number of questions hardly does.

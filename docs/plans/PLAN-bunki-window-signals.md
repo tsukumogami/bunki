@@ -131,8 +131,8 @@ finished.
 - [ ] A maintainer's agreement to the shape is older than the first commit of its code.
 - [ ] After each of these commands returns, the file holds a line for it that wasn't there before:
   a question raised, answered, settled, withdrawn, passed up, passed on and carried up, or its
-  content written; a session made, moved to another step, finished, linked, unlinked and removed;
-  an anchor moved under another dispatcher.
+  content written; a session made, moved to another step, rewound, finished, cancelled, linked,
+  unlinked and removed; an anchor moved under another dispatcher.
 - [ ] Each line gives its kind and the session's name and id; the raiser as well when another
   session answered; both sessions of a question passed up or carried up; child and parent of a
   link, child and old parent of an unlink; child, old and new parent of a move. Every change to a
@@ -196,7 +196,8 @@ step 2 in a koto that can be tested against.
 - [ ] A question raised by a session that was made and linked into a shown tree a moment before
   is in the record within 2 seconds plus one more read, though no list held the session yet.
 - [ ] A workflow is made and moved to its next step while the steps read of its start still runs:
-  the record ends on the step it moved to, within 2 seconds of that read's end.
+  the record ends on the step it moved to, within 2 seconds plus one more
+  read, counted from that read's end.
 - [ ] A workflow is made and linked while its tree is being read, and bunki sees its line only
   after that answer: it's on the step line within 5 seconds plus the read.
 - [ ] A session with an open question is removed while its tree is being read, once during the
@@ -215,15 +216,15 @@ step 2 in a koto that can be tested against.
   and each at least once after the last line. A workflow started 1 second after another session
   was made is in the record within 5 seconds plus the read.
 - [ ] A question raised, one answered and a step taken with no line are each in the record within
-  70 seconds, with one read, of that tree or conversation. So is an answer given from a session no
-  window shows, and one given from another shown tree, and a question raised with no line in a
-  session that then takes a step with one.
+  70 seconds plus koto's read, with one read, of that tree or conversation. So is an answer given
+  from a session no window shows, and one given from another shown tree, and a question raised
+  with no line in a session that then takes a step with one.
 - [ ] A question or a step with a line starts no second read at the next look, also when the line
   comes up to 10 seconds after the file moved. A question with no line, raised in a session that
-  had one with a line since the look before, is still found within 70 seconds. So is a question a
-  day old in a session that's linked into a shown tree with no line. A folder that moved with no
-  changed answer starts at most one read. This also holds on a store a released koto wrote, so the
-  test fails when koto moves its files.
+  had one with a line since the look before, is still found within 70 seconds plus koto's read. So
+  is a question a day old in a session that's linked into a shown tree with no line. A folder that
+  moved with no changed answer starts at most one read. This also holds on a store a released koto
+  wrote, so the test fails when koto moves its files.
 - [ ] A question carried up from one shown tree to another marks both, and both are in the record
   within 2 seconds.
 - [ ] With a koto that has both parts, a changed answer with no line sets `late` in the `hearing`
@@ -368,7 +369,7 @@ page's own polling.
   read. The questions are measured with one open question and with 40, in a store of at least
   1,000 sessions, once with the window minimised, where the notification is sent too, and once
   from a session started in a terminal. That session's changes with no line show within 70 seconds
-  as well.
+  plus koto's read.
 - [ ] A CI job runs `TestLinesRealKoto` with the released koto and fails when the test is skipped,
   if step 3 couldn't add it yet.
 - [ ] `docs/prds/PRD-window-needs.md` (R12, R19) and `docs/prds/PRD-bunki-workflow-step-line.md`

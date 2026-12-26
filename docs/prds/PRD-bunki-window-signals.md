@@ -348,9 +348,10 @@ one records how long the read took.
   question in any one tree shows within 2 seconds, and so does each of two raised
   together in two trees. With a fake that takes 4 seconds, one raised alone shows
   within 5. Of ten changes in one tree within 5 seconds, the first is read at once,
-  the tree is read at most 4 times, and the page ends on the last answer. One that
-  comes while the tree is being read is followed by one more read, and shows within
-  1 second plus what was left of the first read plus the second.
+  the tree is read at most 4 times, and the page ends on the last answer. With the
+  fake that takes 4 seconds, one that comes while the tree is being read is followed by
+  one more read, and shows within 1 second plus what was left of the first read plus the
+  second.
 - [ ] AC5 (R6). The record's tests of a mode's 15 minutes, a lease that ends and a
   wait's clock time pass unchanged while bunki hears and its timers stand still.
 - [ ] AC6 (R7, R25). With 20 sessions listed, 10 stopped and 5 of those waiting,
@@ -358,7 +359,7 @@ one records how long the read took.
   the window, 10 minutes start no koto and no niwa at all. With no window open,
   none of the four kinds is read either, whatever lines come.
 - [ ] AC7 (R8). In AC6's set-up, a question raised, one answered and a step taken
-  with no line each show within 70 seconds while koto answers at once, and koto's
+  with no line each show within 70 seconds plus koto's read, and koto's
   log shows one read, of that tree or that conversation. A question or a
   step with a line starts no second read at the next look. A file that moved with no changed answer
   starts at most one read, and shows no words.
@@ -379,7 +380,8 @@ one records how long the read took.
   you" and the step line say they may be out of date, with "Update koto to fix
   this.", and no other part does. The questions and steps last read stay. A
   question and a step then show within 7 seconds plus the read, as on the record's
-  timers. With no koto that can be started, the same two parts say what they say
+  timers. A stopped session's wait on a question ends within the same time of its
+  answer. With no koto that can be started, the same two parts say what they say
   today.
 - [ ] AC11 (R11, R12). Taking away the permission to read koto's file, and putting a link or a
   folder in its place, and a fake koto that gives the format a version bunki doesn't know, each
@@ -404,15 +406,15 @@ one records how long the read took.
   passes while hearing and while not. A step whose read fails isn't kept.
 - [ ] AC16 (R17). In koto's own tests, once each of these commands has returned there's a line for
   it that wasn't there before: a question raised, answered, settled, withdrawn, passed up, passed
-  on and carried up, and its content written; a session made, moved to another step, finished,
-  linked, unlinked and removed; an anchor moved under another dispatcher. Each line gives the
-  right kind and the session's name and id; the raiser as well when another session answered; both
-  sessions of a question passed up or carried up; child and parent of a link and an unlink; child,
-  old and new parent of a move. A reader that asks koto as soon as the line appears gets the new
-  answer. A command that only reads leaves no line. With the file unwritable each command gives
-  the same answer and exit code, with one warning on its error output. For the second part the
-  same holds for a move of a session's folder, an import and a record that a command which writes
-  fetched from a shared store.
+  on and carried up, and its content written; a session made, moved to another step, rewound,
+  finished, cancelled, linked, unlinked and removed; an anchor moved under another dispatcher.
+  Each line gives the right kind and the session's name and id; the raiser as well when another
+  session answered; both sessions of a question passed up or carried up; child and parent of a
+  link and an unlink; child, old and new parent of a move. A reader that asks koto as soon as the
+  line appears gets the new answer. A command that only reads leaves no line. With the file
+  unwritable each command gives the same answer and exit code, with one warning on its error
+  output. For the second part the same holds for a move of a session's folder, an import and a
+  record that a command which writes fetched from a shared store.
 - [ ] AC17 (R18). koto's own output gives the file's place, its format's version and the kinds
   this koto writes. The second part adds its three kinds to that list and leaves the version as it
   was. koto's list of stable surfaces promises the place and the format. The file can be read and
@@ -447,8 +449,8 @@ one records how long the read took.
   can. The listing also runs once a minute while the fake's answer isn't a list and
   while a workspace bunki was started with isn't there. It runs once when a session's
   process ends, whether the session was working, waiting or at rest, and once when
-  a job file doesn't go with niwa's last answer about it. The six changes
-  are made once with a released niwa too, in a throwaway home, and each shows.
+  a job file doesn't go with niwa's last answer about it. These six changes
+  and the hand-off are made once with a released niwa too, in a throwaway home, and each shows.
 - [ ] AC23 (R26). AC1, AC4 and AC7 are run once with a session started from a
   terminal, which bunki had no part in.
 - [ ] AC24 (R27). With the pointer resting on a question, a permission card or the
@@ -458,13 +460,13 @@ one records how long the read took.
   whatever moved into its place. A click made after that works, and typing in the
   message box goes on reaching it throughout. The existing cases of stray presses
   keep their checks.
-- [ ] AC25 (R27, R28). A question whose content is written after it shows within R1's
-  bound of its first line, with no error. Its details show after the second line
-  when that comes while the read for the first still runs, and when it comes 20
-  seconds later. With content that never comes, nothing says that details are coming
-  once 5 seconds have passed. Details that arrive with the pointer or the focus on
-  one of the card's buttons leave the next click and key press within 700
-  milliseconds without an effect on whatever moved into its place.
+- [ ] AC25 (R27, R28). A question whose content is written after it shows within R1's bound of its
+  first line, with no error. Once the card draws a question's details, which is work of its own,
+  they show after the second line when that comes while the read for the first still runs, and
+  when it comes 20 seconds later. With content that never comes, nothing says that details are
+  coming once 5 seconds have passed. Details that arrive with the pointer or the focus on one of
+  the card's buttons leave the next click and key press within 700 milliseconds without an effect
+  on whatever moved into its place.
 
 ## Out of Scope
 
