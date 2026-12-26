@@ -371,7 +371,7 @@ Until step 6 is merged, this step is built on top of its branch and its pull req
 - [ ] bunki-core stops inside its limit with six readers being told of changes, with a stalled one, and with a look that hangs.
 - [ ] A window the interest names as silent has its conversation counted as open until 30 seconds after its last answer, and no longer.
 - [ ] When a feed ends, what its windows had open counts as open for 15 seconds more. A new feed inside them that names the same conversation keeps it open throughout.
-- [ ] A closed window's place is given up at once, and needs, steps and conversations no window covers stop being read 30 seconds later. The wait and mode answers of a workspace no window shows are dropped then too, and a window that shows it again gets none until koto has answered anew.
+- [ ] A closed window's place is given up at once. As the last window leaves, needs are read no more, as step 8 says, and neither are the steps of a session no window has open, but for the 15 seconds in which an ended feed's still counts as open. A conversation is read for 30 seconds more. The entries of all three go 30 seconds after the last window, and so do the wait and mode answers of a workspace no window shows. A window that shows it again after that gets none until koto has answered anew.
 - [ ] Every kind of line the feed writes is checked against `schema/bunki.feed.v1.json`.
 - [ ] The two routes answer as the page's reader of step 14 expects: `POST /api/feed` and `PUT /api/feed/{feed}/interest` take `{"windows": [...]}`, a feed that ended answers 404, and a refused credential 403 with `credential-refused`.
 - [ ] An interest that newly covers an entry bunki-core already holds gets the whole entry in the next line, not only what changed in it.
