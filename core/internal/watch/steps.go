@@ -57,6 +57,17 @@ func (l *Loop) followSteps() {
 	}
 }
 
+// passSteps lets the turns go by that came while no window had a session open whose
+// answer is kept, so that a feed that finds that answer sets off no read by coming:
+// the next turn does. The Loop's lock is held.
+func (l *Loop) passSteps(now time.Time) {
+	for _, s := range l.koto.steps {
+		if !s.shown && !s.out && s.answered {
+			s.began = s.began.Add(now.Sub(s.began).Truncate(stepsCycle))
+		}
+	}
+}
+
 // askSteps starts the reads whose turn it is, and says whether one ran out of
 // time. None starts for a session whose last one hasn't come back, so a folder
 // that hangs holds up no more than one. The Loop's lock is held.

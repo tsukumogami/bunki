@@ -1,13 +1,18 @@
 package watch
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/marks"
+	"github.com/tsukumogami/bunki/core/internal/needs"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/steps"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
@@ -52,13 +57,31 @@ func idle(t testing.TB) (l *Loop, tick func()) {
 
 	// Half of the sessions wait for something, and koto is asked for the mode of
 	// the others. Six feeds have windows on all the workspaces, with as many
-	// conversations open as can be.
+	// conversations open as can be. Each session tops a tree with a need, whose
+	// raiser's log is looked at too.
 	koto := &fakeKoto{wait: map[string]func(int) string{}, mode: map[string]func(int) string{}, waits: map[string]int{}, modes: map[string]int{}}
 	kept := filepath.Join(home, ".koto", "sessions")
 	file(t, filepath.Join(kept, "report-check", "koto-report-check.state.jsonl"), "{}\n", old)
+	koto.wait["report-check"] = waiting("report-check")
+	needing := map[string]needsText{} // by the top's anchor
+	for i, s := range res.Sessions {
+		needing["anchor-"+s.SessionID] = needsText(asks(need("report-check", i, "Ship it?", time.Minute)))
+	}
+	number := 0
+	readNeeds := func(ctx context.Context, a kotorun.Anchor, _ int, told func(Read[needs.Answer])) func() bool {
+		number++ // The Loop asks with its lock held.
+		r := Read[needs.Answer]{Number: number, Began: at, Ended: at}
+		go func() { r.Answer = needs.Run(ctx, needing[a.Arg()], a); told(r) }()
+		return func() bool { return false }
+	}
+	readSteps := func(_ context.Context, _ kotorun.Dir, told func(Read[steps.Answer])) bool {
+		go told(Read[steps.Answer]{Number: 1, Answer: steps.Answer{Status: pagedata.StepsRunning, Runs: []pagedata.StepRun{{ID: "run", State: "building"}}}})
+		return true
+	}
 	shown := make([]store.Interest, 6)
 	for i, s := range res.Sessions {
 		id := s.SessionID
+		folder(t, s.InstancePath)
 		record := transcript.RecordPath(home, s.InstancePath, id)
 		file(t, record, asked(id, "p1", "Tidy up.")+says(id, "r1", "Done.")+turnEnd(id), old)
 		file(t, filepath.Join(kept, "anchor-"+id, "ctx", "koto", "anchor", "mode"), "{}", old)
@@ -73,7 +96,10 @@ func idle(t testing.TB) (l *Loop, tick func()) {
 		in := &shown[i%len(shown)]
 		in.Windows = append(in.Windows, w)
 	}
-	l.SetKoto(Koto{Home: home, Waits: koto, Modes: koto, WaitSlots: make(chan struct{}, 4), ModeSlots: make(chan struct{}, 2)})
+	l.SetKoto(Koto{
+		Home: home, Waits: koto, Modes: koto, WaitSlots: make(chan struct{}, 4), ModeSlots: make(chan struct{}, 2),
+		Needs: readNeeds, Steps: readSteps,
+	})
 	for i, in := range shown {
 		l.SetFeed(fmt.Sprint(i), in)
 	}
@@ -133,6 +159,25 @@ func TestIdleCost(t *testing.T) {
 	}
 	if waits != 50 || modes != 25 || talks != maxOpen {
 		t.Fatalf("%d waits, %d modes and %d conversations were read, want 50, 25 and %d", waits, modes, talks, maxOpen)
+	}
+	trees, raisers, open := 0, 0, 0
+	for _, t := range l.koto.needs.trees {
+		if t.status == pagedata.NeedsOK && len(t.held.Needs) == 1 {
+			trees++
+		}
+	}
+	for _, r := range l.koto.raisers {
+		if r.answered && r.looked && r.log != nil {
+			raisers++
+		}
+	}
+	for _, s := range l.koto.steps {
+		if s.answer.Status == pagedata.StepsRunning {
+			open++
+		}
+	}
+	if trees != 50 || raisers != 50 || open != maxOpen {
+		t.Fatalf("the needs of %d trees, %d raisers and the steps of %d sessions were read, want 50, 50 and %d", trees, raisers, open, maxOpen)
 	}
 	there := 0
 	for _, j := range l.places[harness].jobs {

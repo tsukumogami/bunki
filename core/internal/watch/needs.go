@@ -291,6 +291,17 @@ func (n *needsState) withdraw(k *kotoState, t *needTree) {
 	}
 }
 
+// passNeeds has the trees that no window shows but whose answers are kept wait for
+// the next cycle, so that a feed that finds those answers sets off no read by
+// coming. A stop in the meantime still brings one. The Loop's lock is held.
+func (l *Loop) passNeeds(now time.Time) {
+	for _, t := range l.koto.needs.trees {
+		if !t.shown && t.number > 0 {
+			t.credit, t.last = min(t.credit, 0), now
+		}
+	}
+}
+
 // returned takes in that an ask is out no longer.
 func (n *needsState) returned(k *kotoState, now time.Time) {
 	k.out--

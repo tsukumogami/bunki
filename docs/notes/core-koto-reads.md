@@ -296,8 +296,7 @@ For the workspaces a window shows, the loop also reads the needs of each session
 tree (`core/internal/watch/needs.go`) and the waits of the sessions that raised
 them (`raisers.go`), and for the sessions a window has open their workflow steps
 (`steps.go`). They're the store's `needs/<top>`, `raiser/<top>/<name>` and
-`steps/<id>`. With no window's word none of it runs, which is how the app is
-today.
+`steps/<id>`. With no feed none of it runs, and the page opens none yet.
 
 Which tree a session is in, and which tree owns a need that two list, is worked
 out by `core/internal/lineage`'s `Trees` and `Owners`, by the page's rules. The
@@ -398,7 +397,15 @@ trees there are.
   `unreadable`; no other is sent for that session until it's back. With both slots
   taken the read waits for the next tick.
 - As the last window leaves, asks still in line are taken back and nothing more is
-  read. The entries go 30 seconds later, as the waits' do.
+  read, but for the steps of what an ended feed had open: those are read for the 15
+  seconds in which it still counts as open (`endedFor`). The entries go 30 seconds
+  later, as the waits' do.
+- A new feed that finds those entries has nothing read by coming: the needs wait for
+  the next cycle (`passNeeds`) and the steps for their next turn (`passSteps`). A
+  session of the tree that stopped in between still brings a read of its needs. A
+  window that comes back in the same feed has them read at once.
+- Refresh tries a raiser's failed wait again, in the window's workspace. Needs and
+  steps come by their cycle whatever happened, so it doesn't touch them.
 
 A slow needs read holds up no tick, no wait, no mode and no steps, and one alone no
 other tree. Two at once have both of the needs reads' slots, for up to 30 seconds,

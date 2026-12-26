@@ -119,7 +119,9 @@ answer may have changed: koto wrote one of its files on it, the session or one i
 waits for did something, a time it waits for came, a window came to show its
 workspace, or you opened it. A question koto couldn't answer is asked again after 5,
 10, 30 and 60 seconds, then every 5 minutes until koto answers. For koto's files it
-looks at when they were last written, and opens none of them.
+looks at when they were last written, and opens none of them. While a window shows a
+workspace it also asks koto about every 5 seconds for the questions that wait on you
+there, and for the workflow step of the session that's open.
 
 bunki-core can also follow the conversations that are open in a window. It then
 looks at each one's record four times a second and reads it when it changed, and

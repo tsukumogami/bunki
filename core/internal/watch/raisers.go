@@ -51,6 +51,13 @@ func (r *raiser) sign() {
 	r.wait.first = false
 }
 
+// refresh has r's wait read for a person who asked, behind the stopped sessions'
+// too.
+func (r *raiser) refresh() {
+	r.wait.refresh()
+	r.wait.first = false
+}
+
 // followRaisers brings the raisers in line with the needs, the marks and the
 // waits. It starts no read. The Loop's lock is held.
 func (l *Loop) followRaisers() {

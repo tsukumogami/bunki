@@ -118,6 +118,10 @@ func (l *Loop) SetFeed(id string, in store.Interest) {
 			opened = append(opened, session)
 		}
 	}
+	if before == nil {
+		l.passNeeds(now)
+		l.passSteps(now)
+	}
 	l.showAll(now, opened)
 }
 
@@ -137,9 +141,10 @@ func (l *Loop) EndFeed(id string) {
 // Refresh is told that a person pressed Refresh in a window that shows workspace
 // and has the session open open, empty for none. niwa is asked at once which
 // sessions there are and who started whom, and koto what the open session waits
-// for. Each wait and mode of the sessions that window shows that couldn't be
-// read is tried again. A run or a read already under way answers a press too, so
-// that many of them start no more. What's found comes as commits.
+// for. Each wait and mode of the sessions that window shows, and each wait of who
+// raised a need there, that couldn't be read is tried again. A run or a read
+// already under way answers a press too, so that many of them start no more.
+// What's found comes as commits.
 func (l *Loop) Refresh(workspace, open string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -161,6 +166,15 @@ func (l *Loop) Refresh(workspace, open string) {
 		}
 		if s.mode.failed {
 			s.mode.refresh()
+		}
+	}
+	tops := map[string]bool{}
+	for _, tree := range l.koto.needs.placed[workspace] {
+		tops[tree.Top] = true
+	}
+	for of, r := range l.koto.raisers {
+		if tops[of.top] && r.wait.failed {
+			r.refresh()
 		}
 	}
 }

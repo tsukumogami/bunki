@@ -924,3 +924,274 @@ func TestRefreshAgainAndAgain(t *testing.T) {
 		t.Errorf("6 seconds later b's wait has been read %d times, want twice, as after a first failure", n-bs)
 	}
 }
+
+// Refresh also tries again the wait of who raised a need in the workspace, once
+// for many presses, and leaves one in another workspace and one that was read.
+func TestRefreshOfWhoRaisedANeed(t *testing.T) {
+	c := newNeeding(t, "/ws:a", "/other:b")
+	c.tell("s-a", asks(need("broken", 1, "one", 0), need("well", 2, "two", 0)))
+	c.tell("s-b", asks(need("elsewhere", 3, "three", 0)))
+	c.fails(waitRead, "broken", "elsewhere")
+	c.koto.set(func() { c.koto.wait["well"] = waiting("well") })
+	c.working("/ws", "s-a", "s-b")
+	c.shows("/ws", "/other")
+	c.goes(3 * time.Minute) // The next try is over 2 minutes away.
+	was := map[string]int{}
+	for _, name := range []string{"broken", "well", "elsewhere"} {
+		was[name] = c.reads(waitRead, name)
+	}
+	if was["broken"] < 3 || was["well"] != 1 || was["elsewhere"] < 3 {
+		t.Fatalf("at first the waits were read %v times", was)
+	}
+	release := c.koto.hold(waitRead)
+	for range 5 {
+		c.Refresh("/ws", "")
+		c.goes(Tick)
+	}
+	release()
+	c.goes(time.Second)
+	c.wantByName("after five presses", "broken", was["broken"]+1)
+	c.wantByName("after five presses", "well", was["well"])
+	c.wantByName("after five presses", "elsewhere", was["elsewhere"])
+}
+
+// readsAll is a Loop that reads needs, who raised them and workflow steps. The first
+// session has one need, raised by report-check, and is at building. All work.
+func readsAll(t *testing.T, sessions ...string) (*needing, *stepped) {
+	t.Helper()
+	c := newNeeding(t, sessions...)
+	s := readsSteps(c.stopping, sessions...)
+	c.tell("s-a", asks(need("report-check", 1, "one", 0)))
+	c.koto.wait["report-check"] = waiting("report-check")
+	s.is("a", "building")
+	for i, name := range sessions {
+		_, id, _ := strings.Cut(name, ":")
+		c.says(i+1, "s-"+id, busyRecord)
+	}
+	c.goes(2 * time.Second) // Each has had a look at its record by then.
+	return c, s
+}
+
+// askedOf is how often koto was asked for a's needs, its steps and the wait of
+// report-check.
+func askedOf(c *needing, s *stepped) [3]int {
+	return [3]int{c.count("s-a"), len(s.times("a")), c.reads(waitRead, "report-check")}
+}
+
+// A new feed inside the 30 seconds after one ended has the needs, who raised them
+// and the steps in its first commit, and has none of them read by coming. The next
+// cycle brings them again.
+func TestTheNextFeedFindsNeedsAndSteps(t *testing.T) {
+	// None of these ends as a cycle of a feed that stayed would begin.
+	for _, after := range []time.Duration{0, time.Second, 21 * time.Second, 29 * time.Second} {
+		t.Run(after.String(), func(t *testing.T) {
+			c, s := readsAll(t, "/ws:a")
+			c.SetFeed("one", on("/ws d-a"))
+			c.goes(62 * time.Second)
+			c.EndFeed("one")
+			c.goes(after)
+			before := askedOf(c, s)
+
+			r := c.store.Reader(on("/ws d-a"))
+			c.SetFeed("two", on("/ws d-a"))
+			line, err := r.Next(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e, _ := line.Put[store.NeedsKey("d-a")].(store.Needs); e.Status != pagedata.NeedsOK || len(e.Needs) != 1 || e.Needs[0].RaisedAt == "" {
+				t.Errorf("the first commit has the needs %+v", e)
+			}
+			if e, _ := line.Put[store.RaiserKey("d-a", "report-check")].(store.Raiser); e.Wait.Status != pagedata.WaitOK {
+				t.Errorf("the first commit has the raiser's wait %+v", e.Wait)
+			}
+			if e, _ := line.Put[store.StepsKey("d-a")].(store.Steps); len(e.Runs) != 1 || e.Runs[0].State != "building" {
+				t.Errorf("the first commit has the steps %+v", e)
+			}
+			c.goes(2 * Tick)
+			if now := askedOf(c, s); now != before {
+				t.Errorf("as the next feed came, needs, steps and the raiser had been read %v times, want %v", now, before)
+			}
+			c.goes(needsCycleMax)
+			now := askedOf(c, s)
+			if now[0] <= before[0] || now[1] <= before[1] || now[2] != before[2] {
+				t.Errorf("a cycle after the next feed came, needs, steps and the raiser had been read %v times, from %v", now, before)
+			}
+		})
+	}
+}
+
+// A tree with a session that stopped while no window showed it is read as the next
+// feed comes: the stop asks for that, not the feed.
+func TestAStopBetweenTwoFeeds(t *testing.T) {
+	c, _ := readsAll(t, "/ws:a")
+	c.SetFeed("one", on("/ws"))
+	c.goes(10 * time.Second)
+	c.EndFeed("one")
+	c.goes(5 * time.Second)
+	c.says(1, "s-a", idleRecord)
+	c.goes(6 * time.Second) // A cycle doesn't begin then, which would bring one too.
+	before := c.count("s-a")
+	c.SetFeed("two", on("/ws"))
+	c.goes(2 * Tick)
+	if n := c.count("s-a") - before; n != 1 {
+		t.Errorf("after a stop between two feeds the needs were read %d times, want once", n)
+	}
+}
+
+// A page that connects again and again has needs and steps read no more often than
+// one that stays, no sooner after one another, and still has them read. A raiser's
+// wait that fails gets no try sooner for it.
+func TestReconnectingReadsNoMoreNeedsOrSteps(t *testing.T) {
+	const span = 5 * time.Minute
+	count := func(every, away time.Duration) [3]int {
+		c, s := readsAll(t, "/ws:a")
+		c.fails(waitRead, "report-check")
+		for tick := range int(span / Tick) {
+			switch at := time.Duration(tick) * Tick; {
+			case every == 0 && tick == 0, every > 0 && at%every == 0:
+				c.SetFeed(fmt.Sprint(tick), on("/ws d-a"))
+			case every > 0 && at%every == every-away:
+				c.EndFeed(fmt.Sprint(tick - int((every-away)/Tick)))
+			}
+			c.goes(Tick)
+		}
+		var began []time.Time
+		for _, run := range c.sofar() {
+			began = append(began, run.began)
+		}
+		for what, times := range map[string][]time.Time{"needs": began, "steps": s.times("a")} {
+			for i := 1; i < len(times); i++ {
+				if gap := times[i].Sub(times[i-1]); gap < stepsCycle-Tick {
+					t.Errorf("connecting every %s, the %s were read again after %s", every, what, gap)
+				}
+			}
+		}
+		return askedOf(c, s)
+	}
+	steady := count(0, 0)
+	for _, page := range []struct{ every, away time.Duration }{
+		{3 * time.Second, time.Second}, {25 * time.Second, 20 * time.Second}, {40 * time.Second, 29 * time.Second},
+	} {
+		got := count(page.every, page.away)
+		for i, what := range []string{"needs", "steps", "raiser's wait"} {
+			if got[i] > steady[i] || got[i] < 5 {
+				t.Errorf("away for %s of every %s, the %s was read %d times in %s, with one feed %d times", page.away, page.every, what, got[i], span, steady[i])
+			}
+		}
+	}
+}
+
+// What a closed window showed is given up at once, by its feed's word alone: steps
+// of a session no window has open are read no longer, nor are the needs of a
+// workspace none shows. The entries go 30 seconds later. What another window still
+// shows is read on, and a window that's back then finds nothing until koto has
+// answered anew.
+func TestNeedsAndStepsOfAClosedWindow(t *testing.T) {
+	c, s := readsAll(t, "/ws:a")
+	c.SetFeed("f", on("/ws d-a", "/ws"))
+	c.goes(10 * time.Second)
+	c.SetFeed("f", on("/ws"))
+	before := askedOf(c, s)
+	c.goes(29 * time.Second)
+	s.wantSteps("29 seconds after its window closed", "d-a", "building")
+	c.goes(2 * time.Second)
+	s.wantSteps("31 seconds after its window closed", "d-a", "none yet")
+	now := askedOf(c, s)
+	if now[1] != before[1] {
+		t.Errorf("the steps of a closed session were read %d times", now[1]-before[1])
+	}
+	if now[0] < before[0]+4 {
+		t.Errorf("with a window left on the workspace, its needs were read %d times in 31 seconds", now[0]-before[0])
+	}
+
+	c.SetFeed("f", on("/other"))
+	before = askedOf(c, s)
+	c.goes(29 * time.Second)
+	c.wantNeeds("29 seconds after the last window left", "d-a", "ok: one")
+	c.wantRaiser("29 seconds after the last window left", "d-a", "report-check", "1")
+	c.goes(2 * time.Second)
+	c.wantNeeds("31 seconds after the last window left", "d-a", "none")
+	c.wantRaiser("31 seconds after the last window left", "d-a", "report-check", "none")
+	c.goes(time.Minute)
+	if now := askedOf(c, s); now != before {
+		t.Errorf("with no window, needs, steps and the raiser had been read %v times, want %v", now, before)
+	}
+
+	c.SetFeed("f", on("/ws d-a"))
+	c.wantNeeds("as a window comes back", "d-a", "reading:")
+	s.wantSteps("as a window comes back", "d-a", "none yet")
+	c.goes(time.Second)
+	c.wantNeeds("with a window back", "d-a", "ok: one")
+	s.wantSteps("with a window back", "d-a", "building")
+}
+
+// The steps of what an ended feed had open are read for the 15 seconds in which it
+// still counts as open, and the needs of its workspace no longer.
+func TestStepsAfterAFeedEnds(t *testing.T) {
+	c, s := readsAll(t, "/ws:a")
+	c.SetFeed("one", on("/ws d-a"))
+	c.goes(10 * time.Second)
+	c.EndFeed("one")
+	before := askedOf(c, s)
+	c.goes(endedFor + Tick)
+	now := askedOf(c, s)
+	if n := now[1] - before[1]; n < 2 || n > 3 || now[0] != before[0] {
+		t.Errorf("15 seconds after the end there were %d more reads of steps, want 2 or 3, and %d of needs, want none", n, now[0]-before[0])
+	}
+	c.goes(20 * time.Second)
+	if later := askedOf(c, s); later != now {
+		t.Errorf("then needs, steps and the raiser had been read %v times, want %v", later, now)
+	}
+}
+
+// However many windows show a tree, over however many feeds, koto is asked for its
+// needs, for who raised them and for the steps of an open session as often as for
+// one.
+func TestThreeWindowsReadNeedsOnce(t *testing.T) {
+	count := func(feeds ...store.Interest) [3]int {
+		c, s := readsAll(t, "/ws:a", "/ws:b")
+		for i, in := range feeds {
+			c.SetFeed(fmt.Sprint(i), in)
+		}
+		for i := range 5 {
+			c.goes(time.Minute)
+			c.file(logOf("report-check"), strings.Repeat("moved", i+1))
+		}
+		return askedOf(c, s)
+	}
+	one := count(on("/ws d-a"))
+	if one[0] < 40 || one[1] < 50 || one[2] < 4 {
+		t.Fatalf("with one window, needs, steps and the raiser were read %v times", one)
+	}
+	for name, feeds := range map[string][]store.Interest{
+		"one feed":    {on("/ws d-a", "/ws d-a", "/ws")},
+		"three feeds": {on("/ws d-a"), on("/ws d-a"), on("/ws")},
+	} {
+		three := count(feeds...)
+		for i, what := range []string{"needs", "steps", "raiser's wait"} {
+			if n := three[i] - one[i]; n < -1 || n > 1 {
+				t.Errorf("with three windows of %s the %s was read %+d times", name, what, n)
+			}
+		}
+	}
+}
+
+// A feed gets a tree's new top in the commit that takes the old one's entry away,
+// with the need the old one showed.
+func TestAFeedIsToldOfAnotherTop(t *testing.T) {
+	c, _ := readsAll(t, "/ws:a", "/ws:p")
+	c.under()
+	c.SetFeed("f", on("/ws"))
+	c.goes(10 * time.Second)
+	r := c.store.Reader(on("/ws"))
+	change(t, r)
+	c.under("s-a", "s-p")
+	line, err := r.Next(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _ := line.Put[store.NeedsKey("d-p")].(store.Needs)
+	if !slices.Contains(line.Drop, store.NeedsKey("d-a")) || e.Status != store.NeedsReading || len(e.Needs) != 1 {
+		t.Errorf("one line drops %q and has the new top's needs %+v, want the old top's dropped and its need under the new one, being read", line.Drop, e)
+	}
+}
