@@ -8,6 +8,11 @@ draft and publishes it.
 
 ## Before a release
 
+Read the newest run of the `Published install` workflow
+(`.github/workflows/published-install.yml`) before the release is cut, and again
+after it's published, once the run that follows the Release workflow has ended.
+[docs/notes/ci.md](../../docs/notes/ci.md) says why.
+
 The README of the commit being released has to cover the version. A minor or
 major release needs the link under the README's Status heading,
 `/releases/tag/v<version>`, to name exactly that version, and the pull request

@@ -8,13 +8,17 @@
 # - a write that fails turns the job red;
 # - no event but the schedule writes anything;
 # - only an issue and comments this workflow wrote count as its own;
+# - a closed issue is left alone, and of two open ones the older is used;
+# - an issue or a comment past the first page is still found;
 # - GitHub being unreadable, a failed step before or after the install and a job
 #   that never finished each read differently from a failed install;
+# - a job GitHub hasn't recorded as ended is asked about again, then refused;
 # - a run started again is reported with the attempt it speaks of;
 # - a label that's gone or refused doesn't stop the issue;
 # - text a job could have made up is never written;
 # - the names the script looks for are the workflow's;
-# - in the workflow, only the scheduled job may write anything.
+# - in the workflow, only the scheduled job may write anything, and it waits for
+#   the install jobs, may read how they ended and runs the script.
 #
 # Needs jq.
 #
@@ -37,17 +41,21 @@ read_step="Read the release and its README from GitHub"
 install_step="The README's command installs the published release"
 
 # The stand-in. $GH_STORE holds jobs.json, and issues.json and comments.json as
-# GitHub would list them; every write is a line of writes.
+# GitHub would list them; every write is a line of writes. It lists as GitHub
+# does: open issues unless asked for others, the newest first, comments the
+# oldest first, and one page unless told --paginate, with the filter run on each
+# page by itself. The jobs always come whole.
 mkdir "$work/bin"
 cat > "$work/bin/gh" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 [ "$1" = api ] || { echo "the stand-in gh doesn't answer: $*" >&2; exit 64; }
 shift
-path="" filter="." title="" body="" label=""
+path="" filter="." title="" body="" label="" paginate=false
 while [ $# -gt 0 ]; do
   case $1 in
-    --paginate | --silent) ;;
+    --paginate) paginate=true ;;
+    --silent) ;;
     --jq) filter=$2; shift ;;
     -f | -F)
       case $2 in
@@ -100,7 +108,21 @@ case $path in
   *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
 esac
 [ ! -e "$GH_STORE/unread-$list" ] || { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
-jq -r "$filter" "$GH_STORE/$list"
+if [ "$list" = jobs.json ]; then
+  jq -r "$filter" "$GH_STORE/$list"
+  exit 0
+fi
+# asked <name> <default>: a value in the path's query.
+asked() {
+  local value
+  value=$(tr '?&' '\n\n' <<< "$path" | sed -n "s/^$1=//p")
+  echo "${value:-$2}"
+}
+jq -c --arg list "$list" --arg state "$(asked state open)" --argjson size "$(asked per_page 30)" --argjson paginate "$paginate" '
+  (if $list == "issues.json" then map(select($state == "all" or (.state // "open") == $state)) | sort_by(-.number) else . end) as $all
+  | ([$size, 100] | min) as $size
+  | range(0; if $paginate then [($all | length), 1] | max else 1 end; $size) as $at
+  | $all[$at:$at + $size]' "$GH_STORE/$list" | jq -r "$filter"
 EOF
 chmod +x "$work/bin/gh"
 
@@ -373,6 +395,48 @@ run
 ends 0
 wrote $'issue\ncomment 100\ncomment 100'
 
+fresh "a failure after a person closed the issue opens another"
+jobs install passed
+run
+jq '.[0] |= (.number = 7 | .state = "closed")' "$GH_STORE/issues.json" > "$GH_STORE/new"
+mv "$GH_STORE/new" "$GH_STORE/issues.json"
+run
+ends 0
+wrote $'issue\nissue'
+
+fresh "of two open issues the older one is used"
+jobs install passed
+run
+jq '. + [.[0] | .number = 7]' "$GH_STORE/issues.json" > "$GH_STORE/new"
+mv "$GH_STORE/new" "$GH_STORE/issues.json"
+run
+ends 0
+wrote $'issue\ncomment 7'
+
+# The bot opens other issues too. A hundred newer ones fill the first page.
+fresh "an issue on the second page is found"
+jobs install passed
+run
+jq '. + [range(200; 300) as $n | .[0] | .number = $n | .title = "Another" | .body = "another"]' "$GH_STORE/issues.json" > "$GH_STORE/new"
+mv "$GH_STORE/new" "$GH_STORE/issues.json"
+run
+ends 0
+wrote $'issue\ncomment 100'
+
+# A hundred failed runs fill the first page of comments, and the green run said
+# so on the second.
+fresh "a green comment on the second page counts"
+jobs install passed
+run
+run
+jobs passed passed
+run
+jq '[range(100) as $n | .[0]] + .[1:]' "$GH_STORE/comments.json" > "$GH_STORE/new"
+mv "$GH_STORE/new" "$GH_STORE/comments.json"
+run
+ends 0
+wrote $'issue\ncomment 100\ncomment 100'
+
 # Each of the two ways to find it works without the other, and neither needs
 # the label.
 for lost in 'title = "Install is broken"' 'body = "rewritten"'; do
@@ -408,24 +472,40 @@ run
 ends 1
 wrote ""
 
+for going in queued in_progress; do
+  fresh "a job that hasn't ended: $going"
+  jobs install passed
+  jq --arg s "$going" '.jobs[0] |= (.status = $s | .conclusion = null)' "$GH_STORE/jobs.json" > "$GH_STORE/new"
+  mv "$GH_STORE/new" "$GH_STORE/jobs.json"
+  run
+  ends 1
+  wrote ""
+  [ "$(grep -c '/jobs?' "$GH_STORE/calls")" -eq 3 ] || fail "it didn't try three times"
+done
+
 case_name="the workflow's names"
+# part <job>: the job's lines in the workflow.
+part() { awk -v job="  $1:" '/^  [a-z-]+:$/ { on = ($0 == job) } on' "$workflow"; }
 for step in "$read_step" "$install_step"; do
   grep -Fxq "      - name: $step" "$workflow" || fail "the workflow has no step '$step'"
   grep -Fq "\"$step\"" "$script" 2> /dev/null || fail "the script doesn't look for '$step'"
 done
 # shellcheck disable=SC2016 # the workflow's own expression, unexpanded
 grep -Fxq '    name: published-install (${{ matrix.os }})' "$workflow" || fail "the jobs have another name"
-grep -Fxq '        os: [ubuntu-24.04, macos-latest]' "$workflow" || fail "the systems are others"
+part published-install | grep -Fxq '        os: [ubuntu-24.04, macos-latest]' || fail "the systems are others"
 grep -Fxq 'systems="ubuntu-24.04 macos-latest"' "$script" 2> /dev/null || fail "the script looks for other systems"
 
 case_name="who may write"
-# part <job>: the job's lines in the workflow.
-part() { awk -v job="  $1:" '/^  [a-z-]+:$/ { on = ($0 == job) } on' "$workflow"; }
 [ "$(sed -n '/^permissions:$/,/^$/p' "$workflow")" = $'permissions:\n  contents: read' ] || fail "the workflow's own permissions are more than contents: read"
 [ -n "$(part published-install)" ] || fail "the workflow has no job published-install"
 ! part published-install | grep -q 'permissions:' || fail "the install jobs set permissions of their own"
 [ "$(grep -c ': write' "$workflow")" -eq 1 ] || fail "more than one write permission is given"
 part tell-maintainers | grep -Fxq '      issues: write' || fail "tell-maintainers can't write issues"
+part tell-maintainers | grep -Fxq '      actions: read' || fail "tell-maintainers can't read how the install jobs ended"
+part tell-maintainers | grep -Fxq '    needs: published-install' || fail "tell-maintainers doesn't wait for the install jobs"
+part tell-maintainers | grep -Fxq '        run: packaging/install-run-issue.sh' || fail "tell-maintainers doesn't run the script"
+# The workflow's own and tell-maintainers', however another job's are written.
+[ "$(grep -v '^ *#' "$workflow" | grep -c permissions)" -eq 2 ] || fail "a job other than tell-maintainers sets permissions"
 # shellcheck disable=SC2016 # the workflow's own expression, unexpanded
 part tell-maintainers | grep -Fxq '    if: ${{ always() && github.event_name == '"'schedule'"' }}' || fail "tell-maintainers isn't held to the schedule"
 
