@@ -409,8 +409,8 @@ real run is step 5's.
       - `see-who-started-whom`: the order follows the role niwa reports, so a session that started
         others and has no role sits with the workers, and a session not running goes after the
         running ones only when some session has a role.
-      - `answer-a-permission-request`: the line saying a request has ended lasts only until the
-        conversation is next read.
+      - `answer-a-permission-request`: a press on a request that couldn't be answered just then is
+        said to have sent no answer, not that the request has ended.
 - [ ] The rest of step 2's last review is settled, or the summary says why not.
       - The test `read-start-warnings` names is changed to compare with 20. Today it compares with
         the constant itself, `MAX_KEPT_STARTS` (`ui/test/home.test.tsx` 1181 to 1189).

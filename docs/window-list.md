@@ -118,13 +118,14 @@ again in a few seconds.
 ### told-what-quitting-waits-for
 
 Quit bunki while niwa is still cleaning up a workspace, and if that takes more than a moment, a
-window says what bunki waits for. Closing that window doesn't cut the clean-up short, and starting
-bunki again opens it again. bunki closes by itself once niwa is done, or after about 12 seconds if
-niwa still isn't.
+window says what bunki waits for. Closing that window or quitting again doesn't cut the clean-up
+short, and starting bunki again opens it again. bunki closes by itself once niwa is done, or after
+about 12 seconds if niwa still isn't.
 
+- test: `desktop/test/quit.test.mjs` "a second and a third quit end at the clean-up's limit when bunki-core says ${when} that it waits for niwa, and never exits" fabf55607f0a
 - test: `desktop/test/installed.test.mjs` "a quit during niwa's clean-up says what bunki waits for, and closing that window doesn't cut it short" 6f5ef90d5a2e
 - test: `desktop/test/installed.test.mjs` "a second launch during niwa's clean-up opens the closed waiting window again, starts no second bunki-core and doesn't hold up the quit" 164a58f340dd
-- test: `desktop/test/core.test.mjs` "a bunki-core still waiting for niwa at the clean-up's limit is killed, and no sooner" 6e31461464c1
+- test: `desktop/test/core.test.mjs` "a bunki-core still waiting for niwa at the clean-up's limit is killed, and no sooner" 38a989ac6b34
 
 ### reopen-running-app
 
@@ -251,10 +252,10 @@ are below it, how many of those are stuck, and whether the one being read is amo
 Tell, for each session, whether it's working, waiting on a person, done with its turn, not running
 or gone, and whether bunki can't tell.
 
-- test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f6f48fafe584
+- test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 - test: `ui/test/mark.test.tsx` "each state shows its shape followed by its word, in the rail's rows and in the conversation's header" cf2d24047ec1
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 92b23859f680
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 0a7e01ab3fcc
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers" 934d0cfaa91a
 - test: `ui/test/lost.test.tsx` "a task whose instance is gone reads Instance gone in the list and the header, never Your turn" abc47c634e0f
 - hand: Ask the session for a command that needs permission, then allow it. Passes when bunki
@@ -267,7 +268,7 @@ or gone, and whether bunki can't tell.
 When a stopped session waits for something, such as checks, another session or a time, read what
 that is, in short in the list and in full on opening it.
 
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndWait" 4c342cd96625
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndWait" 21017958fec1
 - test: `ui/test/waitlines.test.tsx` "a rail row draws its wait line inside the button, with the wait's mark" ed4bcb15bc70
 - test: `ui/test/waitlines.test.tsx` "the header is named by the session's name, its mark word and its line, and lists the whole wait" e6056f605071
 - test: `ui/test/sessionwait.test.ts` "each lead kind has its words" 27c4b652e01a
@@ -310,9 +311,9 @@ later part of its record is too long to read.
 - test: `ui/test/home.test.tsx` "the home view lists under Turn ended only a top whose wait is the person's turn or can't be told yet" 14372d872ddb
 - test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" df9ece38ebae
-- test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 50b6bfe40396
-- test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f6f48fafe584
-- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 3f1d933bdd31
+- test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 9abd395739fb
+- test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
+- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
 - test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" b6843e39534b
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
@@ -338,7 +339,7 @@ may be out of date. When bunki lists the sessions from niwa's records directly, 
 - test: `ui/test/needs.test.ts` "treeRead keeps ok, update_koto and failed apart, and a document for another session is failed" 7786c57c94f8
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 - test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" b6843e39534b
-- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 3f1d933bdd31
+- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldMessages" b94d7570a2c3
 
 ## What waits on the person
@@ -347,12 +348,14 @@ may be out of date. When bunki lists the sessions from niwa's records directly, 
 
 See everything in the workspace that waits on a person in one place, with how many things there
 are and which session each comes from, and go straight to that session. When some sessions'
-questions can't be read, are still being read or may be out of date, it says so beside the number,
-or in place of it when nothing was found. A top-level session that finished its turn, with nothing
-else to wait for and nothing under it waiting on a person, is listed apart and isn't counted.
+questions can't be read, are still being read or may be out of date, or the list of sessions may
+lack some, it says so beside the number, or in place of it when nothing was found. A top-level
+session that finished its turn, with nothing else to wait for and nothing under it waiting on a
+person, is listed apart and isn't counted.
 
-- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsRoute" b4d4837b6b85
-- test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 50b6bfe40396
+- test: `ui/test/home.test.tsx` "a session list with a problem and ${what} says on the list and the home view that it may be short, until the problem goes" 0993e74a2f5e
+- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsRoute" 1a2628809c49
+- test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 9abd395739fb
 - test: `ui/test/band.test.tsx` "Turn ended lists top sessions at their turn, uncounted and selectable; a heading selects its top and an item its raiser, or the top when the raiser isn't listed" 7f3ab4a50b24
 - test: `ui/test/band.test.tsx` "Turn ended lists a top with no item only when its wait is the person's turn or can't be told yet; other and need show in the rail only" e76f7a1d93ab
 - test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
@@ -361,31 +364,40 @@ else to wait for and nothing under it waiting on a person, is listed apart and i
 - test: `ui/test/bridge.test.tsx` "a need koto was slow to list shows and goes out in the snapshot once its read has ended, and stays through the next slow one" a04ef2450346
 - test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" cb03781289da
 - test: `ui/test/home.test.tsx` "a second click on the selected session, on its band entry or its row, goes home; another row still selects" b2844624ea05
-- test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f6f48fafe584
+- test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
 - test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" b6843e39534b
 - test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 76b27b2f7142
 
 ### read-a-need-in-full
 
-Read what a session asks of a person: the whole question, however long, the choices it offers
-and what each one means.
+Read what a session asks of a person: what it needs and its question at a glance, and on opening it
+the background, the whole question, however long, the answers it offers and what each one means, a
+command to copy, what waits on the answer, and where to answer it, since the window can't yet. When
+the details can't be read or shown, or an open one couldn't be checked again, the window says so.
 
-- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 3f1d933bdd31
-- test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 50b6bfe40396
-- test: `ui/test/band.test.tsx` "a long text shows its first part with (shortened) and Show all; escapes, Markdown and HTML show as text; no control inside the choices" f114c7b4b619
+- test: `ui/test/openask.test.tsx` "a closed ask is two lines, what's needed and the closing question, and nothing else until it's pressed" c6505ff9fb7f
+- test: `ui/test/openask.test.tsx` "the first line is there whatever the read of the details came to, and only its words differ" fddeb71d7b7e
+- test: `ui/test/openask.test.tsx` "an open ask shows the whole of it, and where to answer, with no control that answers" 679f0fb237a4
+- test: `ui/test/openask.test.tsx` "text shows as its characters, and a shortened one shows whole after Show all" cfca9a6e859b
+- test: `ui/test/openask.test.tsx` "a double-click on Copy copies the command as it's shown, and does nothing else" b3a26387658f
+- test: `ui/test/openask.test.tsx` "an open ask a read couldn't check stays with its text and says so, until a read has it again" 7603b49718aa
+- test: `core/cmd/bunki-core/needs_test.go` "TestContentRoute" d249823e9964
+- test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
+- test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 9abd395739fb
+- test: `ui/test/band.test.tsx` "a long text shows its first part with (shortened) and Show all; escapes, Markdown and HTML show as text; no control inside the choices" ba2e131b8be3
 - test: `core/internal/needs/needs_test.go` "TestReadShowsTextAndChoicesThroughShown" ac3a7bd61bbd
 
 ### see-which-need-blocks
 
-Tell the questions that hold a session up from the ones it works on without, and read the ones
-that hold it up first. When bunki can't tell which it is, it says so.
+Tell the questions a session is stopped on from the ones it isn't stopped on, and read the ones
+it's stopped on first. When bunki can't tell which it is, it says so.
 
 - test: `core/cmd/bunki-core/raisers_test.go` "TestRaiserRoute" 783a90c29d8d
 - test: `ui/test/needstop.test.ts` "needStop: holding, not holding, or none, as the raiser's answer and mark say" 7d0f5c9384f0
-- test: `ui/test/band.test.tsx` "a tree's needs come after its harness waits, holding up first, then not holding up, each oldest first, with their marks" 4dcd0e277ef6
-- test: `ui/test/home.test.tsx` "the home view draws each need as a labelled group Tab reaches, with its stop mark, or saying it can't tell" d0e266349545
-- test: `ui/test/raisers.test.tsx` "the page reads each need's raiser by name under its tree, skipping a Not running one and one its harness read covers, 4 wait reads in flight at most" 79b5353d8c30
+- test: `ui/test/band.test.tsx` "a tree's needs come after its harness waits, holding up first, then not holding up, each oldest first, with their marks" 4635f46259b5
+- test: `ui/test/home.test.tsx` "the home view draws each need as a labelled group Tab reaches, with its stop mark, or saying it can't tell" c8cc05647a1f
+- test: `ui/test/raisers.test.tsx` "the page reads each need's raiser by name under its tree, skipping a Not running one and one its harness read covers, 4 wait reads in flight at most" 3ee52ccdbf59
 
 ### get-notified
 
@@ -534,8 +546,10 @@ without moving what's being read. Refresh reads them at once.
 
 When the window can't get fresh answers, read that it can't, while the sessions and the conversation
 it last showed stay. Once it says the list of sessions is lost, no session is shown in a state bunki
-can't vouch for, and the window sends no message and starts no session until the list is back.
+can't vouch for, the window says what waits on the person can't be read and gives no number for it,
+and it sends no message and starts no session until the list is back.
 
+- test: `ui/test/home.test.tsx` "with the connection lost and ${what}, the list and the home view give no number and say what waits can't be read, until it's back" e32b2b4321e3
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers" 934d0cfaa91a
 - test: `ui/test/lost.test.tsx` "while the connection is lost Start is disabled and a start is refused before it's asked for" 745b05ef68e1
 - test: `ui/test/refresh.test.tsx` "a failed refresh keeps what the page shows and says bunki isn't responding once, until both answer" 5aed9dd9cfea
@@ -601,10 +615,13 @@ Stop what a working session is doing and give it a message to act on instead.
 
 When a message can't be delivered, read why in the window, with the text still there, or only that
 it wasn't sent when more than 128 KiB of text bunki handed back already waits for that session.
-Once a session is marked gone, a line saying so replaces its message box and what was typed there,
-and a held message that couldn't go to it shows under the session list, with why and its text,
-until it's taken back.
+When bunki can't tell whether niwa delivered it, it says that instead, and to look at the
+conversation before sending it again. Once a session is marked gone, a line saying so replaces its
+message box and what was typed there, and a held message that couldn't go to it shows under the
+session list, with why and its text, until it's taken back.
 
+- test: `core/cmd/bunki-core/copy_refusal_test.go` "TestCopyRefusalOfAMessageSentNow" 97b1ecf2ee76
+- test: `core/cmd/bunki-core/copy_refusal_test.go` "TestCopyRefusalOfAHeldMessage" 3c681e9d7baa
 - test: `core/cmd/bunki-core/send_test.go` "TestSendMessageRefused" 27ff392ebe4f
 - test: `core/internal/api/held_test.go` "TestASendCutShortIsKeptWhateverItsLength" e5d653a7a68d
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldMessageReturned" e4e2c1408ab0
@@ -619,7 +636,7 @@ until it's taken back.
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the Interrupt choice with the text, for a retry" 493e791a4a61
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/cmd/bunki-core/refusal_test.go` "TestRefusalsAndDeclined" 1afb5161b860
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 92b23859f680
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 0a7e01ab3fcc
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 
 ### keep-unsent-text
@@ -662,12 +679,15 @@ a session; the `removal` line of `docs/window-hand-run.md` says how that went at
 ### answer-a-permission-request
 
 When a session bunki started asks to use a tool, allow it once or deny it, from the summary or from
-its conversation, and the session goes on accordingly. When the request has already ended, or the
-answer didn't reach the session, the window says so until it next reads the conversation, a moment
-later.
+its conversation, and the session goes on accordingly. When the request couldn't be answered just
+then, the window says that the press sent no answer, and the person can try again while the request
+still shows. When an answer didn't reach the session, it says that, and that a terminal attached to
+the session shows whether the request is still open.
 
+- test: `ui/test/permission.test.tsx` "a request refused as ended and then answerable again never reads as ended, and the next press answers it" 250a6f402bc6
+- test: `ui/test/permission.test.tsx` "an answer that didn't reach the session doesn't say the request is still open" b78ed58b1cb8
 - test: `ui/test/home.test.tsx` "the home view shows a Waiting session's permission card in place, and it goes once answered" e84fedf6e6c1
-- test: `ui/test/permission.test.tsx` "Deny on a request that has ended says so and reads the conversation again" 6912598ba00a
+- test: `ui/test/permission.test.tsx` "Deny on a request that has ended says so and reads the conversation again" 087caf149694
 - test: `ui/test/permission.test.tsx` "an answer that didn't reach the session says so and reads the conversation again" f9224b721be8
 - test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" b62c5c93ed52
 - test: `core/internal/permreq/permreq_test.go` "TestDenyAndAllow" 22066cbae6aa
@@ -738,11 +758,13 @@ says what to do instead.
 ### answer-in-the-terminal
 
 When the window can't answer what a session waits on, read what kind of wait it is and copy the
-command that opens the session in a terminal.
+command that opens the session in a terminal, to answer it there or, after an answer from the window
+that didn't get through, to see whether a request is still open.
 
+- test: `ui/test/waiting.test.tsx` "the notice after an answer that didn't get through doesn't say a request is still open" 0569bbb54a16
 - test: `desktop/test/installed.test.mjs` "a task waiting on a question shows the hand-off notice, and Copy puts exactly its attach command on the clipboard" a3b4f3f70da5
 - test: `core/cmd/bunki-core/handoff_test.go` "TestEndToEndHandOff" c98cfa45e076
-- test: `ui/test/waiting.test.tsx` "a hand-off notice names the wait, says the page can't answer it and shows the command" a6633d3bc8df
+- test: `ui/test/waiting.test.tsx` "a hand-off notice names the wait, says the page can't answer it and shows the command" 65f6d5a738a2
 - test: `ui/test/waiting.test.tsx` "Copy puts exactly the command on the clipboard and says so" ec268d779f93
 - test: `ui/test/page.test.tsx` "a core that can't receive permission requests says they stay in each terminal" 705655903ba8
 - test: `core/cmd/bunki-core/start_test.go` "TestHookUnavailableDispatchesWithoutPlugin" f9d6dc668a9a
