@@ -239,6 +239,17 @@ jobs:
       - name: Needs fixtures and route
         run: go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
 
+      # The unit tests above are built with the race detector, which takes
+      # processor time of its own, so there TestIdleCost leaves its limit out.
+      # The last line looks for the figure the test logs when it passes, so a skip,
+      # a rename or a build with the race detector fails the step, and shell: bash
+      # keeps tee from hiding a failed test.
+      - name: Processor time of an idle core
+        shell: bash
+        run: |
+          go test -count=1 -run '^TestIdleCost$' -v ./core/internal/watch | tee "$RUNNER_TEMP/idle.txt"
+          grep -E '[0-9]m?s of processor time$' "$RUNNER_TEMP/idle.txt" || { echo "the processor time of an idle core wasn't measured"; exit 1; }
+
       - name: Build
         run: CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
 
