@@ -294,7 +294,8 @@ export interface Need {
   // content is left out by a bunki-core that doesn't read it.
   content?: NeedContent;
   // unchecked is the page's own: the need is one an earlier read gave, since
-  // the last one was partial and left it out, or is slow (needsPoll.ts).
+  // the last one was partial and left it out, or is slow (needsPoll.ts). A
+  // failed read doesn't set it: notChecked reads both.
   unchecked?: boolean;
 }
 

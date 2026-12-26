@@ -1,4 +1,4 @@
-import { useAskStates, useShownTrees } from "./askStates";
+import { notChecked, useAskStates, useShownTrees } from "./askStates";
 import { age, itemTarget, type BandItem, type BandTree, type NeedsBand, type Placed } from "./lineage";
 import { Mark, markWord, type WaitMarkValue } from "./Mark";
 import { NeedItem } from "./NeedItem";
@@ -195,9 +195,11 @@ interface Props {
 // stopped on; a need is a NeedItem with its stop mark. Every heading, item
 // and entry selects a session.
 //
-// Until every tree has had a needs answer it says it's reading and shows
-// neither trees nor count, so the first count it draws is the one the reads
-// leave; a slow read counts as an answer here. The heading ends with what the
+// Until every tree has had a needs answer it says it's reading and shows no
+// count, so the first count it draws is the one the reads leave; a slow read
+// counts as an answer here. It shows no tree then, or while the connection is
+// lost, but one with an ask the person had open, with no number
+// (useShownTrees). The heading ends with what the
 // list or some tree's read lacks (countEnding). With no item there's no
 // count, and a sentence says nothing waits, or why that can't be said.
 //
@@ -240,7 +242,7 @@ export function Band({ band, waits, selected, onSelect, now, notificationsOff }:
                 <Mark task={tree.top.task} lost={lost} compact wait={waits?.get(tree.top.task.id)?.mark} />
                 <span className="band-name">{tree.top.task.name}</span>{" "}
                 <span className="band-workspace">{tree.top.workspace}</span>{" "}
-                <span className="band-figure">{tree.items.length}</span>
+                {settled && !lost && <span className="band-figure">{tree.items.length}</span>}
                 <WaitLine line={waits?.get(tree.top.task.id)?.line} />
               </button>
               {treeLines(tree).map((line) => (
@@ -259,7 +261,8 @@ export function Band({ band, waits, selected, onSelect, now, notificationsOff }:
                         ) : (
                           <NeedItem
                             need={item.need}
-                            unchecked={tree.failed || item.need.unchecked === true}
+                            unchecked={notChecked(tree, item.need)}
+                            lost={lost}
                             states={asks}
                             stop={item.stop}
                             raiser={item.raiser?.task}

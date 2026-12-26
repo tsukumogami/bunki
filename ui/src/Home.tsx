@@ -6,7 +6,7 @@ import { age, itemTarget, type NeedsBand, type Placed, type Rail } from "./linea
 import { Mark, type WaitMarkValue } from "./Mark";
 import { lastLineText } from "./markdown";
 import { NeedItem } from "./NeedItem";
-import { useAskStates, useShownTrees } from "./askStates";
+import { notChecked, useAskStates, useShownTrees } from "./askStates";
 import { CardPlace } from "./cardPlace";
 import { PermissionCard } from "./PermissionCard";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
@@ -200,7 +200,8 @@ interface Props {
 //
 // Its trees and both counts come from the one Rail App works out for the
 // rail's band too, so the two can't disagree about what waits on the
-// person. The heading here isn't gold: on this view the gold is a mark and a
+// person. While that Rail holds no tree, each keeps the asks that were open in
+// it (useShownTrees). The heading here isn't gold: on this view the gold is a mark and a
 // card's edge.
 //
 // While the connection is lost there's no counts line, and the heading and its
@@ -299,7 +300,7 @@ export function Home({ list, rail, onSelect, onNew, now, fetchFn, tick = 0, onRe
                     <span className="home-name" title={tree.top.task.name}>
                       {tree.top.task.name}
                     </span>{" "}
-                    <span className="home-workspace">{tree.top.workspace}</span> <span className="home-figure">{tree.items.length}</span>
+                    <span className="home-workspace">{tree.top.workspace}</span>{settled && !lost && <> <span className="home-figure">{tree.items.length}</span></>}
                   </button>
                   {treeLines(tree).map((line) => (
                     <p key={line} className="home-note">
@@ -322,7 +323,8 @@ export function Home({ list, rail, onSelect, onNew, now, fetchFn, tick = 0, onRe
                           <li key={itemKey(item)}>
                             <NeedItem
                               need={item.need}
-                              unchecked={tree.failed || item.need.unchecked === true}
+                              unchecked={notChecked(tree, item.need)}
+                              lost={lost}
                               states={asks}
                               stop={item.stop}
                               raiser={item.raiser?.task}

@@ -56,8 +56,8 @@ request (`core/internal/needs`). bunki-core reads it by running `koto
 decisions open --person owner --at <anchor> --format v1` from `/`
 (`kotorun.RootDir`), through `kotorun`'s `Needs`, under the same environment
 rule and process-group kill as the listings, with a limit of its own, 30
-seconds (`kotorun.NeedsTimeout`; every other koto read keeps the 3-second
-`Timeout`), and an answer cap of 4 MiB (`kotorun.NeedsMaxAnswer`). An answer in shape is
+seconds (`kotorun.NeedsTimeout`, which only the content read below shares; every
+other koto read keeps the 3-second `Timeout`), and an answer cap of 4 MiB (`kotorun.NeedsMaxAnswer`). An answer in shape is
 `ok`, with the items whose `waiting_on` is `person:owner` and whose kind is
 `open` or `carried`, in koto's order; `unread` is true when koto's unread
 list isn't empty. One in shape with no `covered`, or a null one, comes from

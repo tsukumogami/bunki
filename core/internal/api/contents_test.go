@@ -236,6 +236,15 @@ func TestAnAskAwaitingItsSecondLook(t *testing.T) {
 	r.want(askTwo, pagedata.ContentNone, 1)
 }
 
+// The times themselves, since the tests here move the clock by them or shorten
+// them.
+func TestTheContentTimes(t *testing.T) {
+	c := newNeedContents()
+	if c.second != time.Minute || c.retry < 5*time.Minute {
+		t.Fatalf("a second look after %v and a retry after %v, want 1m and at least 5m", c.second, c.retry)
+	}
+}
+
 // A failed read is tried again by the first answer five minutes or more after
 // the failure, and by nothing before it.
 func TestAFailedContentReadIsTriedAgainAfterFiveMinutes(t *testing.T) {

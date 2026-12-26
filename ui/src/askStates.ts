@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
-import type { BandTree, NeedsBand } from "./lineage";
+import type { BandItem, BandTree, NeedsBand } from "./lineage";
+import type { Need } from "./types";
 
 // AskState is what the person did to one ask: opened it, had its shortened
 // texts shown whole, and what came of the last Copy in it.
@@ -42,7 +43,8 @@ function only(trees: readonly BandTree[], ids: ReadonlySet<string>): BandTree[] 
 // just started, and while the connection to bunki-core is lost. The asks the
 // person had open when it began stay then, alone, and one they close stays
 // too, so it can be opened again. While the connection is lost they're the
-// ones last drawn, in trees marked failed, since they can't be checked again.
+// ones last drawn, in trees marked failed, since they can't be checked again,
+// with no stop mark and no question card: neither can be told or answered then.
 // The refs are written while drawing, not in an effect: one draw late, the
 // open asks would already be gone, with their focus and scroll place.
 export function useShownTrees(band: NeedsBand, states: AskStates): BandTree[] {
@@ -60,5 +62,22 @@ export function useShownTrees(band: NeedsBand, states: AskStates): BandTree[] {
     last.current.flatMap((tree) => tree.items.flatMap((i) => (i.kind === "need" && states.of(i.need.identity).open ? [i.need.identity] : []))),
   );
   const trees = only(last.current, kept.current);
-  return lost ? trees.map((tree) => ({ ...tree, failed: true })) : trees;
+  return lost ? trees.map((tree) => ({ ...tree, failed: true, items: tree.items.map(untold) })) : trees;
+}
+
+// untold is a band item as it stands while the connection is lost: a need
+// whose raiser's stop and question can't be told.
+function untold(item: BandItem): BandItem {
+  if (item.kind === "wait") {
+    return item;
+  }
+  const { wait: _, ...need } = item;
+  return { ...need, stop: "none" };
+}
+
+// notChecked says the last read of a need's tree didn't check the need: it
+// failed or couldn't be made, or it was slow or partial and the poller marked
+// the need itself.
+export function notChecked(tree: BandTree, need: Need): boolean {
+  return tree.failed || need.unchecked === true;
 }

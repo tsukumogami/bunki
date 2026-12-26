@@ -27,9 +27,9 @@ and marks a last good answer that came over 20 seconds ago (`NEEDS_OLD_MS`)
 `held: "slow"`. With a few sessions a koto that takes 5 seconds answers more
 often than that; with about nine or more, which share the two slots, the mark
 can come and go. A failed or
-`update_koto` read keeps the last good answer, marked `held`, and a partial
-one the last whole read's needs, so a read's trouble takes no row away
-(bunki#178). bunki-core answers a needs request from the last task-list
+`update_koto` read keeps the last good answer, marked `held`, and a partial one
+is put together with the answer before it (see "An ask, closed and open"), so a
+read's trouble takes no row away (bunki#178). bunki-core answers a needs request from the last task-list
 read that gave a list while it's at most `RecentList` (10 s) old and no list
 read failed and niwa answered no removal since, rather than
 waiting for niwa each time;
@@ -41,7 +41,8 @@ home view; the band's `counted` and `empty` say whether the count shows and
 whether nothing waits. While the connection is lost the band's state is
 `lost`, never `read`, and `arrange` gives no working count: neither the band
 nor the home view shows a number or "Nothing is waiting on you.", or any tree
-but those with an ask that was open when it was lost, while the session list
+but those with an ask that was open when it was lost, whose heading has no
+number, while the session list
 below the band keeps its rows and their ages. Under the
 heading both say "Can't be read: connection lost." (`BAND_LOST`), which is the
 heading's hover text in the rail and part of its accessible name in both; the
@@ -168,7 +169,9 @@ poller can't tell an open ask from a closed one, so while koto can't read a
 tree whole, a closed ask settled elsewhere stays listed too. While the
 connection to bunki-core is lost, or a session that has just started hasn't
 answered yet, the band shows no tree but those with an ask that was open then,
-and only that ask, even once it's closed (`useShownTrees`). An open ask the
+and only that ask, even once it's closed (`useShownTrees`), with no number in
+the tree's heading. While the connection is lost its raiser reads Unknown and it
+has no stop mark or question card. An open ask the
 last read didn't check says "bunki couldn't check this ask again. This is what
 it said last." Only a whole read without it takes it away. An answer marked
 `family_unread`, from a koto too old to list the whole family, counts as whole
@@ -179,7 +182,8 @@ none to give, as just after bunki-core restarted.
 Its buttons are behind the permission card's guard (`CardPlace` with
 `everyButton`): for 700 ms after any of them appears or moves, a press does
 nothing. No room is left above an ask, since that would move the rest of the
-list. `ui/test/openask.test.tsx` covers all of this against the component.
+list. `ui/test/openask.test.tsx` covers this, but for an ask that moves to
+another tree or whose top session leaves.
 
 ## The window and the new-session form
 
@@ -251,7 +255,8 @@ warnings over the home view, in that load only, until the next such start.
 
 The home view takes its count of working sessions and
 its trees, items, lines and Turn ended from the `Rail` the band draws, so
-it draws exactly what the band does; its counts line reads "N working · M waiting on
+it draws what the band does, but for an ask kept open while the band has no
+tree, which each view keeps by itself; its counts line reads "N working · M waiting on
 you", with the band's ending and its sentence as hover text, and without the
 "waiting on you" part until the needs have answered, or while nothing was found
 and the list or some tree isn't read. A short list with no session reads

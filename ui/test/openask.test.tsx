@@ -11,17 +11,19 @@ import { test } from "node:test";
 import { act, type ReactElement } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { NeedsResult } from "../src/api";
-import { useAskStates } from "../src/askStates";
+import { useAskStates, useShownTrees } from "../src/askStates";
 import { Band, BAND_LOST } from "../src/Band";
 import { Home } from "../src/Home";
 import { SETTLE_MS } from "../src/cardPlace";
 import { COPIED, COPY_FAILED, type Clipboard } from "../src/HandOffNotice";
-import type { NeedsByTop, RootLineage, TreeRead } from "../src/lineage";
+import type { NeedsBand, NeedsByTop, RootLineage, TreeRead } from "../src/lineage";
 import { needContent } from "../src/needContent";
 import { NEEDS_CYCLE_MS, NEEDS_OLD_MS, NeedsPoller, type Clock } from "../src/needsPoll";
 import { OpenAsk } from "../src/OpenAsk";
 import type { Need, NeedContent, TaskEntry, TaskList } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { STOP_UNKNOWN } from "../src/NeedItem";
+import { raiserKey, type RaiserAnswers } from "../src/waits";
 import { railFor } from "./railfor";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -493,19 +495,33 @@ const NEW: [string, TreeRead] = ["new", { state: "ok", needs: [], unread: false,
 
 const LINEAGE = new Map<string, RootLineage>([[WS, { state: "ok", links: [] }]]);
 
+// RAISERS answers for the listed, working session that raised every ask here:
+// it isn't stopped on any of them.
+const RAISED_BY = { name: "anchor-top", task_id: "top" };
+const RAISERS: RaiserAnswers = new Map([[raiserKey("top", RAISED_BY.name), { state: "read", doc: { status: "ok", armed: true, wait: null, needs: [] }, at: Date.now() }]]);
+
 const VIEWS: Record<string, (needs: NeedsByTop, lost?: boolean) => ReactElement> = {
   "Waiting on you": (needs, lost = false) => (
-    <Band band={railFor(list("top", "new"), { lineage: LINEAGE, needs, lost }).band} selected={null} onSelect={() => {}} now={Date.now()} />
+    <Band band={railFor(list("top", "new"), { lineage: LINEAGE, needs, raisers: RAISERS, lost }).band} selected={null} onSelect={() => {}} now={Date.now()} />
   ),
   "the home view": (needs, lost = false) => (
-    <Home list={list("top", "new")} rail={railFor(list("top", "new"), { lineage: LINEAGE, needs, lost })} onSelect={() => {}} />
+    <Home list={list("top", "new")} rail={railFor(list("top", "new"), { lineage: LINEAGE, needs, raisers: RAISERS, lost })} onSelect={() => {}} />
   ),
 };
 
 async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => ReactElement): Promise<void> {
   const read = (...needs: Need[]): NeedsByTop => new Map([["top", { state: "ok", needs, unread: false, familyUnread: false }], NEW]);
-  const both = read(need("a"), need("b"));
+  const listed = (id: string) => need(id, { raised_by: RAISED_BY });
+  const both = read(listed("a"), listed("b"));
+  // said is the raiser's mark, whether a stop mark shows, and the heading's
+  // number.
+  const said = (root: FakeElement) => [
+    byClass(root, "need-raiser-mark")[0]?.textContent,
+    root.textContent.includes("Session isn't stopped on this") && !root.textContent.includes(STOP_UNKNOWN),
+    [...byClass(root, "band-figure"), ...byClass(root, "home-figure")][0]?.textContent,
+  ];
   await drawn(bandOf(both), async ({ root, draw }) => {
+    assert.deepEqual(said(root), ["Working", true, "2"]);
     await click(toggle(askOf(root, 0)));
     const entry = askOf(root, 0);
     const whole = parts(entry);
@@ -515,6 +531,9 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
     assert.deepEqual(parts(entry), whole);
     assert.equal(unchecked(root), 1);
     assert.ok(root.textContent.includes(BAND_LOST));
+    // Nothing tells then what its session does, or how many asks there are.
+    assert.deepEqual(said(root), ["Unknown", false, undefined]);
+    assert.ok(root.textContent.includes(STOP_UNKNOWN));
     // Closed while the connection is lost, it's still there to open again.
     await click(toggle(entry));
     assert.equal(askOf(root, 0), entry);
@@ -525,11 +544,13 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
     assert.equal(byClass(root, "ask").length, 2);
     assert.equal(unchecked(root), 0);
     assert.ok(!root.textContent.includes(BAND_LOST));
+    assert.deepEqual(said(root), ["Working", true, "2"]);
 
     // While a session that has just started has no answer yet, it stays too.
     await draw(bandOf(new Map([...both].filter(([id]) => id !== "new"))));
     assert.equal(byClass(root, "ask").length, 1);
     assert.deepEqual(parts(askOf(root, 0)), whole);
+    assert.deepEqual(said(root), ["Working", true, undefined], "one ask kept isn't the count");
     await click(toggle(askOf(root, 0)));
     assert.equal(byClass(root, "ask").length, 1, "closing it doesn't take it away");
     // Nor when the connection goes then and comes back.
@@ -541,11 +562,11 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
     await draw(bandOf(both));
 
     // A failed read keeps both, and the open one says it wasn't checked.
-    await draw(bandOf(new Map([["top", { state: "ok", needs: [need("a"), need("b")], unread: false, familyUnread: false, held: "failed" }], NEW])));
+    await draw(bandOf(new Map([["top", { state: "ok", needs: [listed("a"), listed("b")], unread: false, familyUnread: false, held: "failed" }], NEW])));
     assert.equal(byClass(root, "ask").length, 2);
     assert.equal(unchecked(root), 1);
 
-    await draw(bandOf(read(need("b"))));
+    await draw(bandOf(read(listed("b"))));
     assert.equal(byClass(root, "ask").length, 1);
     assert.equal(byClass(root, "ask-details").length, 0);
   });
@@ -554,6 +575,26 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
 for (const [view, bandOf] of Object.entries(VIEWS)) {
   test(`in ${view} an open ask alone stays while the connection is lost, and goes when a whole read no longer has it`, () => openAskStays(bandOf));
 }
+
+test("an ask kept while the connection is lost has no question card: nothing can be answered then", async () => {
+  const shown: boolean[] = [];
+  function Trees({ band }: { band: NeedsBand }): ReactElement {
+    const asks = useAskStates();
+    const items = useShownTrees(band, asks).flatMap((t) => t.items);
+    shown.push(...items.map((i) => i.kind === "need" && i.wait !== undefined));
+    return <button type="button" onClick={() => asks.change("a", { open: true })} />;
+  }
+  const stopped: TaskList = { ...list("top"), tasks: [{ ...task("top"), mark: "waiting", wait: { kind: "question", card: false }, dialog_needs: ["a"] }] };
+  const needs: NeedsByTop = new Map([["top", { state: "ok", needs: [need("a", { raised_by: RAISED_BY })], unread: false, familyUnread: false }]]);
+  const bandOf = (lost: boolean) => railFor(stopped, { lineage: LINEAGE, needs, lost }).band;
+  await drawn(<Trees band={bandOf(false)} />, async ({ root, draw }) => {
+    assert.deepEqual(shown.splice(0), [true]);
+    await click(buttons(root)[0]);
+    shown.length = 0;
+    await draw(<Trees band={bandOf(true)} />);
+    assert.deepEqual(shown, [false]);
+  });
+});
 
 // unchecked is how many asks say they couldn't be checked.
 function unchecked(root: FakeElement): number {
@@ -604,8 +645,8 @@ test("a partial read that leaves an ask out keeps it, unchecked; a content once 
     () => {},
     clock,
   );
-  const next = async (needs: Need[], unread: boolean) => {
-    answer = { ok: true, value: { schema: "bunki.needs/v1", task_id: "top", status: "ok", needs, unread } };
+  const next = async (needs: Need[], unread: boolean, family_unread = false) => {
+    answer = { ok: true, value: { schema: "bunki.needs/v1", task_id: "top", status: "ok", needs, unread, family_unread } };
     await clock.advance(NEEDS_CYCLE_MS);
     const read = last.get("top");
     assert.ok(read?.state === "ok");
@@ -631,6 +672,11 @@ test("a partial read that leaves an ask out keeps it, unchecked; a content once 
   assert.deepEqual(await next([need("c")], true), [["c", false, "read"]]);
   assert.deepEqual(await next([need("d")], true), [["c", true, "read"], ["d", false, "read"]], "and one raised since is shown");
   assert.deepEqual(await next([need("a", { content: { status: "none" } })], false), [["a", false, "none"]]);
+
+  // A koto that can't list the whole family never does better, so its answer
+  // takes an ask away as a whole one does.
+  assert.deepEqual(await next([need("e")], false, true), [["e", false, "read"]]);
+  assert.deepEqual(await next([need("a", { content: { status: "none" } })], false, true), [["a", false, "none"]]);
 
   // An answer too long in coming says the ones there weren't checked.
   answer = { ok: false, reason: "reading" };

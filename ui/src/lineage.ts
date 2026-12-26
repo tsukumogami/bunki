@@ -695,7 +695,8 @@ const GROUP_RANK: Record<Stop, number> = { holding: 0, not_holding: 1, none: 2 }
 // band reading.
 //
 // While the connection is lost the band holds nothing and its state is lost,
-// never read: what waits can't be told.
+// never read: what waits can't be told. The views then keep the asks the
+// person had open, as they do while it's reading (useShownTrees).
 export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInputs = {}): NeedsBand {
   const listShort = inputs.listShort === true;
   if (arranged.lost) {

@@ -29,6 +29,9 @@ interface Props {
   // tree failed, was partial and left it out, or is slow to answer, or the
   // connection to bunki-core is lost.
   unchecked: boolean;
+  // lost says the connection to bunki-core is lost, so the raiser's mark reads
+  // Unknown.
+  lost: boolean;
   // states holds what the person did to each ask, by its identity.
   states: AskStates;
   // stop is the need's stop mark (needsBand): its session is stopped on it,
@@ -60,7 +63,7 @@ interface Props {
 // and its question, and Tab stops on it, so a screen reader moving through
 // the band or the home view hears what the need is and whether its raiser is
 // stopped on it before reaching the controls.
-export function NeedItem({ need, unchecked, states, stop, raiser, onSelect, selected, className }: Props) {
+export function NeedItem({ need, unchecked, lost, states, stop, raiser, onSelect, selected, className }: Props) {
   const id = useId();
   const kindId = `${id}-kind`;
   const stopId = `${id}-stop`;
@@ -102,7 +105,7 @@ export function NeedItem({ need, unchecked, states, stop, raiser, onSelect, sele
         {raiser !== undefined && (
           <>
             {" · "}
-            <span className="need-raiser-mark">{markWord(raiser)}</span>
+            <span className="need-raiser-mark">{markWord(raiser, lost)}</span>
           </>
         )}
         {ago !== "" && (

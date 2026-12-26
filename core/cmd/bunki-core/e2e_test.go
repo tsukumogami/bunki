@@ -307,7 +307,7 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got, want := fixture.WithoutContents(doc), fixture.WantNeeds(taskID); !reflect.DeepEqual(got, want) {
-			t.Fatalf("needs = %+v, want %+v", doc, want)
+			t.Fatalf("needs = %+v, want %+v", got, want)
 		}
 		t.Logf("need: %s %q raised by %s", doc.Needs[0].Identity, doc.Needs[0].Text, doc.Needs[0].RaisedBy.Name)
 

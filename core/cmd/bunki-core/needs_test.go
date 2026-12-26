@@ -46,7 +46,7 @@ func TestNeedsRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, want := fixture.WithoutContents(doc), fixture.WantNeeds(id); !reflect.DeepEqual(got, want) {
-		t.Fatalf("needs = %+v, want %+v", doc, want)
+		t.Fatalf("needs = %+v, want %+v", got, want)
 	}
 
 	calls, err := fixture.ReadCalls(l.KotoLog())
@@ -71,8 +71,9 @@ func TestNeedsRoute(t *testing.T) {
 	if status != 404 {
 		t.Fatalf("an unknown task's needs = %d, want 404", status)
 	}
-	if calls, _ := fixture.ReadCalls(l.KotoLog()); len(fixture.WithoutContentReads(calls)) != 1 {
-		t.Fatalf("koto ran %d times after an unknown task's read, want still once", len(calls))
+	calls, _ = fixture.ReadCalls(l.KotoLog())
+	if n := len(fixture.WithoutContentReads(calls)); n != 1 {
+		t.Fatalf("koto ran %d times after an unknown task's read, want still once", n)
 	}
 	status, _ = do(t, "GET", s.base+"api/tasks/"+id+"/needs", "", nil)
 	if status != 403 {
@@ -325,7 +326,7 @@ func TestNeedsFixtures(t *testing.T) {
 		doc, calls := e.needs(t, task)
 		readOnce(t, calls, fixture.SessionID)
 		if got, want := fixture.WithoutContents(doc), fixture.WantNeeds(e.ids[task]); !reflect.DeepEqual(got, want) {
-			t.Fatalf("needs = %+v, want %+v", doc, want)
+			t.Fatalf("needs = %+v, want %+v", got, want)
 		}
 	})
 	t.Run("notify_text has control, bidi and invisible characters removed and is cut at 100", func(t *testing.T) {
@@ -468,8 +469,8 @@ func (e needsEnv) answered(t *testing.T, f needsFetched, name string) {
 	}
 	want := fixture.WantNeeds(e.ids[name])
 	want.Needs[0].RaisedBy.TaskID = e.ids[fixture.TaskName]
-	if !reflect.DeepEqual(fixture.WithoutContents(f.doc), want) {
-		t.Fatalf("needs of %s = %+v, want %+v", name, f.doc, want)
+	if got := fixture.WithoutContents(f.doc); !reflect.DeepEqual(got, want) {
+		t.Fatalf("needs of %s = %+v, want %+v", name, got, want)
 	}
 }
 
