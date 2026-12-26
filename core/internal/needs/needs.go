@@ -1,7 +1,8 @@
 // Package needs reads the open needs of the session tree a listed task tops:
 // the questions waiting on the person anywhere under the task's koto anchor,
 // through `koto decisions open --person owner --at anchor-<session id>
-// --format v1` (core/internal/kotorun). It starts no process and opens no
+// --format v1` (core/internal/kotorun), and what each one says, through `koto
+// decisions content read` (ReadContent). It starts no process and opens no
 // file of its own. It decides what the page shows from koto's exit code and
 // answer, and every way the read can fail becomes unreadable, so a tree
 // whose needs couldn't be read is never shown as having none. The question

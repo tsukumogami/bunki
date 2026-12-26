@@ -89,6 +89,7 @@ type askList struct {
 	ids     []string
 	age     time.Duration
 	partial bool
+	unread  bool
 }
 
 func (l askList) Needs(_ context.Context, a kotorun.Anchor) (kotorun.Result, error) {
@@ -101,7 +102,11 @@ func (l askList) Needs(_ context.Context, a kotorun.Anchor) (kotorun.Result, err
 	if l.partial {
 		covered = ""
 	}
-	return kotorun.Result{Stdout: []byte(`{"v":1,"items":[` + strings.Join(items, ",") + `],"unread":[],` + covered + `"limits":[]}`)}, nil
+	unread := ""
+	if l.unread {
+		unread = `{"session":"another","reason":"locked"}`
+	}
+	return kotorun.Result{Stdout: []byte(`{"v":1,"items":[` + strings.Join(items, ",") + `],"unread":[` + unread + `],` + covered + `"limits":[]}`)}, nil
 }
 
 // contentsRig is a needContents on a clock the test moves, with a second look
@@ -329,7 +334,14 @@ func TestAContentIsDroppedOnlyByACompleteAnswer(t *testing.T) {
 	r.hears(treeB, list)
 	r.settled()
 
+	// Each kind of partial answer on its own: a family koto didn't list, and a
+	// session it couldn't read.
+	r.hears(treeB, askList{partial: true})
 	r.hears(treeA, askList{partial: true})
+	r.want(askOne, pagedata.ContentRead, 1)
+	r.hears(treeB, askList{unread: true})
+	r.hears(treeA, askList{unread: true})
+	r.want(askOne, pagedata.ContentRead, 1)
 	r.heard(context.Background(), treeA, needs.Answer{Status: pagedata.NeedsUnreadable})
 	r.want(askOne, pagedata.ContentRead, 1)
 	r.hears(treeA, askList{})

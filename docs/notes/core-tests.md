@@ -223,8 +223,10 @@ task list and a conversation each cycle). From each read's start and end in
 more than 4 at once, mode reads more than 2 or needs reads more than 2, when
 any read runs past 3 seconds or logs no end, when koto reads anything but a
 listed stopped session's wait, a shown need's raiser, an unarmed session's
-mode or a top's needs, or when the need listed in two trees' answers costs
-more than one read of its raiser in a wait cycle. A change to one session's
+mode, a top's needs or a need's content, or when the need listed in two trees'
+answers costs more than one read of its raiser in a wait cycle. For the
+contents it fails when two are read at once, when one is read more than twice,
+or when none is. A change to one session's
 wait must show within 10 seconds, and every task-list and conversation
 request must answer within 4 seconds. It takes about 40 seconds.
 

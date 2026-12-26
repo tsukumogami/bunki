@@ -66,6 +66,30 @@ func TestContentCommandIsWholeOrWithheld(t *testing.T) {
 	}
 }
 
+// The question part stands alone only when the background is there beside it;
+// without that, the whole question shows, since it may hold the background.
+func TestContentAsksTheWholeQuestionWithoutABackground(t *testing.T) {
+	const part, whole = "Ship it?", "The build is red on arm64. Ship it?"
+	for name, c := range map[string]struct {
+		fields map[string]any
+		want   string
+	}{
+		"no background":      {map[string]any{}, whole},
+		"a blank background": {map[string]any{"context": " ", "problem": ""}, whole},
+		"a context":          {map[string]any{"context": "The build is red."}, part},
+		"a problem":          {map[string]any{"problem": "The build is red."}, part},
+	} {
+		c.fields["ask"], c.fields["question"] = part, whole
+		b, err := json.Marshal(c.fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := parseContent(b); got.Ask == nil || got.Ask.Text != c.want {
+			t.Errorf("%s: ask = %+v, want %q", name, got.Ask, c.want)
+		}
+	}
+}
+
 // Each way koto can answer a content read has its own status.
 func TestReadContentStatuses(t *testing.T) {
 	for _, c := range []struct {

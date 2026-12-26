@@ -254,6 +254,9 @@ func TestKotoCallsProblem(t *testing.T) {
 		}
 		return append(append(calls, waitReads(skip)...), lease, release)
 	}
+	// noNeeds is every read of the script but the needs reads, so nothing else
+	// is wrong with it.
+	noNeeds := slices.DeleteFunc(reads(steps, plain), func(c Call) bool { return slices.Equal(c.Args, needs.Args) })
 	for name, calls := range map[string][]Call{
 		"one steps read":                      reads(steps, plain),
 		"the needs reads first":               append(reads(), steps, plain),
@@ -269,7 +272,7 @@ func TestKotoCallsProblem(t *testing.T) {
 	for name, calls := range map[string][]Call{
 		"no call":                          nil,
 		"no plain listing":                 reads(steps),
-		"no needs read":                    {steps, plain},
+		"no needs read":                    noNeeds,
 		"one needs read too few":           short("needs"),
 		"no content read":                  short("content"),
 		"a content read from the instance": append(reads(steps, plain), contentInInstance),

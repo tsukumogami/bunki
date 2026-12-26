@@ -75,8 +75,8 @@ interface Top {
 // failure; a session with no good answer yet reads failed (or update_koto).
 // A read koto left partly unread is put together with the answer before it: a
 // need it leaves out stays, marked unchecked. So is every need of an answer
-// held slow. A content once read stays when a later read has none to give, as
-// after bunki-core restarted. onChange gets every answer held, by top session
+// held slow. A content once read stays while a later answer says it's still
+// being read or couldn't be, as after bunki-core restarted. onChange gets every answer held, by top session
 // id, each time one changes.
 export class NeedsPoller {
   private readonly tops = new Map<string, Top>();

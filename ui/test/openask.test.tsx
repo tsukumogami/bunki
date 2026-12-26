@@ -576,7 +576,7 @@ for (const [view, bandOf] of Object.entries(VIEWS)) {
   test(`in ${view} an open ask alone stays while the connection is lost, and goes when a whole read no longer has it`, () => openAskStays(bandOf));
 }
 
-test("an ask kept while the connection is lost has no question card: nothing can be answered then", async () => {
+test("an ask kept while the connection is lost has no notice of the question it was merged with", async () => {
   const shown: boolean[] = [];
   function Trees({ band }: { band: NeedsBand }): ReactElement {
     const asks = useAskStates();
@@ -629,7 +629,7 @@ class FakeClock implements Clock {
   }
 }
 
-test("a partial read that leaves an ask out keeps it, unchecked; a content once read stays when a later read has none", async () => {
+test("a partial read that leaves an ask out keeps it, unchecked; a content once read stays while a later one is being read or can't be", async () => {
   const clock = new FakeClock();
   let answer: NeedsResult = { ok: false, reason: "failed" };
   let last: NeedsByTop = new Map();

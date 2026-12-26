@@ -196,7 +196,8 @@ type Needs struct {
 	Needs      []Need `json:"needs"`
 }
 
-// Need is one open need, as in pagedata.Need but for its age: RaisedAt is the
+// Need is one open need, as in pagedata.Need but for its content, which the
+// server's needContents holds, and its age: RaisedAt is the
 // time it was raised, worked out once from the age koto first gave and then
 // kept, so a later answer that differs only in the age is no change.
 type Need struct {
