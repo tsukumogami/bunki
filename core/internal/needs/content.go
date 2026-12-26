@@ -110,12 +110,16 @@ func parseContent(stdout []byte) pagedata.NeedContent {
 		Label:    shownText(f.Label),
 		Standing: f.Standing,
 	}
-	if v, there := raw["command"]; there {
+	// As in every other field, null and blank are no command.
+	if v := raw["command"]; v != nil {
 		s, ok := v.(string)
-		if ok = ok && !blank(&s) && oneLineASCII(s); ok {
+		switch {
+		case ok && blank(&s):
+		case ok && oneLineASCII(s):
 			c.Command = s
+		default:
+			c.CommandWithheld = true
 		}
-		c.CommandWithheld = !ok
 	}
 	for _, o := range f.Options {
 		opt, ok := contentOption(o)

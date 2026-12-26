@@ -43,9 +43,9 @@ func TestContentCommandIsWholeOrWithheld(t *testing.T) {
 		{"an invisible character", "one\u200btwo", "", true},
 		{"a list", []string{"gh", "pr"}, "", true},
 		{"a number", 12, "", true},
-		{"null", nil, "", true},
-		{"empty", "", "", true},
-		{"blank", "  ", "", true},
+		{"null", nil, "", false},
+		{"empty", "", "", false},
+		{"blank", "  ", "", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b, err := json.Marshal(map[string]any{"question": "Ship it?", "command": c.command})

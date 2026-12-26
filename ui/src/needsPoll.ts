@@ -300,7 +300,9 @@ export function treeRead(id: string, r: NeedsResult): Exclude<TreeRead, { state:
 // ok read in top. An ok read koto read whole stands as it is. A partial one is
 // put together with the answer before it (merged) and says it's partial. A
 // failed or update_koto read keeps the last ok answer, marked held; with none,
-// it stands as it is.
+// it stands as it is. An answer marked familyUnread counts as whole here,
+// though bunki-core forgets no content by one: a koto too old to list the
+// family never answers better, so a settled need would otherwise never leave.
 function held(top: Top, read: Exclude<TreeRead, { state: "reading" }>): TreeRead {
   if (read.state !== "ok") {
     return top.last === undefined ? read : { ...top.last, held: read.state };

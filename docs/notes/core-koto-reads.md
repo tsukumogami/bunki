@@ -151,7 +151,8 @@ needs answer five minutes or more after it failed. An ask is forgotten once
 every tree that listed it has had a complete answer without it, so an answer
 with `unread` or `family_unread` forgets nothing. The tree of a session that
 left the list is never read again, so when 512 are held and a new ask comes,
-those no answer has listed for an hour go first. Nothing is written down: a
+those no answer has listed for an hour go first. When none can go, the new ask
+reads `unreadable`, with no koto run, until there's room. Nothing is written down: a
 restarted bunki-core reads each ask once again. `contents_test.go` beside it
 counts the reads.
 
