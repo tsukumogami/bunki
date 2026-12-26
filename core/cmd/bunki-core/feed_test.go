@@ -341,9 +341,17 @@ func TestActsBesideFeeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := fixture.Client{Base: e.s.base, Origin: e.s.origin, Credential: e.cred}
-	card, err := c.WaitCard(w.task, "")
-	if err != nil {
-		t.Fatal(err)
+	// The route answers 503, ask again, while the feeds' conversations are read
+	// in both of the places it shares with the watch loop.
+	var card *fixture.ScriptCard
+	for end := time.Now().Add(fixture.CardLimit); card == nil; time.Sleep(20 * time.Millisecond) {
+		card, err = c.Card(w.task)
+		if err != nil && !strings.Contains(err.Error(), "503 Service Unavailable busy, try again") {
+			t.Fatal(err)
+		}
+		if card == nil && time.Now().After(end) {
+			t.Fatalf("no card showed within %s: %v", fixture.CardLimit, err)
+		}
 	}
 	began = time.Now()
 	if code, answer, err := c.Answer(w.task, card.ID, "allow"); err != nil || code != 200 || answer != `{"applied":true}` {
