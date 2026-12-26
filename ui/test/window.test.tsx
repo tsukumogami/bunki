@@ -8,7 +8,7 @@ import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
 import type { CredentialStore, Fetch } from "../src/api";
 import { App, NEW_WINDOW } from "../src/App";
-import { BAND_EMPTY, LIST_SHORT } from "../src/Band";
+import { BAND_EMPTY, BAND_EMPTY_HERE, LIST_SHORT } from "../src/Band";
 import { withNeeds } from "./needsfake";
 import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
@@ -168,12 +168,34 @@ for (const { what, workspace, subject, short } of [
         said,
         short
           ? ["Waiting on you · incomplete", LIST_SHORT.why, `${working} working · incomplete`, LIST_SHORT.why]
-          : ["Waiting on you", BAND_EMPTY, `${working} working · 0 waiting on you`, BAND_EMPTY],
+          : ["Waiting on you", BAND_EMPTY_HERE, `${working} working · 0 waiting on you`, BAND_EMPTY_HERE],
       );
       assert.ok(root.textContent.includes(`${subject}: it can't be read`), "the list names the problem either way");
     });
   });
 }
+
+for (const { what, workspace, heading, empty } of [
+  { what: "a window on one workspace says nothing waits in it", workspace: new FakeWorkspace(WS), heading: "Waiting on you", empty: "Nothing in this workspace is waiting on you on this computer." },
+  { what: "a page with no window workspace counts it", workspace: undefined, heading: "Waiting on you 1", empty: undefined },
+]) {
+  test(`while another workspace's session waits, ${what}`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = [task("in-ws", WS), { ...task("in-other", OTHER), mark: "waiting", wait: { kind: "question", card: false } }];
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={workspace} />, async (root) => {
+      const said = ["band-heading", "band-empty", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+      assert.deepEqual(said, [heading, empty, empty]);
+    });
+  });
+}
+
+test("a page with no window workspace says nothing waits on the whole computer", async (t) => {
+  const core = new FakeCore();
+  await mounted(t, <App fetchFn={withNeeds(core.fetch)} />, async (root) => {
+    const said = ["band-empty", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+    assert.deepEqual(said, [BAND_EMPTY, BAND_EMPTY]);
+  });
+});
 
 test("another workspace's problem before the window's own doesn't hide it: the count still ends in incomplete", async (t) => {
   const core = new FakeCore();

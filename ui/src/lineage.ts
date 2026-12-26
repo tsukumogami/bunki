@@ -521,7 +521,10 @@ export type BandState = "lost" | "reading" | "some_unreadable" | "some_reading" 
 // empty says the whole list and every tree were read and there's none, so the
 // band and the home view say nothing waits. With neither, no item was found
 // but something isn't read, and a sentence says that rather than a count of 0.
+// inWorkspace says the window shows one workspace, so that nothing waits is
+// said of that workspace only; App sets it.
 export interface NeedsBand {
+  inWorkspace?: boolean;
   trees: BandTree[];
   turnEnded: Placed[];
   count: number;

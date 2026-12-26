@@ -7,7 +7,10 @@ import { holdWords, type SessionWaits } from "./waits";
 
 // The band's words.
 export const BAND_HEADING = "Waiting on you";
-export const BAND_EMPTY = "Nothing is waiting on you.";
+export const BAND_EMPTY = "Nothing on this computer is waiting on you.";
+// BAND_EMPTY_HERE is BAND_EMPTY in a window with a workspace, which knows of
+// that workspace's sessions only.
+export const BAND_EMPTY_HERE = "Nothing in this workspace is waiting on you on this computer.";
 // BAND_READING stands in for the band's trees until every tree has had a
 // first needs answer.
 export const BAND_READING = "Reading needs...";
@@ -83,7 +86,7 @@ export function headingName(band: NeedsBand): string | undefined {
 // bandSentence stands in for the count when there's none: the band is still
 // reading, nothing waits, or why that can't be said.
 export function bandSentence(band: NeedsBand): string {
-  return band.state === "reading" ? BAND_READING : (countEnding(band).why ?? BAND_EMPTY);
+  return band.state === "reading" ? BAND_READING : (countEnding(band).why ?? (band.inWorkspace === true ? BAND_EMPTY_HERE : BAND_EMPTY));
 }
 
 // itemKey names an item among its tree's.

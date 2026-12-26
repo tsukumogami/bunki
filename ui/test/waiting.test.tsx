@@ -90,7 +90,7 @@ test("the band counts the tasks that wait on the person, once, and no other head
   const none = listOf(entry("busy", "working"), entry("gone", "not_running"));
   const empty = renderToStaticMarkup(<TaskList list={none} rail={answeredRail(none)} selected={null} failed={false} onSelect={noop} />);
   assert.equal(bandCount(empty), null, empty);
-  assert.ok(empty.includes("Nothing is waiting on you."), empty);
+  assert.ok(empty.includes("Nothing on this computer is waiting on you."), empty);
 
   const waiting = (list: TaskListDoc, lost = false) => answeredRail(list, { lost }).band.count;
   assert.equal(waiting(mixed), 2);

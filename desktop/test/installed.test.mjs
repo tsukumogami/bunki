@@ -2533,7 +2533,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   const allowed = (where) =>
     /^(band |home )?mark$/.test(where) || where === "band heading" || where === "band count" || where === "band entry" || /^(home )?card$/.test(where);
   // The band at a session's turn, and with a permission request open.
-  const atTurn = { entries: 0, turnEntries: 1, heading: "Waiting on you", empty: "Nothing is waiting on you." };
+  const atTurn = { entries: 0, turnEntries: 1, heading: "Waiting on you", empty: "Nothing in this workspace is waiting on you on this computer." };
   const asked = { entries: 1, turnEntries: 0, heading: "Waiting on you 1", empty: "" };
   // Checks one view in light and in dark: the band is as band says, nothing
   // is gold but what's allowed, and each place in must is.
@@ -2565,7 +2565,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   await win.locator(".home .home-entry .mark-your-turn").waitFor({ state: "visible", timeout: 10_000 });
   await onlyAllowed("the home view at a session's turn", atTurn, ["band mark", "home mark"]);
   assert.equal((await gold()).homeHeading, "Waiting on you", "the home view's heading");
-  assert.equal((await gold()).homeEmpty, "Nothing is waiting on you.", "the home view's line at a session's turn");
+  assert.equal((await gold()).homeEmpty, "Nothing in this workspace is waiting on you on this computer.", "the home view's line at a session's turn");
 
   // At 1440 pixels wide, in light and dark, each rail row draws its mark
   // first and its first line stays one line: the shape, the name and the age
@@ -2647,11 +2647,11 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   for (const colorScheme of ["light", "dark"]) {
     await win.emulateMedia({ colorScheme });
     const none = await gold();
-    assert.equal(none.empty, "Nothing is waiting on you.", `${colorScheme}: the empty band's line`);
+    assert.equal(none.empty, "Nothing in this workspace is waiting on you on this computer.", `${colorScheme}: the empty band's line`);
     assert.equal(none.heading, "Waiting on you", `${colorScheme}: the empty band's heading has no count`);
     assert.equal(none.entries, 0, `${colorScheme}: the empty band's entries`);
     assert.equal(none.turnEntries, 0, `${colorScheme}: a working session is under Turn ended`);
-    assert.equal(none.homeEmpty, "Nothing is waiting on you.", `${colorScheme}: the home view's line`);
+    assert.equal(none.homeEmpty, "Nothing in this workspace is waiting on you on this computer.", `${colorScheme}: the home view's line`);
     assert.deepEqual(none.found, [], `${colorScheme}: something is gold with nothing waiting`);
   }
 
@@ -2703,7 +2703,7 @@ test("the window opens on the home view, the keyboard reaches every control with
   assert.equal(await view(), "home", "the window didn't open on the home view");
   assert.equal((await home.locator(".home-counts").innerText()).trim(), "0 working · 0 waiting on you");
   assert.equal((await home.locator(".home-heading").innerText()).trim().toLowerCase(), "waiting on you");
-  assert.equal((await home.locator(".home-empty").innerText()).trim(), "Nothing is waiting on you.");
+  assert.equal((await home.locator(".home-empty").innerText()).trim(), "Nothing in this workspace is waiting on you on this computer.");
   assert.equal((await home.locator(".home-turn-heading").innerText()).trim(), "Turn ended");
   assert.equal(await entry.count(), 1, "the home view's entries");
   assert.equal(await home.locator(".home-turn-entries button.home-entry").count(), 1, "the session at its turn isn't under Turn ended");

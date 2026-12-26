@@ -347,8 +347,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const listShort = list !== null && shortFor(list.problems, root);
   const rail = useMemo((): Rail => {
     const band = needsBand(arranged, needs, { waits: shownWaits, reads: waits, raisers, prior: placement.current, now: Date.now(), listShort });
-    return { arranged, waits: shownWaits, band };
-  }, [arranged, needs, shownWaits, waits, raisers, listShort]);
+    return { arranged, waits: shownWaits, band: { ...band, inWorkspace: typeof root === "string" } };
+  }, [arranged, needs, shownWaits, waits, raisers, listShort, root]);
   // Placement is kept from the band that was drawn, never from one
   // abandoned mid-render, so it's stored after the draw commits.
   useEffect(() => {

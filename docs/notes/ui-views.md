@@ -40,7 +40,7 @@ answer. App works out `arrange` (in the rail's order, `railOrder`) and
 home view; the band's `counted` and `empty` say whether the count shows and
 whether nothing waits. While the connection is lost the band's state is
 `lost`, never `read`, and `arrange` gives no working count: neither the band
-nor the home view shows a number, a tree or "Nothing is waiting on you.", while
+nor the home view shows a number, a tree or that nothing is waiting, while
 the session list below the band keeps its rows and their ages. Under the
 heading both say "Can't be read: connection lost." (`BAND_LOST`), which is the
 heading's hover text in the rail and part of its accessible name in both; the
@@ -104,10 +104,15 @@ px) in the rail for "reading" and "may be old", and beside a scrollbar for
 whose read is only slow gets no line of its own. Until every top session's
 needs have answered once, or are known to be slow, the band says "Reading
 needs..." and shows no count. With nothing to count it shows no count either,
-never a 0: it says "Nothing is waiting on you." with the list whole and every
-tree read, and otherwise the ending's sentence. `BAND_LOST` and `LIST_SHORT`'s
-sentence each fit the rail's one line, as "Nothing is waiting on you." does, so
-what's below doesn't move as one takes its place. The rail's band reads no
+never a 0: with the list whole and every tree read it says that nothing waits,
+and otherwise the ending's sentence. A window with a workspace says "Nothing in
+this workspace is waiting on you on this computer." (`BAND_EMPTY_HERE`), since
+it doesn't list another workspace's sessions, which may be waiting; a window or
+page without one says "Nothing on this computer is waiting on you."
+(`BAND_EMPTY`). The band and the home view both take the line from
+`bandSentence`. In the rail both take two lines, where `BAND_LOST` and
+`LIST_SHORT`'s sentence take one, so the session list below moves by a line (16
+px) as one of those takes the place of the other. The rail's band reads no
 conversations: the permission card and the hand-off notice show in the home
 view and the conversation.
 `ui/test/band.test.tsx` covers the drawing. Every tree node with children has
