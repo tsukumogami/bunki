@@ -609,20 +609,67 @@ export function unknownCommandLine(item: Item): string {
   return `This session didn't run ${item.text ?? ""}: its workspace doesn't have that command, so nothing ran. Start the request again as a plain request, or in a workspace that enables the skill.`;
 }
 
-// permissionLine says how a permission request bunki held ended, with its
-// tool and the card's text.
+// QUESTION_TOOL is the tool an agent asks the person a question with.
+const QUESTION_TOOL = "AskUserQuestion";
+
+// REFUSED says why bunki refused a request, by the core's word. bunki knows
+// that a conversation is open only from what its windows say, and their word
+// can come late or get lost, so the first two say what bunki saw. The core
+// refuses the requests before it interrupts, stops or ends a session, and that
+// can still fail, so those two say it was under way.
+const REFUSED = new Map([
+  ["not_open", "bunki saw nobody with this conversation open"],
+  ["left", "bunki saw nobody return to this conversation in time"],
+  ["no_answer", "nobody answered in time"],
+  ["interrupted", "the session was being interrupted"],
+  ["stopped", "the session was being stopped or ended"],
+  ["bunki_closed", "bunki closed"],
+  ["cannot_show", "bunki couldn't show it"],
+]);
+
+// permissionLine says how a permission request or a question bunki held ended,
+// with its tool and the card's text. The core writes withdrawn, and refused with
+// exited, for an answer of the person's that it had to drop too, so both say that
+// none reached the session. allowed, denied, answered and dismissed say what the
+// person did: their reply was on its way, which doesn't prove that the session
+// read it.
 export function permissionLine(item: Item): string {
   const tool = item.tool ?? "";
   const text = item.text ?? "";
+  const question = tool === QUESTION_TOOL;
+  // A call without a tool's name is refused, and still has its line.
+  const request = tool === "" ? "request" : `${tool} request`;
+  const requestAtStart = tool === "" ? "Request" : request;
+  const asked = question ? "question" : request;
+  // Some lines have no text: one read back from a session's log, and one of a
+  // request that bunki couldn't read.
+  const line = (words: string) => (text === "" ? `${words}.` : `${words}: ${text}`);
   switch (item.outcome) {
     case "allowed":
-      return `Allowed ${tool}: ${text}`;
+      return line(`Allowed ${tool || "the request"}`);
     case "denied":
-      return `Denied ${tool}: ${text}`;
+      return line(`Denied ${tool || "the request"}`);
+    case "answered":
+      return line(`You answered the ${asked}`);
+    case "dismissed":
+      return line(`You closed the ${asked} without an answer`);
     case "declined":
-      return `${tool} request declined by your message: ${text}`;
+      return line(question ? "Question closed by your message" : `${requestAtStart} declined by your message`);
+    case "withdrawn":
+      return line(`The session took back its ${asked} before an answer reached it`);
+    case "refused": {
+      if (item.reason === "exited") {
+        const said = "No answer reached the session, because its process had exited or was ending.";
+        return text === "" ? said : `${said} The ${asked} was: ${text}`;
+      }
+      const why = REFUSED.get(item.reason ?? "");
+      return line(`bunki refused the ${asked}${why === undefined ? "" : ` because ${why}`}`);
+    }
+    // Only the sessions niwa runs have this line, and it keeps its own form.
+    case "ended_in_session":
+      return `${requestAtStart} answered or ended in the session: ${text}`;
     default:
-      return `${tool} request answered or ended in the session: ${text}`;
+      return line(question ? "Question ended" : `${requestAtStart} ended`);
   }
 }
 

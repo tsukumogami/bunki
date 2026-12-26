@@ -107,13 +107,24 @@ export interface TaskList {
 
 export type ConversationStatus = "ok" | "nothing_recorded" | "other_agent" | "unreadable";
 
-// PermissionOutcome is how a permission request bunki held ended: answered
-// on the page, declined by a message sent with "Decline and send", or
-// answered or ended in the task's own session.
-export type PermissionOutcome = "allowed" | "denied" | "ended_in_session" | "declined";
+// PermissionOutcome is how a permission request or a question bunki held
+// ended: answered on the page (answered is a question's), closed there without
+// an answer (dismissed, a question's too), declined by a message sent with
+// "Decline and send", answered or ended in the task's own session, refused by
+// bunki, or taken back by the session (withdrawn).
+export type PermissionOutcome =
+  | "allowed"
+  | "denied"
+  | "ended_in_session"
+  | "declined"
+  | "refused"
+  | "withdrawn"
+  | "answered"
+  | "dismissed";
 
-// Item is one line of a conversation. A permission item is a request bunki
-// held that has ended: its tool, the card's shortened text and how it ended.
+// Item is one line of a conversation. A permission item is a request or a
+// question bunki held that has ended: its tool, the shortened text, how it
+// ended and, for a refused one, the core's word for why.
 // An unknown_command item is the harness's word that the session's prompt was
 // a slash command it doesn't know: text is the command, slash included. An
 // omitted item stands where one line of the record was too long to read.
@@ -127,6 +138,7 @@ export interface Item {
   tools?: string[];
   tool?: string;
   outcome?: PermissionOutcome;
+  reason?: string;
 }
 
 export interface Conversation {
