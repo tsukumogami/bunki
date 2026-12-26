@@ -177,8 +177,9 @@ in its task's conversation (item kind `permission`: tool, shortened text,
 `answered`, and time; three more outcomes, `refused` with a `reason`,
 `withdrawn` and `dismissed`, are for the sessions bunki runs itself, [below](core-own-sessions.md#permission-requests-and-questions)).
 `permissionLine` in `ui/src/Conversation.tsx` has the words for each outcome and
-reason. One added in `pagedata` needs words there, and `ui/test/endedlines.test.tsx`
-fails until it has them. The line is placed
+reason. One added in `pagedata` needs words there and a row in `LINES` in
+`ui/test/endedlines.test.tsx`, which fails until it has one; an outcome also joins
+`PermissionOutcome` in `ui/src/types.ts`. The line is placed
 right after the call it was for, which splits the call's burst in two there
 when more calls follow
 (`placeLines` in `core/internal/api/requests.go`). The harness gives the hook no

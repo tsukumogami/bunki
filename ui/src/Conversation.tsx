@@ -639,7 +639,7 @@ export function permissionLine(item: Item): string {
   const question = tool === QUESTION_TOOL;
   // A call without a tool's name is refused, and still has its line.
   const request = tool === "" ? "request" : `${tool} request`;
-  const Request = tool === "" ? "Request" : request;
+  const requestAtStart = tool === "" ? "Request" : request;
   const asked = question ? "question" : request;
   // Some lines have no text: one read back from a session's log, and one of a
   // request that bunki couldn't read.
@@ -654,7 +654,7 @@ export function permissionLine(item: Item): string {
     case "dismissed":
       return line(`You closed the ${asked} without an answer`);
     case "declined":
-      return line(question ? "Question closed by your message" : `${Request} declined by your message`);
+      return line(question ? "Question closed by your message" : `${requestAtStart} declined by your message`);
     case "withdrawn":
       return line(`The session took back its ${asked} before an answer reached it`);
     case "refused": {
@@ -665,10 +665,11 @@ export function permissionLine(item: Item): string {
       const why = REFUSED.get(item.reason ?? "");
       return line(`bunki refused the ${asked}${why === undefined ? "" : ` because ${why}`}`);
     }
+    // Only the sessions niwa runs have this line, and it keeps its own form.
     case "ended_in_session":
-      return `${Request} answered or ended in the session: ${text}`;
+      return `${requestAtStart} answered or ended in the session: ${text}`;
     default:
-      return line(question ? "Question ended" : `${Request} ended`);
+      return line(question ? "Question ended" : `${requestAtStart} ended`);
   }
 }
 

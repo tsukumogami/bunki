@@ -127,10 +127,11 @@ test("the conversation draws the line with its reason, as text", () => {
 });
 
 test("every outcome and reason bunki-core names has words here", () => {
-  const source = readFileSync("../core/internal/pagedata/pagedata.go", "utf8");
-  const named = (prefix: string) => [...source.matchAll(new RegExp(`^\\t${prefix}\\w+\\s*= "(\\w+)"`, "gm"))].map((m) => m[1]).sort();
+  // The schema is generated from the core's own lists, and CI checks that it's current.
+  const item = JSON.parse(readFileSync("../schema/bunki.conversation.v1.json", "utf8")).properties.items.items.properties;
+  const todo = "give each new one words in permissionLine (ui/src/Conversation.tsx) and a row in LINES here";
   const outcomes = new Set([...LINES.map(([outcome]) => outcome), "ended_in_session"]);
   const reasons = LINES.flatMap(([, reason]) => (reason === undefined ? [] : [reason]));
-  assert.deepEqual(named("Outcome"), [...outcomes].sort());
-  assert.deepEqual(named("Refused"), [...reasons, "exited"].sort());
+  assert.deepEqual([...outcomes].sort(), [...item.outcome.enum].sort(), todo);
+  assert.deepEqual([...reasons, "exited"].sort(), [...item.reason.enum].sort(), todo);
 });
