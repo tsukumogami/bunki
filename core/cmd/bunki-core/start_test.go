@@ -167,7 +167,7 @@ func TestStartTask(t *testing.T) {
 		l := noNiwa
 		s := start(t, l, t.TempDir())
 		cred := s.exchange(t)
-		if ws := s.workspaces(t, cred); ws.State != api.StateMissing || ws.Sentence != "bunki can't find niwa." {
+		if ws := s.workspaces(t, cred); ws.State != api.StateMissing || ws.Sentence != "bunki can't find niwa. To install or update it, run this in a terminal: curl -fsSL https://raw.githubusercontent.com/tsukumogami/niwa/main/install.sh | sh" {
 			t.Fatalf("workspaces = %+v, want the missing sentence", ws)
 		}
 	})

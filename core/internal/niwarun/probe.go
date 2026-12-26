@@ -60,8 +60,8 @@ func (v Version) ReadFresh() Version { return v }
 
 // Probe runs `niwa --version` from the filesystem root and says whether niwa
 // is missing, older than MinimumVersion, ready, of a version bunki can't
-// read, or gave no answer in time. Its own deadline isn't a second copy of run's timeout:
-// run's error doesn't say that time ran out, and ctx.Err() does.
+// read, or gave no answer in time. Its own deadline isn't a second copy of
+// run's timeout: run's error doesn't say that time ran out, and ctx.Err() does.
 func (r Runner) Probe(ctx context.Context) Version {
 	ctx, cancel := context.WithTimeout(ctx, ProbeTimeout)
 	defer cancel()
@@ -119,20 +119,21 @@ func parseVersion(s string) ([]int, bool) {
 }
 
 // ProbeGap is the least time between the end of one version probe and the
-// start of the next.
+// start of the next one Read starts. ReadFresh waits for no gap.
 const ProbeGap = 2 * time.Second
 
-// probeRest is how many times as long as the last probe took the same niwa
-// is left alone, when that's longer than ProbeGap: with three, asks wait on a
+// probeRest is how many times as long as the last probe took Read leaves the
+// same niwa alone, when that's longer than ProbeGap: with three, reads wait on a
 // niwa that hangs a quarter of the time at most, not each time. The price is
 // that one mended with no change to its file reads unread for up to 30 seconds
-// more; a changed file waits for ProbeGap alone.
+// more; a changed file waits for ProbeGap alone. ReadFresh doesn't rest.
 const probeRest = 3
 
 // Versions keeps what the last version probe found, and takes it again when
 // it may no longer hold. Nothing runs on a timer: a probe runs only when
-// ReadFresh is called, or when Read is called and the reading isn't ready, niwa's file isn't the one the
-// reading was taken from, or a niwa command has failed since (Doubt). While
+// ReadFresh is called, or when Read is called and the reading isn't ready,
+// niwa's file isn't the one the reading was taken from, or a niwa command has
+// failed since (Doubt). While
 // niwa is ready, its file stays and its commands succeed, Read runs nothing.
 type Versions struct {
 	// ctx is bunki-core's own: a probe runs under it, apart from the request
@@ -207,9 +208,11 @@ func (v *Versions) Read() Version {
 // the last reading and however short a time ago it was taken: it's for a
 // removal, which an older niwa must never run. Calls made while one probe
 // waits to begin share it. It waits for the probe in flight, if any, and then
-// for its own, so for twice ProbeTimeout and KillWait at most. Once
-// bunki-core's context has ended no probe starts, and it answers
-// VersionUnread.
+// for one that starts later, so mostly for twice ProbeTimeout and KillWait at
+// most. That's no firm limit: when many ask at once, one that is slow to look
+// again can find another probe running, and waits for that one too. Once
+// bunki-core's context has ended no probe starts, and a call that has no
+// answer yet gets VersionUnread.
 func (v *Versions) ReadFresh() Version {
 	v.mu.Lock()
 	defer v.mu.Unlock()

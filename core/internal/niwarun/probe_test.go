@@ -367,3 +367,37 @@ func TestReadFreshAnswersOnlyFromALaterProbe(t *testing.T) {
 		t.Fatalf("with niwa gone, ReadFresh gave %s after %d probes, want missing and no probe more", got, v.runs)
 	}
 }
+
+// Once bunki-core's context has ended, a removal's reading is unread: the last
+// answer, ready though it was, isn't given, and no probe starts, neither for a
+// call made then nor for one that was waiting for its turn.
+func TestReadFreshAfterTheContextEnds(t *testing.T) {
+	dir := t.TempDir()
+	putNiwa(t, dir, "one", installed)
+	v := newVersionsTest(t, VersionReady, dir)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	v.ctx = ctx
+	v.want(t, "at start", VersionReady, 1)
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	v.during = func() {
+		close(entered)
+		<-release
+	}
+	first := make(chan Version, 1)
+	go func() { first <- v.ReadFresh() }()
+	<-entered
+	waiting := make(chan Version, 1)
+	go func() { waiting <- v.ReadFresh() }()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	close(release)
+	<-first
+	if got := <-waiting; got != VersionUnread || v.runs != 2 {
+		t.Fatalf("waiting when the context ended, ReadFresh gave %s after %d probes, want unread after 2", got, v.runs)
+	}
+	if got := v.ReadFresh(); got != VersionUnread || v.runs != 2 {
+		t.Fatalf("asked after the context ended, ReadFresh gave %s after %d probes, want unread and no probe more", got, v.runs)
+	}
+}

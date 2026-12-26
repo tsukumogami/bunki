@@ -22,7 +22,7 @@ const (
 
 // The sentences the new-task box shows.
 const (
-	NiwaMissingSentence   = "bunki can't find niwa."
+	NiwaMissingSentence   = "bunki can't find niwa. " + niwaUpdate
 	NiwaTooOldSentence    = "bunki needs niwa v" + niwarun.MinimumVersion + " or later. " + niwaUpdate
 	NoWorkspaceSentence   = "niwa has no workspace on this machine yet."
 	WorkspacesUnreadable  = "bunki couldn't read niwa's list of workspaces."

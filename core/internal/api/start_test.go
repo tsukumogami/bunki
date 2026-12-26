@@ -393,7 +393,8 @@ func TestAMakeAndARetryRunOnce(t *testing.T) {
 }
 
 // The sentences for a niwa that's too old, or whose version can't be read, name
-// the version needed and give the app's own install command.
+// the version needed, and those two and the one for a missing niwa give the
+// app's own install command.
 func TestNiwaSentencesSayHowToGetIt(t *testing.T) {
 	app, err := os.ReadFile("../../../desktop/src/shared/toolcheck.ts")
 	if err != nil {
@@ -402,6 +403,9 @@ func TestNiwaSentencesSayHowToGetIt(t *testing.T) {
 	m := regexp.MustCompile(`INSTALL_COMMANDS[^}]*?\bniwa: "([^"]+)"`).FindSubmatch(app)
 	if m == nil {
 		t.Fatal("no install command for niwa in toolcheck.ts")
+	}
+	if want := "bunki can't find niwa. To install or update it, run this in a terminal: " + string(m[1]); NiwaMissingSentence != want {
+		t.Errorf("with niwa missing the sentence is %q, want %q", NiwaMissingSentence, want)
 	}
 	for _, s := range []string{NiwaTooOldSentence, NiwaUnknownSentence} {
 		if !strings.Contains(s, "bunki needs niwa v"+niwarun.MinimumVersion+" or later. ") || !strings.HasSuffix(s, "run this in a terminal: "+string(m[1])) {
