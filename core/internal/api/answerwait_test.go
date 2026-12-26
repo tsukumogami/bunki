@@ -80,8 +80,13 @@ func TestAnAnswerThatIsNotKnownYet(t *testing.T) {
 				}()
 				s.until(t, "claim", func(d pagedata.Conversation) bool { return shownID(d) == "" })
 				leave()
-				if rec := <-clicked; rec.Code != 202 || rec.Body.String() != notKnown+"\n" {
-					t.Errorf("the click was told %d %s", rec.Code, rec.Body.String())
+				select {
+				case rec := <-clicked:
+					if rec.Code != 202 || rec.Body.String() != notKnown+"\n" {
+						t.Errorf("the click was told %d %s", rec.Code, rec.Body.String())
+					}
+				case <-time.After(permreq.HandWait * 3 / 5):
+					t.Fatal("the click goes on waiting for a page that left")
 				}
 				if doc := s.read(t, "d1"); shownID(doc) != "" || len(lines(doc)) != 0 {
 					t.Errorf("the page shows %s and the lines %+v", shownID(doc), lines(doc))
