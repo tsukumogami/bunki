@@ -293,8 +293,8 @@ func (t *Table) answerPlainly(a *asked, allow bool) string {
 // It gives "" once the answer has been written to the hook; AnswerEnded when
 // the question isn't open here any more, or is one the page can't answer;
 // AnswerNotChosen when the picks aren't an answer, and the question keeps
-// waiting; and AnswerNotDelivered when the write failed, which leaves it in the
-// session. As with ApplyAnswer, only the answer endpoint's handler may call it.
+// waiting; and AnswerNotDelivered when the write failed. As with ApplyAnswer,
+// only the answer endpoint's handler may call it.
 func (t *Table) AnswerQuestion(taskID, id string, picks []Pick) string {
 	t.mu.Lock()
 	a := t.askedAs(taskID, id)
