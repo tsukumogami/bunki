@@ -64,8 +64,8 @@ more than the record does. It can hold session ids, folders of the machine and
 niwa's own error text, so it's never committed.
 `.claude/shirabe-extensions/release.md` has what its exit statuses mean, how a
 waiver is written, how to run it in the background and which tools to update
-first. The run takes 27 minutes at most: up to five for its checks and bunki-core's build, then
-up to 22 from bunki-core's first start to its last stop, removing its session
+first. The run takes 30 minutes at most: up to five for its checks and bunki-core's build, then
+up to 25 from bunki-core's first start to its last stop, removing its session
 included. Up to 13 of those are a wait, when a program of the machine's own setup
 still uses the session's folder or the workspace's check before a removal ran out
 of time. It stops itself at each limit; compiling the command itself comes

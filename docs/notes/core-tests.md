@@ -340,11 +340,11 @@ The program itself runs:
 - `niwa cleanup --json -- <id>`, and again only while niwa answers that a program
   still uses the instance, that the workspace's check before a removal ran out of
   time, or both: every ten seconds, for 13 minutes at most (`removalWait`, from
-  which the run's limit of 22 minutes is made). `passes` decides that, and
+  which the run's limit of 25 minutes is made). `passes` decides that, and
   `gateWaits` matches the whole of niwa's text on the check, so a niwa or koto
   that words it another way ends the wait. The wait ends sooner when the
-  removal's own end is near: `afterRetries` keeps the last minute before 21:40
-  free, so no repeat begins at 20:40 or later. `repeatCleanup` turns the repeat
+  removal's own end is near: `afterRetries` keeps the last minute before 24:40
+  free, so no repeat begins at 23:40 or later. `repeatCleanup` turns the repeat
   off.
 - `koto version`, and `git status` and `git rev-parse HEAD` in the checkout
 - `go build -buildvcs=false -o <its folder>/bunki-core ./core/cmd/bunki-core`
@@ -510,8 +510,8 @@ outlive it. bunki-core normally ends such a call within about three seconds.
 A signal (`SIGINT`, `SIGTERM` or `SIGHUP`) ends the steps through `untilSignal`,
 and `carryOut` still removes the session, under a context the signal doesn't
 end. No record is written. A dispatch under way is told to stop, and niwa takes
-back what it had half made. The time limit does the same to the steps, seven
-minutes after bunki-core's first start: the removal has until 21:40, and a record
+back what it had half made. The time limit does the same to the steps, ten
+minutes after bunki-core's first start: the removal has until 24:40, and a record
 is written with the steps not reached as failed, unless no session id is known.
 A removal that isn't over then is cut off, and `leave` prints the session's id and the commands that remove it.
 `SIGKILL` can't be answered: the session stays, and its name and id are the last

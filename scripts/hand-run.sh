@@ -5,7 +5,7 @@
 # becomes it, so that a signal and the exit status are the command's own. The
 # command starts one real session through niwa, takes it through every "hand:"
 # line, removes it and writes docs/window-hand-run.md, which a release reads.
-# It takes from a few minutes to 27 and needs nobody. Run it from an agent session niwa
+# It takes from a few minutes to 30 and needs nobody. Run it from an agent session niwa
 # dispatched, in the background: a tool's own time limit would end it before
 # it had removed its session. It prints each niwa command before it first runs.
 #

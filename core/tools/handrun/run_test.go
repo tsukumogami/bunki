@@ -506,9 +506,9 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	// It's told to stop twelve seconds early, and so is over by seven minutes.
+	// It's told to stop twelve seconds early, and so is over by ten minutes.
 	// It gave no id, so the session stays, though niwa lists one of its name.
-	t.Run("a dispatch still going near seven minutes", func(t *testing.T) {
+	t.Run("a dispatch still going near ten minutes", func(t *testing.T) {
 		b := withCore(t)
 		clock := newHandClock()
 		clock.still = true
@@ -521,10 +521,10 @@ func TestRun(t *testing.T) {
 			data, _ := os.ReadFile(filepath.Join(b.l.NiwaDir, "stdout.txt"))
 			return strings.Contains(string(data), "bunki_release_check_")
 		})
-		clock.Advance(7*time.Minute - rollback - time.Second)
+		clock.Advance(10*time.Minute - rollback - time.Second)
 		select {
 		case <-code:
-			t.Fatal("it stopped more than twelve seconds before seven minutes were over")
+			t.Fatal("it stopped more than twelve seconds before ten minutes were over")
 		case <-time.After(300 * time.Millisecond):
 		}
 		clock.Advance(time.Second)
@@ -544,26 +544,26 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("a step that never finishes, and a removal still going near 22 minutes", func(t *testing.T) {
+	t.Run("a step that never finishes, and a removal still going near 25 minutes", func(t *testing.T) {
 		b := withCore(t)
 		clock := newHandClock()
 		clock.still = true
 		clock.now = clock.now.In(time.FixedZone("", 60*60)) // the record's time is UTC wherever it runs
 		b.clock = clock
 		b.answer("cleanup.sleep.txt", "600")
-		b.lim.reply = time.Hour                                              // so only the seven minutes can end the step
+		b.lim.reply = time.Hour                                              // so only the ten minutes can end the step
 		b.play(&standIn{takes: func(*standIn, string) bool { return true }}) // it never replies
 		code := make(chan int, 1)
 		go func() { code <- b.run(context.Background()) }()
 		waitFor(t, "the first message", func() bool { return len(b.verbs("retask")) > 0 })
-		clock.Advance(7*time.Minute - time.Second)
+		clock.Advance(10*time.Minute - time.Second)
 		time.Sleep(300 * time.Millisecond)
 		if len(b.verbs("stop")) != 0 {
-			t.Error("the steps stopped before seven minutes were over")
+			t.Error("the steps stopped before ten minutes were over")
 		}
 		clock.Advance(time.Second)
 		waitFor(t, "the cleanup", func() bool { return len(b.verbs("cleanup")) == 1 })
-		// The last twenty of the 22 minutes' seconds are bunki-core's to stop in.
+		// The last twenty of the 25 minutes' seconds are bunki-core's to stop in.
 		clock.Advance(15*time.Minute - b.lim.coreStop - time.Second)
 		select {
 		case <-code:
@@ -575,7 +575,7 @@ func TestRun(t *testing.T) {
 			t.Errorf("exit %d, want 2", got)
 		}
 		// The run began at nine.
-		if line := lineOf(b.record(), "- date: "); line != "- date: 2027-01-12T09:21:40Z" {
+		if line := lineOf(b.record(), "- date: "); line != "- date: 2027-01-12T09:24:40Z" {
 			t.Errorf("the record says %q", line)
 		}
 		if line := lineOf(b.record(), "- tell-session-state: "); !strings.Contains(line, "cut short: the time for the steps was over") {
@@ -607,7 +607,7 @@ func TestRun(t *testing.T) {
 		code := make(chan int, 1)
 		go func() { code <- b.run(context.Background()) }()
 		waitFor(t, "the first message", func() bool { return len(b.verbs("retask")) > 0 })
-		clock.Advance(7*time.Minute - time.Second)
+		clock.Advance(10*time.Minute - time.Second)
 		clock.run()
 		if got := <-code; got != 2 {
 			t.Errorf("exit %d, want 2", got)
@@ -618,7 +618,7 @@ func TestRun(t *testing.T) {
 			t.Errorf("niwa was asked to stop %d times and clean up %d times, want 1 and 78", s, c)
 		}
 		// The last try is the last thing before the record.
-		if line := lineOf(b.record(), "- date: "); line != "- date: 2027-01-12T09:19:50Z" {
+		if line := lineOf(b.record(), "- date: "); line != "- date: 2027-01-12T09:22:50Z" {
 			t.Errorf("the record says %q", line)
 		}
 		if line := lineOf(b.record(), "- remove-a-session: "); line != "- remove-a-session: fail ("+string(stillInUse)+")" {

@@ -831,15 +831,15 @@ func TestRemoval(t *testing.T) {
 	})
 
 	// The wait is whole when the steps took all their time. One that begins a
-	// minute later still is cut short: it ends at 20:40, a minute before the
+	// minute later still is cut short: it ends at 23:40, a minute before the
 	// removal is cut off. The last try is the last thing done.
 	for _, c := range []struct {
 		begins, last time.Duration
 		tries        int
 		wait         string
 	}{
-		{7 * time.Minute, 19*time.Minute + 50*time.Second, 78, "13m0s"},
-		{8 * time.Minute, 20*time.Minute + 30*time.Second, 76, "12m40s"},
+		{10 * time.Minute, 22*time.Minute + 50*time.Second, 78, "13m0s"},
+		{11 * time.Minute, 23*time.Minute + 30*time.Second, 76, "12m40s"},
 	} {
 		t.Run("a program that doesn't, and a removal that begins at "+c.begins.String(), func(t *testing.T) {
 			b, h, clock := started(t)
@@ -862,12 +862,12 @@ func TestRemoval(t *testing.T) {
 		b, h, clock := started(t)
 		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
 		b.answer("cleanup.exit.txt", "1")
-		clock.Advance(21 * time.Minute)
+		clock.Advance(24 * time.Minute)
 		if r := h.remove(context.Background()); r.clean || r.fault != stillInUse {
 			t.Errorf("got %+v", r)
 		}
 		verbs(t, b, 1, 1)
-		if at := clock.Now().Sub(h.from); at != 21*time.Minute || strings.Contains(b.out.String(), "trying again") {
+		if at := clock.Now().Sub(h.from); at != 24*time.Minute || strings.Contains(b.out.String(), "trying again") {
 			t.Errorf("it ended at %s, want no wait; it printed:\n%s", at, b.out)
 		}
 	})

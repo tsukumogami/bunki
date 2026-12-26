@@ -197,8 +197,8 @@ started the session.
 
 ### Non-functional
 
-- **R27.** The hand part takes 27 minutes at most: up to five for its checks and for
-  building bunki-core, then up to 22 from bunki-core's first start to its last stop, removing
+- **R27.** The hand part takes 30 minutes at most: up to five for its checks and for
+  building bunki-core, then up to 25 from bunki-core's first start to its last stop, removing
   the session included. It stops itself at each limit. Building the command itself comes first
   and isn't counted.
 - **R28.** The scripts and tools use only bash or Go's standard library, as the
@@ -240,8 +240,8 @@ The check:
 
 The hand part:
 
-- [ ] Run by a dispatched agent session with no screen, it ends within 27 minutes of
-      being built: five at most for its checks and bunki-core's build, and 22 at most from
+- [ ] Run by a dispatched agent session with no screen, it ends within 30 minutes of
+      being built: five at most for its checks and bunki-core's build, and 25 at most from
       bunki-core's first start to its last stop, after the session's removal.
 - [ ] A run where every step passes, one where a step fails, and one with a tool missing
       end with three different exit statuses.

@@ -245,7 +245,7 @@ Before a release, a dispatched agent session runs `scripts/hand-run.sh <version>
 what it needs, then dispatches one session, takes it through every hand step, removes it,
 and writes `docs/window-hand-run.md`: the time, five versions, the commit, and a result per
 hand step. From bunki-core's first start to its last stop often takes a few minutes, and never more
-than 22; the checks and bunki-core's build before it never take more than five. That file
+than 25; the checks and bunki-core's build before it never take more than five. That file
 goes in with a pull request.
 
 When the release starts, the preflight and then the `window-record` job run
@@ -450,8 +450,8 @@ niwa then answers `not-dispatched`, never a false `bound`, and the message says 
 Any of these failing is exit 2 with nothing started. The message says what to put right, and
 holds neither the session's id nor what niwa printed. The checks and bunki-core's build have
 five minutes together, so a program that hangs there can't hold a run nobody watches. That
-limit is apart from the 22 minutes below, which count from bunki-core's first start, before
-the dispatch, and hold its last stop too. So the command takes 27 at most. The checks and the build normally take seconds, and only a first build
+limit is apart from the 25 minutes below, which count from bunki-core's first start, before
+the dispatch, and hold its last stop too. So the command takes 30 at most. The checks and the build normally take seconds, and only a first build
 on a machine takes longer. The wrapper's own build of the command comes before all of that
 and has no limit.
 
@@ -576,17 +576,18 @@ a look counts as unread and is taken again. When the last look of a step was one
 fails, saying that bunki couldn't read the list or the conversation.
 
 **Time.** The clock starts at bunki-core's first start. The dispatch and the steps stop at
-seven minutes, whatever is running, and at least fifteen are kept for the removal and bunki-core's
+ten minutes, whatever is running, and at least fifteen are kept for the removal and bunki-core's
 last stop: thirteen for the wait described under "Removal", and two for what comes before and
 after it. A dispatch still going is told to end twelve seconds before that, so that the time it's
-given to end is over by seven minutes too. The removal ends twenty seconds before 22, which
+given to end is over by ten minutes too. The removal ends twenty seconds before 25, which
 is what bunki-core is given to stop. One still going then is cut off and reported like one
 niwa refused, saying it didn't finish in time. That can happen to a cleanup that is only slow:
 bunki itself allows one five minutes, and here it can have little more than one when it's the
 last try of a wait. The limit stays, because a
 run nobody watches has to end; niwa may still have removed the session, so the tool says that
 the removal wasn't confirmed and prints the plain cleanup to run again. bunki allows a dispatch ten minutes, and source
-readings put a whole run at four to six, with no wait in it. One real dispatch and removal, timed
+readings put a whole run at four to six, with no wait in it. On a busy machine niwa's commands
+can take two to three times as long, which is why the steps have ten. One real dispatch and removal, timed
 before the tool was built, took 58 and 18 seconds. The page tells the agent to run the command in the background, since a tool's own
 time limit would kill it before it cleans up.
 
@@ -644,8 +645,8 @@ ended because a process still uses the instance. The tool then runs the same pla
 several. The wait also ends a minute before the removal does, which leaves
 room for a last cleanup, up to 20 seconds so far, and for the looks that follow it, which share
 30: 50 of the 60 seconds. The first cleanup is tried whatever the time. The run's limit is made
-from the wait, so the wait is whole when it begins by 7:40 on the run's clock, which leaves 40
-seconds for the stop after steps that took all seven minutes. One constant, `repeatCleanup`, turns this off, and the run then ends
+from the wait, so the wait is whole when it begins by 10:40 on the run's clock, which leaves 40
+seconds for the stop after steps that took all ten minutes. One constant, `repeatCleanup`, turns this off, and the run then ends
 at that refusal as at any other. The limit is read again after the list, so a list niwa was slow
 to give adds no try after it. It ends no process and adds no option. The record says when it had
 to wait, and for which. Any other reason, one beside it, or an answer the tool doesn't recognise stops it at once.
