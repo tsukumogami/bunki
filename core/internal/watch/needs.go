@@ -69,8 +69,8 @@ type needTree struct {
 
 	// place is the tree's place in the queue, 0 when it isn't there, and turn
 	// which of the asks its last one was. credit is one more than the cycles it
-	// had less the reads, and never over 1, so a tree is never read more than
-	// once more than it had cycles.
+	// had less the reads, and a cycle never brings it over 1, so a tree is never
+	// read more than once more than it had cycles.
 	place, turn, credit int
 
 	// asked is when the ask that's out was made, and last when the last one
@@ -84,6 +84,11 @@ type needTree struct {
 	// which that has been looked for.
 	stopped time.Time
 	moves   int
+
+	// joined is when a session of another tree was last found in this one, zero
+	// once a read that began since has answered. Until then the needs here may
+	// lack that session's, whose old tree's entry may be gone.
+	joined time.Time
 
 	// number is the last read's. status and failed say how it went: failed when
 	// there's an answer from before it to keep. some is the last good answer,
@@ -122,7 +127,14 @@ func (l *Loop) followNeeds(parents map[string]string) {
 			})
 		}
 	}
-	for root := range n.placed {
+	// was has each session's top until now.
+	was := map[string]string{}
+	for root, trees := range n.placed {
+		for _, tree := range trees {
+			for _, id := range tree.Members {
+				was[id] = tree.Top
+			}
+		}
 		if listed[root] == nil {
 			delete(n.placed, root)
 		}
@@ -142,7 +154,9 @@ func (l *Loop) followNeeds(parents map[string]string) {
 			stands[tree.Top] = true
 			has := n.trees[tree.Top]
 			if has == nil || has.session != t.Session.SessionID {
-				n.leave(k, has)
+				if has != nil {
+					n.withdraw(k, has)
+				}
 				has = newNeedTree(t, k.moves)
 				n.trees[tree.Top] = has
 			}
@@ -158,13 +172,17 @@ func (l *Loop) followNeeds(parents map[string]string) {
 				if s := at[id].Session.SessionID; s != "" && k.states[s] == "stopped" && k.moved[s] > has.moves {
 					has.stopped = l.now()
 				}
+				if top := was[id]; top != "" && top != tree.Top {
+					has.joined = l.now()
+					has.stopped = has.joined // Its read comes as early as for a stop.
+				}
 			}
 			has.moves = k.moves
 		}
 	}
 	for top, t := range n.trees {
 		if !stands[top] {
-			n.leave(k, t)
+			n.withdraw(k, t)
 			delete(n.trees, top)
 		}
 	}
@@ -221,13 +239,6 @@ func (n *needsState) withdraw(k *kotoState, t *needTree) {
 		t.credit++
 		t.answered()
 		n.returned(k, n.since)
-	}
-}
-
-// leave lets go of a tree that no longer stands.
-func (n *needsState) leave(k *kotoState, t *needTree) {
-	if t != nil {
-		n.withdraw(k, t)
 	}
 }
 
@@ -365,14 +376,18 @@ func (l *Loop) tookNeeds(t *needTree, r Read[needs.Answer]) {
 	now := l.now()
 	t.answered()
 	n.returned(k, now)
-	t.rest = r.Rest.Round(0)
+	t.rest = now.Add(r.Rest)
 	switch {
 	case n.trees[t.top] != t:
 	case r.Number <= t.number:
 		t.credit++ // koto wasn't run for it.
 	default:
-		if !r.Began.Before(t.stopped) {
-			t.stopped = time.Time{}
+		// A read that began after now did so before the clock was set back, and
+		// can't be placed among times from after that.
+		for _, since := range []*time.Time{&t.stopped, &t.joined} {
+			if !r.Began.Before(*since) && !r.Began.After(now) {
+				*since = time.Time{}
+			}
 		}
 		l.changedNeeds(t, t.took(r))
 		l.publish()
@@ -440,10 +455,14 @@ func (l *Loop) changedNeeds(t *needTree, changed []pagedata.Need) {
 
 // putNeeds puts an entry for each tree in put. A tree whose first read hasn't
 // answered says so, so one that has just got another top never passes for a tree
-// without needs. The Loop's lock is held.
+// without needs. So does one that another tree's session joined, with the needs it
+// has itself, until a read from after that has answered. The Loop's lock is held.
 func (l *Loop) putNeeds(put map[store.Key]store.Value) {
 	for top, t := range l.koto.needs.trees {
 		e := store.Needs{Status: t.status, ReadFailed: t.failed, Slow: t.slow, Needs: []store.Need{}}
+		if !t.joined.IsZero() && !t.fixed {
+			e.Status = store.NeedsReading
+		}
 		if t.held != nil {
 			e.Unread, e.FamilyUnread = t.held.Unread, t.held.FamilyUnread
 			for _, need := range t.held.Needs {
@@ -467,7 +486,7 @@ func (l *Loop) needsJumped(now time.Time) {
 	n := &l.koto.needs
 	n.began, n.since = time.Time{}, now
 	for _, t := range n.trees {
-		for _, at := range []*time.Time{&t.last, &t.rest, &t.good, &t.stopped} {
+		for _, at := range []*time.Time{&t.last, &t.rest, &t.good, &t.stopped, &t.joined} {
 			if at.After(now) {
 				*at = now
 			}

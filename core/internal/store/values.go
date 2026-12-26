@@ -192,7 +192,7 @@ type Needs struct {
 	FamilyUnread bool   `json:"family_unread,omitempty"`
 
 	// ReadFailed is set when the last read failed and Needs are the ones
-	// read before it. Status then says how it failed.
+	// read before it. Status then says how it failed, or NeedsReading.
 	ReadFailed bool `json:"read_failed,omitempty"`
 
 	// Slow is set when Needs are some time old and the read after them hasn't
@@ -202,8 +202,9 @@ type Needs struct {
 }
 
 // NeedsReading is the status of a tree whose first read hasn't answered yet:
-// neither a tree without needs nor one that can't be read. The page's own
-// document says so with the response's status code instead.
+// neither a tree without needs nor one that can't be read. A tree that another's
+// session joined has it too until a read from after that has answered, beside the
+// needs it had. The page's own document says so with the response's status code instead.
 const NeedsReading = "reading"
 
 // Need is one open need, as in pagedata.Need but for its age: RaisedAt is the

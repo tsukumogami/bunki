@@ -15,9 +15,9 @@ import (
 // once it's answered, unless keep is set. The steps route keys its reads by
 // instance folder and the needs route by anchor, each with its own
 // sharedReads, so the two never hold up each other. The watch loop has its
-// needs and steps read here too (ask), so it and the routes run koto once for
-// a key. The zero value refuses every read that would start koto, as it has no
-// slots.
+// needs and steps read here too (ask), so it and the routes run koto once at a
+// time for a key. The zero value refuses every read that would start koto, as it
+// has no slots.
 type sharedReads[A any] struct {
 	// slots bounds the reads that start koto at once. Those of the waits and
 	// the modes are the watch loop's too (WatchKoto).
@@ -134,8 +134,8 @@ func (r *sharedReads[A]) get(life context.Context, key string, joined func(), re
 // kept for a request that hasn't come, when its number is over after, the last
 // the loop has, or else a new one that answers with read, now or once a slot is
 // free. While a slow read's rest lasts no read starts, and the loop is told of
-// that same one again, which says when the rest ends. An answer the loop is told
-// of still counts as one no request has had.
+// that same one again, with how much of the rest is left. An answer the loop is
+// told of still counts as one no request has had.
 //
 // told is called once, holding no lock, and stop waits for it. back takes the
 // ask back while its read hasn't started, and says whether it could: then told
@@ -208,10 +208,10 @@ func (r *sharedReads[A]) awaited(l lined[A]) bool {
 	return !l.asked.IsZero() && time.Since(l.asked) < r.keep
 }
 
-// told is what the watch loop is told of a read that ended. The caller holds
-// mu.
+// told is what the watch loop is told of a read that ended, with what's left of
+// its rest now. The caller holds mu.
 func (sr *sharedRead[A]) told() watch.Read[A] {
-	return watch.Read[A]{Number: sr.number, Began: sr.began, Ended: sr.ended, Answer: sr.answer, Rest: sr.restUntil}
+	return watch.Read[A]{Number: sr.number, Began: sr.began, Ended: sr.ended, Answer: sr.answer, Rest: max(0, time.Until(sr.restUntil))}
 }
 
 // start runs l's read in the slot just taken for it. waited says a request had

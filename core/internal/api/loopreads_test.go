@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -92,8 +93,8 @@ func TestLoopAndRouteShareOneRead(t *testing.T) {
 				told, _ = loopAsks(t, srv, "a", 0)
 			}
 			read.answer <- "anchor-x"
-			if r := loopGets(t, told, "anchor-x"); r.Number != 1 || !r.Rest.IsZero() || r.Ended.Before(r.Began) {
-				t.Errorf("the loop is told read %d from %s to %s with a rest until %s", r.Number, r.Began, r.Ended, r.Rest)
+			if r := loopGets(t, told, "anchor-x"); r.Number != 1 || r.Rest != 0 || r.Ended.Before(r.Began) {
+				t.Errorf("the loop is told read %d from %s to %s with a rest of %s", r.Number, r.Began, r.Ended, r.Rest)
 			}
 			if doc := needsDoc(t, <-page); len(doc.Needs) != 1 || doc.Needs[0].AgeSeconds != 7 {
 				t.Errorf("the page gets %+v, want the one need with its age", doc)
@@ -255,8 +256,8 @@ func TestTheLoopLeavesThePageItsAnswer(t *testing.T) {
 }
 
 // koto rests after a slow read of the loop's as after a request's, and the loop
-// is told until when. A request in that time gets the answer. After it one is
-// read anew, since no request was promised that one.
+// is told how much of the rest is left. A request in that time gets the answer.
+// After it one is read anew, since no request was promised that one.
 func TestTheLoopRestsAfterASlowRead(t *testing.T) {
 	koto := newSlowNeeds()
 	srv, h := slowServer(koto, "a")
@@ -264,12 +265,12 @@ func TestTheLoopRestsAfterASlowRead(t *testing.T) {
 	told, _ := loopAsks(t, srv, "a", 0)
 	koto.next(t, "anchor-s-a").answer <- "anchor-x"
 	first := loopGets(t, told, "anchor-x")
-	if !first.Rest.After(first.Ended) {
-		t.Fatalf("the rest ends at %s, and the read did at %s", first.Rest, first.Ended)
+	if first.Rest <= never/2 || first.Rest > never {
+		t.Fatalf("as the read ended %s of the rest were left, want %s", first.Rest, never)
 	}
 	told, _ = loopAsks(t, srv, "a", first.Number)
-	if again := loopGets(t, told, "anchor-x"); again.Number != first.Number || !again.Rest.Equal(first.Rest) {
-		t.Errorf("during the rest the loop is told read %d with a rest until %s, want %d and %s", again.Number, again.Rest, first.Number, first.Rest)
+	if again := loopGets(t, told, "anchor-x"); again.Number != first.Number || again.Rest <= never/2 || again.Rest >= first.Rest {
+		t.Errorf("during the rest the loop is told read %d with %s of the rest left, want %d and less than %s", again.Number, again.Rest, first.Number, first.Rest)
 	}
 	if got := ask(t, h, "a", http.StatusOK); got != "anchor-x" {
 		t.Errorf("during the rest the page got %s's need", got)
@@ -301,12 +302,11 @@ func TestARequestGetsItsTurnBesideTheLoop(t *testing.T) {
 	}
 	srv, h := slowServer(koto, ids...)
 	shortNeeds(srv, never, never, 0, never)
-	asks := 0
+	var asks atomic.Int64 // The two reads that end with the server are told of at once.
 	var next func()
 	asked := make(chan struct{}, trees)
 	next = func() {
-		id := ids[asks%trees]
-		asks++
+		id := ids[(asks.Add(1)-1)%trees]
 		srv.askNeeds(context.Background(), anchorOf(t, id), 0, func(needsRead) {
 			next()
 			asked <- struct{}{}
@@ -436,6 +436,65 @@ func TestTheLoopTakesItsPlaceInLineBack(t *testing.T) {
 	loopGets(t, a, "anchor-x")
 	settle(t, srv)
 	koto.none(t, "for a tree nobody asks for")
+}
+
+// An ask that waited in line can't be taken back once its read has started, or the
+// loop would count it as out no longer and then be told of it.
+func TestAnAskWhoseReadStartedIsntTakenBack(t *testing.T) {
+	koto := newSlowNeeds()
+	srv, _ := slowServer(koto, "a", "b", "c")
+	shortNeeds(srv, never, never, 0, never)
+	loopAsks(t, srv, "a", 0)
+	loopAsks(t, srv, "b", 0)
+	first, second := <-koto.started, <-koto.started
+	told, back := loopAsks(t, srv, "c", 0)
+	first.answer <- "anchor-x"
+	read := koto.next(t, "anchor-s-c")
+	if back() {
+		t.Error("the ask was taken back while its read ran")
+	}
+	read.answer <- "anchor-y"
+	loopGets(t, told, "anchor-y")
+	if back() {
+		t.Error("the ask was taken back after the loop was told")
+	}
+	second.answer <- "anchor-x"
+	settle(t, srv)
+}
+
+// bunki-core stopping waits for the loop to be told of an answer kept for the
+// rest, which no read runs for.
+func TestStopWaitsForAKeptAnswerToBeTold(t *testing.T) {
+	koto := newSlowNeeds()
+	srv, _ := slowServer(koto, "a")
+	shortNeeds(srv, never, 0, never, 2*never)
+	told, _ := loopAsks(t, srv, "a", 0)
+	koto.next(t, "anchor-s-a").answer <- "anchor-x"
+	first := loopGets(t, told, "anchor-x")
+	loop, telling := make(chan struct{}), make(chan struct{})
+	srv.askNeeds(context.Background(), anchorOf(t, "a"), first.Number, func(needsRead) {
+		close(telling)
+		<-loop
+	})
+	<-telling
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		srv.StopRuns(0)
+	}()
+	// A stop that didn't wait would be over about now. This is the time it's
+	// given to show that, and nothing here fails for taking longer.
+	select {
+	case <-stopped:
+		t.Error("the stop didn't wait for the loop to be told")
+	case <-time.After(shortWait):
+	}
+	close(loop)
+	select {
+	case <-stopped:
+	case <-time.After(tooLong):
+		t.Error("the stop never ended")
+	}
 }
 
 // bunki-core stopping ends the loop's read, tells the loop and waits for that,

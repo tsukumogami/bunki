@@ -12,7 +12,8 @@ type Read[A any] struct {
 	Began, Ended time.Time
 	Answer       A
 
-	// Rest is until when koto isn't run for the same thing again, zero when it
-	// can be at once.
-	Rest time.Time
+	// Rest is for how much longer koto isn't run for the same thing again, 0
+	// when it can be at once. It's a length and no time of day, so a clock that's
+	// set in the meantime makes it no longer and no shorter.
+	Rest time.Duration
 }
