@@ -113,8 +113,13 @@ test("neither the credential nor the start code is ever printed, whole or cut", 
       throw new Error(`refused at ${secrets}`);
     },
   });
-  const all = (await windowReport(page, { other })).join("\n");
-  assert.ok(all.includes("[removed]"), all);
+  const reads = watchListReads(page);
+  const failed = request("/api/tasks", "GET", `net::ERR_FAILED at ${secrets}`);
+  page.emit("request", failed);
+  page.emit("requestfailed", failed);
+  const lines = await windowReport(page, { other, reads });
+  assert.match(line(lines, "the last read of /api/tasks seen to fail"), /net::ERR_FAILED at \[removed\]/);
+  const all = lines.join("\n");
   assert.ok(!all.includes(CREDENTIAL.slice(0, 12)), "part of the credential is printed");
   assert.ok(!all.includes(CODE.slice(0, 7)), "part of the start code is printed");
 });

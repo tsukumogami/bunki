@@ -110,7 +110,7 @@ export async function windowReport(page, { other, reads, ms = READ_MS } = {}) {
     const open = reads.open().map((at) => `${now - at} ms`);
     shown.push(`reads of ${LIST} still open: ${open.length === 0 ? "none seen" : `started ${open.join(", ")} ago`}`);
     const failure = reads.failure();
-    shown.push(`the last read of ${LIST} seen to fail: ${failure === null ? "none" : `${now - failure.at} ms ago, ${failure.why}`}`);
+    shown.push(`the last read of ${LIST} seen to fail: ${failure === null ? "none" : `${now - failure.at} ms ago, ${scrub(failure.why)}`}`);
   }
   // Asked last, since the page's record then holds this read too.
   const asked = [say(`${LIST} answers this window now`, () => page.evaluate(askList, LIST))];
