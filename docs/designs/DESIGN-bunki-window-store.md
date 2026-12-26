@@ -218,7 +218,7 @@ and a process is run when something it could answer differently has moved.
 | Who started whom | each workspace's `.niwa-lineage` | every fourth tick | runs the lineage read |
 | Waits of stopped sessions | the wait pointer on the session's first koto anchor (`koto/wait/pointer` in the context of `anchor-<id>`), and the log of the koto session the last answer named | every fourth tick | runs the wait read |
 | Modes of sessions with nothing armed | the mode (`koto/anchor/mode`) on the newest anchor of the session's family, `anchor-<id>` or the last `anchor-<id>-s<n>` counting up from 2 without a gap, and whether the next one has appeared | every fourth tick | runs the mode read |
-| Raisers read by name | the raiser's koto log, and the needs that name it | every fourth tick | runs the wait read by name |
+| Raisers read by name | the raiser's koto log, the needs that name it, and what its last answer waits for: a session that stops, starts or ends, or a time that falls due | every fourth tick | runs the wait read by name |
 | Needs, steps | nothing cheap to look at | today's cycles | koto is asked each cycle; only a different answer commits |
 
 koto's folder is `.koto/sessions` under the home bunki-core gives koto. A koto
