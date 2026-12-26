@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
 
@@ -166,6 +167,27 @@ func TestEntryTypesAreAll(t *testing.T) {
 	slices.Sort(listed)
 	if !slices.Equal(declared, listed) {
 		t.Errorf("the package's values are %q, and the tests walk %q", declared, listed)
+	}
+}
+
+// The names koto may be run with stay in bunki-core: no entry can hold one of
+// kotorun's types, a raiser's name as koto wrote it among them.
+func TestNoEntryHoldsAKotoName(t *testing.T) {
+	kotos := reflect.TypeFor[kotorun.SessionName]().PkgPath()
+	in := func(roots ...reflect.Type) (names []string) {
+		for name, typ := range structsIn(t, roots...) {
+			if typ.PkgPath() == kotos {
+				names = append(names, name)
+			}
+		}
+		return names
+	}
+	if names := in(rootTypes()...); len(names) != 0 {
+		t.Errorf("entries hold %q", names)
+	}
+	type planted struct{ By []kotorun.SessionName }
+	if names := in(reflect.TypeFor[planted]()); !slices.Equal(names, []string{"SessionName"}) {
+		t.Errorf("in an entry with such a name the walk finds %q", names)
 	}
 }
 

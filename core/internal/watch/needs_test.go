@@ -196,6 +196,7 @@ func (c *needing) working(root string, sessions ...string) {
 		c.says(i+1, s, busyRecord)
 	}
 	c.jump(time.Minute)
+	c.goes(2 * time.Second) // Each has had a look at its record by then.
 	c.shows(root)
 }
 
@@ -210,6 +211,10 @@ func TestNeedIsPutInOneCommit(t *testing.T) {
 			c.working("/ws", "s-a", "s-b")
 			c.goes(20 * time.Second)
 			c.wantNeeds("before any", "d-a", "ok:")
+			// The raiser's wait has an entry of its own, put before the first of
+			// the needs that count.
+			c.tell("s-a", asks(need("report-check", 100, "an older one", 0)))
+			c.goes(20 * time.Second)
 			r := c.store.Reader(store.Interest{Windows: []store.Window{{Workspace: "/ws"}}})
 			change(t, r)
 			for n := range 29 {
@@ -404,7 +409,8 @@ func TestStopsBringTheNextReadForward(t *testing.T) {
 				}
 				runs := c.sofar()
 				for _, at := range stops[:len(stops)-3] {
-					i := slices.IndexFunc(runs, func(r *needsRun) bool { return r.began.After(at) })
+					// The record was there before the tick at that time.
+					i := slices.IndexFunc(runs, func(r *needsRun) bool { return !r.began.Before(at) })
 					if i < 0 || runs[i].began.Sub(at) > within {
 						t.Fatalf("no read began within %s of the stop at %s", within, at.Sub(start))
 					}
@@ -518,7 +524,7 @@ func TestTheLastWindowTakesItsAsksBack(t *testing.T) {
 
 // A failed read keeps the needs and says that they're from before it, one koto
 // left a part of the tree out of keeps those of the last whole one, and the next
-// good answer clears both. No other entry changes.
+// good answer clears both. No other entry changes, but for the raiser's.
 func TestFailedNeedsKeepTheLast(t *testing.T) {
 	c := newNeeding(t, "/ws:a", "/ws:b")
 	one, two := need("report-check", 1, "one", 0), need("report-check", 2, "two", 0)
@@ -543,7 +549,9 @@ func TestFailedNeedsKeepTheLast(t *testing.T) {
 		change(t, r)
 		c.goes(6 * time.Second)
 		c.wantNeeds(fmt.Sprintf("after %q", row.tells), "d-a", row.want)
-		if keys := change(t, r); slices.ContainsFunc(keys, func(k store.Key) bool { return k != store.NeedsKey("d-a") }) {
+		if keys := change(t, r); slices.ContainsFunc(keys, func(k store.Key) bool {
+			return k != store.NeedsKey("d-a") && k != store.RaiserKey("d-a", "report-check")
+		}) {
 			t.Errorf("after %q %q changed", row.tells, keys)
 		}
 	}
@@ -703,6 +711,7 @@ func TestTreesArePlacedFirst(t *testing.T) {
 	c.niwa.set(func() { c.niwa.treeGate = nil })
 	close(gate)
 	c.settle()
+	c.goes(2 * time.Second)
 	tops("with the lineage read", "[d-a]")
 	c.niwa.set(func() { c.niwa.broken["/ws"] = true })
 	c.goes(2 * time.Minute)
@@ -723,6 +732,27 @@ func TestTreesArePlacedFirst(t *testing.T) {
 	tops("with no look at the harness's records yet", "[]")
 	c.stepWith("the harness", 6*time.Second)
 	tops("with that look late", "[d-a]")
+}
+
+// As bunki-core starts, a session that's gone never passes for the top of its
+// tree, though its records are looked at only after it's listed.
+func TestAGoneSessionIsNoTopAtTheStart(t *testing.T) {
+	c := newNeeding(t, "/ws:a", "/ws:b")
+	res := listed("/ws:a", "/ws:b")
+	res.Sessions[0].Exists, res.Sessions[1].Exists = "no", "yes"
+	c.niwa.set(func() { c.niwa.result = res })
+	c.says(2, "s-b", busyRecord)
+	c.shows("/ws")
+	for range 40 {
+		c.goes(Tick)
+		if _, there := c.needsOf("d-a"); there {
+			t.Fatal("the session that's gone has needs")
+		}
+	}
+	c.wantNeeds("in the end", "d-b", "ok:")
+	if n := c.count("s-a"); n != 0 {
+		t.Errorf("koto was asked %d times about the session that's gone", n)
+	}
 }
 
 // A top whose id can't be named to koto can't be read, and koto isn't run for it.

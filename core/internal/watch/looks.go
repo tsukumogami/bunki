@@ -107,7 +107,7 @@ func (l *Loop) lookAll(now time.Time) {
 	if l.HarnessHome != "" || l.Status != nil {
 		want[harness] = true
 	}
-	if len(l.koto.stops) > 0 {
+	if len(l.koto.stops)+len(l.koto.raisers) > 0 {
 		want[kotoPlace] = true
 	}
 	for root, p := range l.places {
@@ -137,7 +137,7 @@ func (l *Loop) lookAll(now time.Time) {
 		case harness:
 			go l.lookHarness(p, l.known.tasks, l.jobLooks())
 		case kotoPlace:
-			go l.lookKoto(p, l.kotoLooks(), l.koto.Koto, l.koto.tooOld)
+			go l.lookKoto(p, l.kotoLooks(), l.raiserLooks(), l.koto.Koto, l.koto.tooOld)
 		default:
 			go l.lookWorkspace(p, root)
 		}

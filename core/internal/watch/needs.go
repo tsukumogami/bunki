@@ -128,7 +128,7 @@ func (l *Loop) followNeeds(parents map[string]string) {
 		}
 	}
 	for root, members := range listed {
-		if l.placeable(root) {
+		if l.placeable(root, members) {
 			n.placed[root] = lineage.Trees(members)
 		}
 	}
@@ -171,18 +171,23 @@ func (l *Loop) followNeeds(parents map[string]string) {
 }
 
 // placeable says whether the trees of the workspace at root can be told: who
-// started whom there was read, or couldn't be, and the sessions have had a look
-// at their records, without which one that's gone would pass for a top. The
-// Loop's lock is held.
-func (l *Loop) placeable(root string) bool {
+// started whom there was read, or couldn't be, and each of members, the sessions
+// listed there, has had a look at its records, without which one that's gone would
+// pass for a top. The Loop's lock is held.
+func (l *Loop) placeable(root string, members []lineage.Member) bool {
 	if t := l.trees[root]; t == nil || t.run.last == nil {
 		return false
 	}
 	if l.Status == nil {
 		return true
 	}
-	p := l.places[harness]
-	return p != nil && (p.looked || p.late)
+	if p := l.places[harness]; p == nil || p.late {
+		return p != nil
+	}
+	return !slices.ContainsFunc(members, func(m lineage.Member) bool {
+		_, looked := l.lastLook.sessions[m.ID]
+		return !looked
+	})
 }
 
 func newNeedTree(top tasks.Task, moves int) *needTree {
@@ -415,7 +420,8 @@ func (t *needTree) took(r Read[needs.Answer]) []pagedata.Need {
 }
 
 // changedNeeds has the wait of each stopped session in t read again when some of
-// its needs changed. The Loop's lock is held.
+// its needs changed, and that of each raiser one of those names. The Loop's lock
+// is held.
 func (l *Loop) changedNeeds(t *needTree, changed []pagedata.Need) {
 	if len(changed) == 0 {
 		return
@@ -423,6 +429,11 @@ func (l *Loop) changedNeeds(t *needTree, changed []pagedata.Need) {
 	for _, id := range t.members {
 		if s := l.koto.stops[id]; s != nil {
 			s.wait.sign()
+		}
+	}
+	for of, r := range l.koto.raisers {
+		if of.top == t.top && slices.ContainsFunc(changed, func(need pagedata.Need) bool { return need.RaisedBy.Name == of.name.Arg() }) {
+			r.sign()
 		}
 	}
 }

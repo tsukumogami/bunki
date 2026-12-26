@@ -106,7 +106,8 @@ type kotoState struct {
 	// for no read of a mode that was read after it.
 	ends map[string]map[kotorun.Holder]time.Time
 
-	needs needsState
+	needs   needsState
+	raisers map[raiserOf]*raiser
 
 	// out is how many reads haven't come back.
 	out int
@@ -223,7 +224,7 @@ func (l *Loop) SetKoto(k Koto) {
 		Koto: k, spaces: map[string]*showing{}, open: map[string]*showing{}, stops: map[string]*stop{},
 		states: map[string]string{}, moved: map[string]int{}, leased: map[string]waits.Mode{},
 		ends: map[string]map[kotorun.Holder]time.Time{}, glances: make(chan struct{}, 4),
-		needs: needsState{placed: map[string][]lineage.Tree{}, trees: map[string]*needTree{}},
+		needs: needsState{placed: map[string][]lineage.Tree{}, trees: map[string]*needTree{}}, raisers: map[raiserOf]*raiser{},
 	}
 }
 
@@ -438,7 +439,7 @@ func (l *Loop) follow() {
 			delete(k.stops, id)
 		}
 	}
-	if len(k.stops) == 0 {
+	if len(k.stops)+len(k.raisers) == 0 {
 		clear(k.moved)
 	}
 }
@@ -504,17 +505,11 @@ func (l *Loop) kotoLate() bool {
 func (l *Loop) kotoJumped(now time.Time) {
 	k := &l.koto
 	for _, s := range k.stops {
-		for _, r := range []*reading{&s.wait, &s.mode} {
-			if r.run != nil {
-				r.run.at = now
-			}
-			if !r.next.IsZero() {
-				r.next = now
-			}
-			if r.began.After(now) {
-				r.began = now
-			}
-		}
+		s.wait.jumped(now)
+		s.mode.jumped(now)
+	}
+	for _, r := range k.raisers {
+		r.wait.jumped(now)
 	}
 	for _, was := range []map[string]*showing{k.spaces, k.open} {
 		for _, s := range was {
@@ -524,6 +519,18 @@ func (l *Loop) kotoJumped(now time.Time) {
 		}
 	}
 	l.needsJumped(now)
+}
+
+func (r *reading) jumped(now time.Time) {
+	if r.run != nil {
+		r.run.at = now
+	}
+	if !r.next.IsZero() {
+		r.next = now
+	}
+	if r.began.After(now) {
+		r.began = now
+	}
 }
 
 // askKoto finds the signs that come with time, and starts the reads that are
@@ -543,7 +550,7 @@ func (l *Loop) askKoto(now time.Time) {
 				changed = true
 			}
 		}
-		if s.answered && s.moved(k, now) {
+		if s.answered && s.wait.moved(s.answer, k, now) {
 			s.wait.sign()
 		}
 		if s.moded && s.lapsed(k, now) {
@@ -553,27 +560,29 @@ func (l *Loop) askKoto(now time.Time) {
 			changed = true
 		}
 	}
+	changed = l.askRaisers(now) || changed
 	if changed {
 		l.publish()
 	}
 	if !l.kotoLate() {
 		l.startReads(now)
+		l.startRaisers(now)
 	}
 	l.askNeeds(now)
 }
 
-// moved says whether, since the last read of the wait began, a session it names
-// stopped, started or ended, or a time it waits for came.
-func (s *stop) moved(k *kotoState, now time.Time) bool {
-	for _, name := range s.answer.Names() {
+// moved says whether, since the last read of a wait began, a session its answer
+// names stopped, started or ended, or a time it waits for came.
+func (r *reading) moved(answer waits.Answer, k *kotoState, now time.Time) bool {
+	for _, name := range answer.Names() {
 		for _, session := range kotorun.AnchorSessions(name) {
-			if k.moved[session] > s.wait.moves {
+			if k.moved[session] > r.moves {
 				return true
 			}
 		}
 	}
-	return slices.ContainsFunc(s.answer.Due(), func(at time.Time) bool {
-		return at.After(s.wait.began) && !at.After(now)
+	return slices.ContainsFunc(answer.Due(), func(at time.Time) bool {
+		return at.After(r.began) && !at.After(now)
 	})
 }
 
@@ -805,18 +814,19 @@ func (l *Loop) kotoLooks() []kotoLook {
 // lookKoto looks at what looks name in koto's folder, and at the koto on the
 // search path when the one there was too old. No file is opened, and the folder
 // isn't listed.
-func (l *Loop) lookKoto(p *place, looks []kotoLook, koto Koto, tooOld bool) {
+func (l *Loop) lookKoto(p *place, looks []kotoLook, raisers []raiserLook, koto Koto, tooOld bool) {
 	for i := range looks {
 		look := &looks[i]
 		look.pointer = l.regular(filepath.Join(koto.anchored(look.id, 1), "ctx", "koto", "wait", "pointer"))
 		if look.logOf != "" {
-			look.log = l.regular(filepath.Join(koto.session(look.logOf), "koto-"+look.logOf+".state.jsonl"))
+			look.log = l.regular(koto.logFile(look.logOf))
 		}
 		for l.isFolder(koto.anchored(look.id, look.anchor+1)) {
 			look.anchor++
 		}
 		look.file = l.regular(koto.modeFile(look.id, look.anchor))
 	}
+	l.lookRaisers(raisers, koto)
 	var program fs.FileInfo
 	if tooOld {
 		program = koto.program()
@@ -829,6 +839,9 @@ func (l *Loop) lookKoto(p *place, looks []kotoLook, koto Koto, tooOld bool) {
 	}
 	for _, look := range looks {
 		look.stop.found(look)
+	}
+	for _, look := range raisers {
+		look.raiser.found(look)
 	}
 	if late {
 		l.publish()

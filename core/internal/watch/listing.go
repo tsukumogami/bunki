@@ -535,7 +535,9 @@ func (l *Loop) publish() {
 	l.placeHeld(put, &list)
 	put[store.ListKey] = list
 	l.followNeeds(parents)
+	l.followRaisers()
 	l.putNeeds(put)
+	l.putRaisers(put)
 
 	var drop []store.Key
 	for key := range l.put {
