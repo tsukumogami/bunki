@@ -134,6 +134,29 @@ func TestALastLineCutShortIsntDamage(t *testing.T) {
 	}
 }
 
+// A crash in the middle of the started line leaves a process nobody named. The
+// next line written ends the cut one, so from the second open on it's damage.
+func TestAStartedLineCutShort(t *testing.T) {
+	w := newWorld(t)
+	w.unlisted()
+	w.open()
+	s := w.start()
+	w.kill()
+	w.spoil(s.ID, func(lines [][]byte) [][]byte { // prepared, registered, starting
+		return append(lines[:3], []byte(`{"time":"2026-01-02T03:04:05Z","event":"sta`))
+	})
+	m := w.open()
+	wantState(t, only(t, m), Stopped, WhyUnknown)
+	wantRefusal(t, m.End(t.Context(), s.ID), ReasonProcessAlive)
+	m = w.restart()
+	wantState(t, only(t, m), Stopped, WhyDamaged)
+	wantRefusal(t, m.Resume(t.Context(), s.ID), ReasonProcessAlive)
+	if err := m.End(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantState(t, only(t, w.restart()), Finished, "")
+}
+
 // With the lines about the first message lost, a resume doesn't send it again.
 func TestAFirstMessageWhoseLinesAreLost(t *testing.T) {
 	w := newWorld(t)

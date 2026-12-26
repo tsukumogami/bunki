@@ -1087,7 +1087,7 @@ func (m *manager) idle(ctx context.Context, s *session, ending bool) error {
 	why := m.endLeft(ctx, s)
 	holds, err := m.Library.OwnHolds(ctx, m.copyID)
 	if unlisted(err) {
-		if why != "" && !(ending && why == WhyDamaged) {
+		if why != "" && (!ending || why != WhyDamaged) {
 			return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: why}
 		}
 		return nil

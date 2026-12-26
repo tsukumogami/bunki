@@ -179,6 +179,7 @@ func (h *history) apply(e entry) bool {
 	case eventRemoved:
 		h.removed = true
 		h.left, h.unknown = nil, false // no more is known of a process by now
+		// damaged stays: see skip.
 		return true
 	case eventStarting:
 		h.why, h.left, h.unknown, h.damaged = "", nil, true, false
