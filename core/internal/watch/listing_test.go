@@ -3,6 +3,8 @@ package watch
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -232,7 +234,7 @@ func TestRemovalEndsWithItsWorkspaceUnread(t *testing.T) {
 	}
 
 	// One niwa said it removed stays out, whatever can't be read, but an act
-	// on it finds a workspace unread until that workspace reads again.
+	// on it finds its own workspace unread until that one reads again.
 	c.niwa.set(func() { c.niwa.result = unread })
 	c.RemovalEnded("d-b", niwarun.Removed)
 	if _, found := c.ForAct(ctx, "d-b"); found != WorkspaceUnread {
@@ -241,7 +243,127 @@ func TestRemovalEndsWithItsWorkspaceUnread(t *testing.T) {
 	c.wantSessions("with the removed session's workspace unread", "d-a", "d-c")
 }
 
-// While niwa can't read a workspace, a session bunki doesn't know may be in it,
+// A session bunki has listed goes by its own workspace once it's gone: another
+// that can't be read says nothing of it. One bunki never listed may be in any.
+func TestAGoneSessionGoesByItsOwnWorkspace(t *testing.T) {
+	ctx := context.Background()
+	unread := func(root string, sessions ...string) tasks.SourceResult {
+		res := listed(sessions...)
+		res.Workspaces = append(res.Workspaces, tasks.Workspace{Root: root, State: tasks.WorkspaceMidRefresh})
+		return res
+	}
+	for name, end := range map[string]func(*clocked){
+		"niwa removed it":              func(c *clocked) { c.RemovalEnded("d-b", niwarun.Removed) },
+		"niwa may have removed it":     func(c *clocked) { c.RemovalEnded("d-b", niwarun.Unreadable) },
+		"niwa just stopped listing it": func(*clocked) {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newClocked(t, listed("/one:a", "/one:b", "/two:c"))
+			c.List(ctx)
+			look := func(when string, want Found) {
+				t.Helper()
+				if _, found := c.ForAct(ctx, "d-b"); found != want {
+					t.Errorf("%s, an act on it finds it %v, want %v", when, found, want)
+				}
+				if _, found := c.BySession(ctx, "s-b"); found != want {
+					t.Errorf("%s, a permission request of it finds it %v, want %v", when, found, want)
+				}
+			}
+			c.niwa.set(func() { c.niwa.result = unread("/two", "/one:a") })
+			end(c)
+			c.List(ctx)
+			for range 2 {
+				look("with another workspace unread", NotListed)
+			}
+			if _, found := c.ForAct(ctx, "d-never"); found != WorkspaceUnread {
+				t.Errorf("with a workspace unread, an act on a session never listed finds it %v, want a workspace unread", found)
+			}
+			c.niwa.set(func() { c.niwa.result = unread("/one", "/two:c") })
+			c.List(ctx)
+			look("with its own workspace unread", WorkspaceUnread)
+		})
+	}
+}
+
+// A workspace named with --workspace-root that bunki-core can't use counts as
+// one bunki is held to while niwa says it can't read it either: its .niwa folder
+// is set aside in a refresh, or the folder can't be searched. A named folder niwa
+// says nothing of is still only a mistake.
+func TestNamedWorkspaceUnread(t *testing.T) {
+	ctx := context.Background()
+	for _, at := range []struct {
+		state string
+		spoil func(t *testing.T, root string)
+	}{
+		{tasks.WorkspaceMidRefresh, func(t *testing.T, root string) {
+			if err := os.Rename(filepath.Join(root, ".niwa"), filepath.Join(root, ".niwa.prev")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{tasks.WorkspaceRootUnreadable, func(t *testing.T, root string) {
+			if os.Geteuid() == 0 {
+				t.Skip("root can search any folder")
+			}
+			if err := os.Chmod(root, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
+		}},
+	} {
+		t.Run(at.state, func(t *testing.T) {
+			root, mistyped := workspace(t), t.TempDir()
+			for _, first := range []bool{false, true} {
+				c := newClocked(t, listed(root+":a"), root, mistyped)
+				if !first {
+					c.List(ctx)
+					if _, found := c.ForAct(ctx, "d-z"); found != NotListed {
+						t.Errorf("with a mistyped root and the other read, an unknown session is %v, want not listed", found)
+					}
+					at.spoil(t, root)
+				}
+				why := tasks.Problem{Subject: root, Error: "niwa can't read it", Workspace: true}
+				c.niwa.set(func() {
+					c.niwa.result = tasks.SourceResult{Mode: tasks.ModeListing, Problems: []tasks.Problem{why},
+						Workspaces: []tasks.Workspace{{Root: root, State: at.state}}}
+				})
+				c.List(ctx)
+				if _, found := c.ForAct(ctx, "d-z"); found != WorkspaceUnread {
+					t.Errorf("first listing %v: an unknown session is %v, want a workspace unread", first, found)
+				}
+				if !first {
+					if _, found := c.ForAct(ctx, "d-a"); found != Listed {
+						t.Errorf("a session listed before is %v, want still listed", found)
+					}
+					c.wantSessions("with the named workspace unread", "d-a")
+				}
+				var said []string
+				for _, p := range c.listEntry().Problems {
+					if p.Subject == root {
+						said = append(said, p.Error)
+					}
+				}
+				if !slices.Equal(said, []string{why.Error}) {
+					t.Errorf("first listing %v: the list says %q of the workspace, want niwa's state alone", first, said)
+				}
+				if n := len(c.listEntry().Problems); n != 2 {
+					t.Errorf("first listing %v: the list has %d problems, want the mistyped root's too", first, n)
+				}
+			}
+		})
+	}
+}
+
+// A mistyped root doesn't make a workspace nobody named count.
+func TestMistypedRootWithAnotherWorkspaceUnread(t *testing.T) {
+	c := newClocked(t, tasks.SourceResult{Mode: tasks.ModeListing, Workspaces: []tasks.Workspace{
+		{Root: "/other", State: tasks.WorkspaceMidRefresh},
+	}}, t.TempDir())
+	if _, found := c.ForAct(context.Background(), "d-z"); found != NotListed {
+		t.Errorf("an unknown session is %v, want not listed", found)
+	}
+}
+
+// While niwa can't read a workspace, a session bunki never listed may be in it,
 // so nobody says it isn't listed. A workspace bunki isn't held to doesn't count:
 // bunki would never list its sessions.
 func TestUnknownSessionWithAWorkspaceUnread(t *testing.T) {

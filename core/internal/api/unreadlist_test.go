@@ -138,13 +138,15 @@ var unreadStates = []string{tasks.WorkspaceRootUnreadable, tasks.WorkspaceMidRef
 
 // While niwa can't read a workspace, an act on a session bunki doesn't know gets
 // 503 too and has done nothing, whether an earlier listing read the workspace
-// or this is the first. Once every workspace is read it gets 404.
+// or this is the first. Another workspace that reads fine changes nothing. Once
+// every workspace is read it gets 404.
 func TestAnActWithAWorkspaceUnread(t *testing.T) {
 	for _, state := range unreadStates {
 		for _, act := range unreadActs {
 			t.Run(state+", "+act.name, func(t *testing.T) {
 				for _, first := range []bool{true, false} {
 					s := newUnreadStage(t, "a")
+					s.n.setBeside(tasks.WorkspaceOK)
 					post := func() *httptest.ResponseRecorder {
 						return send(t, s.srv.Handler(), "POST", act.path, act.body, acting)
 					}
@@ -190,6 +192,40 @@ func TestAConversationReadWithAWorkspaceUnread(t *testing.T) {
 				wantNoSuchSession(t, read("d-b"))
 			})
 		}
+	}
+}
+
+// A session that was removed gets 404 while another workspace can't be read, and
+// 503 while its own can't. One bunki never listed gets 503 for either.
+func TestARemovedSessionGoesByItsOwnWorkspace(t *testing.T) {
+	for _, state := range unreadStates {
+		t.Run(state, func(t *testing.T) {
+			s := newUnreadStage(t, "a", "b")
+			h := s.srv.Handler()
+			list := func() { <-serve(context.Background(), h, "/api/tasks") }
+			list()
+			if rec := send(t, h, "POST", "/api/tasks/d-b/remove", `{}`, acting); rec.Code != 200 {
+				t.Fatalf("the removal got %d %s", rec.Code, rec.Body)
+			}
+			ask := func(id string, want func(*testing.T, *httptest.ResponseRecorder)) {
+				t.Helper()
+				want(t, get(t, h, "GET", "/api/tasks/"+id+"/conversation", nil))
+				want(t, send(t, h, "POST", "/api/tasks/"+id+"/messages", `{"text":"go on","mode":"now"}`, acting))
+			}
+			s.n.setBeside(state)
+			for range 2 {
+				list()
+				ask("d-b", wantNoSuchSession)
+				ask("d-never", wantUnread)
+			}
+			s.n.setBeside(tasks.WorkspaceOK)
+			s.n.setState(state)
+			list()
+			ask("d-b", wantUnread)
+			s.n.setState("")
+			list()
+			ask("d-b", wantNoSuchSession)
+		})
 	}
 }
 

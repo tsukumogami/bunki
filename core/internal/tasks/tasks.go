@@ -8,6 +8,7 @@ import (
 	"context"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -156,11 +157,16 @@ type Roots struct {
 	// every registered workspace and the fallback has nothing to read.
 	Named bool
 
-	// Usable are the named roots that exist and hold a .niwa directory.
+	// Usable are the named roots that exist and hold a .niwa directory, and,
+	// after Counting, the ones niwa lists though it can't read them.
 	Usable []Root
 
 	// Problems name each root that isn't usable.
 	Problems []Problem
+
+	// unusable are the absolute named roots that aren't usable. Resolved is
+	// empty for one whose symlinks can't be followed.
+	unusable []Root
 }
 
 // ResolveRoots checks each named root through fsread: it must be absolute,
@@ -178,11 +184,13 @@ func ResolveRoots(named []string) Roots {
 		resolved, err := fsread.Resolve(p)
 		if err != nil {
 			rs.Problems = append(rs.Problems, Problem{Subject: p, Error: "this workspace root is unreadable: " + err.Error(), Workspace: true})
+			rs.unusable = append(rs.unusable, Root{Path: p})
 			continue
 		}
 		info, err := fsread.Stat(filepath.Join(resolved, ".niwa"))
 		if err != nil || !info.IsDir() {
 			rs.Problems = append(rs.Problems, Problem{Subject: p, Error: "this isn't a niwa workspace root: it has no .niwa directory", Workspace: true})
+			rs.unusable = append(rs.unusable, Root{Path: p, Resolved: resolved})
 			continue
 		}
 		if seen[resolved] {
@@ -194,16 +202,34 @@ func ResolveRoots(named []string) Roots {
 	return rs
 }
 
+// Counting is rs with each named root that bunki can't use, but that niwa lists
+// as a workspace it can't read either, among the usable ones: it's a workspace
+// all the same, set aside in a refresh, say. niwa's state then says what's wrong
+// with it, so its own problem goes. A root niwa doesn't list so stays a mistake.
+func (rs Roots) Counting(workspaces []Workspace) Roots {
+	out := Roots{Named: rs.Named, Usable: slices.Clone(rs.Usable), Problems: slices.Clone(rs.Problems)}
+	for _, r := range rs.unusable {
+		if !slices.ContainsFunc(workspaces, func(w Workspace) bool { return w.Unread() && r.is(filepath.Clean(w.Root)) }) {
+			out.unusable = append(out.unusable, r)
+			continue
+		}
+		out.Usable = append(out.Usable, r)
+		out.Problems = slices.DeleteFunc(out.Problems, func(p Problem) bool { return p.Subject == r.Path })
+	}
+	return out
+}
+
+// is reports whether path, cleaned, is the root by its named or its resolved
+// form.
+func (r Root) is(path string) bool {
+	return path == r.Path || path == r.Resolved
+}
+
 // Includes reports whether path is one of the usable roots, by its named or
 // its resolved form.
 func (rs Roots) Includes(path string) bool {
 	p := filepath.Clean(path)
-	for _, r := range rs.Usable {
-		if p == r.Path || p == r.Resolved {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(rs.Usable, func(r Root) bool { return r.is(p) })
 }
 
 // Task is one list entry plus the session it currently points at.

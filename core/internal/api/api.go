@@ -553,9 +553,9 @@ const noSuchSession = "no session with that id is listed"
 // removal or an answer to a request. One bunki already knows is found at once,
 // so a niwa that doesn't answer holds up none of them; one it doesn't know has
 // one fresh listing first, and so has one niwa may have removed. It answers
-// itself when it finds none: 404 when every workspace was read and the session
-// isn't listed, and listUnread's 503 when the listing or one of its workspaces
-// couldn't be, or the request ended first.
+// itself when it finds none: 404 when the session isn't listed and every
+// workspace it may be in was read (watch.WorkspaceUnread), and listUnread's 503
+// when the listing or one of those couldn't be, or the request ended first.
 // Callers do nothing for the session before this, so on that 503 the page tells
 // the person their message wasn't sent.
 func (s *Server) findToAct(w http.ResponseWriter, r *http.Request) (tasks.Task, bool) {
@@ -796,7 +796,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if read.MayLack() {
+	if s.watch.MayLack(read, id) {
 		listUnread(w)
 		return
 	}
