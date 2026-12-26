@@ -84,7 +84,7 @@ func TestEndToEnd(t *testing.T) {
 
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -352,19 +352,8 @@ func TestEndToEnd(t *testing.T) {
 	// session, and bunki drops its card.
 	t.Run("hook on SIGTERM", func(t *testing.T) {
 		c := fixture.Client{Base: base, Origin: origin, Credential: cred}
-		pointer, err := os.ReadFile(filepath.Join(l.DataDir(), "hook-path"))
-		if err != nil {
+		if err := checkHookPath(l.DataDir(), bin); err != nil {
 			t.Fatal(err)
-		}
-		want, err := filepath.EvalSymlinks(bin)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want, err = filepath.Abs(want); err != nil {
-			t.Fatal(err)
-		}
-		if string(pointer) != want {
-			t.Fatalf("hook-path names %q, want the running bunki-core %q", pointer, want)
 		}
 		hook := exec.Command(bin, "hook")
 		hook.Dir = l.DataDir()
@@ -826,7 +815,7 @@ func TestEndToEndWait(t *testing.T) {
 		"KOTO_SESSION_E2E_CANARY=must-not-reach-koto",
 		"KOTO_SESSION_BACKEND=cloud",
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -1046,7 +1035,7 @@ func TestEndToEndMode(t *testing.T) {
 		"KOTO_SESSION_E2E_CANARY=must-not-reach-koto",
 		"KOTO_SESSION_BACKEND=cloud",
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -1183,7 +1172,7 @@ func TestEndToEndPresenceLease(t *testing.T) {
 		"KOTO_ANCHOR=anchor-11111111-2222-4333-8444-555555555555",
 		"KOTO_SESSION_ID=some-other-session",
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -1375,7 +1364,7 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 
 	cmd := exec.Command(bin, "--port", "0", "--data-dir", filepath.Join(l.Root, "data"), "--exit-with-stdin")
 	cmd.Env = []string{"HOME=" + l.Home, "CLAUDE_CONFIG_DIR=" + l.ClaudeHome, "PATH=" + l.NiwaDir}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -1518,6 +1507,35 @@ func TestStopTimeoutMatchesDesktop(t *testing.T) {
 	}
 }
 
+// checkHookPath checks that hook-path in dataDir names bin, the running
+// bunki-core, by an absolute path. Both are resolved first: on macOS
+// os.Executable, which hook-path comes from, keeps the symlinks in the path
+// the program was started by, and on Linux it doesn't.
+func checkHookPath(dataDir, bin string) error {
+	pointer, err := os.ReadFile(filepath.Join(dataDir, "hook-path"))
+	if err != nil {
+		return err
+	}
+	want, err := filepath.EvalSymlinks(bin)
+	if err != nil {
+		return err
+	}
+	if want, err = filepath.Abs(want); err != nil {
+		return err
+	}
+	if !filepath.IsAbs(string(pointer)) {
+		return fmt.Errorf("hook-path names %q, want the absolute path of the running bunki-core %q", pointer, want)
+	}
+	got, err := filepath.EvalSymlinks(string(pointer))
+	if err != nil {
+		return fmt.Errorf("hook-path names %q, want the running bunki-core %q: %w", pointer, want, err)
+	}
+	if got != want {
+		return fmt.Errorf("hook-path names %q, want the running bunki-core %q", pointer, want)
+	}
+	return nil
+}
+
 // startCore starts bin on l with --exit-with-stdin in a process group of its
 // own, which the test's cleanup kills, and returns its stdin, a client
 // holding its credential, the command and its standard error.
@@ -1525,7 +1543,7 @@ func startCore(t *testing.T, bin string, l fixture.Layout) (io.WriteCloser, fixt
 	t.Helper()
 	cmd := exec.Command(bin, "--port", "0", "--data-dir", filepath.Join(l.Root, "data"), "--exit-with-stdin")
 	cmd.Env = []string{"HOME=" + l.Home, "CLAUDE_CONFIG_DIR=" + l.ClaudeHome, "PATH=" + l.NiwaDir}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)

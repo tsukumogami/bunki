@@ -405,7 +405,8 @@ const (
 const unnamedTool = "an unnamed tool"
 
 // ActResult is the answer to an acting request. Sentence is bunki's own,
-// chosen by Reason; Detail is niwa's explanation, shown as plain text.
+// chosen by Reason; Detail is niwa's explanation, shown as plain text,
+// and empty for the words refusal.Unsure names.
 // RequestDeclined is set when a delivered message ended the permission
 // request bunki held for the task, as declined.
 type ActResult struct {
@@ -618,7 +619,7 @@ func actResult(a niwarun.Answer) ActResult {
 		res.Result = resultRefused
 		res.Reason = a.Reason
 		res.Sentence = refusal.Sentence(a.Reason)
-		res.Detail = a.Detail
+		res.Detail = refusal.Detail(a.Reason, a.Detail)
 	default:
 		res.Result = resultUnreadable
 		res.Sentence = UnreadableSentence

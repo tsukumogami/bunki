@@ -297,7 +297,7 @@ const views: [string, ReactElement][] = [
   ["the home view, no sessions", <Home list={empty} rail={railFor(empty)} onSelect={noop} onNew={noop} />],
   ["the home view, sessions waiting", <Home list={list} rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} onNew={noop} />],
   ["the home view, nothing waiting", <Home list={working} rail={railFor(working)} onSelect={noop} onNew={noop} />],
-  ["the home view, connection lost", <Home list={list} rail={railFor(list, { lost: true })} lost={true} onSelect={noop} onNew={noop} />],
+  ["the home view, connection lost", <Home list={list} rail={railFor(list, { lost: true })} onSelect={noop} onNew={noop} />],
   ["the list, loading", <TaskList list={null} rail={railFor(null)} selected={null} failed={false} onSelect={noop} />],
   ["the list, empty", <TaskList list={empty} rail={railFor(empty)} selected={null} failed={false} onSelect={noop} />],
   ["the list, filled", <TaskList list={list} rail={railFor(list)} selected="dispatch-0" failed={false} onSelect={noop} fetchFn={noFetch} />],
