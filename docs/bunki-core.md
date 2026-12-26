@@ -70,7 +70,10 @@ sent right away when the messages on their way to the session would come to
 more than 1 MiB.
 
 Every refusal reads as a sentence for niwa's reason word, with niwa's own
-detail under it. Once niwa says a session can't take messages any more (it no
+detail under it. When niwa says it started a copy of the session instead of
+continuing it, there's no detail: the sentence says bunki can't tell whether
+your message arrived, and to look at the conversation before sending it again.
+Once niwa says a session can't take messages any more (it no
 longer knows the session, or its harness entry, instance or conversation
 record is gone), the page stops offering to send to it until niwa lists it
 under another session id, as after a resume in a terminal, or bunki restarts.

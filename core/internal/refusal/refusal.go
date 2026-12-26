@@ -34,7 +34,7 @@ var sentences = map[string]string{
 	"build-forks":      "The installed harness is too old for niwa to continue this session.",
 
 	// niwa retask, when niwa took what the wake started for a copy of the
-	// session. Unsure names these three too.
+	// session. Unsure names these three too. copy-kept came with v0.71.0.
 	"copy-left":    "niwa couldn't confirm that this session took your message, so bunki can't tell whether it arrived. Look at the conversation before sending it again.",
 	"copy-started": "niwa reported that a copy of this session started and was removed, so bunki can't tell whether your message arrived. Look at the conversation before sending it again.",
 	"copy-kept":    "niwa reported that it stopped a copy of this session and kept its files, so bunki can't tell whether your message arrived. Look at the conversation before sending it again.",

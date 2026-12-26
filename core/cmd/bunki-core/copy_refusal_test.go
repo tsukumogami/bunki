@@ -55,7 +55,8 @@ func copyRefusal(t *testing.T, reason, detail string) string {
 }
 
 // A message sent now that niwa refuses with one of the copy words is
-// answered with that word's sentence, and none of niwa's detail.
+// answered with that word's sentence and none of niwa's detail, and isn't sent
+// again.
 func TestCopyRefusalOfAMessageSentNow(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
@@ -73,6 +74,9 @@ func TestCopyRefusalOfAMessageSentNow(t *testing.T) {
 		if d, _ := got["detail"].(string); d != "" {
 			t.Errorf("%s: niwa's detail is shown: %q", c.word, d)
 		}
+	}
+	if n := len(retasks(t, l)); n != len(copyRefusals) {
+		t.Errorf("niwa was asked %d times for %d messages", n, len(copyRefusals))
 	}
 }
 
