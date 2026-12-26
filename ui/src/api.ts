@@ -318,14 +318,13 @@ export function withCredential(fetchFn: Fetch, credential: string): Fetch {
 export interface CredentialStore {
   get(): string | null;
   set(credential: string): void;
-  clear(): void;
 }
 
 export const CREDENTIAL_KEY = "bunki.credential";
 
 // storedCredentials keeps the credential in storage, such as localStorage.
 // Storage that throws (blocked, full) acts as empty.
-export function storedCredentials(storage: Pick<Storage, "getItem" | "setItem" | "removeItem">): CredentialStore {
+export function storedCredentials(storage: Pick<Storage, "getItem" | "setItem">): CredentialStore {
   return {
     get() {
       try {
@@ -339,13 +338,6 @@ export function storedCredentials(storage: Pick<Storage, "getItem" | "setItem" |
         storage.setItem(CREDENTIAL_KEY, credential);
       } catch {
         // The page still works this load; a reload needs the link again.
-      }
-    },
-    clear() {
-      try {
-        storage.removeItem(CREDENTIAL_KEY);
-      } catch {
-        // Nothing to clear.
       }
     },
   };
@@ -384,11 +376,6 @@ export async function startSession(fetchFn: Fetch, store: CredentialStore, code:
     const r = await getTasks(withCredential(fetchFn, stored));
     if (r.ok) {
       return { ok: true, credential: stored };
-    }
-    // Cleared only while it's still the stored one: another window of the
-    // app may have stored a newer one meanwhile.
-    if (r.reason === "refused" && store.get() === stored) {
-      store.clear();
     }
   }
   return { ok: false, reason: exchanged.reason };
