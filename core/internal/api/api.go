@@ -225,6 +225,9 @@ type Server struct {
 	store  *store.Store
 	status watch.Status
 
+	// feeds are the open streams that tell pages of changes (feed.go).
+	feeds feeds
+
 	// now is the clock a listing's age is told by; time.Now unless a test
 	// sets it.
 	now func() time.Time
@@ -252,6 +255,7 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		lookAt:        fsread.Stat,
 		now:           time.Now,
 		store:         store.New(),
+		feeds:         newFeeds(),
 	}
 	s.watch = watch.New(watch.Config{
 		Roots: roots,
@@ -285,8 +289,9 @@ func (s *Server) SetStatus(st watch.Status) {
 // of theirs running. A start's dispatch and a send's retask run apart from the
 // request's cancellation, so a page that goes away doesn't cut them short;
 // StopRuns gives them a grace period when the server stops and then ends them.
-// Shutdown closes at once every connection that hasn't sent a request,
-// which it would otherwise wait on past ShutdownLimit (see unusedConns).
+// A feed (feed.go) lasts past the limits on reading and writing, until ctx ends.
+// Shutdown closes at once every connection that hasn't sent a request, which it
+// would otherwise wait on past ShutdownLimit (see unusedConns).
 func (s *Server) HTTPServer(ctx context.Context) *http.Server {
 	s.life = ctx
 	s.watch.SetLife(ctx)
@@ -334,6 +339,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/makes/{id}/retry", s.retryMake)
 	mux.HandleFunc("DELETE /api/makes/{id}", s.dismissMake)
 	mux.HandleFunc("POST /api/presence", s.presenceWord)
+	mux.HandleFunc("POST /api/feed", s.openFeed)
+	mux.HandleFunc("PUT /api/feed/{feed}/interest", s.feedInterest)
+	mux.HandleFunc("POST /api/refresh", s.refresh)
 	return s.guarded(mux)
 }
 
@@ -846,8 +854,8 @@ func (s *Server) Watch(ctx context.Context) {
 // Store is where the watch loop puts what it finds.
 func (s *Server) Store() *store.Store { return s.store }
 
-// Show tells the watch loop what all windows show, which says whose
-// conversations and closing messages it reads, and whose waits and modes.
+// Show tells the watch loop what windows show, for a caller in bunki-core that
+// reads the store itself. A page tells it through its feed (feed.go).
 func (s *Server) Show(in store.Interest) { s.watch.Show(in) }
 
 // readTalk reads a session's conversation for the watch loop, as the

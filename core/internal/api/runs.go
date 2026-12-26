@@ -49,10 +49,11 @@ const CleaningLine = "bunki-core: waiting for niwa to clean up"
 // at most MakeGrace later, sooner once niwa's output ends. The run then waits
 // for niwa itself, which SIGKILL has ended, and at most niwarun.KillWait more
 // for the output, and the make's record is written back as cut off before the
-// data directory is closed. It's a budget: core/cmd/bunki-core/main.go
-// bounds only the server's drain and the wait for the task-list and lineage
-// reads with it, and the end-to-end test and the sentinel check the whole
-// stop against it. The desktop app waits longer than this for bunki-core to
+// data directory is closed. A feed ends as the stop begins, and with it a write
+// to a reader that takes nothing, so the drain waits for none. It's a budget:
+// core/cmd/bunki-core/main.go bounds only the server's drain and the wait for the
+// task-list and lineage reads with it, and the end-to-end test and the sentinel
+// check the whole stop against it. The desktop app waits longer than this for bunki-core to
 // exit before killing it (STOP_TIMEOUT_MS in desktop/src/main/core.ts, copied
 // as stopTimeout in core/cmd/bunki-core/e2e_test.go), and all of it fits
 // inside the 5 seconds a quit has to end every bunki process; change them
