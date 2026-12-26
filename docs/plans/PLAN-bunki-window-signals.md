@@ -22,8 +22,9 @@ Active
 ## Scope Summary
 
 A question raised for the person, a wait, a session's mode and a workflow's step reach
-bunki's window within two seconds of the command that changed them on this computer, and a
-quiet window starts neither koto nor niwa. bunki first takes niwa's runs off the clock.
+bunki's window within two seconds of when the change can be read on this computer ("Readable
+here" in the PRD; a question's upload to a shared store comes before that and isn't counted), and
+a quiet window starts neither koto nor niwa. bunki first takes niwa's runs off the clock.
 koto then leaves a line for each change, bunki follows the lines and asks koto only about
 the tree or conversation a line is about, and the window says when part of it may be out of
 date.
@@ -32,7 +33,7 @@ What a person can see at the end, and what brings it:
 
 | What they see, for what happens on this computer | Requirements | Steps |
 |--------------------------------------------------|--------------|-------|
-| A question raised from a session shows under "Waiting on you" within two seconds, and one settled from a terminal leaves within two seconds | R1, R5, R9, R17, R18, R26, R28 | 2 and 3; 4 for a question's details; measured to the page in 5 |
+| A question raised from a session shows under "Waiting on you" within two seconds of being readable here, and one settled from a terminal leaves within two seconds of that being readable here | R1, R5, R9, R17, R18, R26, R28 | 2 and 3; 4 for a question's details; measured to the page in 5 |
 | In ten minutes on a workspace of twenty sessions, some stopped and waiting, with nothing changing, bunki starts no koto and no niwa at all, for questions, waits, mode or steps | R7, R8, R10, R21, R25 | 1 for niwa; 3 and 5 for koto |
 | With the source of the lines stopped, the window says which part may be out of date, and it catches up without a restart when the source is back | R11 to R15 | 3 notices and catches up; 4 says it |
 
@@ -268,16 +269,19 @@ step 2 in a koto that can be tested against.
 - [ ] A CI job runs `TestLinesRealKoto` with a released koto that leaves lines, and fails when the
   test is skipped. When no such koto is released yet, the pull request says so and step 5 adds the
   job.
-- [ ] With the koto of step 2 in a throwaway home, the time from the command's return to the
-  record's commit is measured and written in the pull request with koto's own share of it, for a
-  tree with one open question and for one with 40, in a store of at least 1,000 sessions. It's
-  within 2 seconds when koto's read takes up to 1.
+- [ ] With the koto of step 2 in a throwaway home, the time from when a question is readable here to
+  the record's commit is measured and written in the pull request with koto's own share of it, for
+  a tree with one open question and for one with 40, in a store of at least 1,000 sessions. It's
+  within 2 seconds when koto's read takes up to 1. With a store koto shares with other computers,
+  ten raises are measured in two stretches, written side by side: from the start of the raise until
+  the question is readable here, which has no bound, and from there to the record's commit. Until
+  the first is known, the pull request doesn't call the 2 seconds met.
 
 **Check**: Run `go test -count=1 -run '^TestLines' -v ./core/internal/watch
 ./core/internal/kotolines` and look for a passing subtest for each criterion above. Then run the
 same package's test against a real koto, `TestLinesRealKoto`, with `BUNKI_TEST_KOTO` naming the
-koto of step 2, and read the two measured times it prints. Without the variable it says it's
-skipped, which doesn't count.
+koto of step 2, and read the measured times it prints. Without the variable it says it's
+skipped, which doesn't count. Time the ten raises with a shared store by hand if the test can't.
 
 **Dependencies**: Step 1, Step 2
 
@@ -360,16 +364,18 @@ page's own polling.
   while bunki hears and while it doesn't. While it hears, a questions or steps read that fails is
   tried again with no line, no later than the record's timers would try it, until one succeeds,
   which clears it. An ask's second look and its 5-minute retry still happen.
-- [ ] With the released koto and niwa in a throwaway home, the time from a command's return to the
-  card on the page is measured for a question raised, passed up, answered, settled, withdrawn and
-  passed on, its place in the count included; for a wait declared, cleared, ended by another
+- [ ] With the released koto and niwa in a throwaway home, the time from when a change is readable
+  here to when the page shows it is measured for a question raised, passed up, answered, settled,
+  withdrawn and passed on, its place in the count included; for a wait declared, cleared, ended by another
   session finishing and ended by an answered question; for the wait of a question's raiser, set
   and cleared; for a mode set with koto; and for a workflow started and one moved to another step.
   It's within 2 seconds when koto's read takes up to 1, and otherwise within 1 second plus that
   read. The questions are measured with one open question and with 40, in a store of at least
   1,000 sessions, once with the window minimised, where the notification is sent too, and once
   from a session started in a terminal. That session's changes with no line show within 70 seconds
-  plus koto's read.
+  plus koto's read. The ten raises of step 3 with a shared store are measured again, in the same two
+  stretches, the second now to the card on the page. Until the first is known, the pull request
+  doesn't call the 2 seconds met.
 - [ ] A CI job runs `TestLinesRealKoto` with the released koto and fails when the test is skipped,
   if step 3 couldn't add it yet.
 - [ ] `docs/prds/PRD-window-needs.md` (R12, R19) and `docs/prds/PRD-bunki-workflow-step-line.md`

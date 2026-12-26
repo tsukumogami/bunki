@@ -679,8 +679,13 @@ steps once.
 
 ### The two seconds
 
+They count from when a change can be read on this computer ("Readable here" in the PRD). With a
+store koto shares with other computers, koto uploads a question before it writes it here, so that
+upload comes before the two seconds and isn't in them.
+
 | Part of the way | Time |
 |-----------------|------|
+| before the two seconds: a question's upload to a shared store | not measured |
 | from the line to the look | up to 0.25 s |
 | koto's read of the tree | see below |
 | from the answer to the card | not measured |
@@ -693,8 +698,10 @@ size of the store costs, and the number of questions hardly does.
 **The whole way, from the line to the card in the window, isn't measured, and until it is
 the two seconds are open.** The step that follows the lines measures it to the record, and
 the one that stops the timers to the card, each with a tree of 40 open questions as well.
-If it doesn't fit, the read and the way from the record to the page are what can get
-smaller.
+Both also time ten raises with a shared store, from the start of the raise until the question can
+be read here and from there on, and write the two down side by side. Nothing is called met on the
+two seconds until the upload's figure is known too. If the way from the line to the card doesn't
+fit, the read and the way from the record to the page are what can get smaller.
 
 ## Implementation Approach
 
@@ -762,8 +769,8 @@ themselves, so this adds no power.
 
 ### Positive
 
-- A question or a step is meant to show within two seconds with a quick koto, which is still to
-  be measured, and a quiet window starts no program at all.
+- A question or a step is meant to show within two seconds of when it can be read here, with a
+  quick koto, which is still to be measured, and a quiet window starts no program at all.
 - One stat a tick covers every session, however many there are.
 - niwa's runs go off the clock without waiting for anyone.
 - With an older koto bunki is as good as today, and says why it isn't better.

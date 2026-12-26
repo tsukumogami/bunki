@@ -8,9 +8,10 @@ problem: |
   computer works for nothing when nothing does.
 goals: |
   A person sees a question, a wait, a mode change or a workflow step in the
-  window within two seconds of it happening. A window left open over quiet
-  sessions starts no program to look for them. When bunki can't hear about
-  changes any more, the window says so, and it comes right by itself.
+  window within two seconds of the moment it can be read on this computer. A
+  window left open over quiet sessions starts no program to look for them. When
+  bunki can't hear about changes any more, the window says so, and it comes right
+  by itself.
 motivating_context: |
   The work on one record of what the window shows takes the page's own timers
   away and leaves two in bunki-core, for questions and workflow steps, because
@@ -129,6 +130,13 @@ Words used below:
   no window open bunki reads none of the four kinds, as today.
 - **On this computer**: made by a command that ran on the computer bunki runs on.
   R1 to R4 are about these changes only.
+- **Readable here**: a change is readable here from the moment it can be read on this computer. The
+  2 seconds of R1 to R5 count from that moment. With a store koto shares with other computers, koto
+  uploads a question, and what's stored with it, first and only then writes it on this computer, so
+  nobody can read it here before that. The upload comes before the 2 seconds and isn't in them.
+  Other changes, such as steps, modes and links, are written here first and uploaded after. This
+  says what is counted and isn't a looser goal: the upload's own time is measured and written down
+  beside the 2 seconds (AC1), and nothing is called met on the 2 seconds until that figure is known.
 - **The record**: the one record of what the window shows, which bunki-core is
   being given in work of its own (tsukumogami/bunki#300). Its plan has
   it follow waits and modes by looking at files, and ask for questions and steps
@@ -141,10 +149,10 @@ Words used below:
 
 - **R1. Questions show and leave at once.** A question raised for the person on
   this computer, or passed up to them, shows under "Waiting on you" within 2
-  seconds of the command that did it returning. One that is answered, settled,
-  withdrawn or passed on leaves, and the count follows, within the same time.
+  seconds of being readable here. One that is answered, settled, withdrawn or
+  passed on leaves, and the count follows, within the same time.
 - **R2. Waits.** The line under a stopped session follows a wait that's declared,
-  cleared or ended within 2 seconds of the command returning. That holds when a
+  cleared or ended within 2 seconds of that being readable here. That holds when a
   wait ends because another session finished or a question was answered. The wait of
   the session that raised a shown question is followed in the same way.
 - **R3. Mode.** When a session's mode changes, what the window says under it
@@ -152,7 +160,7 @@ Words used below:
   none, it follows niwa's record within the 5 seconds of R25.
 - **R4. Steps.** The workflow steps of an open conversation follow every workflow
   koto runs in that session's folder, one just started included, within 2
-  seconds of the command returning.
+  seconds of the change being readable here.
 - **R5. The two seconds, a slow koto and a busy session.** R1 to R4 hold while bunki is hearing
   and koto answers the read a change needs within 1 second. When koto takes longer, the change
   takes at most 1 second plus that read, and plus what's left of a read of the same thing that was
@@ -309,9 +317,9 @@ The shape of what R17 and R18 ask is agreed in
   such a move.
 - **R28. A question's details come in behind it.** koto writes a question first and
   its content after, so the question shows at once, with no error, and R1's 2
-  seconds count from the first of the two lines. While content that was announced
-  isn't there yet, the card may say that details are coming, for 5 seconds at most.
-  After that it shows the question without them, since some never come. Details
+  seconds count from when the question itself is readable here, not its content.
+  While content that was announced isn't there yet, the card may say that details
+  are coming, for 5 seconds at most. After that it shows the question without them, since some never come. Details
   that come later still are filled in.
 
 ## Acceptance Criteria
@@ -327,14 +335,17 @@ one records how long the read took.
 
 - [ ] AC1 (R1). With a released koto that leaves lines, in a throwaway home: a
   question raised for the person, and one passed up to them, each show within the
-  timed bound of the command returning. One answered, one settled, one withdrawn
+  timed bound of being readable here. One answered, one settled, one withdrawn
   and one passed on to somebody else each leave the list and the count within the
-  same bound. The time is taken from the command's return to the card on the page, once
-  with a tree that holds one open question and once with one that holds 40, in a
-  store of at least 1,000 sessions. The same holds with the window minimised, and
-  the notification is sent.
+  same bound. The time is taken from when the change is readable here to the card on
+  the page, once with a tree that holds one open question and once with one that
+  holds 40, in a store of at least 1,000 sessions. The same holds with the window
+  minimised, and the notification is sent. With a store koto shares with other
+  computers, ten raises are timed in two stretches, written down side by side: from
+  the start of the raise until the question is readable here, which has no bound, and
+  from there until bunki shows it.
 - [ ] AC2 (R2, R3, R4). With the same koto, each of these shows within the timed
-  bound of the command returning: a wait declared and one cleared on a stopped session;
+  bound of being readable here: a wait declared and one cleared on a stopped session;
   the end of a wait on another session, when that session finishes; the end of a
   wait on a question, when it's answered; the wait of a shown question's raiser,
   set and cleared; a mode set with koto on a stopped session with nothing armed; a
@@ -528,7 +539,9 @@ one records how long the read took.
 - **Two seconds is promised only while koto answers quickly.** A line tells bunki
   when to read and can't make the read faster. Putting the question itself in the
   line would have avoided the read, but would make a second copy of a record that
-  koto works out from several sessions each time it's asked.
+  koto works out from several sessions each time it's asked. The two seconds count
+  from when a change is readable here, since bunki can't show it sooner. A question's
+  upload to a shared store comes before that, and how long it takes isn't known yet.
 - **The first change at once, the rest gathered.** A working session can change
   many times a minute. Reading at every change would keep koto running without
   pause, and always waiting a little to gather would take that time from every
