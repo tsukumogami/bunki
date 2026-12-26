@@ -289,7 +289,7 @@ input is under 300 seconds old. The page sends its state to bunki-core with
 `POST /api/presence`, carrying its workspace root, the open task's id (or
 none) and one of three states: `present`, `away` (focus lost or idle) or
 `left` (a deliberate leave). A fourth, `open`, isn't about the lease (see Key
-Interfaces). It sends on every change of state or session,
+Interfaces). The page sends its word on every change of state or session,
 and again every 10 seconds while `present`. A `setTimeout` set for the
 moment the last input turns 300 seconds old sends `away` then.
 
