@@ -20,6 +20,7 @@ function appWith(core) {
   );
   return {
     did,
+    openAgain: () => quit.showCleaning(),
     /** Asks the app to quit, and returns whether the quit was held back. */
     ask() {
       let held = false;
@@ -66,6 +67,23 @@ test("a second quit waits for bunki-core too, before it has said whether niwa is
   await a.stopped();
   assert.deepEqual(a.did, ["stop", "window cleaning", "quit"]);
   assert.ok(!a.ask(), "the quit after the stop was held back");
+});
+
+test("opening bunki again shows the waiting window only while a quit waits for niwa", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const a = app();
+  a.openAgain();
+  a.ask();
+  a.openAgain();
+  assert.deepEqual(a.did, ["stop"], "a window opened before bunki-core said it waits for niwa");
+  a.cleaning();
+  a.openAgain();
+  assert.deepEqual(a.did, ["stop", "window cleaning"], "opening bunki again didn't show the window at once");
+  t.mock.timers.tick(CLEANING_WINDOW_MS);
+  assert.deepEqual(a.did, ["stop", "window cleaning"], "the window opened a second time by itself");
+  await a.stopped();
+  a.openAgain();
+  assert.deepEqual(a.did, ["stop", "window cleaning", "quit"], "a window opened after bunki-core had stopped");
 });
 
 /** The app over a real process that prints first with its address, then once its input closes, and never exits by itself. */

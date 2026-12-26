@@ -509,7 +509,7 @@ if (!app.requestSingleInstanceLock()) {
   onOpenedAgain(app, {
     openWindow: () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0],
     bringForward,
-    // Set only while a quit waits for niwa.
+    // Does nothing unless a quit waits for niwa.
     showCleaning: () => quit.showCleaning(),
   });
   main();

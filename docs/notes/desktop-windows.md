@@ -117,10 +117,12 @@ shown after the next start. A make or a retry in flight gets longer: niwa has
 11 seconds to clean up (`MakeGrace`), and bunki-core stops within 12
 (`MakeShutdownLimit`), sooner when niwa does. "Sooner" means niwa and every
 process it started that holds its output: bunki-core reads that output to its
-end, and doesn't look for niwa's own exit. So a process that ignores SIGTERM
+end and, once it has told niwa to stop, doesn't look for niwa's own exit. So a
+process that ignores SIGTERM
 and keeps the output open makes the quit take the whole 11 seconds, even when
 niwa itself was done at once (measured with a stand-in: 11 seconds, where niwa
-was done in 5 milliseconds), and is then killed with niwa's process group.
+was done in 5 milliseconds), and is then killed with niwa's process group,
+unless it left that group for a session of its own.
 That cost is accepted: what still holds the output may still be cleaning up,
 and ending the wait at niwa's own exit would cut it short. When niwa had
 already ended by itself before the quit, such a process costs at most about 2.5

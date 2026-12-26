@@ -489,7 +489,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	<-readsEnded
 	if failure != nil {
 		// A drain that ran out of time isn't said: the desktop app shows the
-		// last error line, and that would hide why the server failed.
+		// last error line, and that would hide why the server failed. The
+		// two faults said above, which are rarer, still can.
 		return 1
 	}
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {

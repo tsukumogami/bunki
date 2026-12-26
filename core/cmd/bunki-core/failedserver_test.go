@@ -29,7 +29,8 @@ func TestFailedServerSaysNiwaIsCleaningUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	// niwa's clean-up ends only once the test has read the line.
-	// The folder's removal ends it too, so a test that fails leaves none running.
+	// It ends with the folder too, though ownSession, which startProc calls,
+	// has ended it by then when the test fails.
 	dir := t.TempDir()
 	read := filepath.Join(dir, "read")
 	niwa := slowCleanup(t, l, "0; while [ -d '"+dir+"' ] && [ ! -e '"+read+"' ]; do /bin/sleep 0.05; done")
