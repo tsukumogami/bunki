@@ -5,8 +5,9 @@
 //
 // The main process keeps one record, windows.json in the app's own folder:
 // the default workspace, which the person picked last in a chooser, and the
-// workspaces whose windows are open. At the next start it opens a window on
-// each open workspace, else one on the default, else one chooser.
+// workspaces whose windows are open, and where each workspace's window was
+// last. At the next start it opens a window on each open workspace, else one
+// on the default, else one chooser.
 
 /** The query parameter that names a window's workspace. */
 export const WORKSPACE_PARAM = "workspace";
@@ -23,15 +24,42 @@ export const RECORD_FILE = "windows.json";
  */
 export const CLOSE_GRACE_MS = 1500;
 
+/** A box on the screen, or a display's area free of docks and menu bars. */
+export interface Area {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Where a window is: its box when it isn't maximized, whether or not it is
+ * now, and whether it's maximized.
+ */
+export interface Place extends Area {
+  maximized: boolean;
+}
+
+/** The place of the window on one workspace, as the record holds it. */
+export interface WorkspacePlace extends Place {
+  root: string;
+}
+
 export interface WindowRecord {
   version: 1;
   /** The workspace root picked last in a chooser, or null before any pick. */
   default: string | null;
   /** The roots of the open workspace windows, in the order they opened. */
   open: string[];
+  /**
+   * Where each workspace's window was last, open or not, the one used last at
+   * the end. The file may leave it out: a version of bunki that doesn't know
+   * the field reads the rest, and writes the record without it.
+   */
+  places: WorkspacePlace[];
 }
 
-export const EMPTY_RECORD: WindowRecord = { version: 1, default: null, open: [] };
+export const EMPTY_RECORD: WindowRecord = { version: 1, default: null, open: [], places: [] };
 
 // A root is an absolute path, as niwa lists it: no control characters and
 // not longer than a path a system takes.
@@ -49,7 +77,8 @@ function isRoot(value: unknown): value is string {
  * Reads the record's text. Anything that doesn't parse, or holds a root that
  * isn't an absolute path, reads as the empty record, so the next start asks
  * again rather than open something it can't trust. At most 20 open roots
- * are read, and each once.
+ * are read, and each once. A place that doesn't read is dropped alone, and
+ * never costs the open windows.
  */
 export function parseRecord(text: string): WindowRecord {
   let doc: unknown;
@@ -61,15 +90,60 @@ export function parseRecord(text: string): WindowRecord {
   if (typeof doc !== "object" || doc === null || Array.isArray(doc)) {
     return EMPTY_RECORD;
   }
-  const { version, default: def, open } = doc as Record<string, unknown>;
+  const { version, default: def, open, places } = doc as Record<string, unknown>;
   if (version !== 1 || (def !== null && !isRoot(def)) || !Array.isArray(open) || !open.every(isRoot)) {
     return EMPTY_RECORD;
   }
-  return { version: 1, default: def, open: unique(open).slice(0, MAX_OPEN) };
+  return { version: 1, default: def, open: unique(open).slice(0, MAX_OPEN), places: parsePlaces(places) };
 }
 
 /** The most windows a start opens. */
 export const MAX_OPEN = 20;
+
+/** The most workspaces whose windows' places are kept, the ones used last. */
+export const MAX_PLACES = 20;
+
+// Further than any desktop reaches, and small enough for the window system.
+const MAX_COORDINATE = 100_000;
+
+function isPlace(value: Record<string, unknown>): boolean {
+  const { x, y, width, height, maximized } = value;
+  const within = (n: unknown, least: number): boolean => Number.isInteger(n) && (n as number) >= least && (n as number) <= MAX_COORDINATE;
+  return within(x, -MAX_COORDINATE) && within(y, -MAX_COORDINATE) && within(width, 1) && within(height, 1) && typeof maximized === "boolean";
+}
+
+function parsePlaces(value: unknown): WorkspacePlace[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const places = new Map<string, Place>();
+  for (const entry of value as unknown[]) {
+    if (typeof entry === "object" && entry !== null) {
+      const fields = entry as Record<string, unknown>;
+      if (isRoot(fields.root) && isPlace(fields)) {
+        keepPlace(places, fields.root, fields as unknown as Place);
+      }
+    }
+  }
+  return listPlaces(places);
+}
+
+/** Makes place the one root was used at last, at the end of places, and drops the oldest past MAX_PLACES. */
+function keepPlace(places: Map<string, Place>, root: string, place: Place): void {
+  const { x, y, width, height, maximized } = place;
+  places.delete(root);
+  places.set(root, { x, y, width, height, maximized });
+  for (const oldest of places.keys()) {
+    if (places.size <= MAX_PLACES) {
+      break;
+    }
+    places.delete(oldest);
+  }
+}
+
+function listPlaces(places: Map<string, Place>): WorkspacePlace[] {
+  return [...places].map(([root, place]) => ({ root, ...place }));
+}
 
 function unique(roots: string[]): string[] {
   return [...new Set(roots)];
@@ -77,7 +151,249 @@ function unique(roots: string[]): string[] {
 
 /** The record's text, as the main process writes it. */
 export function serializeRecord(record: WindowRecord): string {
-  return JSON.stringify({ version: 1, default: record.default, open: unique(record.open) }, null, 2) + "\n";
+  return JSON.stringify({ version: 1, default: record.default, open: unique(record.open), places: record.places }, null, 2) + "\n";
+}
+
+/** The smallest a window gets. */
+export const MIN_SIZE = { width: 480, height: 320 };
+
+/** The size of a workspace window or a chooser with no place kept. */
+export const DEFAULT_SIZE = { width: 1200, height: 800 };
+
+/** How much of place lies on area. */
+function overlap(place: Area, area: Area): number {
+  const across = Math.min(place.x + place.width, area.x + area.width) - Math.max(place.x, area.x);
+  const down = Math.min(place.y + place.height, area.y + area.height) - Math.max(place.y, area.y);
+  return Math.max(0, across) * Math.max(0, down);
+}
+
+/** place's size, cut to area's and never under MIN_SIZE. */
+function sizeWithin(place: Area, area: Area): { width: number; height: number } {
+  return {
+    width: Math.max(MIN_SIZE.width, Math.min(place.width, area.width)),
+    height: Math.max(MIN_SIZE.height, Math.min(place.height, area.height)),
+  };
+}
+
+/** Moves a side that starts at start and is length long inside the side from edge on, extent long. */
+function moveWithin(start: number, length: number, edge: number, extent: number): number {
+  return Math.max(edge, Math.min(start, edge + extent - length));
+}
+
+/**
+ * place as a window can open there now, areas being what the displays have
+ * free, the main one's first: cut to the display that holds most of it and
+ * moved wholly onto that display, or centred on the first when none holds
+ * any of it.
+ */
+export function fitPlace(place: Place, areas: Area[]): Place {
+  const [first] = areas;
+  if (first === undefined) {
+    return place;
+  }
+  const most = areas.reduce((best, area) => (overlap(place, area) > overlap(place, best) ? area : best), first);
+  const { width, height } = sizeWithin(place, most);
+  const { maximized } = place;
+  if (overlap(place, most) === 0) {
+    const x = Math.max(most.x, most.x + Math.floor((most.width - width) / 2));
+    const y = Math.max(most.y, most.y + Math.floor((most.height - height) / 2));
+    return { x, y, width, height, maximized };
+  }
+  return {
+    x: moveWithin(place.x, width, most.x, most.width),
+    y: moveWithin(place.y, height, most.y, most.height),
+    width,
+    height,
+    maximized,
+  };
+}
+
+/** What a workspace window or a chooser opens with. Without x and y the system places it. */
+export interface Opening {
+  width: number;
+  height: number;
+  x?: number;
+  y?: number;
+  maximized: boolean;
+}
+
+/**
+ * How to open a window whose kept place is place, undefined when it has none.
+ * With givesPlaces false (systemGivesPlaces) only the size comes back, cut to
+ * the largest display, since nothing says which one the window opens on.
+ */
+export function openingAt(place: Place | undefined, areas: Area[], givesPlaces: boolean): Opening {
+  if (place === undefined) {
+    return { ...DEFAULT_SIZE, maximized: false };
+  }
+  if (givesPlaces) {
+    return fitPlace(place, areas);
+  }
+  const [first, ...rest] = areas;
+  const largest = rest.reduce((best, area) => (best !== undefined && area.width * area.height > best.width * best.height ? area : best), first);
+  return { ...sizeWithin(place, largest ?? place), maximized: place.maximized };
+}
+
+/**
+ * Whether the system tells an app where its window is and lets it say where
+ * one opens. Wayland does neither. On Linux the runtime draws on Wayland in a
+ * Wayland session unless its --ozone-platform switch, here ozonePlatform
+ * ("" when it isn't given), names another.
+ */
+export function systemGivesPlaces(platform: string, env: Record<string, string | undefined>, ozonePlatform: string): boolean {
+  if (platform !== "linux" || ozonePlatform === "x11") {
+    return true;
+  }
+  if (ozonePlatform === "wayland" || env.XDG_SESSION_TYPE === "wayland") {
+    return false;
+  }
+  return !env.WAYLAND_DISPLAY || Boolean(env.DISPLAY);
+}
+
+/** What readPlace asks a window. */
+export interface PlacedWindow {
+  getNormalBounds(): Area;
+  isMaximized(): boolean;
+  isMinimized(): boolean;
+  isFullScreen(): boolean;
+}
+
+/**
+ * Where win is now. A minimized or full-screen window doesn't say whether
+ * it's maximized underneath, so then before, the place kept last, does.
+ */
+export function readPlace(win: PlacedWindow, before: Place | undefined): Place {
+  const { x, y, width, height } = win.getNormalBounds();
+  const covered = win.isMinimized() || win.isFullScreen();
+  const maximized = win.isMaximized() || (covered && before?.maximized === true);
+  return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height), maximized };
+}
+
+/** How long a window stays still before its place is kept. */
+export const PLACE_SETTLE_MS = 500;
+
+/** What watchPlace hears from a window. */
+export interface MovingWindow {
+  on(event: "move", listener: () => void): unknown;
+  on(event: "resize", listener: () => void): unknown;
+  on(event: "maximize", listener: () => void): unknown;
+  on(event: "unmaximize", listener: () => void): unknown;
+  on(event: "close", listener: () => void): unknown;
+  on(event: "closed", listener: () => void): unknown;
+}
+
+/**
+ * Calls take PLACE_SETTLE_MS after win last moved or changed size, and at once
+ * when it's about to close, since a closed window's bounds can't be read. A
+ * quit closes every window before it waits for anything, so nothing is lost
+ * to one.
+ */
+export function watchPlace(win: MovingWindow, take: () => void): void {
+  let settling: ReturnType<typeof setTimeout> | undefined;
+  const changed = (): void => {
+    clearTimeout(settling);
+    settling = setTimeout(take, PLACE_SETTLE_MS);
+  };
+  win.on("move", changed);
+  win.on("resize", changed);
+  win.on("maximize", changed);
+  win.on("unmaximize", changed);
+  win.on("close", () => {
+    clearTimeout(settling);
+    take();
+  });
+  win.on("closed", () => clearTimeout(settling));
+}
+
+/** What moveTo asks of a window. */
+export interface MovableWindow {
+  isMaximized(): boolean;
+  unmaximize(): void;
+  setBounds(bounds: { width: number; height: number; x?: number; y?: number }): void;
+  maximize(): void;
+}
+
+/**
+ * Puts an open window where opening says, as if it had opened there. The box
+ * is set while the window isn't maximized, so it's the one unmaximizing gives
+ * back, and the one readPlace then reads.
+ */
+export function moveTo(win: MovableWindow, { maximized, ...bounds }: Opening): void {
+  if (win.isMaximized()) {
+    win.unmaximize();
+  }
+  win.setBounds(bounds);
+  if (maximized) {
+    win.maximize();
+  }
+}
+
+/**
+ * How long a window waits after a pick in its chooser before it moves: longer
+ * than a double click, and as long as the page's permission card takes no
+ * press after it moves (SETTLE_MS in ui/src/cardPlace.tsx).
+ */
+export const PICK_SETTLE_MS = 700;
+
+/** What a mouse event's listener may do with it. */
+interface Preventable {
+  preventDefault(): void;
+}
+
+type MouseListener = (event: Preventable, mouse: { type: string }) => void;
+
+/** What afterPick hears from a window and its page. */
+export interface PickedWindow {
+  isFullScreen(): boolean;
+  once(event: "leave-full-screen", listener: () => void): unknown;
+  on(event: "closed", listener: () => void): unknown;
+  webContents: {
+    on(event: "before-mouse-event", listener: MouseListener): unknown;
+    off(event: "before-mouse-event", listener: MouseListener): unknown;
+  };
+}
+
+/**
+ * Calls move PICK_SETTLE_MS after a pick in win's chooser, and keeps every
+ * press made before then from the page. Were the window to move at once, a
+ * double click's second click would land on whatever came under the pointer:
+ * a row, the title bar, which the page can't guard, or another window. While
+ * the window stays, it lands where the first did, and does nothing. A press
+ * made after the move is the page's. A full-screen window moves once it
+ * leaves full screen, and a closed one never does.
+ */
+export function afterPick(win: PickedWindow, move: () => void): void {
+  let waiting = true;
+  // Whether the press now held down began while waiting, so its release goes
+  // with it even when that comes after the move.
+  let pressed = false;
+  const onMouse: MouseListener = (event, mouse) => {
+    if (mouse.type === "mouseDown") {
+      pressed = waiting;
+      if (waiting) {
+        event.preventDefault();
+      }
+    } else if (mouse.type === "mouseUp" && pressed) {
+      pressed = false;
+      event.preventDefault();
+    }
+    if (!waiting && !pressed) {
+      win.webContents.off("before-mouse-event", onMouse);
+    }
+  };
+  win.webContents.on("before-mouse-event", onMouse);
+  const timer = setTimeout(() => {
+    waiting = false;
+    if (!pressed) {
+      win.webContents.off("before-mouse-event", onMouse);
+    }
+    if (win.isFullScreen()) {
+      win.once("leave-full-screen", move);
+    } else {
+      move();
+    }
+  }, PICK_SETTLE_MS);
+  win.on("closed", () => clearTimeout(timer));
 }
 
 /**
@@ -129,9 +445,10 @@ export function workspaceOf(address: string, coreOrigin: string): string | null 
 }
 
 /**
- * The open windows' workspaces, as the record keeps them. The main process
- * tells it when a window opens, shows another workspace and closes, and
- * when the person picks in a chooser; record() is what to write.
+ * The open windows' workspaces, as the record keeps them, and each
+ * workspace's place. The main process tells it when a window opens, shows
+ * another workspace, moves and closes, and when the person picks in a
+ * chooser; record() is what to write.
  */
 export class OpenWindows {
   private defaultRoot: string | null;
@@ -139,29 +456,102 @@ export class OpenWindows {
   private readonly windows = new Map<number, string | null>();
   // Windows closed within CLOSE_GRACE_MS, with when they closed.
   private readonly closing = new Map<number, { root: string | null; at: number }>();
+  // By workspace root, the one used last at the end.
+  private readonly places = new Map<string, Place>();
+  // Which window came to which workspace, in that order. A workspace can show
+  // in two windows, after a pick of one that's open already; the first to come
+  // is the one whose place is kept. A closed window stays here for as long as
+  // it counts as open, so a quit that closes it first doesn't hand its
+  // workspace's place to the other.
+  private claims: { id: number; root: string }[] = [];
+  // Chooser windows on their way to the place of the workspace picked.
+  private readonly returning = new Set<number>();
 
   constructor(start: WindowRecord) {
     this.defaultRoot = start.default;
+    for (const { root, ...place } of start.places) {
+      keepPlace(this.places, root, place);
+    }
   }
 
   opened(id: number, root: string | null): void {
+    this.claim(id, root);
     this.windows.set(id, root);
+    const place = this.placeOn(root);
+    if (root !== null && place !== undefined) {
+      keepPlace(this.places, root, place);
+    }
+  }
+
+  /** Whether an open window other than id shows root. */
+  private openElsewhere(id: number, root: string): boolean {
+    return [...this.windows].some(([other, r]) => other !== id && r === root);
+  }
+
+  private claim(id: number, root: string | null): void {
+    // With no other window open on root, id is the one: a claim still there is
+    // a closed window's.
+    const alone = root !== null && !this.openElsewhere(id, root);
+    this.claims = this.claims.filter((c) => c.id !== id && !(alone && c.root === root));
+    if (root !== null) {
+      this.claims.push({ id, root });
+    }
+  }
+
+  /**
+   * Window id is at place, which is its workspace's from now on. A chooser
+   * has none to keep it for. Neither has a window on its way to its
+   * workspace's place, nor one whose workspace another window showed first,
+   * while that one is open. A place the next start couldn't read isn't kept.
+   */
+  placed(id: number, place: Place): void {
+    const root = this.windows.get(id);
+    if (root === undefined || root === null || this.returning.has(id) || !isPlace({ ...place })) {
+      return;
+    }
+    if (this.claims.find((c) => c.root === root)?.id === id) {
+      keepPlace(this.places, root, place);
+    }
+  }
+
+  /** The place kept for root's window, if any; a chooser, null, has none. */
+  placeOn(root: string | null): Place | undefined {
+    return root === null ? undefined : this.places.get(root);
   }
 
   /**
    * Window id now shows root. A pick in the page, an in-page change of the
    * address to another root, also sets the default; an in-page change that
    * keeps the root (the page stripping its start code) isn't a pick.
+   *
+   * The answer is whether the window goes to root's kept place: a chooser
+   * does when there is one and no other window is open on root. Until
+   * arrives(id) its own place isn't kept. Any other window stays where it is.
    */
-  shows(id: number, root: string | null, picked: boolean): void {
+  shows(id: number, root: string | null, picked: boolean): boolean {
     const was = this.windows.get(id);
-    if (was === undefined) {
-      return;
+    if (was === undefined || root === was) {
+      return false;
     }
+    this.claim(id, root);
     this.windows.set(id, root);
-    if (picked && root !== null && root !== was) {
+    this.returning.delete(id);
+    if (picked && root !== null) {
       this.defaultRoot = root;
     }
+    if (was !== null || root === null || this.openElsewhere(id, root) || !this.places.has(root)) {
+      return false;
+    }
+    this.returning.add(id);
+    return true;
+  }
+
+  /**
+   * Window id goes to its workspace's place now: that place, or undefined when
+   * the window has closed or shows something else since shows() said it goes.
+   */
+  arrives(id: number): Place | undefined {
+    return this.returning.delete(id) ? this.placeOn(this.windows.get(id) ?? null) : undefined;
   }
 
   closed(id: number, now: number): void {
@@ -170,6 +560,7 @@ export class OpenWindows {
       return;
     }
     this.windows.delete(id);
+    this.returning.delete(id);
     this.closing.set(id, { root, at: now });
   }
 
@@ -178,6 +569,7 @@ export class OpenWindows {
     for (const [id, c] of this.closing) {
       if (now - c.at >= CLOSE_GRACE_MS) {
         this.closing.delete(id);
+        this.claims = this.claims.filter((claim) => claim.id !== id);
       }
     }
   }
@@ -201,8 +593,9 @@ export class OpenWindows {
   }
 
   /**
-   * What to write: the default and every workspace window open or closed
-   * within the grace, closed ones first since they opened earlier.
+   * What to write: the default, every workspace window open or closed
+   * within the grace, closed ones first since they opened earlier, and the
+   * places.
    */
   record(): WindowRecord {
     const roots: string[] = [];
@@ -216,7 +609,7 @@ export class OpenWindows {
         roots.push(root);
       }
     }
-    return { version: 1, default: this.defaultRoot, open: unique(roots).slice(0, MAX_OPEN) };
+    return { version: 1, default: this.defaultRoot, open: unique(roots).slice(0, MAX_OPEN), places: listPlaces(this.places) };
   }
 }
 
