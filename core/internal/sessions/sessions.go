@@ -48,7 +48,9 @@ type Manager interface {
 	// turn waits for the turn to end. Until niwa has confirmed a new process's
 	// hooks and the first message has gone, a message and an interrupt are
 	// refused with ReasonStarting. That lasts when the start failed and its
-	// process couldn't be ended: only a stop or an end is left.
+	// process couldn't be ended: only a stop or an end is left. It returns once
+	// the process has taken the text, and waits for a DeclineAndSend that's at
+	// work.
 	Message(ctx context.Context, id hostlib.SessionID, text string) error
 
 	// DeclineAndSend is Message for a person who won't answer what the session
@@ -64,7 +66,7 @@ type Manager interface {
 	// the time Process.Interrupt has, and a Message sent meanwhile waits for it.
 	//
 	// An error that is ErrDeclinedNotSent says the requests were ended but text
-	// didn't go. After any other error no request was declined.
+	// couldn't be sent. After any other error no request was declined.
 	//
 	// A message sent before this one can be waiting in the process. Its turn
 	// starts as soon as the stopped one ends, so text comes after it, and a
@@ -102,8 +104,9 @@ type Manager interface {
 }
 
 // ErrDeclinedNotSent is DeclineAndSend's when the open requests were ended and
-// the text then didn't go.
-var ErrDeclinedNotSent = errors.New("the open requests were declined, but the message wasn't sent")
+// Process.Send then failed. It wraps that error, which says whether the text can
+// have arrived all the same.
+var ErrDeclinedNotSent = errors.New("the open requests were declined, but the message couldn't be sent")
 
 // StartRequest is what a person asks for.
 type StartRequest struct {
@@ -209,6 +212,10 @@ type Process interface {
 	// goes again. After an error the text may have arrived or not. It returns
 	// an error at once when the process exits or is being ended, however far
 	// it got: nothing else ends a send that is stuck.
+	//
+	// For text that waits for a turn, having it means having queued it: Send
+	// doesn't wait for the turn's end. DeclineAndSend, which would end that turn,
+	// can't start before Send returns.
 	Send(text string) error
 	// Interrupt stops the turn in flight and leaves the process running. With no
 	// turn in flight the error is child.ErrNoTurn.

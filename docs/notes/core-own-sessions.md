@@ -55,7 +55,8 @@ process, since one that has gone can't be told why; a stop and an end share one
 reason. A quit waits at most 100 milliseconds (`quitRefuses`) for that before it
 ends the process, and for the lines before it returns. `Refuse` waits for the
 lines, which take the session's lock, so it's never called with that lock held.
-`Manager.Message` waits for a turn to end, and an open request holds its turn. So
+Text sent with `Manager.Message` waits in the process for the turn to end, and an
+open request holds its turn. So
 "Decline and send" is an act of its own, `Manager.DeclineAndSend`:
 `Hosted.Decline` ends every open request as declined, `Interrupt` stops the turn,
 and the text goes once the turn has ended (`turnWait`, 5 seconds at most). A

@@ -92,7 +92,7 @@ func (s *Server) SetHosted(h Hosted) {
 // whether that's Hosted, bunki running the session itself. A caller asks once:
 // a session can come to Hosted, or go, between two asks.
 func (s *Server) holder(taskID string) (h Holder, owned bool) {
-	if s.hosted != nil && s.hosted.Owns(taskID) {
+	if s.RunsItself(taskID) {
 		return s.hosted, true
 	}
 	if s.requests == nil {

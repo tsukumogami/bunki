@@ -135,9 +135,9 @@ type session struct {
 	// removing is whether removed is at work on it.
 	removing bool
 
-	// answering is held while the requests of proc are refused and while the
-	// holder is readied for another process, so a refusal meant for one process
-	// can't reach the next one's requests. It's taken before mu, and never by
+	// answering is held while the requests of proc are refused or declined and
+	// while the holder is readied for another process, so what's meant for one
+	// process can't reach the next one's requests. It's taken before mu, and never by
 	// what the holder calls.
 	answering sync.Mutex
 
@@ -978,8 +978,9 @@ func (m *manager) decline(s *session, p Process) (declined bool, done func(raise
 
 // stopTurn interrupts p's turn and returns once it has ended, or p has, or
 // turnWait has passed. An interrupt that fails leaves the turn to end on its own,
-// and stopTurn doesn't wait for that. raised is how many requests p had raised
-// when its last turn ended. The caller holds s.sending.
+// and stopTurn doesn't wait for that, unless there was no turn left to interrupt
+// and only the news of its end is still to come. raised is how many requests p had
+// raised when its last turn ended. The caller holds s.sending.
 func (m *manager) stopTurn(s *session, p Process) (raised int) {
 	over := make(chan struct{})
 	s.mu.Lock()

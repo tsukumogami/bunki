@@ -87,11 +87,11 @@ type Line struct {
 // Hosted holds the permission requests and the questions of the sessions whose
 // process bunki runs itself, where Table holds the permission requests of those
 // niwa runs. child asks it through the Answerer of each process, and each
-// request ends once: by a person's click (ApplyAnswer or AnswerQuestion), by a
-// refusal of bunki's own, or because the session no longer needs an answer. Only
-// a click can allow a call or answer a question. Both kinds are held under the
-// same limits, and a question has a Question where a permission request has a
-// Card.
+// request ends once: by a person's click (ApplyAnswer or AnswerQuestion), by the
+// message they sent instead (Decline), by a refusal of bunki's own, or because the
+// session no longer needs an answer. Only a click can allow a call or answer a
+// question. Both kinds are held under the same limits, and a question has a
+// Question where a permission request has a Card.
 //
 // A request is shown only while a person may see it: one whose conversation
 // nobody has open waits NotOpenWait for it to open and is then refused. The
@@ -211,8 +211,9 @@ func (h *Hosted) Owns(taskID string) bool {
 
 // Answerer readies the holder for a new process of the session and returns
 // what answers its requests. ended is called with each request's line, never
-// with the holder's lock held; it may be nil. ApplyAnswer, AnswerQuestion, Refuse
-// and Forget wait for it, so call none of them holding a lock that ended takes.
+// with the holder's lock held; it may be nil. ApplyAnswer, AnswerQuestion, Decline,
+// Refuse and Forget wait for it, so call none of them holding a lock that ended
+// takes.
 func (h *Hosted) Answerer(taskID string, ended func(Line)) child.Answerer {
 	p := &hostedProcess{ended: ended, came: sync.NewCond(&h.mu)}
 	h.mu.Lock()
