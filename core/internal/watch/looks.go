@@ -2,6 +2,7 @@ package watch
 
 import (
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/marks"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
 // harness is the place that's the harness's folder. Every other one is a
@@ -25,7 +27,8 @@ const lineageFolder = len(folders) - 1
 
 // place is somewhere files are looked at by one goroutine at a time, since a
 // look at a volume that doesn't answer can't be called back. The Loop's lock
-// guards its fields, but for read, which only the look under way uses.
+// guards its fields, but for read, tags and lulls, which only the look under
+// way uses.
 type place struct {
 	// busy is set while a look is under way, out when it began, and late once
 	// it has taken longer than limit.
@@ -39,23 +42,45 @@ type place struct {
 	seen   [len(folders)]fs.FileInfo
 	jobs   map[string]job
 
-	// read are the small files read so far, by path.
+	// failed is since when the harness's records can't be read, and why.
+	failed since
+
+	// read are the small files read so far, by path, and tags the question
+	// tags, by session.
 	read map[string]readFile
+	tags map[string]readTags
+
+	// lulls are since when each listed session's record has shown no wait.
+	lulls map[string]lull
 }
 
-// readFile is what one field of a small file held when the file was as info
-// says.
+// readFile is a small JSON file as last read whole, and one text field of it.
 type readFile struct {
-	info  fs.FileInfo
+	info  fs.FileInfo // nil when no look at the file has worked
+	data  []byte
 	field string
+
+	// err is why the file can't be looked at, read or parsed, once two looks in a row
+	// found it so. torn is set from the first of them. With neither data nor
+	// err, the file is new and has been read only half written.
+	err  error
+	torn bool
+
+	// again has the next look read the file whether or not it looks changed.
+	again bool
 }
+
+// justWritten is how long after a file was written it's read at each look. A
+// write in the same instant as the one before can leave the same size and time.
+const justWritten = 2 * time.Second
 
 // job is a listed session's job state file: whether it's there, when it was
-// written and the session's name in it.
+// written, the session's name in it, and all it holds.
 type job struct {
 	there   bool
 	written time.Time
 	name    string
+	data    []byte
 }
 
 // jobLook is a job state file to look at, and the name niwa gave the session.
@@ -79,7 +104,7 @@ func (l *Loop) lookAll(now time.Time) {
 	for _, w := range l.known.workspaces() {
 		want[w.Root] = true
 	}
-	if l.HarnessHome != "" {
+	if l.HarnessHome != "" || l.Status != nil {
 		want[harness] = true
 	}
 	for root, p := range l.places {
@@ -99,11 +124,14 @@ func (l *Loop) lookAll(now time.Time) {
 			if !p.late && now.Sub(p.out) >= limit {
 				p.late, late = true, true
 			}
+			if root == harness && l.Status != nil {
+				go l.refresh()
+			}
 			continue
 		}
 		p.busy, p.out = true, now
 		if root == harness {
-			go l.lookHarness(p, l.jobLooks())
+			go l.lookHarness(p, l.known.tasks, l.jobLooks())
 		} else {
 			go l.lookWorkspace(p, root)
 		}
@@ -113,16 +141,12 @@ func (l *Loop) lookAll(now time.Time) {
 	}
 }
 
-// back notes that a look came back, and says whether it's the place's first.
-// The Loop's lock is held.
-func (l *Loop) back(p *place) (first bool) {
-	first = !p.looked
-	p.busy, p.looked = false, true
-	if p.late {
-		p.late = false
-		l.publish()
-	}
-	return first
+// back notes that a look came back, and says whether it's the place's first and
+// whether it was late, which has to be published. The Loop's lock is held.
+func (l *Loop) back(p *place) (first, late bool) {
+	first, late = !p.looked, p.late
+	p.busy, p.looked, p.late = false, true, false
+	return first, late
 }
 
 func (l *Loop) lookWorkspace(p *place, root string) {
@@ -136,7 +160,10 @@ func (l *Loop) lookWorkspace(p *place, root string) {
 	defer l.mu.Unlock()
 	was := p.seen
 	p.seen = got
-	first := l.back(p)
+	first, late := l.back(p)
+	if late {
+		l.publish()
+	}
 	for i, info := range got {
 		if same(was[i], info) {
 			continue
@@ -162,6 +189,9 @@ var recordName = regexp.MustCompile(`^[0-9]{1,10}\.json$`)
 // jobLooks are the listed sessions' job state files. The Loop's lock is held.
 func (l *Loop) jobLooks() []jobLook {
 	var out []jobLook
+	if l.HarnessHome == "" {
+		return nil
+	}
 	for _, t := range l.known.tasks {
 		if dir, ok := marks.JobDir(t); ok {
 			out = append(out, jobLook{
@@ -174,39 +204,72 @@ func (l *Loop) jobLooks() []jobLook {
 	return out
 }
 
-func (l *Loop) lookHarness(p *place, looks []jobLook) {
+// lookHarness looks at the harness's records and at the job states looks, and
+// marks the sessions by them. ts are the sessions listed as it began.
+func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
+	// The marker tells an older look from a newer one by this, so it keeps the
+	// machine's own clock, which l.now drops.
+	at := l.cfg.Now()
 	read := map[string]readFile{}
+	k := harnessLook{recs: marks.Records{At: at}, sessions: map[string]string{}}
+	k.recs.Status, k.recs.Err = l.readRecords(p, read)
+	// After the read, as the marker's own has it: a session can go idle while a
+	// slow look is out, and mustn't count as idle since the look began.
+	k.now = l.cfg.Now()
 	records := map[string]time.Time{}
-	dir := filepath.Join(l.HarnessHome, "sessions")
-	if info, err := l.look(dir); err == nil && info.IsDir() {
-		names, err := fsread.List(dir, ".json")
-		if err != nil || len(names) > marks.MaxRecords {
-			names = nil
+	for _, f := range read {
+		if f.info == nil {
+			continue
 		}
-		for _, name := range names {
-			if !recordName.MatchString(name) {
-				continue
-			}
-			if f, ok := l.readField(p, read, filepath.Join(dir, name), "sessionId", marks.MaxRecordBytes); ok && f.field != "" {
-				records[f.field] = f.info.ModTime()
-			}
+		if written := f.info.ModTime(); f.field != "" && written.After(records[f.field]) {
+			records[f.field] = written
 		}
+	}
+	var marked []marks.Marked
+	if l.Status != nil {
+		for _, t := range ts {
+			k.sessions[t.Entry.ID] = t.Session.SessionID
+		}
+		// The request table gets its readings from this call, ahead of the
+		// job states and transcripts, which can be slow.
+		first := k.recs
+		first.HandOn = l.handOn(p, k.now)
+		marked = l.Status.Mark(ts, first, k.now)
 	}
 	jobs := map[string]job{}
 	for _, look := range looks {
 		var j job
-		if f, ok := l.readField(p, read, look.path, "name", marks.MaxJobStateBytes); ok {
-			j = job{there: true, written: f.info.ModTime(), name: f.field}
+		if f, ok := l.readFile(p, read, look.path, "name", marks.MaxJobStateBytes); ok && f.info != nil {
+			j = job{there: true, written: f.info.ModTime(), name: f.field, data: f.data}
 		}
 		jobs[look.session] = j
 	}
 	p.read = read
+	var statuses map[string]status
+	var own Own
+	if l.Status != nil {
+		k.recs.Sessions = l.readSessions(p, ts, marked, jobs, k.now)
+		l.gathering.Lock()
+		defer l.gathering.Unlock()
+		statuses, own = l.gather(k)
+	}
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	was := p.jobs
 	p.jobs = jobs
-	l.back(p)
+	l.lastLook, l.statuses, l.own = k, statuses, own
+	failed := p.failed
+	p.failed = since{}
+	if err := k.recs.Err; err != nil && !errors.Is(err, fs.ErrNotExist) {
+		p.failed = since{p.out, "the sessions' records can't be read: " + err.Error()}
+		if failed.reason != "" {
+			p.failed.at = failed.at
+		}
+	}
+	if _, late := l.back(p); late || l.Status != nil {
+		l.publish()
+	}
 	for _, look := range looks {
 		now := jobs[look.session]
 		before, looked := was[look.session]
@@ -230,26 +293,42 @@ func (l *Loop) lookHarness(p *place, looks []jobLook) {
 	l.checkRecords()
 }
 
-// readField is one text field of the small JSON file at path, read again only
-// when a look finds the file changed. A file that can't be read or doesn't
-// parse, as one being written may not, has the field it had before. ok is false
-// when there's no such file.
-func (l *Loop) readField(p *place, read map[string]readFile, path, field string, max int64) (f readFile, ok bool) {
+// readFile is the small JSON file at path with one of its text fields, read
+// again only when a look finds the file changed, or it was written just before
+// the last read. One that can't be looked at or read, or doesn't parse, as one
+// being written may not, is as it was for one look, and is read again at the
+// next. Then it has an error and no data, but the field it had. ok is false when
+// there's no such file.
+func (l *Loop) readFile(p *place, read map[string]readFile, path, field string, max int64) (f readFile, ok bool) {
 	info, err := l.look(path)
-	if err != nil || !info.Mode().IsRegular() {
+	if errors.Is(err, fs.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
 		return readFile{}, false
 	}
-	f, seen := p.read[path]
-	if !seen || !same(f.info, info) {
-		f.info = info
-		if data, err := fsread.ReadSmall(path, max); err == nil {
-			var doc map[string]json.RawMessage
-			if json.Unmarshal(data, &doc) == nil {
-				var text string
-				_ = json.Unmarshal(doc[field], &text)
-				f.field = text
-			}
+	f = p.read[path]
+	if err != nil || f.again || !same(f.info, info) {
+		var data []byte
+		if err == nil {
+			f.info = info
+			data, err = fsread.ReadSmall(path, max)
 		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return readFile{}, false
+		}
+		var doc map[string]json.RawMessage
+		if err == nil {
+			err = json.Unmarshal(data, &doc)
+		}
+		switch {
+		case err == nil:
+			var text string
+			_ = json.Unmarshal(doc[field], &text)
+			f.data, f.field, f.err = data, text, nil
+		case f.torn || !p.looked:
+			// Nothing was known before the first look, so it can't stand.
+			f.data, f.err = nil, err
+		}
+		f.torn = err != nil
+		f.again = f.torn || l.now().Sub(f.info.ModTime()) < justWritten
 	}
 	read[path] = f
 	return f, true
@@ -265,7 +344,7 @@ func (l *Loop) checkRecords() {
 			continue
 		}
 		last := l.list.last
-		if l.foreign[session] || last != nil && last.reason == "" && written.Before(last.at) {
+		if l.foreign[session] || last != nil && last.reason == "" && last.knows(written) {
 			foreign[session] = true
 			continue
 		}

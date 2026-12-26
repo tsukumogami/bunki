@@ -17,7 +17,7 @@ import { readStylesheet, readTokens, type CssNode } from "../scripts/css.mjs";
 import { keepWarnings, keptWarnings, MAKE_POLL_MS, START_WARNINGS_KEY, type Fetch } from "../src/api";
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
 import { withNeeds } from "./needsfake";
-import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "../src/Band";
+import { BAND_EMPTY, BAND_HEADING, BAND_LOST, BAND_READING, LIST_SHORT } from "../src/Band";
 import { closingLine, countsLine, Home, NEW_SESSION, NO_SESSIONS, OR_PICK } from "../src/Home";
 import { age, type LineageByRoot, type NeedsByTop, type RootLineage } from "../src/lineage";
 import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
@@ -78,6 +78,11 @@ function noMakes(): Makes {
 // repeating.
 class FakeCore {
   tasks: TaskEntry[] = [];
+  // problems are what the session list says it couldn't read.
+  problems: TaskListDoc["problems"] = [];
+  // While failTasks is set, the list read fails as it does when bunki-core
+  // has gone away.
+  failTasks = false;
   links = new Map<string, LineageLink[]>();
   workspaces: Workspaces = READY;
   makes: Makes[] = [];
@@ -124,7 +129,10 @@ class FakeCore {
       return reply(404, {});
     }
     if (input === "/api/tasks") {
-      return reply(200, doc(this.tasks));
+      if (this.failTasks) {
+        throw new TypeError("fetch failed");
+      }
+      return reply(200, { ...doc(this.tasks), problems: this.problems });
     }
     if (input === "/api/workspaces") {
       return reply(200, this.workspaces);
@@ -582,9 +590,112 @@ test("with nothing waiting the home view says so, and with no sessions it says t
   });
 
   // While the connection is lost nobody is known to be working or waiting.
-  await mounted(<Home list={doc(mixed())} rail={railFor(doc(mixed()), { lost: true })} lost={true} onSelect={noop} onNew={noop} />, async (root) => {
-    assert.equal(part(root, "home-counts"), "0 working · 0 waiting on you");
+  await mounted(<Home list={doc(mixed())} rail={railFor(doc(mixed()), { lost: true })} onSelect={noop} onNew={noop} />, async (root) => {
+    assert.equal(byClass(root, "home-counts").length, 0);
+    assert.equal(part(root, "home-empty"), BAND_LOST);
     assert.equal(byClass(root, "home-entry").length, 0);
+  });
+
+  // Nor before any list was read.
+  await mounted(<Home list={null} rail={railFor(null, { lost: true })} onSelect={noop} onNew={noop} />, async (root) => {
+    assert.equal(byClass(root, "home-counts").length, 0);
+    assert.equal(part(root, "home-empty"), BAND_LOST);
+  });
+});
+
+// saysNothingClean checks a view while what waits can't be known: no figure at
+// all, and never that nothing waits.
+function saysNothingClean(view: FakeElement): void {
+  assert.ok(!view.textContent.includes(BAND_EMPTY), view.textContent);
+  assert.doesNotMatch(view.textContent, /\d/);
+}
+
+for (const { what, tasks, before, counts } of [
+  {
+    what: "a session waiting",
+    tasks: [task("asks", { mark: "waiting", wait: { kind: "question", card: false } }), task("busy")],
+    before: "Waiting on you 1",
+    counts: "1 working · 1 waiting on you",
+  },
+  { what: "nothing ever waiting", tasks: [task("busy")], before: "Waiting on you", counts: "1 working · 0 waiting on you" },
+  { what: "no session", tasks: [], before: "Waiting on you", counts: NO_SESSIONS },
+]) {
+  test(`with the connection lost and ${what}, the list and the home view give no number and say what waits can't be read, until it's back`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = tasks;
+    await withPage(t, core, async (root) => {
+      const band = () => one(byClass(rail(root), "band"), "band");
+      const ordinary = () => {
+        assert.equal(part(band(), "band-heading"), before);
+        assert.equal(part(home(root), "home-counts"), counts);
+        assert.ok(!root.textContent.includes(BAND_LOST), root.textContent);
+      };
+      ordinary();
+
+      core.failTasks = true;
+      await tick(t, POLL_MS);
+      assert.equal(BAND_LOST, "Can't be read: connection lost.");
+      saysNothingClean(band());
+      saysNothingClean(home(root));
+      assert.ok(!root.textContent.includes(NO_SESSIONS), root.textContent);
+      assert.deepEqual([part(band(), "band-heading"), part(band(), "band-empty")], [BAND_HEADING, BAND_LOST]);
+      assert.deepEqual([part(home(root), "home-heading"), part(home(root), "home-empty")], [BAND_HEADING, BAND_LOST]);
+      assert.equal(one(byClass(band(), "band-heading"), "heading").getAttribute("aria-label"), `${BAND_HEADING}. ${BAND_LOST}`);
+      assert.equal(byClass(home(root), "home-counts").length, 0, "no counts line");
+
+      core.failTasks = false;
+      await tick(t, POLL_MS);
+      ordinary();
+    });
+  });
+}
+
+for (const { what, tasks, short, whole } of [
+  {
+    what: "something waiting",
+    tasks: [task("asks", { mark: "waiting", wait: { kind: "question", card: false } }), task("busy")],
+    short: { heading: "Waiting on you 1 · incomplete", sentence: null, counts: "1 working · 1 waiting on you · incomplete" },
+    whole: { heading: "Waiting on you 1", sentence: null, counts: "1 working · 1 waiting on you" },
+  },
+  {
+    what: "nothing waiting",
+    tasks: [task("busy")],
+    short: { heading: "Waiting on you · incomplete", sentence: LIST_SHORT.why, counts: "1 working · incomplete" },
+    whole: { heading: "Waiting on you", sentence: BAND_EMPTY, counts: "1 working · 0 waiting on you" },
+  },
+  {
+    what: "no session listed",
+    tasks: [],
+    short: { heading: "Waiting on you · incomplete", sentence: LIST_SHORT.why, counts: "0 working · incomplete" },
+    whole: { heading: "Waiting on you", sentence: BAND_EMPTY, counts: NO_SESSIONS },
+  },
+]) {
+  test(`a session list with a problem and ${what} says on the list and the home view that it may be short, until the problem goes`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = tasks;
+    core.problems = [{ subject: OTHER, error: "this workspace's sessions are unreadable" }];
+    await withPage(t, core, async (root) => {
+      const band = () => one(byClass(rail(root), "band"), "band");
+      const said = () => ({ heading: part(band(), "band-heading"), sentence: part(band(), "band-empty"), counts: part(home(root), "home-counts") });
+      assert.deepEqual(LIST_SHORT, { ending: "incomplete", why: "Some sessions may be missing." });
+      assert.deepEqual(said(), short);
+      assert.equal(part(home(root), "home-empty"), short.sentence);
+      assert.ok(!root.textContent.includes(BAND_EMPTY), root.textContent);
+      assert.equal(one(byClass(band(), "band-heading"), "heading").getAttribute("title"), LIST_SHORT.why);
+      assert.equal(one(byClass(home(root), "home-counts"), "counts line").getAttribute("title"), LIST_SHORT.why);
+
+      core.problems = [];
+      await tick(t, POLL_MS);
+      assert.deepEqual(said(), whole);
+    });
+  });
+}
+
+test("while the needs are still being read, a list with a problem already ends the working count", async () => {
+  const short = { ...doc([task("busy")]), problems: [{ subject: "niwa", error: "couldn't run niwa" }] };
+  await mounted(<Home list={short} rail={railFor(short, { needs: new Map() })} onSelect={() => {}} />, async (root) => {
+    assert.equal(part(root, "home-counts"), "1 working · incomplete");
+    assert.equal(part(root, "home-empty"), BAND_READING);
   });
 });
 
@@ -1929,7 +2040,7 @@ test("the home view draws each need as a labelled group Tab reaches, with its st
           .split(" ")
           .map((id) => one(elements(root).filter((x) => x.getAttribute("id") === id), id).textContent)
           .join(" ");
-      assert.deepEqual(items.map(name), ["Review Holding up Text held", "Review Not holding up Text free", "Review Text blind"]);
+      assert.deepEqual(items.map(name), ["Review Session is stopped on this Text held", "Review Session isn't stopped on this Text free", "Review Text blind"]);
       for (const item of items) {
         assert.equal(item.getAttribute("role"), "group");
         assert.equal(item.getAttribute("tabindex"), "0");

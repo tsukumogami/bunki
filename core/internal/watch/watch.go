@@ -9,8 +9,9 @@
 // gets it from the Loop's one runner.
 //
 // The Loop's lock is held for as long as it takes to compare and commit what's
-// in memory, never while a file is looked at or niwa runs. Only the store's lock
-// and the run counter's are taken under it, and neither takes another.
+// in memory, never while a file is looked at, niwa runs or a session is marked.
+// Only the store's lock and the run counter's are taken under it, and neither
+// takes another.
 package watch
 
 import (
@@ -87,6 +88,10 @@ type Loop struct {
 	// before Run, and only the ticks read it.
 	HarnessHome string
 
+	// Status is how the Loop marks sessions, nil for one that doesn't. It's
+	// set before Run.
+	Status *Status
+
 	// Only tests set these, before a read they bear on. LineageLimit is how
 	// long a lineage read may take, the constant of that name unless a test
 	// shortens it. Joined and LineageJoined are called each time someone joins
@@ -104,6 +109,10 @@ type Loop struct {
 
 	readLineage func(ctx context.Context, root string) (niwarun.Result, error)
 	slots       chan struct{}
+
+	// gathering is held while marks and bunki's own facts are worked out and
+	// published, so that older ones never replace newer. It's taken before mu.
+	gathering sync.Mutex
 
 	// mu guards everything below, the runners' fields included.
 	mu    sync.Mutex
@@ -124,6 +133,14 @@ type Loop struct {
 	records map[string]time.Time
 	foreign map[string]bool
 	missed  map[string]bool
+
+	// lastLook is the last look at the harness's records that came back, and
+	// statuses, by the page's id, and own are what was last worked out from
+	// one. They're kept here and not only in the entries, so an entry a
+	// listing writes again has them too.
+	lastLook harnessLook
+	statuses map[string]status
+	own      Own
 
 	// put are the keys the Loop has in the store.
 	put map[store.Key]bool
@@ -458,15 +475,28 @@ func (r *runner[T]) due(now time.Time) bool {
 	return since > idleGap
 }
 
+// clockLag is how far a file's time may be behind bunki-core's own clock when
+// it's written: Linux dates files by a clock that moves in steps of up to 10
+// milliseconds. It's kept short, since a file written that shortly before a run
+// can cost one more.
+const clockLag = 50 * time.Millisecond
+
+// knows says whether cur, by the time written of a file, began after that file
+// was written. One whose time is less than clockLag before cur began may have
+// been written after.
+func (cur *run[T]) knows(written time.Time) bool {
+	return written.Before(cur.at.Add(-clockLag))
+}
+
 // covers says whether something written at the given time is known to the last
 // run that began. With none, the first one will know it. The Loop's lock is
 // held.
 func (r *runner[T]) covers(written time.Time) bool {
 	switch {
 	case r.running != nil:
-		return written.Before(r.running.at)
+		return r.running.knows(written)
 	case r.last != nil:
-		return written.Before(r.last.at)
+		return r.last.knows(written)
 	}
 	return true
 }

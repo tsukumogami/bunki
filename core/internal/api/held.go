@@ -8,10 +8,13 @@ import (
 	"sort"
 
 	"github.com/tsukumogami/bunki/core/internal/held"
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
+	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
 // reasonBusy is niwa's reason word for a session still in its turn.
@@ -186,16 +189,9 @@ func (s *Server) addHeld(list *pagedata.TaskList) {
 	if s.held == nil {
 		return
 	}
-	shown := map[string]held.Message{}
-	for id, k := range s.held.Both() {
-		if !k.Returned.There() {
-			shown[id] = k.Held
-			continue
-		}
-		shown[id] = k.Returned
-		if k.Held.There() {
-			list.HeldBeside = append(list.HeldBeside, heldTaskEntry(id, k.Held))
-		}
+	shown, beside := s.heldShown()
+	for id, m := range beside {
+		list.HeldBeside = append(list.HeldBeside, heldTaskEntry(id, m))
 	}
 	for i := range list.Tasks {
 		if list.Tasks[i].Mark == pagedata.MarkGone {
@@ -214,6 +210,70 @@ func (s *Server) addHeld(list *pagedata.TaskList) {
 		sort.Slice(hs, func(i, j int) bool { return hs[i].ID < hs[j].ID })
 	}
 	list.HeldUnreadable = s.held.Unreadable()
+}
+
+// heldShown are the messages held for each task, by its id: the one shown for
+// it, and beside it the one held for the turn's end when that isn't the one
+// shown. The server has a held store.
+func (s *Server) heldShown() (shown, beside map[string]held.Message) {
+	shown, beside = map[string]held.Message{}, map[string]held.Message{}
+	for id, k := range s.held.Both() {
+		if !k.Returned.There() {
+			shown[id] = k.Held
+			continue
+		}
+		shown[id] = k.Returned
+		if k.Held.There() {
+			beside[id] = k.Held
+		}
+	}
+	return shown, beside
+}
+
+// own is what the watch loop puts in the store of what bunki itself knows of
+// the sessions ts, marked read. The page's list and conversation answer the
+// same for the same state, by the same functions.
+func (s *Server) own(ts []tasks.Task, read []marks.Mark) watch.Own {
+	out := watch.Own{
+		Sessions:           make(map[string]watch.Fact, len(ts)),
+		Held:               map[string]store.HeldSession{},
+		RequestsInTerminal: s.requestsInTerminal,
+	}
+	for i, t := range ts {
+		var f watch.Fact
+		if f.MessageReason = s.goneReason(t); f.MessageReason != "" {
+			f.MessageSentence = refusal.Sentence(f.MessageReason)
+		}
+		// The loop never says that a conversation is open (Viewed), so a
+		// question no window shows is let go as soon as without it.
+		h, owned := s.holder(t.Entry.ID)
+		if h != nil {
+			f.Card, f.Question = h.Card(t.Entry.ID), h.Question(t.Entry.ID)
+		}
+		if !owned {
+			marked := read[i].Wait != nil && read[i].Wait.Card
+			out.Changed = out.Changed || marked != (f.Card != nil)
+			if f.Card == nil {
+				f.Notice = marks.NoticeFor(t, read[i], s.handOff())
+			}
+		}
+		out.Sessions[t.Entry.ID] = f
+	}
+	if s.held == nil {
+		return out
+	}
+	shown, beside := s.heldShown()
+	for id, m := range shown {
+		e := heldTaskEntry(id, m)
+		h := store.HeldSession{ID: id, Name: e.Name, Held: &e.Held}
+		if m, ok := beside[id]; ok {
+			b := heldEntry(m)
+			h.HeldBeside = &b
+		}
+		out.Held[id] = h
+	}
+	out.HeldUnreadable = s.held.Unreadable()
+	return out
 }
 
 // heldTaskEntry is m, held for task id, with the task's last known name.
@@ -247,7 +307,7 @@ func heldEntry(m held.Message) pagedata.Held {
 			h.Declined = append(h.Declined, pagedata.Declined{Tool: d.Tool, Label: d.Label})
 		}
 	case pagedata.HeldReturned:
-		h.Reason, h.Detail = m.Reason, m.Detail
+		h.Reason, h.Detail = m.Reason, refusal.Detail(m.Reason, m.Detail)
 		if m.Reason == held.ReasonUnreadable {
 			h.Sentence = HeldReturnedUnreadable
 		} else {

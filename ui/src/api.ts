@@ -966,11 +966,13 @@ export async function postPresence(fetchFn: Fetch, word: PresenceWord, keepalive
 export type Answer = "allow" | "deny";
 
 // AnswerResult is what came of answering a request: applied, or why not.
-// "ended" means the request was already answered, withdrawn or timed out;
+// "ended" means bunki-core couldn't take an answer to the request just then: it
+// was already answered, withdrawn or timed out, or the session was last seen no
+// longer waiting on it, which a later permission wait can undo;
 // "not_delivered" means the answer didn't reach the session, where the
-// request still stands; "not_shown" means bunki-core refused an allow for a
-// shortened request because the text the page showed wasn't the whole of
-// it, and the request still waits.
+// request may or may not still be open; "not_shown" means bunki-core refused
+// an allow for a shortened request because the text the page showed wasn't the
+// whole of it, and the request still waits.
 export type AnswerResult =
   | { ok: true }
   | { ok: false; reason: "ended" | "not_delivered" | "not_shown" | "gone" | "credential" | "failed" };

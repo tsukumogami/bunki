@@ -6,6 +6,7 @@ import { age, itemTarget, type NeedsBand, type Placed, type Rail } from "./linea
 import { Mark, type WaitMarkValue } from "./Mark";
 import { lastLineText } from "./markdown";
 import { NeedItem } from "./NeedItem";
+import { notChecked, useAskStates, useShownTrees } from "./askStates";
 import { CardPlace } from "./cardPlace";
 import { PermissionCard } from "./PermissionCard";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
@@ -16,7 +17,7 @@ export const NEW_SESSION = "New session";
 export const OR_PICK = "or pick a session on the left to read its conversation";
 
 // countsLine is the home view's first line. waiting is null until the band
-// has read every tree, or while it found nothing and some tree isn't read, and
+// has read every tree, or while it found nothing and something isn't read, and
 // the line then gives the working count alone. ending ends it as it ends the
 // band's count (countEnding).
 export function countsLine(working: number, waiting: number | null, ending = ""): string {
@@ -167,8 +168,6 @@ interface Props {
   // rail is the list arranged and what waits on the person, the one Rail
   // App works out for the rail's band too.
   rail: Rail;
-  // lost says the last list read got no answer.
-  lost?: boolean | undefined;
   onSelect: (id: string) => void;
   // onNew opens the new-session form. Without it the view offers no way to
   // start a session, as while a setup item is failing.
@@ -201,14 +200,22 @@ interface Props {
 //
 // Its trees and both counts come from the one Rail App works out for the
 // rail's band too, so the two can't disagree about what waits on the
-// person. The heading here isn't gold: on this view the gold is a mark and a
+// person. While that Rail holds no tree, each keeps the asks that were open in
+// it (useShownTrees). The heading here isn't gold: on this view the gold is a mark and a
 // card's edge.
-export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, tick = 0, onRefused, onAnswered }: Props) {
+//
+// While the connection is lost there's no counts line, and the heading and its
+// sentence show whether or not the last list held a session, or with no list
+// read at all. A list that may be short is never said to have no sessions.
+export function Home({ list, rail, onSelect, onNew, now, fetchFn, tick = 0, onRefused, onAnswered }: Props) {
   const at = now ?? Date.now();
   const { arranged, band, waits } = rail;
+  const { lost } = arranged;
+  const asks = useAskStates();
+  const trees = useShownTrees(band, asks);
   const settled = band.state !== "reading";
   const { ending, why } = countEnding(band);
-  const listed = list !== null && list.tasks.length > 0;
+  const listed = lost || (list !== null && (list.tasks.length > 0 || band.listShort));
   // A read answered is a tick of its own, so the card goes once it's
   // answered without waiting on the timer.
   const [answered, setAnswered] = useState(0);
@@ -275,7 +282,7 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
 
   return (
     <section className="home" aria-label="Home">
-      {list !== null && (
+      {list !== null && arranged.working !== null && (
         <p className="home-counts" title={why}>
           {listed ? countsLine(arranged.working, band.counted || band.empty ? band.count : null, ending) : NO_SESSIONS}
         </p>
@@ -284,16 +291,16 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
         <>
           <h2 className="home-heading" aria-label={headingName(band)}>{BAND_HEADING}</h2>
           {!band.counted && <p className="home-empty">{bandSentence(band)}</p>}
-          {settled && band.trees.length > 0 && (
+          {trees.length > 0 && (
             <ul className="home-trees">
-              {band.trees.map((tree) => (
+              {trees.map((tree) => (
                 <li key={tree.top.task.id} className="home-tree">
                   <button type="button" className="home-tree-heading" onClick={() => onSelect(tree.top.task.id)}>
-                    <Mark task={tree.top.task} wait={waits?.get(tree.top.task.id)?.mark} />{" "}
+                    <Mark task={tree.top.task} lost={lost} wait={waits?.get(tree.top.task.id)?.mark} />{" "}
                     <span className="home-name" title={tree.top.task.name}>
                       {tree.top.task.name}
                     </span>{" "}
-                    <span className="home-workspace">{tree.top.workspace}</span> <span className="home-figure">{tree.items.length}</span>
+                    <span className="home-workspace">{tree.top.workspace}</span>{settled && !lost && <> <span className="home-figure">{tree.items.length}</span></>}
                   </button>
                   {treeLines(tree).map((line) => (
                     <p key={line} className="home-note">
@@ -316,6 +323,9 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
                           <li key={itemKey(item)}>
                             <NeedItem
                               need={item.need}
+                              unchecked={notChecked(tree, item.need)}
+                              lost={lost}
+                              states={asks}
                               stop={item.stop}
                               raiser={item.raiser?.task}
                               onSelect={() => onSelect(target.task.id)}

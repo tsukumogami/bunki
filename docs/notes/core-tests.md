@@ -133,7 +133,15 @@ from the `needs.`-prefixed files only (`needs.stdout.txt`, `needs.exit.txt`,
 `needs.stderr.txt`, `needs.sleep.txt`, `needs.ignore-term.txt`), printing
 nothing when `needs.stdout.txt` is missing, or, when a folder
 `needs-at/<anchor>` is beside it, from the unprefixed files in that folder;
-a `sleep.txt` may hold a fraction of a second. A `wait show` run answers
+a `sleep.txt` may hold a fraction of a second. A `decisions content read` run
+answers the same way from the `content.`-prefixed files, or from
+`content-at/<identity>/`, the identity's slash written as `+`; with no
+`stdout.txt` and no `exit.txt` there it refuses as koto does a need with no
+content, exit 2 and `decision_not_found` (`fixture.SetContentAt`
+writes the second). bunki-core runs that read in the background, so a
+test that counts koto's other runs, or reads which came first, counts
+`fixture.WithoutContentReads(calls)`, and one that compares a whole needs
+answer compares `fixture.WithoutContents(doc)`. A `wait show` run answers
 the same way from the `wait.`-prefixed files, or from `wait-at/<value>/`,
 `<value>` the value after `--harness-session` for the harness form and the
 koto name itself for the by-name form, `wait show <name> --format v1`, so
@@ -144,7 +152,8 @@ naming the raisers given. A `session mode get <id>` run
 answers from the `mode.`-prefixed files, or from `mode-at/<id>/`; the
 fixture's `SetModeInteractive`, `SetModeNotInteractive`, `SetModeFailing`
 and `SetModeAt` write them. The scripted session requires
-its five needs reads and its wait, raiser and mode reads, from `/`, and the needs route tests read `at` to check
+its five needs reads, a content read at least, and its wait, raiser and mode
+reads, from `/`, and the needs route tests read `at` to check
 that an anchor's requests share one koto run.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
 runs the binary under `strace` and fails if it starts any program but niwa
@@ -158,9 +167,11 @@ and the same without `--interactive`,
 `workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
 `workspace retry --json <name> <repo>`, `lineage list --json` and
 `cleanup --json -- <session-id>`, whose one value mustn't start with `-`), or koto
-with any shape but the nine, `session list --steps --execution-dir <folder>`,
+with any shape but the ten, `session list --steps --execution-dir <folder>`,
 `session list --execution-dir <folder>`, `decisions open --person owner
 --at <anchor> --format v1`, whose anchor must be `anchor-` and a session id (`^anchor-[A-Za-z0-9][A-Za-z0-9._-]*$`),
+`decisions content read -- <identity>`, whose identity must be a koto name, a
+slash and 12 digits (`needArg` in `e2e_test.go`),
 `wait show --harness-session <id> --format v1` and `session mode get <id>`,
 whose id must pass koto's token rule (`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`),
 `wait show <name> --format v1`, whose name must be in koto's
@@ -213,8 +224,10 @@ task list and a conversation each cycle). From each read's start and end in
 more than 4 at once, mode reads more than 2 or needs reads more than 2, when
 any read runs past 3 seconds or logs no end, when koto reads anything but a
 listed stopped session's wait, a shown need's raiser, an unarmed session's
-mode or a top's needs, or when the need listed in two trees' answers costs
-more than one read of its raiser in a wait cycle. A change to one session's
+mode, a top's needs or a need's content, or when the need listed in two trees'
+answers costs more than one read of its raiser in a wait cycle. For the
+contents it fails when two are read at once, when one is read more than twice,
+or when none is. A change to one session's
 wait must show within 10 seconds, and every task-list and conversation
 request must answer within 4 seconds. It takes about 40 seconds.
 

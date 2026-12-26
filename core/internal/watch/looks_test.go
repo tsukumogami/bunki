@@ -80,17 +80,19 @@ func TestFolderSigns(t *testing.T) {
 }
 
 // A folder written while the first listing ran sets off another, though no
-// look saw it any other way.
+// look saw it any other way, and though its time can be from just before.
 func TestWrittenDuringTheFirstListing(t *testing.T) {
-	root := workspace(t)
-	c := newClocked(t, listed(root+":a"))
-	c.tick()
-	c.settle()
-	age(t, filepath.Join(root, folders[0]), c.now().Add(time.Millisecond))
-	c.jump(Tick)
-	c.step(5*time.Second, false)
-	if lists, _ := c.niwa.counts(root); lists != 2 {
-		t.Errorf("%d listings ran, want 2", lists)
+	for _, after := range []time.Duration{time.Millisecond, -10 * time.Millisecond} {
+		root := workspace(t)
+		c := newClocked(t, listed(root+":a"))
+		c.tick()
+		c.settle()
+		age(t, filepath.Join(root, folders[0]), c.now().Add(after))
+		c.jump(Tick)
+		c.step(5*time.Second, false)
+		if lists, _ := c.niwa.counts(root); lists != 2 {
+			t.Errorf("with the folder dated %v after the listing began, %d ran, want 2", after, lists)
+		}
 	}
 }
 
@@ -167,6 +169,35 @@ func TestUnknownRecord(t *testing.T) {
 	c.wantSessions("after a session's first record", "d-a", "d-b")
 }
 
+// A record written right after a listing began can be dated a little before it,
+// and still has niwa asked again, once. When niwa doesn't list the session then
+// either, that's the end of it, however often the record is written.
+func TestRecordDatedJustBeforeTheListing(t *testing.T) {
+	for _, s := range []struct {
+		before time.Duration
+		more   int
+	}{{10 * time.Millisecond, 1}, {clockLag, 1}, {clockLag + time.Millisecond, 0}} {
+		t.Run(s.before.String(), func(t *testing.T) {
+			c := newClocked(t, listed("/ws:a"))
+			withHarness(t, c)
+			c.step(5*time.Second, false)
+			c.List(context.Background())
+			c.Loop.mu.Lock()
+			began := c.list.last.at
+			c.Loop.mu.Unlock()
+			lists, _ := c.niwa.counts("")
+			record(t, c, 2, "s-new", began.Add(-s.before))
+			for range 30 {
+				c.step(time.Second, false)
+				record(t, c, 2, "s-new", c.now())
+			}
+			if after, _ := c.niwa.counts(""); after-lists != s.more {
+				t.Errorf("a record dated %v before a listing had %d more run, want %d", s.before, after-lists, s.more)
+			}
+		})
+	}
+}
+
 // A listed session's job state file sets off a listing when it goes, or the
 // name in it changes, and not when anything else in it does.
 func TestJobState(t *testing.T) {
@@ -199,8 +230,8 @@ func TestJobState(t *testing.T) {
 	}
 }
 
-// A sessions folder that's a link counts as missing, so no record in it is
-// read.
+// The records in a sessions folder that's a link are read, as the marker reads
+// them for the page's list.
 func TestLinkedSessionsFolder(t *testing.T) {
 	c := newClocked(t, listed("/ws:a"))
 	home := withHarness(t, c)
@@ -217,8 +248,8 @@ func TestLinkedSessionsFolder(t *testing.T) {
 	if p := c.places[harness]; p == nil || !p.looked {
 		t.Fatal("the harness's folder wasn't looked at")
 	}
-	if len(c.records) != 0 {
-		t.Errorf("the records %+v were read through a link", c.records)
+	if _, ok := c.records["s-a"]; !ok || len(c.records) != 1 {
+		t.Errorf("behind a link, the records are %+v, want the one of s-a", c.records)
 	}
 }
 
