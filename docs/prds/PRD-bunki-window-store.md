@@ -195,7 +195,8 @@ minute to be told what bunki already knew.
   turns. It may still ask niwa which sessions exist, at most once a minute, and
   which session started which, at most once a minute per workspace, when nothing
   suggests the answer changed, and koto for needs and workflow steps, no more often than
-  today, until koto can say that they changed. A wait or mode read that failed
+  today, but for a cycle of needs reads that may end up to a quarter of a second
+  early, until koto can say that they changed. A wait or mode read that failed
   may be tried again up to three times, and once more when koto answers again
   after failing; a failed listing is tried again as R13 says.
 - **R18. Asked once for all windows.** A question bunki-core has to put to niwa
