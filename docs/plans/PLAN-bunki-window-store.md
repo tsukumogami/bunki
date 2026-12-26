@@ -485,6 +485,7 @@ This one is about a claim, and holds from the start:
 - [ ] With three clients on one hub, one feed is open. Each client gets the entries its interest covers and none of the others'.
 - [ ] A client that joins late gets the current entries at once, with no new request for them.
 - [ ] A broken feed is opened again within 5 seconds and brings a whole commit. The clients are told the connection is lost 10 to 15 seconds after it went, and never when it's back before that.
+- [ ] Any data that arrives on the feed counts as a word from it, for the first commit and for every later line, not only a line that's finished. A long line that comes in slowly keeps the feed, however long it takes, and a line that stops halfway counts as a break after 12 seconds. A test holds each.
 - [ ] A client that stops answering is reported with its seconds of silence; one that says goodbye is gone at once.
 - [ ] A conversation's tail put together by the client equals the whole conversation, for every case the feed's Go tests hold.
 - [ ] A refused credential is told apart from a lost connection.
