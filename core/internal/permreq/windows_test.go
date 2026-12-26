@@ -147,10 +147,10 @@ func TestHostedRepeatingWindow(t *testing.T) {
 	const beat = 10 * time.Second
 	for at := beat; at < AnswerWait; at += beat {
 		clock.advance(beat)
-		says(h, "a", "d1", true)
 		if !openIn(h) {
 			t.Fatalf("not open after %s", at)
 		}
+		says(h, "a", "d1", true)
 	}
 	stays(t, h, "just under 10 minutes")
 	clock.advance(beat)
