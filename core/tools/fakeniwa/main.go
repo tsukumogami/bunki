@@ -1,11 +1,12 @@
 // Command fakeniwa stands in for niwa in tests. Run as `fakeniwa --version`
 // it logs the run and prints version.txt from beside its executable or, when
 // that file is missing, "niwa version" and the lowest version bunki-core
-// takes, and exits 0. Every run appends one
+// takes, and exits 0; it reads none of the files below, so a slow or failing
+// one is set through the fixture's RunProbe trouble. Every run appends one
 // JSON line holding its arguments, environment, working directory, process
-// id and start time to calls.log beside its executable, waits the number of
-// seconds in sleep.txt when that file is there, prints stdout.txt and stderr.txt
-// from beside it to standard output and standard error, and exits with the
+// id and start time to calls.log beside its executable. Any run but
+// `--version` then waits the number of seconds in sleep.txt when that file is
+// there, prints stdout.txt and stderr.txt from beside it to standard output and standard error, and exits with the
 // code in exit.txt (0 when that file is missing). A missing stdout.txt or
 // stderr.txt prints nothing. For subcommand <sub>, the first argument,
 // <sub>.sleep.txt, <sub>.stdout.txt, <sub>.stderr.txt and <sub>.exit.txt are

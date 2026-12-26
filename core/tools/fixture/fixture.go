@@ -786,7 +786,8 @@ func (l Layout) WriteLongConversation(n int) error {
 	return os.WriteFile(path, out, 0o600)
 }
 
-// Hang makes the fake niwa wait secs seconds before it answers.
+// Hang makes the fake niwa wait secs seconds before it answers any run but
+// `niwa --version`; a RunProbe trouble makes that one wait.
 func (l Layout) Hang(secs int) error {
 	return os.WriteFile(filepath.Join(l.NiwaDir, "sleep.txt"), []byte(fmt.Sprintf("%d\n", secs)), 0o600)
 }

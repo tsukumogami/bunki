@@ -415,6 +415,21 @@ func TestRemoveNeedsANewEnoughNiwa(t *testing.T) {
 	}
 }
 
+// A server that was given no version to read refuses a removal as if niwa were
+// missing, rather than running a niwa it knows nothing about.
+func TestRemoveWithNoVersionToRead(t *testing.T) {
+	r := &remover{answer: niwarun.Answer{Outcome: niwarun.Removed}}
+	srv := testServer(nil, &source{}, &conversations{}, nil)
+	srv.SetRemover(r)
+	res := decodeRemove(t, postRemove(t, srv, "d1", ""))
+	if calls := r.ran(); len(calls) != 0 {
+		t.Fatalf("Remove never runs with no version to read, but it ran %q", calls)
+	}
+	if res.Result != "refused" || res.Reason != "missing" || res.Sentence != NiwaMissingSentence {
+		t.Fatalf("got %+v, want refused as with no niwa", res)
+	}
+}
+
 // removalsHeldBack are the readings that hold a removal back, and what the
 // page is told with each.
 var removalsHeldBack = []struct {

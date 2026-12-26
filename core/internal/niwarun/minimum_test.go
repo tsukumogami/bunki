@@ -14,6 +14,7 @@ func TestRequiredNiwaVersionAgrees(t *testing.T) {
 	places := map[string]string{
 		"desktop/src/main/toolkit.ts": `export const MINIMUMS[^}]*?\bniwa: "([^"]+)"`,
 		"docs/bunki-core.md":          `It needs niwa (\S+) or later`,
+		"desktop/test/app-walks.md":   `niwa must be (\S+) or newer`,
 	}
 	guides, err := filepath.Glob("../../../docs/install/*.md")
 	if err != nil {

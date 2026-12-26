@@ -23,7 +23,9 @@ type Remover interface {
 }
 
 // SetRemover has the server remove sessions through r. Without it, every
-// removal answers unreadable and niwa isn't run.
+// removal answers unreadable and niwa isn't run. A removal also reads niwa's
+// version, which comes from SetStarting: without that one, every removal is
+// refused as if niwa were missing.
 func (s *Server) SetRemover(r Remover) {
 	s.remover = r
 }

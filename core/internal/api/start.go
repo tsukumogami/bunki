@@ -94,8 +94,9 @@ type Starting struct {
 	Home string
 }
 
-// SetStarting lets the server start tasks. Without it, the page is told
-// bunki can't find niwa.
+// SetStarting lets the server start tasks, and gives the version a removal
+// reads first. Without it, the page is told bunki can't find niwa, and no
+// session is removed.
 func (s *Server) SetStarting(st Starting) {
 	s.starting = st
 }

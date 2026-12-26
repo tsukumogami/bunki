@@ -1064,7 +1064,7 @@ test("a niwa run holds none of the window's descriptors, and the app starts agai
     [],
     "the niwa bunki-core ran holds descriptors of the app's main process",
   );
-  // The next start's version probe mustn't hang.
+  // The next start's listings mustn't hang.
   rmSync(sleepFile);
 
   await closeAndCheckGone(t, app, exited);

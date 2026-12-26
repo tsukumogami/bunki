@@ -61,7 +61,7 @@ first-open prompts are recorded in the section's setup notes.
    Ubuntu; on macOS, bunki's Get Info window in Finder) must be the release
    being walked; if it isn't, every line reads not walked with that reason.
    Record `niwa --version`, `koto --version`, `shirabe --version` and
-   `claude --version`. niwa must be 0.56.0 or newer; if it's older and can't
+   `claude --version`. niwa must be 0.71.0 or newer; if it's older and can't
    be upgraded, every line reads not walked with that reason.
 5. **Check for a credential, without adding one from outside.** Record
    whether `gh auth status`, `git config --global credential.helper` and
