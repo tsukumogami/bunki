@@ -506,6 +506,17 @@ at risk. The task list and conversation take no new slot.
   10 seconds, departs from window-needs' "nothing kept once answered", and
   guesses what a window shows. Rejected.
 
+**Amended 2026-12-24 by DESIGN-bunki-window-store.** Until that design's steps
+land, the page works as described here. Once they land, bunki-core reads waits,
+modes and raisers itself and keeps the answers. Each reason against that has
+then gone. No sweep is needed, since a wait is read when the session stops or
+something its answer depends on moves, and not on a timer. The store of results
+is the one the whole page is drawn from. A kept answer can't stand in for a
+failed read, because the read's outcome is kept with it. And what a window
+shows isn't guessed, since windows say it. The slots, the 3-second cut and the
+rule that only a name from koto's own needs answer is read by name stay as
+chosen here.
+
 ### Decision 3: how the page turns three reads into marks, lines and need marks
 
 The page now holds, for each listed stopped session, its harness entry

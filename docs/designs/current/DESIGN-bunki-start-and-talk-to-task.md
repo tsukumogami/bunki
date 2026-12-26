@@ -570,6 +570,15 @@ The page keeps polling `GET /api/tasks` and the selected conversation every
 answer synchronously, so the person sees a send's result without waiting for
 a poll. Each bound in the PRD is met with one poll interval of slack.
 
+**Amended 2026-12-24 by DESIGN-bunki-window-store.** Until that design's steps
+land, the page works as described here. Once they land, the bounds are 2
+seconds for a stop and a reply and 1 second for a sent message, which a
+5-second poll can't meet and a faster one would meet only by starting more niwa
+and koto runs. So bunki-core notices changes itself and tells the page on one
+long-lived answer. It costs what was feared here, a connection to guard, once:
+the credential and origin rules are the ones every request follows, all windows
+share one connection, and it ends with the server.
+
 #### Alternatives Considered
 
 - **Server-sent events or a WebSocket.** Rejected: a second transport and a
