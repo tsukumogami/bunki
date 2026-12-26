@@ -175,7 +175,10 @@ it, closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
 `outcome` `allowed`, `denied`, `declined`, `ended_in_session` or, for a question,
 `answered`, and time; three more outcomes, `refused` with a `reason`,
-`withdrawn` and `dismissed`, are for the sessions bunki runs itself, [below](core-own-sessions.md#permission-requests-and-questions)), placed
+`withdrawn` and `dismissed`, are for the sessions bunki runs itself, [below](core-own-sessions.md#permission-requests-and-questions)).
+`permissionLine` in `ui/src/Conversation.tsx` has the words for each outcome and
+reason. One added in `pagedata` needs words there, and `ui/test/endedlines.test.tsx`
+fails until it has them. The line is placed
 right after the call it was for, which splits the call's burst in two there
 when more calls follow
 (`placeLines` in `core/internal/api/requests.go`). The harness gives the hook no
