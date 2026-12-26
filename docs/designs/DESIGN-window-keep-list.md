@@ -938,8 +938,8 @@ means to get past the check is out of scope.
 - A contributor can look up what the window must keep doing, in one file, and learns from
   their own pull request when they touch it.
 - A listed test that is renamed, dropped from a file list or skipped fails at once.
-- Trying bunki on recent tools becomes one command an agent session runs, and a release
-  can't go out unless that was done in the 7 days before it.
+- Trying bunki on recent tools becomes one command an agent session runs, and a dispatched
+  release can't go out unless that was done in the 7 days before it.
 - Changing what stops a release is one word in one table, or one number beside it.
 
 ### Negative

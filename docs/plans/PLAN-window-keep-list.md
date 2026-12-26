@@ -284,8 +284,8 @@ where Step 1's don't.
 **Goal**: An agent session preparing a release runs `scripts/hand-run.sh <version>` and, with no
 screen, has bunki-core tried against real niwa, koto and Claude Code and
 `docs/window-hand-run.md` written. That takes up to five minutes for the checks and the build,
-then up to ten from the dispatch, removal included, so fifteen at most. The list's fourteen hand entries each get a result, and
-the one session the command started is gone. One real dispatch and removal, timed before this
+then up to ten from bunki-core's first start, removal included, so fifteen at most. The list's
+fourteen hand entries each get a result, and the one session the command started is gone. One real dispatch and removal, timed before this
 step, fits the design's split of seven minutes for the steps and three for removal, so the
 split stands. This step builds the command and proves it against the stand-in niwa; the first
 real run is step 5's.
@@ -654,8 +654,8 @@ Nothing states the old rule:
 - [ ] `prepare-release.yml`'s comments and the design's "Where they run" change together and stay the
       same text. No line of the workflow that runs changes.
 - [ ] The PRD's requirement on time and its acceptance check state both limits and their sum: up to
-      five minutes for the checks and bunki-core's build, then up to ten from the dispatch, session
-      removal included, so fifteen at most, and the run stops itself at each. So does
+      five minutes for the checks and bunki-core's build, then up to ten from bunki-core's
+      first start, session removal included, so fifteen at most, and the run stops itself at each. So does
       `docs/notes/releases.md` where it gives a time. The PRD's user story says "within a
       quarter of an hour", which step 5 checks against the real run. The command isn't changed.
 - [ ] Before the step closes, the whole tree is searched for "minor", "newest", "current versions",

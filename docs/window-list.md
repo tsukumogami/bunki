@@ -21,9 +21,9 @@ do, not how it looks. A proof is one of three:
   alone gives it what it needs, so it doesn't show that the page hands it that; name a test of
   the whole page as well.
 - A `hand:` line says what is done with the real tools, what counts as a pass, and what hosted
-  tests can't show. An entry has one at most. A release is refused until each has passed, or
-  its failure is waived, in `docs/window-hand-run.md`, which an agent session writes by running
-  `scripts/hand-run.sh`.
+  tests can't show. An entry has one at most. A dispatched release is refused until each has
+  passed, or its failure is waived, in `docs/window-hand-run.md`, which an agent session writes
+  by running `scripts/hand-run.sh`. A version tag pushed by hand isn't held to it.
 - An `eye:` line says why only a person looking can tell. It never holds up a release, and
   never stands beside a `hand:` line.
 
@@ -113,15 +113,18 @@ again in a few seconds.
 - test: `core/internal/api/api_test.go` "TestExchange" 9eb40265db92
 - test: `desktop/test/core.test.mjs` "an earlier bunki-core still cleaning up is told apart from a data folder in use" 6f49f504bab4
 - test: `desktop/test/corestopped.test.mjs` "a start during an earlier bunki-core's clean-up says bunki is still cleaning up, with no error line" 0ea5c3b46ed2
+- test: `core/cmd/bunki-core/cleaningstart_test.go` "TestStartDuringACleanupSaysSo" 26a671f62770
 
 ### told-what-quitting-waits-for
 
-Quit bunki while niwa is still cleaning up a workspace, and a window says what bunki waits for.
-Closing that window doesn't cut the clean-up short, and starting bunki again opens it again. bunki
-closes by itself once niwa is done.
+Quit bunki while niwa is still cleaning up a workspace, and if that takes more than a moment, a
+window says what bunki waits for. Closing that window doesn't cut the clean-up short, and starting
+bunki again opens it again. bunki closes by itself once niwa is done, or after about 12 seconds if
+niwa still isn't.
 
 - test: `desktop/test/installed.test.mjs` "a quit during niwa's clean-up says what bunki waits for, and closing that window doesn't cut it short" 6f5ef90d5a2e
 - test: `desktop/test/installed.test.mjs` "a second launch during niwa's clean-up opens the closed waiting window again, starts no second bunki-core and doesn't hold up the quit" 164a58f340dd
+- test: `desktop/test/core.test.mjs` "a bunki-core still waiting for niwa at the clean-up's limit is killed, and no sooner" 6e31461464c1
 
 ### reopen-running-app
 
