@@ -194,9 +194,9 @@ it when either limit goes up.
 
 The page reads one message per session, `held` on its entry or in
 `held_elsewhere`. With two, that's the one handed back, and the other is in
-the list's `held_beside`: every field a session's entry has besides `held` has
-to be one of `store.Session` too (`TestSessionDeclaresItsFields`), and that
-type keeps no held message. `DELETE /api/tasks/{id}/held?message=<id>` takes
+the list's `held_beside`. In the store both are on the session's own entry, or
+together in the list's `held_elsewhere` when niwa doesn't list the session or
+it's marked gone, and never in both places. `DELETE /api/tasks/{id}/held?message=<id>` takes
 out the one named, and the page always names the one it shows (`ui-views.md`);
 an id that's neither's is 404 and changes nothing. Without a query, as a page
 from before messages had ids asks, it takes the one handed back, else the held
@@ -297,13 +297,20 @@ answer differently, or a minute after the last run. Once a second it looks at
 `.niwa-lineage` in each workspace (the last for the lineage alone), and at the
 harness's status records and the listed sessions' job state files: a record of a
 session niwa hasn't listed has one listing run, a job state that came, went or
-names the session differently another. A clock that jumped is a sign too. A run only a
+names the session differently another. A file dated up to 50 milliseconds
+(`clockLag`) before a run began counts as written after it, since Linux dates
+files by a clock that's a little behind; without that, a session's record could
+pass for one the listing had left out, and niwa wasn't asked again for a minute.
+It costs a record one more listing at most. A clock that jumped is a sign too. A run only a
 sign asks for starts 2 seconds or more after the last one ended; what bunki
 itself did and a make's end don't wait for that. The folder looks are one
 goroutine per place, since a look at a volume that doesn't answer never returns;
 after 10 seconds its workspace alone is marked out of date, or every one when
 it's the harness's folder. A link, or anything else that isn't the kind of file
-expected, counts as missing.
+expected, counts as missing. The harness's `sessions` folder is the exception,
+since the page's list reads it so: a link there is followed, and one that can't
+be read as a folder marks every list out of date. The look at the harness's folder also marks the
+sessions ([core-marks.md](core-marks.md#marks-in-the-watch-loop)).
 
 A listing that fails, or takes 10 seconds, marks the list out of date and why,
 keeps the sessions, and is tried again 5 seconds later. When four that were

@@ -65,6 +65,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
 	"github.com/tsukumogami/bunki/core/internal/tasks/records"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 	"github.com/tsukumogami/bunki/ui"
 )
 
@@ -297,20 +298,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		// A card whose text names the data directory, in any spelling,
 		// warns that it touches bunki's own files.
 		requests.SetDataDir(dataDirSpellings(env.DataDir)...)
-		server.SetRequests(requests)
-		// A held request marks its task Waiting, in the list and for the
-		// delivery loop alike. The loop asks for one again right before a
-		// send, since the mark may be out of date by then.
-		marker.SetHeld(requests.Card)
-		// Each reading of a session's status record goes to the table. One
-		// out of waiting that started since its request was handed back
-		// forgets why it was. For a held request, only readings started since
-		// its card was shown matter: one out of waiting marks it ended in the
-		// session, a permission wait clears that, and two in a row with no
-		// permission wait close the card. Observe says which ones count.
-		marker.SetObserve(func(rd marks.Reading) {
-			requests.Observe(rd.Session, rd.At, rd.Permission, rd.Out)
-		})
+		holdRequests(server, marker, requests)
 		serving, stopServing := context.WithCancel(ctx)
 		requestsDone := make(chan struct{})
 		// Serve owns the listener from here and closes it when it ends;
@@ -500,6 +488,23 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	return 0
 }
 
+// holdRequests has the server and its marker go by the request table.
+func holdRequests(server *api.Server, marker *marks.Marker, requests *permreq.Table) {
+	server.SetRequests(requests)
+	// A held request marks its task Waiting, in the list and for the
+	// delivery loop alike. The loop asks for one again right before a
+	// send, since the mark may be out of date by then.
+	marker.SetHeld(requests.Card)
+	// Each reading of a session's status record goes to the table. One
+	// out of waiting that started since its request was handed back
+	// forgets why it was. For a held request, only readings started since
+	// its card was shown matter: one out of waiting marks it ended in the
+	// session, a permission wait clears that, and two in a row with no
+	// permission wait close the card. Observe says which ones count. One
+	// that couldn't be read tells the table nothing.
+	marker.SetObserve(marks.WhenRead(requests.Observe))
+}
+
 // newServer wires the real sources: niwa's listing, falling back to niwa's
 // session records under the named roots when niwa has no listing, the
 // harness's per-process status records for each task's mark, niwa retask
@@ -514,8 +519,14 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 	marker := marks.New(conv)
 	srv := api.New(g, roots, src, conv, niwa, ui.Page())
 	srv.SetMarks(marker)
-	// Asked through the server, which gets its request table later, so the
-	// loop's last check is wired here, where a test can run it.
+	srv.SetStatus(watch.Status{
+		HomeErr:    conv.HomeErr,
+		Mark:       marker.MarkRecords,
+		LastLine:   conv.LastTurnLine,
+		DialogTags: conv.DialogTags,
+	})
+	// The marker asks the server, not the request table, for a held request:
+	// the table is only made after this, and the server knows it by then.
 	marker.SetPending(srv.PendingRequest)
 	srv.SetLineage(niwa)
 	srv.SetRemover(niwa)

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
@@ -201,6 +202,24 @@ func TestMarks(t *testing.T) {
 	cred := s.exchange(t)
 	wantMarks(t, s.marksByName(t, cred), sessions)
 	s.wantWaits(t, cred, sessions)
+
+	// The list marks from the records as they are when it's asked for, and
+	// doesn't wait for the watch loop's next look.
+	t.Run("a changed record shows at the next read", func(t *testing.T) {
+		for i := range 10 {
+			changed := append([]markSession{}, sessions...)
+			changed[0].status, changed[0].want = "waiting", pagedata.MarkWaiting
+			if i%2 == 1 {
+				changed[0] = sessions[0]
+			}
+			writeMarkSession(t, l, changed[0])
+			from := time.Now()
+			wantMarks(t, s.marksByName(t, cred), changed)
+			if took := time.Since(from); took > 900*time.Millisecond {
+				t.Logf("the read took %v, so the watch loop may have looked by then", took)
+			}
+		}
+	})
 
 	t.Run("an unreadable record", func(t *testing.T) {
 		if os.Geteuid() == 0 {
