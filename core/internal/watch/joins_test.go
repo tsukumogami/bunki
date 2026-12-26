@@ -2,6 +2,7 @@ package watch
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -20,9 +21,9 @@ func (c *needing) under(pairs ...string) {
 }
 
 // The needs a tree takes over keep the time each was raised, and the waits of the
-// sessions that raised them go on being read. They're no answer of the tree's own:
-// neither that they come nor that a partial answer lacks them has a stopped
-// session's wait read again.
+// sessions that raised them go on being read. No stopped session's wait is read
+// again because they come, because an answer fails or is partial and lacks them, or
+// because a whole one still has them.
 func TestNeedsTakenOver(t *testing.T) {
 	c, join := newJoining(t, "/ws:c")
 	c.tell("s-b", asks(need("report-check", 1, "b's", time.Hour)))
@@ -71,15 +72,79 @@ func TestNeedsTakenOver(t *testing.T) {
 	c.file(logOf("report-check"), "moved again")
 	c.goes(2 * time.Second)
 	c.wantByName("after its log moved again", "report-check", 4)
-	if n := c.reads(waitRead, "s-a"); n != waits {
-		t.Errorf("a's wait was read %d times more, want none", n-waits)
-	}
 
 	c.tell("s-a", asks(need("report-check", 1, "b's", 3*time.Hour)))
 	c.goes(10 * time.Second)
 	c.wantNeeds("read whole", "d-a", "ok: b's")
 	if got := raised("read whole", "d-a"); got != want {
 		t.Errorf("after a whole answer it was raised at %s, want %s", got, want)
+	}
+	if n := c.reads(waitRead, "s-a"); n != waits {
+		t.Errorf("a's wait was read %d times more, want none", n-waits)
+	}
+}
+
+// A need that was taken over and then goes or says something else has the wait of
+// each stopped session in the tree read once more, and that of its raiser if that
+// still has a need there. One that's listed as it was is no change.
+func TestNeedsTakenOverChange(t *testing.T) {
+	mine, one, two := need("another-check", 1, "a's", 0), need("report-check", 1, "one", 0), need("report-check", 2, "two", 0)
+	both, none := asks(one, two), []string{noNeeds}
+	for _, row := range []struct {
+		name          string
+		before        []string // a's answers before b joins it
+		b             string   // b's
+		after         []string // a's from then on
+		stops, raiser int
+	}{
+		{"one goes", none, both, []string{asks(two)}, 1, 1},
+		{"both go, and the raiser's entry with them", none, both, []string{noNeeds}, 1, 0},
+		{"the same", none, both, []string{both}, 0, 0},
+		{"another age", none, both, []string{asks(two, need("report-check", 1, "one", time.Hour))}, 0, 0},
+		{"one says something else", none, both, []string{asks(need("report-check", 1, "another", 0), two)}, 1, 1},
+		{"one goes that a had too", []string{both}, both, []string{asks(two)}, 1, 1},
+		{"partly read, without them", none, both, []string{partly()}, 0, 0},
+		{"one goes after a failure and a partial answer", none, both, []string{"", partly(), asks(two)}, 1, 1},
+		{"the same after a failure and a partial answer", none, both, []string{"", partly(), both}, 0, 0},
+		{"a had no answer, and one goes", []string{""}, both, []string{asks(two)}, 1, 1},
+		{"a had no answer, and they're the same", []string{""}, both, []string{both}, 0, 0},
+		{"a had no answer, and they're the same, partly read", []string{""}, both, []string{partly(one, two)}, 0, 0},
+		{"a had no answer, and has a need of its own", []string{""}, both, []string{asks(mine, one, two)}, 1, 0},
+		{"a had no answer, and took nothing over", []string{""}, noNeeds, []string{asks(mine)}, 0, 0},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			c, join := newJoining(t, "/ws:c")
+			c.tell("s-a", row.before[0])
+			c.tell("s-b", row.b)
+			for i, s := range []string{"s-a", "s-b", "s-c"} {
+				c.says(i+1, s, questionRecord)
+			}
+			c.jump(time.Minute)
+			c.shows("/ws")
+			c.goes(10 * time.Second)
+			waits := func() (n []int) {
+				for _, s := range []string{"s-a", "s-b", "s-c"} {
+					n = append(n, c.reads(waitRead, s))
+				}
+				return n
+			}
+			c.take("s-a", 2*time.Second)
+			c.tell("s-a", row.after[0])
+			join()
+			c.goes(time.Second) // The raiser's wait has been read for a's entry too.
+			if n := waits(); !slices.Equal(n, []int{1, 1, 1}) {
+				t.Fatalf("with b under a the waits were read %d times, want 1 for each stop", n)
+			}
+			named := c.reads(waitRead, "report-check")
+			for _, answer := range row.after {
+				c.tell("s-a", answer)
+				c.goes(16 * time.Second)
+			}
+			if n := waits(); !slices.Equal(n, []int{1 + row.stops, 1 + row.stops, 1}) {
+				t.Errorf("the waits were read %d times, want %d more for a and b", n, row.stops)
+			}
+			c.wantByName("in the end", "report-check", named+row.raiser)
+		})
 	}
 }
 

@@ -92,7 +92,7 @@ type needTree struct {
 
 	// taken are the needs taken over from the entries of trees that joined, with
 	// their raisers. They're shown beside held's until a whole answer that began
-	// since the last of them did, and are no answer of this tree's own.
+	// since the last of them joined, which is compared with them too (took).
 	taken needs.Answer
 
 	// number is the last read's. status and failed say how it went: failed when
@@ -444,15 +444,16 @@ func (l *Loop) tookNeeds(t *needTree, r Read[needs.Answer]) {
 	l.pumpNeeds(now)
 }
 
-// took takes in a read, and returns the needs that changed since the last good
-// one. A first good answer is no change, since each stopped session has a first
-// read of its own.
+// took takes in a read, and returns the needs it changed: those that differ
+// between what t showed before it and what it shows now, its own and those taken
+// over alike. A first good answer is no change, since each stopped session has a
+// first read of its own, unless t took needs over, which it's compared with.
 //
 // An answer koto left part of the tree out of keeps the needs of the last whole
 // one, and says that it's partial. A failed read keeps the needs there are. Both
-// keep those taken over too, which count as none of either answer's.
+// keep those taken over too.
 func (t *needTree) took(r Read[needs.Answer]) []pagedata.Need {
-	a := r.Answer
+	a, before := r.Answer, t.shows().Needs
 	t.number, t.status, t.slow = r.Number, a.Status, false
 	last := t.whole
 	if last == nil {
@@ -462,6 +463,7 @@ func (t *needTree) took(r Read[needs.Answer]) []pagedata.Need {
 		t.failed, t.held = last != nil || len(t.taken.Needs) > 0, last
 		return nil
 	}
+	first := last == nil && len(t.taken.Needs) == 0
 	held := a
 	if !a.Unread {
 		t.whole = &a
@@ -472,8 +474,8 @@ func (t *needTree) took(r Read[needs.Answer]) []pagedata.Need {
 		held.Needs, held.Raisers = t.whole.Needs, t.whole.Raisers
 	}
 	t.some, t.held, t.failed, t.good = &a, &held, false, r.Ended.Round(0)
-	raised := map[string]string{}
-	for _, need := range t.shows().Needs {
+	after, raised := t.shows().Needs, map[string]string{}
+	for _, need := range after {
 		at, known := t.raised[need.Identity]
 		if !known {
 			at = stamped(r.Ended.Add(-time.Duration(need.AgeSeconds) * time.Second))
@@ -481,10 +483,10 @@ func (t *needTree) took(r Read[needs.Answer]) []pagedata.Need {
 		raised[need.Identity] = at
 	}
 	t.raised = raised
-	if last == nil {
+	if first {
 		return nil
 	}
-	return needs.Changed(last.Needs, held.Needs)
+	return needs.Changed(before, after)
 }
 
 // changedNeeds has the wait of each stopped session in t read again when some of
