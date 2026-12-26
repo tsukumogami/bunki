@@ -12,6 +12,8 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
+	"github.com/tsukumogami/bunki/core/internal/lineage"
+	"github.com/tsukumogami/bunki/core/internal/needs"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -48,6 +50,16 @@ type Koto struct {
 	// The page's routes take from the same two.
 	WaitSlots chan struct{}
 	ModeSlots chan struct{}
+
+	// Needs has a read of an anchor's needs run under life, or joins one that
+	// does, and calls told once with the first that has a number over after. told
+	// is given an older one again only while koto rests. It takes the Loop's lock,
+	// which Needs is called with, so it needs a goroutine of its own, and whoever
+	// ends the reads waits for it (WaitReads doesn't). back takes the ask back
+	// while no read has started for it, and says whether it could: told isn't
+	// called then. back is nil when nothing was asked. Without Needs, no needs are
+	// read.
+	Needs func(life context.Context, anchor kotorun.Anchor, after int, told func(Read[needs.Answer])) (back func() bool)
 }
 
 // kotoPlace is the place that's koto's folder. Workspaces are absolute paths.
@@ -93,6 +105,8 @@ type kotoState struct {
 	// the holder, as koto last gave them. An end that has passed stays: it asks
 	// for no read of a mode that was read after it.
 	ends map[string]map[kotorun.Holder]time.Time
+
+	needs needsState
 
 	// out is how many reads haven't come back.
 	out int
@@ -209,6 +223,7 @@ func (l *Loop) SetKoto(k Koto) {
 		Koto: k, spaces: map[string]*showing{}, open: map[string]*showing{}, stops: map[string]*stop{},
 		states: map[string]string{}, moved: map[string]int{}, leased: map[string]waits.Mode{},
 		ends: map[string]map[kotorun.Holder]time.Time{}, glances: make(chan struct{}, 4),
+		needs: needsState{placed: map[string][]lineage.Tree{}, trees: map[string]*needTree{}},
 	}
 }
 
@@ -508,6 +523,7 @@ func (l *Loop) kotoJumped(now time.Time) {
 			}
 		}
 	}
+	l.needsJumped(now)
 }
 
 // askKoto finds the signs that come with time, and starts the reads that are
@@ -543,6 +559,7 @@ func (l *Loop) askKoto(now time.Time) {
 	if !l.kotoLate() {
 		l.startReads(now)
 	}
+	l.askNeeds(now)
 }
 
 // moved says whether, since the last read of the wait began, a session it names
