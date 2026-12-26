@@ -410,8 +410,13 @@ comes late shows too. All ask bunki for up to 500 items (`whole`), since the
 page's 40 can leave out the first turns. What is wrong goes to
 `answer-in-the-terminal`: too many, too few, or a last read that failed or left
 out the start. The step that sent `NEXT` goes on, unless niwa refused it: then
-that step fails, the run ends and no arrival is missed. With no `NEXT` sent
-nothing is counted. `TestNextArrivesOnce` takes each of these.
+that step fails and the run ends. `answer-in-the-terminal` fails as well then,
+since `NEXT` never arrived, and so it does when it saw the question and no
+`NEXT` was sent, because the question closed by itself or the run ended first.
+Such a run is repeated. With no question seen and no `NEXT` sent nothing is
+counted. `TestNextArrivesOnce` takes each of these. One case it can't tell: with
+two questions declined, a second copy of the first `NEXT` that comes just after
+the second is sent looks like the second, should that one be lost.
 
 ### What a removal has to show
 

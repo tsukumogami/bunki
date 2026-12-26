@@ -391,6 +391,7 @@ func (h *hand) ready(ctx context.Context) fault {
 			return false, ""
 		}
 		h.tooMany(doc.Items)
+		h.next.unneeded = h.next.sent == 0
 		return true, ""
 	})
 }

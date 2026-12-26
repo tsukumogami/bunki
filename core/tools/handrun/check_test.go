@@ -1013,6 +1013,14 @@ func TestRemoval(t *testing.T) {
 		}
 		verbs(t, b, 0, 0)
 	})
+	t.Run("the id and the name listed twice", func(t *testing.T) {
+		b, h, _ := started(t)
+		b.list(listedName(h), listedName(h))
+		if r := h.remove(context.Background()); r.clean {
+			t.Error("it says it removed a session niwa lists twice")
+		}
+		verbs(t, b, 0, 0)
+	})
 	t.Run("another name between the stop and the cleanup", func(t *testing.T) {
 		b, h, _ := started(t)
 		b.answer("stop.sleep.txt", "1")
@@ -1088,6 +1096,10 @@ func TestParse(t *testing.T) {
 	} {
 		var got tool
 		err := got.parse(c.args)
+		// main removes the folder of a run it refuses, which it knows from work.
+		if slices.Contains(c.args, work) && got.work != work {
+			t.Errorf("%q leaves the wrapper's folder behind", c.args)
+		}
 		if (err == nil) != (c.instance != "") || err == nil && (got.instance != c.instance || got.checkout != "/checkout" || got.work != work) {
 			t.Errorf("%q gave %+v, %v", c.args, got, err)
 		}

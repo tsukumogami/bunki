@@ -132,11 +132,11 @@ func (t *tool) parse(args []string) error {
 	work := flags.String("work", "", "")
 	instance := flags.String("instance", "", "")
 	var words []string
+	// An option that can't be read is reported only once the folder is known,
+	// so that it's removed then too.
+	var unread error
 	for {
-		if err := flags.Parse(args); err != nil {
-			return err
-		}
-		if flags.NArg() == 0 {
+		if unread = flags.Parse(args); unread != nil || flags.NArg() == 0 {
 			break
 		}
 		words = append(words, flags.Arg(0))
@@ -148,6 +148,9 @@ func (t *tool) parse(args []string) error {
 		return errors.New("start this through scripts/hand-run.sh, which makes the folder it works in")
 	}
 	t.work = *work
+	if unread != nil {
+		return unread
+	}
 	if !filepath.IsAbs(*checkout) {
 		return errors.New("start this through scripts/hand-run.sh, which names the checkout")
 	}

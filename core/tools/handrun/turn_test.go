@@ -403,8 +403,8 @@ func TestNextArrivesOnce(t *testing.T) {
 	}{
 		{"one question", []func(*talk){once}, nil, "", ""},
 		{"two questions", []func(*talk){once, once}, nil, "", ""},
-		{"no question", nil, nil, "", ""},
-		{"no question, and a conversation that can't be read", nil, func(h *hand, _ *talk) { h.core = nil }, "", ""},
+		{"no question", nil, func(h *hand, _ *talk) { h.results[questionStep] = notListed }, "", notListed},
+		{"a question no later step came to", nil, nil, "", nextUnsent},
 		{"twice at once", []func(*talk){twice}, nil, nextMore, nextMore},
 		{"twice in one prompt", []func(*talk){func(s *talk) { arrive(s, next+"\n\n"+next) }}, nil, nextMore, nextMore},
 		{"twice, for the second of two questions", []func(*talk){once, twice}, nil, nextMore, nextMore},
@@ -492,7 +492,25 @@ func TestNextArrivesOnce(t *testing.T) {
 		}
 	})
 
-	// The step that sent it fails and ends the run; there's no arrival to miss.
+	// The question was there for its own step and gone at the next.
+	t.Run("a question that closes by itself", func(t *testing.T) {
+		h, s := newTalk(t)
+		s.question()
+		if f := h.question(context.Background()); f != "" {
+			t.Fatalf("got %q, want the question seen", f)
+		}
+		s.end("Hello.")
+		if f := h.ready(context.Background()); f != "" || len(s.sent) != 0 {
+			t.Fatalf("got %q after sending %q, want the session ready and nothing sent", f, s.sent)
+		}
+		h.countNext(context.Background())
+		if got := h.results[questionStep]; got != nextClosed {
+			t.Errorf("the question's step got %q, want %q", got, nextClosed)
+		}
+	})
+
+	// The step that sent it fails and ends the run, and the question's step
+	// fails too, since it never saw the message arrive.
 	t.Run("one niwa refuses", func(t *testing.T) {
 		h, s := newTalk(t)
 		s.refusing = "session-unreadable"
@@ -501,8 +519,8 @@ func TestNextArrivesOnce(t *testing.T) {
 			t.Errorf("got %q and the run over with %q, want %q for both", f, h.over, messageRefused)
 		}
 		h.countNext(context.Background())
-		if got := h.results[questionStep]; got != "" {
-			t.Errorf("the question's step got %q, want nothing", got)
+		if got := h.results[questionStep]; got != nextRefused {
+			t.Errorf("the question's step got %q, want %q", got, nextRefused)
 		}
 	})
 }

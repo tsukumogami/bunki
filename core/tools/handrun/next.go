@@ -17,10 +17,17 @@ type nextCount struct {
 	before  int // how often the conversation held it before the first
 	sent    int
 	refused int // of those sent, the ones that weren't delivered as they were sent
-	fault   fault
+	// unneeded says that the session came to the person's turn with next never
+	// sent, so no question was open by then.
+	unneeded bool
+	fault    fault
 }
 
 const (
+	nextRefused fault = "the message that declines the question was refused"
+	nextClosed  fault = "the question closed by itself, before the message that declines it was sent"
+	nextUnsent  fault = "the message that declines the question was never sent"
+
 	nextMore   fault = "the message that declines a question reached the session more often than it was sent"
 	nextFewer  fault = "at the last read before the removal, bunki showed the message that declines a question fewer times than it was sent"
 	nextUnread fault = "the conversation couldn't be read at the last read before the removal, so how often the message that declines a question reached the session isn't known"
@@ -50,16 +57,26 @@ func (h *hand) tooMany(items []pagedata.Item) {
 
 // countNext counts next once more, right before the session is stopped, since a
 // second delivery can come long after the first. What is wrong goes to the step
-// the question belongs to, after whatever that step already failed over. With
-// next never sent there's nothing to count.
+// the question belongs to, after whatever that step already failed over. That
+// step passes only when next arrived, so a question it saw that next never
+// declined fails it here. Without such a question, and with next never sent,
+// there's nothing to count.
 func (h *hand) countNext(ctx context.Context) {
-	if h.next.sent == 0 {
+	step := h.results[questionStep]
+	switch {
+	case h.next.sent == 0 && step != "":
 		return
-	}
-	if h.next.fault == "" {
+	case h.next.sent == 0 && h.next.unneeded:
+		h.next.fault = nextClosed
+	case h.next.sent == 0:
+		h.next.fault = nextUnsent
+	case h.next.fault == "":
 		h.next.fault = h.lastCount(ctx)
+		if h.next.refused > 0 && h.next.fault != nextMore {
+			h.next.fault = nextRefused
+		}
 	}
-	switch step := h.results[questionStep]; {
+	switch {
 	case h.next.fault == "":
 	case step == "":
 		h.results[questionStep] = h.next.fault
