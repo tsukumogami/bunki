@@ -907,7 +907,7 @@ func TestKotoFilesAreNeverOpened(t *testing.T) {
 	c.wantReads("after a write to each file", 2, 2)
 
 	opens := regexp.MustCompile(`\b(os|fsread|filepath|ioutil)\.[A-Z]\w*`)
-	for _, name := range []string{"koto.go", "leases.go", "needs.go", "raisers.go"} {
+	for _, name := range []string{"koto.go", "leases.go", "needs.go", "raisers.go", "steps.go"} {
 		text, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

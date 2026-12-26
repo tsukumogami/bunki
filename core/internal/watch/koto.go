@@ -15,6 +15,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/lineage"
 	"github.com/tsukumogami/bunki/core/internal/needs"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/steps"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/waits"
@@ -60,6 +61,11 @@ type Koto struct {
 	// called then. back is nil when nothing was asked. Without Needs, no needs are
 	// read.
 	Needs func(life context.Context, anchor kotorun.Anchor, after int, told func(Read[needs.Answer])) (back func() bool)
+
+	// Steps does the same for the workflow steps in a folder. It's false when no
+	// slot is free, and told isn't called then. It's called without the Loop's
+	// lock. Without it, no steps are read.
+	Steps func(life context.Context, dir kotorun.Dir, told func(Read[steps.Answer])) bool
 }
 
 // kotoPlace is the place that's koto's folder. Workspaces are absolute paths.
@@ -108,6 +114,10 @@ type kotoState struct {
 
 	needs   needsState
 	raisers map[raiserOf]*raiser
+
+	// steps are the open sessions whose steps are read, by the page's id.
+	steps  map[string]*stepsOf
+	folder stepsFolder
 
 	// out is how many reads haven't come back.
 	out int
@@ -225,6 +235,7 @@ func (l *Loop) SetKoto(k Koto) {
 		states: map[string]string{}, moved: map[string]int{}, leased: map[string]waits.Mode{},
 		ends: map[string]map[kotorun.Holder]time.Time{}, glances: make(chan struct{}, 4),
 		needs: needsState{placed: map[string][]lineage.Tree{}, trees: map[string]*needTree{}}, raisers: map[raiserOf]*raiser{},
+		steps: map[string]*stepsOf{}, folder: steps.Folder,
 	}
 }
 
@@ -519,6 +530,7 @@ func (l *Loop) kotoJumped(now time.Time) {
 		}
 	}
 	l.needsJumped(now)
+	l.stepsJumped(now)
 }
 
 func (r *reading) jumped(now time.Time) {
@@ -561,6 +573,7 @@ func (l *Loop) askKoto(now time.Time) {
 		}
 	}
 	changed = l.askRaisers(now) || changed
+	changed = l.askSteps(now) || changed
 	if changed {
 		l.publish()
 	}
