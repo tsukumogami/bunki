@@ -792,8 +792,8 @@ max_age_days=7
   given, or the work tree's `HEAD`.
 - A missing file, a key that is missing, repeated or not in its form, or a result for an id
   the list doesn't give a hand step, is a refusal. So is a hand step with no result.
-- `removal` is a key like the others. A session that wasn't removed is no refusal, and a pass
-  prints that line, which names it.
+- `removal` is a key like the others. A session that wasn't removed is no refusal. A
+  pass prints what the line says unless that's a plain `removed`, and so names a session that's left.
 - A failed result needs all five waiver lines, and `waived for bunki` must equal `<version>`
   exactly. A waiver for another version is named as such.
 - Values from the record are matched against strict forms and printed with `%q`. None is

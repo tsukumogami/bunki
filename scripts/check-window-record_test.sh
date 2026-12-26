@@ -276,8 +276,8 @@ tr '%' '\n' <"$d/docs/window-hand-run.md" >"$d/edited"
 mv "$d/edited" "$d/docs/window-hand-run.md"
 expect "a key the record doesn't have" 1 "niwo is no key of the record\. Take the line out, or run scripts/hand-run\.sh" "$d" 0.12.0
 
-# The removal of the run's own session. One that stayed is named and stops
-# nothing.
+# The removal of the run's own session. Anything but a plain "removed" is
+# printed, and stops nothing.
 # removal <text>: a fresh folder whose record says that of it; prints the folder.
 removal() {
   local d
@@ -288,13 +288,15 @@ removal() {
 left='not removed, session bunki-release-check-0123abcd'
 d=$(removal removed)
 expect "a session that was removed" 0 "$covers" "$d" 0.12.0
-lacks "a session that was removed isn't named" 'may still be there'
-d=$(removal "removed (niwa removed the session, but bunki-core wasn't running to show its list)")
-expect "a session removed, with something not looked at" 0 "$covers" "$d" 0.12.0
-lacks "that one isn't named either" 'may still be there'
-for why in "removal-gate, instance-in-use" "cleanup-incomplete" "the removal didn't finish in the time kept for it"; do
-  d=$(removal "$left ($why)")
-  expect "a session that stayed over $why" 0 "may still be there, which stops nothing: $left \($why\)$" "$d" 0.12.0
+lacks "nothing is said of its removal" 'the removal of its own session'
+for said in \
+  "removed (bunki's list still holds the session niwa removed)" \
+  "$left (removal-gate, instance-in-use)" \
+  "$left (cleanup-incomplete)" \
+  "$left (the removal didn't finish in the time kept for it)"; do
+  d=$(removal "$said")
+  form=${said//(/\\(}
+  expect "a pass prints $said" 0 "the removal of its own session, which stops nothing: ${form//)/\\)}$" "$d" 0.12.0
   if grep -qE "$covers" <<<"$out"; then
     pass "the record still covers the release"
   else

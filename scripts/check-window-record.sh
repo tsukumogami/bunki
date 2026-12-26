@@ -24,8 +24,9 @@
 # own pull request moves main past the commit it names.
 #
 # The record says whether the run removed its own session. One that stayed stops
-# nothing, and a pass names it: the run removes it with niwa directly, so that
-# says nothing about bunki. The line itself has to be there, in its form.
+# nothing: the run removes it with niwa directly, so that says nothing about
+# bunki. A pass prints what the line says when it's more than "removed". The
+# line itself has to be there, in its form.
 #
 # The record also lists the niwa commands the run gave, for a person to read.
 # The record is public, and the run writes a placeholder for each folder and
@@ -78,7 +79,7 @@ command_form='^`niwa( [A-Za-z0-9<>=_.-]+)+`$'
 session_form='[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-'
 # What became of the run's own session: niwa's reason words or a sentence of the
 # run's stand in the brackets, with no slash, and so no folder, in them.
-# TestRecordedRemoval in core/tools/handrun reads this line.
+# removeRecorded in core/tools/handrun reads this line.
 removal_form="^(removed( \([A-Za-z0-9][A-Za-z0-9', -]*\))?|not removed, session bunki-release-check-[0-9a-f]{8} \([A-Za-z0-9][A-Za-z0-9', -]*\))\$"
 
 usage() {
@@ -503,6 +504,6 @@ if [ "$refused" -ne 0 ]; then
 fi
 echo "check-window-record: the hand part covers $version"
 echo "check-window-record: it was done on commit ${values[1]}, and the commit being released is $releasing"
-if [[ "${values[2]}" == "not removed"* ]]; then
-  echo "check-window-record: its own session may still be there, which stops nothing: ${values[2]}"
+if [ "${values[2]}" != removed ]; then
+  echo "check-window-record: the removal of its own session, which stops nothing: ${values[2]}"
 fi

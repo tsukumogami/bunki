@@ -217,7 +217,6 @@ type refusal struct {
 	Reason   string `json:"reason"`
 	Blockers []struct {
 		Reason    string `json:"reason"`
-		Detail    string `json:"detail"`
 		Processes []struct {
 			Command string `json:"command"`
 		} `json:"processes"`

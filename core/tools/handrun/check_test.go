@@ -551,9 +551,10 @@ func TestPasses(t *testing.T) {
 	}
 }
 
-// TestRecordedRemoval holds the record's line on the removal to its words, and
-// to the form the release's check reads it by.
-func TestRecordedRemoval(t *testing.T) {
+// removeRecorded is h.remove, and holds what the record then says of it to the
+// form the release's check reads that line by.
+func removeRecorded(ctx context.Context, t *testing.T, h *hand) removal {
+	t.Helper()
 	root, err := fixture.RepoRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -566,8 +567,15 @@ func TestRecordedRemoval(t *testing.T) {
 	if m == nil {
 		t.Fatal("scripts/check-window-record.sh has no removal_form")
 	}
-	form := regexp.MustCompile(string(m[1]) + "$")
+	r := h.remove(ctx)
+	if line := r.recorded(h.name); !regexp.MustCompile(string(m[1]) + "$").MatchString(line) {
+		t.Errorf("the release's check doesn't take %q", line)
+	}
+	return r
+}
 
+// TestRecordedRemoval holds the record's line on the removal to its words.
+func TestRecordedRemoval(t *testing.T) {
 	const name = namePrefix + "0123abcd"
 	for _, c := range []struct {
 		r    removal
@@ -575,17 +583,12 @@ func TestRecordedRemoval(t *testing.T) {
 	}{
 		{removal{clean: true}, "removed"},
 		{removal{clean: true, fault: listUnseen}, "removed (" + string(listUnseen) + ")"},
-		{removal{clean: true, fault: listUnread}, "removed (" + string(listUnread) + ")"},
 		{removal{fault: stillInUse, words: []string{removalGate, instanceInUse}}, "not removed, session " + name + " (removal-gate, instance-in-use)"},
 		{removal{fault: "the removal didn't finish in the time kept for it"},
 			"not removed, session " + name + " (the removal didn't finish in the time kept for it)"},
-		{removal{fault: "niwa answered that it removed the session, but its list still holds the session's id, and the folder it had named for the session is still there"},
-			"not removed, session " + name + " (niwa answered that it removed the session, but its list still holds the session's id, and the folder it had named for the session is still there)"},
 	} {
 		if got := c.r.recorded(name); got != c.want {
 			t.Errorf("%+v is recorded as %q, want %q", c.r, got, c.want)
-		} else if !form.MatchString(got) {
-			t.Errorf("the release's check doesn't take %q", got)
 		}
 	}
 }
@@ -667,7 +670,7 @@ func TestRemoval(t *testing.T) {
 			}
 		}
 		from := clock.Now()
-		if r := h.remove(context.Background()); !r.clean {
+		if r := removeRecorded(context.Background(), t, h); !r.clean {
 			t.Errorf("not removed: %s\n%s", r.fault, b.out)
 		}
 		verbs(t, b, 1, 4)
@@ -686,7 +689,7 @@ func TestRemoval(t *testing.T) {
 		h.lim.repeat = false
 		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
 		b.answer("cleanup.exit.txt", "1")
-		if r := h.remove(context.Background()); r.clean || r.fault != "niwa refused to remove the session" {
+		if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != "niwa refused to remove the session" {
 			t.Errorf("got %+v", r)
 		}
 		verbs(t, b, 1, 1)
@@ -698,7 +701,7 @@ func TestRemoval(t *testing.T) {
 		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
 		b.answer("cleanup.exit.txt", "1")
 		from := clock.Now()
-		r := h.remove(context.Background())
+		r := removeRecorded(context.Background(), t, h)
 		if r.clean || r.fault != "a program was still using the session's instance when the wait for it ended" {
 			t.Errorf("got %+v", r)
 		}
@@ -736,7 +739,7 @@ func TestRemoval(t *testing.T) {
 					b.answer("cleanup.exit.txt", "0")
 				}
 			}
-			if r := h.remove(context.Background()); !r.clean {
+			if r := removeRecorded(context.Background(), t, h); !r.clean {
 				t.Errorf("not removed: %s\n%s", r.fault, b.out)
 			}
 			verbs(t, b, 1, 4)
@@ -753,7 +756,7 @@ func TestRemoval(t *testing.T) {
 			b.answer("cleanup.stdout.txt", c.refusal)
 			b.answer("cleanup.exit.txt", "1")
 			from := clock.Now()
-			if r := h.remove(context.Background()); r.clean || r.fault != c.fault {
+			if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != c.fault {
 				t.Errorf("got %+v, want %q", r, c.fault)
 			}
 			if took := clock.Now().Sub(from); took != 13*time.Minute-10*time.Second {
@@ -775,7 +778,7 @@ func TestRemoval(t *testing.T) {
 			}
 		}
 		from := clock.Now()
-		if r := h.remove(context.Background()); r.clean || r.fault != stillUnchecked {
+		if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != stillUnchecked {
 			t.Errorf("got %+v, want %q", r, stillUnchecked)
 		}
 		if took := clock.Now().Sub(from); took != 13*time.Minute-10*time.Second {
@@ -799,7 +802,7 @@ func TestRemoval(t *testing.T) {
 				b.answer("cleanup.stdout.txt", refusing("unpushed-commits", "unpushed-commits"))
 			}
 		}
-		if r := h.remove(context.Background()); r.clean || r.fault != "niwa refused to remove the session" {
+		if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != "niwa refused to remove the session" {
 			t.Errorf("got %+v", r)
 		}
 		verbs(t, b, 1, 5)
@@ -820,7 +823,7 @@ func TestRemoval(t *testing.T) {
 			}
 		}
 		from := clock.Now()
-		if r := h.remove(context.Background()); !r.clean {
+		if r := removeRecorded(context.Background(), t, h); !r.clean {
 			t.Errorf("not removed: %s\n%s", r.fault, b.out)
 		}
 		if took := clock.Now().Sub(from); took != 9*time.Minute {
@@ -845,7 +848,7 @@ func TestRemoval(t *testing.T) {
 			b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
 			b.answer("cleanup.exit.txt", "1")
 			clock.Advance(c.begins)
-			if r := h.remove(context.Background()); r.clean || r.fault != stillInUse {
+			if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != stillInUse {
 				t.Errorf("got %+v", r)
 			}
 			if at := clock.Now().Sub(h.from); at != c.last {
@@ -862,7 +865,7 @@ func TestRemoval(t *testing.T) {
 		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
 		b.answer("cleanup.exit.txt", "1")
 		clock.Advance(24 * time.Minute)
-		if r := h.remove(context.Background()); r.clean || r.fault != stillInUse {
+		if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != stillInUse {
 			t.Errorf("got %+v", r)
 		}
 		verbs(t, b, 1, 1)
@@ -886,7 +889,7 @@ func TestRemoval(t *testing.T) {
 			}
 		}
 		from := clock.Now()
-		if r := h.remove(context.Background()); r.clean || r.fault != stillInUse {
+		if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != stillInUse {
 			t.Errorf("got %+v", r)
 		}
 		if took := clock.Now().Sub(from); took != 13*time.Minute {
@@ -913,7 +916,7 @@ func TestRemoval(t *testing.T) {
 			b, h, _ := started(t)
 			b.answer("cleanup.stdout.txt", c.refusal)
 			b.answer("cleanup.exit.txt", "1")
-			if r := h.remove(context.Background()); r.clean || r.fault != c.fault {
+			if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != c.fault {
 				t.Errorf("got %+v, want %q", r, c.fault)
 			}
 			verbs(t, b, 1, 1)
@@ -946,7 +949,7 @@ func TestRemoval(t *testing.T) {
 			b.answer("cleanup.stderr.txt", "niwa: warning: exited with status 1: what the command said\n")
 			b.answer("cleanup.exit.txt", "1")
 			from := clock.Now()
-			if r := h.remove(context.Background()); r.clean || r.fault != c.fault {
+			if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != c.fault {
 				t.Errorf("got %+v, want %q", r, c.fault)
 			}
 			if took := clock.Now().Sub(from); took != 0 {
@@ -967,7 +970,7 @@ func TestRemoval(t *testing.T) {
 		b.answer("stop.stdout.txt", "not an answer")
 		b.answer("stop.stderr.txt", "why it stopped\n")
 		b.answer("sessions.stderr.txt", "of another command\n")
-		if r := h.remove(context.Background()); r.clean || r.fault != "niwa didn't answer that it stopped the session" {
+		if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != "niwa didn't answer that it stopped the session" {
 			t.Errorf("got %+v", r)
 		}
 		if got := said(b, "stop"); !slices.Equal(got, []string{"why it stopped"}) || strings.Contains(b.out.String(), "of another command") {
@@ -977,7 +980,7 @@ func TestRemoval(t *testing.T) {
 	t.Run("a removal that is carried out", func(t *testing.T) {
 		b, h, _ := started(t)
 		b.answer("stderr.txt", "said in passing\n")
-		if r := h.remove(context.Background()); !r.clean || strings.Contains(b.out.String(), "said in passing") {
+		if r := removeRecorded(context.Background(), t, h); !r.clean || strings.Contains(b.out.String(), "said in passing") {
 			t.Errorf("got %+v, and it printed:\n%s", r, b.out)
 		}
 	})
@@ -1029,7 +1032,7 @@ func TestRemoval(t *testing.T) {
 			b, h, clock := started(t)
 			c.set(t, b, h)
 			from := clock.Now()
-			if r := h.remove(context.Background()); r.clean || r.fault != c.fault {
+			if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != c.fault {
 				t.Errorf("got %+v, want %q", r, c.fault)
 			}
 			if took := clock.Now().Sub(from); took != c.took {
@@ -1058,7 +1061,7 @@ func TestRemoval(t *testing.T) {
 			}
 		}
 		from := clock.Now()
-		if r := h.remove(context.Background()); !r.clean || r.fault != "bunki's list still holds the session niwa removed" {
+		if r := removeRecorded(context.Background(), t, h); !r.clean || r.fault != "bunki's list still holds the session niwa removed" {
 			t.Errorf("got %+v, want the session removed and bunki's list still holding it", r)
 		}
 		if took := clock.Now().Sub(from); took != 30*time.Second || took+20*time.Second > defaults.afterRetries {
@@ -1070,7 +1073,7 @@ func TestRemoval(t *testing.T) {
 		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
 		b.answer("cleanup.stderr.txt", "still in use\n")
 		b.answer("cleanup.exit.txt", "1")
-		h.remove(context.Background())
+		removeRecorded(context.Background(), t, h)
 		if got := said(b, "cleanup"); !slices.Contains(got, "still in use") || len(got) != len(slices.Compact(slices.Sorted(slices.Values(got)))) {
 			t.Errorf("it quoted niwa with %q, want each line once", got)
 		}
@@ -1080,7 +1083,7 @@ func TestRemoval(t *testing.T) {
 		b, h, _ := started(t)
 		b.answer("stop.stdout.txt", refusing("session-unreadable"))
 		b.answer("stop.exit.txt", "1")
-		if r := h.remove(context.Background()); r.clean || r.fault != "niwa refused to stop the session" {
+		if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != "niwa refused to stop the session" {
 			t.Errorf("got %+v", r)
 		}
 		verbs(t, b, 1, 0)
@@ -1089,7 +1092,7 @@ func TestRemoval(t *testing.T) {
 	t.Run("a stop whose answer can't be read", func(t *testing.T) {
 		b, h, _ := started(t)
 		b.answer("stop.stdout.txt", "advice niwa gives")
-		if r := h.remove(context.Background()); r.clean || r.fault != "niwa didn't answer that it stopped the session" {
+		if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != "niwa didn't answer that it stopped the session" {
 			t.Errorf("got %+v", r)
 		}
 		verbs(t, b, 1, 0)
@@ -1106,7 +1109,7 @@ func TestRemoval(t *testing.T) {
 				b.list(listedName(h))
 			}
 		}
-		if r := h.remove(context.Background()); !r.clean {
+		if r := removeRecorded(context.Background(), t, h); !r.clean {
 			t.Errorf("not removed: %s\n%s", r.fault, b.out)
 		}
 		verbs(t, b, 1, 1)
@@ -1120,7 +1123,7 @@ func TestRemoval(t *testing.T) {
 				b.list(listedName(h))
 			}
 		}
-		if r := h.remove(context.Background()); !r.clean {
+		if r := removeRecorded(context.Background(), t, h); !r.clean {
 			t.Errorf("not removed: %s\n%s", r.fault, b.out)
 		}
 		verbs(t, b, 1, 1)
@@ -1128,7 +1131,7 @@ func TestRemoval(t *testing.T) {
 	t.Run("a workspace niwa can't read", func(t *testing.T) {
 		b, h, _ := started(t)
 		b.unreadable()
-		if r := h.remove(context.Background()); r.clean || r.fault != "niwa's list of sessions couldn't be read, so nothing was stopped" {
+		if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != "niwa's list of sessions couldn't be read, so nothing was stopped" {
 			t.Errorf("got %+v", r)
 		}
 		verbs(t, b, 0, 0)
@@ -1138,7 +1141,7 @@ func TestRemoval(t *testing.T) {
 		b, h, clock := started(t)
 		b.answer("stdout.txt", "advice niwa gives")
 		from := clock.Now()
-		if r := h.remove(context.Background()); r.clean || r.fault != "niwa's list of sessions couldn't be read, so nothing was stopped" {
+		if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != "niwa's list of sessions couldn't be read, so nothing was stopped" {
 			t.Errorf("got %+v", r)
 		}
 		verbs(t, b, 0, 0)
@@ -1151,7 +1154,7 @@ func TestRemoval(t *testing.T) {
 		b, h, _ := started(t)
 		b.answer("stdout.txt", refusing("not-allowed"))
 		b.answer("exit.txt", "1")
-		if r := h.remove(context.Background()); r.clean || r.fault != "niwa refused to list its sessions, so nothing was stopped" {
+		if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != "niwa refused to list its sessions, so nothing was stopped" {
 			t.Errorf("got %+v", r)
 		}
 		verbs(t, b, 0, 0)
@@ -1160,27 +1163,45 @@ func TestRemoval(t *testing.T) {
 			t.Errorf("niwa was asked for its list %d times, want no second time after a refusal", read)
 		}
 	})
-	t.Run("a list that can't be read after the stop", func(t *testing.T) {
-		b, h, _ := started(t)
-		b.answer("stop.sleep.txt", "1")
-		go func() {
-			for len(b.verbs("stop")) == 0 {
-				time.Sleep(5 * time.Millisecond)
+	for _, c := range []struct {
+		name, answer string
+		fault        fault
+	}{
+		{"can't be read", "advice niwa gives", "niwa's list of sessions couldn't be read, so nothing was removed"},
+		{"niwa refuses", refusing("not-allowed"), "niwa refused to list its sessions, so nothing was removed"},
+	} {
+		t.Run("a list that "+c.name+" after the stop", func(t *testing.T) {
+			b, h, _ := started(t)
+			b.answer("stop.sleep.txt", "1")
+			go func() {
+				for len(b.verbs("stop")) == 0 {
+					time.Sleep(5 * time.Millisecond)
+				}
+				b.answer("stdout.txt", c.answer)
+			}()
+			if r := removeRecorded(context.Background(), t, h); r.clean || r.fault != c.fault {
+				t.Errorf("got %+v, want %q", r, c.fault)
 			}
-			b.answer("stdout.txt", "advice niwa gives")
-		}()
-		if r := h.remove(context.Background()); r.clean || r.fault != "niwa's list of sessions couldn't be read, so nothing was removed" {
+			verbs(t, b, 1, 0)
+			left(t, b)
+		})
+	}
+	t.Run("a removal whose time is over", func(t *testing.T) {
+		b, h, _ := started(t)
+		over, cancel := context.WithCancel(context.Background())
+		cancel()
+		if r := removeRecorded(over, t, h); r.clean || r.fault != "the removal didn't finish in the time kept for it" {
 			t.Errorf("got %+v", r)
 		}
-		verbs(t, b, 1, 0)
-		left(t, b)
+		verbs(t, b, 0, 0)
+		left(t, b, "niwa stop -- "+sessionID)
 	})
 
 	// The id and the name are read back before each verb.
 	t.Run("the id under another name", func(t *testing.T) {
 		b, h, _ := started(t)
 		b.list("another_session-" + suffix)
-		if r := h.remove(context.Background()); r.clean {
+		if r := removeRecorded(context.Background(), t, h); r.clean {
 			t.Error("it says it removed a session of another name")
 		}
 		verbs(t, b, 0, 0)
@@ -1188,7 +1209,7 @@ func TestRemoval(t *testing.T) {
 	t.Run("the name on another id", func(t *testing.T) {
 		b, h, _ := started(t)
 		b.setList([]map[string]any{b.listed(fixture.SessionID, "", listedName(h), b.l.Instance)})
-		if r := h.remove(context.Background()); r.clean {
+		if r := removeRecorded(context.Background(), t, h); r.clean {
 			t.Error("it says it removed another session")
 		}
 		verbs(t, b, 0, 0)
@@ -1196,7 +1217,7 @@ func TestRemoval(t *testing.T) {
 	t.Run("the id and the name listed twice", func(t *testing.T) {
 		b, h, _ := started(t)
 		b.list(listedName(h), listedName(h))
-		if r := h.remove(context.Background()); r.clean {
+		if r := removeRecorded(context.Background(), t, h); r.clean {
 			t.Error("it says it removed a session niwa lists twice")
 		}
 		verbs(t, b, 0, 0)
@@ -1210,7 +1231,7 @@ func TestRemoval(t *testing.T) {
 			}
 			b.list("another_session-" + suffix)
 		}()
-		if r := h.remove(context.Background()); r.clean {
+		if r := removeRecorded(context.Background(), t, h); r.clean {
 			t.Error("it says it removed a session of another name")
 		}
 		verbs(t, b, 1, 0)

@@ -48,7 +48,8 @@ the release when:
 
 A session the run couldn't remove stops nothing. The run removes it with niwa
 directly, so a refusal says nothing about bunki's own removal. The record and the
-check's output name the session, for a person to remove by hand.
+check's output name the session, for a person to remove by hand. The check also prints
+what the record adds about a session that was removed, such as that bunki's list still held it.
 
 A newer minor version of niwa, koto or shirabe than the record names, or one
 that can't be read, is a warning and holds nothing up. Patch versions never

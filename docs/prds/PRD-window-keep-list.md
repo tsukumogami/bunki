@@ -180,7 +180,7 @@ started the session.
 - **R22.** A release is refused when the list has a hand step with no result in the
   record, or with a failed one that isn't waived. A record that doesn't say whether the
   run's session was removed is refused. One that says it wasn't isn't refused for that, and
-  the check names the session.
+  the check names the session. A pass prints anything that line says beyond "removed".
 - **R23.** The owner can waive a failed hand step in the record, beside its result. The
   waiver says what fails, what that means for a person using the window, who waived it,
   when, and the one bunki version it's for. It has no effect on any other version. A
@@ -290,6 +290,7 @@ Stopping a release:
       step with no waiver, and a line on the session's removal that's missing, there twice or
       in another form each make it fail and name what's wrong.
 - [ ] A record that says the session wasn't removed passes, and the output names the session.
+      One that says it was, with something to add, passes too, and the output has what it adds.
 - [ ] A complete waiver lets its own version through and no other. One without what fails,
       what it means for a person, who waived it, when, or the bunki version is refused.
 - [ ] An entry marked for a person's eye doesn't make it fail.

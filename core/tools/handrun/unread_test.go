@@ -195,7 +195,7 @@ func TestUnreadIsNotGone(t *testing.T) {
 			p := &page{unlisted: true, noList: c.noList, early: true}
 			p.open(t, h)
 			h.session.path = b.instancePath()
-			if r := h.remove(context.Background()); !r.clean || r.fault != c.want {
+			if r := removeRecorded(context.Background(), t, h); !r.clean || r.fault != c.want {
 				t.Errorf("got %+v, want the session removed and %q", r, c.want)
 			}
 			b.onlyOurs()
