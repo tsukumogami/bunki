@@ -8,7 +8,7 @@ import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { answerRequest, type Fetch } from "../src/api";
 import { Conversation } from "../src/Conversation";
-import { ENDED, NOT_DELIVERED, NOT_SHOWN, PermissionCard, SHOWN_ALL } from "../src/PermissionCard";
+import { ENDED, NOT_DELIVERED, NOT_KNOWN, NOT_SHOWN, PermissionCard, SHOWN_ALL } from "../src/PermissionCard";
 import type { Card, Conversation as ConversationDoc, PermissionOutcome } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 
@@ -78,6 +78,8 @@ test("answerRequest posts the answer and reads applied, ended and refusals", asy
     reason: "not_delivered",
   });
   assert.deepEqual(await answerRequest(async () => reply(409, {}), "d1", "r1", "allow"), { ok: false, reason: "ended" });
+  assert.deepEqual(await answerRequest(async () => reply(202, { reason: "not_known" }), "d1", "r1", "allow"), { ok: false, reason: "not_known" });
+  assert.deepEqual(await answerRequest(async () => reply(202, { applied: true }), "d1", "r1", "allow"), { ok: false, reason: "failed" });
   assert.deepEqual(await answerRequest(async () => reply(404, {}), "d1", "r1", "allow"), { ok: false, reason: "gone" });
   assert.deepEqual(await answerRequest(async () => reply(403, { reason: "credential-refused" }), "d1", "r1", "allow"), {
     ok: false,
@@ -165,6 +167,33 @@ test("an answer bunki couldn't look the session up for asks to try again, and th
     assert.ok(container.textContent.includes("bunki isn't responding. Try again."), container.textContent);
     assert.ok(!container.textContent.includes("no longer listed"), container.textContent);
     assert.ok(!button(container, label)?.hasAttribute("disabled"), `${label} can be pressed again`);
+    await act(() => root.unmount());
+  }
+});
+
+test("an answer bunki can't tell the end of says so and takes no second press", async () => {
+  for (const label of ["Allow once", "Deny"]) {
+    let posts = 0;
+    const { container, root } = await render(
+      <PermissionCard
+        taskId="d1"
+        card={card}
+        fetchFn={async () => {
+          posts++;
+          return reply(202, { reason: "not_known" });
+        }}
+        onAnswered={() => {}}
+      />,
+    );
+    await clickButton(container, label);
+    assert.ok(container.textContent.includes(NOT_KNOWN), container.textContent);
+    assert.ok(!container.textContent.includes(ENDED), container.textContent);
+    assert.ok(!container.textContent.includes("Try again"), container.textContent);
+    for (const each of ["Allow once", "Deny"]) {
+      assert.ok(button(container, each)?.hasAttribute("disabled"), `${each} is off after ${label}`);
+      await clickButton(container, each);
+    }
+    assert.equal(posts, 1);
     await act(() => root.unmount());
   }
 });

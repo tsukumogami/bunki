@@ -150,6 +150,10 @@ const (
 	// AnswerNotChosen: what was sent for a question isn't an answer to it; the
 	// question keeps waiting.
 	AnswerNotChosen = "not_chosen"
+	// AnswerNotKnown: the answer counts, and nothing says yet whether it's on
+	// its way to the session or came too late. The request's line will. Only
+	// Hosted gives it.
+	AnswerNotKnown = "not_known"
 )
 
 // ShownDigest is the digest an allow for a shortened request carries: the

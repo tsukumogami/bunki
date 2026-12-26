@@ -200,6 +200,25 @@ type world struct {
 	dir      *appdata.Dir
 	requests *permreq.Hosted
 	m        *manager
+	own      ownLog
+}
+
+// ownLog is bunki-core's own log. Requests that end write to it at any time.
+type ownLog struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (l *ownLog) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.Write(b)
+}
+
+func (l *ownLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.String()
 }
 
 func newWorld(t *testing.T) *world {
@@ -224,7 +243,7 @@ func (w *world) open() *manager {
 	}
 	w.requests = permreq.NewHosted(nil)
 	m, err := open(w.t.Context(), Config{
-		Dir: dir, Library: w.lib, Processes: w.procs, Requests: w.requests,
+		Dir: dir, Library: w.lib, Processes: w.procs, Requests: w.requests, Log: &w.own,
 		CheckTools: func(context.Context) error { return w.tools },
 		Env:        w.env, Credential: credential,
 		NiwaPath: "/usr/bin/niwa", Shell: "/bin/zsh",
@@ -1423,9 +1442,13 @@ func TestOpenFailsWhenTheHoldsCantBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dir.Close()
-	c := Config{Dir: dir, Library: w.lib, Processes: w.procs, Credential: credential}
+	c := Config{Dir: dir, Library: w.lib, Processes: w.procs, Requests: permreq.NewHosted(nil), Log: &w.own, Credential: credential}
 	if _, err := Open(t.Context(), c); err == nil {
 		t.Error("it opened without the holds")
+	}
+	c.Log = nil
+	if _, err := Open(t.Context(), c); err == nil || !strings.Contains(err.Error(), "own log") {
+		t.Errorf("err = %v, want it to ask for bunki-core's own log", err)
 	}
 	c.Credential = ""
 	if _, err := Open(t.Context(), c); err == nil {

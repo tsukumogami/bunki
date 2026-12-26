@@ -111,10 +111,25 @@ person leaves the conversation, and for 10 minutes in all. `Viewed` keeps the on
 conversation each workspace has open. The limits go by the time of day, which each
 held request reads again every second, and whatever shows, answers or refuses one
 reads first, so one that passed while the machine slept can't be answered. Whatever ends a request first claims it under the
-holder's lock; its line is written, and the click answered, only once `child`
-says whether the reply was still wanted. `Refuse` refuses every open request and
-returns when each reply is queued and each line written; the caller then ends or
-interrupts the process. A line (`Line`) holds none of the call's text, and no
-answer. Both holders build a card's text with `cardFor`. Only
+holder's lock; its line is shown, and the click answered, only once `child`
+says whether the reply was still wanted. The line is written to the session's log
+after that, so a log that's stuck holds up no click. `Refuse` refuses every open
+request and returns when each reply is queued and each line written; the caller
+then ends or interrupts the process.
+
+For these sessions `applied: true` means that the reply was queued to the
+session's process, not that the process has read it. A click waits to hear that for
+as long as its HTTP request lasts, and at most 5 seconds (`permreq.HandWait`).
+After that the answer is 202 with `{"reason":"not_known"}` and no `applied`: bunki
+has the answer and can't tell yet whether it went. The answer counts all the same.
+It goes once, when it can, and the request takes no other: the card or question is
+gone for every window, and a second press is `ended`. The conversation gets the
+line however it ends, and the change count moves with it. It has the line even when
+the log can't be written, but only until bunki-core starts again, since the lines are
+then read from the log. bunki-core's own log says when a line failed to be written, or
+isn't there after 5 seconds, with the session and nothing of the request.
+
+A line (`Line`) holds none of the call's text, and no answer. Both holders build a
+card's text with `cardFor`. Only
 `Hosted.ApplyAnswer` and `Hosted.AnswerQuestion` may set `ByPerson` (rule
 `by-person`).

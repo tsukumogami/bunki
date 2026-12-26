@@ -40,6 +40,10 @@ const holdsEvery = 4 * time.Second
 // the process exited.
 const quitRefuses = 100 * time.Millisecond
 
+// stuckAfter is how long the line of an ended request may take to be written
+// before bunki-core's own log says that it hasn't been.
+const stuckAfter = 5 * time.Second
+
 // Config is what a manager works with.
 type Config struct {
 	Dir       *appdata.Dir
@@ -63,6 +67,10 @@ type Config struct {
 	// tell when Env holds it.
 	Credential string
 
+	// Log is bunki-core's own log. A line there names a session and quotes
+	// nothing of that session's log.
+	Log io.Writer
+
 	NiwaPath string // the niwa bunki runs, an absolute path
 	Shell    string // the person's login shell, an absolute path
 }
@@ -80,6 +88,8 @@ type manager struct {
 	// late starts a quit's quitRefuses and gives what says it's over. Tests
 	// decide when that is.
 	late func() <-chan time.Time
+	// stuck is stuckAfter; a test's is shorter.
+	stuck time.Duration
 
 	// ctx ends when Quit is called, and with it whatever a start or a resume
 	// is waiting for.
@@ -160,11 +170,14 @@ func open(ctx context.Context, c Config, every time.Duration, after func(string)
 	if c.Requests == nil {
 		return nil, errors.New("the session manager needs a holder for its sessions' permission requests")
 	}
+	if c.Log == nil {
+		return nil, errors.New("the session manager needs bunki-core's own log")
+	}
 	copyID, err := c.Dir.CopyID()
 	if err != nil {
 		return nil, err
 	}
-	m := &manager{Config: c, copyID: copyID, every: every, after: after, sessions: map[hostlib.SessionID]*session{}}
+	m := &manager{Config: c, copyID: copyID, every: every, after: after, stuck: stuckAfter, sessions: map[hostlib.SessionID]*session{}}
 	m.late = func() <-chan time.Time { return time.After(quitRefuses) }
 	if err := m.load(ctx); err != nil {
 		return nil, err
@@ -648,9 +661,17 @@ func (m *manager) failed(s *session, err error) {
 }
 
 // ended logs how one of the session's permission requests ended. The holder
-// calls it.
+// calls it, and shows the line in the conversation whatever comes of this, so a
+// line that isn't written is missing only once bunki-core has started again.
+// bunki-core's own log is then the one place that says so.
 func (m *manager) ended(s *session, l permreq.Line) {
-	_ = m.record(s, entry{Time: l.At, Event: eventRequest, Request: l.ID, Tool: l.Tool, Outcome: l.Outcome, Reason: l.Reason})
+	stuck := time.AfterFunc(m.stuck, func() {
+		fmt.Fprintf(m.Log, "bunki-core: session %s: how a request ended isn't in its log after %s; still trying\n", s.id, m.stuck)
+	})
+	defer stuck.Stop()
+	if err := m.record(s, entry{Time: l.At, Event: eventRequest, Request: l.ID, Tool: l.Tool, Outcome: l.Outcome, Reason: l.Reason}); err != nil {
+		fmt.Fprintf(m.Log, "bunki-core: session %s: how a request ended isn't in its log: %v\n", s.id, err)
+	}
 }
 
 // refuse refuses the requests p has open, and with closing every later one too.

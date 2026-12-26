@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -14,25 +15,16 @@ import (
 
 // Holder holds permission requests and questions until something answers or
 // ends them. Requests and Hosted are the two, each for sessions of its own.
+//
+// Each has an ApplyAnswer and an AnswerQuestion, and the page is told
+// applied: true when they give "". From Requests that means the hook took the
+// answer. From Hosted it means the reply is queued to the session's process,
+// not that the process has read it.
 type Holder interface {
 	// Card is the request held for task taskID, or nil.
 	Card(taskID string) *pagedata.Card
-	// ApplyAnswer answers request id of task taskID and gives "" when the
-	// answer reached what waits for it, or why it didn't:
-	// permreq.AnswerEnded when the request isn't one of the task's that can
-	// be answered now, permreq.AnswerNotShown when it allows a
-	// shortened request and shown isn't the digest of the whole text
-	// (permreq.ShownDigest), permreq.AnswerNotChosen when it allows a
-	// question. Only Requests gives permreq.AnswerNotDelivered, when the
-	// write to the hook failed.
-	ApplyAnswer(taskID, id string, allow bool, shown string) string
 	// Question is the question shown for task taskID, or nil.
 	Question(taskID string) *pagedata.Question
-	// AnswerQuestion answers question id of task taskID with the person's
-	// picks, and gives what ApplyAnswer does, or permreq.AnswerNotChosen
-	// when the picks aren't an answer to it. ApplyAnswer's deny closes a
-	// question.
-	AnswerQuestion(taskID, id string, picks []permreq.Pick) string
 	// Lines are the lines of task taskID's ended requests, oldest first,
 	// as conversation items of kind permission.
 	Lines(taskID string) []pagedata.Item
@@ -45,6 +37,20 @@ type Holder interface {
 // the sessions niwa runs. permreq.Table is the real one.
 type Requests interface {
 	Holder
+	// ApplyAnswer answers request id of task taskID and gives "" when the
+	// answer reached what waits for it, or why it didn't:
+	// permreq.AnswerEnded when the request isn't one of the task's that can
+	// be answered now, permreq.AnswerNotShown when it allows a
+	// shortened request and shown isn't the digest of the whole text
+	// (permreq.ShownDigest), permreq.AnswerNotChosen when it allows a
+	// question, and permreq.AnswerNotDelivered when the write to the hook
+	// failed.
+	ApplyAnswer(taskID, id string, allow bool, shown string) string
+	// AnswerQuestion answers question id of task taskID with the person's
+	// picks, and gives what ApplyAnswer does, or permreq.AnswerNotChosen
+	// when the picks aren't an answer to it. ApplyAnswer's deny closes a
+	// question.
+	AnswerQuestion(taskID, id string, picks []permreq.Pick) string
 	// Viewed notes that a page that draws questions read the open
 	// conversation of task taskID, whose session is sessionID. A question is
 	// held only while one does.
@@ -67,6 +73,12 @@ type Requests interface {
 // permreq.Hosted is the real one.
 type Hosted interface {
 	Holder
+	// ApplyAnswer and AnswerQuestion do what Requests' do, but for
+	// permreq.AnswerNotDelivered. They give permreq.AnswerNotKnown when ctx
+	// ends, or permreq.HandWait passes, before they can tell whether the
+	// reply was queued. The answer counts all the same.
+	ApplyAnswer(ctx context.Context, taskID, id string, allow bool, shown string) string
+	AnswerQuestion(ctx context.Context, taskID, id string, picks []permreq.Pick) string
 	// Owns reports whether taskID is one of those sessions. Its requests are
 	// then held here and never in Requests.
 	Owns(taskID string) bool
@@ -546,6 +558,9 @@ type AnswerResult struct {
 // A question is answered with choose and the person's picks, and closed with a
 // deny. Picks that aren't an answer to it, and an allow, are 409 not_chosen and
 // the question keeps waiting.
+//
+// An answer to a session bunki runs is 202 with reason not_known, and no
+// applied, while bunki can't tell whether it was queued.
 func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 	body, ok := readAnswer(w, r)
 	if !ok {
@@ -556,7 +571,7 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h, _ := s.holder(task.Entry.ID)
+	h, owned := s.holder(task.Entry.ID)
 	if h == nil {
 		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: permreq.AnswerEnded})
 		return
@@ -571,12 +586,21 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 			}
 			picks = append(picks, pick)
 		}
-		why = h.AnswerQuestion(task.Entry.ID, id, picks)
+		if owned {
+			why = s.hosted.AnswerQuestion(r.Context(), task.Entry.ID, id, picks)
+		} else {
+			why = s.requests.AnswerQuestion(task.Entry.ID, id, picks)
+		}
+	} else if owned {
+		why = s.hosted.ApplyAnswer(r.Context(), task.Entry.ID, id, body.Answer == answerAllow, body.Shown)
 	} else {
-		why = h.ApplyAnswer(task.Entry.ID, id, body.Answer == answerAllow, body.Shown)
+		why = s.requests.ApplyAnswer(task.Entry.ID, id, body.Answer == answerAllow, body.Shown)
 	}
 	switch why {
 	case "":
+	case permreq.AnswerNotKnown:
+		writeStatus(w, http.StatusAccepted, map[string]string{"reason": why})
+		return
 	case permreq.AnswerEnded, permreq.AnswerNotDelivered, permreq.AnswerNotShown, permreq.AnswerNotChosen:
 		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: why})
 		return

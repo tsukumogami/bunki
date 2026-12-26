@@ -13,6 +13,11 @@ export const NOT_DELIVERED = "Your answer didn't reach the session. Answer it in
 // shown; the request still waits.
 export const NOT_SHOWN = "Nothing was allowed: bunki needs the whole text shown first. Show all, then allow it again.";
 
+// NOT_KNOWN says bunki-core can't tell yet whether the answer went to the
+// session. Its last sentence holds however that ends: each end has a line.
+export const NOT_KNOWN =
+  "bunki has your answer, but can't tell yet whether it went to the session. The conversation will say once it's known.";
+
 // SHOWN_ALL stands where Show all was, once the whole text has been shown.
 // That line keeps its room, and a bare gap wouldn't say that the press worked
 // when it brought out only a little text.
@@ -91,6 +96,10 @@ function unseen(text: string, full: string): string {
 export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }: Props) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // sentFor is the id of the request whose answer bunki-core has without
+  // knowing yet whether it went. It takes no second answer.
+  const [sentFor, setSentFor] = useState<string | null>(null);
+  const off = busy || sentFor === card.id;
   // shownFor is the id of the request whose whole text has been shown, so a
   // new request starts shortened again.
   const [shownFor, setShownFor] = useState<string | null>(null);
@@ -126,6 +135,12 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
         setShownFor(null);
         setNote(NOT_SHOWN);
         return;
+      case "not_known":
+        // The page's next read takes the card away. It isn't asked for now, so
+        // that the note can be read.
+        setSentFor(card.id);
+        setNote(NOT_KNOWN);
+        return;
       case "gone":
         setNote("This session is no longer listed.");
         return;
@@ -160,13 +175,13 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
         <button
           type="button"
           className="permission-allow"
-          disabled={busy || !shownAll}
+          disabled={off || !shownAll}
           title={shownAll ? undefined : "Show all of the text first"}
           onClick={() => void answer("allow")}
         >
           Allow once
         </button>
-        <button type="button" className="permission-deny" disabled={busy} onClick={() => void answer("deny")}>
+        <button type="button" className="permission-deny" disabled={off} onClick={() => void answer("deny")}>
           Deny
         </button>
       </div>
