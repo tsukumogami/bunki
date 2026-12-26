@@ -6,7 +6,7 @@
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
-import type { CredentialStore, Fetch } from "../src/api";
+import { storedCredentials, type CredentialStore, type Fetch } from "../src/api";
 import { App, NEW_WINDOW } from "../src/App";
 import { BAND_EMPTY, LIST_SHORT } from "../src/Band";
 import { withNeeds } from "./needsfake";
@@ -318,9 +318,6 @@ function memoryStore(initial: string | null): CredentialStore & { value: string 
     set(c) {
       this.value = c;
     },
-    clear() {
-      this.value = null;
-    },
   };
 }
 
@@ -339,7 +336,7 @@ test("a window with no link takes the credential another window stores", async (
   });
 });
 
-test("a refused credential is cleared only while it's still the stored one", async (t) => {
+test("a credential another window stores before the old one is refused is taken", async (t) => {
   const core = new FakeCore();
   core.credential = "fresh";
   // The page starts on the last run's credential; another window stores
@@ -358,6 +355,110 @@ test("a refused credential is cleared only while it's still the stored one", asy
     });
     await settle();
     assert.equal(store.value, "fresh", "the newer credential stays");
+    assert.deepEqual(rowNames(root), ["in-ws"]);
+  });
+});
+
+// SharedStorage is the localStorage the app's windows share. afterRead runs
+// once a read has its answer and before the reader can act on it, which is
+// where another window's write can land. It has the removal too, though the
+// page has no use for one, so a page that removes something is seen to.
+class SharedStorage {
+  afterRead: (() => void) | null = null;
+  constructor(public value: string | null) {}
+  getItem(): string | null {
+    const seen = this.value;
+    this.afterRead?.();
+    return seen;
+  }
+  setItem(_key: string, value: string): void {
+    this.value = value;
+  }
+  removeItem(): void {
+    this.value = null;
+  }
+}
+
+// waitLooks lets the page look for another window's credential n times.
+async function waitLooks(t: TestContext, n: number): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    await act(async () => {
+      t.mock.timers.tick(CREDENTIAL_WAIT_MS);
+    });
+    await settle();
+  }
+}
+
+test("a credential another window stores just as the old one is refused isn't lost", async (t) => {
+  const core = new FakeCore();
+  core.credential = "fresh";
+  const storage = new SharedStorage("stale");
+  // From the first refusal on, the other window's write lands right after
+  // this page's next read of the storage, which still saw the old one.
+  const racing: Fetch = async (input, init) => {
+    const resp = await core.fetch(input, init);
+    if (resp.status === 403 && storage.value === "stale") {
+      storage.afterRead = () => {
+        storage.afterRead = null;
+        storage.value = "fresh";
+      };
+    }
+    return resp;
+  };
+  await mounted(t, <Start fetchFn={racing} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} />, async (root) => {
+    await waitLooks(t, 2);
+    assert.equal(storage.value, "fresh", "the other window's credential is gone from the storage");
+    assert.deepEqual(rowNames(root), ["in-ws"], root.textContent);
+  });
+});
+
+// MANY is more requests than a page needs that asks once for each credential.
+// A page that asks again and again gets no answer past it, so its test fails
+// instead of never ending.
+const MANY = 200;
+
+test("a reload with only an old credential stored asks for the link, and asks bunki-core no more", async (t) => {
+  const core = new FakeCore();
+  core.credential = "fresh";
+  let asked = 0;
+  const counting: Fetch = async (input, init) => {
+    asked++;
+    return asked > MANY ? new Promise<Response>(() => {}) : core.fetch(input, init);
+  };
+  const storage = new SharedStorage("stale");
+  await mounted(t, <Start fetchFn={counting} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} />, async (root) => {
+    assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
+    const before = asked;
+    assert.ok(before > 0, "the stored credential wasn't tried");
+    await waitLooks(t, 10);
+    assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
+    assert.equal(asked, before, "the page asked again with a credential already refused");
+  });
+});
+
+test("two refused credentials the storage shows in turn aren't tried again, and a new one still is", async (t) => {
+  const core = new FakeCore();
+  core.credential = "fresh";
+  let asked = 0;
+  const counting: Fetch = async (input, init) => {
+    asked++;
+    return asked > MANY ? new Promise<Response>(() => {}) : core.fetch(input, init);
+  };
+  const storage = new SharedStorage("old");
+  await mounted(t, <Start fetchFn={counting} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} />, async (root) => {
+    storage.value = "newer";
+    const once = asked;
+    await waitLooks(t, 1);
+    assert.ok(asked > once, "the newer credential wasn't tried");
+    const both = asked;
+    for (const shown of ["old", "newer", "old", "newer"]) {
+      storage.value = shown;
+      await waitLooks(t, 1);
+    }
+    assert.equal(asked, both, "a credential already refused was tried again");
+    assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
+    storage.value = "fresh";
+    await waitLooks(t, 1);
     assert.deepEqual(rowNames(root), ["in-ws"]);
   });
 });
