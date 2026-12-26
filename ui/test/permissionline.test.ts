@@ -1,6 +1,7 @@
 // The shape of the line a permission request or a question leaves in the
-// conversation: it wraps, so a narrow window shows why a request was refused,
-// and it stops after three rows, since what was asked can be long.
+// conversation: it wraps, so a window too narrow for one row shows more of why
+// a request was refused, and it stops after three rows, since what was asked can
+// be long. In a very narrow window those rows can still end before the reason does.
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
