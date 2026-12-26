@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Conversation } from "../src/Conversation";
-import { ATTACH_LEAD, CANT_ANSWER, COPIED, COPY_FAILED, HandOffNotice, NO_COMMAND, reasonSentences, waitSentences } from "../src/HandOffNotice";
+import { ATTACH_LEAD, CANT_ANSWER, COPIED, COPY_FAILED, HandOffNotice, LOOK_LEAD, NO_COMMAND, reasonSentences, waitSentences } from "../src/HandOffNotice";
 import { MessageBox, sendMode, WAITING_WARNING } from "../src/MessageBox";
 import { TaskList } from "../src/TaskList";
 import type { HandOff, Mark, TaskEntry, TaskList as TaskListDoc } from "../src/types";
@@ -121,11 +121,27 @@ test("a hand-off notice names the wait, says the page can't answer it and shows 
     const html = renderToStaticMarkup(<HandOffNotice notice={notice} />);
     assert.ok(html.includes(sentence), html);
     assert.ok(html.includes(reason.replace(/'/g, "&#x27;")), html);
-    assert.ok(html.includes(ATTACH_LEAD), html);
+    assert.ok(html.includes(notice.reason === "not_delivered" ? LOOK_LEAD : ATTACH_LEAD), html);
     assert.ok(html.includes("<code>claude attach 1a2b3c4d</code>"), html);
     assert.ok(html.includes(">Copy</button>"), html);
     assert.ok(!html.includes(NO_COMMAND.replace(/'/g, "&#x27;")), html);
   }
+});
+
+test("the notice after an answer that didn't get through doesn't say a request is still open", () => {
+  // The request may have been answered in the terminal already, which
+  // bunki-core can't tell, so the terminal is where to look, not to answer.
+  const lines = (notice: HandOff) =>
+    [...renderToStaticMarkup(<HandOffNotice notice={notice} />).matchAll(/<p[^>]*>(.*?)<\/p>/g)].map((m) => (m[1] ?? "").replace(/&#x27;/g, "'"));
+  const said = ["This session is waiting on a permission request.", "Your answer didn't reach the session, and you can't answer from this page now."];
+  assert.deepEqual(lines({ kind: "permission", reason: "not_delivered", attach: "claude attach 1a2b3c4d" }), [
+    ...said,
+    "A terminal attached to the session shows whether a request is still open:",
+  ]);
+  assert.deepEqual(lines({ kind: "permission", reason: "not_delivered" }), [
+    ...said,
+    "The session's own terminal shows whether a request is still open.",
+  ]);
 });
 
 test("a notice with no command says to use the task's own terminal and offers nothing to copy", () => {
