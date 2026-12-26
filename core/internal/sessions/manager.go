@@ -289,8 +289,8 @@ func (m *manager) load(ctx context.Context) error {
 // own tells the holder of requests that the session is one of the manager's,
 // with the lines its log holds. One whose dispatch id nobody knows yet has had
 // no process, so no request either, and waits for the resume that learns it.
-// One that lost it to a damaged line shows its past requests again at the next
-// open.
+// One that lost it to a damaged line shows its past requests again at the open
+// after that resume.
 func (m *manager) own(s *session, lines []permreq.Line) {
 	if s.history.dispatchID != "" {
 		m.Requests.Restore(string(s.history.dispatchID), lines)

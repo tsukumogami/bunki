@@ -95,8 +95,8 @@ Any skipped line may have been the one that moved the session, so from there on
 the log is `damaged`, until a later line settles where the session stands by
 itself: a process starting, a stop that left none, `ended` or `removed`. A line
 skipped after `ended` changes nothing. A damaged session reads stopped, with
-`WhyDamaged` as its reason, or `WhyUnconfirmed` while a process the log names can't
-be confirmed gone, and never "app ended" or finished on the word of the lines that
+`WhyDamaged` as its reason, or `WhyUnconfirmed` while a process the log or niwa
+names can't be confirmed gone, and never "app ended" or finished on the word of the lines that
 are left. The open logs no `stopped` line for it, since the next open
 would take that line's word. While the first message may not have gone, a skipped
 line also makes it unsure, so no resume sends it twice.
@@ -116,11 +116,11 @@ over-long. It's passed over and not counted: niwa, a process and the first messa
 each wait for a line of their own (`prepared`, `starting`, `sending`), so the lines
 before it allow for whatever had happened by then. The next line written ends it,
 and later opens then count it as any other line they can't read. That next line is
-mostly a `stopped` or `starting`, which settles the log. Two things differ from
-then on, since the cut line can no longer be told from other damage: a first
-message that hadn't gone reads unsure, and where niwa lists no holds, a session
-whose `started` line was cut reads damaged, so it can be ended where the first open
-refused. A log under 1 MiB with no newline at all is deleted at open,
+mostly a `starting`, or a `stopped` that left no process, which settles the log.
+Since the cut line can no longer be told from other damage, a first message that
+hadn't gone reads unsure from then on, and a session whose process wasn't known to
+be gone at that first open reads damaged. Where niwa lists no holds, that one can
+be ended but not resumed. A log under 1 MiB with no newline at all is deleted at open,
 whatever it holds, since niwa is asked for a session only once its first line is
 written whole.
 
