@@ -382,10 +382,10 @@ test("needsBand is the one rule for the band, and arrange gives the working coun
   const lost = arrange(tasks, undefined, NAMES, true);
   assert.deepEqual(
     needsBand(lost, allNeedsRead(tasks)),
-    { trees: [], turnEnded: [], count: 0, state: "read", counted: false, empty: true },
-    "while the connection is lost nothing is known to wait",
+    { trees: [], turnEnded: [], count: 0, state: "lost", listShort: false, counted: false, empty: false },
+    "while the connection is lost nobody can tell what waits, so it's never empty",
   );
-  assert.equal(lost.working, 0);
+  assert.equal(lost.working, null);
   assert.equal(lost.flat.length, tasks.length);
 });
 
