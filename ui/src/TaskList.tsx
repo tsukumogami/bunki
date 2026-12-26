@@ -234,7 +234,7 @@ export function TaskList({
       ))}
       {list?.held_unreadable === true && <p className="problem">{HELD_UNREADABLE}</p>}
       {list?.requests_in_terminal === true && <p className="problem">{REQUESTS_IN_TERMINAL}</p>}
-      {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
+      {list !== null && !lost && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No sessions yet.</p>
       )}
       {list !== null && <Band band={band} waits={waits} selected={selected} onSelect={onSelect} now={at} notificationsOff={notificationsOff} />}
