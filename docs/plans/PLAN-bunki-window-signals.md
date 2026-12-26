@@ -32,7 +32,7 @@ What a person can see at the end, and what brings it:
 
 | What they see, for what happens on this computer | Requirements | Steps |
 |--------------------------------------------------|--------------|-------|
-| A question raised from a session shows under "Waiting on you" within two seconds, and one settled from a terminal leaves within two seconds | R1, R5, R9, R17, R18, R26 | 2 and 3; measured to the page in 5 |
+| A question raised from a session shows under "Waiting on you" within two seconds, and one settled from a terminal leaves within two seconds | R1, R5, R9, R17, R18, R26, R28 | 2 and 3; 4 for a question's details; measured to the page in 5 |
 | In ten minutes on a workspace of twenty sessions, some stopped and waiting, with nothing changing, bunki starts no koto and no niwa at all, for questions, waits, mode or steps | R7, R8, R10, R21, R25 | 1 for niwa; 3 and 5 for koto |
 | With the source of the lines stopped, the window says which part may be out of date, and it catches up without a restart when the source is back | R11 to R15 | 3 notices and catches up; 4 says it |
 
@@ -72,10 +72,11 @@ throwing it away.
 
 ### Step 1: a quiet bunki starts no niwa
 
-**Goal**: With nothing changing, bunki-core runs niwa's listing and its read of who started
-whom not at all, and still shows each change to a session or a workspace within 5 seconds.
-Repository: tsukumogami/bunki. This crosses niwa's files, the loop's looks, a run of niwa and
-the list bunki-core serves, on the scripted niwa's workspace.
+**Goal**: With nothing changing, bunki-core's own loop runs niwa's listing and its read of who
+started whom not at all, and still shows each change to a session or a workspace within 5 seconds.
+An open page goes on asking for its list every 5 seconds, and each of those requests runs niwa,
+until record step 16. Repository: tsukumogami/bunki. This crosses niwa's files, the loop's looks,
+a run of niwa and the list bunki-core serves, on the scripted niwa's workspace.
 
 **Acceptance Criteria**:
 
@@ -89,6 +90,11 @@ the list bunki-core serves, on the scripted niwa's workspace.
 - [ ] With `XDG_CONFIG_HOME` set, the change is found in the configuration there.
 - [ ] A session that has its mode from niwa and goes from working to stopped runs the listing
   once. A mode set with niwa on it shows within 5 seconds.
+- [ ] The end of a session's process runs the listing once, whether the session was working,
+  waiting or at rest and whoever has its mode, also when no look saw the end. So does a job file
+  that doesn't go with what niwa last said of its session.
+- [ ] While niwa's answer isn't a list, or a workspace named with `--workspace-root` isn't there,
+  the listing runs once a minute, and the first good answer ends that.
 - [ ] While a workspace's files can't be looked at, the list marks it out of date and the
   listing runs once a minute, when bunki's own look hangs and when niwa says it can't read
   them. Both end with the first listing after the files are readable again.
@@ -105,7 +111,7 @@ runs this against their own home folder.
 
 **Dependencies**: None
 
-**Files**: `core/internal/watch/watch.go`, `core/internal/watch/looks.go`, `core/internal/watch/listing.go`, `core/internal/watch/lineage.go`, `core/internal/api/api.go`, `core/cmd/bunki-core/main.go`, `core/internal/watch/watch_test.go`, `core/internal/watch/cost_test.go`, `docs/notes/core-sessions.md`
+**Files**: `core/internal/watch/watch.go`, `core/internal/watch/looks.go`, `core/internal/watch/listing.go`, `core/internal/watch/lineage.go`, `core/internal/watch/status.go`, `core/internal/niwarun/config.go`, `core/internal/marks/marks.go`, `core/internal/api/api.go`, `core/internal/api/start.go`, `core/cmd/bunki-core/main.go`, `core/internal/watch/watch_test.go`, `core/internal/watch/cost_test.go`, `docs/bunki-core.md`, `docs/notes/core-sessions.md`
 
 ### Step 2: koto leaves a line after each change to a question or a step
 
@@ -114,7 +120,8 @@ step changed on this computer, and which session it was. Repository: tsukumogami
 [koto#1310](https://github.com/tsukumogami/koto/issues/1310). The shape is agreed there and not
 built. If the koto that's built behaves otherwise, step 3 goes back to its design first. koto's
 second part (moves of a session's folder, imports, changes a writing command fetched) may land in
-a later koto, each with a kind of its own. It holds up no step. Until all three kinds are in
+a later koto. The kinds are `question`, `step` and `session` in the first part, and `folder`,
+`import` and `pull` in the second, which holds up no step. Until all three of those are in
 koto's list, the sentence about an older koto in a session isn't shown and this work isn't
 finished.
 
@@ -122,26 +129,28 @@ finished.
 
 - [ ] A maintainer's agreement to the shape is older than the first commit of its code.
 - [ ] After each of these commands returns, the file holds a line for it that wasn't there before:
-  a question raised, answered, settled, withdrawn, passed up, passed on and carried up; a session
-  made, moved to another step, finished, linked, unlinked and removed; an anchor moved under
-  another dispatcher.
+  a question raised, answered, settled, withdrawn, passed up, passed on and carried up, or its
+  content written; a session made, moved to another step, finished, linked, unlinked and removed;
+  an anchor moved under another dispatcher.
 - [ ] Each line gives its kind and the session's name and id; the raiser as well when another
-  session answered; both sessions of a question carried up; child and parent of a link, an unlink
-  and a move. Every change to a question has the same kind. No two lines are the same. It holds
-  none of the words of a question or an answer.
+  session answered; both sessions of a question passed up or carried up; child and parent of a
+  link, child and old parent of an unlink; child, old and new parent of a move. Every change to a
+  question is a `question`, and a session made, linked, unlinked, moved in the tree or removed is
+  a `session`. No two lines are the same. It holds none of the words of a question or an answer.
 - [ ] A reader that asks koto as soon as the line appears gets the new answer. A command that goes
   on running after its change has left its line by then. A replace, an import and an anchor leave
   theirs once the finished folder is in place, and none before.
 - [ ] For the second part, when it lands: a move of a session's folder, an import and a record
-  fetched by a writing command each leave a line of a kind of its own, the three kinds are in
-  koto's list, and the format's version is the same as before.
+  fetched by a writing command each leave a line, of the kinds `folder`, `import` and `pull`, the
+  three are in koto's list, and the format's version is the same as before.
 - [ ] Neither koto's issue nor its change says "bunki" outside a line that says who asked.
 - [ ] A command that only reads leaves no line, and with the file unwritable each command gives
   the same answer and exit code, with one warning.
 - [ ] A reader that kept its last line can tell that the file was cut, also once it has grown
   past its old length.
-- [ ] The answer about a tree's open questions names, in a field of its own, every session of a
-  tree three levels deep, and says which couldn't be read. The fields it has today don't change.
+- [ ] The answer about a tree's open questions names, in the field `sessions`, every session and
+  anchor of a tree three levels deep with its name and id, and marks one that couldn't be read.
+  The fields it has today don't change.
 - [ ] The file is its owner's alone, a push to a shared store leaves it behind, and koto's list
   of stable surfaces promises its place and format. `koto session dir --json` prints both, with the
   version and every kind this koto writes.
@@ -173,6 +182,13 @@ step 2 in a koto that can be tested against.
 - [ ] Of ten changes in one tree within 5 seconds the first is read at once, the tree is read at
   most 4 times, and the record ends on the last answer. A change during a read is followed by
   exactly one more read.
+- [ ] A question whose content is written after it is in the record within 2 seconds of its first
+  line, with no error. The second line is followed by one more read of its tree, when it comes
+  while the first read still runs and when it comes 20 seconds later. With no second line there's
+  no further read, and the question stays as it is.
+- [ ] A question raised and a step taken while no window shows their workspace or conversation are
+  in the record within 2 seconds of a window showing it again, both 20 seconds and 10 minutes after
+  it left.
 - [ ] While lines about two trees keep coming, every second free slot goes to the read
   that has been due the longest.
 - [ ] A question raised by a session that was made and linked into a shown tree a moment before
@@ -183,13 +199,13 @@ step 2 in a koto that can be tested against.
   within 2 seconds with lines, and within 70 without.
 - [ ] A stopped session's wait on a question ends in the record within 2 seconds of the answer,
   and so does the wait of a shown question's raiser, set and cleared.
-- [ ] 100 lines in 10 seconds about sessions no window shows, none about a session
-  made, start no koto. A question in a workspace no window shows starts none, and with no window
-  open no line and no look does. The same number of
-  lines of an unknown kind, or that aren't JSON, read no tree and no conversation more than 3
-  times, and each at least once after the last line. 100 lines about sessions made read no
-  conversation more than 3 times, and each at least once after the last line. A workflow started 1
-  second after another session was made is in the record within 5 seconds plus the read.
+- [ ] 100 lines in 10 seconds about sessions no window shows, none about a session made or
+  removed, start no koto. A question in a workspace no window shows starts none, and with no
+  window open no line and no look does. The same number of lines of an unknown kind, or that
+  aren't JSON, read no tree and no conversation more than 3 times, and each at least once after
+  the last line. 100 lines about sessions made or removed read no conversation more than 3 times,
+  and each at least once after the last line. A workflow started 1 second after another session
+  was made is in the record within 5 seconds plus the read.
 - [ ] A question raised, one answered and a step taken with no line are each in the record within
   70 seconds, with one read, of that tree or conversation. So is an answer given from a session no
   window shows, and one given from another shown tree, and a question raised with no line in a
@@ -213,7 +229,11 @@ step 2 in a koto that can be tested against.
   seconds.
 - [ ] A start, a clock jump of 6 seconds forward or back and the file being cut, removed or put
   back each read what's shown once, and a file that's cut again and again no more than once in 5
-  seconds. A jump of 4 seconds reads nothing. A half-written line waits for its end.
+  seconds. None of these changes the `hearing` entry. A jump of 4 seconds reads nothing. A
+  half-written line waits for its end.
+- [ ] A session linked into a shown tree, one unlinked from it, one moved between two shown trees
+  and one removed each bring the right trees up to date within 2 seconds. bunki tells them apart
+  by the names in the line alone.
 - [ ] An older koto at start, or put in place later, and a file that can't be read, that others
   may write, or that has a link, a folder or a pipe in its place, or a place koto gives outside
   its own home, a list without a kind of the first part, or a version of the format bunki doesn't
@@ -225,28 +245,34 @@ step 2 in a koto that can be tested against.
 - [ ] A line whose session name holds a slash, a newline, a control character or 10,000 letters
   leaves none of it in the record, in a log or in koto's arguments, and opens no other file. A
   link in the place of one of koto's folders isn't followed.
-- [ ] With 50 listed sessions and 3,000 koto sessions, all of bunki-core's looks together take
-  under 1% of one core, averaged over two minutes.
-- [ ] The pull request links koto#1310 and says where its shape was agreed. The names of all kinds
-  are koto's own; if the koto built by then has none for the second part's three, the pull request
-  says that `late` can't come on yet and which later change adds them.
+- [ ] With 50 listed sessions, 20 of them stopped, in a workspace a window shows, and 3,000 koto
+  sessions, all of bunki-core's looks together take under 1% of one core, averaged over two
+  minutes.
+- [ ] The pull request links koto#1310 and says where its shape was agreed. If the koto built by
+  then lacks one of `folder`, `import` and `pull`, the pull request says that `late` can't come on
+  yet and which later change adds it.
 - [ ] bunki-core's log counts, by kind and with no name or text, each answer a timer found changed
-  that no line accounted for. Each
-  entry has its time. A new time of last activity alone isn't counted.
+  that no line accounted for, and beside it those that lines did account for. Each
+  entry has its time. A new time of last activity alone isn't counted. With the record's own
+  timers running, a change with no line counts one in the first. A change with a line counts none
+  there, also when a timer reads it before the line is seen.
+- [ ] A CI job runs `TestLinesRealKoto` with a released koto that leaves lines, and fails when the
+  test is skipped. When no such koto is released yet, the pull request says so and step 5 adds the
+  job.
 - [ ] With the koto of step 2 in a throwaway home, the time from the command's return to the
   record's commit is measured and written in the pull request with koto's own share of it, for a
   tree with one open question and for one with 40, in a store of at least 1,000 sessions. It's
   within 2 seconds when koto's read takes up to 1.
 
-**Check**: Run `go test -count=1 -run '^TestLines' -v ./core/internal/watch ./core/internal/kotolines`
-and look for a passing subtest for each criterion above. Then run the
+**Check**: Run `go test -count=1 -run '^TestLines' -v ./core/internal/watch
+./core/internal/kotolines` and look for a passing subtest for each criterion above. Then run the
 same package's test against a real koto, `TestLinesRealKoto`, with `BUNKI_TEST_KOTO` naming the
 koto of step 2, and read the two measured times it prints. Without the variable it says it's
 skipped, which doesn't count.
 
 **Dependencies**: Step 1, Step 2
 
-**Files**: `core/internal/kotolines/`, `core/internal/watch/koto.go`, `core/internal/watch/lines.go`, `core/internal/watch/net.go`, `core/internal/kotorun/`, `core/internal/needs/needs.go`, `core/internal/pagedata/`, `core/internal/store/values.go`, `core/internal/store/origins.go`, `core/internal/fsread/`, `core/tools/fixture/`, `core/tools/readonlycheck/check.go`, `core/cmd/bunki-core/trace_test.go`, `schema/`, `docs/notes/core-tests.md`, `docs/notes/core-koto-reads.md`, `docs/notes/core-guards.md`
+**Files**: `core/internal/kotolines/`, `core/internal/watch/koto.go`, `core/internal/watch/lines.go`, `core/internal/watch/net.go`, `core/internal/kotorun/`, `core/internal/needs/needs.go`, `core/internal/pagedata/`, `core/internal/store/values.go`, `core/internal/store/origins.go`, `core/internal/fsread/`, `core/tools/fixture/`, `core/tools/readonlycheck/check.go`, `core/cmd/bunki-core/trace_test.go`, `schema/`, `.github/workflows/ci.yml`, `CLAUDE.md`, `docs/notes/core-tests.md`, `docs/notes/core-koto-reads.md`, `docs/notes/core-guards.md`
 
 ### Step 4: the window says when questions and steps may be out of date
 
@@ -260,8 +286,9 @@ record step 19, which does so for the step line.
 - [ ] With a koto that leaves no lines, "Waiting on you" and the step line say they may be out of
   date, with "Update koto to fix this.", and nothing else on the page does. What was last read
   stays, and questions and steps go on showing at the pace of the record's timers.
-- [ ] With koto's file unreadable, or its format in a version bunki doesn't know, the same two
-  parts say so without that sentence. With no koto that can be started they say what they say
+- [ ] With koto's file unreadable, or a link or a folder in its place, the same two parts say so
+  without that sentence. With its format in a version bunki doesn't know they add "Update bunki to
+  fix this." in its place. With no koto that can be started they say what they say
   today.
 - [ ] When the cause goes, the words go once the questions and steps have been read again, with no
   restart, and a question raised in between shows.
@@ -274,6 +301,15 @@ record step 19, which does so for the step line.
   leave the next click and key press within 700 milliseconds without effect on what moved there.
   A later click works, and typing in the message box goes on reaching it.
 - [ ] The existing tests of the band, the step line and stray presses pass unchanged.
+- [ ] Once the question card draws a question's details: a question with content shows at once
+  with no error, and its details fill in when the second line comes while the first read still
+  runs and when it comes 20 seconds later. When content never comes, nothing says that details are
+  coming once 5 seconds have passed. Details that arrive leave a click and a key press meant for
+  one of the card's buttons without effect on what moved there, for 700 milliseconds.
+
+The card draws no details today. Reading and drawing them changes `ui/src/NeedItem.tsx` and what
+bunki-core reads of a question, and is work of its own outside this plan. If it isn't there when
+this step is built, the last criterion goes with that work, and this step's pull request says so.
 
 **Check**: From `ui/`, run `npm test` and look for the new cases in `test/band.test.tsx`,
 `test/steps.test.tsx` and `test/misclick.test.tsx`. Then start bunki on a throwaway home with an
@@ -295,18 +331,26 @@ page's own polling.
 
 - [ ] The pull request names the day or days and gives the count, and links koto#1310. The count
   is zero but for changes the pull request lists one by one, each with the koto command that
-  fetched it from another computer. One that can't be explained so counts.
+  fetched it from another computer. One that can't be explained so counts. The pull request also
+  gives how many changes lines accounted for that day, which isn't zero, and shows that bunki was
+  hearing throughout.
 - [ ] With 20 sessions listed, 10 stopped and 5 of those waiting, two conversations open and two
   questions shown, ten minutes in which nothing changes start no koto and no niwa at all.
 - [ ] With an older koto the timers run as before this feature. They stop within 5 seconds of
-  bunki hearing again.
+  bunki hearing again, and don't start while `late` is on.
+- [ ] A question raised and a step taken while no window shows their workspace or conversation are
+  on the page within 2 seconds of a window showing it again, both 20 seconds and 10 minutes after
+  it left.
 - [ ] After those ten minutes the page still tells whether a shown question's raiser is stopped on
   it, the question's age has gone up by ten minutes, and nothing is called old.
 - [ ] A question first found by the look at file times, by a read after a wake or by Refresh sends
   its notification.
 - [ ] The tests of a mode's 15 minutes, a lease that ends and a wait's clock time pass unchanged,
   and so do those of failed reads, for all four kinds. Only tests whose subject is the timer change,
-  and the pull request lists each with what replaced it.
+  and the pull request lists each with what replaced it. The failed-read tests run both while bunki
+  hears and while it doesn't. While it hears, a questions or steps read that fails is tried again
+  with no line, and clears at the next answer. An ask's second look and its 5-minute retry still
+  happen.
 - [ ] With the released koto and niwa in a throwaway home, the time from a command's return to the
   card on the page is measured for a question raised, passed up, answered, settled, withdrawn and
   passed on, its place in the count included; for a wait declared, cleared, ended by another

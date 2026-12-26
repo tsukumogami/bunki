@@ -134,6 +134,10 @@ the loop's `due` goes, and with it the only two niwa runs of an idle bunki. The 
 `idleGap` in `watch.go`, stays: the minute's run and the minute's retry below use it, and so does
 record step 9 for something else.
 
+The end of a session's process runs the listing once too, whatever the session was doing and
+whoever has its mode: only niwa can tell that such a session is gone. It runs once more when a
+job file doesn't go with what niwa last said of its session, as after niwa met it half written.
+
 What the record has otherwise stays: a run at start, after a jump of the clock, on
 Refresh, after bunki or a message changed something, when a session is missed, and
 again after a run that failed. The read of who started whom has no retry of its own
@@ -143,7 +147,9 @@ wait for that minute: it starts the read 2 seconds after the failed one ended, a
 While a workspace's files can't be looked at, it's marked out of date as today and the
 minute's run goes on. That covers both ways bunki learns of it: its own look hangs, or
 niwa says it couldn't read the workspace. In the second, giving the permission back moves
-no time bunki compares, so it's the minute's run that finds it.
+no time bunki compares, so it's the minute's run that finds it. Two more states have no file to
+look at and are asked about once a minute while they last: niwa's answer isn't a list, so bunki
+shows sessions from their own records, and a workspace named with `--workspace-root` isn't there.
 
 niwa's configuration is outside every folder the loop looks at today. bunki-core works
 out its place once at start (`XDG_CONFIG_HOME`, else `~/.config`, then
@@ -182,7 +188,8 @@ koto appends a line to one file beside its wake files. A line says what kind of 
 which session it was, by name and id. Every change to a question has the same kind, so bunki asks
 koto what happened. An answer's line names the session it was given in and the one that raised the
 question, and doesn't say "answered". A question carried up names the session it left and the one
-that holds it now. Links name child and parent. It names no tree and no folder.
+that holds it now. A question's content is written after the question and has a line of its own.
+Links name child and parent. A line names no tree and no folder.
 
 The tree comes from koto's other half of the ask: its answer about a tree's open
 questions also lists every session it went through. bunki asks for that answer
@@ -195,9 +202,10 @@ for each kind of change and session once that change is on disk. One line for a 
 command would have to hold several subjects, and a command that runs on for minutes after
 its change, as one that runs a check does, would hold its line back.
 
-koto does it in two parts. The first covers questions, steps, and sessions made,
-linked, moved within a tree and removed. The second covers moves of a session's folder,
-imports and records a writing command fetched from a shared store, each with a kind of its own.
+koto does it in two parts. The first has the kinds `question`, `step` and `session`, the last for
+a session made, linked, unlinked, moved within a tree or removed. The second has `folder` for a
+move of a session's folder, `import`, and `pull` for records a writing command fetched from a
+shared store.
 
 A replace, an import and an anchor are built in a staging folder. Their line comes only once the
 finished folder is in place, and the two seconds count from there: before that no reader could
@@ -245,16 +253,21 @@ trees and which open conversations it belongs to. It's rebuilt from each answer.
   `AnchorSessions` any later one of the same session. koto refuses to answer for a session
   it doesn't know yet, and the first line about such a session has to find its tree.
 - **A session in the index** marks its tree or its conversation.
-- **A session made** names no folder, so bunki can't tell whose it is. It marks the steps
-  of every open conversation, each at most once in 5 seconds.
-- **A link into a shown tree**, or a change of parent into or out of one, marks that
+- **A `session` line that names one session** tells of one made or removed, and doesn't say
+  which. When the index has the session, its trees and conversations are marked. Otherwise it may
+  have just been made, and the line names no folder, so bunki can't tell whose it is: it marks the
+  steps of every open conversation, each at most once in 5 seconds, and the questions of the tree
+  whose anchor it is.
+- **A `session` line that names a parent too** tells of a link, an unlink or a move. One into a
+  shown tree, or a change of parent into or out of one, marks that
   tree. The answer brings the new list, so everything below the link is found with
   it.
 - **Any other session in no list** marks nothing. But the list may be on its way: a link made a
   moment ago, or a session made, has set off a read that hasn't answered. So such a line is kept
   until every read that was due or running when it came has answered, of questions for a
-  `question` line, of steps for a `step` line and of both for a kind of the second part. It's
-  compared once more and is dropped then. Past 4,096 kept lines the place counts as lost.
+  `question` line, of steps for a `step` line, and of both for a `session` line with a parent and
+  for a kind of the second part. It's compared once more and is dropped then. Past 4,096 kept
+  lines the place counts as lost.
 - **A line bunki doesn't understand** marks everything of the kinds it may be about,
   and each thing is read for such a line at most once in 5 seconds.
 
@@ -264,6 +277,15 @@ by one more read. A tree a line named goes to the front of the queue, except tha
 every second free slot takes the read that has been due the longest, so one busy tree
 can't hold the others back. The rest bunki keeps after a slow read doesn't hold back
 the first read a line asks for.
+
+A question with content comes in two lines of the same kind: the question's, then its content's.
+The first sets off the read that puts the question in the record, and nothing waits for the
+second. The second is a further change to the same tree, so it's followed by one more read, also
+when it comes while the first read runs. koto's answer about open questions doesn't say whether a
+question's content is there; its answer about a single question does, in `packet` and
+`content_stored`. Whatever comes to read a question's details asks again after every `question`
+line about the session that raised it, and stops saying that they're coming 5 seconds after the
+question first showed, since some content never comes.
 
 A stopped session's wait on a question has no file that moves when the question is
 answered from elsewhere: in the record it's read again when its tree's questions change.
@@ -368,8 +390,8 @@ cause is `no_koto`.
 The version goes up only when an existing reader would break. So with any version but the one
 bunki was built for it doesn't open the file at all: it's deaf, with the cause `format` whatever
 else the answer holds or lacks, and the timers run. An answer with no version at all is
-`old_koto`. The page says what it says for `place`, with no advice: updating koto wouldn't help,
-and bunki can't tell whether there's a bunki that knows the version. A kind bunki doesn't know, in
+`old_koto`. A version bunki doesn't know means that koto is newer than this bunki, so the page
+adds "Update bunki to fix this." A kind bunki doesn't know, in
 the list or in a line, isn't a reason to be deaf. A koto that refuses the command is `old_koto`
 too, and is asked again only when the program changes. Any other failure is `no_koto` and is tried
 again every 5 seconds, so that bunki hears within 5 seconds of koto being back. That's one quick
@@ -393,15 +415,14 @@ dropped, because its session was in no list yet, counts here as a line: an impor
 placed by the net although its line came. The read itself never depends on this. A move from a
 time when bunki was deaf, and a read made while it is, don't count either, since the line may have
 been there. The entry then says `late` for 30 minutes from the last such answer, if the list of
-the koto bunki runs holds all three kinds of the second part: a moved folder, an import and a
-fetch. With none or only some of them, a current koto makes changes with no line too, and bunki
-can't tell those from an older koto's. So `late` stays off, as with none; the net finds the
-changes all the same, and the lines of the kinds that are there set off their reads. When another
-koto is put in place, the new list decides, and a `late` that's on goes if a kind is missing.
-koto#1310 names no kind yet, of either part. The names come from the koto that's built, bunki
-holds them in one place in `kotolines`, and `late` can't come on before the three are there. A
-change that a mere read fetched from a shared store never has one, and bunki can't tell it from an
-older koto's. So the sentence names both.
+the koto bunki runs holds all three kinds of the second part: `folder`, `import` and `pull`. With
+none or only some of them, a current koto makes changes with no line too, and bunki can't tell
+those from an older koto's. So `late` stays off, as with none; the net finds the changes all the
+same, and the lines of the kinds that are there set off their reads. When another koto is put in
+place, the new list decides, and a `late` that's on goes if a kind is missing. bunki holds the
+names of all six kinds in one place, in `kotolines`. A change that a mere read fetched from a
+shared store never has one, and bunki can't tell it from an older koto's. So the sentence names
+both.
 
 What counts as changed, here and in the count of Decision 6, is a question, a wait, or a
 workflow's start, state, step or history. When a workflow was last active doesn't count:
@@ -455,7 +476,7 @@ A change in koto's store appends one line to one file. Within 250 ms bunki-core 
 file moved, reads the line, finds the session in the list koto's last answer gave, and
 asks koto about that tree or that conversation. The record commits a changed answer to
 every window. A line about anything no window shows starts nothing, but for
-a session just made, which may belong to an open conversation.
+a session made or removed, which may belong to an open conversation.
 
 Once a minute, a pass over change times finds what no line told of. With an older koto,
 or a file it can't use, bunki asks on the timers it has today and the window says that
@@ -523,21 +544,22 @@ koto has. bunki follows koto's record of a mode whenever it changes, so no part 
 
 ### Key Interfaces
 
-**The line, as agreed in koto#1310 and not built yet.** One JSON object to a line, in one write,
-with these facts whatever they come to be called:
+**The line, as agreed in koto#1310 and not built yet.** One JSON object to a line, in one write.
+The kinds have these names; what the fields are called is koto's to choose:
 
-| Kind | Written when | Names |
-|------|--------------|-------|
-| `question` | a question is raised, answered, settled, withdrawn, passed up, passed on or carried up, or its content is written | the session it happened in, and the raiser when that's another; for one carried up, the session it left and the one that holds it now |
-| `step` | a workflow moves, rewinds, finishes or is cancelled | the session |
-| `made` | a session is made | the session |
-| `linked`, `unlinked` | a link between sessions is made or taken away | child and parent |
-| `moved` | a session gets another parent with no link, as when its dispatcher is corrected | child, old and new parent |
-| `removed` | a session is removed | the session |
-| three more, in the second part | a session's folder is moved, a session is imported, a writing command fetched a change | the session |
+| Kind | Part | Written when | Names |
+|------|------|--------------|-------|
+| `question` | 1 | a question is raised, answered, settled, withdrawn, passed up, passed on or carried up, or its content is written | the session it happened in, and the raiser when that's another; for one passed or carried up, the session it left and the one that holds it now |
+| `step` | 1 | a workflow moves, rewinds, finishes or is cancelled | the session |
+| `session` | 1 | a session is made or removed | the session |
+| `session` | 1 | a link between sessions is made or taken away | child and parent, the old one for a link taken away |
+| `session` | 1 | a session gets another parent with no link, as when its dispatcher is corrected | child, old and new parent |
+| `folder` | 2 | a session's folder is moved | the session |
+| `import` | 2 | a session is imported | the session |
+| `pull` | 2 | a writing command fetched a change | the session |
 
-The issue's list has neither "passed up" nor a question's content by name. bunki reads "passed on" as
-with passing up, and both are to be confirmed there: R1 needs the first.
+The three of the first part have to be in koto's list for bunki to hear. All three of the second
+have to be there as well before it says `late`.
 
 What bunki relies on: one file for the koto home beside the wake files; appended, and cut in place
 once it reaches 256 KiB; no two lines the same; a session given by name and id; no text of a
@@ -545,7 +567,10 @@ question or an answer; a line written as soon as its change is on disk, also whe
 on; no line from a read, one that fetches included; a failed line never fails the command;
 readable by its owner alone and never sent to a shared store; the place, the format's version and
 the kinds this koto writes in `koto session dir --json`, with the place and the format promised in
-`docs/STABILITY.md`; a version that goes up only when an existing reader would break.
+`docs/STABILITY.md`; a version that goes up only when an existing reader would break, so a reader
+takes fields and kinds it doesn't know; and, in the answer of `koto decisions open`, `sessions`
+with the name and id of every session and anchor it read, one it couldn't read marked as unread,
+and `covered` as it is today.
 
 **The reader's rule.** The reader keeps the file's identity, size, its place and the last
 line it read there.
@@ -568,10 +593,10 @@ makes the window say anything.
 |------|------------------------------|
 | `question` | the questions of each tree that has a session the line names, so both trees of a question carried up; the waits on a question there |
 | `step` | the steps of each open conversation whose last answer had the session |
-| `made` | the steps of every open conversation, at most once in 5 seconds; the questions of a tree whose anchor it is |
-| `linked`, `unlinked`, `moved` | the questions of each tree that has the child or a parent; the steps of the conversation whose anchor that is |
-| `removed` | the questions of each tree, and the steps of each conversation, that had it |
-| a kind of the second part | the questions of each tree, and the steps of each conversation, that has the session; one that's in none is kept and dropped like any other, and the net places it if it now belongs to a shown tree. While bunki doesn't know the kind's name, it's a line bunki doesn't understand |
+| `session` with a parent | the questions of each tree that has the child or a parent; the steps of the conversation whose anchor that is |
+| `session` alone, in the index | the questions of each tree, and the steps of each conversation, that has it |
+| `session` alone, in no list | the steps of every open conversation, at most once in 5 seconds; the questions of a tree whose anchor it is |
+| `folder`, `import`, `pull` | the questions of each tree, and the steps of each conversation, that has the session; one that's in none is kept and dropped like any other, and the net places it if it now belongs to a shown tree |
 
 The steps read lists every koto session of a folder, finished ones included, so it gives
 the index for steps as the questions answer does for trees. Until a koto lists the
@@ -586,7 +611,8 @@ began after the line that led to it. No other part of the record's design moves.
 "format", late: bool}`. The page draws the words from it. With `deaf`, the heading "Waiting on
 you" gets what it has for old answers in `Band.tsx`: the ending "may be old" and, as hover text
 and accessible name, "Some sessions' questions may be out of date." The step line gets "The steps
-may be out of date." `old_koto` adds "Update koto to fix this." to both sentences. `no_koto` keeps
+may be out of date." `old_koto` adds "Update koto to fix this." to both sentences, `format` adds
+"Update bunki to fix this.", and `place` adds nothing. `no_koto` keeps
 today's words. `late` adds one sentence under the heading. The general words for a part that's out
 of date belong to other work (R12), and these parts take them over when they're there.
 
@@ -594,7 +620,10 @@ of date belong to other work (R12), and these parts take them over when they're 
 line are, so they add at most one line of height. Whatever they move goes through the
 guard in `ui/src/cardPlace.tsx`, which already holds a permission card and the message box
 against a commit that moves them. A question that arrives or leaves is a commit like any
-other.
+other, and so are details that arrive in a question's card. The card has no place for details
+today (`ui/src/NeedItem.tsx` draws the text, the choices, the raiser and the age), and drawing
+them is a change of its own, outside this design. It follows the rules here: the question shows
+without them, and what they push down takes no press for 700 milliseconds.
 
 **What the local read misses.** bunki runs koto on this computer's store
 (`KOTO_SESSION_BACKEND=local`). By koto's code that's a safe, quick look at this computer,
