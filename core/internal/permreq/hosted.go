@@ -57,6 +57,10 @@ const tooMany = "bunki couldn't show this request to a person, since too many of
 // DismissMessage is what the session is told of a question the person closed.
 const DismissMessage = "The person closed this question in bunki without answering it."
 
+// declinedMessage is what the session is told of a request that a message of
+// the person's ended.
+const declinedMessage = "The person sent a message instead of answering this. It comes next."
+
 // refusals is what the session is told, by reason. A process that has exited is
 // told nothing. To the session, bunki closing is a stop like any other; only
 // its line says which it was.
@@ -123,6 +127,8 @@ type hostedSession struct {
 type hostedProcess struct {
 	ended   func(Line)
 	closing Why // once set, every request is refused for it
+	// declining has every request declined as it comes, unless closing is set.
+	declining bool
 }
 
 type hostedRequest struct {
@@ -240,6 +246,8 @@ func (h *Hosted) hold(ctx context.Context, taskID string, s *hostedSession, p *h
 	switch {
 	case p.closing != "":
 		r.refuse(p.closing)
+	case p.declining:
+		r.decline()
 	case !can:
 		r.refuse(pagedata.RefusedCannotShow)
 	case full:
@@ -285,6 +293,12 @@ func (r *hostedRequest) claim(a child.Answer, outcome string, reason Why) bool {
 // refuse claims r for bunki. Call it with the holder's lock held.
 func (r *hostedRequest) refuse(why Why) {
 	r.claim(child.Answer{Message: refusals[why]}, pagedata.OutcomeRefused, why)
+}
+
+// decline claims r for a message of the person's, and reports whether it did. Call
+// it with the holder's lock held.
+func (r *hostedRequest) decline() bool {
+	return r.claim(child.Answer{Message: declinedMessage}, pagedata.OutcomeDeclined, "")
 }
 
 // finish writes r's line. An answer child dropped isn't how r ended: its
@@ -400,6 +414,47 @@ func (h *Hosted) Refuse(taskID string, why Why, closing bool) {
 	for _, r := range waiting {
 		<-r.finished
 	}
+}
+
+// Decline ends every open request of the session as declined, for a message the
+// person sends instead of answering, and reports whether the session was told so of
+// any. It returns once each has its reply queued, or was found gone, and its line
+// written. One that something else ended first keeps that end.
+//
+// When it reports true, each request the process raises from then on is declined
+// too, until the caller calls done: before the text goes, or a request of the
+// text's own turn would be declined with them. A refusal for a stop or an end wins
+// over it. done may be called more than once, and does nothing after false.
+func (h *Hosted) Decline(taskID string) (declined bool, done func()) {
+	h.mu.Lock()
+	s := h.sessions[taskID]
+	if s == nil || s.process == nil {
+		h.mu.Unlock()
+		return false, func() {}
+	}
+	h.expire(taskID, s)
+	var waiting []*hostedRequest
+	for _, r := range s.requests {
+		if r.decline() {
+			waiting = append(waiting, r)
+		}
+	}
+	p := s.process
+	p.declining = len(waiting) > 0
+	h.mu.Unlock()
+	done = func() {
+		h.mu.Lock()
+		p.declining = false
+		h.mu.Unlock()
+	}
+	for _, r := range waiting {
+		<-r.finished
+		declined = declined || r.sent
+	}
+	if !declined {
+		done()
+	}
+	return declined, done
 }
 
 // Restore gives a session the lines its log holds, oldest first. They have no

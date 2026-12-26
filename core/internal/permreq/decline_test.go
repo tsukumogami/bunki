@@ -1,0 +1,153 @@
+package permreq
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/tsukumogami/bunki/core/internal/child"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+)
+
+const askOne = `{"questions":[{"question":"Which?","header":"h","options":[{"label":"a"},{"label":"b"}]}]}`
+
+// wantDeclined takes a request's answer and holds it to be a message's.
+func wantDeclined(t *testing.T, a child.Answer) {
+	t.Helper()
+	if a.Allow || a.ByPerson || a.Answers != nil || a.Message != "The person sent a message instead of answering this. It comes next." {
+		t.Errorf("answered %+v, want that a message came instead", a)
+	}
+}
+
+func wantOutcomes(t *testing.T, h *Hosted, want ...string) {
+	t.Helper()
+	lines := h.Lines("d1")
+	var got []string
+	for _, l := range lines {
+		got = append(got, l.Outcome+l.Reason)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("the lines say %q, want %q", got, want)
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			t.Errorf("the lines say %q, want %q", got, want)
+		}
+	}
+}
+
+// A message ends every open request, a question and one nobody has seen among
+// them, and those the process raises until done is called. A later one is open.
+func TestHostedDecline(t *testing.T) {
+	t.Parallel()
+	h, _ := hosted()
+	answer := h.Answerer("d1", nil)
+	unseen := ask(t, h, "d1", answer, "Bash", ls)
+	h.Viewed("w", "d1", true)
+	second := ask(t, h, "d1", answer, "Bash", ls)
+	question := asking{answer: make(chan child.Answer, 1)}
+	go func() {
+		a := answer(context.Background(), child.Request{ID: "theirs", Tool: "AskUserQuestion", Question: true, Input: json.RawMessage(askOne)})
+		a.Handed(true)
+		question.answer <- a
+	}()
+	until(t, "the question", func() bool { return len(openIDs(h, "d1")) == 3 })
+	other := ask(t, h, "d2", h.Answerer("d2", nil), "Bash", ls)
+
+	declined, done := h.Decline("d1")
+	if !declined {
+		t.Error("Decline says it ended nothing")
+	}
+	wantOutcomes(t, h, "declined", "declined", "declined") // written before Decline returns
+	for _, a := range []asking{unseen, second, question} {
+		wantDeclined(t, a.get(t))
+	}
+	late := answer(context.Background(), child.Request{Tool: "Bash", Input: json.RawMessage(ls)})
+	late.Handed(true)
+	wantDeclined(t, late)
+	wantOutcomes(t, h, "declined", "declined", "declined", "declined")
+
+	done()
+	done()
+	next := ask(t, h, "d1", answer, "Bash", ls)
+	if got := h.ApplyAnswer("d1", h.Card("d1").ID, true, ""); got != "" {
+		t.Errorf("the click gave %q", got)
+	}
+	if a := next.get(t); !a.Allow || !a.ByPerson {
+		t.Errorf("answered %+v, want the person's allow", a)
+	}
+	if len(openIDs(h, "d2")) != 1 {
+		t.Error("another session's request was ended")
+	}
+	h.Refuse("d2", WhyStopped, true)
+	other.get(t)
+}
+
+// Nothing is declined, and nothing later is, when no request is open or none can
+// be told: one the person answered, one that ran out, one whose process is gone.
+func TestHostedDeclineOfNothing(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		end  func(*testing.T, *Hosted, *testClock, asking)
+		want string
+	}{
+		{"answered", func(t *testing.T, h *Hosted, _ *testClock, a asking) {
+			h.ApplyAnswer("d1", h.Card("d1").ID, false, "")
+			a.get(t)
+		}, "denied"},
+		{"ran out", func(_ *testing.T, _ *Hosted, c *testClock, _ asking) {
+			c.advance(AnswerWait)
+		}, "refusedno_answer"},
+		{"its process is gone", func(_ *testing.T, _ *Hosted, _ *testClock, a asking) { a.end(child.ErrExited) }, "refusedexited"},
+		{"taken back", func(_ *testing.T, _ *Hosted, _ *testClock, a asking) { a.end(child.ErrWithdrawn) }, "withdrawn"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h, clock := hosted()
+			answer := h.Answerer("d1", nil)
+			h.Viewed("w", "d1", true)
+			a := ask(t, h, "d1", answer, "Bash", ls)
+			c.end(t, h, clock, a)
+			declined, done := h.Decline("d1")
+			if declined {
+				t.Error("Decline says a request was ended")
+			}
+			until(t, "the line", func() bool { return len(h.Lines("d1")) == 1 })
+			wantOutcomes(t, h, c.want)
+			b := ask(t, h, "d1", answer, "Bash", ls)
+			if h.Card("d1") == nil {
+				t.Error("the next request has no card")
+			}
+			done()
+			h.Refuse("d1", WhyStopped, true)
+			b.get(t)
+		})
+	}
+	h, _ := hosted()
+	if declined, done := h.Decline("nobody"); declined || done == nil {
+		t.Error("a session the holder doesn't have had a request")
+	}
+	h.Restore("d3", nil) // it has no process
+	if declined, _ := h.Decline("d3"); declined {
+		t.Error("a session with no process had a request")
+	}
+}
+
+// A stop that comes while late requests are declined wins over it.
+func TestHostedDeclineThenStop(t *testing.T) {
+	t.Parallel()
+	h, _ := hosted()
+	answer := h.Answerer("d1", nil)
+	a := ask(t, h, "d1", answer, "Bash", ls)
+	_, done := h.Decline("d1")
+	wantDeclined(t, a.get(t))
+	h.Refuse("d1", WhyStopped, true)
+	late := answer(context.Background(), child.Request{Tool: "Bash", Input: json.RawMessage(ls)})
+	late.Handed(true)
+	if late.Message != refusals[WhyStopped] {
+		t.Errorf("answered %+v, want the stop's refusal", late)
+	}
+	done()
+	wantOutcomes(t, h, pagedata.OutcomeDeclined, "refusedstopped")
+}

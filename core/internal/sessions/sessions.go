@@ -10,6 +10,7 @@ package sessions
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/child"
@@ -50,6 +51,24 @@ type Manager interface {
 	// process couldn't be ended: only a stop or an end is left.
 	Message(ctx context.Context, id hostlib.SessionID, text string) error
 
+	// DeclineAndSend is Message for a person who won't answer what the session
+	// has open: it ends every open request as declined, stops the turn that
+	// waited on them, and sends text, in that order. A request the turn raises
+	// before it has stopped is declined too, and one of text's own turn isn't.
+	// With nothing open it stops nothing and is Message, so text can wait for a
+	// turn to end. It sends text too when the turn can't be stopped.
+	//
+	// An error that is ErrDeclinedNotSent says the requests were ended but text
+	// didn't go. After any other error no request was declined.
+	//
+	// The turn it stops is the one in flight when it gets there. A message sent
+	// before this one can be waiting in the process: when the turn the requests
+	// were raised in ends on its own first, that message's turn is the one
+	// stopped, and a request it has just raised may be declined. Nothing here can
+	// name the turn to stop. bunki#233, which gives this its caller, has to
+	// settle that.
+	DeclineAndSend(ctx context.Context, id hostlib.SessionID, text string) error
+
 	// Interrupt stops the turn in flight, once the permission requests the
 	// session has open are refused. The session keeps running.
 	Interrupt(ctx context.Context, id hostlib.SessionID) error
@@ -75,6 +94,10 @@ type Manager interface {
 	// and refuses every later act. It returns when they're gone or ctx ends.
 	Quit(ctx context.Context) error
 }
+
+// ErrDeclinedNotSent is DeclineAndSend's when the open requests were ended and
+// the text then didn't go.
+var ErrDeclinedNotSent = errors.New("the open requests were declined, but the message wasn't sent")
 
 // StartRequest is what a person asks for.
 type StartRequest struct {

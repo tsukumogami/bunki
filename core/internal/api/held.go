@@ -74,6 +74,12 @@ func (s *Server) PendingRequest(taskID string) string {
 	return s.requests.Pending(taskID)
 }
 
+// RunsItself reports whether bunki holds task taskID's process itself. No
+// message to such a session may go to niwa.
+func (s *Server) RunsItself(taskID string) bool {
+	return s.hosted != nil && s.hosted.Owns(taskID)
+}
+
 // hold holds text for t. busy is niwa's answer when a send met a busy task:
 // if the message can't be held, that answer goes back as it is. Once
 // bunki-core is stopping, the store's HoldStopping says where the text goes.

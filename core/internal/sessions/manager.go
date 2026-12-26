@@ -40,6 +40,11 @@ const holdsEvery = 4 * time.Second
 // the process exited.
 const quitRefuses = 100 * time.Millisecond
 
+// turnWait is how long DeclineAndSend waits for a turn it stopped to end. The end
+// follows the interrupt's answer at once unless something is stuck, and then the
+// text is better queued than kept back.
+const turnWait = 5 * time.Second
+
 // Config is what a manager works with.
 type Config struct {
 	Dir       *appdata.Dir
@@ -80,6 +85,8 @@ type manager struct {
 	// late starts a quit's quitRefuses and gives what says it's over. Tests
 	// decide when that is.
 	late func() <-chan time.Time
+	// turnWait is how long DeclineAndSend waits for the turn it stopped to end.
+	turnWait time.Duration
 
 	// ctx ends when Quit is called, and with it whatever a start or a resume
 	// is waiting for.
@@ -132,6 +139,14 @@ type session struct {
 	// can't reach the next one's requests. It's taken before mu, and never by
 	// what the holder calls.
 	answering sync.Mutex
+
+	// sending is held while a message goes, so no other message's turn can start
+	// while DeclineAndSend has the turn's late requests declined. It's taken
+	// before answering and mu.
+	sending sync.Mutex
+	// turnOver, while DeclineAndSend waits, is closed when the turn or the
+	// process ends. mu guards it.
+	turnOver chan struct{}
 }
 
 // reason is why bunki ends a process, or is zero when it doesn't.
@@ -164,7 +179,7 @@ func open(ctx context.Context, c Config, every time.Duration, after func(string)
 	if err != nil {
 		return nil, err
 	}
-	m := &manager{Config: c, copyID: copyID, every: every, after: after, sessions: map[hostlib.SessionID]*session{}}
+	m := &manager{Config: c, copyID: copyID, every: every, after: after, turnWait: turnWait, sessions: map[hostlib.SessionID]*session{}}
 	m.late = func() <-chan time.Time { return time.After(quitRefuses) }
 	if err := m.load(ctx); err != nil {
 		return nil, err
@@ -832,6 +847,9 @@ func (m *manager) follow(s *session, p Process) {
 			s.mu.Lock()
 			if s.proc == p { // a resume may have started another
 				s.working = e.Kind == TurnStarted
+				if e.Kind == TurnEnded {
+					s.endTurn()
+				}
 			}
 			s.mu.Unlock()
 		case Exited:
@@ -849,6 +867,15 @@ func (s *session) halt() {
 	}
 }
 
+// endTurn lets a DeclineAndSend that waits for the turn's end go on. The caller
+// holds s.mu.
+func (s *session) endTurn() {
+	if s.turnOver != nil {
+		close(s.turnOver)
+		s.turnOver = nil
+	}
+}
+
 // gone logs that p has exited, once: follow and whoever ended p both call it.
 func (m *manager) gone(s *session, p Process, why string) {
 	s.mu.Lock()
@@ -858,6 +885,7 @@ func (m *manager) gone(s *session, p Process, why string) {
 	}
 	why = cmp.Or(s.ending.log, why)
 	s.halt()
+	s.endTurn()
 	s.proc, s.confirm, s.ending, s.working = nil, nil, reason{}, false
 	_ = m.recordLocked(s, entry{Event: eventStopped, Why: why})
 }
@@ -904,7 +932,72 @@ func (m *manager) end(ctx context.Context, s *session, p Process, why reason, ho
 }
 
 func (m *manager) Message(_ context.Context, id hostlib.SessionID, text string) error {
-	return m.tell(id, actMessage, func(_ *session, p Process) error { return p.Send(text) })
+	return m.tell(id, actMessage, func(s *session, p Process) error {
+		s.sending.Lock()
+		defer s.sending.Unlock()
+		return p.Send(text)
+	})
+}
+
+func (m *manager) DeclineAndSend(_ context.Context, id hostlib.SessionID, text string) error {
+	if text == "" { // before a request is ended for it
+		return &hostlib.Refusal{Reason: ReasonNoMessage}
+	}
+	return m.tell(id, actMessage, func(s *session, p Process) error {
+		s.sending.Lock()
+		defer s.sending.Unlock()
+		declined, done := m.decline(s, p)
+		if !declined {
+			return p.Send(text)
+		}
+		m.stopTurn(s, p)
+		done()
+		if err := p.Send(text); err != nil {
+			return fmt.Errorf("%w: %w", ErrDeclinedNotSent, err)
+		}
+		return nil
+	})
+}
+
+// decline is permreq.Hosted.Decline for p's requests. It declines nothing once p
+// has gone or is being ended, which refuses them with its own reason.
+func (m *manager) decline(s *session, p Process) (declined bool, done func()) {
+	s.answering.Lock()
+	defer s.answering.Unlock()
+	s.mu.Lock()
+	current := s.proc == p && s.ending == (reason{})
+	s.mu.Unlock()
+	if !current {
+		return false, func() {}
+	}
+	return m.Requests.Decline(string(s.history.dispatchID))
+}
+
+// stopTurn interrupts p's turn and returns once it has ended, or p has, or
+// turnWait has passed. An interrupt that fails leaves the turn to end on its own,
+// and stopTurn doesn't wait for that. The caller holds s.sending.
+func (m *manager) stopTurn(s *session, p Process) {
+	over := make(chan struct{})
+	s.mu.Lock()
+	if s.proc != p {
+		s.mu.Unlock()
+		return
+	}
+	s.turnOver = over // before the interrupt, whose turn can end before it returns
+	s.mu.Unlock()
+	if p.Interrupt() == nil {
+		limit := time.NewTimer(m.turnWait)
+		defer limit.Stop()
+		select {
+		case <-over:
+		case <-limit.C:
+		}
+	}
+	s.mu.Lock()
+	if s.turnOver == over {
+		s.turnOver = nil
+	}
+	s.mu.Unlock()
 }
 
 func (m *manager) Interrupt(_ context.Context, id hostlib.SessionID) error {

@@ -441,6 +441,13 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.RunsItself(r.PathValue("id")) {
+		// This comes before niwa's listing and the marks: whatever they say
+		// of the session, no message to it may reach niwa. A request it has
+		// open stays open.
+		writeJSON(w, ActResult{Result: resultRefused, Reason: refusal.OwnSession, Sentence: refusal.Sentence(refusal.OwnSession), Declined: []niwarun.Declined{}})
+		return
+	}
 	task, ok := s.findToAct(w, r)
 	if !ok {
 		return

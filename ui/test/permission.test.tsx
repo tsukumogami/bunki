@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { answerRequest, type Fetch } from "../src/api";
-import { Conversation } from "../src/Conversation";
+import { Conversation, permissionLine } from "../src/Conversation";
 import { ENDED, NOT_DELIVERED, NOT_SHOWN, PermissionCard, SHOWN_ALL } from "../src/PermissionCard";
 import type { Card, Conversation as ConversationDoc, PermissionOutcome } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
@@ -361,6 +361,12 @@ test("the card's text renders as text, never HTML", () => {
   );
   assert.ok(html.includes("&lt;b&gt;x&lt;/b&gt;"), html);
   assert.ok(!html.includes("<b>"), html);
+});
+
+test("a question a message ended says that the message closed it", () => {
+  const line = (tool: string) => permissionLine({ id: "q1", kind: "permission", tool, text: "Which <one>?", outcome: "declined" });
+  assert.equal(line("AskUserQuestion"), "Question closed by your message: Which <one>?");
+  assert.equal(line("Bash"), "Bash request declined by your message: Which <one>?");
 });
 
 test("an ended permission request is one line saying how it ended", () => {

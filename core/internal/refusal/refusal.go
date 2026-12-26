@@ -36,6 +36,9 @@ var sentences = map[string]string{
 	// bunki's own, for a session it reads as gone: niwa isn't asked.
 	SessionGone: "This session was removed from Claude Code, so it can't be resumed or messaged.",
 
+	// bunki's own, for a session it runs itself: niwa isn't asked.
+	OwnSession: "bunki can't send messages to this session yet. Nothing was sent.",
+
 	// bunki's own, for a held message niwa kept refusing as busy after the
 	// session's turn had ended, as bunki reads it.
 	BusyAtTurnEnd: "niwa still reads this session as working though its turn has ended, so bunki stopped holding this message.",
@@ -45,6 +48,12 @@ var sentences = map[string]string{
 // reads as gone, whose Claude Code job niwa says no longer exists. bunki
 // turns the message away itself and niwa isn't run.
 const SessionGone = "session-gone"
+
+// OwnSession is the reason word bunki gives a message to a session whose
+// process it holds itself. The send route and the held messages' loop only know
+// how to reach niwa, which must never get such a message, so both turn it away
+// until the route is joined to the session manager (bunki#233).
+const OwnSession = "own-session"
 
 // BusyAtTurnEnd is the reason word bunki gives a held message it hands
 // back after niwa refused it as busy for a minute while bunki read the

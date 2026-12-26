@@ -20,6 +20,7 @@
 //	take back     permission is asked for and the request taken back
 //	race <time>   the same, <time> later; an answer that came first is taken
 //	two           two permissions are asked for at once; the answers are echoed
+//	again         permission is asked for after every answer, until it's interrupted
 //	two keys      permission is asked for with a command under two spellings
 //	stop reading  one is asked for with 1 MiB of input, and nothing is read after
 //	no id         a request without an id
@@ -133,6 +134,7 @@ type session struct {
 	late   []string // those taken back, whose answers may have crossed that
 	got    []string // the answers so far
 	turns  int
+	again  bool // the turn asks after every answer
 	refuse bool
 }
 
@@ -162,6 +164,9 @@ func (s *session) take(l line) {
 		}
 		print(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": l.RequestID, "response": map[string]any{}}})
 		if s.turn != "" {
+			// Nothing waits for an answer any more; one may be on its way.
+			s.late = append(s.late, s.asked...)
+			s.asked, s.got, s.input, s.again = nil, nil, nil, false
 			s.end(map[string]any{"subtype": "error_during_execution", "is_error": true, "terminal_reason": "aborted_streaming"})
 		}
 	case "control_response":
@@ -178,6 +183,9 @@ func (s *session) take(l line) {
 			s.input = nil
 		}
 		s.got = append(s.got, string(l.Response.Response))
+		if s.again {
+			s.ask("Bash", map[string]any{"command": "ls"})
+		}
 		if len(s.asked) == 0 {
 			s.reply(strings.Join(s.got, " "))
 			s.got = nil
@@ -234,6 +242,9 @@ func (s *session) answer(msg string) {
 	case "two":
 		s.ask("Bash", map[string]any{"command": "ls"})
 		s.ask("Bash", map[string]any{"command": "pwd"})
+	case "again":
+		s.again = true
+		s.ask("Bash", map[string]any{"command": "ls"})
 	case "two keys":
 		s.ask("Bash", map[string]any{"command": "ls", "Command": "rm"})
 	case "stop reading":
@@ -305,7 +316,7 @@ func (s *session) chosen(reply json.RawMessage) {
 }
 
 func (s *session) ask(tool string, input any) {
-	id := fmt.Sprintf("request-%d-%d", s.turns, len(s.asked))
+	id := fmt.Sprintf("request-%d-%d", s.turns, len(s.asked)+len(s.got))
 	s.asked = append(s.asked, id)
 	print(request(id, tool, input))
 }

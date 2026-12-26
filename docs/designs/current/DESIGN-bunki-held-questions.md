@@ -139,6 +139,7 @@ field, and any code but the answer endpoint's handler that calls either method.
 | The person closed the question | deny, saying so | `user_reject` | `dismissed` |
 | Nobody had it open, the person left, or nobody answered in time | deny, saying so | `config` | `refused`, with the reason |
 | The session was interrupted or stopped, or bunki closed | deny, saying so | `config` | `refused`, with the reason |
+| The person sent a message with "Decline and send" | deny, saying that the message comes next | `config` | `declined` |
 | bunki can't show the question | deny, saying so | `config` | `refused`, `cannot_show` |
 | The session took the question back | none | none | `withdrawn` |
 
@@ -147,8 +148,9 @@ sent in its place. A closed question sends no answer and records none: its line
 says `dismissed`. These are the rules of shirabe's
 [design for hosted session answers](https://github.com/tsukumogami/shirabe/blob/main/docs/designs/DESIGN-hosted-session-answers.md).
 That design also covers a person who sends a chat message while a question is
-open. The code that sends messages to these sessions isn't connected yet, so
-that case is left for it.
+open. The session manager has the act for it (`Manager.DeclineAndSend`), and the
+line then says that the message closed the question. The route that sends messages
+isn't connected to it yet, and refuses them.
 
 ## Solution Architecture
 
