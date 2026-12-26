@@ -201,6 +201,27 @@ func (f *fakeHosted) ApplyAnswer(task, id string, _ bool, _ string) string {
 	return ""
 }
 
+// niwaHeld is fakeHosted for sessions niwa runs, which alone get a message
+// through niwa: what SetRequests takes.
+type niwaHeld struct{ *fakeHosted }
+
+func (niwaHeld) Viewed(string, string)                 {}
+func (niwaHeld) HandOff(string) string                 { return "" }
+func (niwaHeld) Asked(string) map[string]permreq.Asked { return nil }
+func (n niwaHeld) Pending(task string) string {
+	if !n.open[task] {
+		return ""
+	}
+	return "r1"
+}
+func (n niwaHeld) Decline(task, id string) bool {
+	if n.Pending(task) != id {
+		return false
+	}
+	n.open[task] = false
+	return true
+}
+
 // An answer reaches the request of the session it names and no other, though a
 // second session bunki runs and one niwa runs hold a request with the same id.
 func TestHostedAnswerStaysWithItsSession(t *testing.T) {

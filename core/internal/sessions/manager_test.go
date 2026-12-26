@@ -59,6 +59,9 @@ type fakeProcess struct {
 	sent   []string
 	ended  []string // End or EndNow, call by call
 	did    []string // the interrupts, the endings and the replies, in order
+	// interrupt, when set, is what an interrupt does and answers. It's called
+	// without mu.
+	interrupt func() error
 }
 
 func (f *fakeProcesses) Start(_ context.Context, l hostlib.Launch, id hostlib.SessionID, answer child.Answerer) (Process, error) {
@@ -150,6 +153,11 @@ func (p *fakeProcess) Interrupt() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.did = append(p.did, "Interrupt")
+	if do := p.interrupt; do != nil {
+		p.mu.Unlock()
+		defer p.mu.Lock()
+		return do()
+	}
 	return nil
 }
 func (p *fakeProcess) Live() hostlib.LiveProcess {

@@ -194,6 +194,10 @@ an id that's neither's is 404 and changes nothing. Without a query, as a page
 from before messages had ids asks, it takes the one handed back, else the held
 one, and any other query is 400 rather than a guess.
 
+The loop first hands back a message for a session bunki runs itself
+(`Deliverer.RunsItself`, [core-own-sessions.md](core-own-sessions.md)): niwa must
+never get one.
+
 A pass of the delivery loop acts on the message it read: `beginAsRead` lets it
 send that one or hand it back only while it still waits and hasn't been tried
 since. Text added to it meanwhile goes along.

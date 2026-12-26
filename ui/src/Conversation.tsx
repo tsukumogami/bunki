@@ -609,8 +609,11 @@ export function unknownCommandLine(item: Item): string {
   return `This session didn't run ${item.text ?? ""}: its workspace doesn't have that command, so nothing ran. Start the request again as a plain request, or in a workspace that enables the skill.`;
 }
 
-// permissionLine says how a permission request bunki held ended, with its
-// tool and the card's text.
+// QUESTION_TOOL is the tool an agent asks the person a question with.
+const QUESTION_TOOL = "AskUserQuestion";
+
+// permissionLine says how a permission request or a question bunki held ended,
+// with its tool and the card's text.
 export function permissionLine(item: Item): string {
   const tool = item.tool ?? "";
   const text = item.text ?? "";
@@ -620,6 +623,9 @@ export function permissionLine(item: Item): string {
     case "denied":
       return `Denied ${tool}: ${text}`;
     case "declined":
+      if (tool === QUESTION_TOOL) {
+        return `Question closed by your message: ${text}`;
+      }
       return `${tool} request declined by your message: ${text}`;
     default:
       return `${tool} request answered or ended in the session: ${text}`;

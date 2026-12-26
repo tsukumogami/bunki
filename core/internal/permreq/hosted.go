@@ -57,6 +57,10 @@ const tooMany = "bunki couldn't show this request to a person, since too many of
 // DismissMessage is what the session is told of a question the person closed.
 const DismissMessage = "The person closed this question in bunki without answering it."
 
+// declinedMessage is what the session is told of a request that a message of
+// the person's ended.
+const declinedMessage = "The person sent a message instead of answering this. It comes next."
+
 // refusals is what the session is told, by reason. A process that has exited is
 // told nothing. To the session, bunki closing is a stop like any other; only
 // its line says which it was.
@@ -83,11 +87,11 @@ type Line struct {
 // Hosted holds the permission requests and the questions of the sessions whose
 // process bunki runs itself, where Table holds the permission requests of those
 // niwa runs. child asks it through the Answerer of each process, and each
-// request ends once: by a person's click (ApplyAnswer or AnswerQuestion), by a
-// refusal of bunki's own, or because the session no longer needs an answer. Only
-// a click can allow a call or answer a question. Both kinds are held under the
-// same limits, and a question has a Question where a permission request has a
-// Card.
+// request ends once: by a person's click (ApplyAnswer or AnswerQuestion), by the
+// message they sent instead (Decline), by a refusal of bunki's own, or because the
+// session no longer needs an answer. Only a click can allow a call or answer a
+// question. Both kinds are held under the same limits, and a question has a
+// Question where a permission request has a Card.
 //
 // A request is shown only while a person may see it: one whose conversation
 // nobody has open waits NotOpenWait for it to open and is then refused. The
@@ -123,6 +127,11 @@ type hostedSession struct {
 type hostedProcess struct {
 	ended   func(Line)
 	closing Why // once set, every request is refused for it
+	// declining has every request declined as it comes, unless closing is set.
+	declining bool
+	late      bool       // a request was declined as it came
+	held      int        // how many requests have come
+	came      *sync.Cond // held went up; its lock is the holder's
 }
 
 type hostedRequest struct {
@@ -202,10 +211,11 @@ func (h *Hosted) Owns(taskID string) bool {
 
 // Answerer readies the holder for a new process of the session and returns
 // what answers its requests. ended is called with each request's line, never
-// with the holder's lock held; it may be nil. ApplyAnswer, AnswerQuestion, Refuse
-// and Forget wait for it, so call none of them holding a lock that ended takes.
+// with the holder's lock held; it may be nil. ApplyAnswer, AnswerQuestion, Decline,
+// Refuse and Forget wait for it, so call none of them holding a lock that ended
+// takes.
 func (h *Hosted) Answerer(taskID string, ended func(Line)) child.Answerer {
-	p := &hostedProcess{ended: ended}
+	p := &hostedProcess{ended: ended, came: sync.NewCond(&h.mu)}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.session(taskID)
@@ -237,9 +247,14 @@ func (h *Hosted) hold(ctx context.Context, taskID string, s *hostedSession, p *h
 	h.expire(taskID, s)
 	full := len(s.requests) >= MaxHosted
 	s.requests = append(s.requests, r)
+	p.held++
+	p.came.Broadcast()
 	switch {
 	case p.closing != "":
 		r.refuse(p.closing)
+	case p.declining:
+		p.late = true
+		r.decline()
 	case !can:
 		r.refuse(pagedata.RefusedCannotShow)
 	case full:
@@ -285,6 +300,12 @@ func (r *hostedRequest) claim(a child.Answer, outcome string, reason Why) bool {
 // refuse claims r for bunki. Call it with the holder's lock held.
 func (r *hostedRequest) refuse(why Why) {
 	r.claim(child.Answer{Message: refusals[why]}, pagedata.OutcomeRefused, why)
+}
+
+// decline claims r for a message of the person's, and reports whether it did. Call
+// it with the holder's lock held.
+func (r *hostedRequest) decline() bool {
+	return r.claim(child.Answer{Message: declinedMessage}, pagedata.OutcomeDeclined, "")
 }
 
 // finish writes r's line. An answer child dropped isn't how r ended: its
@@ -399,6 +420,54 @@ func (h *Hosted) Refuse(taskID string, why Why, closing bool) {
 	h.mu.Unlock()
 	for _, r := range waiting {
 		<-r.finished
+	}
+}
+
+// Decline ends every open request of the session as declined, for a message the
+// person sends instead of answering, and reports whether the session was told so of
+// any. It returns once each has its reply queued, or was found gone, and its line
+// written, one that something else has just ended included. That one keeps its end.
+//
+// When it reports true, each request the process raises from then on is declined
+// too, until the caller calls done: before the text goes, or a request of the
+// text's own turn would be declined with them. done first waits until raised of
+// the process's requests have come, counted from its start: one raised before the
+// turn's end can still be on its way here after it. A refusal for a stop or an end
+// wins over it. done may be called more than once, and does nothing after false.
+func (h *Hosted) Decline(taskID string) (declined bool, done func(raised int)) {
+	h.mu.Lock()
+	s := h.sessions[taskID]
+	if s == nil || s.process == nil {
+		h.mu.Unlock()
+		return false, func(int) {}
+	}
+	h.expire(taskID, s)
+	waiting, mine := slices.Clone(s.requests), map[*hostedRequest]bool{}
+	for _, r := range waiting {
+		if r.decline() {
+			mine[r] = true
+		}
+	}
+	p := s.process
+	p.declining, p.late = len(mine) > 0, false
+	h.mu.Unlock()
+	for _, r := range waiting {
+		<-r.finished
+		declined = declined || mine[r] && r.sent
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !declined && !p.late {
+		p.declining = false
+		return false, func(int) {}
+	}
+	return true, func(raised int) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for p.held < raised {
+			p.came.Wait()
+		}
+		p.declining = false
 	}
 }
 

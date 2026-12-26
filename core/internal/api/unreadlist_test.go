@@ -48,7 +48,7 @@ func newUnreadStage(t *testing.T, sessions ...string) *unreadStage {
 	}
 	s.store = st
 	s.srv.SetHeld(st)
-	s.srv.SetHosted(s.holder)
+	s.srv.SetRequests(niwaHeld{s.holder})
 	return s
 }
 

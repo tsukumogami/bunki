@@ -10,6 +10,7 @@ package sessions
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/child"
@@ -47,8 +48,34 @@ type Manager interface {
 	// turn waits for the turn to end. Until niwa has confirmed a new process's
 	// hooks and the first message has gone, a message and an interrupt are
 	// refused with ReasonStarting. That lasts when the start failed and its
-	// process couldn't be ended: only a stop or an end is left.
+	// process couldn't be ended: only a stop or an end is left. It returns once
+	// the process has taken the text, and waits for a DeclineAndSend that's at
+	// work.
 	Message(ctx context.Context, id hostlib.SessionID, text string) error
+
+	// DeclineAndSend is Message for a person who won't answer what the session
+	// has open: it ends every open request as declined, stops the turn that
+	// waited on them, and sends text, in that order. A request the turn raised
+	// before it stopped is declined too, and one of text's own turn isn't. With
+	// nothing open it stops nothing and is Message, so text can wait for a turn
+	// to end.
+	//
+	// It sends text too when the turn can't be stopped, or hasn't ended after
+	// turnWait. A request that turn raises later is open like any other, and text
+	// waits behind it. The answer is nil then as well. It can take turnWait and
+	// the time Process.Interrupt has, and a Message sent meanwhile waits for it.
+	//
+	// An error that is ErrDeclinedNotSent says the requests were ended but text
+	// couldn't be sent. After any other error no request was declined.
+	//
+	// A message sent before this one can be waiting in the process. Its turn
+	// starts as soon as the stopped one ends, so text comes after it, and a
+	// request it raises at once may be declined. And the turn this stops is the
+	// one in flight when it gets there: when the turn the requests were raised in
+	// ends on its own first, the waiting message's turn is stopped instead.
+	// Nothing here can name the turn to stop. bunki#233, which gives this its
+	// caller, has to settle both.
+	DeclineAndSend(ctx context.Context, id hostlib.SessionID, text string) error
 
 	// Interrupt stops the turn in flight, once the permission requests the
 	// session has open are refused. The session keeps running.
@@ -75,6 +102,11 @@ type Manager interface {
 	// and refuses every later act. It returns when they're gone or ctx ends.
 	Quit(ctx context.Context) error
 }
+
+// ErrDeclinedNotSent is DeclineAndSend's when the open requests were ended and
+// Process.Send then failed. It wraps that error. As after any error of Send's, the
+// text may have arrived or not.
+var ErrDeclinedNotSent = errors.New("the open requests were declined, but the message couldn't be sent")
 
 // StartRequest is what a person asks for.
 type StartRequest struct {
@@ -180,8 +212,13 @@ type Process interface {
 	// goes again. After an error the text may have arrived or not. It returns
 	// an error at once when the process exits or is being ended, however far
 	// it got: nothing else ends a send that is stuck.
+	//
+	// For text that waits for a turn, having it means having queued it: Send
+	// doesn't wait for the turn's end. DeclineAndSend, which would end that turn,
+	// can't start before Send returns.
 	Send(text string) error
-	// Interrupt stops the turn in flight and leaves the process running.
+	// Interrupt stops the turn in flight and leaves the process running. With no
+	// turn in flight the error is child.ErrNoTurn.
 	Interrupt() error
 	// Events reports what happens to it. The last event is Exited, and then
 	// the channel closes.
@@ -202,6 +239,10 @@ type Event struct {
 	// Why says why the process exited, as an exit status or a signal. It's
 	// logged and shown, so it holds nothing the process printed.
 	Why string
+	// Raised is child.Event's, for a turn that ended. What makes these events has
+	// to pass it on: without it DeclineAndSend can leave a request open that the
+	// turn raised right before its end.
+	Raised int
 }
 
 // EventKind is what happened.

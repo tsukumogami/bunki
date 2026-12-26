@@ -55,6 +55,18 @@ process, since one that has gone can't be told why; a stop and an end share one
 reason. A quit waits at most 100 milliseconds (`quitRefuses`) for that before it
 ends the process, and for the lines before it returns. `Refuse` waits for the
 lines, which take the session's lock, so it's never called with that lock held.
+Text sent with `Manager.Message` waits in the process for the turn to end, and an
+open request holds its turn. So
+"Decline and send" is an act of its own, `Manager.DeclineAndSend`:
+`Hosted.Decline` ends every open request as declined, `Interrupt` stops the turn,
+and the text goes once the turn has ended (`turnWait`, 5 seconds at most). A
+request the turn raised before that is declined too, one still on its way to the
+holder included: the turn's end carries how many were raised (`Event.Raised`), and
+`Decline`'s `done` waits for them before it stops the declining and the text goes.
+So the text's own turn keeps its requests, and a lock keeps any other message back
+meanwhile. With nothing open it stops nothing. When the text
+can't go after the declines, the error is `ErrDeclinedNotSent`. Nothing calls it
+yet (bunki#233).
 At open the manager joins the
 logs with niwa's holds and ends every process an earlier bunki left (both, when
 niwa and the log name different ones), which nothing can talk to any more: a
@@ -88,7 +100,10 @@ the API serves it once `Server.SetHosted` is called, which bunki-core doesn't do
 yet, so nothing on the page comes from it. For a session it owns (`Hosted.Owns`,
 by the id niwa dispatched it with), the conversation document's `card`,
 `question` and lines and the answer route go to it and never to `permreq.Table`,
-with no hand-off notice, since the session has no terminal. Its lines say nothing
+with no hand-off notice, since the session has no terminal. A message to one is
+refused with `own-session` in every mode, before niwa's listing and the marks are
+read, and one held for it is handed back with that reason (`Server.RunsItself`),
+so neither reaches niwa; the request it has open stays open. Its lines say nothing
 of their calls, so they go among the messages by time alone. Every presence word
 that names a session goes to `Hosted.Viewed` before bunki checks its workspace and
 session, so also when no listing is in yet and the word is refused:

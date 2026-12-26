@@ -261,7 +261,7 @@ func TestAnOlderListingNeverWins(t *testing.T) {
 			n := newOverlapNiwa("a", "b")
 			srv, sends := overlapServer(n)
 			holder := &fakeHosted{open: map[string]bool{"d-a": true, "d-b": true, "d-c": true}}
-			srv.SetHosted(holder)
+			srv.SetRequests(niwaHeld{holder})
 			srv.SetPresence(&presenceTable{answer: "held"})
 			h := srv.Handler()
 			ctx := context.Background()
@@ -321,16 +321,17 @@ func TestAnOlderListingNeverWins(t *testing.T) {
 			check("after the older listing ended")
 
 			for _, id := range []string{"a", "b", "c"} {
-				rec := send(t, h, "POST", "/api/tasks/d-"+id+"/messages", `{"text":"go on","mode":"now"}`, acting)
-				if want := slices.Contains(c.want, id); (rec.Code == 200) != want || sends.sent(id) != want {
-					t.Errorf("a send to %s answered %d and reached niwa: %v, want %v", id, rec.Code, sends.sent(id), want)
-				}
 				if rec := postPresence(t, srv, presentIn(overlapRoot, "d-"+id)); (rec.Code == 200) != slices.Contains(c.want, id) {
 					t.Errorf("a presence word for %s answered %d %s", id, rec.Code, rec.Body)
 				}
-				rec = send(t, h, "POST", "/api/tasks/d-"+id+"/requests/r1", allowIt, acting)
+				rec := send(t, h, "POST", "/api/tasks/d-"+id+"/requests/r1", allowIt, acting)
 				if want := slices.Contains(c.want, id); (rec.Code == 200) != want || slices.Contains(holder.applied, "d-"+id) != want {
 					t.Errorf("an answer to %s got %d, and %q were applied, want it applied: %v", id, rec.Code, holder.applied, want)
+				}
+				// Last, since a message ends the request it finds open.
+				rec = send(t, h, "POST", "/api/tasks/d-"+id+"/messages", `{"text":"go on","mode":"now"}`, acting)
+				if want := slices.Contains(c.want, id); (rec.Code == 200) != want || sends.sent(id) != want {
+					t.Errorf("a send to %s answered %d and reached niwa: %v, want %v", id, rec.Code, sends.sent(id), want)
 				}
 			}
 		})
@@ -378,7 +379,7 @@ func TestASessionJustRemovedTakesNothing(t *testing.T) {
 	srv, sends := overlapServer(n)
 	table, holder := &presenceTable{answer: "held"}, &fakeHosted{open: map[string]bool{"d-b": true}}
 	srv.SetPresence(table)
-	srv.SetHosted(holder)
+	srv.SetRequests(niwaHeld{holder})
 	srv.Tasks(context.Background())
 	if rec := postRemove(t, srv, "d-b", "{}"); !strings.Contains(rec.Body.String(), `"removed"`) {
 		t.Fatalf("the removal answered %d %s", rec.Code, rec.Body)
