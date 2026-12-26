@@ -190,7 +190,7 @@ See every niwa session of the workspace, once each, whether it was started from 
 terminal.
 
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
-- test: `core/cmd/bunki-core/terminal_test.go` "TestEndToEndTerminalSession" 83d053d26ded
+- test: `core/cmd/bunki-core/terminal_test.go` "TestEndToEndTerminalSession" fe3a59dee0c1
 - test: `ui/test/rail.test.tsx` "every listed session has exactly one row, whatever the links say" 8856a7c2fe36
 - test: `ui/test/window.test.tsx` "a window lists only its own workspace's sessions and names the workspace" ddd833d85eeb
 - hand: Start a session with niwa, giving it a name. Passes when bunki lists it under its id and
@@ -227,7 +227,7 @@ are below it, how many of those are stuck, and whether the one being read is amo
 - test: `ui/test/unarmed.test.tsx` "a collapsed node shows a small Unarmed mark and the number of Unarmed sessions it hides; one hiding none shows nothing" cd36c2315727
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" db4c35f9dca7
 - test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 76b27b2f7142
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndMode" 6b9e3ff0ffae
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndMode" fd037f138977
 
 ### tell-session-state
 
@@ -237,7 +237,7 @@ or gone, and whether bunki can't tell.
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f6f48fafe584
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 - test: `ui/test/mark.test.tsx` "each state shows its shape followed by its word, in the rail's rows and in the conversation's header" cf2d24047ec1
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 67bd7533f84b
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 92b23859f680
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers" 934d0cfaa91a
 - test: `ui/test/lost.test.tsx` "a task whose instance is gone reads Instance gone in the list and the header, never Your turn" abc47c634e0f
 - hand: Ask the session for a command that needs permission, then allow it. Passes when bunki
@@ -250,7 +250,7 @@ or gone, and whether bunki can't tell.
 When a stopped session waits for something, such as checks, another session or a time, read what
 that is, in short in the list and in full on opening it.
 
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndWait" e2ee16ed95eb
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndWait" 4c342cd96625
 - test: `ui/test/waitlines.test.tsx` "a rail row draws its wait line inside the button, with the wait's mark" ed4bcb15bc70
 - test: `ui/test/waitlines.test.tsx` "the header is named by the session's name, its mark word and its line, and lists the whole wait" e6056f605071
 - test: `ui/test/sessionwait.test.ts` "each lead kind has its words" 27c4b652e01a
@@ -264,7 +264,7 @@ that is, in short in the list and in full on opening it.
 Tell a session that stopped with nothing set to wake it from one that finished its turn, and read
 why it's stuck.
 
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndMode" 6b9e3ff0ffae
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndMode" fd037f138977
 - test: `ui/test/modewait.test.ts` "a stop that isn't interactive is Unarmed, with its reason's line" 29e1bd61e367
 - test: `ui/test/band.test.tsx` "under Turn ended an unarmed stop reads Unarmed and a finished session Your turn, as in the session list" 7f683b200a7f
 - test: `core/cmd/bunki-core/script_test.go` "TestScriptWaits" c3a6b109c9ea
@@ -411,7 +411,7 @@ While a person has a session open in the focused window and is at the keyboard, 
 knows it can wait for them, and stops counting on them once they leave. The window says so when it
 couldn't tell the workflow.
 
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndPresenceLease" 5d8a6e3b2bd8
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndPresenceLease" 7e44ea55a91f
 - test: `ui/test/presence.test.tsx` "the page says present for the conversation the rail opens, left when another opens or it goes home" b3574fc203f6
 - test: `ui/test/presence.test.tsx` "with no counted input for 300 seconds the page says away at the mark, and input says present again" 7a1945488a45
 - test: `ui/test/presence.test.tsx` "a blur says away at once and stops the beat" d1b76a7a515e
@@ -602,7 +602,7 @@ until it's taken back.
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the Interrupt choice with the text, for a retry" 493e791a4a61
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/cmd/bunki-core/refusal_test.go` "TestRefusalsAndDeclined" 1afb5161b860
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 67bd7533f84b
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 92b23859f680
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 
 ### keep-unsent-text
@@ -741,7 +741,7 @@ command that opens the session in a terminal.
 Quit bunki and every session goes on without it. It can still be messaged from a terminal, and
 what it did meanwhile shows when bunki is opened again.
 
-- test: `core/cmd/bunki-core/terminal_test.go` "TestEndToEndTerminalSession" 83d053d26ded
+- test: `core/cmd/bunki-core/terminal_test.go` "TestEndToEndTerminalSession" fe3a59dee0c1
 - hand: Stop bunki-core, message the session with niwa, start bunki-core again. Passes when
   bunki-core stops cleanly and the session's reply shows after the restart. Hosted tests can't
   show it: the session they leave running is a stand-in process that answers nothing, and they
