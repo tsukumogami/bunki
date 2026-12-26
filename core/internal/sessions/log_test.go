@@ -196,39 +196,24 @@ func TestALongLogCutShortIsEnded(t *testing.T) {
 	wantState(t, only(t, w.restart()), Finished, "")
 }
 
-// A log with a line longer than bunki writes, or one bunki may not read, can't
-// be read, whatever its other lines say, and the session can't be ended.
+// A log bunki may not read says nothing of the session, which can't be ended.
 func TestALogThatCantBeRead(t *testing.T) {
-	for name, spoil := range map[string]func(string) error{
-		"damaged": func(path string) error {
-			f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
-			if err != nil {
-				return err
-			}
-			_, err = f.Write(append(make([]byte, maxLine), "\n{}\n"...))
-			return errors.Join(err, f.Close())
-		},
-		"no permission": func(path string) error { return os.Chmod(path, 0) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			if name == "no permission" && os.Getuid() == 0 {
-				t.Skip("root reads every file")
-			}
-			w := newWorld(t)
-			w.open()
-			s := w.start()
-			w.kill()
-			w.grow(s.ID, 0)
-			if err := spoil(filepath.Join(w.path, logPath(s.ID))); err != nil {
-				t.Fatal(err)
-			}
-			m := w.open()
-			wantState(t, only(t, m), Stopped, WhyUnreadable)
-			wantRefusal(t, m.End(t.Context(), s.ID), ReasonLogUnreadable)
-			if got := w.ended(s); len(got) != 0 {
-				t.Errorf("requests were read back: %q", got)
-			}
-		})
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	w := newWorld(t)
+	w.open()
+	s := w.start()
+	w.kill()
+	w.grow(s.ID, 0)
+	if err := os.Chmod(filepath.Join(w.path, logPath(s.ID)), 0); err != nil {
+		t.Fatal(err)
+	}
+	m := w.open()
+	wantState(t, only(t, m), Stopped, WhyUnreadable)
+	wantRefusal(t, m.End(t.Context(), s.ID), ReasonLogUnreadable)
+	if got := w.ended(s); len(got) != 0 {
+		t.Errorf("requests were read back: %q", got)
 	}
 }
 

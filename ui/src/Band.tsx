@@ -20,6 +20,12 @@ export const TROUBLES = {
   some_reading: { ending: "reading", why: "Some sessions' questions are still being read." },
   some_old: { ending: "may be old", why: "Some sessions' questions may be out of date." },
 };
+// LIST_SHORT is the count's ending, and its sentence, while the session list
+// came with a problem: a session that waits may not be in it. It comes before
+// any of TROUBLES, which are about sessions the list does hold.
+export const LIST_SHORT = { ending: "incomplete", why: "Some sessions may be missing." };
+// BAND_LOST stands in for the band and the count while the connection is lost.
+export const BAND_LOST = "Can't be read: connection lost.";
 // The lines under a tree whose needs can't be read, or can only partly be.
 export const TREE_FAILED = "This session's needs can't be read.";
 export const UPDATE_KOTO = "Update koto to read them.";
@@ -57,12 +63,18 @@ export function treeLines(tree: BandTree): string[] {
 }
 
 // countEnding is what follows the count, and in why the sentence that ending is
-// short for. There's neither when every tree is read or before the first answers.
-export function countEnding({ state }: NeedsBand): { ending: string; why?: string } {
-  return state === "read" || state === "reading" ? { ending: "" } : { ending: ` · ${TROUBLES[state].ending}`, why: TROUBLES[state].why };
+// short for. There's neither when the list and every tree are read, or before
+// the first answers to a whole list. With the connection lost there's no count
+// to end, so only the sentence.
+export function countEnding({ state, listShort }: NeedsBand): { ending: string; why?: string } {
+  if (state === "lost") {
+    return { ending: "", why: BAND_LOST };
+  }
+  const trouble = listShort ? LIST_SHORT : state === "read" || state === "reading" ? undefined : TROUBLES[state];
+  return trouble === undefined ? { ending: "" } : { ending: ` · ${trouble.ending}`, why: trouble.why };
 }
 
-// headingName is the heading's accessible name when it has an ending.
+// headingName is the heading's accessible name when there's a sentence to add.
 export function headingName(band: NeedsBand): string | undefined {
   const { why } = countEnding(band);
   return why && `${BAND_HEADING}${band.counted ? ` ${band.count}` : ""}. ${why}`;
@@ -184,9 +196,9 @@ interface Props {
 //
 // Until every tree has had a needs answer it says it's reading and shows
 // neither trees nor count, so the first count it draws is the one the reads
-// leave; a slow read counts as an answer here. The heading ends with what some
-// tree's read lacks (countEnding). With no item there's no count, and a
-// sentence says nothing waits, or why that can't be said.
+// leave; a slow read counts as an answer here. The heading ends with what the
+// list or some tree's read lacks (countEnding). With no item there's no
+// count, and a sentence says nothing waits, or why that can't be said.
 //
 // Gold is for what waits on the person: the heading and its count take it
 // only while the band counts an item (the band-waiting class), and each item

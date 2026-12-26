@@ -314,8 +314,7 @@ func TestServerStopCancelsTheStepsRead(t *testing.T) {
 
 // StopRuns cancels a steps read in flight and waits for it to end, and
 // refuses a new one once it has begun, so bunki-core never exits while
-// koto is still being ended, even when the server's context hasn't ended,
-// as when the server failed.
+// koto is still being ended, even when the server's context hasn't ended.
 func TestStopRunsEndsTheStepsRead(t *testing.T) {
 	dir, other := stepsFolder(t), stepsFolder(t)
 	koto := newHeldKoto()

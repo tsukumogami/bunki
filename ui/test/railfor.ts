@@ -25,7 +25,7 @@ interface RailOptions extends BandInputs {
 // raiser reads, the prior placement and the time) go to needsBand as given.
 export function railFor(list: TaskList | null, { lineage, names, lost = false, needs, ...inputs }: RailOptions = {}): Rail {
   const arranged = arrange(list?.tasks ?? [], lineage, names, lost, railOrder);
-  return { arranged, waits: inputs.waits, band: needsBand(arranged, needs ?? allNeedsRead(list?.tasks ?? []), inputs) };
+  return { arranged, waits: inputs.waits, band: needsBand(arranged, needs ?? allNeedsRead(list?.tasks ?? []), { listShort: (list?.problems.length ?? 0) > 0, ...inputs }) };
 }
 
 // answeredRail is railFor once every root's lineage has answered with no
