@@ -884,6 +884,57 @@ func TestHowOftenRecordsAreLookedAt(t *testing.T) {
 	want("a tick after the others hung", stopped, 1)
 }
 
+// A stopped session's look can be so slow that it's still out at the next slow
+// looks, which then leave its record out. What's written meanwhile comes with the
+// ones after, a second late.
+func TestALineWrittenDuringASlowLook(t *testing.T) {
+	c, open := open8(t, "a", "s")
+	text := asked("s-s", "p1", "Tidy up.") + says("s-s", "m1", "I'll look.")
+	c.writes("s-s", text)
+	c.says(9, "s-s", idleRecord)
+	var ids []string
+	for _, n := range open {
+		ids = append(ids, "d-"+n)
+	}
+	c.open(ids...)
+	c.run(lingers + 10*time.Second)
+	for c.ticks%lookEvery != 0 {
+		c.run(Tick)
+	}
+	c.wantClosing("before", "d-s", "I'll look.")
+
+	// The look has seen the record, and doesn't come back. The others hang, so
+	// it mostly has a goroutine of its own.
+	b, release := c.blocks("d-s")
+	look, record, first := c.look, transcript.RecordPath(c.HarnessHome, "/ws/inst", "s-s"), true
+	c.look = func(path string) (fs.FileInfo, error) {
+		held := false
+		if path == record {
+			c.set(func() { held, first = first, false })
+		}
+		info, err := look(path)
+		if held {
+			c.waits(b)
+		}
+		return info, err
+	}
+	for _, n := range open {
+		defer c.hangs("d-"+n, "s-"+n)()
+	}
+	looks := c.looksAt("s-s")
+	c.run(2 * Tick)
+	c.writes("s-s", text+says("s-s", "m2", "All tidy."))
+	c.run((lookEvery - 1) * Tick) // The next slow looks are the last of these.
+	if n := c.looksAt("s-s") - looks; n != 1 {
+		t.Fatalf("with its look out, there were %d looks at the record, want 1", n)
+	}
+	release()
+	c.run((lookEvery - 1) * Tick)
+	c.wantClosing("before the slow looks after those", "d-s", "I'll look.")
+	c.run(Tick)
+	c.wantClosing("after them", "d-s", "All tidy.")
+}
+
 // What a round of looks comes to is looked at as it is by then: not when it was
 // let go of or dropped, and in its new place when it's another harness session's.
 func TestAConversationThatChangedBeforeItsLook(t *testing.T) {
@@ -892,6 +943,10 @@ func TestAConversationThatChangedBeforeItsLook(t *testing.T) {
 	before := map[string]int{}
 	for _, n := range names {
 		before[n] = c.looksAt("s-" + n)
+	}
+	// No read has a place: each would look at its record too.
+	for range cap(c.Talks.Slots) {
+		c.Talks.Slots <- struct{}{}
 	}
 	c.Loop.mu.Lock()
 	r := &talkRound{}
