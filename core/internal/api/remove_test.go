@@ -426,3 +426,52 @@ var removalsHeldBack = []struct {
 	{niwarun.VersionUnread, "unreadable", NiwaNoAnswer},
 	{niwarun.VersionUnknown, "version-unknown", NiwaUnknownSentence},
 }
+
+// heldVersion is a ready niwa whose fresh reading waits until read is closed.
+type heldVersion struct {
+	niwarun.Version
+	asked, read chan struct{}
+}
+
+func (v *heldVersion) ReadFresh() niwarun.Version {
+	v.asked <- struct{}{}
+	<-v.read
+	return v.Version
+}
+
+// A second removal that comes while the first still reads niwa's version is
+// refused at once: it doesn't wait for a reading and then remove again. A
+// removal held back by the version leaves the session free for the next try.
+func TestASecondRemovalDoesNotWaitForTheVersion(t *testing.T) {
+	r := &remover{answer: niwarun.Answer{Outcome: niwarun.Removed}}
+	srv := removeServer(&source{}, r)
+	v := &heldVersion{Version: niwarun.VersionReady, asked: make(chan struct{}, 2), read: make(chan struct{})}
+	srv.SetStarting(Starting{Niwa: &starter{}, Version: v})
+	first := make(chan *httptest.ResponseRecorder, 1)
+	go func() { first <- postRemove(t, srv, "d1", "{}") }()
+	<-v.asked
+	second := make(chan *httptest.ResponseRecorder, 1)
+	go func() { second <- postRemove(t, srv, "d1", "{}") }()
+	select {
+	case rec := <-second:
+		if res := decodeRemove(t, rec); res.Result != "refused" || res.Reason != "removal-running" {
+			t.Errorf("second removal got %+v, want refused/removal-running", res)
+		}
+	case <-v.asked:
+		t.Error("the second removal read niwa's version, want it refused before that")
+	}
+	close(v.read)
+	if res := decodeRemove(t, <-first); res.Result != "removed" {
+		t.Fatalf("first removal got %+v, want removed", res)
+	}
+
+	srv.SetStarting(Starting{Niwa: &starter{}, Version: niwarun.VersionTooOld})
+	for range 2 {
+		if res := decodeRemove(t, postRemove(t, srv, "d1", "{}")); res.Reason != "too-old" {
+			t.Fatalf("with an older niwa, a removal got %+v, want too-old each time", res)
+		}
+	}
+	if calls := r.ran(); len(calls) != 1 {
+		t.Fatalf("niwa ran %q, want once", calls)
+	}
+}

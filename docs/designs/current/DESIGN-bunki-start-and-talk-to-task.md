@@ -706,7 +706,7 @@ the person's harness home), and parses by `schema` and reason word only:
 |---|---|---|---|
 | `Sessions` | `niwa sessions --json` | as today | 10 s |
 | `Workspaces` | `niwa workspace list --json` | as today | 10 s |
-| `Probe` | `niwa sessions --json bunki-version-probe` | `/` | 10 s |
+| `Probe` | `niwa --version` (at first `niwa sessions --json bunki-version-probe`) | `/` | 10 s |
 | `Dispatch` | `niwa dispatch --detach --json --interactive --keep-alive=false --environment - [--name n] [--skill s] -- <prompt>` | the chosen workspace folder | 10 min |
 | `Retask` | `niwa retask --json [--interrupt] -- <target> <prompt>` | the task's workspace root | 2 min |
 

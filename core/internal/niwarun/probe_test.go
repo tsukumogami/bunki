@@ -401,3 +401,20 @@ func TestReadFreshAfterTheContextEnds(t *testing.T) {
 		t.Fatalf("asked after the context ended, ReadFresh gave %s after %d probes, want unread and no probe more", got, v.runs)
 	}
 }
+
+// A niwa replaced while its version is being read isn't the one the answer is
+// about, so a removal's reading is taken again on the one that's there now.
+func TestReadFreshAsksAgainWhenNiwaIsReplacedMeanwhile(t *testing.T) {
+	dir := t.TempDir()
+	putNiwa(t, dir, "one", installed)
+	v := newVersionsTest(t, VersionReady, dir)
+	v.during = func() {
+		putNiwa(t, dir, "an older one", installed.Add(-time.Hour))
+		v.testMu.Lock()
+		v.during, v.answer = nil, VersionTooOld
+		v.testMu.Unlock()
+	}
+	if got := v.ReadFresh(); got != VersionTooOld || v.runs != 2 {
+		t.Fatalf("with niwa replaced during the probe, ReadFresh gave %s after %d probes, want too-old after 2", got, v.runs)
+	}
+}

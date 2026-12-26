@@ -146,7 +146,7 @@ from a niwa that exited with another code or was stopped from outside, that
 bunki stopped at its time limit or as it shut down, or that printed more than
 bunki reads. The listings and the version probe don't ask for a cut-short run,
 so they get an error and none of the output: a listing fails, and the probe
-counts niwa as ready. A koto that exited 0 with its standard output still held
+reads the version as unknown, which holds back a removal and nothing else. A koto that exited 0 with its standard output still held
 open is an error too, even when its whole answer arrived.
 
 `workspace make` and `workspace retry` go through `Runner.stream`
@@ -233,9 +233,11 @@ niwarun stops it after `RemoveTimeout` (five minutes); both answer
 sentence from `refusal.RemoveSentence` and niwa's detail, or `unreadable`.
 Before each removal `cannotRemove` takes a version probe that began after the
 request (`Versions.ReadFresh`, which no rest between probes holds back), and only
-`ready` goes on. Any other reading answers `refused`
+`ready` goes on. A niwa whose file changed while that probe ran is probed again.
+Any other reading answers `refused`
 without running `niwa cleanup`: `too-old`, `missing`, `unreadable` when niwa gave
-no answer, and `version-unknown` when it answered with no version bunki can read.
+no answer, and `version-unknown` when it answered with no version bunki can read
+or its answer was cut short.
 That last one still lets a start, a make or a send go on. The lowest version is
 `niwarun.MinimumVersion`; `TestRequiredNiwaVersionAgrees` holds the app's
 `MINIMUMS.niwa`, the install guides and `docs/bunki-core.md` to it.

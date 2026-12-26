@@ -318,7 +318,10 @@ throughout:
   starting and sending are disabled, and the page says which: "bunki can't
   find niwa." or "bunki needs niwa v0.49.0 or later." bunki decides niwa's
   version from niwa's machine-readable output, never from the text of `niwa
-  version`.
+  version`. Changed by tsukumogami/bunki#370: bunki needs v0.71.0, which no
+  machine-readable output tells from the versions before it, so bunki now
+  compares the number `niwa --version` prints. The sentences name v0.71.0 and
+  the command that installs niwa.
 - **R26a.** When niwa, asked to start a task or deliver a message, exits
   without a document, prints one bunki can't read, or doesn't finish within
   the time limit the design sets for that command, the page says "bunki
@@ -593,7 +596,8 @@ heron."), and the session's next closing message contains that word.
       a fake niwa that behaves as v0.48.2, it says "bunki needs niwa v0.49.0
       or later." In both, start and send are disabled. A fake niwa whose
       `niwa version` text claims a newer version but whose machine-readable
-      output is v0.48.2's still gets the second message. (R26)
+      output is v0.48.2's still gets the second message. (R26, as first
+      written; the version is now read from `niwa --version`)
 
 **Files, tools, guarantees**
 

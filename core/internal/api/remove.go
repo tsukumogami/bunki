@@ -39,7 +39,8 @@ func (s *Server) SetRemover(r Remover) {
 //
 // niwa's version is read again before each removal, and only a niwa known to
 // be new enough removes anything: an older one can take a folder a koto
-// session still needs.
+// session still needs. That reading is part of the running removal, so a second
+// one is refused without waiting for it.
 func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	if !emptyBody(w, r) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
@@ -57,15 +58,15 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if reason, sentence := s.cannotRemove(); reason != "" {
-		writeJSON(w, refused(reason, sentence).ActResult)
-		return
-	}
-
 	key := task.Entry.ID
 	if !s.claimRemoval(key) {
 		writeJSON(w, ActResult{Result: resultRefused, Reason: refusal.RemovalRunning,
 			Sentence: refusal.RemoveSentence(refusal.RemovalRunning), Declined: []niwarun.Declined{}})
+		return
+	}
+	if reason, sentence := s.cannotRemove(); reason != "" {
+		s.releaseRemoval(key)
+		writeJSON(w, refused(reason, sentence).ActResult)
 		return
 	}
 	// Once niwa is removing, it finishes whether or not the page waits,
@@ -83,9 +84,9 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 }
 
 // cannotRemove returns the reason and sentence that keep niwa from removing a
-// session, or "" when niwa is new enough. The version is
-// read after the request came, never taken from an earlier reading, since
-// niwa can have changed in between.
+// session, or "" when niwa is new enough. The version is read after the
+// request came, never taken from an earlier reading, since niwa can have
+// changed in between.
 func (s *Server) cannotRemove() (string, string) {
 	if s.starting.Version == nil {
 		return StateMissing, NiwaMissingSentence
@@ -143,14 +144,19 @@ func (s *Server) claimRemoval(id string) bool {
 // under held_elsewhere.
 func (s *Server) endRemoval(id string, answer niwarun.Answer) {
 	s.watch.RemovalEnded(id, answer.Outcome)
-	s.mu.Lock()
-	delete(s.removing, id)
-	s.mu.Unlock()
+	s.releaseRemoval(id)
 	if answer.Outcome == niwarun.Removed {
 		s.goneMu.Lock()
 		delete(s.gone, id)
 		s.goneMu.Unlock()
 	}
+}
+
+// releaseRemoval lets task id be removed again.
+func (s *Server) releaseRemoval(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.removing, id)
 }
 
 // removeResult is the page's answer to a removal niwa answered.

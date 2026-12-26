@@ -212,15 +212,18 @@ func (v *Versions) Read() Version {
 // most. That's no firm limit: when many ask at once, one that is slow to look
 // again can find another probe running, and waits for that one too. Once
 // bunki-core's context has ended no probe starts, and a call that has no
-// answer yet gets VersionUnread.
+// answer yet gets VersionUnread. A ready answer about a niwa whose file has
+// changed since the probe began isn't given: a probe of the new file is taken
+// first.
 func (v *Versions) ReadFresh() Version {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	for asked := v.starts; ; {
 		if v.running == nil {
-			if v.starts > asked {
+			if v.starts > asked && (v.kept != VersionReady || v.unchanged()) {
 				return v.kept
 			}
+			asked = v.starts
 			if v.ctx.Err() != nil {
 				return VersionUnread
 			}
@@ -236,6 +239,13 @@ func (v *Versions) ReadFresh() Version {
 		<-running
 		v.mu.Lock()
 	}
+}
+
+// unchanged says whether the niwa there now is the one the last probe began
+// with. The caller holds mu.
+func (v *Versions) unchanged() bool {
+	file, err := v.stat()
+	return err == nil && sameFile(v.file, file)
 }
 
 // due says whether a probe of file should run now. The caller holds mu.
