@@ -190,8 +190,17 @@ func TestASwitchWhileNiwaHangs(t *testing.T) {
 	word := s.next("/ws", "d9", "left")
 	go func() { left <- send(t, srv.Handler(), "POST", "/api/presence", word, acting) }()
 	<-src.started
-	if rec := postPresence(t, srv, s.next("/ws", "d1", "open")); rec.Code != 204 {
-		t.Fatalf("the open gave %d", rec.Code)
+	opened := make(chan *httptest.ResponseRecorder, 1)
+	ahead := s.next("/ws", "d1", "open")
+	go func() { opened <- send(t, srv.Handler(), "POST", "/api/presence", ahead, acting) }()
+	select {
+	case rec := <-opened:
+		if rec.Code != 204 {
+			t.Fatalf("the open gave %d", rec.Code)
+		}
+	case <-time.After(20 * time.Second):
+		close(src.gates[2])
+		t.Fatal("the open waits for niwa")
 	}
 	answer := s.ask(bash("ls"))
 	for stop := time.Now().Add(20 * time.Second); s.hosted.Card("d1") == nil; time.Sleep(time.Millisecond) {
