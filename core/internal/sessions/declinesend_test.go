@@ -201,6 +201,37 @@ func TestDeclineAndSendWhenTheTurnGoesOn(t *testing.T) {
 	}
 }
 
+// Nothing is waited for that can't come: the end of a turn that was over before
+// the act, or as many requests as a process before this one raised.
+func TestDeclineAndSendAfterAnEarlierTurn(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	m.turnWait = time.Hour
+	s := w.start()
+	old := w.procs.latest()
+	old.events <- Event{Kind: TurnEnded, Raised: 9}
+	eventually(t, "the turn's end", func() bool { return !only(t, m).Working })
+	if err := errors.Join(m.Stop(t.Context(), s.ID), m.Resume(t.Context(), s.ID)); err != nil {
+		t.Fatal(err)
+	}
+	p := w.procs.latest()
+	p.interrupt = func() error { return errors.New("not now") }
+	w.request(s, ls)
+	if err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil {
+		t.Fatal(err)
+	}
+
+	p.events <- Event{Kind: TurnEnded, Raised: 1}
+	eventually(t, "the turn's end", func() bool { return !only(t, m).Working })
+	p.interrupt = func() error { return child.ErrNoTurn }
+	w.request(s, ls) // from work it left running after its turn
+	if err := m.DeclineAndSend(t.Context(), s.ID, "another"); err != nil {
+		t.Fatal(err)
+	}
+	wantMessages(t, p, text, "another")
+	w.wantEnded(s, "declined", "declined")
+}
+
 // A process that ends, or is stopped, between the declines and the text: the
 // error says that the requests were ended and the text didn't go.
 func TestDeclineAndSendWhenTheProcessEnds(t *testing.T) {
