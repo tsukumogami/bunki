@@ -1,7 +1,7 @@
 // The page's start: taking the code from the address, exchanging it for the
 // credential, keeping the credential, and sending a message with it.
 import { strict as assert } from "node:assert";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -42,6 +42,10 @@ class FakeCore {
     const credential = headers.get(CREDENTIAL_HEADER);
     const body = typeof init?.body === "string" ? init.body : "";
     this.calls.push({ method: init?.method ?? "GET", path: input, credential, body });
+    if (this.calls.length > 200) {
+      // A page that asks again and again: its test fails instead of never ending.
+      return new Promise<Response>(() => {});
+    }
     if (input === "/api/session") {
       const { code } = JSON.parse(body) as { code: string };
       if (this.spent || code !== this.code) {
@@ -78,9 +82,6 @@ function memoryStore(initial: string | null = null): CredentialStore & { value: 
     },
     set(v) {
       this.value = v;
-    },
-    clear() {
-      this.value = null;
     },
   };
 }
@@ -133,12 +134,12 @@ test("a spent code falls back to a stored credential the core takes", async () =
   assert.equal(store.value, "cred-1");
 });
 
-test("a spent code with no working credential is link-used, and a refused credential is dropped", async () => {
+test("a spent code with no working credential is link-used, and a refused credential stays stored", async () => {
   const core = new FakeCore("code-1", "cred-1");
   core.spent = true;
   const stale = memoryStore("stale");
   assert.deepEqual(await startSession(core.fetch, stale, "code-1"), { ok: false, reason: "link-used" });
-  assert.equal(stale.value, null);
+  assert.equal(stale.value, "stale", "removing it could take a newer one along");
   assert.deepEqual(await startSession(core.fetch, memoryStore(), "code-1"), { ok: false, reason: "link-used" });
 });
 
@@ -161,13 +162,10 @@ test("storedCredentials keeps the credential under one key and survives a throwi
   const store = storedCredentials({
     getItem: (k) => data.get(k) ?? null,
     setItem: (k, v) => void data.set(k, v),
-    removeItem: (k) => void data.delete(k),
   });
   store.set("cred-1");
   assert.equal(data.get(CREDENTIAL_KEY), "cred-1");
   assert.equal(store.get(), "cred-1");
-  store.clear();
-  assert.equal(store.get(), null);
   const blocked = storedCredentials({
     getItem: () => {
       throw new Error("blocked");
@@ -175,12 +173,8 @@ test("storedCredentials keeps the credential under one key and survives a throwi
     setItem: () => {
       throw new Error("blocked");
     },
-    removeItem: () => {
-      throw new Error("blocked");
-    },
   });
   blocked.set("x");
-  blocked.clear();
   assert.equal(blocked.get(), null);
 });
 
@@ -289,26 +283,27 @@ async function settle(): Promise<void> {
   });
 }
 
-async function renderStart(core: FakeCore, store: CredentialStore, code: string | null) {
+// renderStart shows the page until the test ends, passed or failed. A page that
+// waits for a credential keeps a timer, and one left mounted by a failed test
+// would keep the run from ending.
+async function renderStart(t: TestContext, core: FakeCore, store: CredentialStore, code: string | null) {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
+  t.after(() => act(() => root.unmount()));
   await act(async () => {
     root.render(<Start fetchFn={core.fetch} store={store} code={code} />);
   });
   await settle();
-  return {
-    text: () => container.textContent,
-    unmount: () => act(() => root.unmount()),
-  };
+  return { text: () => container.textContent };
 }
 
 const errors = [OPEN_THE_LINK, LINK_USED, NOT_RESPONDING];
 
-test("page: a stale stored credential and a fresh code in the address list the tasks with no error", async () => {
+test("page: a stale stored credential and a fresh code in the address list the tasks with no error", async (t) => {
   const core = new FakeCore("code-2", "cred-2");
   const store = memoryStore("cred-from-an-earlier-start");
-  const page = await renderStart(core, store, "code-2");
+  const page = await renderStart(t, core, store, "code-2");
   assert.ok(page.text().includes("fix-report-export"), page.text());
   for (const e of errors) {
     assert.ok(!page.text().includes(e), `the page shows ${e}`);
@@ -318,48 +313,42 @@ test("page: a stale stored credential and a fresh code in the address list the t
     core.calls.every((c) => c.credential !== "cred-from-an-earlier-start"),
     "the stale credential was sent",
   );
-  await page.unmount();
 });
 
-test("page: a spent code in the address and a valid stored credential list the tasks with no error", async () => {
+test("page: a spent code in the address and a valid stored credential list the tasks with no error", async (t) => {
   const core = new FakeCore("code-1", "cred-1");
   core.spent = true;
   const store = memoryStore("cred-1");
-  const page = await renderStart(core, store, "code-1");
+  const page = await renderStart(t, core, store, "code-1");
   assert.ok(page.text().includes("fix-report-export"), page.text());
   for (const e of errors) {
     assert.ok(!page.text().includes(e), `the page shows ${e}`);
   }
-  await page.unmount();
 });
 
-test("page: a reload on the bare address uses the stored credential", async () => {
+test("page: a reload on the bare address uses the stored credential", async (t) => {
   const core = new FakeCore("code-1", "cred-1");
   core.spent = true;
-  const page = await renderStart(core, memoryStore("cred-1"), null);
+  const page = await renderStart(t, core, memoryStore("cred-1"), null);
   assert.ok(page.text().includes("fix-report-export"), page.text());
-  await page.unmount();
 });
 
-test("page: a spent code with no working credential says the link was used", async () => {
+test("page: a spent code with no working credential says the link was used", async (t) => {
   const core = new FakeCore("code-1", "cred-1");
   core.spent = true;
-  const page = await renderStart(core, memoryStore(), "code-1");
+  const page = await renderStart(t, core, memoryStore(), "code-1");
   assert.ok(page.text().includes(LINK_USED), page.text());
-  await page.unmount();
 });
 
-test("page: a credential the core refuses is dropped and the page asks for the link", async () => {
+test("page: a credential the core refuses stays stored and the page asks for the link", async (t) => {
   const core = new FakeCore("code-1", "cred-1");
   const store = memoryStore("cred-from-an-earlier-start");
-  const page = await renderStart(core, store, null);
+  const page = await renderStart(t, core, store, null);
   assert.ok(page.text().includes(OPEN_THE_LINK), page.text());
-  assert.equal(store.value, null);
-  await page.unmount();
+  assert.equal(store.value, "cred-from-an-earlier-start");
 });
 
-test("page: no code and no stored credential asks for the link", async () => {
-  const page = await renderStart(new FakeCore("code-1", "cred-1"), memoryStore(), null);
+test("page: no code and no stored credential asks for the link", async (t) => {
+  const page = await renderStart(t, new FakeCore("code-1", "cred-1"), memoryStore(), null);
   assert.ok(page.text().includes(OPEN_THE_LINK), page.text());
-  await page.unmount();
 });

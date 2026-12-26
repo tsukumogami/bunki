@@ -414,9 +414,12 @@ The guard becomes:
   the credential and no other page can frame the send controls.
 
 A missing or refused credential gets 403 with reason `credential-refused`;
-the page clears its stored value and shows "Open the link bunki printed when
-it started." That covers a tab opened on the bare address and one left from
-an earlier start, since both values change every start. If the exchange
+the page shows "Open the link bunki printed when it started." It leaves the
+refused value in storage, where it opens nothing, since removing it could remove
+the one another window is just storing. It doesn't try it again until it is
+reloaded; a reloaded page tries what's stored and is refused once more. The next
+link's credential replaces it. That covers a tab opened on the bare address and
+one left from an earlier start, since both values change every start. If the exchange
 answers `link-used` while the page holds no working credential, the page
 says someone else may have used the link and that restarting bunki issues a
 new one.
