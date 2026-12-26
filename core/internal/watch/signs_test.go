@@ -177,6 +177,7 @@ func TestNiwaOnSignsAlone(t *testing.T) {
 			c.wantRuns("ten minutes later", 1+s.lists, 1+s.trees)
 		})
 	}
+	t.Run("a configuration file that's a link", testLinkedConfig)
 	t.Run("a session with a mode stops", testStopSigns)
 	t.Run("a session's process ends", testEndSigns)
 	t.Run("two sessions' processes end together", testEndTogether)
@@ -207,6 +208,35 @@ func (c *signing) configures(text string) {
 	file(c.t, c.NiwaConfig+".new", text, c.now())
 	if err := os.Rename(c.NiwaConfig+".new", c.NiwaConfig); err != nil {
 		c.t.Fatal(err)
+	}
+}
+
+// niwa follows a link to a configuration file, so the file it leads to is the one
+// whose change is a sign.
+func testLinkedConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		path func(*signing) string
+	}{
+		{"niwa's own", func(c *signing) string { return c.NiwaConfig }},
+		{"a workspace's", func(c *signing) string { return filepath.Join(c.root, workspaceConfig) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newSigning(t)
+			path, target := tc.path(c), filepath.Join(t.TempDir(), "elsewhere.toml")
+			file(t, target, "one", c.now().Add(-time.Hour))
+			remove(t, path)
+			if err := os.Symlink(target, path); err != nil {
+				t.Fatal(err)
+			}
+			c.passes(10 * time.Minute)
+			c.wantRuns("after the link was made", 2, 1)
+			file(t, target, "two", c.now())
+			c.passes(5 * time.Second)
+			c.wantRuns("after the file it leads to changed", 3, 1)
+			c.passes(10 * time.Minute)
+			c.wantRuns("ten minutes later", 3, 1)
+		})
 	}
 }
 

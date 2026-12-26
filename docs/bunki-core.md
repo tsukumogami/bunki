@@ -110,7 +110,8 @@ files that name niwa's workspaces and configure them last changed, and at Claude
 Code's status records. With no change it doesn't ask by itself, but while a page
 is open it asks each time the page refreshes its list, every 5 seconds. When niwa
 fails to list the sessions, it's asked again 5 seconds later, and while a
-workspace can't be read, or niwa's answer isn't a list, once a minute.
+workspace can't be read, a workspace you named isn't there, the look at niwa's own
+configuration doesn't come back, or niwa's answer isn't a list, once a minute.
 
 The same look tells it which sessions are working, waiting on you or done, also
 with no page open. A permission request you answered in the session's own terminal

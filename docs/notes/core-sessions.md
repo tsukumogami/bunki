@@ -294,9 +294,9 @@ a second the loop looks at:
   the lineage alone.
 - `.niwa/workspace.toml` in each workspace, which goes with the workspace's folder,
   and niwa's own `config.toml`, which names the workspaces (`niwarun.ConfigFile`:
-  under `XDG_CONFIG_HOME`, else `~/.config`). Only their times are looked at. On
-  the first look one that's missing has no time, so the time of the folder it was
-  in stands for it.
+  under `XDG_CONFIG_HOME`, else `~/.config`). Whether they changed is all that's
+  looked at, never what's in them. On the first look one that's missing has no time,
+  so the time of the folder it was in stands for it.
 - The harness's status records and the listed sessions' job state files. A record
   of a session niwa hasn't listed has one listing run, and so does a job state that
   came, went or names the session differently. So does a session whose last status
@@ -306,15 +306,19 @@ a second the loop looks at:
 - Whether niwa's answer goes with those files, for a session with no process. One
   niwa counted as there with no job state left ended before the first look at it.
   One niwa couldn't tell of has a job state that can be read by now, or none any
-  more, as when niwa was asked while the job's folder was being removed. Each has one
-  listing run (`signEnds` in `core/internal/watch/status.go`).
+  more, as when niwa was asked while the job's folder was being removed. Either has the
+  sessions listed once for each answer niwa gives (`signEnds` in
+  `core/internal/watch/status.go`).
 
-Three things have no sign. niwa counts another agent's session as ended once it has
+Four things have no sign. niwa counts another agent's session as ended once it has
 been idle for a day, but bunki shows those as Unknown whatever niwa says. A
 folder niwa may no longer read, though its time can still be read, shows as out of
 date only after the next listing that something else runs. And a person's use of a
 session that no look saw working, as when a second question follows the first
-within a second, counts from the next stop on.
+within a second, counts from the next stop on. And a session
+niwa couldn't tell of twice, since its job's folder was still there at the second
+listing, stays Unknown until the next one that something else runs: bunki looks at
+the job's state file, not at the folder.
 
 The clock runs niwa only to try again what couldn't be read: a minute after the
 last listing the sessions are listed again (`unsighted` in
@@ -329,8 +333,10 @@ last listing the sessions are listed again (`unsighted` in
 - A workspace named with `--workspace-root` isn't there. The loop looks only at the
   ones that are.
 
-A lineage read that failed is tried again after a minute, or 2 seconds after it
-ended on a sign.
+The lineage isn't read on the clock in these cases: once a workspace's files can be
+looked at again, the look finds whether its folder changed. A lineage read that failed
+is tried again after a minute, or 2 seconds after it ended on a sign. A listing that
+failed is tried again after 5 seconds, sign or not.
 
 A file dated up to 50 milliseconds (`clockLag`) before a run began counts as
 written after it, since Linux dates files by a clock that's a little behind;
@@ -341,9 +347,11 @@ the last one ended; what bunki itself did and a make's end don't wait for that. 
 goroutine per place, since a look at a volume that doesn't answer never returns;
 after 10 seconds its workspace alone is marked out of date, or every one when
 it's the harness's folder. A link, or anything else that isn't the kind of file
-expected, counts as missing. The harness's `sessions` folder is the exception,
-since the page's list reads it so: a link there is followed, and one that can't
-be read as a folder marks every list out of date. The look at the harness's folder also marks the
+expected, counts as missing, with two exceptions. At the harness's `sessions` folder
+a link is followed, since the page's list reads it so, and one that can't be read as
+a folder marks every list out of date. At niwa's `config.toml` and a workspace's
+`.niwa/workspace.toml` a link is followed because niwa follows it, so a change to the
+file it leads to is a sign. The look at the harness's folder also marks the
 sessions ([core-marks.md](core-marks.md#marks-in-the-watch-loop)).
 
 A listing that fails, or takes 10 seconds, marks the list out of date and why,

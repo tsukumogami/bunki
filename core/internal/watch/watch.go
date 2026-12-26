@@ -300,7 +300,8 @@ type runner[T any] struct {
 	joined func()
 
 	// retry is how soon after a failure to run again. A sign doesn't wait for
-	// it when signsFirst is set.
+	// it when signsFirst is set. The listing leaves that unset: its retry is a
+	// few seconds, and a niwa that keeps failing isn't asked more often for signs.
 	retry      time.Duration
 	signsFirst bool
 

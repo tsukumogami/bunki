@@ -214,7 +214,8 @@ func (l *Loop) lookNiwa(p *place, path string) {
 }
 
 // lookConfig looks at a configuration file, nil when there's none. It follows a
-// link, as niwa does: only the file's time is taken, never what's in it.
+// link, as niwa does, so that a change to the file it leads to is seen. What's in
+// the file is never read.
 //
 // On a place's first look, moved is the latest time at which the file can have
 // come or gone, which its own time doesn't tell: that's when the folder it's in
