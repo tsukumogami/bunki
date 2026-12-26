@@ -41,6 +41,7 @@ func TestQuitWithoutTheCleaningLockAndItsOutputGone(t *testing.T) {
 	c.cmd = exec.Command(os.Args[0], "--port", "0", "--data-dir", data)
 	c.cmd.Env = append(os.Environ(), coreEnv+"=1", "PATH="+niwa, "HOME="+l.Home, "CLAUDE_CONFIG_DIR="+l.ClaudeHome, "GORACE=atexit_sleep_ms=0")
 	c.cmd.Stdout, c.cmd.Stderr = w, errW
+	ownSession(t, c.cmd)
 	if err := c.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
