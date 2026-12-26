@@ -12,7 +12,7 @@ import { act, type ReactElement } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { NeedsResult } from "../src/api";
 import { useAskStates } from "../src/askStates";
-import { Band } from "../src/Band";
+import { Band, BAND_LOST } from "../src/Band";
 import { Home } from "../src/Home";
 import { SETTLE_MS } from "../src/cardPlace";
 import { COPIED, COPY_FAILED, type Clipboard } from "../src/HandOffNotice";
@@ -495,10 +495,10 @@ const LINEAGE = new Map<string, RootLineage>([[WS, { state: "ok", links: [] }]])
 
 const VIEWS: Record<string, (needs: NeedsByTop, lost?: boolean) => ReactElement> = {
   "Waiting on you": (needs, lost = false) => (
-    <Band band={railFor(list("top", "new"), { lineage: LINEAGE, needs, lost }).band} selected={null} onSelect={() => {}} now={Date.now()} lost={lost} />
+    <Band band={railFor(list("top", "new"), { lineage: LINEAGE, needs, lost }).band} selected={null} onSelect={() => {}} now={Date.now()} />
   ),
   "the home view": (needs, lost = false) => (
-    <Home list={list("top", "new")} rail={railFor(list("top", "new"), { lineage: LINEAGE, needs, lost })} onSelect={() => {}} lost={lost} />
+    <Home list={list("top", "new")} rail={railFor(list("top", "new"), { lineage: LINEAGE, needs, lost })} onSelect={() => {}} />
   ),
 };
 
@@ -514,6 +514,7 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
     assert.equal(askOf(root, 0), entry);
     assert.deepEqual(parts(entry), whole);
     assert.equal(unchecked(root), 1);
+    assert.ok(root.textContent.includes(BAND_LOST));
     // Closed while the connection is lost, it's still there to open again.
     await click(toggle(entry));
     assert.equal(askOf(root, 0), entry);
@@ -523,6 +524,7 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
     await draw(bandOf(both));
     assert.equal(byClass(root, "ask").length, 2);
     assert.equal(unchecked(root), 0);
+    assert.ok(!root.textContent.includes(BAND_LOST));
 
     // While a session that has just started has no answer yet, it stays too.
     await draw(bandOf(new Map([...both].filter(([id]) => id !== "new"))));

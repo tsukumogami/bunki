@@ -84,7 +84,8 @@ type HeldTask struct {
 // route that takes it out, and changes when other text joins a message bunki
 // handed back. Text is everything held, the text added during an attempt
 // included. A delivered message carries the calls niwa declined; a returned
-// one its reason word, bunki's sentence for it and niwa's detail.
+// one its reason word, bunki's sentence for it and niwa's detail, which
+// is left out for the words refusal.Unsure names.
 type Held struct {
 	ID          string     `json:"id"`
 	State       string     `json:"state"`

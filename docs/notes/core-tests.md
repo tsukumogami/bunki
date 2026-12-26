@@ -61,6 +61,20 @@ it the test skips and names the variable.
 `TestTaskListSpeed` lists 100 sessions, 50 of them with a made-up session file
 of about 4 KB, and says how many of those files it read.
 
+## A test that keeps a bunki-core process running
+
+It calls `ownSession` (`core/cmd/bunki-core/session_test.go`) on the command
+before starting it, after making its temporary directories and before
+registering its own clean-up that ends bunki-core. bunki-core gives niwa and koto process groups of their own,
+so killing bunki-core leaves the ones it had started running, and one that makes
+its log while the test's temporary directory is removed fails that removal.
+`ownSession` has bunki-core lead a session, and a clean-up kills whatever is
+still in that session and waits until nothing is, before the directory goes. It
+kills nothing outside it, and a process listing it can't read fails the test.
+
+The clean-up would hide a niwa or koto that bunki-core should have ended itself.
+So a check for that belongs in the test's body, never in a clean-up.
+
 ## The scripted session
 
 The

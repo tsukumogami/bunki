@@ -84,7 +84,7 @@ func TestEndToEnd(t *testing.T) {
 
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -829,7 +829,7 @@ func TestEndToEndWait(t *testing.T) {
 		"KOTO_SESSION_E2E_CANARY=must-not-reach-koto",
 		"KOTO_SESSION_BACKEND=cloud",
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -1050,7 +1050,7 @@ func TestEndToEndMode(t *testing.T) {
 		"KOTO_SESSION_E2E_CANARY=must-not-reach-koto",
 		"KOTO_SESSION_BACKEND=cloud",
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -1187,7 +1187,7 @@ func TestEndToEndPresenceLease(t *testing.T) {
 		"KOTO_ANCHOR=anchor-11111111-2222-4333-8444-555555555555",
 		"KOTO_SESSION_ID=some-other-session",
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -1379,7 +1379,7 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 
 	cmd := exec.Command(bin, "--port", "0", "--data-dir", filepath.Join(l.Root, "data"), "--exit-with-stdin")
 	cmd.Env = []string{"HOME=" + l.Home, "CLAUDE_CONFIG_DIR=" + l.ClaudeHome, "PATH=" + l.NiwaDir}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -1558,7 +1558,7 @@ func startCore(t *testing.T, bin string, l fixture.Layout) (io.WriteCloser, fixt
 	t.Helper()
 	cmd := exec.Command(bin, "--port", "0", "--data-dir", filepath.Join(l.Root, "data"), "--exit-with-stdin")
 	cmd.Env = []string{"HOME=" + l.Home, "CLAUDE_CONFIG_DIR=" + l.ClaudeHome, "PATH=" + l.NiwaDir}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)

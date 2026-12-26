@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { act, type ReactElement } from "react";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
-import { BAND_EMPTY, BAND_READING, FAMILY_UNREAD, TREE_FAILED, TREE_UNREAD, TROUBLES, TURN_ENDED, UPDATE_KOTO } from "../src/Band";
+import { BAND_EMPTY, BAND_READING, FAMILY_UNREAD, LIST_SHORT, TREE_FAILED, TREE_UNREAD, TROUBLES, TURN_ENDED, UPDATE_KOTO } from "../src/Band";
 import { Home } from "../src/Home";
 import { placementOf, type BandInputs, type LineageByRoot, type NeedsByTop, type Rail, type RootLineage, type TreeRead } from "../src/lineage";
 import { STOP_UNKNOWN } from "../src/NeedItem";
@@ -417,6 +417,28 @@ test("the count's ending comes and goes in the heading alone: the rows are the s
   // The heading can't wrap, which only a window could show in pixels.
   const css = readFileSync("src/styles.css", "utf8");
   assert.match(css, /\n\.band-heading \{\n {2}overflow: hidden;\n {2}text-overflow: ellipsis;\n {2}white-space: nowrap;\n\}/);
+});
+
+test("a list that may be short is said before any tree's trouble, in the heading's hover text and name too, with a count and without", async () => {
+  const short = { ...doc([task("asks", { created: ago(1) }), task("quiet", { created: ago(2) })]), problems: [{ subject: "niwa", error: "couldn't run niwa" }] };
+  const slow = { ...okRead(), held: "slow" } as TreeRead;
+  for (const quiet of [{ state: "failed" }, { state: "reading" }, slow, okRead()] as TreeRead[]) {
+    for (const [asks, name, sentence, counts] of [
+      [okRead(need("asks/1")), "Waiting on you 1", null, "2 working · 1 waiting on you · incomplete"],
+      [okRead(), "Waiting on you", LIST_SHORT.why, "2 working · incomplete"],
+    ] as [TreeRead, string, string | null, string][]) {
+      const what = `${JSON.stringify(quiet)}, ${name}`;
+      await mounted(views(short, answered([WS]), new Map([["asks", asks], ["quiet", quiet]])), async (root) => {
+        const h = one(byClass(band(root), "band-heading"), "heading");
+        assert.equal(h.textContent, `${name} · incomplete`, what);
+        assert.deepEqual([h.getAttribute("title"), h.getAttribute("aria-label")], [LIST_SHORT.why, `${name}. ${LIST_SHORT.why}`], what);
+        assert.equal(part(band(root), "band-empty"), sentence, what);
+        assert.equal(part(home(root), "home-counts"), counts, what);
+        assert.equal(one(byClass(home(root), "home-counts"), "counts line").getAttribute("title"), LIST_SHORT.why, what);
+        assert.equal(one(byClass(home(root), "home-heading"), "home heading").getAttribute("aria-label"), `${name}. ${LIST_SHORT.why}`, what);
+      });
+    }
+  }
 });
 
 test("a tree koto read only as the session's own draws and counts its items, with a quiet note and no ending", async () => {

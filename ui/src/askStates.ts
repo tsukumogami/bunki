@@ -45,7 +45,8 @@ function only(trees: readonly BandTree[], ids: ReadonlySet<string>): BandTree[] 
 // ones last drawn, in trees marked failed, since they can't be checked again.
 // The refs are written while drawing, not in an effect: one draw late, the
 // open asks would already be gone, with their focus and scroll place.
-export function useShownTrees(band: NeedsBand, lost: boolean, states: AskStates): BandTree[] {
+export function useShownTrees(band: NeedsBand, states: AskStates): BandTree[] {
+  const lost = band.state === "lost";
   const last = useRef<readonly BandTree[]>([]);
   const kept = useRef<ReadonlySet<string> | undefined>(undefined);
   if (!lost) {
