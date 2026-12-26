@@ -373,13 +373,19 @@ Until step 6 is merged, this step is built on top of its branch and its pull req
 - [ ] When a feed ends, what its windows had open counts as open for 15 seconds more. A new feed inside them that names the same conversation keeps it open throughout.
 - [ ] A closed window's place is given up at once, and needs, steps and conversations no window covers stop being read 30 seconds later. The wait and mode answers of a workspace no window shows are dropped then too, and a window that shows it again gets none until koto has answered anew.
 - [ ] Every kind of line the feed writes is checked against `schema/bunki.feed.v1.json`.
+- [ ] The two routes answer as the page's reader of step 14 expects: `POST /api/feed` and `PUT /api/feed/{feed}/interest` take `{"windows": [...]}`, a feed that ended answers 404, and a refused credential 403 with `credential-refused`.
+- [ ] An interest that newly covers an entry bunki-core already holds gets the whole entry in the next line, not only what changed in it.
+- [ ] A page that connects again and again, or names the same windows again, gives a failing wait or mode read no new tries.
+- [ ] One failed look at the harness's folder drops no wait or mode answer. An answer goes when no window has shown the session for 30 seconds, or when the session works again or leaves niwa's list.
+- [ ] After an update of koto that brings waits but no mode read, the modes are read once koto can answer, with no other sign needed.
+- [ ] A test fails when `main.go` leaves out what gives the loop its koto reads or its leases.
 - [ ] `POST /api/refresh` runs a listing and a lineage read of the workspace and reads the open session's wait again. It's also a sign for each failed wait or mode read of the sessions that window shows, so nobody has to wait out the 5 minutes between tries. Pressed again and again, it starts no second read of a session while one is under way.
 
 **Dependencies**: Blocked by <<ISSUE:8>>, <<ISSUE:9>>
 
 **Type**: code
 
-**Files**: `core/internal/api/feed.go` (new), `core/internal/api/feed_test.go` (new), `core/internal/watch/open.go` (new), `core/internal/watch/open_test.go` (new), `core/internal/watch/watch.go` (changed), `core/internal/watch/koto.go` (changed), `core/internal/watch/koto_test.go` (changed), `core/internal/watch/talk.go` (changed), `core/internal/watch/talk_test.go` (changed), `core/internal/watch/cost_test.go` (changed), `core/internal/api/api.go` (changed), `core/internal/api/runs.go` (changed), `core/cmd/bunki-core/main.go` (changed), `core/tools/schemagen/main.go` (changed), `schema/bunki.feed.v1.json` (new), `core/tools/fixture/script.go` (changed), `core/tools/sentinel/main.go` (changed), `core/cmd/bunki-core/feed_test.go` (new), `core/cmd/bunki-core/shutdown_test.go` (changed), `.github/workflows/ci.yml` (changed), `docs/bunki-core.md` (changed), `docs/notes/core-guards.md` (changed)
+**Files**: `core/internal/api/feed.go` (new), `core/internal/api/feed_test.go` (new), `core/internal/watch/open.go` (new), `core/internal/watch/open_test.go` (new), `core/internal/watch/watch.go` (changed), `core/internal/watch/koto.go` (changed), `core/internal/watch/koto_test.go` (changed), `core/internal/watch/talk.go` (changed), `core/internal/watch/talk_test.go` (changed), `core/internal/watch/cost_test.go` (changed), `core/internal/api/api.go` (changed), `core/internal/api/runs.go` (changed), `core/cmd/bunki-core/main.go` (changed), `core/tools/schemagen/main.go` (changed), `schema/bunki.feed.v1.json` (new), `core/internal/store/values.go` (changed), `core/internal/store/origins.go` (changed), `core/tools/fixture/script.go` (changed), `core/tools/sentinel/main.go` (changed), `core/cmd/bunki-core/feed_test.go` (new), `core/cmd/bunki-core/shutdown_test.go` (changed), `.github/workflows/ci.yml` (changed), `docs/bunki-core.md` (changed), `docs/notes/core-guards.md` (changed)
 
 **Repo**: tsukumogami/bunki
 
