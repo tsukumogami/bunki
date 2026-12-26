@@ -10,7 +10,7 @@ A desktop app for starting agent tasks and following each one through, built on
 ## Status
 
 This page describes
-[bunki 0.13.0](https://github.com/tsukumogami/bunki/releases/tag/v0.13.0).
+[bunki 0.14.0](https://github.com/tsukumogami/bunki/releases/tag/v0.14.0).
 [The releases page](https://github.com/tsukumogami/bunki/releases/) lists
 every release and its files.
 
