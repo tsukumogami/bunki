@@ -42,6 +42,10 @@ class FakeCore {
     const credential = headers.get(CREDENTIAL_HEADER);
     const body = typeof init?.body === "string" ? init.body : "";
     this.calls.push({ method: init?.method ?? "GET", path: input, credential, body });
+    if (this.calls.length > 200) {
+      // A page that asks again and again: its test fails instead of never ending.
+      return new Promise<Response>(() => {});
+    }
     if (input === "/api/session") {
       const { code } = JSON.parse(body) as { code: string };
       if (this.spent || code !== this.code) {

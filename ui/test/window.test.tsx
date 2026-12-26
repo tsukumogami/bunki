@@ -358,13 +358,18 @@ test("a credential another window stores just as the old one is refused isn't lo
   });
 });
 
+// MANY is more requests than a page needs that asks once for each credential.
+// A page that asks again and again gets no answer past it, so its test fails
+// instead of never ending.
+const MANY = 200;
+
 test("a reload with only an old credential stored asks for the link, and asks bunki-core no more", async (t) => {
   const core = new FakeCore();
   core.credential = "fresh";
   let asked = 0;
   const counting: Fetch = async (input, init) => {
     asked++;
-    return core.fetch(input, init);
+    return asked > MANY ? new Promise<Response>(() => {}) : core.fetch(input, init);
   };
   const storage = new SharedStorage("stale");
   await mounted(t, <Start fetchFn={counting} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} />, async (root) => {
@@ -383,7 +388,7 @@ test("two refused credentials the storage shows in turn aren't tried again, and 
   let asked = 0;
   const counting: Fetch = async (input, init) => {
     asked++;
-    return core.fetch(input, init);
+    return asked > MANY ? new Promise<Response>(() => {}) : core.fetch(input, init);
   };
   const storage = new SharedStorage("old");
   await mounted(t, <Start fetchFn={counting} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} />, async (root) => {
