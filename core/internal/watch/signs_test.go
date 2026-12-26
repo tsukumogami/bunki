@@ -288,8 +288,9 @@ func testStopSigns(t *testing.T) {
 	c.wantRuns("from one stop to another", 3, 1)
 }
 
-// ends has the processes with these numbers end. niwa then counts their sessions
-// as gone, since their jobs went earlier and only the processes held them.
+// ends has the processes with these numbers end. The scripted niwa then counts their
+// sessions as gone, which only makes the listing show in what's served: niwa itself
+// goes by a session's job, not by its process.
 func (c *signing) ends(pids ...int) {
 	c.t.Helper()
 	c.lists(func(res *tasks.SourceResult) {

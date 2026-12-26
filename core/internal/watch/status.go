@@ -273,7 +273,8 @@ func (l *Loop) signStops() {
 }
 
 // signEnds has the sessions listed when one's last process ended, whatever it was
-// doing, since niwa may now count the session as gone.
+// doing. That's an extra look at the point where most sessions change: niwa goes by a
+// session's job, not by its process, and lookHarness signs a job that goes.
 //
 // An end between a listing and the first look at its session leaves no record to
 // miss. What shows it is that niwa counted the session as there and it has neither
