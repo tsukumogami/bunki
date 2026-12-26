@@ -498,11 +498,17 @@ export interface BandTree {
   familyUnread: boolean;
 }
 
+// concerns says whether a problem of the list is the window's: any but one
+// whose subject is another workspace's folder. root is the window's workspace;
+// a window with none keeps them all. The rail names the ones it's true of.
+export function concerns(problem: Problem, root: string | null | undefined): boolean {
+  return typeof root !== "string" || problem.subject === root || !problem.subject.startsWith("/");
+}
+
 // shortFor says whether the list's problems can leave a session of the window
-// out: any problem but one whose subject is another workspace's folder. root
-// is the window's workspace; a window with none keeps them all.
+// out: whether any concerns it.
 export function shortFor(problems: readonly Problem[], root: string | null | undefined): boolean {
-  return problems.some((p) => typeof root !== "string" || p.subject === root || !p.subject.startsWith("/"));
+  return problems.some((p) => concerns(p, root));
 }
 
 // BandState is how far the band's reads have got: lost while the connection

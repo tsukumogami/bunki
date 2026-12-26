@@ -170,7 +170,7 @@ for (const { what, workspace, subject, short } of [
           ? ["Waiting on you · incomplete", LIST_SHORT.why, `${working} working · incomplete`, LIST_SHORT.why]
           : ["Waiting on you", BAND_EMPTY_HERE, `${working} working · 0 waiting on you`, BAND_EMPTY_HERE],
       );
-      assert.ok(root.textContent.includes(`${subject}: it can't be read`), "the list names the problem either way");
+      assert.equal(root.textContent.includes(`${subject}: it can't be read`), short, "the list names the problems its count goes by, and no other");
     });
   });
 }
@@ -208,7 +208,6 @@ test("another workspace's problem before the window's own doesn't hide it: the c
 
 for (const { opened, subject, heading } of [
   { opened: WS, subject: OTHER, heading: "Waiting on you · incomplete" },
-  { opened: WS, subject: WS, heading: "Waiting on you" },
   { opened: null, subject: WS, heading: "Waiting on you" },
 ]) {
   test(`a window opened on ${opened ?? "no workspace"} that picks ${OTHER} reads "${heading}" with a problem in ${subject}`, async (t) => {

@@ -101,6 +101,16 @@ type Workspace struct {
 	Root, State string
 }
 
+// Unread reports whether niwa named the workspace but couldn't read its
+// sessions, so they may be there though the listing holds none.
+func (w Workspace) Unread() bool {
+	switch w.State {
+	case WorkspaceRootUnreadable, WorkspaceMidRefresh, WorkspaceSessionsUnreadable:
+		return true
+	}
+	return false
+}
+
 // The states niwa gives a workspace that bunki tells apart. In the last three
 // niwa couldn't read the workspace's sessions, so its listing holds none.
 const (

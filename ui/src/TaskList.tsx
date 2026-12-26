@@ -81,6 +81,12 @@ export function TaskListHeader({
   );
 }
 
+// The heading over held messages whose session the list doesn't hold. A held
+// message doesn't say which workspace its session is in, so while the list came
+// with a problem, the heading is the one that's true whichever it is.
+export const HELD_NO_LONGER_LISTED = "Messages for sessions no longer listed";
+export const HELD_NOT_IN_LIST = "Messages for sessions not in this list";
+
 interface Props {
   list: TaskListDoc | null;
   selected: string | null;
@@ -107,6 +113,9 @@ interface Props {
   // notificationsOff says a refusal has turned the desktop notification
   // off; the band then says so as its last line.
   notificationsOff?: boolean | undefined;
+  // mayLack says the whole list came with a problem, this window's or another
+  // workspace's, so a session that isn't in it may still be there.
+  mayLack?: boolean | undefined;
   // viewStore keeps the Tree or Flat choice across loads. Without one the
   // list opens on Tree and the choice lasts for this load.
   viewStore?: RailViewStore | undefined;
@@ -135,6 +144,7 @@ export function TaskList({
   rail,
   waits,
   notificationsOff,
+  mayLack = false,
   viewStore,
   top,
   now,
@@ -241,8 +251,8 @@ export function TaskList({
       {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
       {view === "tree" ? <SessionTree groups={arranged.groups} row={row} fold={fold} /> : <FlatList entries={arranged.flat} row={row} />}
       {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (
-        <section className="held-elsewhere" aria-label="Messages for sessions no longer listed">
-          <h2>Messages for sessions no longer listed</h2>
+        <section className="held-elsewhere" aria-label={mayLack ? HELD_NOT_IN_LIST : HELD_NO_LONGER_LISTED}>
+          <h2>{mayLack ? HELD_NOT_IN_LIST : HELD_NO_LONGER_LISTED}</h2>
           <ul>
             {list.held_elsewhere.map((h) => (
               <HeldElsewhere key={h.id} item={h} fetchFn={fetchFn} onRefused={onRefused} onChanged={onChanged} />

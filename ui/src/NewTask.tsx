@@ -241,9 +241,12 @@ interface Props {
   // onWorkspaces is called with each workspaces document the box reads, so
   // the rail can name workspaces from the reads the box makes anyway.
   onWorkspaces?: ((doc: Workspaces) => void) | undefined;
+  // none stands in for the document's own sentence when it lists no workspace
+  // and that may not be the whole truth (standing in unread.ts).
+  none?: string | undefined;
   // setupReads goes up each time the desktop app has checked the setup
-  // again: the form then reads the workspaces document again, keeping what
-  // was typed.
+  // again, and when a workspace the document lacks can be read again: the
+  // form then reads the workspaces document again, keeping what was typed.
   setupReads?: number | undefined;
   // onSetupRead is called when the read setupReads asked for is over, with
   // its document, or null when it got none.
@@ -265,7 +268,7 @@ function niwaNotReady(workspaces: Workspaces | "failed" | null): boolean {
 // keeps mounted while hidden: it reads the run-as choices once and the
 // workspaces once, again after each setup check and again when it's opened
 // while niwa wasn't ready, then starts a task with one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, setupReads = 0, onSetupRead, bridge }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, none, setupReads = 0, onSetupRead, bridge }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   useEffect(() => {
     if (workspaces !== null && workspaces !== "failed") {
@@ -805,6 +808,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   return (
     <NewTaskView
       workspaces={workspaces}
+      none={none}
       checking={checking}
       unreadable={unread}
       onRetryRecord={(id) => void openRecord(id)}
@@ -824,6 +828,8 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
 
 interface ViewProps {
   workspaces: Workspaces | "failed" | null;
+  // none stands in for the sentence of a document that lists no workspace.
+  none?: string | undefined;
   // checking says the workspaces are being read again after an answer that
   // wasn't niwa ready.
   checking?: boolean | undefined;
@@ -850,6 +856,7 @@ interface ViewProps {
 // lists a workspace; otherwise the box says why not.
 export function NewTaskView({
   workspaces,
+  none,
   checking = false,
   runAs,
   form,
@@ -870,7 +877,7 @@ export function NewTaskView({
   } else if (workspaces === "failed" || workspaces.state !== "ready" || workspaces.workspaces.length === 0) {
     body = (
       <>
-        <p className="notice">{workspaces === "failed" ? NOT_READ : (workspaces.sentence ?? NOT_READ)}</p>
+        <p className="notice">{workspaces === "failed" ? NOT_READ : (none ?? workspaces.sentence ?? NOT_READ)}</p>
         {checking && (
           <p className="notice" role="status">
             {CHECKING_AGAIN}
