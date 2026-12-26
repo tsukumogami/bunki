@@ -233,7 +233,7 @@ niwarun stops it after `RemoveTimeout` (five minutes); both answer
 sentence from `refusal.RemoveSentence` and niwa's detail, or `unreadable`.
 Before each removal `cannotRemove` takes a version probe that began after the
 request (`Versions.ReadFresh`, which no rest between probes holds back), and only
-`ready` goes on. A niwa whose file changed while that probe ran is probed again.
+`ready` goes on. A `ready` about a niwa whose file changed while that probe ran is probed again.
 Any other reading answers `refused`
 without running `niwa cleanup`: `too-old`, `missing`, `unreadable` when niwa gave
 no answer, and `version-unknown` when it answered with no version bunki can read

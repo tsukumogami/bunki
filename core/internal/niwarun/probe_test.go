@@ -408,13 +408,20 @@ func TestReadFreshAsksAgainWhenNiwaIsReplacedMeanwhile(t *testing.T) {
 	dir := t.TempDir()
 	putNiwa(t, dir, "one", installed)
 	v := newVersionsTest(t, VersionReady, dir)
+	entered, release := make(chan struct{}), make(chan struct{})
 	v.during = func() {
-		putNiwa(t, dir, "an older one", installed.Add(-time.Hour))
-		v.testMu.Lock()
-		v.during, v.answer = nil, VersionTooOld
-		v.testMu.Unlock()
+		close(entered)
+		<-release
 	}
-	if got := v.ReadFresh(); got != VersionTooOld || v.runs != 2 {
+	fresh := make(chan Version, 1)
+	go func() { fresh <- v.ReadFresh() }()
+	<-entered
+	putNiwa(t, dir, "an older one", installed.Add(-time.Hour))
+	v.testMu.Lock()
+	v.during, v.answer = nil, VersionTooOld
+	v.testMu.Unlock()
+	close(release)
+	if got := <-fresh; got != VersionTooOld || v.runs != 2 {
 		t.Fatalf("with niwa replaced during the probe, ReadFresh gave %s after %d probes, want too-old after 2", got, v.runs)
 	}
 }

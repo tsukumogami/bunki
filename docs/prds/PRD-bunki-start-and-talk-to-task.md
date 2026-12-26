@@ -320,8 +320,8 @@ throughout:
   version from niwa's machine-readable output, never from the text of `niwa
   version`. Changed by tsukumogami/bunki#370: bunki needs v0.71.0, which no
   machine-readable output tells from the versions before it, so bunki now
-  compares the number `niwa --version` prints. The sentences name v0.71.0 and
-  the command that installs niwa.
+  compares the number `niwa --version` prints. Both sentences now
+  give the command that installs niwa, and the second names v0.71.0.
 - **R26a.** When niwa, asked to start a task or deliver a message, exits
   without a document, prints one bunki can't read, or doesn't finish within
   the time limit the design sets for that command, the page says "bunki
