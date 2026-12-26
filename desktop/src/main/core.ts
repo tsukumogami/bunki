@@ -287,11 +287,23 @@ export function startCore(opts: StartOptions): Promise<RunningCore> {
       return;
     }
     child.stdin.end();
-    const after = (ms: number) => new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), ms));
-    let ended = await Promise.race([exited, cleaning, after(STOP_TIMEOUT_MS)]);
+    // Each limit's timer is cleared once the wait is over, whatever ended it:
+    // one left running keeps Node alive until it fires.
+    const within = async <T>(ms: number, ...ends: Array<Promise<T>>): Promise<T | "timeout"> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const limit = new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), ms);
+      });
+      try {
+        return await Promise.race([...ends, limit]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    let ended = await within<void | "cleaning">(STOP_TIMEOUT_MS, exited, cleaning);
     if (ended === "cleaning") {
       onCleaning?.(report("cleaning", null, null));
-      ended = await Promise.race([exited, after(MAKE_STOP_TIMEOUT_MS)]);
+      ended = await within(MAKE_STOP_TIMEOUT_MS, exited);
     }
     if (ended === "timeout") {
       await killCore(child);
