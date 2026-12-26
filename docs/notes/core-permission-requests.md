@@ -116,7 +116,8 @@ it, so neither button moves up to where "Show all" was and takes a second click
 meant for it, warns when the request touches bunki's
 own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
 which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":...}`
-with reason `ended`, `not_delivered` or `not_shown`: `ended` when the request isn't the
+with reason `ended`, `not_delivered` or `not_shown` (a session bunki-core runs
+itself can also get a 202, see [core-own-sessions.md](core-own-sessions.md)): `ended` when the request isn't the
 task's current one or is marked ended in the session,
 `not_delivered` when the write to the hook failed, `not_shown` when an
 allow for a shortened request doesn't carry `shown_sha256`, the SHA-256 in

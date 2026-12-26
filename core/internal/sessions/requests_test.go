@@ -218,7 +218,7 @@ func TestRequestsAfterAnAct(t *testing.T) {
 	}
 	a.get(t)
 	b, id := w.request(s, ls)
-	if got := w.requests.ApplyAnswer(string(s.DispatchID), id, true, ""); got != "" {
+	if got := w.requests.ApplyAnswer(t.Context(), string(s.DispatchID), id, true, ""); got != "" {
 		t.Errorf("the click gave %q", got)
 	}
 	if got := b.get(t); !got.Allow || !got.ByPerson {
@@ -264,7 +264,7 @@ func TestAnAnswerDuringAStop(t *testing.T) {
 		wg.Go(func() {
 			// A stop logs the act, which syncs the disk, before it refuses.
 			time.Sleep(time.Duration(i) * 250 * time.Microsecond)
-			click = w.requests.ApplyAnswer(task, id, true, "")
+			click = w.requests.ApplyAnswer(t.Context(), task, id, true, "")
 		})
 		wg.Go(func() { err = m.Stop(context.Background(), s.ID) })
 		wg.Wait()
@@ -312,7 +312,7 @@ func TestAnAnswerBeforeOrAfterAStop(t *testing.T) {
 			id := w.requests.Card(task).ID
 
 			click, stop := make(chan string, 1), make(chan error, 1)
-			answer := func() { click <- w.requests.ApplyAnswer(task, id, true, "") }
+			answer := func() { click <- w.requests.ApplyAnswer(t.Context(), task, id, true, "") }
 			halt := func() { stop <- m.Stop(context.Background(), s.ID) }
 			want, gave := "allowed", ""
 			if first == "stop" {

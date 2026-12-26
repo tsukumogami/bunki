@@ -1,7 +1,6 @@
 package sessions
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -197,11 +196,31 @@ type world struct {
 	every time.Duration
 	after func(string)
 	late  func() <-chan time.Time
-	own   bytes.Buffer // bunki-core's own log
+	own   ownLog // bunki-core's own log
 
 	dir      *appdata.Dir
 	requests *permreq.Hosted
 	m        *manager
+}
+
+// ownLog is bunki-core's own log. Requests that end write to it at any time.
+type ownLog struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (l *ownLog) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.Write(b)
+}
+
+func (l *ownLog) Len() int { return len(l.String()) }
+
+func (l *ownLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.String()
 }
 
 func newWorld(t *testing.T) *world {
@@ -1439,9 +1458,9 @@ func TestOpenFailsWhenTheHoldsCantBeRead(t *testing.T) {
 	if _, err := Open(t.Context(), c); err == nil || !strings.Contains(err.Error(), "own log") {
 		t.Errorf("err = %v, want it to ask for bunki-core's own log", err)
 	}
-	c.Credential = ""
-	if _, err := Open(t.Context(), c); err == nil {
-		t.Error("it opened without a credential to look for")
+	c.Log, c.Credential = &w.own, ""
+	if _, err := Open(t.Context(), c); err == nil || !strings.Contains(err.Error(), "credential") {
+		t.Errorf("err = %v, want it to ask for the credential to look for", err)
 	}
 }
 

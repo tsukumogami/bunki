@@ -972,10 +972,12 @@ export type Answer = "allow" | "deny";
 // "not_delivered" means the answer didn't reach the session, where the
 // request may or may not still be open; "not_shown" means bunki-core refused
 // an allow for a shortened request because the text the page showed wasn't the
-// whole of it, and the request still waits.
+// whole of it, and the request still waits; "not_known" means bunki-core has
+// the answer and can't tell yet whether it went to the session, so the request
+// takes no other, and its line in the conversation says what came of it.
 export type AnswerResult =
   | { ok: true }
-  | { ok: false; reason: "ended" | "not_delivered" | "not_shown" | "gone" | "credential" | "failed" };
+  | { ok: false; reason: "ended" | "not_delivered" | "not_shown" | "not_known" | "gone" | "credential" | "failed" };
 
 // sha256Hex is the SHA-256 of text's UTF-8 bytes, in lowercase hex.
 export async function sha256Hex(text: string): Promise<string> {
@@ -1011,6 +1013,9 @@ export async function answerRequest(
     if (resp.status === 409) {
       const why = await refusalReason(resp);
       return { ok: false, reason: why === "not_delivered" || why === "not_shown" ? why : "ended" };
+    }
+    if (resp.status === 202) {
+      return { ok: false, reason: (await refusalReason(resp)) === "not_known" ? "not_known" : "failed" };
     }
     const doc: unknown = resp.ok ? await resp.json() : null;
     const applied = typeof doc === "object" && doc !== null ? (doc as { applied?: unknown }).applied : undefined;

@@ -20,7 +20,9 @@ import (
 // Limits on the requests Hosted holds.
 const (
 	// MaxHosted is how many requests of one session may be held at once; one
-	// more is refused. One that has ended counts until its line is written.
+	// more is refused. One whose reply was queued or dropped no longer counts,
+	// though its line may still be on its way to the log. So a stuck log lets
+	// more than this pile up, each a request that something ended.
 	MaxHosted = 50
 	// NotOpenWait is how long a request waits for its conversation to open.
 	NotOpenWait = 3 * time.Second
@@ -29,6 +31,9 @@ const (
 	LeftWait = time.Minute
 	// AnswerWait is how long a request stays open in all.
 	AnswerWait = 10 * time.Minute
+	// HandWait is how long a click waits to hear whether its reply was queued
+	// to the process, which takes no time unless something is stuck.
+	HandWait = 5 * time.Second
 	// clockCheck is how often a held request reads the time of day. A timer
 	// stands still while the machine sleeps, so one set for a whole limit
 	// would end the request that much too late.
@@ -102,6 +107,7 @@ type Line struct {
 type Hosted struct {
 	now   func() time.Time
 	check time.Duration // clockCheck; a test with a clock of its own looks more often
+	wait  time.Duration // HandWait; a test's is shorter
 
 	mu       sync.Mutex
 	sessions map[string]*hostedSession // by task id
@@ -141,10 +147,23 @@ type hostedRequest struct {
 	outcome string
 	reason  Why
 
-	// finished is closed once the request's line is written; sent then says
-	// whether the answer was still wanted.
+	// queued is closed once child has queued the answer to the process or
+	// dropped it, which sent then says, and the conversation has the line.
+	queued chan struct{}
+	sent   bool
+	// finished is closed once ended has returned: the line is in the session's
+	// log, or couldn't be written.
 	finished chan struct{}
-	sent     bool
+}
+
+// handedOn reports whether child has queued r's answer or dropped it.
+func (r *hostedRequest) handedOn() bool {
+	select {
+	case <-r.queued:
+		return true
+	default:
+		return false
+	}
 }
 
 func (r *hostedRequest) isOpen() bool {
@@ -167,7 +186,7 @@ func NewHosted(now func() time.Time) *Hosted {
 	if now == nil {
 		now = time.Now
 	}
-	return &Hosted{now: now, check: clockCheck, sessions: map[string]*hostedSession{}, open: map[string]string{}}
+	return &Hosted{now: now, check: clockCheck, wait: HandWait, sessions: map[string]*hostedSession{}, open: map[string]string{}}
 }
 
 // SetDataDir names bunki's data directory as Table's does. Set it before any
@@ -202,8 +221,9 @@ func (h *Hosted) Owns(taskID string) bool {
 
 // Answerer readies the holder for a new process of the session and returns
 // what answers its requests. ended is called with each request's line, never
-// with the holder's lock held; it may be nil. ApplyAnswer, AnswerQuestion, Refuse
-// and Forget wait for it, so call none of them holding a lock that ended takes.
+// with the holder's lock held; it may be nil. Refuse and Forget wait for it, so
+// call neither holding a lock that ended takes. ApplyAnswer and AnswerQuestion
+// don't: a log that can't be written mustn't hold up a click.
 func (h *Hosted) Answerer(taskID string, ended func(Line)) child.Answerer {
 	p := &hostedProcess{ended: ended}
 	h.mu.Lock()
@@ -218,7 +238,7 @@ func (h *Hosted) Answerer(taskID string, ended func(Line)) child.Answerer {
 
 // hold keeps a request until something ends it, and returns the answer.
 func (h *Hosted) hold(ctx context.Context, taskID string, s *hostedSession, p *hostedProcess, req child.Request) child.Answer {
-	r := &hostedRequest{tool: req.Tool, claimed: make(chan struct{}), finished: make(chan struct{})}
+	r := &hostedRequest{tool: req.Tool, claimed: make(chan struct{}), queued: make(chan struct{}), finished: make(chan struct{})}
 	id, err := newID()
 	r.id = id
 	can := err == nil && canShow(req)
@@ -235,7 +255,13 @@ func (h *Hosted) hold(ctx context.Context, taskID string, s *hostedSession, p *h
 	h.mu.Lock()
 	r.raised = h.time()
 	h.expire(taskID, s)
-	full := len(s.requests) >= MaxHosted
+	held := 0
+	for _, o := range s.requests {
+		if !o.handedOn() {
+			held++
+		}
+	}
+	full := held >= MaxHosted
 	s.requests = append(s.requests, r)
 	switch {
 	case p.closing != "":
@@ -287,7 +313,9 @@ func (r *hostedRequest) refuse(why Why) {
 	r.claim(child.Answer{Message: refusals[why]}, pagedata.OutcomeRefused, why)
 }
 
-// finish writes r's line. An answer child dropped isn't how r ended: its
+// finish shows r's line, lets a click waiting on r go, and then has the line
+// logged, which can take long. r stays among the session's requests until that's
+// done, so Refuse waits for it. An answer child dropped isn't how r ended: its
 // context says what came first.
 func (h *Hosted) finish(ctx context.Context, s *hostedSession, p *hostedProcess, r *hostedRequest, sent bool) {
 	l := Line{ID: r.id, Tool: cut(r.tool, maxLineTool), Outcome: r.outcome, Reason: r.reason, At: h.time().UTC()}
@@ -298,14 +326,17 @@ func (h *Hosted) finish(ctx context.Context, s *hostedSession, p *hostedProcess,
 		}
 	}
 	h.mu.Lock()
-	s.requests = slices.DeleteFunc(s.requests, func(o *hostedRequest) bool { return o == r })
 	s.lines = lastLines(append(s.lines, hostedLine{l, r.text.Text}))
 	h.changes.Add(1)
 	h.mu.Unlock()
+	r.sent = sent
+	close(r.queued)
 	if p.ended != nil {
 		p.ended(l)
 	}
-	r.sent = sent
+	h.mu.Lock()
+	s.requests = slices.DeleteFunc(s.requests, func(o *hostedRequest) bool { return o == r })
+	h.mu.Unlock()
 	close(r.finished)
 }
 
@@ -487,12 +518,15 @@ func (h *Hosted) Lines(taskID string) []pagedata.Item {
 }
 
 // ApplyAnswer answers request id of the session with the person's click, and
-// gives "" when the reply is on its way to the session, AnswerEnded when the
+// gives "" when the reply is queued to the session's process, AnswerEnded when the
 // request isn't open and shown, or ended before the reply could go, and
-// AnswerNotShown as Table's does. For a question, a deny closes it, and an allow,
-// which holds no answer, gives AnswerNotChosen. Only this and AnswerQuestion say
-// an answer is a person's, which readonlycheck holds to.
-func (h *Hosted) ApplyAnswer(taskID, id string, allow bool, shown string) string {
+// AnswerNotShown as Table's does. It gives AnswerNotKnown when ctx ends, or
+// HandWait passes, before either is known. The answer counts all the same: it
+// still goes, once, if the session can take it, and the request stays closed. For a
+// question, a deny closes it, and an allow, which holds no answer, gives
+// AnswerNotChosen. Only this and AnswerQuestion say an answer is a person's, which
+// readonlycheck holds to.
+func (h *Hosted) ApplyAnswer(ctx context.Context, taskID, id string, allow bool, shown string) string {
 	h.mu.Lock()
 	r := h.pending(taskID, func(r *hostedRequest) bool { return r.id == id })
 	switch {
@@ -513,14 +547,14 @@ func (h *Hosted) ApplyAnswer(taskID, id string, allow bool, shown string) string
 		r.claim(child.Answer{ByPerson: true, Message: DenyMessage}, pagedata.OutcomeDenied, "")
 	}
 	h.mu.Unlock()
-	return r.handed()
+	return h.handed(ctx, r)
 }
 
 // AnswerQuestion answers question id of the session with what the person
-// picked, and gives "" and AnswerEnded as ApplyAnswer does. It gives
+// picked, and gives "", AnswerEnded and AnswerNotKnown as ApplyAnswer does. It gives
 // AnswerNotChosen, and the question stays open, when the picks aren't an answer
 // to it. A permission request takes no picks, so it gives that too.
-func (h *Hosted) AnswerQuestion(taskID, id string, picks []Pick) string {
+func (h *Hosted) AnswerQuestion(ctx context.Context, taskID, id string, picks []Pick) string {
 	h.mu.Lock()
 	r := h.pending(taskID, func(r *hostedRequest) bool { return r.id == id })
 	if r == nil {
@@ -534,13 +568,24 @@ func (h *Hosted) AnswerQuestion(taskID, id string, picks []Pick) string {
 	}
 	r.claim(child.Answer{Allow: true, ByPerson: true, Answers: answers}, pagedata.OutcomeAnswered, "")
 	h.mu.Unlock()
-	return r.handed()
+	return h.handed(ctx, r)
 }
 
-// handed waits for the end of a request a click claimed: "" when the reply went,
-// or AnswerEnded.
-func (r *hostedRequest) handed() string {
-	<-r.finished
+// handed waits until a request a click claimed has its reply queued or dropped,
+// and gives what the click is told.
+func (h *Hosted) handed(ctx context.Context, r *hostedRequest) string {
+	limit := time.NewTimer(h.wait)
+	defer limit.Stop()
+	select {
+	case <-r.queued:
+	case <-ctx.Done():
+	case <-limit.C:
+	}
+	select {
+	case <-r.queued: // also when it came together with one of the others
+	default:
+		return AnswerNotKnown
+	}
 	if !r.sent {
 		return AnswerEnded
 	}

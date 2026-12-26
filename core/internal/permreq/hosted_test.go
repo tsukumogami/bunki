@@ -132,6 +132,8 @@ type stage struct {
 	// handed counts what each request's Handed was told, by child's id.
 	mu     sync.Mutex
 	handed map[string]int
+	// stuck, when set, keeps child from queueing a reply until it's closed.
+	stuck chan struct{}
 }
 
 func newStage(t *testing.T) *stage {
@@ -154,6 +156,12 @@ func newStage(t *testing.T) *stage {
 	answer := s.h.Answerer("d1", func(l Line) { s.lines <- l })
 	counted := func(ctx context.Context, req child.Request) child.Answer {
 		a := answer(ctx, req)
+		s.mu.Lock()
+		stuck := s.stuck
+		s.mu.Unlock()
+		if stuck != nil {
+			<-stuck
+		}
 		handed := a.Handed
 		a.Handed = func(sent bool) {
 			s.mu.Lock()
@@ -244,7 +252,7 @@ func TestHostedEndings(t *testing.T) {
 	t.Parallel()
 	click := func(allow bool) func(*testing.T, *stage) {
 		return func(t *testing.T, s *stage) {
-			if got := s.h.ApplyAnswer("d1", s.card(t).ID, allow, ""); got != "" {
+			if got := s.h.ApplyAnswer(t.Context(), "d1", s.card(t).ID, allow, ""); got != "" {
 				t.Errorf("the click gave %q", got)
 			}
 		}
@@ -296,7 +304,7 @@ func TestHostedEndings(t *testing.T) {
 		}, "refused", "exited", "", ""},
 		{"a reply that can't be written", "stop reading", false, func(t *testing.T, s *stage) {
 			c := s.card(t)
-			if got := s.h.ApplyAnswer("d1", c.ID, true, ShownDigest(c.FullText)); got != "" {
+			if got := s.h.ApplyAnswer(t.Context(), "d1", c.ID, true, ShownDigest(c.FullText)); got != "" {
 				t.Errorf("the click gave %q", got)
 			}
 		}, "allowed", "", "", ""},
@@ -369,7 +377,7 @@ func TestHostedClickAgainstCancel(t *testing.T) {
 		var l Line
 		for l.ID == "" {
 			if c := s.h.Card("d1"); c != nil {
-				clicked = s.h.ApplyAnswer("d1", c.ID, true, "")
+				clicked = s.h.ApplyAnswer(t.Context(), "d1", c.ID, true, "")
 				l = s.line(t)
 				break
 			}
@@ -448,7 +456,7 @@ func TestHostedRefusesWhileClosing(t *testing.T) {
 	next := h.Answerer("d1", nil)
 	second := ask(t, h, "d1", next, "Bash", ls)
 	refused(old, WhyBunkiClosed) // the process before stays refused
-	if got := h.ApplyAnswer("d1", h.Card("d1").ID, true, ""); got != "" {
+	if got := h.ApplyAnswer(t.Context(), "d1", h.Card("d1").ID, true, ""); got != "" {
 		t.Errorf("the click gave %q", got)
 	}
 	if a := second.get(t); !a.Allow || !a.ByPerson || a.Input != nil {
@@ -467,11 +475,11 @@ func TestHostedAllowsOneCall(t *testing.T) {
 	for range 2 {
 		s.send(t, "permission")
 		id := s.card(t).ID
-		if got := s.h.ApplyAnswer("d1", id, true, ""); got != "" {
+		if got := s.h.ApplyAnswer(t.Context(), "d1", id, true, ""); got != "" {
 			t.Fatalf("the click gave %q", got)
 		}
 		ids = append(ids, id)
-		if got := s.h.ApplyAnswer("d1", id, true, ""); got != AnswerEnded {
+		if got := s.h.ApplyAnswer(t.Context(), "d1", id, true, ""); got != AnswerEnded {
 			t.Errorf("a second click gave %q", got)
 		}
 	}
@@ -499,18 +507,18 @@ func TestHostedShortenedNeedsDigest(t *testing.T) {
 	a := ask(t, h, "d1", answer, "Bash", long)
 	c := h.Card("d1")
 	for _, digest := range []string{"", ShownDigest(c.Text)} {
-		if got := h.ApplyAnswer("d1", c.ID, true, digest); got != AnswerNotShown {
+		if got := h.ApplyAnswer(t.Context(), "d1", c.ID, true, digest); got != AnswerNotShown {
 			t.Errorf("an allow with %q gave %q", digest, got)
 		}
 	}
 	if h.Card("d1") == nil || len(h.Lines("d1")) != 0 {
 		t.Error("a refused allow ended the request")
 	}
-	if got := h.ApplyAnswer("d1", c.ID, true, ShownDigest(c.FullText)); got != "" || !a.get(t).Allow {
+	if got := h.ApplyAnswer(t.Context(), "d1", c.ID, true, ShownDigest(c.FullText)); got != "" || !a.get(t).Allow {
 		t.Errorf("an allow with the whole text's digest gave %q", got)
 	}
 	a = ask(t, h, "d1", answer, "Bash", long)
-	if got := h.ApplyAnswer("d1", h.Card("d1").ID, false, ""); got != "" || a.get(t).Allow {
+	if got := h.ApplyAnswer(t.Context(), "d1", h.Card("d1").ID, false, ""); got != "" || a.get(t).Allow {
 		t.Errorf("a deny with no digest gave %q", got)
 	}
 }
@@ -527,7 +535,7 @@ func TestHostedNotOpen(t *testing.T) {
 		if h.Card("d1") != nil {
 			t.Error("a request nobody could see has a card")
 		}
-		if got := h.ApplyAnswer("d1", openIDs(h, "d1")[0], true, ""); got != AnswerEnded {
+		if got := h.ApplyAnswer(t.Context(), "d1", openIDs(h, "d1")[0], true, ""); got != AnswerEnded {
 			t.Errorf("an answer to it gave %q", got)
 		}
 	}
@@ -545,7 +553,7 @@ func TestHostedNotOpen(t *testing.T) {
 	if h.Card("d1") == nil {
 		t.Error("a request the person saw goes by the wait for one who left")
 	}
-	h.ApplyAnswer("d1", h.Card("d1").ID, false, "")
+	h.ApplyAnswer(t.Context(), "d1", h.Card("d1").ID, false, "")
 	a.get(t)
 	<-lines
 
@@ -598,7 +606,7 @@ func TestHostedLimits(t *testing.T) {
 			t.Fatalf("%d are open, want %d", len(ids), len(as))
 		}
 		for _, id := range ids {
-			if got := h.ApplyAnswer("d1", id, true, ""); got != "" {
+			if got := h.ApplyAnswer(t.Context(), "d1", id, true, ""); got != "" {
 				t.Errorf("a click gave %q", got)
 			}
 		}
@@ -676,7 +684,7 @@ func TestHostedLimits(t *testing.T) {
 				h.Viewed("w", "d1", false)
 			}
 			clock.advance(time.Hour)
-			if got := h.ApplyAnswer("d1", id, true, ""); got != AnswerEnded {
+			if got := h.ApplyAnswer(t.Context(), "d1", id, true, ""); got != AnswerEnded {
 				t.Errorf("a click after the sleep gave %q", got)
 			}
 			if a.get(t).Allow {
@@ -766,12 +774,12 @@ func TestHostedCardAndChanges(t *testing.T) {
 	if c := h.Card("d1"); c == nil || c.Text != "first" || h.Changes() != 2 {
 		t.Fatalf("the card is %+v after %d changes", c, h.Changes())
 	}
-	h.ApplyAnswer("d1", h.Card("d1").ID, true, "")
+	h.ApplyAnswer(t.Context(), "d1", h.Card("d1").ID, true, "")
 	a.get(t)
 	if c := h.Card("d1"); c == nil || c.Text != "second" || h.Changes() != 3 {
 		t.Fatalf("the card is %+v after %d changes", c, h.Changes())
 	}
-	h.ApplyAnswer("d1", h.Card("d1").ID, false, "")
+	h.ApplyAnswer(t.Context(), "d1", h.Card("d1").ID, false, "")
 	b.get(t)
 	if items := h.Lines("d1"); h.Card("d1") != nil || h.Changes() != 4 || len(items) != 2 || items[0].Text != "first" {
 		t.Errorf("%d changes, and the lines are %+v", h.Changes(), items)
@@ -794,7 +802,7 @@ func TestHostedRestoreAndForget(t *testing.T) {
 	if !h.Owns("d1") || len(items) != maxLines || !reflect.DeepEqual(items[0], want) {
 		t.Errorf("%d lines, the first %+v", len(items), items[0])
 	}
-	if got := h.ApplyAnswer("d1", "5", true, ""); got != AnswerEnded {
+	if got := h.ApplyAnswer(t.Context(), "d1", "5", true, ""); got != AnswerEnded {
 		t.Errorf("an answer to an old id gave %q", got)
 	}
 	h.Viewed("w", "d1", true)
