@@ -3,6 +3,7 @@ package fixture
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -222,7 +223,8 @@ func (c Client) send(id, text, mode string) (string, error) {
 // recorded retry that clones it, and polls GET /api/makes as the page does
 // until bunki's record of the make is gone. Last it removes the gone
 // session, which niwa removes, and the fixture's own, which niwa refuses to
-// remove while it runs. The fixture plays the harness:
+// remove while it runs, and follows that one through a feed (feedRoundTrip).
+// The fixture plays the harness:
 // it marks the session busy after the first send and ends the turn after
 // the second hold, writing only the files ScriptWrites names. Then it
 // checks the fake niwa ran exactly one dispatch, the retasks, the make, the
@@ -355,6 +357,9 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 		return err
 	}
 	if err := removeSessions(l, c, logf); err != nil {
+		return err
+	}
+	if err := feedRoundTrip(l, c, id, logf); err != nil {
 		return err
 	}
 	if err := checkScriptCalls(l); err != nil {
@@ -747,6 +752,94 @@ func ScriptWaits(l Layout, c Client, id string, logf func(format string, args ..
 	if err := SetNeeds(l.KotoDir, NeedsReply{Stdout: NeedsAnswer}); err != nil {
 		return err
 	}
+	if err := SetWait(l.KotoDir, NeedsReply{}); err != nil {
+		return err
+	}
+	return SetMode(l.KotoDir, NeedsReply{})
+}
+
+// ScriptFeedReads is how many wait reads, and how many mode reads,
+// feedRoundTrip has bunki-core make.
+const ScriptFeedReads = 1
+
+// FeedLimit is how long the script waits for a feed to say all it should.
+const FeedLimit = 20 * time.Second
+
+// feedRoundTrip opens a feed for a window that has the fixture task id open and
+// reads on until its lines brought the conversation, and that koto counts the
+// session as interactive and holds no wait of it: ScriptFeedReads reads of
+// each. It names the window's interest again on the way, and then leaves.
+func feedRoundTrip(l Layout, c Client, id string, logf func(format string, args ...any)) error {
+	if err := SetWait(l.KotoDir, NeedsReply{Stdout: NoWait("anchor-" + SessionID)}); err != nil {
+		return err
+	}
+	if err := SetMode(l.KotoDir, NeedsReply{Stdout: ModeInteractive}); err != nil {
+		return err
+	}
+	windows, err := json.Marshal(map[string]any{"windows": []map[string]string{{"workspace": l.Workspace, "open": id}}})
+	if err != nil {
+		return err
+	}
+	send := func(ctx context.Context, method, path string) (*http.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, method, c.Base+path, bytes.NewReader(windows))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Origin", c.Origin)
+		req.Header.Set("X-Bunki-Credential", c.Credential)
+		return http.DefaultClient.Do(req)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), FeedLimit)
+	defer cancel()
+	resp, err := send(ctx, "POST", "api/feed")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("a feed answered %s", resp.Status)
+	}
+	var talk, wait, mode bool
+	for lines := bufio.NewReader(resp.Body); !talk || !wait || !mode; {
+		text, err := lines.ReadBytes('\n')
+		if err != nil {
+			return fmt.Errorf("the feed ended (%w) with the conversation %t, the wait %t and the mode %t", err, talk, wait, mode)
+		}
+		var line struct {
+			Kind  string                     `json:"kind"`
+			Feed  string                     `json:"feed"`
+			Put   map[string]json.RawMessage `json:"put"`
+			Talks map[string]struct {
+				Items []json.RawMessage `json:"items"`
+			} `json:"talks"`
+		}
+		if err := json.Unmarshal(text, &line); err != nil {
+			return fmt.Errorf("the feed's line %.200s: %w", text, err)
+		}
+		if line.Kind == "hello" {
+			answer, err := send(ctx, "PUT", "api/feed/"+line.Feed+"/interest")
+			if err != nil {
+				return err
+			}
+			answer.Body.Close()
+			if answer.StatusCode != http.StatusNoContent {
+				return fmt.Errorf("the feed's interest answered %s", answer.Status)
+			}
+		}
+		talk = talk || len(line.Talks["talk/"+id].Items) > 0
+		if put, ok := line.Put["session/"+id]; ok {
+			var s struct {
+				Wait *pagedata.WaitDoc `json:"wait_answer"`
+				Mode *pagedata.ModeDoc `json:"mode_answer"`
+			}
+			if err := json.Unmarshal(put, &s); err != nil {
+				return err
+			}
+			wait = s.Wait != nil && s.Wait.Status == pagedata.WaitOK
+			mode = s.Mode != nil && s.Mode.Status == pagedata.ModeInteractive
+		}
+	}
+	logf("followed the task through a feed: its conversation, its wait and its mode came")
 	if err := SetWait(l.KotoDir, NeedsReply{}); err != nil {
 		return err
 	}

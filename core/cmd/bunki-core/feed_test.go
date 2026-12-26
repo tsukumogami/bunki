@@ -1,0 +1,546 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/kotorun"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/store"
+	"github.com/tsukumogami/bunki/core/tools/fixture"
+)
+
+const (
+	// replyLimit is how soon a reply written to a session's record is on the
+	// feed.
+	replyLimit = 2 * time.Second
+
+	// actLimit is how soon what a person does reaches bunki-core while six
+	// feeds are told of changes.
+	actLimit = time.Second
+)
+
+// feedLineOf is one line of a feed.
+type feedLineOf struct {
+	at    time.Time
+	Kind  string                     `json:"kind"`
+	Feed  string                     `json:"feed"`
+	Whole bool                       `json:"whole"`
+	Put   map[string]json.RawMessage `json:"put"`
+	Talks map[string]store.Tail      `json:"talks"`
+	Drop  []string                   `json:"drop"`
+}
+
+// feedReader reads one feed as a page does. It holds each line to the schema.
+type feedReader struct {
+	t     *testing.T
+	id    string
+	lines chan feedLineOf
+	put   map[string]json.RawMessage
+}
+
+// feedSchemaDoc is schema/bunki.feed.v1.json.
+func feedSchemaDoc(t *testing.T) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(repoRoot(t), "schema", "bunki.feed.v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(data, &schema); err != nil {
+		t.Fatal(err)
+	}
+	return schema
+}
+
+// window is what a page says one of its windows shows.
+func window(workspace, open string) map[string]any {
+	return map[string]any{"workspace": workspace, "open": open}
+}
+
+func interestOf(t *testing.T, windows ...map[string]any) string {
+	t.Helper()
+	return string(mustJSON(t, map[string]any{"windows": windows}))
+}
+
+// feed opens a feed and returns once its hello is there. It ends with the test.
+func (s started) feed(t *testing.T, cred string, windows ...map[string]any) *feedReader {
+	t.Helper()
+	resp := s.openFeed(t, cred, windows...)
+	r := &feedReader{t: t, lines: make(chan feedLineOf, 10000), put: map[string]json.RawMessage{}}
+	schema := feedSchemaDoc(t)
+	ended := make(chan struct{})
+	t.Cleanup(func() { resp.Body.Close(); <-ended })
+	go func() {
+		defer close(ended)
+		defer close(r.lines)
+		in := bufio.NewReader(resp.Body)
+		for {
+			b, err := in.ReadBytes('\n')
+			if err != nil {
+				return
+			}
+			line := feedLineOf{at: time.Now()}
+			var doc any
+			if err := json.Unmarshal(b, &doc); err != nil {
+				t.Errorf("a line isn't JSON: %v: %s", err, b)
+				return
+			}
+			if err := validateSchema(schema, doc, "$"); err != nil {
+				t.Errorf("a line doesn't match the schema: %v\n%.2000s", err, b)
+			}
+			if err := json.Unmarshal(b, &line); err != nil {
+				t.Errorf("a line can't be read: %v: %s", err, b)
+				return
+			}
+			r.lines <- line
+		}
+	}()
+	r.id = r.next("the hello").Feed
+	return r
+}
+
+// openFeed asks for a feed and returns the answer with its body unread.
+func (s started) openFeed(t *testing.T, cred string, windows ...map[string]any) *http.Response {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	req, err := http.NewRequestWithContext(ctx, "POST", s.base+"api/feed", strings.NewReader(interestOf(t, windows...)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", s.origin)
+	req.Header.Set(guard.CredentialHeader, cred)
+	resp, err := (&http.Client{Transport: &http.Transport{}}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 200 {
+		t.Fatalf("a feed got %d", resp.StatusCode)
+	}
+	return resp
+}
+
+func (r *feedReader) next(what string) feedLineOf {
+	r.t.Helper()
+	select {
+	case line, ok := <-r.lines:
+		if !ok {
+			r.t.Fatalf("the feed ended before %s", what)
+		}
+		maps.Copy(r.put, line.Put)
+		for _, k := range line.Drop {
+			delete(r.put, k)
+		}
+		return line
+	case <-time.After(20 * time.Second):
+		r.t.Fatalf("waited 20 seconds for %s", what)
+	}
+	return feedLineOf{}
+}
+
+// until reads on to the first line ok takes.
+func (r *feedReader) until(what string, ok func(feedLineOf) bool) feedLineOf {
+	r.t.Helper()
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); {
+		if line := r.next(what); ok(line) {
+			return line
+		}
+	}
+	r.t.Fatalf("30 seconds of lines without %s", what)
+	return feedLineOf{}
+}
+
+// says is for until: a line that adds text to the session's conversation.
+func says(id, text string) func(feedLineOf) bool {
+	return func(l feedLineOf) bool {
+		return slices.ContainsFunc(l.Talks["talk/"+id].Items, func(it store.TalkItem) bool { return strings.Contains(it.Text, text) })
+	}
+}
+
+// session is what the feed last said of a session.
+func (r *feedReader) session(id string) store.Session {
+	r.t.Helper()
+	var s store.Session
+	if b, ok := r.put["session/"+id]; ok {
+		if err := json.Unmarshal(b, &s); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	return s
+}
+
+// six are six sessions, each in a workspace of its own and at work.
+type six struct {
+	l     fixture.Layout
+	s     started
+	cred  string
+	data  string
+	stop  func()
+	works []worker
+}
+
+type worker struct {
+	markSession
+	root, task string
+}
+
+func newSix(t *testing.T) six {
+	t.Helper()
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := six{l: l, data: filepath.Join(t.TempDir(), "data")}
+	var listed []fixture.Listed
+	for i := range 6 {
+		w := worker{promptSession(i + 1), filepath.Join(l.Root, fmt.Sprintf("feed-ws-%d", i+1)), ""}
+		listed = append(listed, sessionIn(t, l, w.root, w.markSession))
+		e.works = append(e.works, w)
+	}
+	listSessions(t, l, listed)
+	e.s, e.stop = startIn(t, l, l.Path(), e.data)
+	e.cred = e.s.exchange(t)
+	entries := e.s.entriesByName(t, e.cred)
+	for i := range e.works {
+		e.works[i].task = entries[e.works[i].name].ID
+	}
+	return e
+}
+
+// reply writes an answer of the session to its record.
+func (e six) reply(w worker, text string) error {
+	in := e.l
+	in.Workspace, in.Instance = w.root, filepath.Join(w.root, w.name)
+	return fixture.Signed{Layout: in, ID: w.id, PID: w.pid}.Say(text)
+}
+
+// feeds opens a feed for each of the six and waits for its conversation.
+func (e six) feeds(t *testing.T) []*feedReader {
+	t.Helper()
+	var out []*feedReader
+	for _, w := range e.works {
+		r := e.s.feed(t, e.cred, window(w.root, w.task))
+		r.until("the conversation", says(w.task, "done"))
+		out = append(out, r)
+	}
+	return out
+}
+
+// A reply is on the feed within 2 seconds, with one reader, with six on six
+// workspaces, and with one whose window is the last of six.
+func TestFeedReply(t *testing.T) {
+	e := newSix(t)
+	measure := func(what string, w worker, r *feedReader, text string) {
+		t.Helper()
+		began := time.Now()
+		if err := e.reply(w, text); err != nil {
+			t.Fatal(err)
+		}
+		took := r.until("the reply", says(w.task, text)).at.Sub(began)
+		t.Logf("%s: the reply arrived after %s", what, took.Round(time.Millisecond))
+		if took > replyLimit {
+			t.Errorf("%s: the reply took %s, want at most %s", what, took, replyLimit)
+		}
+	}
+	first := e.s.feed(t, e.cred, window(e.works[0].root, e.works[0].task))
+	first.until("the conversation", says(e.works[0].task, "done"))
+	for i := range 3 {
+		measure("one reader", e.works[0], first, fmt.Sprintf("alone %d", i))
+	}
+	readers := e.feeds(t)
+	for round := range 2 {
+		for i, w := range e.works {
+			measure("six readers", w, readers[i], fmt.Sprintf("round %d of %d", round, i))
+		}
+	}
+	var windows []map[string]any
+	for _, w := range e.works {
+		windows = append(windows, window(w.root, w.task))
+	}
+	all, last := e.s.feed(t, e.cred, windows...), e.works[5]
+	all.until("the last window's conversation", says(last.task, "round 1"))
+	measure("six windows", last, all, "to the last window")
+}
+
+// While six feeds are told of one change after another, a send, a selection
+// and an answer to a request each reach bunki-core within a second.
+func TestActsBesideFeeds(t *testing.T) {
+	e := newSix(t)
+	readers := e.feeds(t)
+	halt, changing := make(chan struct{}), make(chan error, 1)
+	go func() {
+		for i := 0; ; i++ {
+			for _, w := range e.works {
+				if err := e.reply(w, fmt.Sprintf("change %d %s", i, strings.Repeat("x", 4<<10))); err != nil {
+					changing <- err
+					return
+				}
+			}
+			select {
+			case <-halt:
+				changing <- nil
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	}()
+	defer func() {
+		close(halt)
+		if err := <-changing; err != nil {
+			t.Error(err)
+		}
+	}()
+	for i, r := range readers {
+		r.until("a change", says(e.works[i].task, "change 2"))
+	}
+	within := func(what string, took time.Duration) {
+		t.Helper()
+		t.Logf("%s reached bunki-core after %s", what, took.Round(time.Millisecond))
+		if took > actLimit {
+			t.Errorf("%s took %s to reach bunki-core, want at most %s", what, took, actLimit)
+		}
+	}
+	page := map[string]string{"Origin": e.s.origin, guard.CredentialHeader: e.cred}
+
+	// Another session's conversation is opened, so the feed drops the first's.
+	began := time.Now()
+	body := interestOf(t, window(e.works[1].root, e.works[1].task))
+	if code, answer := do(t, "PUT", e.s.base+"api/feed/"+readers[0].id+"/interest", body, page); code != 204 {
+		t.Fatalf("a selection got %d %s", code, answer)
+	}
+	within("a selection", time.Since(began))
+	readers[0].until("the selected conversation", says(e.works[1].task, "change"))
+
+	w := e.works[2]
+	began = time.Now()
+	if code, answer := do(t, "POST", e.s.base+"api/tasks/"+w.task+"/messages", `{"text":"heron","mode":"now"}`, page); code != 200 {
+		t.Fatalf("a send got %d %s", code, answer)
+	}
+	calls := retaskCalls(t, e.l)
+	if len(calls) != 1 {
+		t.Fatalf("the send ran %+v, want one retask", calls)
+	}
+	within("a send", calls[0].At.Sub(began))
+
+	// The hook runs through sh, which bunki-core's own search path doesn't hold.
+	t.Setenv("PATH", e.l.NiwaDir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+	hook, err := fixture.RunHook(e.data, e.l.Root, fixture.HookInput(w.id, fixture.AllowedCommand))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := fixture.Client{Base: e.s.base, Origin: e.s.origin, Credential: e.cred}
+	card, err := c.WaitCard(w.task, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	began = time.Now()
+	if code, answer, err := c.Answer(w.task, card.ID, "allow"); err != nil || code != 200 || answer != `{"applied":true}` {
+		t.Fatalf("an answer got %d %s %v", code, answer, err)
+	}
+	within("an answer", time.Since(began))
+	if out, err := hook.Wait(fixture.CardLimit); err != nil || strings.TrimSpace(out) != fixture.AllowLine {
+		t.Errorf("the hook printed %q (%v), want the allow line", out, err)
+	}
+}
+
+// What koto says of a session a window shows is on the feed, and the watch loop
+// knows of bunki's leases: once one has run out, the mode is read again. main.go
+// gives the loop both.
+func TestFeedKotoWiring(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.OpenAnchor(fixture.SessionID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.SetWait(l.KotoDir, fixture.NeedsReply{Stdout: fixture.NoWait("anchor-" + fixture.SessionID)}); err != nil {
+		t.Fatal(err)
+	}
+	launched := fixture.LaunchedAuto(time.Now())
+	if err := l.SetKotoMode(fixture.SessionID, 1, fixture.KotoMode{Record: launched}); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := startIn(t, l, l.Path(), filepath.Join(t.TempDir(), "data"))
+	cred := s.exchange(t)
+	id := s.taskID(t, cred)
+	r := s.feed(t, cred, window(l.Workspace, id))
+	r.until("the wait and the mode", func(feedLineOf) bool {
+		got := r.session(id)
+		return got.WaitAnswer != nil && got.ModeAnswer != nil
+	})
+	if got := r.session(id); got.WaitAnswer.Status != pagedata.WaitOK || got.ModeAnswer.Status != pagedata.ModeNotInteractive {
+		t.Fatalf("the feed has the wait %+v and the mode %+v", got.WaitAnswer, got.ModeAnswer)
+	}
+
+	// koto grants a lease that ends soon, and nothing renews or releases it. No
+	// file changes, so only the lease's end has the mode read again.
+	end := time.Now().Add(3 * time.Second)
+	leased := fixture.KotoMode{Record: launched, Leases: []fixture.ModeLease{fixture.LeaseUntil(kotorun.HolderFor(l.Workspace).Arg(), end)}}
+	if err := fixture.SetLease(l.KotoDir, fixture.NeedsReply{Stdout: leased.Answer(fixture.SessionID)}); err != nil {
+		t.Fatal(err)
+	}
+	c := fixture.Client{Base: s.base, Origin: s.origin, Credential: cred}
+	if _, err := c.Presence(l.Workspace, id, "present"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the mode read after the lease's end", end, 10*time.Second, func() bool {
+		calls, err := fixture.ReadCalls(l.KotoLog())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(calls, func(c fixture.Call) bool {
+			return slices.Equal(c.Args, fixture.ModeArgs(fixture.SessionID)) && c.At.After(end)
+		})
+	})
+}
+
+// Every kind of line matches the schema, with every kind of entry and each
+// field that can be there, and what a feed never writes doesn't.
+func TestFeedSchema(t *testing.T) {
+	schema := feedSchemaDoc(t)
+	check := func(line any) error {
+		var doc any
+		if err := json.Unmarshal(mustJSON(t, line), &doc); err != nil {
+			t.Fatal(err)
+		}
+		return validateSchema(schema, doc, "$")
+	}
+	at, text, armed, start := "2026-12-20T09:00:00Z", "x", true, int64(0)
+	created := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	need := "anchor-x/202612200001"
+	held := &pagedata.Held{ID: "h", State: pagedata.HeldWaiting, Text: text, Reason: "r", Sentence: "s", Detail: "d",
+		Declined: []pagedata.Declined{{Tool: "Bash", Label: "l"}}, Created: at, LastAttempt: at}
+	wait := pagedata.WaitDoc{Status: pagedata.WaitOK, Armed: &armed, Reason: "koto", Session: &text,
+		Needs: []pagedata.WaitNeed{{Identity: need, NeedKind: "ask", Blocking: true}},
+		Wait: &pagedata.WaitRecord{RecordedAt: at, ActivityHook: pagedata.HookSeen, Items: []pagedata.WaitItem{
+			{Kind: "checks", Met: pagedata.MetUnknown, Note: "n", Ref: &text, Checks: []string{"build"}, Needs: []string{need}, Event: &text, At: &at, Task: &text,
+				Sessions: []pagedata.WaitSession{{Name: "anchor-y", Task: "y"}}},
+			{Kind: "needs", Met: true},
+		}}}
+	full := map[store.Key]store.Value{
+		store.ListKey: store.List{Sessions: []string{"x"}, Mode: "listing", Problems: []pagedata.Problem{{Subject: "niwa", Error: "e"}}, Waiting: true,
+			OutOfDate:       &store.OutOfDate{Since: at, Reason: "r"},
+			StaleWorkspaces: []store.StaleWorkspace{{Root: "/ws", Since: at, Reason: "r"}},
+			HeldElsewhere:   []store.HeldSession{{ID: "z", Name: "z", Held: held, HeldBeside: held}}, HeldUnreadable: true, RequestsInTerminal: true},
+		store.SessionKey("x"): store.Session{ID: "x", Name: "x", Created: &created, Agent: "claude", WorkspaceRoot: "/ws", CurrentName: "c",
+			DispatchRole: pagedata.DispatchRoles[0], Mark: pagedata.MarkYourTurn, Wait: &pagedata.Wait{Kind: pagedata.WaitPermission, Card: true}, DialogNeeds: []string{need},
+			CanMessage: true, MessageReason: "r", MessageSentence: "s", Held: held, HeldBeside: held, Parent: "y",
+			WaitAnswer: &wait, ModeAnswer: &pagedata.ModeDoc{Status: pagedata.ModeInteractive},
+			Card: &pagedata.Card{ID: "c", Tool: "Bash", Text: text, Shortened: true, FullText: "xx", TouchesBunki: true, RaisedAt: at},
+			Question: &pagedata.Question{ID: "q", RaisedAt: at, AnswerInSession: pagedata.QuestionForRecord, Questions: []pagedata.QuestionPart{
+				{Header: "h", Text: text, Multiple: true, Options: []pagedata.QuestionOption{{Label: "l", Description: "d", Preview: "p"}}}}},
+			Notice: &pagedata.Notice{Kind: pagedata.WaitPermission, Reason: pagedata.NoticeNotHeld, Attach: "a"}, Closing: &store.Closing{Time: at, Text: text}},
+		store.TalkKey("x"): store.Talk{Status: pagedata.StatusOK, Error: "e", Record: "r", Start: &start, Asked: &start, Earlier: true, Unlisted: true,
+			Sent: []store.Sent{{ID: "s", Text: text, State: store.SentTaken, Sentence: "s", SentAt: at}},
+			Items: []store.TalkItem{{At: &start, Item: pagedata.Item{ID: "i", Kind: pagedata.KindBurst, Time: at, Text: text, Request: &armed, Calls: 2,
+				Tools: []string{"Bash"}, Tool: "Bash", Outcome: pagedata.Outcomes[0], Reason: pagedata.RefusalReasons[0]}}}},
+		store.NeedsKey("x"): store.Needs{Status: pagedata.NeedsOK, Unread: true, FamilyUnread: true, ReadFailed: true, Needs: []store.Need{
+			{Identity: need, NeedKind: "ask", Text: text, Shortened: true, FullText: "xx", NotifyText: text, RaisedAt: at, RaisedBy: store.NeedRaiser{Name: "x", ID: "x"},
+				Choices: []pagedata.Choice{{Label: "l", LabelShortened: true, LabelFullText: "ll", Meaning: "m", MeaningShortened: true, MeaningFullText: "mm"}}}}},
+		store.RaiserKey("x", "some/raiser"): store.Raiser{Wait: wait},
+		store.StepsKey("x"): store.Steps{Status: pagedata.StepsRunning, Runs: []pagedata.StepRun{
+			{ID: "w", State: "s", LastActivity: at, History: []pagedata.StepEntry{{State: "s", EnteredAt: at}}}}},
+		store.LineageKey("/ws"): store.Lineage{Status: store.LineageRead},
+	}
+	// The least of each: every field left out that can be.
+	bare := map[store.Key]store.Value{
+		store.ListKey:         store.List{Sessions: []string{}, Mode: "listing", Problems: []pagedata.Problem{}, StaleWorkspaces: []store.StaleWorkspace{}},
+		store.SessionKey("x"): store.Session{ID: "x", Mark: pagedata.MarkUnknown, WorkspaceRoot: "/ws"},
+		store.TalkKey("x"):    store.Talk{Status: pagedata.StatusNothingRecorded},
+		store.NeedsKey("x"):   store.Needs{Status: "reading", Needs: []store.Need{}},
+		store.RaiserKey("x", "some/raiser"): store.Raiser{
+			Wait: pagedata.WaitDoc{Status: pagedata.WaitUpdateKoto}},
+		store.StepsKey("x"):     store.Steps{Status: pagedata.StepsNone},
+		store.LineageKey("/ws"): store.Lineage{Status: store.LineageNotRead},
+	}
+
+	st := store.New()
+	reader := st.Reader(store.Interest{Windows: []store.Window{{Workspace: "/ws", Open: "x"}}})
+	next := func(what string) store.Line {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		line, err := reader.Next(ctx)
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if err := check(line); err != nil {
+			t.Errorf("%s doesn't match the schema: %v\n%s", what, err, mustJSON(t, line))
+		}
+		return line
+	}
+	next("the commit of an empty store")
+	st.Commit(full, nil)
+	line := next("a commit of every entry")
+	if len(line.Put) != len(full)-1 || len(line.Talks) != 1 {
+		t.Fatalf("the commit has %d entries and %d conversations, want every one", len(line.Put), len(line.Talks))
+	}
+	st.Commit(bare, nil)
+	next("a later commit of every entry")
+	reader = st.Reader(store.Interest{Windows: []store.Window{{Workspace: "/ws", Open: "x"}}})
+	if !next("a whole commit").Whole {
+		t.Error("a new reader's first commit isn't whole")
+	}
+	var keys []store.Key
+	for k := range bare {
+		keys = append(keys, k)
+	}
+	st.Commit(nil, keys)
+	if got := next("a commit that drops every entry").Drop; len(got) != len(keys) {
+		t.Errorf("the commit drops %q, want all %d", got, len(keys))
+	}
+	for _, line := range []store.Line{{Kind: store.LineHello, Feed: "f"}, {Kind: store.LineBeat}} {
+		if err := check(line); err != nil {
+			t.Errorf("a %s doesn't match the schema: %v", line.Kind, err)
+		}
+	}
+
+	type doc = map[string]any
+	if err := check(doc{"kind": "commit", "seq": 1, "whole": false, "talks": doc{"talk/x": doc{"head": doc{"status": "ok"}, "keep": 0, "items": []any{}}}}); err != nil {
+		t.Fatalf("the faults below start from a conversation the schema doesn't take: %v", err)
+	}
+	put := func(key string, v doc) doc { return doc{"kind": "commit", "put": doc{key: v}} }
+	talk := func(v doc) doc { return doc{"kind": "commit", "talks": doc{"talk/x": v}} }
+	for name, fault := range map[string]any{
+		"no kind":                       doc{"feed": "f"},
+		"an unknown kind":               doc{"kind": "news"},
+		"a hello without its feed":      doc{"kind": "hello"},
+		"a hello with a number":         doc{"kind": "hello", "feed": "f", "seq": 1},
+		"a beat with entries":           doc{"kind": "beat", "put": doc{}},
+		"a commit with another field":   doc{"kind": "commit", "age": 3},
+		"a commit's seq as text":        doc{"kind": "commit", "seq": "3"},
+		"a key of no kind":              put("sessions/x", doc{}),
+		"a conversation in put":         put("talk/x", doc{"status": "ok"}),
+		"a lineage of a session":        put("session/x", doc{"status": "read"}),
+		"an unknown lineage":            put("lineage//ws", doc{"status": "ok"}),
+		"needs without their status":    put("needs/x", doc{"unread": false, "needs": []any{}}),
+		"needs with an unknown status":  put("needs/x", doc{"status": "slow", "unread": false, "needs": []any{}}),
+		"steps with another field":      put("steps/x", doc{"status": "none", "task_id": "x"}),
+		"a raiser without its wait":     put("raiser/x/y", doc{}),
+		"a list without its sessions":   put("list", doc{"mode": "listing", "problems": []any{}, "waiting": false, "stale_workspaces": []any{}}),
+		"a session in talks":            doc{"kind": "commit", "talks": doc{"session/x": doc{"head": doc{"status": "ok"}, "keep": 0, "items": []any{}}}},
+		"a conversation without keep":   talk(doc{"head": doc{"status": "ok"}, "items": []any{}}),
+		"an item without its kind":      talk(doc{"head": doc{"status": "ok"}, "keep": 0, "items": []any{doc{"id": "i"}}}),
+		"an item's place as text":       talk(doc{"head": doc{"status": "ok"}, "keep": 0, "items": []any{doc{"id": "i", "kind": "prompt", "at": "1"}}}),
+		"a conversation's status":       talk(doc{"head": doc{"status": "busy"}, "keep": 0, "items": []any{}}),
+		"a drop of a key of no kind":    doc{"kind": "commit", "drop": []any{"sessions/x"}},
+		"a drop of a key without an id": doc{"kind": "commit", "drop": []any{"session/"}},
+	} {
+		if check(fault) == nil {
+			t.Errorf("the schema takes %s", name)
+		}
+	}
+}

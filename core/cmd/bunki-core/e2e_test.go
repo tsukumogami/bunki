@@ -675,7 +675,8 @@ func TestEndToEnd(t *testing.T) {
 	// --format v1`), its wait as a need's raiser (`wait show <name> --format
 	// v1`, each after one more needs read) and its mode (`session mode get
 	// <id>`), and takes and releases the session's presence lease (`session
-	// mode lease ...`), each from /. Every call has niwa's environment and koto's local backend: no
+	// mode lease ...`), each from /. The feed it opens has bunki-core read the
+	// wait and the mode by itself, once each. Every call has niwa's environment and koto's local backend: no
 	// KOTO_SESSION_ variable of bunki-core's own reaches it.
 	t.Run("koto calls", func(t *testing.T) {
 		calls, err := fixture.ReadCalls(l.KotoLog())
@@ -683,8 +684,9 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 		needsWant := 1 + fixture.ScriptNeedsReads + fixture.ScriptWaitNeedsReads
-		if want := 4 + needsWant + fixture.ScriptWaitReads + fixture.ScriptRaiserReads + fixture.ScriptModeReads + 2; len(calls) != want {
-			t.Fatalf("koto was called %d times, want %d (the steps subtest's read and the script's, each refused and listed again, %d needs reads, the script's %d wait, %d raiser and %d mode reads, and its one lease take and release): %+v", len(calls), want, needsWant, fixture.ScriptWaitReads, fixture.ScriptRaiserReads, fixture.ScriptModeReads, calls)
+		waitsWant, modesWant := fixture.ScriptWaitReads+fixture.ScriptFeedReads, fixture.ScriptModeReads+fixture.ScriptFeedReads
+		if want := 4 + needsWant + waitsWant + fixture.ScriptRaiserReads + modesWant + 2; len(calls) != want {
+			t.Fatalf("koto was called %d times, want %d (the steps subtest's read and the script's, each refused and listed again, %d needs reads, the script's %d wait, %d raiser and %d mode reads, and its one lease take and release): %+v", len(calls), want, needsWant, waitsWant, fixture.ScriptRaiserReads, modesWant, calls)
 		}
 		stepsArgs := []string{"session", "list", "--steps", "--execution-dir", l.Instance}
 		plainArgs := []string{"session", "list", "--execution-dir", l.Instance}
@@ -748,7 +750,7 @@ func TestEndToEnd(t *testing.T) {
 				t.Error("koto didn't get KOTO_SESSION_BACKEND")
 			}
 		}
-		for kind, want := range map[string]int{"needs": needsWant, "wait": fixture.ScriptWaitReads, "raiser": fixture.ScriptRaiserReads, "mode": fixture.ScriptModeReads, "lease": 1, "release": 1} {
+		for kind, want := range map[string]int{"needs": needsWant, "wait": waitsWant, "raiser": fixture.ScriptRaiserReads, "mode": modesWant, "lease": 1, "release": 1} {
 			if rootReads[kind] != want {
 				t.Errorf("koto's %s run ran %d times, want %d", kind, rootReads[kind], want)
 			}
