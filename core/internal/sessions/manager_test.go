@@ -201,6 +201,7 @@ type world struct {
 
 	dir      *appdata.Dir
 	requests *permreq.Hosted
+	word     int64 // of the page's last presence word
 	m        *manager
 }
 

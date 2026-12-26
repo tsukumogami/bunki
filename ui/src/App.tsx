@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { getChanges, getConversation, getSteps, getTasks, keepWarnings, keptWarnings, type Fetch, type KeptWarnings, type StartWarnings } from "./api";
-import { Chooser, listedState } from "./Chooser";
+import { Chooser } from "./Chooser";
 import { ContextPanel } from "./ContextPanel";
 import { CardPlace, usePointer } from "./cardPlace";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { Drafts } from "./drafts";
 import { HandOffNotice } from "./HandOffNotice";
 import { Home, NEW_SESSION } from "./Home";
-import { arrange, lineageRoots, needsBand, needsTops, placementOf, railOrder, shortFor, useLineage, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
+import { arrange, concerns, lineageRoots, needsBand, needsTops, placementOf, railOrder, shortFor, useLineage, whileChoosing, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
 import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
@@ -18,7 +18,8 @@ import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
-import type { Conversation as ConversationDoc, Item, SetupItem, TaskList as TaskListDoc, Workspaces } from "./types";
+import type { Conversation as ConversationDoc, Item, SetupItem, Workspaces } from "./types";
+import { hear, NOTHING_HEARD, standing } from "./unread";
 import { modeIds, sessionWaits, useModes, useWaits, waitTargets, type SessionWaits, type WaitsBySession } from "./waits";
 import type { WindowWorkspace } from "./windowWorkspace";
 
@@ -153,13 +154,21 @@ function inHidden(element: Element): boolean {
 
 export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence, checkOnOpen = false }: Props) {
   usePointer();
-  const [fullList, setList] = useState<TaskListDoc | null>(null);
+  // The last session list and the last workspaces document, with the order they
+  // came in: order goes up as a list is asked for and as a document arrives.
+  const [heard, tell] = useReducer(hear, NOTHING_HEARD);
+  const { list: fullList, workspaces } = heard;
+  const order = useRef(0);
   // The window's workspace root; undefined when the page has no window
   // workspace and lists every workspace's sessions.
   const [root, setRoot] = useState<string | null | undefined>(workspace?.root);
-  // The window's sessions: those of its workspace, none while it has none.
+  // The window's sessions: those of its workspace, none while it has none. Its
+  // problems are the window's too, so it says nothing of another workspace's.
   const list = useMemo(
-    () => (fullList === null || root === undefined ? fullList : { ...fullList, tasks: fullList.tasks.filter((t) => t.workspace_root === root) }),
+    () =>
+      fullList === null || root === undefined
+        ? fullList
+        : { ...fullList, tasks: fullList.tasks.filter((t) => t.workspace_root === root), problems: fullList.problems.filter((p) => concerns(p, root)) },
     [fullList, root],
   );
   // The main area shows one of three views: the home view (no session
@@ -217,17 +226,26 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // holds back neither the list nor the conversation; the Refresh control
   // asks for none, and a root is asked once as soon as the list names it.
   const [tick, setTick] = useState(0);
+  // listTurn is the timer's turn (turn, counted as it asks) the last session
+  // list was asked for in.
+  const turn = useRef(0);
+  const [listTurn, setListTurn] = useState(0);
   const lineage = useLineage(fetchFn, lineageRoots(list), tick);
 
   // The workspaces' names, from the document the new-session form reads. The
   // rail asks for none itself; until the form has read one, and for a root it
   // doesn't name, the rail shows the last element of the root's path.
   const [names, setNames] = useState<WorkspaceNames>(new Map());
-  const [workspaces, setWorkspaces] = useState<Workspaces | null>(null);
   const gotWorkspaces = useCallback((doc: Workspaces) => {
     setNames(workspaceNames(doc));
-    setWorkspaces(doc);
+    tell({ workspaces: doc, at: ++order.current });
   }, []);
+  // What the page may say of a workspace that document doesn't hold: niwa may
+  // only be unable to read it.
+  const { gone, none, askList, askWorkspaces } = useMemo(() => standing(heard, root), [heard, root]);
+  // The chooser shows while the window has no workspace, and when niwa no
+  // longer lists the window's, which one it can't read doesn't count as.
+  const choosing = root === null || gone;
   // What the desktop app's setup check found failing or couldn't tell about,
   // from the same document: the band under the top bar draws it. While an
   // item is failing no session can start, so the page offers no way to the
@@ -248,7 +266,20 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // read settles it (gotSetup), not another one that was under way.
   const [setupReads, setSetupReads] = useState(0);
   const awaitingSetup = useRef<((items: SetupItem[] | null) => void)[]>([]);
+  // askedAgainOver is the document a workspace that reads again has had the
+  // form read once more for. A read that got none is asked for again with the
+  // next session list.
+  const askedAgainOver = useRef<Workspaces | null>(null);
+  useEffect(() => {
+    if (askWorkspaces && askedAgainOver.current !== workspaces) {
+      askedAgainOver.current = workspaces;
+      setSetupReads((n) => n + 1);
+    }
+  }, [askWorkspaces, workspaces, fullList]);
   const gotSetup = useCallback((doc: Workspaces | null) => {
+    if (doc === null) {
+      askedAgainOver.current = null;
+    }
     awaitingSetup.current.splice(0).forEach((settle) => settle(doc === null ? null : setupItems(doc)));
   }, []);
   const checkAgain = useMemo(
@@ -347,8 +378,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const listShort = list !== null && shortFor(list.problems, root);
   const rail = useMemo((): Rail => {
     const band = needsBand(arranged, needs, { waits: shownWaits, reads: waits, raisers, prior: placement.current, now: Date.now(), listShort });
-    return { arranged, waits: shownWaits, band };
-  }, [arranged, needs, shownWaits, waits, raisers, listShort]);
+    return { arranged, waits: shownWaits, band: choosing ? whileChoosing(band) : { ...band, inWorkspace: typeof root === "string" } };
+  }, [arranged, needs, shownWaits, waits, raisers, listShort, root, choosing]);
   // Placement is kept from the band that was drawn, never from one
   // abandoned mid-render, so it's stored after the draw commits.
   useEffect(() => {
@@ -379,6 +410,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const sentIds = useRef<string[] | null>(null);
   const loadList = useCallback(async (recent: boolean) => {
     const asked = performance.now();
+    // A recent list may be from before it was asked for (see Answer).
+    const at = recent ? 0 : ++order.current;
+    const inTurn = turn.current;
     const r = await getTasks(fetchFn, recent);
     if (!r.ok && r.reason === "timeout" && ++listTimeouts.current < LOST_AFTER_TIMEOUTS) {
       // A slow read keeps whatever the page shows: the last list, or the
@@ -394,7 +428,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     }
     if (r.ok) {
       listFailedNow.current = false;
-      setList(r.value);
+      tell({ list: r.value, at });
+      setListTurn(inTurn);
       setListFailed(false);
       const ids = r.value.tasks.map((t) => t.id);
       if (latestBridge.current !== undefined && !sameIds(sentIds.current, ids)) {
@@ -405,6 +440,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
       onRefused?.();
     } else {
       listFailedNow.current = true;
+      tell({ failed: true, at });
       setListFailed(true);
       setSteps(lostLine);
     }
@@ -588,9 +624,20 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     void running.then(() => refresh());
   }, [refresh]);
 
+  // When the workspaces document lacks the window's workspace, or any at all,
+  // only a session list asked for since says whether niwa just can't read it.
+  // It's asked for at once, once a document, rather than at the timer's next
+  // turn.
+  useEffect(() => {
+    if (askList) {
+      started();
+    }
+  }, [askList, workspaces, started]);
+
   useEffect(() => {
     void refresh();
     const poll = () => {
+      turn.current++;
       void refresh();
       setTick((n) => n + 1);
     };
@@ -873,26 +920,25 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // the next Tab lands on the new view's first control and not back at the
   // top of the page. A control that's still there, a row or the wordmark,
   // keeps focus.
-  const viewed = useRef({ selected, formOpen });
+  const viewed = useRef({ selected, formOpen, choosing });
   useEffect(() => {
-    if (viewed.current.selected === selected && viewed.current.formOpen === formOpen) {
+    if (viewed.current.selected === selected && viewed.current.formOpen === formOpen && viewed.current.choosing === choosing) {
       return;
     }
-    viewed.current = { selected, formOpen };
+    viewed.current = { selected, formOpen, choosing };
     const active = document.activeElement;
     if (active === null || active === document.body || !document.body.contains(active) || inHidden(active)) {
       region.current?.focus();
     }
-  }, [selected, formOpen]);
-
-  // The chooser shows while the window has no workspace, and when niwa has
-  // answered and no longer lists the window's.
-  const gone = root !== undefined && root !== null && listedState(workspaces, root) === "gone";
-  const choosing = root === null || gone;
+  }, [selected, formOpen, choosing]);
 
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
   const selectedTask = list?.tasks.find((t) => t.id === selected);
   const lost = listFailed;
+  // While niwa can't read the window's workspace, a conversation read fails for
+  // that, not because bunki doesn't respond. The list's own line says so. A page
+  // with no window workspace can't tell whose session failed, so it says both.
+  const workspaceUnread = typeof root === "string" && (list?.problems.some((p) => p.subject === root) ?? false);
   const shownWarnings = warned.find((w) => w.id === (selected ?? ""));
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
   const selectedGone = lost ? undefined : goneReason(selectedTask);
@@ -950,7 +996,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
         <TaskList
           list={list}
           selected={selected}
-          failed={conversationFailed}
+          failed={conversationFailed && !workspaceUnread}
           lost={lost}
           onSelect={select}
           fetchFn={fetchFn}
@@ -959,6 +1005,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
           rail={rail}
           waits={shownWaits}
           notificationsOff={notifyOff}
+          mayLack={(fullList?.problems.length ?? 0) > 0}
           viewStore={viewStore}
           top={
             offerForm !== undefined && (
@@ -977,7 +1024,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
         {/* The home view shows only while nothing is selected, so an entry
             always shows its session: there's no second click to send home. */}
         {choosing && !formOpen && (
-          <Chooser workspaces={workspaces} gone={gone ? root : null} onChoose={choose} onMake={offerForm} />
+          <Chooser workspaces={workspaces} gone={gone ? root : null} none={none} onChoose={choose} onMake={offerForm} />
         )}
         {!choosing && selected === null && !formOpen && (
           <Home
@@ -1056,6 +1103,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             onWorkspaces={gotWorkspaces}
             hidden={!formOpen}
             workspace={root}
+            none={none}
+            problems={fullList?.problems}
+            turn={listTurn}
             setupReads={setupReads}
             onSetupRead={gotSetup}
             bridge={bridge}

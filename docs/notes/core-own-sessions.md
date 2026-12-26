@@ -15,9 +15,9 @@ which bunki picks new for each start, in the manager's methods and its log's
 file name (`SessionID.Valid` first). A start checks the tools and niwa's
 admission, then calls Prepare, logs `prepared`, calls Register and
 ComposeLaunch (`manager.register`, the one place that knows that order), and
-logs `registered`. The `prepared` line holds the folder and the first message:
-it comes before Register so that a crash can't leave a session niwa holds and
-bunki doesn't know, and niwa keeps the first message nowhere. Every start, a
+logs `registered`. The `prepared` line holds the workspace, the instance's folder
+and the first message: it comes before Register so that a crash can't leave a session niwa
+holds and bunki doesn't know, and niwa keeps the first message nowhere. Every start, a
 resume's too, then goes through `manager.run`: log `starting`, start the
 process, log `started` (or `resumed`) with its process id and start time, wait
 for the library's `ConfirmHooks` (up to 30 seconds), and only then send the
@@ -49,8 +49,9 @@ takes do ("How long an open takes", below). A line may be 1 MiB (`maxLine`); a
 longer one isn't written, so a start whose first message needs one is refused
 before niwa registers the session. "A damaged log", below, says what an open
 makes of a line it can't read. The requests are held by `permreq.Hosted` (`Config.Requests`), under
-the session's dispatch id: the manager gives each process its `Answerer`, hands
-the `request` lines back with `Restore` at open, and calls `Forget` at a dismiss.
+the session's dispatch id: the manager names its workspace with `Restore` as soon as
+niwa has it registered, hands the `request` lines back with it at open, gives
+each process its `Answerer`, and calls `Forget` at a dismiss.
 An interrupt, a stop, an end and a quit call `Refuse` before they touch the
 process, since one that has gone can't be told why; a stop and an end share one
 reason. A quit waits at most 100 milliseconds (`quitRefuses`) for that before it
@@ -164,10 +165,33 @@ by the id niwa dispatched it with), the conversation document's `card`,
 `question` and lines and the answer route go to it and never to `permreq.Table`,
 with no hand-off notice, since the session has no terminal. Its lines say nothing
 of their calls, so they go among the messages by time alone. Every presence word
-that names a session goes to `Hosted.Viewed` before bunki checks its workspace and
-session, so also when no listing is in yet and the word is refused:
-`present` and `away` both mean its conversation is open, and only `left` closes
-it. `Answerer` gives the function a process's
+that names a session, a window and its number goes to `Hosted.Viewed` before
+bunki checks its workspace and session with niwa, so also when no listing is in yet and the word is refused:
+`present`, `away` and `open` all mean its conversation is open, and only `left`
+closes it. The holder checks the word itself. It counts only for a session the
+holder has, named with that session's own workspace character for character, which
+the session manager keeps on the log's first line (`prepared`). When the log was
+lost it's the folder the instance is in. `StartRequest.Workspace` must therefore
+be written as the session list writes it, since the page's words come from there.
+
+Each page load is a window with an id of its own (`window`), and its words are
+numbered (`word`), so a `present` that arrives after the `left` that followed it
+changes nothing. A session is left once no window has it open: two windows on one
+workspace both count. A window behind another repeats `open` every 10 seconds. That
+word goes to the holder alone, never to `presence.Table`, which keeps one state
+for a workspace, so a repeated `away` there would release or renew the lease of the
+window in front. Its answer is 204 whatever it names. It's also the one word that
+doesn't wait for the answer to the last session's `left`, which can take as long as
+niwa does: on a switch the page says it for the new session at once, or a request
+there would be refused after 3 seconds as not open. The `present` or `away` that
+waited has a lower number than a later `open`, so the holder ignores it and
+`presence.Table` still takes it. A window silent for 3
+minutes (`WindowWait`) is dropped the next time anything looks, and its session
+counts as left from that moment, so a page has a minute to speak again after the
+machine slept. A request raised in that minute waits for its end too. At most 100
+windows are remembered (`MaxWindows`).
+
+`Answerer` gives the function a process's
 requests go to. Refused at once, each in words of its own, are a call a card
 couldn't show (no tool name, an input that isn't an object, two keys that differ
 only in case), a question the page couldn't (`readQuestions` in `question.go`) and
@@ -182,7 +206,7 @@ says why. A
 request whose conversation isn't open has no card, and is refused after 3 seconds
 unless it opens. One that has been open stays answerable for 60 seconds after the
 person leaves the conversation, and for 10 minutes in all. `Viewed` keeps the one
-conversation each workspace has open. The limits go by the time of day, which each
+conversation each window has open. The limits go by the time of day, which each
 held request reads again every second, and whatever shows, answers or refuses one
 reads first, so one that passed while the machine slept can't be answered. Whatever ends a request first claims it under the
 holder's lock; its line is written, and the click answered, only once `child`

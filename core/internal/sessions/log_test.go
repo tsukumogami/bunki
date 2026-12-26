@@ -128,7 +128,7 @@ func TestALongLogReadsBack(t *testing.T) {
 			}
 			// The conversation shows what it would with every line in hand.
 			all := permreq.NewHosted(nil)
-			all.Restore("s", lines)
+			all.Restore("s", "", lines)
 			if got, want := w.requests.Lines(string(s.DispatchID)), all.Lines("s"); len(want) == 0 || !reflect.DeepEqual(got, want) {
 				t.Errorf("%d ended requests read back, want the latest %d", len(got), len(want))
 			}

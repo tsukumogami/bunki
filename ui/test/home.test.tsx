@@ -564,8 +564,8 @@ test("with nothing waiting the home view says so, and with no sessions it says t
   quiet.tasks = [task("busy"), task("stopped", { mark: "not_running" })];
   await withPage(t, quiet, async (root) => {
     assert.equal(part(home(root), "home-counts"), "1 working · 0 waiting on you");
-    assert.equal(part(home(root), "home-empty"), "Nothing is waiting on you.");
-    assert.equal(BAND_EMPTY, "Nothing is waiting on you.");
+    assert.equal(part(home(root), "home-empty"), "Nothing on this computer is waiting on you.");
+    assert.equal(BAND_EMPTY, "Nothing on this computer is waiting on you.");
     assert.equal(part(home(root), "home-heading"), BAND_HEADING);
     assert.deepEqual(homeEntries(root), []);
     assert.ok(button(home(root), NEW_SESSION));

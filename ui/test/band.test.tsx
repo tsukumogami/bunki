@@ -344,7 +344,7 @@ test("a tree whose needs can't be read says so under its items, and the count an
       ["asks"],
     );
     assert.equal(one(byClass(b, "band-heading"), "heading").textContent, "Waiting on you 3 · incomplete");
-    assert.equal(byClass(b, "band-empty").length, 0, "never Nothing is waiting on you");
+    assert.equal(byClass(b, "band-empty").length, 0, "the band says nothing waits");
     assert.equal(part(home(root), "home-counts"), "3 working · 3 waiting on you · incomplete");
     assert.deepEqual(
       byClass(home(root), "home-note").map((n) => n.textContent),

@@ -8,7 +8,7 @@ import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
 import { storedCredentials, type CredentialStore, type Fetch } from "../src/api";
 import { App, NEW_WINDOW } from "../src/App";
-import { BAND_EMPTY, LIST_SHORT } from "../src/Band";
+import { BAND_CHOOSE, BAND_EMPTY, BAND_EMPTY_HERE, LIST_SHORT } from "../src/Band";
 import { withNeeds } from "./needsfake";
 import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
@@ -168,9 +168,54 @@ for (const { what, workspace, subject, short } of [
         said,
         short
           ? ["Waiting on you · incomplete", LIST_SHORT.why, `${working} working · incomplete`, LIST_SHORT.why]
-          : ["Waiting on you", BAND_EMPTY, `${working} working · 0 waiting on you`, BAND_EMPTY],
+          : ["Waiting on you", BAND_EMPTY_HERE, `${working} working · 0 waiting on you`, BAND_EMPTY_HERE],
       );
-      assert.ok(root.textContent.includes(`${subject}: it can't be read`), "the list names the problem either way");
+      assert.equal(root.textContent.includes(`${subject}: it can't be read`), short, "the list names the problems its count goes by, and no other");
+    });
+  });
+}
+
+for (const { what, workspace, heading, empty } of [
+  { what: "a window on one workspace says nothing waits in it", workspace: new FakeWorkspace(WS), heading: "Waiting on you", empty: "Nothing in this workspace is waiting on you on this computer." },
+  { what: "a page with no window workspace counts it", workspace: undefined, heading: "Waiting on you 1", empty: undefined },
+]) {
+  test(`while another workspace's session waits, ${what}`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = [task("in-ws", WS), { ...task("in-other", OTHER), mark: "waiting", wait: { kind: "question", card: false } }];
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={workspace} />, async (root) => {
+      const said = ["band-heading", "band-empty", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+      assert.deepEqual(said, [heading, empty, empty]);
+    });
+  });
+}
+
+test("a page with no window workspace says nothing waits on the whole computer", async (t) => {
+  const core = new FakeCore();
+  await mounted(t, <App fetchFn={withNeeds(core.fetch)} />, async (root) => {
+    const said = ["band-empty", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+    assert.deepEqual(said, [BAND_EMPTY, BAND_EMPTY]);
+  });
+});
+
+for (const { what, opened, listed, problems } of [
+  { what: "a window that has yet to choose a workspace", opened: null, listed: [WS, OTHER], problems: [] },
+  { what: "a window that has yet to choose one, with a list that came with a problem,", opened: null, listed: [WS, OTHER], problems: [{ subject: "niwa", error: "it can't be read" }] },
+  { what: "a window whose workspace niwa no longer lists", opened: WS, listed: [OTHER], problems: [] },
+]) {
+  test(`${what} asks for a choice and says nothing of what waits`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = [task("in-ws", WS), task("in-other", OTHER)].map((s) => ({ ...s, mark: "waiting", wait: { kind: "question", card: false } }));
+    core.problems = problems;
+    core.workspaces = { ...READY, workspaces: READY.workspaces.filter((w) => listed.includes(w.root)) };
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(opened)} />, async (root) => {
+      assert.equal(byClass(root, "chooser").length, 1);
+      assert.equal(byClass(root, "home").length, 0);
+      assert.equal(byClass(root, "band")[0]?.textContent, `Waiting on you${BAND_CHOOSE}`);
+      for (const wrong of [BAND_EMPTY, BAND_EMPTY_HERE, "No sessions yet."]) {
+        assert.ok(!root.textContent.includes(wrong), root.textContent);
+      }
+      await click(byClass(root, "chooser-choice").find((b) => b.textContent.includes(OTHER)));
+      assert.ok(byClass(root, "band-heading")[0]?.textContent.startsWith("Waiting on you 1"), root.textContent);
     });
   });
 }
@@ -186,7 +231,6 @@ test("another workspace's problem before the window's own doesn't hide it: the c
 
 for (const { opened, subject, heading } of [
   { opened: WS, subject: OTHER, heading: "Waiting on you · incomplete" },
-  { opened: WS, subject: WS, heading: "Waiting on you" },
   { opened: null, subject: WS, heading: "Waiting on you" },
 ]) {
   test(`a window opened on ${opened ?? "no workspace"} that picks ${OTHER} reads "${heading}" with a problem in ${subject}`, async (t) => {
