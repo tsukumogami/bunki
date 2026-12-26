@@ -1049,7 +1049,7 @@ func (m *manager) End(ctx context.Context, id hostlib.SessionID) error {
 		return err
 	}
 	defer done()
-	if s, err := m.find(id); err == nil && s.folderLost() {
+	if s, err := m.find(id); err == nil && s.nowhere() {
 		if err := s.only(states...); err != nil {
 			return err
 		}
@@ -1060,22 +1060,23 @@ func (m *manager) End(ctx context.Context, id hostlib.SessionID) error {
 	return m.locked(ctx, id, states, end)
 }
 
-// folderLost reports whether the damage to a session's log took its folder with
-// it, with no hold to name it. There's no instance to lock then, and nothing but
-// bunki's own log for an end to change: a resume, the act the lock would keep it
-// from overlapping, is refused.
-func (s *session) folderLost() bool {
+// nowhere reports whether neither the session's log nor a hold names its folder,
+// as when the line that did is damaged. There's no instance to lock then, and
+// nothing but bunki's own log for an end to change: a resume, the act the lock
+// would keep it from overlapping, is refused.
+func (s *session) nowhere() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.history.damaged && s.history.instance == ""
+	return s.history.instance == ""
 }
 
 // idle refuses unless niwa still holds the session and it has no live process,
 // after one more try at ending one an earlier bunki left. Where niwa lists no
 // holds, only the process can be checked, and one whose id was never logged
 // counts as alive. One that a damaged log may have lost counts only for a
-// resume, which could put two on one conversation: such a session could
-// otherwise never be ended.
+// resume, which could put two on one conversation. For an end, a log known to be
+// damaged says as much as it ever will, while one that stops at starting is whole
+// and may well mean a process.
 func (m *manager) idle(ctx context.Context, s *session, ending bool) error {
 	why := m.endLeft(ctx, s)
 	holds, err := m.Library.OwnHolds(ctx, m.copyID)

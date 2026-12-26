@@ -1431,9 +1431,13 @@ func TestOpenFailsWhenTheHoldsCantBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dir.Close()
-	c := Config{Dir: dir, Library: w.lib, Processes: w.procs, Credential: credential}
+	c := Config{Dir: dir, Library: w.lib, Processes: w.procs, Requests: permreq.NewHosted(nil), Log: &w.own, Credential: credential}
 	if _, err := Open(t.Context(), c); err == nil {
 		t.Error("it opened without the holds")
+	}
+	c.Log = nil
+	if _, err := Open(t.Context(), c); err == nil || !strings.Contains(err.Error(), "own log") {
+		t.Errorf("err = %v, want it to ask for bunki-core's own log", err)
 	}
 	c.Credential = ""
 	if _, err := Open(t.Context(), c); err == nil {

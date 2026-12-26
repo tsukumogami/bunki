@@ -190,6 +190,24 @@ func TestADamagedLogWithHoldsNotListed(t *testing.T) {
 	}
 }
 
+// With only the first line lost, the later ones settle where the session stands
+// but nothing says where its folder is. It can still be ended.
+func TestALogWithOnlyItsFolderLost(t *testing.T) {
+	w := newWorld(t)
+	w.unlisted()
+	w.open()
+	s := w.start()
+	w.kill()
+	w.spoil(s.ID, blank(t, eventPrepared))
+	m := w.open()
+	wantState(t, only(t, m), Stopped, WhyAppEnded)
+	wantRefusal(t, m.Resume(t.Context(), s.ID), ReasonLogUnreadable)
+	if err := m.End(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantState(t, only(t, w.restart()), Finished, "")
+}
+
 // A process the log does name, and that can't be confirmed gone, still keeps a
 // damaged session from being ended.
 func TestADamagedLogWithAnUnconfirmedProcess(t *testing.T) {

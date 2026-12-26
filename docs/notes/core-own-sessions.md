@@ -84,7 +84,9 @@ another, with holds listed and not).
 
 bunki never repairs or rewrites a log. An open skips a line it can't read and
 keeps the rest: one longer than `maxLine`, which `Dir.ReadLines` reads past
-without holding it, one that isn't JSON, and one of no event bunki writes. The
+without holding it, one that isn't JSON, and one of no event bunki writes. An
+older bunki therefore calls a log damaged when a newer one added an event it
+doesn't know, rather than pass over a line that may have moved the session. The
 count is `replayed.skipped`, and for a log with any the manager writes one line
 to bunki-core's own log (`Config.Log`) at each open, with the session and the
 count. Never add any of the line's text to it: a log holds the first message.
@@ -101,23 +103,30 @@ line also makes it unsure, so no resume sends it twice.
 A damaged session can be ended, and its `ended` line settles the log. It can be
 resumed where niwa lists holds and names no live process. Where niwa lists none, a
 resume is refused, since a process only the lost line named could still be on the
-conversation. An end is allowed there, without the instance's lock when the log
-lost the folder too, or such a session would stay for good. A process the log
-does name must still be gone first. Once its hold is gone the session reads
-removed, and a dismiss deletes the log; an open never deletes a damaged one.
+conversation. An end is allowed there, or such a session would stay for good. When
+the log lost the folder's line and no hold names the folder either, an end goes
+without the instance's lock, damaged or since settled, and a resume is refused. A
+process the log does name must still be gone first. Once its hold is gone the
+session reads removed, and a dismiss deletes the log; an open never deletes a log
+with a skipped line.
 
-A last line with no newline is what a crash or a full disk leaves, and isn't
-damage unless it's over-long. It's passed over and not counted: bunki goes on
-only once a line is written, so the lines before it say where the session
-stands. The next line written ends it, and later opens then count it as any other
-line they can't read, which the lines after it settle. A log that holds nothing
-else is deleted at open, since niwa was never asked for that session.
+A last line with no newline is what a crash leaves, and isn't damage unless it's
+over-long. It's passed over and not counted: bunki writes the line of a step
+before it takes it, so the lines before say where the session stands. The next
+line written ends it, and later opens then count it as any other line they can't
+read. That next line is mostly a `stopped` or `starting`, which settles the log,
+but a first message that hadn't gone reads unsure from then on, since the cut line
+can no longer be told from other damage. A log under 1 MiB with no newline at all
+is deleted at open, whatever it holds, since niwa is asked for a session only once
+its first line is written whole.
 
 ## How long an open takes
 
 Logs are read one after another, about 4 to 5 ms for each MB. Measured on made-up
-logs with the files already in the system's cache, so a first open after a reboot
-takes longer (Apple M6, 3 cores, the median of 7 opens):
+logs, their sizes a guess at real use: the first two sets stand for usual use, the
+others for far more. The files were already in the system's cache, so a first open
+after a reboot takes longer (Apple M6, 3 cores, other work running, the median of
+7 opens):
 
 | Logs | Lines in each | In all | Open |
 |------|---------------|--------|------|
@@ -128,12 +137,13 @@ takes longer (Apple M6, 3 cores, the median of 7 opens):
 
 Only 5 ms of the open after a crash was reading. The rest is most likely the
 synced `stopped` line each session gets, which was not timed by itself; it's
-written once, and doesn't grow with the logs. Logs stay small because they get
+written once, grows with the number of sessions and not with their logs. Logs stay small because they get
 lines for starts, stops, what a person does and requests that ended, not for what
 a session prints. So nothing is built to make an open faster. Look again when a
-real set of logs takes more than half a second to open. The first choice then is
-to read a few at once: three at a time took 94 ms where one after another took
-230 ms on the 56 MB set, and no log is rewritten. Shortening logs, or reading them
+real set of logs takes more than half a second to open, other than right after a
+crash. The first choice then is to read a few at once: on the 56 MB set, reading
+alone took 230 ms one after another and 94 ms three at a time, and no log is
+rewritten. Shortening logs, or reading them
 on demand, comes after that.
 
 ## Permission requests and questions

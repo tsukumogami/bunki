@@ -170,7 +170,7 @@ func (h *history) apply(e entry) bool {
 		h.message, h.unsure = "", false
 		return true
 	case eventPrepared:
-		h.instance, h.message, h.unsure = e.Instance, e.Message, false
+		h.instance, h.message = e.Instance, e.Message
 		h.registered, h.lastAct = e.Time, e.Time
 	case eventRegistered:
 		h.dispatchID = e.DispatchID
@@ -219,10 +219,10 @@ func (r *replayed) skip() {
 	r.history.skip()
 }
 
-// add takes the next line. A last one that a crash or a full disk cut short is
-// passed over: bunki didn't go on before its line was written, so the ones
-// before it say where the session stands. The next line written ends it, and
-// from then on it counts as any other that can't be read.
+// add takes the next line. A last one that a crash cut short is passed over:
+// bunki writes the line of a step before it takes it, so the ones before say
+// where the session stands. The next line written ends it, and from then on it
+// counts as any other that can't be read.
 func (r *replayed) add(line []byte) {
 	whole := bytes.HasSuffix(line, []byte("\n"))
 	r.begun = r.begun || whole
