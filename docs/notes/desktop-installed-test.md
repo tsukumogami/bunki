@@ -76,6 +76,11 @@ one back, using `sudo -n` when the file isn't writable, as under `/opt/bunki`.
 It needs a display with a window manager (`xvfb-run` with openbox in CI),
 `xdotool`, `xwininfo` and `xprop`, through which the second-launch case
 minimizes the window and reads it back and the title-bar case drives the
-window as a mouse would, and port 7471 free. Without a display,
+window as a mouse would, and port 7471 free. When a reopened window lists no
+session in time, the case prints what `desktop/test/windowreport.mjs` reads from it: its address and text,
+whether it asks for the printed link, its last reads of `/api/tasks` and what
+that answers now. CI's logs are public, so use that only where the sessions are
+the fixture's; it never prints the credential or the start code. `npm test`
+checks it on stand-in pages. Without a display,
 `BUNKI_APP_ARGS="--ozone-platform=headless --ozone-override-screen-size=1600,1000"`
 runs every case but those two, with the windows at their real size.

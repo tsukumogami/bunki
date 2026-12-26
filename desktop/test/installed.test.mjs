@@ -125,6 +125,7 @@ import { chromium } from "playwright-core";
 import { START_TIMEOUT_MS } from "../src/main/core.ts";
 // So does toolcheck.ts, which has the sentences the app writes on the setup line.
 import { INSTALL_COMMANDS, SIGN_IN_FAILING_SENTENCE, SIGN_IN_FIX, SIGN_IN_UNKNOWN_SENTENCE } from "../src/shared/toolcheck.ts";
+import { waitOrReport, watchListReads, windowReport } from "./windowreport.mjs";
 
 /** The start limit as the stopped-core page says it. */
 const startLimit = `${START_TIMEOUT_MS / 1000} seconds`;
@@ -3114,9 +3115,19 @@ test("two windows on two workspaces each list their own sessions, a quit reopens
   const second = await launch(t, launchEnv);
   await second.app.firstWindow();
   const one = await pageOn(second.app, layout.Workspace);
+  const oneReads = watchListReads(one);
   const two = await pageOn(second.app, other);
-  await one.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
-  await two.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const twoReads = watchListReads(two);
+  // A reopened window once listed nothing for the whole wait (bunki#404), so a
+  // wait that fails says what its window showed. A longer wait could hide it.
+  const lists = (page, about) =>
+    waitOrReport(
+      () => page.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 }),
+      () => windowReport(page, about),
+      (line) => t.diagnostic(line),
+    );
+  await lists(one, { other: two, reads: oneReads });
+  await lists(two, { other: one, reads: twoReads });
   assert.equal(await second.app.windowCount(), 2, "the next start didn't open exactly the two windows");
   assert.deepEqual(await railNames(one), [layout.TaskName]);
   assert.deepEqual(await railNames(two), [OTHER_SESSION]);

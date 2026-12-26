@@ -18,8 +18,11 @@ the session with the Started notice, as a start from its own form does. A
 stored start older than a minute (`STARTED_FOR_MS`), for another workspace or
 malformed opens nothing. A window opened without the start code waits for
 another window's credential in `localStorage`, which the windows share, checking every
-500 milliseconds (`CREDENTIAL_WAIT_MS` in `ui/src/Start.tsx`), and a refused
-credential is cleared only while it is still the stored one. Main keeps
+500 milliseconds (`CREDENTIAL_WAIT_MS` in `ui/src/Start.tsx`), and skips
+every one it was refused with. A refused credential stays in the storage: taking
+it out needs a look and a removal, and another window's new one can land between
+the two and go with it (bunki#404). It opens nothing, since bunki-core makes a
+new one at each start and keeps it in memory only. Main keeps
 `windows.json` in the app's own folder, owner-only and written through a
 temporary file: `{version: 1, default, open}`, the workspace the person last
 picked and the windows open (at most 20). Only a pick in a chooser sets
