@@ -353,6 +353,9 @@ trees there are.
   began at, and how long ago that is by a clock nobody sets (`Read.Ago`). Both have
   to say so, as a clock that's set in between can make either look later than it
   was. When they differ, the read counts as one from before, and another follows.
+  That holds for a clock set once during a read. Set twice in the same read, with a
+  stop or a join in it too, it can still have an older read pass for a newer one, or
+  keep the tree on `reading` for as long as it was set by.
 - When a top goes from the list in the same moment as a session comes that no look
   has covered yet, the trees below can't be placed anew. Then there's no entry for
   them until a look has: for about a second, or 10 while the harness's folder
