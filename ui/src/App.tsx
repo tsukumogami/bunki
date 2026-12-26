@@ -227,7 +227,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // asks for none, and a root is asked once as soon as the list names it.
   const [tick, setTick] = useState(0);
   // listTurn is the timer's turn (turn, counted as it asks) the last session
-  // list came in.
+  // list was asked for in.
   const turn = useRef(0);
   const [listTurn, setListTurn] = useState(0);
   const lineage = useLineage(fetchFn, lineageRoots(list), tick);
@@ -412,6 +412,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     const asked = performance.now();
     // A recent list may be from before it was asked for (see Answer).
     const at = recent ? 0 : ++order.current;
+    const inTurn = turn.current;
     const r = await getTasks(fetchFn, recent);
     if (!r.ok && r.reason === "timeout" && ++listTimeouts.current < LOST_AFTER_TIMEOUTS) {
       // A slow read keeps whatever the page shows: the last list, or the
@@ -428,7 +429,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     if (r.ok) {
       listFailedNow.current = false;
       tell({ list: r.value, at });
-      setListTurn(turn.current);
+      setListTurn(inTurn);
       setListFailed(false);
       const ids = r.value.tasks.map((t) => t.id);
       if (latestBridge.current !== undefined && !sameIds(sentIds.current, ids)) {

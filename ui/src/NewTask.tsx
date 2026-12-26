@@ -272,8 +272,8 @@ interface Props {
   // problems are the last session list's. One naming the chosen workspace's
   // folder says niwa can't read it, or only its session records.
   problems?: Problem[] | undefined;
-  // turn is the turn of the page's timer that list came in. A list asked for
-  // over a workspaces document comes in the same turn as the one before.
+  // turn is the turn of the page's timer that list was asked for in. One asked
+  // for over a workspaces document has the turn of the list before it.
   turn?: number | undefined;
   // setupReads goes up each time the desktop app has checked the setup
   // again, and when a workspace the document lacks can be read again: the
@@ -601,19 +601,21 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
 
   // While the chosen workspace is missing or has a problem, opening the form,
   // and the session list of each turn while it's open, reads the workspaces
-  // again unless a read is out. A read that fails changes nothing, and the next
-  // turn's list has another made. It goes by turns, not lists, because a
-  // document that lacks the window's workspace has App ask for a list at once:
-  // a read for that one would go round without a pause.
+  // again unless a read is out. A turn's read that fails, or finds niwa not
+  // ready, changes nothing, and the next turn's list has another made. It goes
+  // by turns, not lists, because a document that lacks the window's workspace
+  // has App ask for a list at once: a read for that one would go round without
+  // a pause.
   const seen = useRef<number | null>(null);
   useEffect(() => {
+    const opened = seen.current === null;
     const again = !hidden && seen.current !== turn;
     seen.current = hidden ? null : turn;
     if (!again || out.current > 0 || form.workspace === "" || niwaNotReady(workspaces) || (problem === undefined && !unlisted(workspaces, form.workspace))) {
       return;
     }
     void readWorkspaces().then((r) => {
-      if (live.current) {
+      if (live.current && (opened || !r.ok || !niwaNotReady(r.value))) {
         showWorkspaces(r);
       }
     });

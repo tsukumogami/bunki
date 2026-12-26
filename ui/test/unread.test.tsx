@@ -70,6 +70,9 @@ class Core {
   broken = new Set<string>();
   // failWorkspaces fails that many of the next reads of the workspaces.
   failWorkspaces = 0;
+  // brokenListings has niwa fail that many of the next listings of its
+  // workspaces, which the core still answers.
+  brokenListings = 0;
   reads: Record<Read, number> = { "/api/tasks": 0, "/api/workspaces": 0 };
   private gates = new Map<Read, Promise<void>[]>();
 
@@ -145,6 +148,11 @@ class Core {
         if (this.failWorkspaces > 0) {
           this.failWorkspaces--;
           return this.answer("/api/workspaces", reply(500, {}));
+        }
+        if (this.brokenListings > 0) {
+          this.brokenListings--;
+          const sentence = "bunki couldn't read niwa's list of workspaces.";
+          return this.answer("/api/workspaces", reply(200, { schema: "bunki.workspaces/v1", state: "unreadable", sentence, workspaces: [] }));
         }
         return this.answer("/api/workspaces", reply(200, this.workspaces()));
       case "/api/run-as":
@@ -517,6 +525,21 @@ test("a read of the workspaces that fails is made again at the next list", async
   });
 });
 
+test("the open form stays when niwa can't list its workspaces, and the next list has them read again", async (t) => {
+  await withPick(t, async (core, root) => {
+    const why = `${WORDS["root-unreadable"]} ${CANT_START_UNREAD}`;
+    core.state.set(THIRD, "root-unreadable");
+    core.brokenListings = 1;
+    await poll(t);
+    wantPick(root, "after the listing that failed", undefined);
+    await poll(t);
+    wantPick(root, "after a good one", why);
+    core.state.delete(THIRD);
+    await poll(t);
+    wantPick(root, "with it listed again", undefined);
+  });
+});
+
 test("Start comes back in the open form after a dropout no session list saw", async (t) => {
   await withPick(t, async (core, root) => {
     // The window's workspace reads again, so the page reads the workspaces, and
@@ -559,6 +582,28 @@ test("with the window's own workspace picked and unread, each turn of the timer 
       await poll(t);
       assert.equal(core.reads["/api/workspaces"], reads + 1);
       assert.equal(startDisabled(root), true);
+    }
+  });
+});
+
+test("a listing that runs past the timer's next turn doesn't have the workspaces read twice", async (t) => {
+  const core = new Core();
+  await withPage(t, core, WS, async (root) => {
+    await dispatch(button(root, "New session"), new FakeEvent("click"));
+    core.state.set(WS, "mid-refresh");
+    for (let i = 0; i < 2; i++) {
+      const reads = core.reads["/api/workspaces"];
+      const lists = core.reads["/api/tasks"];
+      const first = core.hold("/api/tasks");
+      const second = core.hold("/api/tasks");
+      await poll(t);
+      await first();
+      assert.equal(core.reads["/api/workspaces"], reads + 1, "after the turn's list");
+      assert.equal(core.reads["/api/tasks"], lists + 2, "the document had a list asked for");
+      await poll(t);
+      await second();
+      assert.equal(core.reads["/api/workspaces"], reads + 1, "after the list asked for over the document");
+      assert.equal(core.reads["/api/tasks"], lists + 2, "and no list follows it");
     }
   });
 });
