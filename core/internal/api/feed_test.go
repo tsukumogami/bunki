@@ -692,6 +692,34 @@ func TestInterestCoversMore(t *testing.T) {
 	}
 }
 
+// An interest sent as its feed ends is taken before the end or refused after it.
+// One taken later would have its conversation count as open for good.
+func TestInterestAsTheFeedEnds(t *testing.T) {
+	began := time.Now()
+	w, f := reading(t, func(w *watched) {
+		// Eight times as fast, so what an ended feed had open soon goes.
+		w.srv.now = func() time.Time { return began.Add(8 * time.Since(began)) }
+		w.appends("d1", "s1", prompted("s1", 0))
+	})
+	for range 20 {
+		s := f.feed(`[{"workspace":"/ws"}]`)
+		s.interest(`[{"workspace":"/ws","open":"d1"}]`)
+		w.until("the conversation", func() bool { _, held := w.srv.store.Get("talk/d1"); return held })
+		go s.close()
+		for code := 204; code != 404; {
+			code, _ = f.do("PUT", "/api/feed/"+s.id+"/interest", `{"windows":[{"workspace":"/ws","open":"d1"}]}`)
+			if code != 204 && code != 404 {
+				t.Fatalf("an interest got %d as its feed ended, want 204 or 404", code)
+			}
+		}
+	}
+	f.until("every place to be free", func() bool { return f.open() == 0 })
+	w.until("the conversation to go", func() bool {
+		_, held := w.srv.store.Get("talk/d1")
+		return !held
+	})
+}
+
 // A beat comes when it's due, with nothing else to say and in the middle of one
 // commit after another.
 func TestFeedBeats(t *testing.T) {

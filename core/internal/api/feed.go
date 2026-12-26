@@ -31,9 +31,9 @@ const (
 const (
 	beatEvery = 5 * time.Second
 
-	// stallLimit is how long a reader may take nothing of a piece before its
-	// feed ends, and feedPiece how much a piece is: a slow reader that goes on
-	// reading gets a line of any length.
+	// stallLimit is how long a reader has to take a whole piece before its feed
+	// ends, and feedPiece how much a piece is: a slow reader that keeps up with
+	// that gets a line of any length.
 	stallLimit = 5 * time.Second
 	feedPiece  = 64 << 10
 )
