@@ -132,6 +132,7 @@ const (
 	WhyRemoved     = "removed"
 	WhyNoLog       = "bunki has no log for this session"
 	WhyUnreadable  = "bunki can't read this session's log"
+	WhyDamaged     = "this session's log is damaged, so bunki can't tell where it stood"
 	WhyUnconfirmed = "a process left running for this session couldn't be confirmed as its own"
 	WhyUnknown     = "bunki quit while starting this session's process, which may still be running"
 )

@@ -63,6 +63,10 @@ type Config struct {
 	// tell when Env holds it.
 	Credential string
 
+	// Log is bunki-core's own log. A line there names a session and quotes
+	// nothing of that session's log.
+	Log io.Writer
+
 	NiwaPath string // the niwa bunki runs, an absolute path
 	Shell    string // the person's login shell, an absolute path
 }
@@ -160,6 +164,9 @@ func open(ctx context.Context, c Config, every time.Duration, after func(string)
 	if c.Requests == nil {
 		return nil, errors.New("the session manager needs a holder for its sessions' permission requests")
 	}
+	if c.Log == nil {
+		return nil, errors.New("the session manager needs bunki-core's own log")
+	}
 	copyID, err := c.Dir.CopyID()
 	if err != nil {
 		return nil, err
@@ -206,6 +213,9 @@ func (m *manager) load(ctx context.Context) error {
 				continue
 			}
 			s.history, requests[id] = r.history, r.requests
+			if r.skipped > 0 {
+				fmt.Fprintf(m.Log, "bunki-core: session %s: damaged lines skipped in its log: %d\n", id, r.skipped)
+			}
 		} else {
 			s.unreadable = true
 			s.history.unknown = true
@@ -250,7 +260,7 @@ func (m *manager) load(ctx context.Context) error {
 		wg.Go(func() {
 			unended := m.endLeft(ctx, s)
 			s.removed = false // or its log would take no line
-			if unended != "" {
+			if unended != "" && unended != WhyDamaged {
 				m.settle(s, unended)
 				return
 			}
@@ -260,9 +270,10 @@ func (m *manager) load(ctx context.Context) error {
 	}
 	wg.Wait()
 
-	// bunki was killed before niwa registered these, so there's no session.
+	// bunki was killed before niwa registered these, so there's no session. A
+	// damaged log may have lost the line that says there was one.
 	for id, s := range m.sessions {
-		if listed && s.removed && s.history.last == eventPrepared {
+		if listed && s.removed && s.history.last == eventPrepared && !s.history.damaged {
 			_ = m.Dir.Remove(logPath(id))
 			delete(m.sessions, id)
 			continue
@@ -293,11 +304,13 @@ func unlisted(err error) bool {
 // two processes off one conversation.
 func (m *manager) endLeft(ctx context.Context, s *session) string {
 	s.mu.Lock()
-	left, unknown := s.history.left, s.history.unknown
+	left, unknown, damaged := s.history.left, s.history.unknown, s.history.damaged
 	s.mu.Unlock()
 	// First, since niwa may have named one that the log couldn't.
 	ended := m.endOrphans(ctx, s.id, left)
 	switch {
+	case damaged && ended:
+		return WhyDamaged // a line that was skipped may have named another
 	case unknown:
 		return WhyUnknown
 	case !ended:
@@ -330,10 +343,15 @@ func (m *manager) endOrphans(ctx context.Context, id hostlib.SessionID, left []h
 // so. A log that can't be read comes before either.
 //
 // Having no log, or such a process with no log or after a logged stop, isn't
-// logged: the next open finds it again.
+// logged: the next open finds it again. Nor is anything about a damaged log, since
+// a stop would hide that where the session stood is lost.
 func (m *manager) settle(s *session, unended string) {
 	if s.unreadable {
 		return // a line added to it couldn't be read either
+	}
+	if s.history.damaged {
+		s.history.why = cmp.Or(unended, WhyDamaged)
+		return
 	}
 	last := s.history.last
 	switch {
@@ -1004,7 +1022,8 @@ func (s *session) resuming() bool {
 }
 
 func (m *manager) End(ctx context.Context, id hostlib.SessionID) error {
-	return m.locked(ctx, id, []State{Running, Stopped}, func(ctx context.Context, s *session) error {
+	states := []State{Running, Stopped}
+	end := func(ctx context.Context, s *session) error {
 		if s.unreadable {
 			// The ended line would go where no restart can read it.
 			return &hostlib.Refusal{Reason: ReasonLogUnreadable}
@@ -1012,7 +1031,7 @@ func (m *manager) End(ctx context.Context, id hostlib.SessionID) error {
 		p, err := s.running()
 		if err != nil {
 			// A session whose process may be alive isn't finished.
-			if err := m.idle(ctx, s); err != nil {
+			if err := m.idle(ctx, s, true); err != nil {
 				return err
 			}
 		}
@@ -1024,18 +1043,44 @@ func (m *manager) End(ctx context.Context, id hostlib.SessionID) error {
 			}
 		}
 		return m.record(s, entry{Event: eventEnded})
-	})
+	}
+	done, err := m.begin()
+	if err != nil {
+		return err
+	}
+	defer done()
+	if s, err := m.find(id); err == nil && s.folderLost() {
+		if err := s.only(states...); err != nil {
+			return err
+		}
+		ctx, cancel := m.until(ctx)
+		defer cancel()
+		return end(ctx, s)
+	}
+	return m.locked(ctx, id, states, end)
+}
+
+// folderLost reports whether the damage to a session's log took its folder with
+// it, with no hold to name it. There's no instance to lock then, and nothing but
+// bunki's own log for an end to change: a resume, the act the lock would keep it
+// from overlapping, is refused.
+func (s *session) folderLost() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.history.damaged && s.history.instance == ""
 }
 
 // idle refuses unless niwa still holds the session and it has no live process,
 // after one more try at ending one an earlier bunki left. Where niwa lists no
 // holds, only the process can be checked, and one whose id was never logged
-// counts as alive.
-func (m *manager) idle(ctx context.Context, s *session) error {
+// counts as alive. One that a damaged log may have lost counts only for a
+// resume, which could put two on one conversation: such a session could
+// otherwise never be ended.
+func (m *manager) idle(ctx context.Context, s *session, ending bool) error {
 	why := m.endLeft(ctx, s)
 	holds, err := m.Library.OwnHolds(ctx, m.copyID)
 	if unlisted(err) {
-		if why != "" {
+		if why != "" && !(ending && why == WhyDamaged) {
 			return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: why}
 		}
 		return nil
@@ -1050,7 +1095,8 @@ func (m *manager) idle(ctx context.Context, s *session) error {
 	if live := holds[i].Live; live != nil {
 		return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: fmt.Sprintf("process %d", live.PID)}
 	}
-	// WhyUnknown doesn't count here: niwa has just said nothing is alive.
+	// WhyUnknown and WhyDamaged don't count here: niwa has just said nothing is
+	// alive.
 	if why == WhyUnconfirmed {
 		return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: why}
 	}
@@ -1084,7 +1130,7 @@ func (m *manager) resume(ctx context.Context, s *session) error {
 	if err := m.ready(ctx); err != nil {
 		return err
 	}
-	if err := m.idle(ctx, s); err != nil {
+	if err := m.idle(ctx, s, false); err != nil {
 		return err
 	}
 	s.mu.Lock()
