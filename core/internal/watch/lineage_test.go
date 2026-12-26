@@ -51,11 +51,19 @@ func TestLineageFails(t *testing.T) {
 		t.Errorf("a failed lineage read marks the list: %+v", l)
 	}
 
-	// It waits its minute like one that worked.
-	_, before := c.niwa.counts("/one")
+	// It's tried again after a minute, and the one that worked isn't.
+	_, one := c.niwa.counts("/one")
+	_, two := c.niwa.counts("/two")
 	c.step(50*time.Second, false)
-	if _, after := c.niwa.counts("/one"); after != before {
-		t.Errorf("a failed lineage read ran %d more times within a minute", after-before)
+	if _, after := c.niwa.counts("/one"); after != one {
+		t.Errorf("a failed lineage read ran %d more times within a minute", after-one)
+	}
+	c.step(15*time.Second, false)
+	if _, after := c.niwa.counts("/one"); after != one+1 {
+		t.Errorf("a failed lineage read ran %d more times just after a minute, want 1", after-one)
+	}
+	if _, after := c.niwa.counts("/two"); after != two {
+		t.Errorf("a lineage read that worked ran %d more times", after-two)
 	}
 }
 

@@ -105,10 +105,12 @@ sessions load.
 
 It asks niwa for the sessions, and for which session started which, when
 something about them changes, whether or not a page is open. To notice that, it
-looks once a second at the folders niwa keeps its session records in and at
-Claude Code's status records. With no change it asks once a minute, and while a
-page is open it also asks each time the page refreshes its list, every 5
-seconds. When niwa fails to list the sessions, it's asked again 5 seconds later.
+looks once a second at the folders niwa keeps its session records in, at when the
+files that name niwa's workspaces and configure them last changed, and at Claude
+Code's status records. With no change it doesn't ask by itself, but while a page
+is open it asks each time the page refreshes its list, every 5 seconds. When niwa
+fails to list the sessions, it's asked again 5 seconds later, and while a
+workspace can't be read, once a minute.
 
 The same look tells it which sessions are working, waiting on you or done, also
 with no page open. A permission request you answered in the session's own terminal

@@ -856,10 +856,11 @@ func (s *Server) recentRead(ctx context.Context) *watch.Listing { return s.watch
 func (s *Server) lookupRead(ctx context.Context) *watch.Listing { return s.watch.Newest(ctx) }
 
 // Watch keeps the store right until ctx ends: it notices what changes about
-// the sessions niwa lists and runs niwa only then, or once a minute. Call it
-// once everything has been set.
+// the sessions niwa lists and runs niwa only then, or to try again what niwa
+// couldn't read. Call it once everything has been set.
 func (s *Server) Watch(ctx context.Context) {
 	s.watch.HarnessHome = s.starting.HarnessHome
+	s.watch.NiwaConfig = s.starting.NiwaConfig
 	if s.status.Mark != nil {
 		status := s.status
 		status.Own = s.own

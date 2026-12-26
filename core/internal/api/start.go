@@ -81,6 +81,9 @@ type Starting struct {
 	// Home is the person's home directory, the default parent of a new
 	// workspace's folder when niwa lists no workspace to take one from.
 	Home string
+	// NiwaConfig is niwa's own configuration, whose changes have the sessions
+	// listed again. It's empty when its place isn't known.
+	NiwaConfig string
 }
 
 // SetStarting lets the server start tasks. Without it, the page is told

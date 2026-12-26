@@ -175,6 +175,7 @@ func TestMarksWithTheListingHanging(t *testing.T) {
 	release := c.niwa.hold()
 	defer release()
 	lists, _ := c.niwa.counts("")
+	c.Sent()
 	c.until("another listing to hang", func() bool {
 		c.step(Tick, true)
 		n, _ := c.niwa.counts("")

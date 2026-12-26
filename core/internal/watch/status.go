@@ -15,6 +15,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
+	"github.com/tsukumogami/bunki/core/internal/waits"
 )
 
 // Status is how the Loop marks sessions and learns what bunki itself knows of
@@ -245,7 +246,33 @@ func (l *Loop) refresh() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.statuses, l.own = statuses, own
+	l.signStops()
 	l.publish()
+}
+
+// signStops has the sessions listed when one stopped in a way that only niwa can
+// tell all of. When its process ends, niwa may now count the session as gone. When
+// it stops working and niwa holds its mode, a person may have used it meanwhile. A
+// mark that's unknown for a while in between says neither. The Loop's lock is held.
+func (l *Loop) signStops() {
+	marked := map[string]string{}
+	for _, t := range l.known.tasks {
+		session := t.Session.SessionID
+		before, mark := l.marked[session], pagedata.MarkUnknown
+		if st, ok := l.statuses[t.Entry.ID]; ok && st.session == session {
+			mark = st.mark.Mark
+		}
+		if mark == pagedata.MarkUnknown {
+			mark = before
+		}
+		marked[session] = mark
+		ended := mark == pagedata.MarkNotRunning && (before == pagedata.MarkWorking || waits.Stopped(before))
+		stopped := waits.Stopped(mark) && before == pagedata.MarkWorking
+		if ended || stopped && t.Session.NiwaMode != "" {
+			l.list.signed = true
+		}
+	}
+	l.marked = marked
 }
 
 // readRecords reads the harness's status records, each only when it changed.

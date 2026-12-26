@@ -284,18 +284,43 @@ and answers bunki-core's lookups. At most one listing, and one lineage read per
 workspace, runs at a time; whoever needs one joins it.
 
 With no page open the loop still runs niwa, but only on a sign that it could
-answer differently, or a minute after the last run. Once a second it looks at
-`.niwa/sessions`, `.niwa-launch`, `.niwa-launch/session-state` and
-`.niwa-lineage` in each workspace (the last for the lineage alone), and at the
-harness's status records and the listed sessions' job state files: a record of a
-session niwa hasn't listed has one listing run, a job state that came, went or
-names the session differently another. A file dated up to 50 milliseconds
-(`clockLag`) before a run began counts as written after it, since Linux dates
-files by a clock that's a little behind; without that, a session's record could
-pass for one the listing had left out, and niwa wasn't asked again for a minute.
-It costs a record one more listing at most. A clock that jumped is a sign too. A run only a
-sign asks for starts 2 seconds or more after the last one ended; what bunki
-itself did and a make's end don't wait for that. The folder looks are one
+answer differently: while nothing changes it runs none, however long that lasts.
+So whatever bunki takes from niwa's answers needs a sign of its own, and a new use
+of them needs one looked at too. `TestNiwaOnSignsAlone` has a case for each. Once
+a second the loop looks at:
+
+- `.niwa/sessions`, `.niwa/watch` (sessions under review), `.niwa-launch`,
+  `.niwa-launch/session-state` and `.niwa-lineage` in each workspace, the last for
+  the lineage alone.
+- `.niwa/workspace.toml` in each workspace, which goes with the workspace's folder,
+  and niwa's own `config.toml`, which names the workspaces (`niwarun.ConfigFile`:
+  under `XDG_CONFIG_HOME`, else `~/.config`). Only their times are looked at. On
+  the first look one that's missing has no time, so the time of the folder it was
+  in stands for it.
+- The harness's status records and the listed sessions' job state files. A record
+  of a session niwa hasn't listed has one listing run, and so does a job state that
+  came, went or names the session differently. So does a session whose process ends,
+  since only niwa can tell that it's gone, and one that stops after working when
+  niwa holds its mode: when a person last used it, which its mode goes by, has no
+  file of its own bunki looks at.
+
+Two things have no sign. niwa counts another agent's session as ended once it has
+been idle for a day, but bunki shows those as Unknown whatever niwa says. And a
+folder niwa may no longer read, though its time can still be read, shows as out of
+date only after the next listing that something else runs.
+
+The clock runs niwa only to try again what couldn't be read. While a workspace is
+marked out of date, because niwa couldn't read it or bunki's own look hangs, or
+while the look at niwa's configuration hangs, the sessions are listed a minute
+after the last listing: giving a permission back moves no time. A lineage read that
+failed is tried again after a minute, or 2 seconds after it ended on a sign.
+
+A file dated up to 50 milliseconds (`clockLag`) before a run began counts as
+written after it, since Linux dates files by a clock that's a little behind;
+without that, a session's record could pass for one the listing had left out, and
+niwa wouldn't be asked again. It costs a record one more listing at most. A clock
+that jumped is a sign too. A run only a sign asks for starts 2 seconds or more after
+the last one ended; what bunki itself did and a make's end don't wait for that. The folder looks are one
 goroutine per place, since a look at a volume that doesn't answer never returns;
 after 10 seconds its workspace alone is marked out of date, or every one when
 it's the harness's folder. A link, or anything else that isn't the kind of file

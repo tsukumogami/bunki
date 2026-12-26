@@ -37,6 +37,8 @@ func idle(t testing.TB) (l *Loop, tick func()) {
 	n := &niwa{result: res, trees: map[string]int{}, links: map[string][]string{}, broken: map[string]bool{}}
 	l = New(Config{List: n.list, Store: store.New(), Now: func() time.Time { return at }})
 	l.HarnessHome = home
+	l.NiwaConfig = filepath.Join(t.TempDir(), "config")
+	file(t, l.NiwaConfig, "", old)
 	src := transcript.Source{Home: home}
 	l.Status = &Status{
 		Mark: marks.New(src).MarkRecords, LastLine: src.LastTurnLine, DialogTags: src.DialogTags,
@@ -73,8 +75,8 @@ func TestIdleCost(t *testing.T) {
 	if n := len(l.records); n != 50 {
 		t.Fatalf("the looks found %d records, want 50", n)
 	}
-	if n := len(l.places); n != 6 {
-		t.Fatalf("%d places are looked at, want the 5 workspaces and the harness's folder", n)
+	if n := len(l.places); n != 7 {
+		t.Fatalf("%d places are looked at, want the 5 workspaces, the harness's folder and niwa's configuration", n)
 	}
 	there := 0
 	for _, j := range l.places[harness].jobs {

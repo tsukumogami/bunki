@@ -523,7 +523,10 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 	// for the person to fill.
 	home, _ := os.UserHomeDir()
 	srv.WatchKoto(home, niwa.SearchPath)
-	srv.SetStarting(api.Starting{Niwa: niwa, Version: versions, HarnessHome: conv.Home, Home: home})
+	srv.SetStarting(api.Starting{
+		Niwa: niwa, Version: versions, HarnessHome: conv.Home, Home: home,
+		NiwaConfig: niwarun.ConfigFile(os.Getenv("XDG_CONFIG_HOME"), home),
+	})
 	d := &held.Deliverer{
 		Store: store,
 		Niwa:  niwa,
