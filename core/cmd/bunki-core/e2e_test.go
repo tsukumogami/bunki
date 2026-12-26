@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -676,17 +677,20 @@ func TestEndToEnd(t *testing.T) {
 	// v1`, each after one more needs read) and its mode (`session mode get
 	// <id>`), and takes and releases the session's presence lease (`session
 	// mode lease ...`), each from /. The feed it opens has bunki-core read the
-	// wait and the mode by itself, once each. Every call has niwa's environment and koto's local backend: no
-	// KOTO_SESSION_ variable of bunki-core's own reaches it.
+	// wait and the mode by itself, once each, and the needs and the step for as
+	// long as it's open. Every call has niwa's environment and koto's local
+	// backend: no KOTO_SESSION_ variable of bunki-core's own reaches it.
 	t.Run("koto calls", func(t *testing.T) {
 		calls, err := fixture.ReadCalls(l.KotoLog())
 		if err != nil {
 			t.Fatal(err)
 		}
 		needsWant := 1 + fixture.ScriptNeedsReads + fixture.ScriptWaitNeedsReads
-		waitsWant, modesWant := fixture.ScriptWaitReads+fixture.ScriptFeedReads, fixture.ScriptModeReads+fixture.ScriptFeedReads
-		if want := 4 + needsWant + waitsWant + fixture.ScriptRaiserReads + modesWant + 2; len(calls) != want {
-			t.Fatalf("koto was called %d times, want %d (the steps subtest's read and the script's, each refused and listed again, %d needs reads, the script's %d wait, %d raiser and %d mode reads, and its one lease take and release): %+v", len(calls), want, needsWant, waitsWant, fixture.ScriptRaiserReads, modesWant, calls)
+		// The feed is the last thing that has koto run. Up to it the calls are
+		// counted one by one.
+		want := 4 + needsWant + fixture.ScriptWaitReads + fixture.ScriptRaiserReads + fixture.ScriptModeReads + 2
+		if len(calls) < want {
+			t.Fatalf("koto was called %d times, want %d before the feed (the steps subtest's read and the script's, each refused and listed again, %d needs reads, the script's %d wait, %d raiser and %d mode reads, and its one lease take and release): %+v", len(calls), want, needsWant, fixture.ScriptWaitReads, fixture.ScriptRaiserReads, fixture.ScriptModeReads, calls)
 		}
 		stepsArgs := []string{"session", "list", "--steps", "--execution-dir", l.Instance}
 		plainArgs := []string{"session", "list", "--execution-dir", l.Instance}
@@ -699,8 +703,12 @@ func TestEndToEnd(t *testing.T) {
 			"lease":   fixture.LeaseArgs(l.Workspace),
 			"release": fixture.ReleaseArgs(l.Workspace),
 		}
-		rootReads := map[string]int{}
+		rootReads, feedReads := map[string]int{}, map[string]int{}
 		for i, c := range calls {
+			reads := rootReads
+			if i >= want {
+				reads = feedReads
+			}
 			root := ""
 			for kind, args := range fromRoot {
 				if slices.Equal(c.Args, args) {
@@ -712,10 +720,17 @@ func TestEndToEnd(t *testing.T) {
 				if c.Dir != "/" {
 					t.Errorf("koto's %s run ran in %s, want /", root, c.Dir)
 				}
-				rootReads[root]++
+				reads[root]++
 			case slices.Equal(c.Args, stepsArgs):
+				reads["steps"]++
 			case slices.Equal(c.Args, plainArgs):
-				if i == 0 || !slices.Equal(calls[i-1].Args, stepsArgs) || calls[i-1].Dir != c.Dir {
+				// For the feed koto runs at once for reads of other kinds, which
+				// may come between.
+				last := i - 1
+				for i >= want && last >= want && slices.ContainsFunc(slices.Collect(maps.Values(fromRoot)), func(args []string) bool { return slices.Equal(args, calls[last].Args) }) {
+					last--
+				}
+				if last < 0 || !slices.Equal(calls[last].Args, stepsArgs) || calls[last].Dir != c.Dir {
 					t.Errorf("koto call %d is the plain listing without a steps listing of %s right before it", i, c.Dir)
 				}
 			default:
@@ -750,9 +765,19 @@ func TestEndToEnd(t *testing.T) {
 				t.Error("koto didn't get KOTO_SESSION_BACKEND")
 			}
 		}
-		for kind, want := range map[string]int{"needs": needsWant, "wait": waitsWant, "raiser": fixture.ScriptRaiserReads, "mode": modesWant, "lease": 1, "release": 1} {
+		for kind, want := range map[string]int{"steps": 2, "needs": needsWant, "wait": fixture.ScriptWaitReads, "raiser": fixture.ScriptRaiserReads, "mode": fixture.ScriptModeReads, "lease": 1, "release": 1} {
 			if rootReads[kind] != want {
 				t.Errorf("koto's %s run ran %d times, want %d", kind, rootReads[kind], want)
+			}
+		}
+		for kind, want := range map[string]int{"wait": fixture.ScriptFeedReads, "raiser": 0, "mode": fixture.ScriptFeedReads, "lease": 0, "release": 0} {
+			if feedReads[kind] != want {
+				t.Errorf("for the feed, koto's %s run ran %d times, want %d", kind, feedReads[kind], want)
+			}
+		}
+		for _, kind := range []string{"needs", "steps"} {
+			if n := feedReads[kind]; n < 1 || n > fixture.ScriptFeedCycles {
+				t.Errorf("for the feed, koto's %s run ran %d times, want 1 to %d", kind, n, fixture.ScriptFeedCycles)
 			}
 		}
 		t.Logf("koto was called %d times: `session list --steps --execution-dir <instance>` then `session list --execution-dir <instance>` from the instance, and `decisions open ... --format v1`, `wait show --harness-session <id> --format v1`, `wait show <name> --format v1`, `session mode get <id>` and `session mode lease ...` from /", len(calls))

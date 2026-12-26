@@ -359,13 +359,15 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 	if err := removeSessions(l, c, logf); err != nil {
 		return err
 	}
+	// Before the feed, for which koto runs by the clock and at once for more than
+	// one read.
+	if err := checkKotoCalls(l); err != nil {
+		return err
+	}
 	if err := feedRoundTrip(l, c, id, logf); err != nil {
 		return err
 	}
-	if err := checkScriptCalls(l); err != nil {
-		return err
-	}
-	return checkKotoCalls(l)
+	return checkScriptCalls(l)
 }
 
 // readSteps reads task id's workflow step and fails unless it's the one
@@ -758,17 +760,27 @@ func ScriptWaits(l Layout, c Client, id string, logf func(format string, args ..
 	return SetMode(l.KotoDir, NeedsReply{})
 }
 
-// ScriptFeedReads is how many wait reads, and how many mode reads,
-// feedRoundTrip has bunki-core make.
-const ScriptFeedReads = 1
+const (
+	// ScriptFeedReads is how many wait reads, and how many mode reads,
+	// feedRoundTrip has bunki-core make.
+	ScriptFeedReads = 1
 
-// FeedLimit is how long the script waits for a feed to say all it should.
-const FeedLimit = 20 * time.Second
+	// ScriptFeedCycles is how many needs reads and how many steps reads it has
+	// bunki-core make at most, and it's one of each at least: both are read again
+	// every 5 seconds for as long as the feed is open, FeedLimit at most, and the
+	// needs once more for a stop.
+	ScriptFeedCycles = int(FeedLimit/(5*time.Second)) + 2
+
+	// FeedLimit is how long the script waits for a feed to say all it should.
+	FeedLimit = 20 * time.Second
+)
 
 // feedRoundTrip opens a feed for a window that has the fixture task id open and
-// reads on until its lines brought the conversation, and that koto counts the
-// session as interactive and holds no wait of it: ScriptFeedReads reads of
-// each. It names the window's interest again on the way, and then leaves.
+// reads on until its lines brought the conversation, the needs and the step, and
+// that koto counts the session as interactive and holds no wait of it:
+// ScriptFeedReads reads of each of these two. It names the window's interest again
+// on the way. Then it closes the window, so that nothing more is read for it, and
+// leaves.
 func feedRoundTrip(l Layout, c Client, id string, logf func(format string, args ...any)) error {
 	if err := SetWait(l.KotoDir, NeedsReply{Stdout: NoWait("anchor-" + SessionID)}); err != nil {
 		return err
@@ -780,8 +792,8 @@ func feedRoundTrip(l Layout, c Client, id string, logf func(format string, args 
 	if err != nil {
 		return err
 	}
-	send := func(ctx context.Context, method, path string) (*http.Response, error) {
-		req, err := http.NewRequestWithContext(ctx, method, c.Base+path, bytes.NewReader(windows))
+	send := func(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, method, c.Base+path, bytes.NewReader(body))
 		if err != nil {
 			return nil, err
 		}
@@ -791,7 +803,7 @@ func feedRoundTrip(l Layout, c Client, id string, logf func(format string, args 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), FeedLimit)
 	defer cancel()
-	resp, err := send(ctx, "POST", "api/feed")
+	resp, err := send(ctx, "POST", "api/feed", windows)
 	if err != nil {
 		return err
 	}
@@ -799,11 +811,30 @@ func feedRoundTrip(l Layout, c Client, id string, logf func(format string, args 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("a feed answered %s", resp.Status)
 	}
+	feed := ""
+	tell := func(windows []byte) error {
+		answer, err := send(ctx, "PUT", "api/feed/"+feed+"/interest", windows)
+		if err != nil {
+			return err
+		}
+		answer.Body.Close()
+		if answer.StatusCode != http.StatusNoContent {
+			return fmt.Errorf("the feed's interest answered %s", answer.Status)
+		}
+		return nil
+	}
+	status := func(put json.RawMessage) (string, error) {
+		var e struct {
+			Status string `json:"status"`
+		}
+		return e.Status, json.Unmarshal(put, &e)
+	}
 	var talk, wait, mode bool
-	for lines := bufio.NewReader(resp.Body); !talk || !wait || !mode; {
+	needs, steps := "", ""
+	for lines := bufio.NewReader(resp.Body); !talk || !wait || !mode || needs != pagedata.NeedsOK || steps != pagedata.StepsRunning; {
 		text, err := lines.ReadBytes('\n')
 		if err != nil {
-			return fmt.Errorf("the feed ended (%w) with the conversation %t, the wait %t and the mode %t", err, talk, wait, mode)
+			return fmt.Errorf("the feed ended (%w) with the conversation %t, the wait %t, the mode %t, the needs %q and the steps %q", err, talk, wait, mode, needs, steps)
 		}
 		var line struct {
 			Kind  string                     `json:"kind"`
@@ -817,16 +848,19 @@ func feedRoundTrip(l Layout, c Client, id string, logf func(format string, args 
 			return fmt.Errorf("the feed's line %.200s: %w", text, err)
 		}
 		if line.Kind == "hello" {
-			answer, err := send(ctx, "PUT", "api/feed/"+line.Feed+"/interest")
-			if err != nil {
+			feed = line.Feed
+			if err := tell(windows); err != nil {
 				return err
-			}
-			answer.Body.Close()
-			if answer.StatusCode != http.StatusNoContent {
-				return fmt.Errorf("the feed's interest answered %s", answer.Status)
 			}
 		}
 		talk = talk || len(line.Talks["talk/"+id].Items) > 0
+		for key, into := range map[string]*string{"needs/" + id: &needs, "steps/" + id: &steps} {
+			if put, ok := line.Put[key]; ok {
+				if *into, err = status(put); err != nil {
+					return err
+				}
+			}
+		}
 		if put, ok := line.Put["session/"+id]; ok {
 			var s struct {
 				Wait *pagedata.WaitDoc `json:"wait_answer"`
@@ -839,7 +873,10 @@ func feedRoundTrip(l Layout, c Client, id string, logf func(format string, args 
 			mode = s.Mode != nil && s.Mode.Status == pagedata.ModeInteractive
 		}
 	}
-	logf("followed the task through a feed: its conversation, its wait and its mode came")
+	logf("followed the task through a feed: its conversation, wait, mode, needs and step came")
+	if err := tell([]byte(`{"windows":[]}`)); err != nil {
+		return err
+	}
 	if err := SetWait(l.KotoDir, NeedsReply{}); err != nil {
 		return err
 	}

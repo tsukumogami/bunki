@@ -363,8 +363,8 @@ func TestActsBesideFeeds(t *testing.T) {
 	}
 }
 
-// What koto says of a session a window shows is on the feed, and the watch loop
-// knows of bunki's leases: once one has run out, the mode is read again. main.go
+// What koto says of a session a window shows is on the feed, its needs, who raised
+// them and its workflow's step included, and the watch loop knows of bunki's leases: once one has run out, the mode is read again. main.go
 // gives the loop both.
 func TestFeedKotoWiring(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
@@ -375,6 +375,9 @@ func TestFeedKotoWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := fixture.SetWait(l.KotoDir, fixture.NeedsReply{Stdout: fixture.NoWait("anchor-" + fixture.SessionID)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.SetNeeds(l.KotoDir, fixture.NeedsReply{Stdout: fixture.NeedsRaisedBy("anchor-"+fixture.SessionID, "report-check")}); err != nil {
 		t.Fatal(err)
 	}
 	launched := fixture.LaunchedAuto(time.Now())
@@ -391,6 +394,30 @@ func TestFeedKotoWiring(t *testing.T) {
 	})
 	if got := r.session(id); got.WaitAnswer.Status != pagedata.WaitOK || got.ModeAnswer.Status != pagedata.ModeNotInteractive {
 		t.Fatalf("the feed has the wait %+v and the mode %+v", got.WaitAnswer, got.ModeAnswer)
+	}
+	var needs store.Needs
+	var steps store.Steps
+	var raised store.Raiser
+	r.until("the needs, who raised them and the step", func(feedLineOf) bool {
+		for key, into := range map[string]any{"needs/" + id: &needs, "steps/" + id: &steps, "raiser/" + id + "/report-check": &raised} {
+			b, ok := r.put[key]
+			if !ok {
+				return false
+			}
+			if err := json.Unmarshal(b, into); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return needs.Status == pagedata.NeedsOK
+	})
+	if len(needs.Needs) != 1 || needs.Needs[0].RaisedAt == "" || needs.Needs[0].RaisedBy.Name != "report-check" {
+		t.Errorf("the feed has the needs %+v, want the one report-check raised, with its time", needs)
+	}
+	if strings.Contains(string(r.put["needs/"+id]), "age") {
+		t.Errorf("the feed's needs hold an age: %s", r.put["needs/"+id])
+	}
+	if steps.Status != pagedata.StepsRunning || raised.Wait.Status == "" {
+		t.Errorf("the feed has the steps %+v and the raiser's wait %+v", steps, raised.Wait)
 	}
 
 	// koto grants a lease that ends soon, and nothing renews or releases it. No
@@ -455,7 +482,7 @@ func TestFeedSchema(t *testing.T) {
 			Sent: []store.Sent{{ID: "s", Text: text, State: store.SentTaken, Sentence: "s", SentAt: at}},
 			Items: []store.TalkItem{{At: &start, Item: pagedata.Item{ID: "i", Kind: pagedata.KindBurst, Time: at, Text: text, Request: &armed, Calls: 2,
 				Tools: []string{"Bash"}, Tool: "Bash", Outcome: pagedata.Outcomes[0], Reason: pagedata.RefusalReasons[0]}}}},
-		store.NeedsKey("x"): store.Needs{Status: pagedata.NeedsOK, Unread: true, FamilyUnread: true, ReadFailed: true, Needs: []store.Need{
+		store.NeedsKey("x"): store.Needs{Status: pagedata.NeedsOK, Unread: true, FamilyUnread: true, ReadFailed: true, Slow: true, Needs: []store.Need{
 			{Identity: need, NeedKind: "ask", Text: text, Shortened: true, FullText: "xx", NotifyText: text, RaisedAt: at, RaisedBy: store.NeedRaiser{Name: "x", ID: "x"},
 				Choices: []pagedata.Choice{{Label: "l", LabelShortened: true, LabelFullText: "ll", Meaning: "m", MeaningShortened: true, MeaningFullText: "mm"}}}}},
 		store.RaiserKey("x", "some/raiser"): store.Raiser{Wait: wait},
@@ -468,7 +495,7 @@ func TestFeedSchema(t *testing.T) {
 		store.ListKey:         store.List{Sessions: []string{}, Mode: "listing", Problems: []pagedata.Problem{}, StaleWorkspaces: []store.StaleWorkspace{}},
 		store.SessionKey("x"): store.Session{ID: "x", Mark: pagedata.MarkUnknown, WorkspaceRoot: "/ws"},
 		store.TalkKey("x"):    store.Talk{Status: pagedata.StatusNothingRecorded},
-		store.NeedsKey("x"):   store.Needs{Status: "reading", Needs: []store.Need{}},
+		store.NeedsKey("x"):   store.Needs{Status: store.NeedsReading, Needs: []store.Need{}},
 		store.RaiserKey("x", "some/raiser"): store.Raiser{
 			Wait: pagedata.WaitDoc{Status: pagedata.WaitUpdateKoto}},
 		store.StepsKey("x"):     store.Steps{Status: pagedata.StepsNone},
@@ -550,5 +577,27 @@ func TestFeedSchema(t *testing.T) {
 		if check(fault) == nil {
 			t.Errorf("the schema takes %s", name)
 		}
+	}
+
+	// A need says when it was raised, and never how old it is.
+	needs := func(change func(need doc)) error {
+		var v doc
+		if err := json.Unmarshal(mustJSON(t, full[store.NeedsKey("x")]), &v); err != nil {
+			t.Fatal(err)
+		}
+		change(v["needs"].([]any)[0].(doc))
+		return check(put("needs/x", v))
+	}
+	if err := needs(func(doc) {}); err != nil {
+		t.Fatalf("the faults below start from a need the schema doesn't take: %v", err)
+	}
+	if needs(func(need doc) { need["age_seconds"] = 95 }) == nil {
+		t.Error("the schema takes a need with an age")
+	}
+	if needs(func(need doc) { delete(need, "raised_at") }) == nil {
+		t.Error("the schema takes a need without the time it was raised")
+	}
+	if needs(func(need doc) { need["raised_at"] = "yesterday" }) == nil {
+		t.Error("the schema takes a need raised yesterday")
 	}
 }

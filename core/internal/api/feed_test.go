@@ -862,8 +862,7 @@ func TestStalledReader(t *testing.T) {
 	f = quiet(t)
 	log.SetOutput(f.logged)
 	defer log.SetOutput(os.Stderr)
-	const stall = 2 * time.Second
-	f.srv.feeds.stall = stall
+	const stall = 5 * time.Second // Nothing here sets it: it's what a feed is served with.
 	f.session("x", "/ws", "one")
 	other = f.feed(`[{"workspace":"/ws"}]`)
 	other.commit("the first commit")
@@ -894,7 +893,7 @@ func TestStalledReader(t *testing.T) {
 		if err != nil {
 			t.Fatalf("a slow reader's feed ended after %d bytes and %s: %v", read, time.Since(began), err)
 		}
-		time.Sleep(100 * time.Millisecond) // This is what makes it slow.
+		time.Sleep(200 * time.Millisecond) // This is what makes it slow.
 	}
 	if took := time.Since(began); took < stall {
 		t.Errorf("the slow reader took %s, too little to tell anything", took)

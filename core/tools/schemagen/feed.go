@@ -106,8 +106,7 @@ func init() {
 		"Sent.state":   {"enum": []string{store.SentOnItsWay, store.SentTaken, store.SentRefused, store.SentUnknown}, "type": "string"},
 		"Sent.sent_at": at,
 
-		// A tree whose needs are being read for the first time is "reading".
-		"Needs.status":   {"enum": append(slices.Clone(pagedata.NeedsStatuses), "reading"), "type": "string"},
+		"Needs.status":   {"enum": append(slices.Clone(pagedata.NeedsStatuses), store.NeedsReading), "type": "string"},
 		"Need.need_kind": overrides["Need.need_kind"],
 		"Need.identity":  overrides["Need.identity"],
 		"Need.raised_at": at,
