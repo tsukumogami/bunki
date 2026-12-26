@@ -735,6 +735,30 @@ func TestARefusalJoinsTheReturnedMessage(t *testing.T) {
 	}
 }
 
+// A returned message whose refusal left it open whether it arrived keeps that
+// reason when a later refusal joins it: its text is still among what the
+// person may send again.
+func TestARefusalJoinsACopyRefusal(t *testing.T) {
+	for _, word := range []string{"copy-left", "copy-started", "copy-kept"} {
+		d, _ := openDir(t)
+		s := newStore(t, d, &clock{})
+		for _, step := range []struct{ text, reason string }{{"heron", word}, {"egret", "launch-config"}} {
+			if _, err := s.Hold(task1, step.text); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := s.begin("d1"); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.finish("d1", niwarun.Answer{Outcome: niwarun.Refused, Reason: step.reason, Detail: "about " + step.text}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := s.Both()["d1"].Returned; got.Text != "heron\n\negret" || got.Reason != word || got.Detail != "about heron" {
+			t.Errorf("%+v, want both texts for %s, with its own detail", got, word)
+		}
+	}
+}
+
 func TestHandBackRefusesBadTasks(t *testing.T) {
 	d, _ := openDir(t)
 	s := newStore(t, d, &clock{})
