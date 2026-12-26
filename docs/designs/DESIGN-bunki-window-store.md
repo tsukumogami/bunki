@@ -1124,6 +1124,8 @@ show. Nothing is written to disk that isn't today.
 `POST /api/refresh`, which runs a listing and a lineage read for a workspace
 and reads the open session's wait again, for the Refresh control. It's a sign
 for the failed wait and mode reads of the sessions that window shows as well.
+Its body names the workspace and, when the window has one open, the session. The
+answer is 204 at once, and what it finds comes over the feed.
 
 - All three need the credential and the page's exact origin, like every request
   that changes something.
@@ -1132,6 +1134,8 @@ for the failed wait and mode reads of the sessions that window shows as well.
   and so is a session it doesn't list, unless the record still holds its
   conversation. At most 32 different conversations are open over all feeds, and
   one more reads as busy until a place is free, when it's read with no click.
+  Its entry has the status `unreadable` and says that too many conversations are
+  open, so the page needs no status of its own for it.
 - Conversations are read two at a time, as now, each once however many windows
   show it. Earlier messages share the two, and closing messages wait behind
   open conversations. A start the record has no window at gets the latest
