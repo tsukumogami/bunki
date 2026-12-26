@@ -285,6 +285,63 @@ func TestAGoneSessionGoesByItsOwnWorkspace(t *testing.T) {
 	}
 }
 
+// When a folder above a workspace can't be searched, niwa can't follow a link to
+// it and names it by the path it was registered with, which isn't the one its
+// sessions were listed under. A session whose workspace the listing doesn't name
+// may so be in any unread one: it stays known, and one that's gone isn't said to
+// be. Once the listing names its workspace again, that's the only one it goes by.
+func TestASessionWhoseWorkspaceIsNamedAnotherWay(t *testing.T) {
+	ctx := context.Background()
+	c := newClocked(t, listed("/real:a", "/real:b", "/two:c"))
+	c.List(ctx)
+	c.RemovalEnded("d-b", niwarun.Removed)
+	unread := listed("/two:c")
+	unread.Workspaces = append(unread.Workspaces, tasks.Workspace{Root: "/link", State: tasks.WorkspaceRootUnreadable})
+	c.niwa.set(func() { c.niwa.result = unread })
+	for range 2 {
+		c.List(ctx)
+		c.wantSessions("with its workspace named another way", "d-a", "d-c")
+		if _, found := c.ForAct(ctx, "d-a"); found != Listed {
+			t.Errorf("an act on a session listed before finds it %v, want still listed", found)
+		}
+		if _, found := c.ForAct(ctx, "d-b"); found != WorkspaceUnread {
+			t.Errorf("an act on a session that's gone finds it %v, want a workspace unread", found)
+		}
+		if _, found := c.BySession(ctx, "s-b"); found != WorkspaceUnread {
+			t.Errorf("a permission request of a session that's gone finds it %v, want a workspace unread", found)
+		}
+	}
+	elsewhere := listed("/real:", "/two:c")
+	elsewhere.Workspaces = append(elsewhere.Workspaces, tasks.Workspace{Root: "/three", State: tasks.WorkspaceRootUnreadable})
+	c.niwa.set(func() { c.niwa.result = elsewhere })
+	c.List(ctx)
+	c.wantSessions("with its workspace read and another unread", "d-c")
+	for _, id := range []string{"d-a", "d-b"} {
+		if _, found := c.ForAct(ctx, id); found != NotListed {
+			t.Errorf("with its workspace read, an act on %s finds it %v, want not listed", id, found)
+		}
+	}
+}
+
+// A workspace niwa has dropped can't be told from one it names another way while
+// any can't be read, so its sessions stay until all are read.
+func TestSessionsOfADroppedWorkspaceGoOnceAllAreRead(t *testing.T) {
+	ctx := context.Background()
+	c := newClocked(t, listed("/dropped:a", "/two:c"))
+	c.List(ctx)
+	unread := listed("/two:c")
+	unread.Workspaces = append(unread.Workspaces, tasks.Workspace{Root: "/three", State: tasks.WorkspaceMidRefresh})
+	c.niwa.set(func() { c.niwa.result = unread })
+	c.List(ctx)
+	c.wantSessions("with another workspace unread", "d-a", "d-c")
+	c.niwa.set(func() { c.niwa.result = listed("/two:c", "/three:") })
+	c.List(ctx)
+	c.wantSessions("once every workspace is read", "d-c")
+	if _, found := c.ForAct(ctx, "d-a"); found != NotListed {
+		t.Errorf("once every workspace is read, an act on it finds it %v, want not listed", found)
+	}
+}
+
 // A workspace named with --workspace-root that bunki-core can't use counts as
 // one bunki is held to while niwa says it can't read it either: its .niwa folder
 // is set aside in a refresh, or the folder can't be searched. A named folder niwa

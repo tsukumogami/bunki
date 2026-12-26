@@ -341,7 +341,7 @@ Who looks a session up decides how long it may wait:
   niwa lists the session with another id.
   What a request gets when the session isn't found (`findToAct` in
   `core/internal/api/api.go`): 404 only when a listing read every workspace
-  bunki-core lists and the session isn't in it, and 503 with the reason
+  the session may be in and the session isn't in it, and 503 with the reason
   `sessions-unreadable` when that listing failed or took too long, the request
   ended before it answered, or it couldn't read one of those workspaces
   (`WorkspaceUnread` in `core/internal/watch/listing.go`): the session may be
@@ -349,7 +349,12 @@ Who looks a session up decides how long it may wait:
   session's own workspace counts (`homeByID`, `homeBySession`): one that was
   removed, or that niwa stopped listing, gets the 503 while its workspace can't
   be read, since only a listing that reads it tells the two apart, and 404
-  whatever becomes of the others. For one it never listed, any of them counts,
+  whatever becomes of the others. When the listing doesn't name that workspace
+  at all, any unread one counts: niwa gives the path a workspace was registered
+  with while it can't follow that to the folder, and lists sessions by the
+  folder. Such a session stays in the list too (`withUnread`), and so do those of
+  a workspace niwa dropped, until every workspace bunki-core lists is read. For one
+  it never listed, any of them counts,
   so an unknown id gets the 503 for as long as one stays unread. An unread
   workspace outside the ones named with `--workspace-root` doesn't count. One
   that's named does though bunki-core can't use its folder, as long as niwa

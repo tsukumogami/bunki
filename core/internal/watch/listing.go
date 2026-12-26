@@ -28,12 +28,20 @@ type Listing struct {
 
 // mayLack reports whether a session that isn't in the listing may still be
 // there: niwa's list wasn't read, or niwa couldn't read its workspace. home is
-// that workspace, "" when bunki never listed the session: it may then be in any
-// the listing was held to. A workspace outside those doesn't count, since bunki
-// never lists its sessions.
+// that workspace, "" when bunki never listed the session.
 func (l *Listing) mayLack(home string) bool {
-	return l.Result.Unread || slices.ContainsFunc(l.Result.Workspaces, func(w tasks.Workspace) bool {
-		return w.Unread() && (home == "" || w.Root == home) && (!l.Roots.Named || l.Roots.Includes(w.Root))
+	return l.Result.Unread || l.unread(home)
+}
+
+// unread reports whether niwa couldn't read the workspace at home. When the
+// listing doesn't name home, that may be any it couldn't read: niwa names a
+// workspace by the path it was registered with while it can't follow that to the
+// folder. A workspace outside the ones the listing was held to doesn't count,
+// since bunki never lists its sessions.
+func (l *Listing) unread(home string) bool {
+	named := slices.ContainsFunc(l.Result.Workspaces, func(w tasks.Workspace) bool { return w.Root == home })
+	return slices.ContainsFunc(l.Result.Workspaces, func(w tasks.Workspace) bool {
+		return w.Unread() && (!named || w.Root == home) && (!l.Roots.Named || l.Roots.Includes(w.Root))
 	})
 }
 
@@ -222,7 +230,7 @@ func (l *Loop) tookList(cur *run[Listing]) {
 	if result.Mode == tasks.ModeListing {
 		k.named, k.naming = result.Workspaces, true
 	}
-	shown, kept := l.withUnread(*result)
+	shown, kept := l.withUnread(cur.answer)
 	for id, act := range k.unsure {
 		if act <= cur.began && !kept[id] {
 			delete(k.unsure, id)
@@ -244,10 +252,11 @@ func (l *Loop) tookList(cur *run[Listing]) {
 }
 
 // withUnread is a listing with the sessions of the workspaces niwa couldn't
-// read put back as they were last listed, and the ids of those. The Loop's lock
-// is held.
-func (l *Loop) withUnread(result tasks.SourceResult) (tasks.SourceResult, map[string]bool) {
-	k := &l.known
+// read put back as they were last listed, and the ids of those. A session whose
+// workspace the listing doesn't name is put back too while it may be one of those
+// (unread). The Loop's lock is held.
+func (l *Loop) withUnread(got Listing) (tasks.SourceResult, map[string]bool) {
+	k, result := &l.known, got.Result
 	unread := map[string]since{}
 	note := func(root, reason string) {
 		if _, noted := unread[root]; noted {
@@ -278,7 +287,7 @@ func (l *Loop) withUnread(result tasks.SourceResult) (tasks.SourceResult, map[st
 		listed[s.ID()] = true
 	}
 	for _, s := range k.result.Sessions {
-		if _, ok := unread[s.WorkspaceRoot]; ok && !listed[s.ID()] {
+		if _, ok := unread[s.WorkspaceRoot]; (ok || got.unread(s.WorkspaceRoot)) && !listed[s.ID()] {
 			result.Sessions = append(result.Sessions, s)
 			kept[s.ID()] = true
 		}
