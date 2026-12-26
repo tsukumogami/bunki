@@ -191,7 +191,8 @@ type stop struct {
 	renewing, renewals int
 }
 
-// reading is what the Loop knows of one stopped session's reads of one kind.
+// reading is what the Loop knows of the reads of one kind for one stopped
+// session, or of a raiser's wait.
 type reading struct {
 	// due is set when a read is owed, and first when it goes before those that
 	// only fill in.
@@ -225,8 +226,8 @@ type kotoRun struct {
 	again bool
 }
 
-// SetKoto has the Loop read waits and modes through k for the sessions Show
-// names. Call it before Run.
+// SetKoto has the Loop read waits, modes, needs and steps through k for what Show
+// says the windows show. Call it before Run.
 func (l *Loop) SetKoto(k Koto) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

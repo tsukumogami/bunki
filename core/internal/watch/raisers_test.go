@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -269,6 +270,69 @@ func TestRaiserFails(t *testing.T) {
 	c.goes(14 * time.Second)
 	c.wantRaiser("with a read that hangs", "d-a", "report-check", pagedata.WaitUnreadable)
 	c.koto.set(func() { c.koto.gates[waitRead] = nil })
+}
+
+// While koto's folder hangs a raiser's wait can't be read, as a stop's can't, and
+// the answer it had is back once the folder is.
+func TestRaiserWithKotosFolderHanging(t *testing.T) {
+	c := newNeeding(t, "/ws:a")
+	c.tell("s-a", asks(need("report-check", 1, "one", 0)))
+	c.koto.wait["report-check"] = waiting("report-check")
+	c.working("/ws", "s-a")
+	c.goes(3 * time.Second)
+	release := sync.OnceFunc(hangAt(c.clocked, c.dir))
+	defer release()
+	c.stepWith("koto's folder", 8*time.Second)
+	c.wantRaiser("inside 10 seconds", "d-a", "report-check", "1")
+	c.stepWith("koto's folder", 5*time.Second)
+	c.wantRaiser("after 10 seconds", "d-a", "report-check", pagedata.WaitUnreadable)
+	release()
+	c.goes(3 * time.Second)
+	c.wantRaiser("with the folder back", "d-a", "report-check", "1")
+}
+
+// A raiser's read goes after those of stopped sessions, one that only fills in
+// what a window newly shows too, when both are owed at once.
+func TestRaisersGoAfterStops(t *testing.T) {
+	c := newNeeding(t, "/ws:a", "/other:b")
+	names := []string{"report-check", "another-check"}
+	c.tell("s-a", asks(need(names[0], 1, "one", 0), need(names[1], 1, "two", 0)))
+	c.says(1, "s-a", busyRecord)
+	c.says(2, "s-b", questionRecord)
+	c.jump(time.Minute)
+	c.shows("/ws")
+	c.goes(5 * time.Second)
+	for _, name := range names {
+		c.wantByName("at first", name, 1)
+		c.file(logOf(name), "moved")
+	}
+	owed := func() (n int) {
+		c.Loop.mu.Lock()
+		defer c.Loop.mu.Unlock()
+		for _, r := range c.Loop.koto.raisers {
+			if r.wait.due {
+				n++
+			}
+		}
+		return n
+	}
+	for range 2 * lookEvery {
+		if owed() == 0 {
+			c.goes(Tick)
+		}
+	}
+	if n := owed(); n != 2 {
+		t.Fatalf("%d raisers are owed a read, want 2", n)
+	}
+	defer c.koto.hold(waitRead)()
+	c.shows("/ws", "/other")
+	c.goes(Tick)
+	if n := c.reads(waitRead, "s-b"); n != 1 {
+		t.Errorf("the stopped session was read %d times, want once", n)
+	}
+	if n := c.reads(waitRead, names[0]) + c.reads(waitRead, names[1]); n != 3 {
+		t.Errorf("the raisers were read %d times, want 3: only one slot was left", n)
+	}
 }
 
 // A koto too old to read a wait by name says so in the raiser's entry, and is

@@ -13,8 +13,10 @@
 // The Loop's lock is held for as long as it takes to compare and commit what's
 // in memory, never while a file is looked at, niwa or koto runs or a session is
 // marked.
-// Only the store's lock and the run counter's are taken under it, and neither
-// takes another.
+// Only three locks are taken under it, and none of them takes another: the
+// store's, the run counter's and that of the reads shared with the page's routes,
+// which is taken to ask for a read of needs or steps and to take an ask back.
+// Those reads tell the Loop of an answer with their own lock free.
 package watch
 
 import (
