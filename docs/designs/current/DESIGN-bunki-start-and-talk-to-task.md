@@ -550,13 +550,20 @@ niwa's version is checked once per start by running
 `niwa.refusal/v1` document whose reason isn't `usage` means v0.49.0 or later;
 v0.48.2 answers `usage` because its `sessions` takes no arguments.
 
+That probe is replaced (tsukumogami/bunki#370): bunki now needs niwa v0.71.0,
+which no refusal tells from the versions before it, so `Probe` runs
+`niwa --version` from the filesystem root and compares the number, and a
+removal takes a new reading first. `docs/notes/core-sessions.md` has the
+current rule.
+
 #### Alternatives Considered
 
 - **Deciding the platform data directory or a login-shell lookup here.**
   Rejected: owned by the desktop package feature's design.
 - **Computing paths at each use site.** Rejected: adopting that design's
   answer would become a change across packages.
-- **Parsing `niwa version`.** Rejected: that's matching on wording.
+- **Parsing `niwa version`.** Rejected: that's matching on wording. Taken
+  since, for the reason above; only the number is read.
 
 ### Decision 7: How the page learns about changes
 
