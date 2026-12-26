@@ -19,7 +19,8 @@ import (
 // Each has an ApplyAnswer and an AnswerQuestion, and the page is told
 // applied: true when they give "". From Requests that means the hook took the
 // answer. From Hosted it means the reply is queued to the session's process,
-// not that the process has read it.
+// not that the process has read it. They aren't declared here because only
+// Hosted's take a context: its answers can be stuck behind a process.
 type Holder interface {
 	// Card is the request held for task taskID, or nil.
 	Card(taskID string) *pagedata.Card

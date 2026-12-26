@@ -21,7 +21,8 @@ import (
 const (
 	// MaxHosted is how many requests of one session may be held at once; one
 	// more is refused. One whose reply was queued or dropped no longer counts,
-	// though its line may still be on its way to the log.
+	// though its line may still be on its way to the log. So a stuck log lets
+	// more than this pile up, each a request that something ended.
 	MaxHosted = 50
 	// NotOpenWait is how long a request waits for its conversation to open.
 	NotOpenWait = 3 * time.Second
@@ -150,8 +151,8 @@ type hostedRequest struct {
 	// dropped it, which sent then says, and the conversation has the line.
 	queued chan struct{}
 	sent   bool
-	// finished is closed once ended has returned, the line being in the
-	// session's log.
+	// finished is closed once ended has returned: the line is in the session's
+	// log, or couldn't be written.
 	finished chan struct{}
 }
 

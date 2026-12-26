@@ -60,7 +60,7 @@ niwa runs, see
 - A permission request's allow never changes its input.
 - The agent receives an option's label exactly as it wrote it.
 - The person sees everything the agent asked, with invisible characters shown.
-- Code that already calls `permreq.Hosted` keeps compiling.
+- Adding questions leaves the code that already calls `permreq.Hosted` compiling.
 
 ## Considered Options
 
