@@ -111,11 +111,12 @@ jobs wrote, since those run other projects' installers. While that issue is open
 
 The job finds the issue by its author and either its title or a hidden marker in
 its text, so changing one of those, or the `nightly-failure` label, loses
-nothing. When it can't list the open issues, or can't write the issue or the
-comment, the job is red and nothing is opened. When only the label can't be put
-on, the issue stays and the job passes with a warning. A run started again by
-hand from a daily one counts as a daily run, and its link names the attempt. Runs
-from a pull request, a release or by hand never write. `packaging/install-run-issue.sh` is the job's script; it and
+nothing. When it can't read how the install jobs ended, the open issues or their
+comments, or can't write the issue or the comment, the job is red and nothing is
+opened. When only the label can't be put on, the issue stays and the job passes
+with a warning. A run started again by hand from a daily one counts as a daily
+run, and its link names the attempt. Runs from a pull request, a release or by
+hand never write. `packaging/install-run-issue.sh` is the job's script; it and
 the reading script are tested against a stand-in for `gh` by the `alert-tests`
 job, on Linux and macOS, on a pull request that changes the check.
 

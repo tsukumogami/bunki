@@ -472,14 +472,16 @@ run
 ends 1
 wrote ""
 
-fresh "a job that hasn't ended"
-jobs install passed
-jq '.jobs[0] |= (.status = "in_progress" | .conclusion = null)' "$GH_STORE/jobs.json" > "$GH_STORE/new"
-mv "$GH_STORE/new" "$GH_STORE/jobs.json"
-run
-ends 1
-wrote ""
-[ "$(grep -c '/jobs?' "$GH_STORE/calls")" -eq 3 ] || fail "it didn't try three times"
+for going in queued in_progress; do
+  fresh "a job that hasn't ended: $going"
+  jobs install passed
+  jq --arg s "$going" '.jobs[0] |= (.status = $s | .conclusion = null)' "$GH_STORE/jobs.json" > "$GH_STORE/new"
+  mv "$GH_STORE/new" "$GH_STORE/jobs.json"
+  run
+  ends 1
+  wrote ""
+  [ "$(grep -c '/jobs?' "$GH_STORE/calls")" -eq 3 ] || fail "it didn't try three times"
+done
 
 case_name="the workflow's names"
 for step in "$read_step" "$install_step"; do
