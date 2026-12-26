@@ -197,8 +197,9 @@ minute to be told what bunki already knew.
   suggests the answer changed, and koto for needs and workflow steps, no more often than
   today, but for a cycle of needs reads that may end up to a quarter of a second
   early, until koto can say that they changed. A wait or mode read that failed
-  may be tried again up to three times, and once more when koto answers again
-  after failing; a failed listing is tried again as R13 says.
+  may be tried again after 5, 10, 30 and 60 seconds and then every 5 minutes
+  until it succeeds, and a session's mode may be read once when bunki's own mark
+  that a person is there runs out; a failed listing is tried again as R13 says.
 - **R18. Asked once for all windows.** A question bunki-core has to put to niwa
   or koto is put once, however many windows show the answer.
 - **R19. Several windows.** With six windows open on one bunki-core, each on
@@ -334,6 +335,7 @@ twenty niwa sessions.
 - [ ] After bunki-core is stopped and started again behind an open window, the
       window says what it says today when its credential is refused (R16).
 - [ ] Over ten minutes with no session changing and nobody touching the window,
+      no failed wait or mode read and no mark of bunki's that a person is there,
       no niwa or koto process runs for a session's state or turns, and niwa
       lists sessions at most ten times and reads lineage at most ten times per
       workspace (R17).

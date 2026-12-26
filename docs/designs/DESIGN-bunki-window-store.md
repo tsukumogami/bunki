@@ -268,7 +268,10 @@ An answer that began too early is never committed over a newer fact. A listing
 begun before niwa answered a start, a removal or a send is thrown away and run
 again. A removal niwa confirms takes the session's entries out at once, and a
 commit for a session that's no longer listed, a held stop's included, is
-dropped. A koto read whose sign moved while it ran is run again.
+dropped. A koto read whose sign moved while it ran is let go of and run again.
+That's done twice in a row at most: the third answer is kept, and another read
+follows it. Otherwise a log that moves every second would keep a slow koto from
+ever giving an answer.
 
 The signs for a stopped session's wait are named in full, since no timer reads
 it:
@@ -300,16 +303,19 @@ another read does changes nothing, and only sessions a window shows are read.
 Retries take their turns in the order they fell due, after what a sign or an
 opened session asks for, so with very many failing reads a turn can take longer
 than 5 minutes but every read gets one. bunki's own renewal of a lease is no
-sign, for a failing read either. Beside the one read as a lease of bunki's ends,
-these retries are the only wait or mode reads a timer starts, so a window with
-no failed read and no such lease runs none while idle. An earlier rule stopped
-after three tries and guessed from other reads when koto was back. Overlapping
-reads always left another case in which a session stayed unreadable. A mode
-that failed for want of niwa's facts
-needs no koto run: every listing's answer works out again the mode of each
-session koto had no record of. The next good answer clears the words. An answer
-that koto is too old isn't a failure, and isn't asked again until the koto on
-the search path is another file.
+sign, for a failing read either. There's no kept mode to compare a renewal's
+answer with then, so it's compared with koto's answer to the lease before. With
+none of those, the first renewal koto answers is a sign, and when koto answered
+none, the tries start over once as the lease ends. Beside the one read as a
+lease of bunki's ends, these retries are the only wait or mode reads a timer
+starts, so a window with no failed read and no such lease runs none while idle.
+An earlier rule stopped after three tries and guessed from other reads when koto
+was back. Overlapping reads always left another case in which a session stayed
+unreadable. A mode that failed for want of niwa's facts needs no koto run: every
+listing's answer works out again the mode of each session koto had no record of.
+The next good answer clears the words. An answer that koto is too old isn't a
+failure, and isn't asked again until the koto on the search path is another
+file.
 
 The koto files are ones koto publishes for other programs: the session's log
 and its context keys. A sign only ever makes bunki-core ask koto. Nothing is
@@ -675,13 +681,25 @@ bunki-core gives, and the window says what it says today.
 tells its windows nothing, and without a rule of their own they'd go on showing
 what they had as current. It asks each window every 5 seconds, so a window takes
 12 seconds without a word from it as its end, as the worker does for the feed.
-The window starts the worker again by the same address, so all windows that
-notice meet in the same new one, and says what it shows. What's on the page
-stays meanwhile. If no feed is back 15 seconds after the last word, the window
-says that the connection is lost. While the new worker doesn't answer either,
-the window runs the hub itself, and goes back to the worker once that speaks. A
-window whose own timer was late, or whose clock jumped, starts its count over
-first.
+What's on the page stays meanwhile. If no feed is back 15 seconds after the last
+word, the window says that the connection is lost. A window whose own timer was
+late, or whose clock jumped, starts its count over first.
+
+The window then looks for a worker under three names, always in the same order.
+It starts the first by its address and name and says what it shows. That's a new
+worker when the old one died, and the same one when it hangs. One that hasn't
+answered after 5 seconds, or that didn't load, is left for the next name, and
+after the third the window begins with the first again, for as long as it's open.
+A window that opens looks the same way. So all windows arrive at the first name
+that answers, with nothing kept anywhere to agree on, and a worker that hangs is
+passed by about 17 seconds after its last word.
+
+A worker that hangs may keep its connection, and one that was only slow goes on
+beside the next. Three names mean at most three connections for feeds, so three
+are always left for what people do, however many windows there are. A window
+never runs the hub itself where there are shared workers: six that did would
+take all six connections, and no request would get through. When all three
+names are silent, the windows say that the connection is lost and go on looking.
 
 **Several windows.** One connection of the six is the feed's, however many
 windows there are, and the other five are for what people do. Without the
@@ -1344,19 +1362,20 @@ without one takes the message today's page shows.
 ### Phase 5: The feed
 
 `feed.go`, its schema and shutdown, Refresh, and `open.go`, with end-to-end
-times for a send and a reply measured on the stream, and a stop's once the hold
-is in, idle processes counted and six readers at once. Its tests cover
-a conversation that gains an item, one whose middle changes, a new
-`whole` commit, a second window with an earlier start, an entry dropped and made again, a start that names another
-record, and a reader that fell behind. The phase also adds the method
-`permreq.Hosted` needs for a crashed window.
-`TestCrashedWindowLetsItsRequestsGo` in `core/internal/watch` has a window stop
-answering and a request come in at second 10, and finds it let go by second 30.
-One that came before keeps its time, and one whose conversation another window
-has open stays. Telling the holder of a terminal session's question waits for
-bunki#255 to merge, and the test covers a question from then on. The method and
-its test may come as late as that, since no window takes a conversation from
-the feed before the page moves over, but they come before Phase 9.
+times for a reply measured on the stream, a stop's once the hold is in and a
+sent message's once Phase 4 brings those, idle processes counted and six readers
+at once. Its tests cover a conversation that gains an item, one whose middle
+changes, a new `whole` commit, a second window with an earlier start, an entry
+dropped and made again, a start that names another record, and a reader that
+fell behind. The phase also adds the method `permreq.Hosted` needs for a crashed
+window. `TestCrashedWindowLetsItsRequestsGo` in `core/internal/watch` has a
+window stop answering and a request come in at second 10, and finds it let go by
+second 30. One that came before keeps its time, and one whose conversation
+another window has open stays. Telling the holder of a terminal session's
+question waits for bunki#255 to merge, and the test covers a question from then
+on. The method and its test may come as late as that, since no window takes a
+conversation from the feed before the page moves over, but they come before
+Phase 9.
 
 ### Phase 6: The page's store and worker
 
