@@ -57,8 +57,8 @@ on a session", and the tests that already cover it.
 **Acceptance Criteria**:
 
 - [ ] `go run ./core/tools/windowlist` exits 0 on the delivered checkout. The list it reads
-      holds the group's ten entries under the ids the design gives, eight of them with a
-      `hand:` line (all but `told-why-not-sent` and `read-what-is-asked`). Its opening text
+      holds the group's ten entries under the ids the design gives, seven of them with a
+      `hand:` line (all but `told-why-not-sent`, `read-what-is-asked` and `remove-a-session`). Its opening text
       says how to change an entry and names the five things the check can't notice: a
       behaviour that changed while its test still passes, a new thing nobody listed, a
       change in a helper a test calls, a fingerprint refreshed without rewording, and an
@@ -210,9 +210,9 @@ where Step 1's don't.
       nothing. If a behaviour turns out to have no test that would fail without it, a test
       file may show there, and the summary names the entry and says why no existing test did.
 - [ ] Every hand step says what is done, what counts as a pass, and what hosted tests
-      can't show about it. Those of `start-a-session` and `remove-a-session` say niwa is
-      called directly, so bunki's own start and removal aren't what's tried, and that of
-      `follow-workflow-steps` says koto answers for a session with no workflow.
+      can't show about it. That of `start-a-session` says niwa is called directly, so bunki's
+      own start isn't what's tried, and that of `follow-workflow-steps` says koto answers for
+      a session with no workflow. `remove-a-session` has none and rests on its tests.
 - [ ] `get-notified` and `open-from-notification` each have a person's-eye line saying why
       no other proof will do and that it doesn't block a release, beside the tests that
       hold the rule, and no hand step. In a scratch clone with a throwaway record on
@@ -285,10 +285,10 @@ where Step 1's don't.
 screen, has bunki-core tried against real niwa, koto and Claude Code and
 `docs/window-hand-run.md` written. That takes up to five minutes for the checks and the build,
 then up to 25 from bunki-core's first start, removal included, so 30 at most. The list's
-fourteen hand entries each get a result, and the one session the command started is gone. The
-design's split is ten minutes for the steps and fifteen for the removal, most of which is a wait
+thirteen hand entries each get a result, and the one session the command started is gone, or the
+record names it and says why niwa kept it, which stops no release. The design's split is ten minutes for the steps and fifteen for the removal, most of which is a wait
 for a program of the machine's own setup that can use the session's folder for several minutes, or
-for a check of the workspace's that ran out of time. This step builds the command and proves it against the stand-in niwa; the first
+for the workspace's own check before a removal. This step builds the command and proves it against the stand-in niwa; the first
 real run is step 5's.
 
 **Acceptance Criteria**:
@@ -303,7 +303,8 @@ real run is step 5's.
       way. The line numbers below are those before that merge.
 - [ ] `scripts/hand-run.sh <version> [--instance <folder>]` builds `core/tools/handrun` into a new private folder
       and replaces itself with it, so signals and the exit status reach the caller. Exit 0 is
-      every step passed, 1 a step failed, 2 it couldn't run or couldn't clean up.
+      every step passed, 1 a step failed, 2 there's no new record. A session that couldn't be
+      removed changes none of them.
       `scripts/hand-run_test.sh` holds those statuses and the signals with a stand-in command.
 - [ ] It exits 2 with nothing started when the checkout has an uncommitted change outside
       `docs/`, when niwa, koto or git isn't on the search path, when `NIWA_CALLER_KEY` isn't
@@ -317,7 +318,7 @@ real run is step 5's.
       runs bunki's own start and the command's against the stand-in niwa, compares the
       arguments, the environment and the environment document, and allows one difference by
       name in the arguments, `--model opus`, and one in niwa's environment, `NIWA_CALLER_KEY`.
-- [ ] The steps are the twelve of the design's table, and between them they give a result to
+- [ ] The steps are the eleven of the design's table, and between them they give a result to
       every entry of `docs/window-list.md` with a `hand:` line. A test reads the list and
       fails when an entry with a hand step has no result, or a result names an entry without
       one. An entry two steps cover passes only when both do.
@@ -339,11 +340,12 @@ real run is step 5's.
       its folder. Before either niwa verb it reads the session back and goes on only when the
       id and the name both match. With a second session listed by the stand-in niwa, a test
       finds no message, stop or cleanup for it.
-- [ ] A cleanup refused for `instance-in-use`, for a `removal-gate` whose whole text says that the
-      workspace's check ran out of time, or for both and nothing else, is tried again about every
-      ten seconds for at most 13 minutes. Any other reason or text stops it at once. Then it prints the id, what niwa
-      says is in the way and the plain `niwa cleanup -- <id>`, writes the record with
-      `remove-a-session` failed, and exits 2. It never prints niwa's option that discards
+- [ ] A cleanup refused for `instance-in-use`, for `removal-gate`, or for both and nothing else, is
+      tried again about every ten seconds for at most 13 minutes. It goes by those words, never by
+      niwa's texts. Any other reason stops it at once, and so does an answer it can't read. Then it
+      prints the id, what niwa says is in the way and the plain `niwa cleanup -- <id>`, and writes
+      the record, whose line on the removal has the session's name and niwa's reason words. The exit
+      status is the one the steps give. It never prints niwa's option that discards
       unpushed work. Tests cover each reason that clears, each that doesn't and different ones.
 - [ ] The record is in the form `scripts/check-window-record.sh` accepts: a test writes one
       with every step passing and the check takes it, with the newest versions supplied to
@@ -744,15 +746,16 @@ The run:
       minor version.
 - [ ] The command exits 0, and the record has a pass for every `hand:` line of the list. It's committed
       as the command wrote it, with nothing edited or retyped.
-- [ ] Afterwards the session it started isn't listed, every session listed before the run is still
+- [ ] Afterwards the session it started isn't listed, or the record says it wasn't removed; every session listed before the run is still
       there unless its own owner ended it, the installed bunki still answers, and the command's own
       folder in `/tmp` is gone.
 - [ ] The time from dispatch to the end is compared with "within half an hour" in the PRD's
       user story. If it's clearly different, that story and `docs/notes/releases.md` are corrected. The limits of
       five minutes and 25 don't change.
 - [ ] If a step fails, the step stops there and the failure is reported. The defect isn't fixed here,
-      the record isn't changed by hand, and only the owner can waive a failed step. If the session
-      couldn't be removed, its id and the command that removes it are reported.
+      the record isn't changed by hand, and only the owner can waive a failed step. A session that
+      couldn't be removed is no failed step: its id and the command that removes it are reported, and
+      the record counts.
 
 After the run:
 

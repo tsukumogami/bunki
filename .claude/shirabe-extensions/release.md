@@ -43,10 +43,14 @@ of it:
 
 - 0: every step passed. Merge the record.
 - 1: a step failed, and the record says which.
-- 2: it couldn't run the steps, remove its session or write the record. It
-  prints which, and the commands that remove a session it left, or, when niwa
-  never gave that session's id, the name to look for in niwa's list. The record
-  is new only when the session was what couldn't be removed.
+- 2: no record was written, and the earlier one is left as it was. It couldn't
+  run the steps, a signal ended them, it can't tell which Claude Code ran the
+  session, or it couldn't write the record. It prints which.
+
+A session it couldn't remove changes none of these and stops no release. The
+record's `removal` line and the output name it. The output also has the commands
+that remove it or, when niwa never gave that session's id, the name to look for
+in niwa's list.
 
 The record has to be merged and the release cut within 7 days of the run. When
 `prepare-release.yml`'s `release` job fails, start a new dispatch rather than

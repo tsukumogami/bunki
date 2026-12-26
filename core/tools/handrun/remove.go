@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -12,15 +13,34 @@ import (
 	"time"
 )
 
-// removal is what came of removing the session.
+// removal is what came of removing the session. It decides nothing about the
+// steps: the record and the output say it, and the run passes without it.
 type removal struct {
 	clean bool // nothing of this run's is left in niwa
 	fault fault
+	words []string // niwa's reason words, when it refused
+}
+
+// recorded is the removal as the record's own line says it. The record is
+// public, so of niwa's answer it holds the reason words alone, and this
+// package's own sentence when there are none. name is what the session was
+// dispatched as, for whoever looks for one that was left.
+// scripts/check-window-record.sh takes these forms and no other.
+func (r removal) recorded(name string) string {
+	switch {
+	case r.clean && r.fault == "":
+		return "removed"
+	case r.clean:
+		return fmt.Sprintf("removed (%s)", r.fault)
+	case len(r.words) > 0:
+		return fmt.Sprintf("not removed, session %s (%s)", name, strings.Join(r.words, ", "))
+	}
+	return fmt.Sprintf("not removed, session %s (%s)", name, r.fault)
 }
 
 const (
 	stillInUse     fault = "a program was still using the session's instance when the wait for it ended"
-	stillUnchecked fault = "the workspace's check before a removal still hadn't been made in time when the wait for it ended"
+	stillUnchecked fault = "the workspace's check before a removal still kept the session when the wait for it ended"
 	listUnseen     fault = "niwa removed the session, but bunki-core wasn't running to show its list"
 )
 
@@ -33,11 +53,12 @@ func (h *hand) removalEnd() time.Time { return h.from.Add(h.lim.total - h.lim.co
 // neither runs. Before each it reads the session back from niwa and goes on
 // only when the id and the name both match. A cleanup refused only because a
 // program still uses the instance, or because the workspace's own check before a
-// removal ran out of time, is tried again for a while; nothing else is.
+// removal keeps it, is tried again for a while; nothing else is. Each try has
+// niwa and that check look afresh, so nothing goes that niwa would keep.
 // That niwa answers it removed the session isn't enough: gone looks. All this
-// is niwa called directly, so it says nothing about bunki's own removal.
-// bunki-core is never started here, so with none running at the end the step
-// can't pass, and the run has to be repeated.
+// is niwa called directly, so it says nothing about bunki's own removal, and
+// what comes of it doesn't decide whether the run passes. bunki-core is never
+// started here, so with none running at the end bunki's list isn't looked at.
 func (h *hand) remove(ctx context.Context) removal {
 	if !h.dispatched {
 		return removal{clean: true, fault: "not tried: no session was started"}
@@ -103,8 +124,8 @@ func (h *hand) remove(ctx context.Context) removal {
 			return h.leave(ctx, "niwa refused to remove the session", why, true)
 		}
 		over = stillUnchecked
-		note := "The removal had to wait for the workspace's own check before a removal, which wasn't made in time at first."
-		what := "the workspace's check before a removal wasn't made in time"
+		note := "The removal had to wait for the workspace's own check before a removal."
+		what := "the workspace's check before a removal kept the session"
 		if inUse {
 			over = stillInUse
 			note = "The removal had to wait for a program that was still using the session's instance."
@@ -285,7 +306,8 @@ func (h *hand) leave(ctx context.Context, why fault, r refusal, stopped bool) re
 func (h *hand) left(why fault, r refusal, stopped bool) removal {
 	// Not "wasn't removed": niwa may have removed it and not got to say so.
 	h.say("couldn't confirm that session %s was removed: %s", h.session.id, why)
-	if words := r.reasons(); len(words) > 0 {
+	words := r.reasons()
+	if len(words) > 0 {
 		h.say("in the way, in niwa's words: %s", strings.Join(words, ", "))
 	}
 	if using := programs(r); using != "" {
@@ -295,7 +317,7 @@ func (h *hand) left(why fault, r refusal, stopped bool) removal {
 		h.say("in its workspace, run: niwa stop -- %s", h.session.id)
 	}
 	h.say("once nothing is in the way, run this in its workspace: niwa cleanup -- %s", h.session.id)
-	return removal{fault: why}
+	return removal{fault: why, words: words}
 }
 
 // programs names the programs a refusal lists, without their arguments.

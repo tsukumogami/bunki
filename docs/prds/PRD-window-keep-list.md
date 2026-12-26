@@ -141,18 +141,22 @@ started the session.
 - **R12.** One command runs every hand step against real niwa, koto and Claude Code,
   from a terminal with no screen, with shirabe installed as a person has it, started by an agent session that niwa dispatched.
 - **R13.** The command ends by itself. Its exit status tells three outcomes apart:
-  every hand step passed; at least one failed; it couldn't run, or couldn't clean up.
+  every hand step passed; at least one failed; it couldn't run, or has no record it can
+  stand by. Only the steps decide between the first two.
 - **R14.** The command removes every session it started, on failure and interruption
-  too, and no other session. If one can't be removed, it says which and how to remove it,
-  and doesn't report a pass. It knows its session by the id niwa gave when it started it.
-  With no id it removes nothing, and says what name to look for.
+  too, and no other session. If niwa won't remove one, it says which and how to remove it,
+  in its output and in the record, and that changes no step's result and not the exit
+  status. It knows its session by the id niwa gave when it started it. With no id it
+  removes nothing, and says what name to look for.
 - **R15.** The command never talks to the installed bunki, uses its port or data folder,
   or sends anything to a session it didn't start. It prints each niwa command before it
   first runs, and the first one niwa refuses ends its steps.
 - **R16.** The command writes the record's content itself: the UTC time its steps were
   over, to the second, the versions of niwa, koto, shirabe, Claude Code and bunki, the bunki
   commit, the niwa commands it ran, with nothing in them that names a folder or a session,
-  and a result for each hand step. bunki's version exists only in the release's
+  a result for each hand step, and, apart from those, whether its session was removed. For
+  one that wasn't, that line has the session's name and niwa's reason words, or a fixed
+  sentence of the command's own, and never niwa's text. bunki's version exists only in the release's
   tag, so whoever runs the command gives it the version being prepared, and the record says
   the hand part was done for that one.
 - **R17.** The repository holds that dated record. Git history keeps the earlier ones.
@@ -174,7 +178,9 @@ started the session.
 - **R21.** Which tools stop a release and which only warn, and the limit on the record's
   age, are set in one place, so that changing any of them is a small edit.
 - **R22.** A release is refused when the list has a hand step with no result in the
-  record, or with a failed one that isn't waived.
+  record, or with a failed one that isn't waived. A record that doesn't say whether the
+  run's session was removed is refused. One that says it wasn't isn't refused for that, and
+  the check names the session.
 - **R23.** The owner can waive a failed hand step in the record, beside its result. The
   waiver says what fails, what that means for a person using the window, who waived it,
   when, and the one bunki version it's for. It has no effect on any other version. A
@@ -247,19 +253,22 @@ The hand part:
       end with three different exit statuses.
 - [ ] A step that never finishes is stopped in time for the removal, its session is
       removed, and the run isn't a pass.
-- [ ] Afterwards none of the sessions the command started is listed, and it asked niwa to
-      message, stop or remove no other session.
+- [ ] Afterwards none of the sessions the command started is listed, unless its record says
+      which wasn't removed, and it asked niwa to message, stop or remove no other session.
 - [ ] Interrupted with Ctrl-C or a terminate signal while its session is running a step, it
       still removes that session.
 - [ ] When its session can't be removed, it prints the session's id and the command that
-      removes it, and the exit status isn't the passing one.
+      removes it, the record names the session and niwa's reason, and the exit status is the
+      one the steps give: the passing one when all of them passed.
 - [ ] When niwa starts a session and gives no id for it, it asks niwa to stop or remove
       nothing, and says what name to look for.
-- [ ] When niwa refuses a command, no other form of it is tried and no later step runs.
+- [ ] When niwa refuses a command, no other form of it is tried and no later step runs. Only
+      the cleanup is tried again, unchanged, while every reason niwa gives is that a program
+      still uses the session's folder or that the workspace's own check kept it.
 - [ ] With the installed bunki running, the command uses another port, the installed page
       still answers afterwards, and the installed data folder holds nothing from the run.
-- [ ] Its output holds the time in UTC, the five versions, the bunki commit and one result for
-      each hand step, and goes into the record without retyping any of them.
+- [ ] Its output holds the time in UTC, the five versions, the bunki commit, one result for
+      each hand step and whether the session was removed, and goes into the record without retyping any of them.
 - [ ] Each hand step in the list says what hosted tests can't show about it.
 - [ ] The delivered record comes from a real run on the then-newest versions.
 
@@ -277,8 +286,10 @@ Stopping a release:
 - [ ] A pass prints the record's commit and the one being released, and passes when they
       differ.
 - [ ] A draft or prerelease version isn't taken as the newest.
-- [ ] A missing record, one that can't be parsed, a hand step with no result, and a failed
-      step with no waiver each make it fail and name what's wrong.
+- [ ] A missing record, one that can't be parsed, a hand step with no result, a failed
+      step with no waiver, and a line on the session's removal that's missing, there twice or
+      in another form each make it fail and name what's wrong.
+- [ ] A record that says the session wasn't removed passes, and the output names the session.
 - [ ] A complete waiver lets its own version through and no other. One without what fails,
       what it means for a person, who waived it, when, or the bunki version is refused.
 - [ ] An entry marked for a person's eye doesn't make it fail.
@@ -329,6 +340,8 @@ The rule and the bounds:
   calling session, so niwa would refuse to remove a session started that way. The hand
   part starts and removes its session with niwa directly. Tests against a stand-in niwa
   cover bunki's own start and removal.
+- A release can go out while a session the hand part started is still there. The record and
+  the check name it, and a person removes it.
 - While it runs, its session shows in the installed bunki's list, since both read niwa's.
 - The whole-app tests run on Linux only.
 - A prerelease tag is pushed by hand, past the release workflow, so nothing checks the
@@ -351,6 +364,10 @@ The rule and the bounds:
 - **An agent session runs the hand part.** A walk that needs a person at a screen before
   each release wouldn't get done. That shapes the steps: they go through niwa and
   bunki-core's own routes, not the window.
+- **A removal niwa refuses is recorded and stops nothing.** The hand part removes its
+  session with niwa directly, so a refusal says nothing about bunki's own removal. Telling
+  a harmless refusal from another would take a list of niwa's texts that somebody has to
+  keep up to date, and nobody should have to.
 - **The record's age stops a release, and a newer niwa, koto or shirabe doesn't.** Each of
   the three ships a minor version every few days, so stopping on them would ask for the hand
   part before most releases. A hand part done at most 7 days ago, on tools up to date then,

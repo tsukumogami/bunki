@@ -80,6 +80,19 @@ func TestRun(t *testing.T) {
 			}
 		}
 	}
+	// removal checks the record's line on the removal, and that a session that
+	// stays is named in the output too.
+	removal := func(t *testing.T, b *bench, want string) {
+		t.Helper()
+		if line := lineOf(b.record(), "- removal: "); line != "- removal: "+want {
+			t.Errorf("the record says %q, want %q; it printed:\n%s", line, want, b.out)
+		}
+		out, left := b.out.String(), strings.HasPrefix(want, "not removed")
+		if stays := "the session may still be there: its id is " + sessionID + ", and niwa lists it under a name that starts with " +
+			listedStart(b.name(t)) + "\n"; !strings.Contains(out, "removal: "+want+"\n") || strings.Contains(out, stays) != left {
+			t.Errorf("it printed:\n%s\nwant %q, and the session named as left: %v", out, want, left)
+		}
+	}
 
 	t.Run("every step passes", func(t *testing.T) {
 		b := withCore(t)
@@ -91,6 +104,7 @@ func TestRun(t *testing.T) {
 		s := b.play(&standIn{})
 		finished(t, b, b.run(context.Background()), 0)
 		failed(t, b, nil)
+		removal(t, b, "removed")
 		// The first and third are allowed and the second denied. The fourth is
 		// declined by a message, which ends its hook with no answer or none.
 		var words []string
@@ -173,7 +187,8 @@ func TestRun(t *testing.T) {
 	})
 
 	// The stand-in makes no folder for the session, so the one niwa named isn't
-	// there. What niwa says of any other command is in its error text too.
+	// there. What niwa says of any other command is in its error text too. The
+	// steps passed, so the run does, and a release takes the record.
 	t.Run("a removal niwa doesn't finish", func(t *testing.T) {
 		b := withCore(t)
 		b.play(&standIn{})
@@ -181,8 +196,10 @@ func TestRun(t *testing.T) {
 		b.answer("cleanup.stdout.txt", `{"schema":"niwa.refusal/v1","reason":"cleanup-incomplete","detail":"marker-in-the-answer"}`)
 		b.answer("cleanup.stderr.txt", "marker-in-the-error-text\n")
 		b.answer("cleanup.exit.txt", "1")
-		finished(t, b, b.run(context.Background()), 2)
-		failed(t, b, map[string]string{"remove-a-session": "niwa removed the session's folder but couldn't finish the removal"})
+		finished(t, b, b.run(context.Background()), 0)
+		failed(t, b, nil)
+		removal(t, b, "not removed, session "+b.name(t)+" (cleanup-incomplete)")
+		acceptedByTheCheck(t, b)
 		out := b.out.String()
 		for _, want := range []string{"niwa cleanup said: marker-in-the-answer\n", "niwa cleanup said: marker-in-the-error-text\n"} {
 			if !strings.Contains(out, want) {
@@ -211,12 +228,13 @@ func TestRun(t *testing.T) {
 			s.reply("GOT " + text)
 			return true
 		}})
-		finished(t, b, b.run(context.Background()), 2)
+		finished(t, b, b.run(context.Background()), 1)
 		const kept = "niwa answered that it removed the session, but its list still holds the session's id"
-		failed(t, b, map[string]string{"answer-in-the-terminal": string(nextMore), "remove-a-session": kept})
+		failed(t, b, map[string]string{"answer-in-the-terminal": string(nextMore)})
+		removal(t, b, "not removed, session "+b.name(t)+" ("+kept+")")
 		out := b.out.String()
 		for _, want := range []string{"couldn't confirm that session " + sessionID + " was removed: " + kept,
-			"the session may still be there: the removal wasn't confirmed", "in its workspace: niwa cleanup -- " + sessionID + "\n"} {
+			"in its workspace: niwa cleanup -- " + sessionID + "\n"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("it doesn't say %q:\n%s", want, out)
 			}
@@ -372,17 +390,10 @@ func TestRun(t *testing.T) {
 			"decline-with-a-message", "follow-workflow-steps", "keep-sessions-after-quitting"} {
 			want[id] = "not tried: " + over
 		}
-		const unseen = "niwa removed the session, but bunki-core wasn't running to show its list"
-		want["remove-a-session"] = unseen
 		// NEXT was sent, and nothing runs to show whether it came once.
 		want["answer-in-the-terminal"] = string(nextUnread)
 		failed(t, b, want)
-		if line := lineOf(b.record(), "- remove-a-session: "); line != "- remove-a-session: fail ("+unseen+")" {
-			t.Errorf("the record says %q", line)
-		}
-		if out := b.out.String(); !strings.Contains(out, "remove-a-session: failed: "+unseen) {
-			t.Errorf("it printed:\n%s\nwant the removal's step failed over bunki-core not running", out)
-		}
+		removal(t, b, "removed (niwa removed the session, but bunki-core wasn't running to show its list)")
 	})
 
 	t.Run("a session whose record names no Claude Code", func(t *testing.T) {
@@ -469,7 +480,7 @@ func TestRun(t *testing.T) {
 		for _, id := range covered() {
 			want[id] = "not tried: a command ran with no request"
 		}
-		for _, id := range []string{"start-a-session", "see-workspace-sessions", "answer-in-the-terminal", "choose-how-it-runs", "remove-a-session"} {
+		for _, id := range []string{"start-a-session", "see-workspace-sessions", "answer-in-the-terminal", "choose-how-it-runs"} {
 			delete(want, id)
 		}
 		want["tell-session-state"], want["answer-a-permission-request"] = "a command ran with no request", "a command ran with no request"
@@ -571,8 +582,8 @@ func TestRun(t *testing.T) {
 		case <-time.After(300 * time.Millisecond):
 		}
 		clock.Advance(time.Second)
-		if got := <-code; got != 2 {
-			t.Errorf("exit %d, want 2", got)
+		if got := <-code; got != 1 {
+			t.Errorf("exit %d, want 1", got)
 		}
 		// The run began at nine.
 		if line := lineOf(b.record(), "- date: "); line != "- date: 2027-01-12T09:24:40Z" {
@@ -582,12 +593,9 @@ func TestRun(t *testing.T) {
 			t.Errorf("the record says %q", line)
 		}
 		const why = "the removal didn't finish in the time kept for it"
-		if line := lineOf(b.record(), "- remove-a-session: "); line != "- remove-a-session: fail ("+why+")" {
-			t.Errorf("the record says %q; it printed:\n%s", line, b.out)
-		}
+		removal(t, b, "not removed, session "+b.name(t)+" ("+why+")")
 		// The cleanup may have been over when its time was, so no more is said.
 		if out := b.out.String(); !strings.Contains(out, "couldn't confirm that session "+sessionID+" was removed: "+why) ||
-			!strings.Contains(out, "the session may still be there: the removal wasn't confirmed") ||
 			!strings.Contains(out, "niwa cleanup -- "+sessionID) {
 			t.Errorf("it printed:\n%s", out)
 		}
@@ -609,8 +617,8 @@ func TestRun(t *testing.T) {
 		waitFor(t, "the first message", func() bool { return len(b.verbs("retask")) > 0 })
 		clock.Advance(10*time.Minute - time.Second)
 		clock.run()
-		if got := <-code; got != 2 {
-			t.Errorf("exit %d, want 2", got)
+		if got := <-code; got != 1 {
+			t.Errorf("exit %d, want 1", got)
 		}
 		b.onlyOurs()
 		b.quietOnceStopped()
@@ -621,12 +629,10 @@ func TestRun(t *testing.T) {
 		if line := lineOf(b.record(), "- date: "); line != "- date: 2027-01-12T09:22:50Z" {
 			t.Errorf("the record says %q", line)
 		}
-		if line := lineOf(b.record(), "- remove-a-session: "); line != "- remove-a-session: fail ("+string(stillInUse)+")" {
-			t.Errorf("the record says %q; it printed:\n%s", line, b.out)
-		}
+		removal(t, b, "not removed, session "+b.name(t)+" (instance-in-use)")
 		out := b.out.String()
 		for _, want := range []string{"trying again for up to 13m0s\n", "in the way, in niwa's words: instance-in-use\n", "still using its instance: node\n",
-			"couldn't confirm that session " + sessionID + " was removed: " + string(stillInUse), "the session may still be there: the removal wasn't confirmed",
+			"couldn't confirm that session " + sessionID + " was removed: " + string(stillInUse),
 			"in its workspace: niwa cleanup -- " + sessionID + "\n"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("it doesn't say %q:\n%s", want, out)

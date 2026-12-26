@@ -38,11 +38,17 @@ the release when:
   `docs/window-list.md` has no result or a failed one the owner hasn't waived
   for this version;
 - the record lists no niwa command, or has a line among them that isn't one;
+- the record doesn't say, in the form the run writes, whether the run's own session
+  was removed;
 - the hand run was more than 7 days ago, or the record's time is more than five
   minutes ahead, since such a record would pass for longer than 7 days;
 - it was made for an older minor version of bunki than this release;
 - it was made on an older minor version of Claude Code than the newest, or the
   newest can't be read.
+
+A session the run couldn't remove stops nothing. The run removes it with niwa
+directly, so a refusal says nothing about bunki's own removal. The record and the
+check's output name the session, for a person to remove by hand.
 
 A newer minor version of niwa, koto or shirabe than the record names, or one
 that can't be read, is a warning and holds nothing up. Patch versions never
@@ -67,8 +73,8 @@ waiver is written, how to run it in the background and which tools to update
 first. The run takes 30 minutes at most: up to five for its checks and bunki-core's build, then
 up to 25 from bunki-core's first start to its last stop, removing its session
 included. Up to 13 of those are a wait, when a program of the machine's own setup
-still uses the session's folder or the workspace's check before a removal ran out
-of time. It stops itself at each limit; compiling the command itself comes
+still uses the session's folder or the workspace's check before a removal keeps
+it. It stops itself at each limit; compiling the command itself comes
 first and has none. "The hand run" in [core-tests.md](core-tests.md) says how it
 works, and lists every command it can give niwa. A new command there, or a new
 option on one of them, needs its own go-ahead from the maintainer before it's

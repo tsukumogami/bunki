@@ -23,6 +23,10 @@
 # released, for a person to compare. A difference stops nothing: the record's
 # own pull request moves main past the commit it names.
 #
+# The record says whether the run removed its own session. One that stayed stops
+# nothing, and a pass names it: the run removes it with niwa directly, so that
+# says nothing about bunki. The line itself has to be there, in its form.
+#
 # The record also lists the niwa commands the run gave, for a person to read.
 # The record is public, and the run writes a placeholder for each folder and
 # session. This refuses a command with a path or a session's id in it. It can't
@@ -72,6 +76,10 @@ id_form='^[a-z0-9]+(-[a-z0-9]+)*$'
 # shellcheck disable=SC2016 # the backquotes are the record's own
 command_form='^`niwa( [A-Za-z0-9<>=_.-]+)+`$'
 session_form='[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-'
+# What became of the run's own session: niwa's reason words or a sentence of the
+# run's stand in the brackets, with no slash, and so no folder, in them.
+# TestRecordedRemoval in core/tools/handrun reads this line.
+removal_form="^(removed( \([A-Za-z0-9][A-Za-z0-9', -]*\))?|not removed, session bunki-release-check-[0-9a-f]{8} \([A-Za-z0-9][A-Za-z0-9', -]*\))\$"
 
 usage() {
   printf 'check-window-record: %s\n' "$1" >&2
@@ -250,9 +258,9 @@ among() {
 }
 
 # The record's keys and their values, side by side; an empty value is one
-# that's missing or already refused. The date and the commit stay first: they're
-# read from there.
-keys=("date" "bunki commit" "${tools[@]}")
+# that's missing or already refused. The first three stay first: they're read
+# from there.
+keys=("date" "bunki commit" "removal" "${tools[@]}")
 values=()
 seen=()
 for _ in "${keys[@]}"; do
@@ -275,6 +283,7 @@ set_key() {
     case $2 in
       date) form=$time_form ;;
       "bunki commit") form='^[0-9a-f]{40}$' ;;
+      removal) form=$removal_form ;;
       bunki) form=$version_form ;;
       *) form=$plain_form ;;
     esac
@@ -494,3 +503,6 @@ if [ "$refused" -ne 0 ]; then
 fi
 echo "check-window-record: the hand part covers $version"
 echo "check-window-record: it was done on commit ${values[1]}, and the commit being released is $releasing"
+if [[ "${values[2]}" == "not removed"* ]]; then
+  echo "check-window-record: its own session may still be there, which stops nothing: ${values[2]}"
+fi

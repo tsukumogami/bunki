@@ -174,7 +174,7 @@ func (h *hand) claudeVersion() (string, error) {
 // entryFault is what the steps give one entry of the list: the first failure
 // among the steps that cover it, or "" when all of them passed.
 func entryFault(results map[int]fault, entry string) fault {
-	for _, s := range steps12 {
+	for _, s := range allSteps {
 		for _, id := range s.entries {
 			if id == entry && results[s.n] != "" {
 				return results[s.n]
@@ -188,7 +188,7 @@ func entryFault(results map[int]fault, entry string) fault {
 func covered() []string {
 	var ids []string
 	seen := map[string]bool{}
-	for _, s := range steps12 {
+	for _, s := range allSteps {
 		for _, id := range s.entries {
 			if !seen[id] {
 				seen[id] = true
@@ -213,6 +213,7 @@ func (h *hand) record() string {
 		{"koto", h.versions.koto},
 		{"shirabe", h.versions.shirabe},
 		{"claude code", h.versions.claude},
+		{"removal", h.removed.recorded(h.name)},
 	} {
 		fmt.Fprintf(&b, "- %s: %s\n", line[0], line[1])
 	}

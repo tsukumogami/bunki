@@ -243,8 +243,9 @@ things to do. With `-refresh`, the same command rewrites the fingerprints and no
 
 Before a release, a dispatched agent session runs `scripts/hand-run.sh <version>`. It builds
 what it needs, then dispatches one session, takes it through every hand step, removes it,
-and writes `docs/window-hand-run.md`: the time, five versions, the commit, and a result per
-hand step. From bunki-core's first start to its last stop often takes a few minutes, and never more
+and writes `docs/window-hand-run.md`: the time, five versions, the commit, a result per
+hand step, and whether the session was removed. Only the steps decide whether the run
+passes. From bunki-core's first start to its last stop often takes a few minutes, and never more
 than 25; the checks and bunki-core's build before it never take more than five. That file
 goes in with a pull request.
 
@@ -330,10 +331,10 @@ The entries are the groups and ids below. **Bold** ones carry a hand step.
 | The session list | **see-workspace-sessions**, see-who-started-whom, switch-to-flat-list, fold-a-branch, **tell-session-state**, see-what-it-waits-for, spot-a-stuck-session, recognise-by-name-and-age, see-home-summary, told-what-cannot-be-read |
 | What waits on the person | see-what-waits-on-me, read-a-need-in-full, see-which-need-blocks, get-notified, open-from-notification, sessions-know-i-am-here |
 | Reading a conversation | **read-a-conversation**, read-back-to-the-start, read-formatted-messages, show-tool-calls, **follow-workflow-steps**, told-why-nothing-shows, stay-up-to-date, told-when-out-of-date |
-| Acting on a session | **send-a-message**, **hold-a-message**, **interrupt-a-session**, told-why-not-sent, keep-unsent-text, **remove-a-session**, **answer-a-permission-request**, read-what-is-asked, answer-only-on-purpose, **decline-with-a-message**, **answer-in-the-terminal**, **keep-sessions-after-quitting** |
+| Acting on a session | **send-a-message**, **hold-a-message**, **interrupt-a-session**, told-why-not-sent, keep-unsent-text, remove-a-session, **answer-a-permission-request**, read-what-is-asked, answer-only-on-purpose, **decline-with-a-message**, **answer-in-the-terminal**, **keep-sessions-after-quitting** |
 | Starting work | **start-a-session**, **choose-how-it-runs**, keep-a-draft, read-start-warnings, start-in-another-workspace, make-a-workspace, settle-an-unfinished-workspace |
 
-That's 56 entries, 14 of them with a hand step. Walking the window while writing the list
+That's 56 entries, 13 of them with a hand step. Walking the window while writing the list
 added `use-the-macos-menu` and `settle-an-unfinished-workspace`. An entry is left out only when the
 window doesn't do it.
 
@@ -412,12 +413,13 @@ are vouching for.
 `scripts/hand-run.sh <version> [--instance <folder>]` takes the bunki version being
 prepared, builds the command into a new private folder and replaces itself with it, so
 signals and the exit status reach the caller. Exit 0 is every step passed; 1 a step failed;
-2 it couldn't run, couldn't clean up or couldn't write the record. It writes
-`docs/window-hand-run.md` once the steps are over, whether they passed or failed. When its
-session can't be removed it still writes the record, with `remove-a-session` failed, and
-exits 2, so the owner has a result to waive.
+2 there's no new record. It writes `docs/window-hand-run.md` once the steps are over,
+whether they passed or failed. When its session can't be removed, the record and the output
+say so and name it, and the exit status is still the one the steps give. The run removes its
+session with niwa directly, so a refusal says nothing about bunki's own removal, and nobody
+should have to keep a list of niwa's texts to tell a harmless refusal from another.
 
-There's no new record in four cases, and the earlier one stays as it was: when it couldn't
+Exit 2 has four cases, and the earlier record stays as it was: when the tool couldn't
 run the steps, after a signal, when the record couldn't be written, and when it can't read
 which Claude Code ran the session. The last is always so when the dispatch gave no id, as when
 niwa refused it, because a record has to name the Claude Code it was made with.
@@ -428,7 +430,7 @@ A signal ends the steps, removes the session as any other end does, and exits 2 
 record written. A record made then would hold a failure for every step not reached and would
 replace the last full one, over a run nobody let finish. If the removal fails too, the tool
 prints what it prints for any failed removal, and there is still no record: the caller who
-sent the signal has the output, and a run that ends by itself is the one to waive.
+sent the signal has the output.
 
 **Before starting anything** it checks that:
 
@@ -527,13 +529,18 @@ the start. A session whose tool is refused is told not to try again and to reply
 | 9 | decline-with-a-message | ask for `hold.sh 4`; decline with `PING4` | card gone, no `started-4`, `GOT PING4` |
 | 10 | follow-workflow-steps | at the person's turn, `GET` steps, needs, wait and mode | koto answers each in the shape bunki reads |
 | 11 | keep-sessions-after-quitting | stop bunki-core; `niwa retask` with `PONG`; start it again | bunki-core exits 0, and `GOT PONG` shows |
-| 12 | remove-a-session | `niwa stop`, `niwa cleanup` | niwa answers that it removed it, its list no longer holds the id, the session's folder is gone and bunki's list drops it |
 
-Three entries promise less than their names suggest, and their `hand:` lines say so. Steps 1
-and 12 call niwa directly, as the session that runs the tool. They show that niwa's own commands
-still start and remove a session on this machine, not that niwa takes them from bunki, so the
-run says nothing about bunki starting or removing one. Messages do go through bunki, all but `PONG`,
-and so do its listings. Step 10 shows koto answering for a session with no workflow.
+After them the tool removes the session, whatever they gave. That isn't a step: "Removal" below
+says what it does and what the record says of it. `remove-a-session` rests on tests alone. Tests
+against the stand-in niwa cover bunki's own removal, and that bunki drops a session niwa no longer
+lists.
+
+Two entries promise less than their names suggest, and their `hand:` lines say so. Step 1 calls
+niwa directly, as the session that runs the tool. It shows that niwa's own command still starts
+a session on this machine, not that niwa takes it from bunki. The removal calls niwa directly
+too, so the run says nothing about bunki starting or removing a session. Messages do go through
+bunki, all but `PONG`, and so do its listings. Step 10 shows koto answering for a session with no
+workflow.
 
 An entry that two steps cover passes only when both do. A step that fails is recorded with a
 fixed sentence for what was missing, and the run goes on where the next step doesn't depend
@@ -570,10 +577,11 @@ fails it, and so do a question that closed by itself before `NEXT` was sent and 
 before a step got to send it, each in its own words. A refusal also fails the step that sent it and
 ends the run. When step 2 saw no question and none opened later, there's nothing to count.
 
-Several steps pass because something is gone: a request, or the session itself at the end.
-bunki answers even when it couldn't read niwa's list, with a problem and no sessions, so such
+Several steps pass because something is gone, such as a request, and the look at bunki's list
+after the removal wants the session gone. bunki answers even when it couldn't read niwa's list, with a problem and no sessions, so such
 a look counts as unread and is taken again. When the last look of a step was one, the step
-fails, saying that bunki couldn't read the list or the conversation.
+fails, saying that bunki couldn't read the list or the conversation. After the removal the
+record's line on it says so instead.
 
 **Time.** The clock starts at bunki-core's first start. The dispatch and the steps stop at
 ten minutes, whatever is running, and at least fifteen are kept for the removal and bunki-core's
@@ -627,26 +635,25 @@ bunki-core before `niwa stop`, notes that in the record and still removes the se
 sure, the same bunki-core runs on to the end and shows that its list drops the session.
 
 The tool never starts bunki-core again once it has asked for the stop, because a bunki-core that
-starts sends what it still holds. When none is running after the removal, step 12 can't be
-checked: the tool says so, records the step as failed, and the run has to be repeated. A message
-still held then is removed with the run's folder.
+starts sends what it still holds. When none is running after the removal, nothing can show that
+bunki's list drops the session, and the tool and the record's line say so. A message still held then is removed with the run's folder.
 
 A program of this machine's own setup that starts with every session can still be using
 the instance when the cleanup runs, and niwa then refuses. The workspace's own check before a
-removal, which asks koto whether anything still needs the session, can also run out of time, and
-niwa then refuses as well. The tool waits for those two reasons, alone or together, and no other:
-`niwa stop` succeeded, every reason niwa gives is one of the two, and the id and name have
-matched again. For the program niwa's word is `instance-in-use`. For the check it's
-`removal-gate`, which niwa also gives for an open question or an unfinished run, so there the
-tool matches niwa's whole text: koto's line that the look for copies in the bucket reached its
-time limit, and nothing else but niwa's own addition that the check wasn't told the session had
-ended because a process still uses the instance. The tool then runs the same plain
+removal, which asks koto whether anything still needs the session, can also keep it for a while,
+and niwa then refuses as well. The tool waits for those two reasons, alone or together, and no
+other: `niwa stop` succeeded, every reason niwa gives is one of the two, and the id and name have
+matched again. It goes by niwa's reason words, `instance-in-use` for the program and
+`removal-gate` for the check, and never by niwa's texts, which would be a list somebody has to
+keep. niwa also says `removal-gate` for an open question or an unfinished run, which won't pass by
+itself. The whole wait is then spent for nothing, and that's accepted. Each try has niwa and the
+check look afresh, so nothing is removed that niwa would refuse. The tool runs the same plain
 `niwa cleanup` about every ten seconds, for at most 13 minutes, since such a program can run for
 several. The wait also ends a minute before the removal does, which leaves
 room for a last cleanup, up to 20 seconds so far, and for the looks that follow it, which share
 30: 50 of the 60 seconds. The first cleanup is tried whatever the time. The run's limit is made
 from the wait, so the wait is whole when it begins by 10:40 on the run's clock, which leaves 40
-seconds for the stop after steps that took all ten minutes. One constant, `repeatCleanup`, turns this off, and the run then ends
+seconds for the stop after steps that took all ten minutes. One constant, `repeatCleanup`, turns this off, and the removal then ends
 at that refusal as at any other. The limit is read again after the list, so a list niwa was slow
 to give adds no try after it. It ends no process and adds no option. The record says when it had
 to wait, and for which. Any other reason, one beside it, or an answer the tool doesn't recognise stops it at once.
@@ -657,13 +664,13 @@ folder niwa named when it started the session, which has to be gone. niwa answer
 has deleted the folder and then the record its list is made from, so neither look waits for one
 that lags; only a list that can't be read is read again, for ten seconds. An id still listed, a
 folder still there, a list that couldn't be read, a folder that couldn't be looked up and a path
-that was missing or relative each fail the step in words of their own. None of them counts as a
-clean removal: the tool says what it saw, that the session may still be there and the plain
-cleanup to run, and exits 2. After both looks bunki's list has to drop the session, in what is
+that was missing or relative each have words of their own. With any of them the session is
+recorded as not removed: the tool says what it saw, that the session may still be there and the
+plain cleanup to run. After both looks bunki's list has to drop the session, in what is
 left of the 30 seconds.
 
 When niwa refuses for good, or the time for the wait runs out, the tool prints the id, what niwa
-says is in the way and the plain `niwa cleanup -- <id>`, and exits 2. It says the removal
+says is in the way and the plain `niwa cleanup -- <id>`. It says the removal
 wasn't confirmed, not that the session is still there, because niwa may have removed it and
 been cut off before it answered. In its own words it never names
 niwa's option that discards unpushed work, or advises ending a process
@@ -671,8 +678,8 @@ by hand. Tests against the stand-in niwa cover a refusal that clears, one that d
 different refusal, and niwa's own form of the name.
 
 A cleanup can also begin and not finish, as when a command the workspace runs at the end of a
-removal fails. niwa's reason is then `cleanup-incomplete`. It's a failure like any other, exit
-2 and no second try. The record says that niwa removed the session's folder but couldn't finish
+removal fails. niwa's reason is then `cleanup-incomplete`, and there's no second try. The tool
+prints that niwa removed the session's folder but couldn't finish
 the removal only when the tool looked for the folder niwa had named and it wasn't there.
 Otherwise it says that niwa couldn't finish removing the session.
 
@@ -682,7 +689,7 @@ words are niwa's, since they can hold the option and the advice above. The error
 searched for programs, so it may name one that is in the way with its first argument; only the
 programs the answer lists are named without theirs. The text is limited in
 length, its control characters are made harmless and the caller's key is replaced. None of it
-goes into the record, and no other command's error text is printed.
+goes into the record, which has niwa's reason words alone, and no other command's error text is printed.
 
 **Versions.** niwa's and koto's come from their `version` commands, shirabe's from
 the installed-plugins record, which the tool opens at `skills.RecordPath` and parses itself.
@@ -709,6 +716,7 @@ Written by scripts/hand-run.sh. Only a `waived` block is added by hand.
 - koto: 0.61.0
 - shirabe: 0.78.0
 - claude code: 2.1.358
+- removal: not removed, session bunki-release-check-5b35fb10 (removal-gate, instance-in-use)
 
 ## Commands
 
@@ -733,6 +741,18 @@ record's age from it, so it reads no other form there. `waived on` is a day. The
 there for a person to read; the check only refuses a record without any, or with a line that
 isn't one or has a path or a session's id in it. It can't tell a session's name, or a folder
 written without a slash, from other words.
+
+`removal` stands apart from the results and has one of three forms:
+
+- `removed`;
+- `removed (<sentence>)`, when bunki's list still held the session or couldn't be looked at;
+- `not removed, session <name> (<why>)`, with the name the tool gave the session. The reason is
+  niwa's reason words, each in the form the tool checks and with commas between them. When niwa
+  gave none, it's a fixed sentence of the tool's: the time was over, an answer or a list couldn't
+  be read, or niwa answered that it removed the session and its list or the folder still shows it.
+
+niwa's own text can name folders and programs of the machine, and the record is public, so that
+text is only printed.
 
 ### The release check: `scripts/check-window-record.sh`
 
@@ -771,6 +791,8 @@ max_age_days=7
   given, or the work tree's `HEAD`.
 - A missing file, a key that is missing, repeated or not in its form, or a result for an id
   the list doesn't give a hand step, is a refusal. So is a hand step with no result.
+- `removal` is a key like the others. A session that wasn't removed is no refusal, and a pass
+  prints that line, which names it.
 - A failed result needs all five waiver lines, and `waived for bunki` must equal `<version>`
   exactly. A waiver for another version is named as such.
 - Values from the record are matched against strict forms and printed with `%q`. None is
@@ -929,7 +951,9 @@ how. As with any dispatch, niwa first clears away sessions that already finished
 
 **What gets published.** The record goes into a public repository. It holds versions, a
 commit, the niwa commands with placeholders, entry ids and results. A failure's text is written by the tool from fixed sentences
-and never quotes the conversation, a path, a workspace or a session's name. A waiver is
+and never quotes the conversation, a path, a workspace or a session's name. Only the line on the
+removal has a name, the one the tool made up for its own session, and niwa's reason words, taken
+only as lower-case letters, digits and hyphens. A waiver is
 written by a person, who knows it's public.
 
 **What's left.** The release list comes from GitHub, so whoever can publish a release of
@@ -963,6 +987,8 @@ means to get past the check is out of scope.
 - The hand run depends on a model following a prompt, and on Claude Code and niwa behaviour
   that isn't documented.
 - bunki's own start and removal against real niwa stay unproven.
+- A release can go out while a session of the hand run's is still there. The record and the
+  check name it, and a person removes it.
 - The line-based reading of TypeScript rests on the repository's formatting.
 
 ### Mitigations

@@ -655,11 +655,8 @@ opened app, and nothing is deleted (tsukumogami/niwa#1947).
 - test: `ui/test/removeclicks.test.tsx` "the stylesheet fixes the cover to the screen, over the prompt" f8d9dafe3dce
 - test: `ui/test/remove.test.tsx` "removed goes home and reads the session list at once" cc97fb0339eb
 - test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" b8206c547530
-- hand: Stop and clean up the session with niwa. Passes when niwa answers that it removed it,
-  niwa's list no longer holds its id, its folder is gone and bunki's list drops it. niwa is called
-  directly here, as the calling session, so this shows that niwa's command still removes a
-  session, not that niwa takes it from bunki. Hosted tests can't show it: their niwa is a
-  stand-in.
+- test: `core/internal/api/listoverlap_test.go` "TestASessionRemovedElsewhere" 23e93f6f4c9f
+- test: `core/internal/api/listoverlap_test.go` "TestAnOlderListingNeverWins" c571944f72b3
 
 ### answer-a-permission-request
 

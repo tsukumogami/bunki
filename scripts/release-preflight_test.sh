@@ -101,6 +101,7 @@ record() {
 - shirabe: 0.78.0
 - claude code: 2.1.300
 - bunki: $1
+- removal: removed
 
 ## Commands
 

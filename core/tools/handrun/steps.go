@@ -18,8 +18,8 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
 
-// fault is why a step failed, or "" for one that passed. It goes into the
-// record, which is public, so it's always one of this package's own sentences:
+// fault is why a step or the removal failed, or "" when it didn't. It goes into
+// the record, which is public, so it's always one of this package's own sentences:
 // never a path, a session's name, a line of a conversation or what a program
 // printed.
 type fault string
@@ -33,14 +33,12 @@ type step struct {
 	do      func(*hand, context.Context) fault
 }
 
-// removeStep is the last step, which isn't in the loop: it runs whatever the
-// others gave.
-const removeStep = 12
-
 // questionStep is the step that also gets what countNext finds.
 const questionStep = 2
 
-var steps12 = []step{
+// allSteps are what decides whether the run passes. The removal after them
+// isn't one: it runs whatever they gave.
+var allSteps = []step{
 	{1, []string{"start-a-session", "see-workspace-sessions"}, 0, (*hand).start},
 	{questionStep, []string{"answer-in-the-terminal"}, 1, (*hand).question},
 	{3, []string{"choose-how-it-runs"}, 0, (*hand).runAs},
@@ -52,7 +50,6 @@ var steps12 = []step{
 	{9, []string{"decline-with-a-message"}, 1, (*hand).decline},
 	{10, []string{"follow-workflow-steps"}, 1, (*hand).koto},
 	{11, []string{"keep-sessions-after-quitting"}, 1, (*hand).restart},
-	{removeStep, []string{"remove-a-session"}, 0, nil},
 }
 
 // hand is a run under way.
@@ -73,6 +70,7 @@ type hand struct {
 	prompt     string   // the last prompt a read of the conversation showed, by its id
 	next       nextCount
 	results    map[int]fault
+	removed    removal
 	over       fault // why no further step is tried
 	unread     fault // what the look being taken couldn't read or find, or ""
 	notes      []string
@@ -173,10 +171,7 @@ func (h *hand) releaseAll() {
 // runSteps takes the steps in order. steps ends at the steps' own time limit
 // and run at a signal too.
 func (h *hand) runSteps(steps, run context.Context) {
-	for _, s := range steps12 {
-		if s.do == nil {
-			continue
-		}
+	for _, s := range allSteps {
 		switch {
 		case h.over != "":
 			h.results[s.n] = "not tried: " + h.over

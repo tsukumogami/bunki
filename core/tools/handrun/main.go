@@ -10,11 +10,11 @@
 // it. Each niwa command is printed before it first runs, and the first thing
 // niwa refuses ends the steps.
 //
-// Exit 0 is every step passed, 1 a step failed, and 2 anything else: it
-// couldn't run the steps, a signal ended them, it couldn't write the record, or
-// it couldn't remove its session. The last still writes the record, unless a
-// signal ended the steps or it can't tell which Claude Code ran the session;
-// the others leave the earlier one as it was.
+// Exit 0 is every step passed, and 1 a step failed. Neither says whether the
+// session was removed: the record and the output do, and name one that was
+// left. 2 is a run with no record of its own: it couldn't run the steps, a
+// signal ended them, it can't tell which Claude Code ran the session, or it
+// couldn't write the record. The earlier record is then left as it was.
 package main
 
 import (
@@ -42,7 +42,7 @@ type limits struct {
 	reply                 time.Duration // a card, a reply, a change of mark
 	poll                  time.Duration // between two looks at bunki
 	coreStart, coreStop   time.Duration
-	repeat                bool          // cleanup is run again while what is in the way passes by itself
+	repeat                bool          // cleanup is run again while what is in the way can pass by itself
 	retryEvery, retryFor  time.Duration // how often then, and for how long at most
 	afterRetries          time.Duration // kept free after that, for the last cleanup and for drop
 	lookupEvery, lookupIn time.Duration // a list of sessions niwa couldn't give
@@ -51,16 +51,15 @@ type limits struct {
 }
 
 // repeatCleanup is the one switch of the only niwa command this program runs
-// again after a refusal: the same cleanup, while niwa answers that a program
-// still uses the instance, that the workspace's check before a removal ran out
-// of time, or both, and nothing else. false ends the run at the first refusal
-// of any kind.
+// again after a refusal: the same cleanup, while every reason niwa gives is
+// that a program still uses the instance or that the workspace's check before a
+// removal kept it. false ends the removal at the first refusal of any kind.
 const repeatCleanup = true
 
 // A program of the machine's own setup that starts with every session can use
 // the instance for several minutes, and removalWait is how long the removal
-// waits for one, or for a check of the workspace's that ran out of time. The
-// run's whole time follows from it: the steps', the wait, and two minutes, of
+// waits for one, or for the workspace's check before a removal. The run's whole
+// time follows from it: the steps', the wait, and two minutes, of
 // which afterRetries and coreStop keep 80 seconds for what comes after it. So
 // after steps that took all their time the wait is whole when the session is
 // stopped within 40 seconds, and is cut short by what that takes beyond them.
@@ -268,18 +267,23 @@ func (h *hand) carryOut(ctx context.Context) int {
 	removing, cancel := h.clock.WithDeadline(context.WithoutCancel(ctx), h.removalEnd())
 	defer cancel()
 	claude, claudeErr := h.claudeVersion()
-	removed := h.remove(removing)
-	h.results[removeStep] = removed.fault
-	for _, s := range steps12 {
+	h.removed = h.remove(removing)
+	for _, s := range allSteps {
 		if f := h.results[s.n]; f != "" {
 			h.say("step %d, %s: failed: %s", s.n, strings.Join(s.entries, " and "), f)
 		} else {
 			h.say("step %d, %s: passed", s.n, strings.Join(s.entries, " and "))
 		}
 	}
-	// Without an id, the removal has said what to look for.
-	if !removed.clean && h.session.id != "" {
-		h.say("the session may still be there: the removal wasn't confirmed")
+	// Without an id there's no session to speak of, or the removal has said what
+	// to look for, and no record is written.
+	if h.session.id == "" {
+		h.say("removal: %s", h.removed.fault)
+	} else {
+		h.say("removal: %s", h.removed.recorded(h.name))
+		if !h.removed.clean {
+			h.say("the session may still be there: its id is %s, and niwa lists it under a name that starts with %s", h.session.id, listedStart(h.name))
+		}
 	}
 	if ctx.Err() != nil {
 		h.say("stopped by a signal, so no record was written")
@@ -295,9 +299,6 @@ func (h *hand) carryOut(ctx context.Context) int {
 		return 2
 	}
 	h.say("wrote %s", recordFile)
-	if !removed.clean {
-		return 2
-	}
 	for _, f := range h.results {
 		if f != "" {
 			return 1

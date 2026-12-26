@@ -145,6 +145,7 @@ Written by scripts/hand-run.sh.
 - shirabe: 0.78.0
 - claude code: 2.1.300
 - bunki: 0.12.0
+- removal: removed
 
 ## Commands
 
@@ -248,7 +249,7 @@ mv "$d/edited" "$d/docs/window-list.md"
 expect "a list with no hand step" 1 'gives no entry a "hand:" line, .*\. Put back the "- hand:" lines it had\.$' "$d" 0.12.0
 
 # The keys.
-for key in "date" "bunki commit" niwa koto shirabe "claude code" bunki; do
+for key in "date" "bunki commit" niwa koto shirabe "claude code" bunki removal; do
   d=$(fresh)
   edit "$d" "/^- $key: /d"
   expect "no \"$key\" line" 1 "has no \"$key\" line\. Run scripts/hand-run\.sh" "$d" 0.12.0
@@ -275,11 +276,54 @@ tr '%' '\n' <"$d/docs/window-hand-run.md" >"$d/edited"
 mv "$d/edited" "$d/docs/window-hand-run.md"
 expect "a key the record doesn't have" 1 "niwo is no key of the record\. Take the line out, or run scripts/hand-run\.sh" "$d" 0.12.0
 
+# The removal of the run's own session. One that stayed is named and stops
+# nothing.
+# removal <text>: a fresh folder whose record says that of it; prints the folder.
+removal() {
+  local d
+  d=$(fresh)
+  edit "$d" "s|^- removal: .*|- removal: $1|"
+  echo "$d"
+}
+left='not removed, session bunki-release-check-0123abcd'
+d=$(removal removed)
+expect "a session that was removed" 0 "$covers" "$d" 0.12.0
+lacks "a session that was removed isn't named" 'may still be there'
+d=$(removal "removed (niwa removed the session, but bunki-core wasn't running to show its list)")
+expect "a session removed, with something not looked at" 0 "$covers" "$d" 0.12.0
+lacks "that one isn't named either" 'may still be there'
+for why in "removal-gate, instance-in-use" "cleanup-incomplete" "the removal didn't finish in the time kept for it"; do
+  d=$(removal "$left ($why)")
+  expect "a session that stayed over $why" 0 "may still be there, which stops nothing: $left \($why\)$" "$d" 0.12.0
+  if grep -qE "$covers" <<<"$out"; then
+    pass "the record still covers the release"
+  else
+    fail "the record doesn't cover the release: $out"
+  fi
+done
+for bad in \
+  "not removed" \
+  "$left" \
+  "$left ()" \
+  "$left (instance-in-use) and more" \
+  "$left (the folder /home/someone/work)" \
+  "$left (removal-gate: a question is open)" \
+  "not removed (instance-in-use)" \
+  "not removed, session my-work (instance-in-use)" \
+  "not removed, session bunki-release-check-0123abcd-9f (instance-in-use)" \
+  "removed ()" \
+  "removed (from /home/someone/work)" \
+  "removed, session bunki-release-check-0123abcd" \
+  "Removed"; do
+  d=$(removal "$bad")
+  expect "the removal $bad" 1 "\"removal\" isn't in its form: .*Run scripts/hand-run\.sh 0\.12\.0 again" "$d" 0.12.0
+done
+
 # Text a shell would run is refused, printed quoted, and never run: each of
 # these would leave a file named ran.
 # shellcheck disable=SC2016 # nothing here may expand, now or in the check
 for bad in '$(touch ran)' '`touch ran`' '0.72.3; touch ran' 'a[$(touch ran)]' '%s%n' $'0.72.3\033[2K'; do
-  for key in "date" "bunki commit" niwa bunki; do
+  for key in "date" "bunki commit" niwa bunki removal; do
     d=$(fresh)
     edit "$d" "/^- $key: /d"
     { printf -- '- %s: %s\n' "$key" "$bad"; cat "$d/docs/window-hand-run.md"; } >"$d/edited"
