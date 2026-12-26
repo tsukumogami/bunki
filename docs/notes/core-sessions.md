@@ -402,7 +402,8 @@ bunki doesn't know is a 503 while niwa fails or can't read a workspace the
 session may be in, by the same rule as an act, whichever workspace it names, but for a `left` or `away` that lets go of a lease
 still held. `Workspaces` leaves out one that's `root-unreadable` or
 `mid-refresh`, so a word that names it, with no session or with one bunki
-knows, gets 404 until niwa reads it.
+knows, gets 404 until niwa reads it. `open` gets none of these
+checks and no lease (`core-own-sessions.md`).
 
 What niwa prints that's neither a listing nor a refusal is answered from the
 session records (`core/internal/tasks/records`). That counts as a listing that

@@ -287,13 +287,20 @@ func (m *manager) load(ctx context.Context) error {
 }
 
 // own tells the holder of requests that the session is one of the manager's,
-// with the lines its log holds. One whose dispatch id nobody knows yet has had
-// no process, so no request either, and waits for the resume that learns it.
-// One that lost it to a damaged line shows its past requests again at the open
-// after that resume.
+// with its workspace and the lines its log holds. The page's words about a
+// session count only with its workspace. A log that was lost or damaged may not
+// say it, and the session can still be resumed from niwa's hold, so it's then
+// the folder the instance is in, which is where niwa makes one. One whose
+// dispatch id nobody knows yet has had no process, so no request either, and
+// waits for the resume that learns it. One that lost it to a damaged line shows
+// its past requests again at the open after that resume.
 func (m *manager) own(s *session, lines []permreq.Line) {
 	if s.history.dispatchID != "" {
-		m.Requests.Restore(string(s.history.dispatchID), lines)
+		workspace := s.history.workspace
+		if workspace == "" && s.history.instance != "" {
+			workspace = filepath.Dir(s.history.instance)
+		}
+		m.Requests.Restore(string(s.history.dispatchID), workspace, lines)
 	}
 }
 
@@ -599,7 +606,7 @@ func (m *manager) register(ctx context.Context, s *session, r StartRequest) (l h
 		}
 	}()
 	s.warnings = slices.Clone(p.Warnings)
-	if err := m.record(s, entry{Event: eventPrepared, SessionID: s.id, Instance: p.Instance, Message: r.Message}); err != nil {
+	if err := m.record(s, entry{Event: eventPrepared, SessionID: s.id, Workspace: r.Workspace, Instance: p.Instance, Message: r.Message}); err != nil {
 		return l, false, err
 	}
 	m.after(stepWritten)
@@ -608,6 +615,9 @@ func (m *manager) register(ctx context.Context, s *session, r StartRequest) (l h
 		return l, false, err
 	}
 	s.history.dispatchID = reg.DispatchID
+	// niwa lists it from here on, and a word the page says of a session the
+	// holder doesn't have is lost.
+	m.own(s, nil)
 	m.after(stepRegistered)
 	l, err = m.Library.ComposeLaunch(ctx, reg)
 	if err == nil {
@@ -640,7 +650,6 @@ func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
 	if !held {
 		return Session{}, composeErr
 	}
-	m.own(s, nil)
 	err = m.record(s, entry{Event: eventRegistered, DispatchID: s.history.dispatchID})
 	if err == nil {
 		m.after(stepLogged)

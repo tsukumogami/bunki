@@ -78,7 +78,9 @@ type Manager interface {
 
 // StartRequest is what a person asks for.
 type StartRequest struct {
-	Workspace string // the workspace's root folder
+	// Workspace is the workspace's root folder, written as the session list
+	// writes it: the page's presence words name it that way.
+	Workspace string
 	Message   string // the first message, never empty
 	Name      string // optional
 	Authority hostlib.AuthorityChoice
