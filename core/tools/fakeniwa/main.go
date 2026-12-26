@@ -13,7 +13,9 @@
 // word <last>, <sub>.<last>.stdout.txt and the others come before those;
 // after those, when the second argument is a plain lowercase word <second>,
 // <sub>.<second>.stdout.txt and the others come next. Given
-// `--environment -`, it reads its standard input and logs it as stdin.
+// `--environment -`, it reads its standard input and logs it as stdin. An
+// `authority check` without --session or -C exits 2 and says which is missing,
+// as niwa does; with both it answers from authority.check.stdout.txt.
 //
 // Built under the name koto, it stands in for koto: it logs to
 // koto-calls.log instead of calls.log, and answers from the same files.
@@ -219,6 +221,16 @@ func main() {
 			}
 		}
 		return filepath.Join(dir, name)
+	}
+	if logName == "calls.log" && sub == "authority" && second == "check" {
+		// niwa takes the session and the folder it's asked about from these
+		// two flags alone, and refuses a call without either.
+		for _, flag := range []string{"--session", "-C"} {
+			if i := slices.Index(os.Args, flag); i < 0 || i+1 >= len(os.Args) || os.Args[i+1] == "" {
+				fmt.Fprintf(os.Stderr, "%s is required\n", flag)
+				os.Exit(2)
+			}
+		}
 	}
 	if sub == "lineage" {
 		// niwa's lineage listing answers for the workspace it's run in, so

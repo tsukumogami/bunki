@@ -26,11 +26,60 @@ on the tagged commit before it builds anything. The link opens once the
 release it names is published.
 
 A prerelease tag, which is pushed by hand, needs the README of the commit it
-tags to name that prerelease (`/releases/tag/v0.11.0-rc.1`, say).
+tags to name that prerelease (`/releases/tag/v0.11.0-rc.1`, say). Nothing checks
+the hand-run record below for a tag pushed by hand.
+
+What hosted tests can't show has to have been tried by hand in the last 7 days,
+for this minor version of bunki and on Claude Code's newest one. A dispatched
+agent session does that, not the owner. The run uses the niwa, koto, shirabe and
+Claude Code that are installed and doesn't ask whether they're the newest, so
+have them up to date first. The session runs this from the repository root, in
+the background, on the code to be released:
+
+```bash
+scripts/hand-run.sh <version>
+```
+
+When the checkout is in another niwa instance than the session's own, add
+`--instance <folder>` with a folder in the session's. The command starts one
+real session, takes it through every `hand:` line of `docs/window-list.md`,
+removes it and writes `docs/window-hand-run.md`. Its exit status says what came
+of it:
+
+- 0: every step passed. Merge the record.
+- 1: a step failed, and the record says which.
+- 2: no record was written, and the earlier one is left as it was. It couldn't
+  run the steps, a signal ended them, it can't tell which Claude Code ran the
+  session, or it couldn't write the record. It prints which.
+
+A session it couldn't remove changes none of these and stops no release. The
+record's `removal` line and the output name it. The output also has the commands
+that remove it or, when niwa never gave that session's id, the name to look for
+in niwa's list.
+
+The record has to be merged and the release cut within 7 days of the run. When
+`prepare-release.yml`'s `release` job fails, start a new dispatch rather than
+re-running the failed job, which would keep the record check's earlier result. A
+failed step blocks the release unless the owner waives it, for that one version
+of bunki. The waiver is five lines under the step's result in the record, and
+the next version needs a new one:
+
+```markdown
+- interrupt-a-session: fail (no reply to PING3 within 60 seconds)
+  - waived for bunki: <version>
+  - fails: <what doesn't work>
+  - means: <what that means for a person using the window>
+  - waived by: <who>
+  - waived on: <yyyy-mm-dd>
+```
 
 ## Release checks
 
-- `scripts/release-preflight.sh`: fail when the repository has no
+- `scripts/release-preflight.sh`: fail when `scripts/check-window-record.sh`
+  refuses the record of the hand part for `RELEASE_VERSION` on the commit being
+  released, `RELEASE_COMMIT` or else `HEAD` (prepare-release.yml asks it again
+  before it tags; with `RELEASE_VERSION` unset the record isn't checked, and a
+  note says so); when the repository has no
   `RELEASE_PAT` secret (prepare-release.yml pushes the tag with it, since a
   tag pushed with github.token starts no workflow), or when
   `.release/set-version.sh` exists (the release would then push a version

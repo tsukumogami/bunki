@@ -54,6 +54,9 @@ jobs:
             packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md \
             .tsuku-recipes/bunki.toml packaging/tsuku/check-recipe.sh packaging/tsuku/test-recipe.sh packaging/tsuku/macos-path_test.sh core/tools/fakegithub/main.go \
             core/tools/wordcheck/check.go core/tools/wordcheck/check_test.go ui/test/words.test.tsx \
+            docs/window-list.md core/tools/windowlist/main.go core/tools/windowlist/windowlist_test.go \
+            scripts/check-window-record.sh scripts/check-window-record_test.sh \
+            scripts/hand-run.sh scripts/hand-run_test.sh core/tools/handrun/main.go core/tools/handrun/run_test.go \
             schema/bunki.lineage.v1.json schema/bunki.steps.v1.json \
             ui/src/tokens.css ui/src/fonts.css ui/src/fonts/README.md ui/contrast.json ui/css-exceptions.json \
             ui/scripts/css.mjs ui/scripts/contrast.mjs ui/scripts/lint-css.mjs \
@@ -209,6 +212,11 @@ jobs:
 
       - name: Module allowlist self-test
         run: go run ./core/tools/readonlycheck -self-test-deps
+
+      # The script that starts the hand run, with a stand-in command: nothing
+      # here starts a session. The command's own tests are Go tests, below.
+      - name: Hand-run script test
+        run: scripts/hand-run_test.sh
 
       # The advisories are checked against the module graph, which is the
       # same on both OSes; one run is enough.
@@ -1057,6 +1065,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+
+      # Every entry of docs/window-list.md names a check that exists, runs in
+      # this workflow and hasn't changed since the entry was last read against
+      # it. It's here and not in core because this job waits for no other, so
+      # it still runs when the job holding the listed tests is skipped.
+      - name: Window list
+        run: go run ./core/tools/windowlist
 
       - name: goreleaser check
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
