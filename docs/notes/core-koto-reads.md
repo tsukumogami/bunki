@@ -345,9 +345,9 @@ trees there are.
 - Such a tree takes over the needs of the entry that goes (`needTree.taken`), with
   the time each was raised, and their raisers' waits go on being read. They stand
   beside its own through a failed or a partial answer, and the first whole answer
-  that began since the join decides alone. They count as no answer of its own when
-  a change is looked for. A tree koto isn't run for takes none over, since no answer
-  would ever end them. A session that moves between two trees that both stand takes
+  that began since the join decides alone. That they come is no change that has a
+  wait read again, but one that then goes or says something else is. A tree koto
+  isn't run for takes none over, since no answer would ever end them. A session that moves between two trees that both stand takes
   nothing along: its need stays with the first until that's read again.
 - Whether a read began since a stop or a join goes by two clocks: the time of day it
   began at, and how long ago that is by a clock nobody sets (`Read.Ago`). Both have
@@ -364,11 +364,12 @@ trees there are.
 - The entry holds when a need was raised, not its age: the read's end less koto's
   age, worked out as the need is first seen, so an answer in which only ages moved
   changes nothing.
-- When an answer differs from the last good one, ages aside, the wait of each
+- When an answer changes the needs a tree shows, ages aside, the wait of each
   stopped session in the tree is read once more, and that of each raiser a changed
-  need names. A tree's first good answer is no change, since each stop has a first
-  read of its own. One after failures is compared with the last good one, so what
-  changed meanwhile counts.
+  need names. Needs taken over count like the tree's own. A tree's first good answer
+  is no change, since each stop has a first read of its own, unless the tree took
+  needs over: then it's compared with those. One after failures is compared with the
+  needs that stayed, so what changed meanwhile counts.
 - A raiser is read by koto's name for it, by the rule the page has (`byName`, and
   `raiserSource` in `ui/src/waits.ts`): not when it's listed and Not running,
   Unknown or Gone, nor when it's stopped in the same tree and its own wait is of
