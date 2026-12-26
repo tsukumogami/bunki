@@ -384,7 +384,7 @@ func (m *Marker) Read(ts []tasks.Task) []Mark {
 // false, and the caller goes by the mark it has. Reporting true would hold a
 // message for as long as such a record stays.
 func (m *Marker) IsWaiting(t tasks.Task) bool {
-	if keepsRecords(t) {
+	if KeepsRecords(t) {
 		if _, waits := m.read().waitOf(t); waits {
 			return true
 		}
@@ -392,9 +392,9 @@ func (m *Marker) IsWaiting(t tasks.Task) bool {
 	return m.pending != nil && m.pending(t.Entry.ID) != ""
 }
 
-// keepsRecords reports whether t's agent is one whose processes keep status
+// KeepsRecords reports whether t's agent is one whose processes keep status
 // records. One niwa doesn't name is taken for it.
-func keepsRecords(t tasks.Task) bool {
+func KeepsRecords(t tasks.Task) bool {
 	return t.Session.Agent == "" || t.Session.Agent == claudeAgent
 }
 
@@ -405,7 +405,7 @@ func keepsRecords(t tasks.Task) bool {
 // runs.
 func (r reading) waitOf(t tasks.Task) (kind string, waits bool) {
 	recs := r.bySession[t.Session.SessionID]
-	if !keepsRecords(t) || len(recs) != 1 || !recs[0].known || recs[0].status != statusWaiting {
+	if !KeepsRecords(t) || len(recs) != 1 || !recs[0].known || recs[0].status != statusWaiting {
 		return "", false
 	}
 	return recs[0].wait, true
@@ -614,7 +614,7 @@ func (m *Marker) statuses(ts []tasks.Task, r reading, at, now time.Time) ([]Mark
 // others, but the request table must hear of the wait: it may be the held
 // request's, and moments without it would add up if none was heard in between.
 func (r reading) permissionFor(t tasks.Task) bool {
-	return keepsRecords(t) && slices.ContainsFunc(r.bySession[t.Session.SessionID], func(l live) bool {
+	return KeepsRecords(t) && slices.ContainsFunc(r.bySession[t.Session.SessionID], func(l live) bool {
 		return !l.torn && l.known && l.status == statusWaiting && l.wait == pagedata.WaitPermission
 	})
 }
@@ -635,7 +635,7 @@ func (r reading) unreadFor(t tasks.Task, mark string) bool {
 	if mark != pagedata.MarkUnknown {
 		return false
 	}
-	return !keepsRecords(t) || len(recs) < 2 || slices.ContainsFunc(recs, func(l live) bool {
+	return !KeepsRecords(t) || len(recs) < 2 || slices.ContainsFunc(recs, func(l live) bool {
 		return !l.known || !slices.Contains(statusWords, l.status)
 	})
 }
@@ -654,7 +654,7 @@ func (r reading) idle(p process) bool {
 // it with m.mu held.
 func (m *Marker) status(t tasks.Task, r reading, now time.Time, late bool) (Mark, *time.Time) {
 	plain := func(mark string) (Mark, *time.Time) { return Mark{Mark: mark}, nil }
-	if r.failed || !keepsRecords(t) {
+	if r.failed || !KeepsRecords(t) {
 		return plain(pagedata.MarkUnknown)
 	}
 	if kind, waits := r.waitOf(t); waits {

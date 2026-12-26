@@ -1,9 +1,10 @@
 // Package watch notices what changes about the sessions niwa lists and puts it
 // in the store. One Loop looks at files once a second and runs niwa when it's
-// asked to, on a sign that it could answer differently, or a minute after the
-// last run without one. It runs koto for what the stopped sessions some window
-// shows wait for, and for their modes: on a sign, and by the clock to try a
-// failed read again and to read a mode once as a lease of bunki's ends (koto.go).
+// asked to, on a sign that it could answer differently, or to try again what
+// couldn't be read. While nothing changes it runs none. It runs koto for what
+// the stopped sessions some window shows wait for, and for their modes: on a
+// sign, and by the clock to try a failed read again and to read a mode once as a
+// lease of bunki's ends (koto.go).
 //
 // The Loop also answers bunki-core's own lookups of a session. ForAct and
 // BySession find one the last listing had at once, so a niwa that hangs doesn't
@@ -20,6 +21,8 @@ package watch
 import (
 	"context"
 	"io/fs"
+	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -43,7 +46,9 @@ const (
 	// retryGap is how long after a listing failed it's tried again.
 	retryGap = 5 * time.Second
 
-	// idleGap is how long after a niwa read ended it's run again with no sign.
+	// idleGap is how long after a listing ended it's run again with no sign
+	// while a change could go unseen (unsighted), and how long after a lineage
+	// read failed it's tried again.
 	idleGap = time.Minute
 
 	// limit is how long a listing or a look may take before what it was for
@@ -92,6 +97,10 @@ type Loop struct {
 	// HarnessHome is the harness's folder, empty when it isn't known. It's set
 	// before Run, and only the ticks read it.
 	HarnessHome string
+
+	// NiwaConfig is niwa's own configuration file, empty when its place isn't
+	// known. It's set before Run, and only the ticks read it.
+	NiwaConfig string
 
 	// Status is how the Loop marks sessions, nil for one that doesn't. It's
 	// set before Run.
@@ -148,6 +157,16 @@ type Loop struct {
 	lastLook harnessLook
 	statuses map[string]status
 	own      Own
+
+	// marked is each harness session's last mark that wasn't unknown.
+	marked map[string]string
+
+	// ran are the harness sessions a process had a status record for at the last
+	// look that could read them. doubted are the listed sessions with an
+	// answer of niwa's that didn't go with their job state at that look, and which
+	// have had a listing for that answer.
+	ran     map[string]bool
+	doubted map[string]string
 
 	koto kotoState
 
@@ -251,7 +270,7 @@ func (l *Loop) tick() {
 	if cur := l.list.running; cur != nil && now.Sub(cur.at) >= limit {
 		l.list.giveUp("niwa didn't answer in 10 seconds")
 	}
-	if l.list.due(now) {
+	if l.list.due(now) || l.list.idle(now) && l.unsighted() {
 		l.list.start(false)
 	}
 	if l.readLineage != nil {
@@ -280,9 +299,11 @@ type runner[T any] struct {
 	took   func(*run[T])
 	joined func()
 
-	// retry is how soon after a failure to run again; 0 waits as after an
-	// answer.
-	retry time.Duration
+	// retry is how soon after a failure to run again. A sign doesn't wait for
+	// it when signsFirst is set. The listing leaves that unset: its retry is a
+	// few seconds, and a niwa that keeps failing isn't asked more often for signs.
+	retry      time.Duration
+	signsFirst bool
 
 	// acts counts what bunki did that a run begun before can't know of.
 	acts int
@@ -480,12 +501,36 @@ func (r *runner[T]) due(now time.Time) bool {
 	switch {
 	case since < -jump:
 		return true
-	case r.last.reason != "" && r.retry > 0:
-		return since >= r.retry
-	case r.signed && since >= signGap:
+	case r.signed && (r.last.reason == "" || r.signsFirst):
+		return since >= signGap
+	}
+	return r.last.reason != "" && since >= r.retry
+}
+
+// idle says whether no run is under way and the last one ended over idleGap
+// ago. The Loop's lock is held.
+func (r *runner[T]) idle(now time.Time) bool {
+	return r.running == nil && now.Sub(r.ended) > idleGap
+}
+
+// unsighted says whether something that would tell of a change can't be looked
+// at, by bunki or by niwa. What changes there meanwhile gives no sign, and
+// neither may its being readable again, as when a permission is given back.
+//
+// So it is with a list from the session records, given in place of an answer from
+// niwa that's no listing: a niwa put right moves nothing bunki looks at. And so it
+// is with a workspace named with --workspace-root that isn't there, since the Loop
+// looks only at the ones that are. The Loop's lock is held.
+func (l *Loop) unsighted() bool {
+	if p := l.places[niwaPlace]; p != nil && p.late {
 		return true
 	}
-	return since > idleGap
+	k := &l.known
+	if k.result.Mode == tasks.ModeRecords || len(l.staleWorkspaces()) > 0 {
+		return true
+	}
+	// A root that's no absolute path never becomes one.
+	return slices.ContainsFunc(k.within.Problems, func(p tasks.Problem) bool { return filepath.IsAbs(p.Subject) })
 }
 
 // clockLag is how far a file's time may be behind bunki-core's own clock when

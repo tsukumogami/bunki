@@ -15,20 +15,28 @@ import (
 )
 
 // harness is the place that's the harness's folder. Every other one is a
-// workspace, by its root, or kotoPlace.
+// workspace, by its root, niwaPlace or kotoPlace.
 const harness = ""
+
+// niwaPlace is the place that's niwa's own configuration file, which names the
+// workspaces.
+const niwaPlace = "niwa"
 
 // folders are what's looked at in a workspace, each a folder whose entries
 // change when niwa's answer could. The last one is for who started whom, the
 // others for which sessions there are.
-var folders = [...]string{".niwa/sessions", ".niwa-launch", ".niwa-launch/session-state", ".niwa-lineage"}
+var folders = [...]string{".niwa/sessions", ".niwa/watch", ".niwa-launch", ".niwa-launch/session-state", ".niwa-lineage"}
 
 const lineageFolder = len(folders) - 1
+
+// workspaceConfig is the file that makes a folder a workspace. It goes with the
+// folder.
+const workspaceConfig = ".niwa/workspace.toml"
 
 // place is somewhere files are looked at by one goroutine at a time, since a
 // look at a volume that doesn't answer can't be called back. The Loop's lock
 // guards its fields, but for read, tags and lulls, which only the look under
-// way uses.
+// way uses. That look also reads looked without the lock, as only looks write it.
 type place struct {
 	// busy is set while a look is under way, out when it began, and late once
 	// it has taken longer than limit.
@@ -36,10 +44,11 @@ type place struct {
 	out  time.Time
 	late bool
 
-	// looked is set once a look has come back. seen and jobs are what the
-	// last one found.
+	// looked is set once a look has come back. seen, config and jobs are what
+	// the last one found, config the workspace's configuration or niwa's own.
 	looked bool
 	seen   [len(folders)]fs.FileInfo
+	config fs.FileInfo
 	jobs   map[string]job
 
 	// failed is since when the harness's records can't be read, and why.
@@ -107,6 +116,9 @@ func (l *Loop) lookAll(now time.Time) {
 	if l.HarnessHome != "" || l.Status != nil {
 		want[harness] = true
 	}
+	if l.NiwaConfig != "" {
+		want[niwaPlace] = true
+	}
 	if len(l.koto.stops) > 0 {
 		want[kotoPlace] = true
 	}
@@ -136,6 +148,8 @@ func (l *Loop) lookAll(now time.Time) {
 		switch root {
 		case harness:
 			go l.lookHarness(p, l.known.tasks, l.jobLooks())
+		case niwaPlace:
+			go l.lookNiwa(p, l.NiwaConfig)
 		case kotoPlace:
 			go l.lookKoto(p, l.kotoLooks(), l.koto.Koto, l.koto.tooOld)
 		default:
@@ -162,6 +176,7 @@ func (l *Loop) lookWorkspace(p *place, root string) {
 			got[i] = info
 		}
 	}
+	config, moved := l.lookConfig(p, filepath.Join(root, workspaceConfig))
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	was := p.seen
@@ -170,6 +185,7 @@ func (l *Loop) lookWorkspace(p *place, root string) {
 	if late {
 		l.publish()
 	}
+	l.signConfig(p, first, config, moved)
 	for i, info := range got {
 		if same(was[i], info) {
 			continue
@@ -185,6 +201,56 @@ func (l *Loop) lookWorkspace(p *place, root string) {
 			// began is news.
 			l.list.signed = true
 		}
+	}
+}
+
+// lookNiwa looks at niwa's own configuration.
+func (l *Loop) lookNiwa(p *place, path string) {
+	config, moved := l.lookConfig(p, path)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	first, _ := l.back(p)
+	l.signConfig(p, first, config, moved)
+}
+
+// lookConfig looks at a configuration file, nil when there's none. It follows a
+// link, as niwa does, so that a change to the file it leads to is seen. What's in
+// the file is never read.
+//
+// On a place's first look, moved is the latest time at which the file can have
+// come or gone, which its own time doesn't tell: that's when the folder it's in
+// last changed, or the nearest one there is.
+func (l *Loop) lookConfig(p *place, path string) (config fs.FileInfo, moved time.Time) {
+	info, err := l.look(path)
+	if err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		info, err = fsread.Stat(path)
+	}
+	if err == nil && !info.IsDir() {
+		config, moved = info, info.ModTime()
+	}
+	if p.looked {
+		return config, moved
+	}
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		if info, err := l.look(dir); err == nil {
+			if info.ModTime().After(moved) {
+				moved = info.ModTime()
+			}
+			return config, moved
+		}
+		if dir == filepath.Dir(dir) {
+			return config, moved
+		}
+	}
+}
+
+// signConfig has the sessions listed when a look at p's configuration file
+// found another than the one before. The Loop's lock is held.
+func (l *Loop) signConfig(p *place, first bool, config fs.FileInfo, moved time.Time) {
+	was := p.config
+	p.config = config
+	if first && !l.list.covers(moved) || !first && !same(was, config) {
+		l.list.signed = true
 	}
 }
 
@@ -266,6 +332,7 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 	was := p.jobs
 	p.jobs = jobs
 	l.lastLook, l.statuses, l.own = k, statuses, own
+	l.signStops()
 	l.koto.said = says
 	failed := p.failed
 	p.failed = since{}
@@ -289,6 +356,9 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 		case now.there != before.there, now.there && now.name != before.name:
 			l.list.signed = true
 		}
+	}
+	if k.recs.Err == nil || errors.Is(k.recs.Err, fs.ErrNotExist) {
+		l.signEnds(records, jobs)
 	}
 	for session := range records {
 		// The harness writes a record again and again. When it first named

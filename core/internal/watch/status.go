@@ -15,6 +15,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
+	"github.com/tsukumogami/bunki/core/internal/waits"
 )
 
 // Status is how the Loop marks sessions and learns what bunki itself knows of
@@ -245,7 +246,69 @@ func (l *Loop) refresh() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.statuses, l.own = statuses, own
+	l.signStops()
 	l.publish()
+}
+
+// signStops has the sessions listed when one of which niwa holds the mode stopped
+// working, since a person may have used it meanwhile, which only niwa can tell. A
+// mark that's unknown for a while in between says neither. The Loop's lock is held.
+func (l *Loop) signStops() {
+	marked := map[string]string{}
+	for _, t := range l.known.tasks {
+		session := t.Session.SessionID
+		before, mark := l.marked[session], pagedata.MarkUnknown
+		if st, ok := l.statuses[t.Entry.ID]; ok && st.session == session {
+			mark = st.mark.Mark
+		}
+		if mark == pagedata.MarkUnknown {
+			mark = before
+		}
+		marked[session] = mark
+		if waits.Stopped(mark) && before == pagedata.MarkWorking && t.Session.NiwaMode != "" {
+			l.list.signed = true
+		}
+	}
+	l.marked = marked
+}
+
+// signEnds has the sessions listed when one's last process ended, whatever it was
+// doing. That's an extra look at the point where most sessions change: niwa goes by a
+// session's job, not by its process, and lookHarness signs a job that goes.
+//
+// An end between a listing and the first look at its session leaves no record to
+// miss. What shows it is that niwa counted the session as there and it has neither
+// a process nor a job state. The other way round, niwa couldn't tell whether a
+// session is there, as when its job state was half written or its job was being
+// removed, and by now the job state can be read or is gone. Either has the sessions
+// listed once for each answer niwa gives. An agent that keeps no status records is
+// left out: a job state says nothing about its sessions. records and jobs are what
+// a look that could read the harness's records found. The Loop's lock is held.
+func (l *Loop) signEnds(records map[string]time.Time, jobs map[string]job) {
+	ran, doubted := map[string]bool{}, map[string]string{}
+	for session := range records {
+		ran[session] = true
+	}
+	for _, t := range l.known.tasks {
+		session := t.Session.SessionID
+		if ran[session] {
+			continue
+		}
+		if l.ran[session] {
+			l.list.signed = true
+		}
+		j, looked := jobs[session]
+		if !looked || !marks.KeepsRecords(t) {
+			continue
+		}
+		if t.Session.Exists == "yes" && !j.there || t.Session.Exists == "unknown" && (j.data != nil || !j.there) {
+			doubted[session] = t.Session.Exists
+			if l.doubted[session] != t.Session.Exists {
+				l.list.signed = true
+			}
+		}
+	}
+	l.ran, l.doubted = ran, doubted
 }
 
 // readRecords reads the harness's status records, each only when it changed.
