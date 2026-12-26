@@ -185,23 +185,27 @@ func TestASwitchWhileNiwaHangs(t *testing.T) {
 	checkTaskList(t, <-serve(context.Background(), srv.Handler(), "/api/tasks"))
 	<-src.started
 
-	postPresence(t, srv, s.next("/ws", "d9", "open"))
+	open := func(task string) {
+		t.Helper()
+		rec := make(chan *httptest.ResponseRecorder, 1)
+		word := s.next("/ws", task, "open")
+		go func() { rec <- send(t, srv.Handler(), "POST", "/api/presence", word, acting) }()
+		select {
+		case got := <-rec:
+			if got.Code != 204 {
+				t.Fatalf("the open for %s gave %d", task, got.Code)
+			}
+		case <-time.After(20 * time.Second):
+			close(src.gates[2])
+			t.Fatalf("the open for %s waits for niwa", task)
+		}
+	}
+	open("d9")
 	left := make(chan *httptest.ResponseRecorder, 1)
 	word := s.next("/ws", "d9", "left")
 	go func() { left <- send(t, srv.Handler(), "POST", "/api/presence", word, acting) }()
 	<-src.started
-	opened := make(chan *httptest.ResponseRecorder, 1)
-	ahead := s.next("/ws", "d1", "open")
-	go func() { opened <- send(t, srv.Handler(), "POST", "/api/presence", ahead, acting) }()
-	select {
-	case rec := <-opened:
-		if rec.Code != 204 {
-			t.Fatalf("the open gave %d", rec.Code)
-		}
-	case <-time.After(20 * time.Second):
-		close(src.gates[2])
-		t.Fatal("the open waits for niwa")
-	}
+	open("d1")
 	answer := s.ask(bash("ls"))
 	for stop := time.Now().Add(20 * time.Second); s.hosted.Card("d1") == nil; time.Sleep(time.Millisecond) {
 		if time.Now().After(stop) {
