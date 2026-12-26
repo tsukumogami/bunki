@@ -44,7 +44,7 @@ install_step="The README's command installs the published release"
 # GitHub would list them; every write is a line of writes. It lists as GitHub
 # does: open issues unless asked for others, the newest first, comments the
 # oldest first, and one page unless told --paginate, with the filter run on each
-# page by itself.
+# page by itself. The jobs always come whole.
 mkdir "$work/bin"
 cat > "$work/bin/gh" << 'EOF'
 #!/usr/bin/env bash
@@ -484,18 +484,18 @@ for going in queued in_progress; do
 done
 
 case_name="the workflow's names"
+# part <job>: the job's lines in the workflow.
+part() { awk -v job="  $1:" '/^  [a-z-]+:$/ { on = ($0 == job) } on' "$workflow"; }
 for step in "$read_step" "$install_step"; do
   grep -Fxq "      - name: $step" "$workflow" || fail "the workflow has no step '$step'"
   grep -Fq "\"$step\"" "$script" 2> /dev/null || fail "the script doesn't look for '$step'"
 done
 # shellcheck disable=SC2016 # the workflow's own expression, unexpanded
 grep -Fxq '    name: published-install (${{ matrix.os }})' "$workflow" || fail "the jobs have another name"
-grep -Fxq '        os: [ubuntu-24.04, macos-latest]' "$workflow" || fail "the systems are others"
+part published-install | grep -Fxq '        os: [ubuntu-24.04, macos-latest]' || fail "the systems are others"
 grep -Fxq 'systems="ubuntu-24.04 macos-latest"' "$script" 2> /dev/null || fail "the script looks for other systems"
 
 case_name="who may write"
-# part <job>: the job's lines in the workflow.
-part() { awk -v job="  $1:" '/^  [a-z-]+:$/ { on = ($0 == job) } on' "$workflow"; }
 [ "$(sed -n '/^permissions:$/,/^$/p' "$workflow")" = $'permissions:\n  contents: read' ] || fail "the workflow's own permissions are more than contents: read"
 [ -n "$(part published-install)" ] || fail "the workflow has no job published-install"
 ! part published-install | grep -q 'permissions:' || fail "the install jobs set permissions of their own"
