@@ -269,12 +269,14 @@ of a path only in koto's own form (`waits.Answer.Session`).
 - An `update_koto` answer isn't a failure. While it holds, no wait is asked and
   no failed mode is tried again, until the program on the search path is another
   file. It's shown for a wait that failed before it too. The program is looked at
-  while any read is failing as well (`wantsProgram`), and another file there has
-  the failed ones tried again: a koto that gained the waits may still lack the mode
-  read, and the one after it have that.
+  while any read is failing as well, a raiser's wait included (`wantsProgram`), and
+  another file there has the failed ones tried again: a koto that gained the waits
+  may still lack the mode read, and the one after it have that.
 - A look at the harness's folder that fails marks every session Unknown. That says
   nothing of a stop, so its answers stay. They go when a look says the session works
-  again, or it leaves niwa's list.
+  again, or it leaves niwa's list. The wait of a listed session that raised a need
+  stays too. No read of it starts meanwhile: what a sign asks for is run once a look
+  says how the session is.
 - The loop takes its slots from the routes' own (`WaitSlots`, `ModeSlots`) and
   never waits for one: what finds none free stays owed. Reads that only fill in
   what a window newly shows, and retries, take two wait slots and one mode slot
@@ -385,7 +387,8 @@ trees there are.
 - A raiser is read by koto's name for it, by the rule the page has (`byName`, and
   `raiserSource` in `ui/src/waits.ts`): not when it's listed and Not running,
   Unknown or Gone, nor when it's stopped in the same tree and its own wait is of
-  that very koto session. It's read again when its koto log moves, when a need
+  that very koto session. One that was read already keeps its answer while it's
+  Unknown. It's read again when its koto log moves, when a need
   that names it changes, and when a session its answer names stops, starts or ends
   or a time in it comes. It fails and is tried again as a stop is, and takes only
   the slots that reads which fill in may take, after the stops. A koto too old to

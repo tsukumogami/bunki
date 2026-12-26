@@ -42,11 +42,20 @@ type raiser struct {
 	// set.
 	looked bool
 	log    fs.FileInfo
+
+	// unknown is set while its session is listed and marked Unknown. What koto
+	// answered stands then, and no read starts.
+	unknown bool
 }
 
 // sign has r's wait read again. A raiser never goes before a stopped session
-// (startRaisers), whatever asks for it.
+// (startRaisers), whatever asks for it. While no read may start, one under way
+// isn't let go of: another follows it once one may.
 func (r *raiser) sign() {
+	if r.unknown {
+		r.wait.due, r.wait.tries, r.wait.next = true, 0, time.Time{}
+		return
+	}
 	r.wait.sign()
 	r.wait.first = false
 }
@@ -78,12 +87,22 @@ func (l *Loop) followRaisers() {
 		owners := lineage.Owners(trees, listed)
 		for _, tree := range trees {
 			for _, need := range listed[tree.Top] {
-				if owners[need.Identity] != tree.Top || !l.byName(tree, need.RaisedBy) {
+				if owners[need.Identity] != tree.Top {
 					continue
 				}
+				byName, by := l.byName(tree, need.RaisedBy), need.RaisedBy.TaskID
+				// A look that failed says nothing of the session, so a raiser that's
+				// there stays until a look says how the session is.
+				unknown := by != "" && l.statuses[by].mark.Mark == pagedata.MarkUnknown
 				for _, name := range raisers[tree.Top] {
-					if name.Arg() == need.RaisedBy.Name {
-						stands[raiserOf{tree.Top, name}] = true
+					of := raiserOf{tree.Top, name}
+					r := k.raisers[of]
+					if name.Arg() != need.RaisedBy.Name || !byName && (!unknown || r == nil) {
+						continue
+					}
+					stands[of] = true
+					if r != nil {
+						r.unknown = unknown
 					}
 				}
 			}
@@ -153,7 +172,7 @@ func (l *Loop) startRaisers(now time.Time) {
 	k := &l.koto
 	var order []*raiser
 	for _, r := range k.raisers {
-		if k.needs.trees[r.top].shown && !r.tooOld && r.wait.owed(now) {
+		if k.needs.trees[r.top].shown && !r.tooOld && !r.unknown && r.wait.owed(now) {
 			order = append(order, r)
 		}
 	}

@@ -294,7 +294,9 @@ reads too (`core/internal/watch/open.go`); with none no record is looked at.
   older than the record by a look and a read.
 - At most 32 conversations are open (`maxOpen`), first come first served. One
   beyond them has an entry that says it's read when another is closed, and gets the
-  first place that's free. One that's only kept takes no place.
+  first place that's free. One that's only kept takes no place, and is kept only
+  while there's one left beside those that are open: with all 32 taken it goes at
+  once.
 - A closing message is read while a window shows the session's workspace or has the
   session open, since a window may name an open session with another workspace, or
   with none.

@@ -782,6 +782,11 @@ func (l *Loop) wantsProgram() bool {
 			return true
 		}
 	}
+	for _, r := range k.raisers {
+		if r.wait.failed {
+			return true
+		}
+	}
 	return k.tooOld
 }
 
@@ -798,6 +803,11 @@ func (l *Loop) tookProgram(looked bool, program fs.FileInfo) {
 				if r.failed {
 					r.refresh()
 				}
+			}
+		}
+		for _, r := range k.raisers {
+			if r.wait.failed {
+				r.refresh()
 			}
 		}
 	}
