@@ -36,6 +36,7 @@ func startTestCore(t *testing.T, l fixture.Layout, data, standing string) *handO
 	var stdout syncBuffer
 	c := &handOffCore{cmd: cmd, exited: make(chan error, 1), stderr: &syncBuffer{}}
 	cmd.Stdout, cmd.Stderr = &stdout, c.stderr
+	ownSession(t, cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +80,11 @@ func handOffDir(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("removing %s: %v", dir, err)
+		}
+	})
 	return filepath.Join(dir, "data")
 }
 
