@@ -206,11 +206,17 @@ type closingRead struct {
 // showTalks takes in what windows show now. A conversation is read while a window
 // has it open and for lingers after, and a stopped session's closing message
 // while a window shows its workspace or has it open. opened are the sessions a
-// person just opened: one that couldn't be read is tried again for them. The
-// Loop's lock is held.
+// person just opened: one that couldn't be read is tried again for them, and one
+// that was only kept is read anew. What was kept may be older than the record by
+// as much as a look and a read take. The Loop's lock is held.
 func (l *Loop) showTalks(opened []string) {
 	if l.Talks == nil {
 		return
+	}
+	for _, id := range opened {
+		if t := l.talks.by[id]; t != nil && t.kept {
+			l.letGo(t)
+		}
 	}
 	l.openTalks()
 	for _, id := range opened {
@@ -251,7 +257,8 @@ func (l *Loop) openTalks() {
 func (t *talk) read() bool { return t.open || t.kept }
 
 // openTalk gives a conversation a window has open one of the places. One that
-// was kept goes on as it was. The Loop's lock is held.
+// was kept goes on as it was: a new feed names what an ended one had open. The
+// Loop's lock is held.
 func (l *Loop) openTalk(t *talk) {
 	if !t.kept {
 		// What a turned away one says stands until it's read.

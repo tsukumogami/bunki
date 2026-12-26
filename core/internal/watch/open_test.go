@@ -225,6 +225,42 @@ func TestAWindowCloses(t *testing.T) {
 	c.wantTexts("in a window again", "d-a", "Tidy up.", "All tidy.", "And swept.")
 }
 
+// A person who closes a conversation and opens it again never sees it as it was
+// before: what was kept goes at once, and the entry that comes has what the
+// record holds by then. A window that has it open all along keeps it there.
+func TestAConversationOpenedAgainIsReadAnew(t *testing.T) {
+	for _, away := range []time.Duration{0, time.Second, 29 * time.Second} {
+		t.Run(away.String(), func(t *testing.T) {
+			c := newTalking(t, "/ws:a")
+			c.writes("s-a", asked("s-a", "p1", "Tidy up."))
+			c.SetFeed("f", on("/ws d-a"))
+			c.run(5 * time.Second)
+			c.SetFeed("f", on("/ws"))
+			c.run(away)
+			c.writes("s-a", asked("s-a", "p1", "Tidy up.")+says("s-a", "m1", "All tidy."))
+			release := c.holds("talk d-a")
+			c.SetFeed("f", on("/ws d-a"))
+			c.wantStates("as it's opened again", []string{"d-a"}, "-")
+			c.run(time.Second)
+			c.wantStates("while it's read", []string{"d-a"}, "-")
+			release()
+			c.run(Tick)
+			c.wantTexts("opened again", "d-a", "Tidy up.", "All tidy.")
+		})
+	}
+
+	c := newTalking(t, "/ws:a")
+	c.writes("s-a", asked("s-a", "p1", "Tidy up."))
+	c.SetFeed("f", on("/ws d-a"))
+	c.SetFeed("g", on("/ws d-a"))
+	c.run(5 * time.Second)
+	c.SetFeed("f", on("/ws"))
+	c.SetFeed("f", on("/ws d-a"))
+	c.wantStates("open in another window all along", []string{"d-a"}, "r")
+	c.run(time.Second)
+	c.wantReads("open in another window all along", "talk d-a", 1)
+}
+
 // many is a Loop with n sessions in /ws, each with a record of its own.
 func many(t *testing.T, n int) (c *talking, ids, windows []string) {
 	t.Helper()

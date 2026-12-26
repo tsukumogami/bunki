@@ -289,7 +289,9 @@ reads too (`core/internal/watch/open.go`); with none no record is looked at.
   stop counting at once.
 - What was read for a window is kept 30 seconds after it went (`lingers`), and a
   conversation is read on meanwhile. A feed that comes inside them gets it in its
-  first commit, and nothing is run or read for that.
+  first commit, and nothing is run or read for that. A person who opens a closed
+  conversation again in the same page gets it read anew instead: what's kept can be
+  older than the record by a look and a read.
 - At most 32 conversations are open (`maxOpen`), first come first served. One
   beyond them has an entry that says it's read when another is closed, and gets the
   first place that's free. One that's only kept takes no place.

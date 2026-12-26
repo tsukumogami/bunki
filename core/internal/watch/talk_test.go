@@ -574,7 +574,7 @@ func TestAReplacedRecordHasAnotherName(t *testing.T) {
 				// Only a start other than the record's first place can tell.
 				at := int64(len(asked("s-a", "p0", "ask 0")))
 				c.open()
-				c.run(lingers + time.Second)
+				c.run(time.Second)
 				c.asks("d-a", was, at)
 				c.run(time.Second)
 				if got := c.talk("d-a"); *got.Start != at {
@@ -849,7 +849,7 @@ func TestAConversationThatCantBeReadYet(t *testing.T) {
 				}
 				c.wantReads("with four that hang", "talk d-a", maxStuck)
 				c.open()
-				c.run(lingers + time.Second)
+				c.run(time.Second)
 				free = func() {
 					for _, release := range releases {
 						release()
