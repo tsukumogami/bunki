@@ -301,17 +301,18 @@ Know a session by its name, the new one if it was renamed, and by how long ago i
 
 Open a window on a summary of its sessions, and go back to it from any of them, by bunki's name, by
 Escape or by choosing that session again: how many are working, how many things bunki knows of that
-wait on a person and what those are. A top-level session that finished its turn, with nothing else
-to wait for and nothing under it waiting on a person, shows the last line it wrote, or none when a
-later part of its record is too long to read.
+wait on a person, whether those numbers may be short, and what waits. A top-level session that
+finished its turn, with nothing else to wait for and nothing under it waiting on a person, shows the
+last line it wrote, or none when a later part of its record is too long to read.
 
+- test: `ui/test/home.test.tsx` "a session list with a problem and ${what} says on the list and the home view that it may be short, until the problem goes" 0993e74a2f5e
 - test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" cb03781289da
 - test: `ui/test/home.test.tsx` "closingLine is the last line with words of the last closing message" 904a988cec2a
 - test: `ui/test/home.test.tsx` "the home view shows each session at its turn with its closing message's last line, read again on each tick" b5a7e907e70c
 - test: `ui/test/home.test.tsx` "the home view lists under Turn ended only a top whose wait is the person's turn or can't be told yet" 14372d872ddb
 - test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" df9ece38ebae
-- test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 9abd395739fb
+- test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" cf8da5d64765
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
@@ -355,7 +356,7 @@ person, is listed apart and isn't counted.
 
 - test: `ui/test/home.test.tsx` "a session list with a problem and ${what} says on the list and the home view that it may be short, until the problem goes" 0993e74a2f5e
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsRoute" 1a2628809c49
-- test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 9abd395739fb
+- test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" cf8da5d64765
 - test: `ui/test/band.test.tsx` "Turn ended lists top sessions at their turn, uncounted and selectable; a heading selects its top and an item its raiser, or the top when the raiser isn't listed" 7f3ab4a50b24
 - test: `ui/test/band.test.tsx` "Turn ended lists a top with no item only when its wait is the person's turn or can't be told yet; other and need show in the rail only" e76f7a1d93ab
 - test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
@@ -371,9 +372,9 @@ person, is listed apart and isn't counted.
 
 ### read-a-need-in-full
 
-Read what a session asks of a person: what it needs and its question at a glance, and on opening it
-the background, the whole question, however long, the answers it offers and what each one means, a
-command to copy, what waits on the answer, and where to answer it, since the window can't yet. When
+Read what a session asks of a person: what it needs and its question at a glance. Open it for the
+background, the whole question, however long, the answers it offers and what each one means, a
+command to copy, what waits on the answer, and where to answer, since the window can't yet. When
 the details can't be read or shown, or an open one couldn't be checked again, the window says so.
 
 - test: `ui/test/openask.test.tsx` "a closed ask is two lines, what's needed and the closing question, and nothing else until it's pressed" c6505ff9fb7f
@@ -384,7 +385,7 @@ the details can't be read or shown, or an open one couldn't be checked again, th
 - test: `ui/test/openask.test.tsx` "an open ask a read couldn't check stays with its text and says so, until a read has it again" 7603b49718aa
 - test: `core/cmd/bunki-core/needs_test.go` "TestContentRoute" d249823e9964
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
-- test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" 9abd395739fb
+- test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" cf8da5d64765
 - test: `ui/test/band.test.tsx` "a long text shows its first part with (shortened) and Show all; escapes, Markdown and HTML show as text; no control inside the choices" ba2e131b8be3
 - test: `core/internal/needs/needs_test.go` "TestReadShowsTextAndChoicesThroughShown" ac3a7bd61bbd
 
@@ -615,10 +616,10 @@ Stop what a working session is doing and give it a message to act on instead.
 
 When a message can't be delivered, read why in the window, with the text still there, or only that
 it wasn't sent when more than 128 KiB of text bunki handed back already waits for that session.
-When bunki can't tell whether niwa delivered it, it says that instead, and to look at the
-conversation before sending it again. Once a session is marked gone, a line saying so replaces its
-message box and what was typed there, and a held message that couldn't go to it shows under the
-session list, with why and its text, until it's taken back.
+When bunki can't tell whether niwa delivered it, or couldn't read niwa's answer, it says so, and
+whether to look at the conversation or the session list before sending it again. Once a session is
+marked gone, a line saying so replaces its message box and what was typed there, and a held message
+that couldn't go to it shows under the session list, with why and its text, until it's taken back.
 
 - test: `core/cmd/bunki-core/copy_refusal_test.go` "TestCopyRefusalOfAMessageSentNow" 97b1ecf2ee76
 - test: `core/cmd/bunki-core/copy_refusal_test.go` "TestCopyRefusalOfAHeldMessage" 3c681e9d7baa
@@ -681,8 +682,8 @@ a session; the `removal` line of `docs/window-hand-run.md` says how that went at
 When a session bunki started asks to use a tool, allow it once or deny it, from the summary or from
 its conversation, and the session goes on accordingly. When the request couldn't be answered just
 then, the window says that the press sent no answer, and the person can try again while the request
-still shows. When an answer didn't reach the session, it says that, and that a terminal attached to
-the session shows whether the request is still open.
+still shows. When an answer didn't reach the session, it says that for as long as the session still
+waits, and that a terminal attached to the session shows whether the request is still open.
 
 - test: `ui/test/permission.test.tsx` "a request refused as ended and then answerable again never reads as ended, and the next press answers it" 250a6f402bc6
 - test: `ui/test/permission.test.tsx` "an answer that didn't reach the session doesn't say the request is still open" b78ed58b1cb8
@@ -761,6 +762,7 @@ When the window can't answer what a session waits on, read what kind of wait it 
 command that opens the session in a terminal, to answer it there or, after an answer from the window
 that didn't get through, to see whether a request is still open.
 
+- test: `core/internal/api/requests_test.go` "TestConversationNoticeReason" 9074c723361d
 - test: `ui/test/waiting.test.tsx` "the notice after an answer that didn't get through doesn't say a request is still open" 0569bbb54a16
 - test: `desktop/test/installed.test.mjs` "a task waiting on a question shows the hand-off notice, and Copy puts exactly its attach command on the clipboard" a3b4f3f70da5
 - test: `core/cmd/bunki-core/handoff_test.go` "TestEndToEndHandOff" c98cfa45e076
