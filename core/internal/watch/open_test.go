@@ -118,7 +118,7 @@ func TestAFeedEnds(t *testing.T) {
 	c.run(5 * time.Second)
 	c.EndFeed("one")
 	c.Loop.mu.Lock()
-	if now, kept := c.Loop.shows("/ws", ""); now || !kept {
+	if now, kept := c.shows("/ws", ""); now || !kept {
 		t.Errorf("the workspace of an ended feed is shown: %v, and kept: %v; want it only kept", now, kept)
 	}
 	c.Loop.mu.Unlock()

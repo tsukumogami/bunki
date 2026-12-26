@@ -39,9 +39,8 @@ type feeding struct {
 	stop   context.CancelFunc
 	logged *logged
 
-	mu   sync.Mutex
-	due  []context.CancelFunc
-	left []string // the parts of a feed no window should be told
+	mu  sync.Mutex
+	due []context.CancelFunc
 }
 
 // logged is what was logged.
