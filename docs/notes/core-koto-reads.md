@@ -262,10 +262,10 @@ of a path only in koto's own form (`waits.Answer.Session`).
   (`retries`). A sign starts it over from 5 seconds. Opening the session doesn't:
   it only puts a read that's due already before the others, or a page that connects
   again and again would have koto tried each time. Refresh does start it over
-  (`reading.refresh`), and no second read runs beside one under way. What another read does
-  changes none of that: a good answer may be from before koto broke, so it can't
-  tell that koto is back. One lasting failure costs four reads in about two
-  minutes, then 12 an hour. `koto_failures_test.go` counts that.
+  (`reading.refresh`), and no second read runs beside one under way. What another
+  read does changes none of that: a good answer may be from before koto broke, so
+  it can't tell that koto is back. One lasting failure costs four reads in about
+  two minutes, then 12 an hour. `koto_failures_test.go` counts that.
 - An `update_koto` answer isn't a failure. While it holds, no wait is asked and
   no failed mode is tried again, until the program on the search path is another
   file. It's shown for a wait that failed before it too. The program is looked at

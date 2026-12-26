@@ -364,8 +364,9 @@ func TestActsBesideFeeds(t *testing.T) {
 }
 
 // What koto says of a session a window shows is on the feed, its needs, who raised
-// them and its workflow's step included, and the watch loop knows of bunki's leases: once one has run out, the mode is read again. main.go
-// gives the loop both.
+// them and its workflow's step included, and the watch loop knows of bunki's
+// leases: once one has run out, the mode is read again. main.go gives the loop
+// both.
 func TestFeedKotoWiring(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
