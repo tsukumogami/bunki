@@ -645,7 +645,7 @@ func TestHostedLimits(t *testing.T) {
 		clock.advance(LeftWait)
 		allRefused(t, h, as, pagedata.RefusedLeft)
 	})
-	t.Run("left in one workspace of two", func(t *testing.T) {
+	t.Run("left in one window of two", func(t *testing.T) {
 		h, clock, as := begin(t)
 		says(h, "other", "d1", true)
 		says(h, "w", "d1", false)
@@ -712,7 +712,7 @@ func TestHostedWorkspaces(t *testing.T) {
 	}
 	says(h, "a", "d1", true)
 	says(h, "b", "d2", true)
-	is("with one open in each workspace", "d1", "d2")
+	is("with one open in each window", "d1", "d2")
 	says(h, "a", "d3", false)
 	says(h, "a", "d2", false)
 	is("after a left that names another", "d1", "d2")
@@ -720,7 +720,7 @@ func TestHostedWorkspaces(t *testing.T) {
 	is("after another opened in its place", "d3", "d2")
 	says(h, "a", "d2", true)
 	says(h, "b", "d2", false)
-	is("while the other workspace still has it open", "d2")
+	is("while the other window still has it open", "d2")
 	says(h, "a", "d2", false)
 	is("after both left")
 }

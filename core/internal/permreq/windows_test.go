@@ -2,6 +2,7 @@ package permreq
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -234,4 +235,42 @@ func TestHostedWindowsAreBounded(t *testing.T) {
 	if openIn(h) || len(h.windows) != MaxWindows {
 		t.Errorf("%d windows after one more, d1 open %t", len(h.windows), openIn(h))
 	}
+}
+
+// A quick switch from one session to a second and a third counts the third
+// alone as open in that window, in whatever order the words arrive.
+func TestHostedQuickSwitch(t *testing.T) {
+	t.Parallel()
+	said := []View{
+		{Task: "a", Word: 1, Open: true},
+		{Task: "a", Word: 2},
+		{Task: "b", Word: 3, Open: true},
+		{Task: "b", Word: 4, Open: true},
+		{Task: "b", Word: 5},
+		{Task: "c", Word: 6, Open: true},
+		{Task: "c", Word: 7, Open: true},
+	}
+	var arrive func(done, rest []View)
+	arrive = func(done, rest []View) {
+		for i, v := range rest {
+			arrive(append(slices.Clone(done), v), slices.Delete(slices.Clone(rest), i, i+1))
+		}
+		if len(rest) > 0 {
+			return
+		}
+		h, _ := hosted()
+		var order []int64
+		for _, id := range []string{"a", "b", "c"} {
+			h.Restore(id, "/w", nil)
+		}
+		for _, v := range done {
+			v.Workspace, v.Window = "/w", "w"
+			h.Viewed(v)
+			order = append(order, v.Word)
+		}
+		if h.isOpen("a") || h.isOpen("b") || !h.isOpen("c") {
+			t.Errorf("after %v, open is a %t, b %t, c %t", order, h.isOpen("a"), h.isOpen("b"), h.isOpen("c"))
+		}
+	}
+	arrive(nil, said)
 }

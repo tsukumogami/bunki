@@ -59,3 +59,26 @@ func TestTheLogNamesTheWorkspace(t *testing.T) {
 		t.Errorf("the log of a start names %q", got)
 	}
 }
+
+// The holder has a session as soon as niwa has it registered: a window that
+// opens it then, before its process starts, counts.
+func TestAWordBeforeTheProcessStarts(t *testing.T) {
+	w := newWorld(t)
+	owned := false
+	w.after = func(step string) {
+		if step != stepRegistered {
+			return
+		}
+		held, err := w.lib.OwnHolds(t.Context(), w.m.copyID)
+		if err != nil || len(held) != 1 {
+			t.Errorf("niwa holds %v, %v", held, err)
+			return
+		}
+		owned = w.requests.Owns(string(held[0].DispatchID))
+	}
+	w.open()
+	w.start()
+	if !owned {
+		t.Error("the holder didn't have the session once it was registered")
+	}
+}

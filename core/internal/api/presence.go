@@ -73,7 +73,8 @@ func (s *Server) SetPresence(p Presence) {
 // niwa has answered once, and wait for a listing over a task bunki doesn't know,
 // longer than a request waits for its conversation to open. It checks the word
 // itself, against the sessions bunki runs and their workspaces, which it knows
-// without niwa.
+// without niwa. So a word for a session in a workspace niwa has stopped listing
+// still counts there, though it's answered 404 here.
 //
 // open is for that holder alone. The page repeats it while the window is away,
 // so that one which crashed can be told from one that's behind another. An away

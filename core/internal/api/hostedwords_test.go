@@ -13,7 +13,7 @@ import (
 )
 
 // A word for a session bunki doesn't know keeps no request open, nor does one
-// for a session bunki runs that names another listed workspace.
+// for a session bunki runs that spells its workspace another way.
 func TestAWordForAnotherSession(t *testing.T) {
 	s := newHostedStage(t)
 	s.says(t, "present", "d1")
@@ -169,4 +169,73 @@ func TestOpenReachesTheHolderAlone(t *testing.T) {
 	}
 	s.hosted.Refuse("d1", permreq.WhyStopped, true)
 	answered(t, answer)
+}
+
+// The person goes from d9, which niwa hasn't listed yet, to d1. niwa hangs, so
+// d9's left isn't answered, and the page's present for d1 waits for that. The
+// open it says at once keeps d1's request answerable meanwhile.
+func TestASwitchWhileNiwaHangs(t *testing.T) {
+	s := newHostedStage(t)
+	src := &stagedSource{started: make(chan int, 10), gates: map[int]chan struct{}{2: make(chan struct{})}}
+	srv := testServer(nil, src, &conversations{}, nil)
+	srv.SetStarting(Starting{Niwa: &starter{}, Version: niwarun.VersionReady})
+	srv.SetPresence(&presenceTable{answer: "none"})
+	srv.SetHosted(s.hosted)
+	s.hosted.Restore("d9", "/ws", nil)
+	checkTaskList(t, <-serve(context.Background(), srv.Handler(), "/api/tasks"))
+	<-src.started
+
+	postPresence(t, srv, s.next("/ws", "d9", "open"))
+	left := make(chan *httptest.ResponseRecorder, 1)
+	word := s.next("/ws", "d9", "left")
+	go func() { left <- send(t, srv.Handler(), "POST", "/api/presence", word, acting) }()
+	<-src.started
+	if rec := postPresence(t, srv, s.next("/ws", "d1", "open")); rec.Code != 204 {
+		t.Fatalf("the open gave %d", rec.Code)
+	}
+	answer := s.ask(bash("ls"))
+	for stop := time.Now().Add(20 * time.Second); s.hosted.Card("d1") == nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(stop) {
+			t.Fatal("the request never shows")
+		}
+	}
+	s.advance(10 * permreq.NotOpenWait)
+	select {
+	case rec := <-left:
+		t.Fatalf("the left was answered %d while niwa hung", rec.Code)
+	default:
+	}
+	card := s.hosted.Card("d1")
+	if card == nil {
+		t.Fatal("the request is gone")
+	}
+	if got := s.hosted.ApplyAnswer("d1", card.ID, true, ""); got != "" {
+		t.Errorf("the click gave %q", got)
+	}
+	if a := answered(t, answer); !a.Allow {
+		t.Error("the request was refused")
+	}
+	close(src.gates[2])
+	<-left
+}
+
+// A present that waited for a left has a lower number than the open that went
+// ahead of it. The holder ignores it, and the presence table still gets it.
+func TestAPresentAfterItsOpen(t *testing.T) {
+	s := newHostedStage(t)
+	table := &presenceTable{answer: "held"}
+	s.srv.SetPresence(table)
+	s.srv.Tasks(context.Background())
+	present, ahead := s.next("/ws", "d1", "present"), s.next("/ws", "d1", "open")
+	for _, w := range []struct {
+		word string
+		code int
+	}{{ahead, 204}, {present, 200}} {
+		if rec := postPresence(t, s.srv, w.word); rec.Code != w.code {
+			t.Fatalf("%s gave %d, want %d", w.word, rec.Code, w.code)
+		}
+	}
+	if got := table.recorded(); len(got) != 1 || got[0] != "/ws|d1|present" {
+		t.Errorf("the table heard %q, want the present", got)
+	}
 }

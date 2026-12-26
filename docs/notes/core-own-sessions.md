@@ -105,7 +105,12 @@ changes nothing. A session is left once no window has it open: two windows on on
 workspace both count. A window behind another repeats `open` every 10 seconds. That
 word goes to the holder alone, never to `presence.Table`, which keeps one state
 for a workspace, so a repeated `away` there would release or renew the lease of the
-window in front. Its answer is 204 whatever it names. A window silent for 3
+window in front. Its answer is 204 whatever it names. It's also the one word that
+doesn't wait for the answer to the last session's `left`, which can take as long as
+niwa does: on a switch the page says it for the new session at once, or a request
+there would be refused after 3 seconds as not open. The `present` or `away` that
+waited has a lower number than a later `open`, so the holder ignores it and
+`presence.Table` still takes it. A window silent for 3
 minutes (`WindowWait`) is dropped the next time anything looks, and its session
 counts as left from that moment, so a page has a minute to speak again after the
 machine slept. A request raised in that minute waits for its end too. At most 100
@@ -126,7 +131,7 @@ says why. A
 request whose conversation isn't open has no card, and is refused after 3 seconds
 unless it opens. One that has been open stays answerable for 60 seconds after the
 person leaves the conversation, and for 10 minutes in all. `Viewed` keeps the one
-conversation each workspace has open. The limits go by the time of day, which each
+conversation each window has open. The limits go by the time of day, which each
 held request reads again every second, and whatever shows, answers or refuses one
 reads first, so one that passed while the machine slept can't be answered. Whatever ends a request first claims it under the
 holder's lock; its line is written, and the click answered, only once `child`

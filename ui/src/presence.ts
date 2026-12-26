@@ -101,10 +101,10 @@ export class PresenceTracker {
   private readonly outcomes = new Map<string, { lease: Lease; word: number }>();
   private words = 0;
   // leaving settles once the left said for the session the window last
-  // left has been answered, or has failed. Every word but one sent as the
-  // page goes away waits for it, so bunki-core never hears a new session's
-  // present before the old one's left: heard the other way round, it would
-  // release the new session's lease.
+  // left has been answered, or has failed. Every word but an open, or one sent
+  // as the page goes away, waits for it, so bunki-core never hears a new
+  // session's present before the old one's left: heard the other way round, it
+  // would release the new session's lease.
   private leaving: Promise<void> | null = null;
   private readonly watchers = new Set<() => void>();
 
@@ -155,7 +155,9 @@ export class PresenceTracker {
 
   // setOpen sets the session the window shows, or null for none. Leaving a
   // session says left for it first, and the words that follow wait for
-  // that left to be answered.
+  // that left to be answered. That can take as long as niwa does, and a request
+  // of the next session waits only 3 seconds for its conversation to open, so
+  // an open for it goes ahead of them. It leaves the lease alone.
   setOpen(next: OpenSession | null): void {
     const was = this.open;
     if (was?.task === next?.task && was?.workspace === next?.workspace) {
@@ -172,6 +174,9 @@ export class PresenceTracker {
     this.open = next;
     this.sent = null;
     this.stopBeat();
+    if (this.started && next !== null && this.leaving !== null) {
+      void this.send(next, "open", false);
+    }
     this.update();
   }
 
@@ -249,8 +254,9 @@ export class PresenceTracker {
   }
 
   // send posts one word and settles once its answer is taken. A word sent
-  // while a left is still unanswered waits for it, but for one sent with
-  // keepalive as the page goes away, which can't wait.
+  // while a left is still unanswered waits for it, but for an open, which
+  // doesn't touch the lease, and one sent with keepalive as the page goes away,
+  // which can't wait. bunki-core puts them in order by their numbers.
   private send(session: OpenSession, state: PresenceState, keepalive: boolean): Promise<void> {
     if (session === this.open && state !== "open") {
       this.sent = { task: session.task, state };
@@ -262,7 +268,7 @@ export class PresenceTracker {
         (r) => this.answered(task, word, r),
         () => undefined,
       );
-    if (this.leaving !== null && !keepalive) {
+    if (this.leaving !== null && !keepalive && state !== "open") {
       return this.leaving.then(go);
     }
     return go();

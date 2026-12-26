@@ -31,8 +31,9 @@ const (
 	// repeats its word every 10 seconds, but a browser may slow a hidden page's
 	// timers to one a minute.
 	WindowWait = 3 * time.Minute
-	// MaxWindows is how many windows are remembered. One more takes the place of
-	// the one heard longest ago.
+	// MaxWindows is how many windows are remembered, so that a page which makes
+	// up a new id for each word can't fill the memory. It's far more than anyone
+	// has open. One more takes the place of the one heard longest ago.
 	MaxWindows = 100
 	// AnswerWait is how long a request stays open in all.
 	AnswerWait = 10 * time.Minute
