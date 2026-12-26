@@ -28,8 +28,8 @@ const LINES: [string, string | undefined, string, string][] = [
       ["not_open", "bunki saw nobody with this conversation open"],
       ["left", "bunki saw nobody return to this conversation in time"],
       ["no_answer", "nobody answered in time"],
-      ["interrupted", "the session was interrupted"],
-      ["stopped", "the session was stopped or ended"],
+      ["interrupted", "the session was being interrupted"],
+      ["stopped", "the session was being stopped or ended"],
       ["bunki_closed", "bunki closed"],
       ["cannot_show", "bunki couldn't show it"],
     ] as const
@@ -59,7 +59,18 @@ test("each end of a request or a question has its own words", () => {
   assert.equal(permissionLine(ended("Bash", "refused", "exited")), `${EXITED} The Bash request was: Which <one>?`);
 });
 
-test("a line read back from the log, which has no text, ends after its words", () => {
+test("a call without a tool's name leaves no gap in its line", () => {
+  assert.equal(permissionLine(ended("", "refused", "cannot_show", "")), "bunki refused the request because bunki couldn't show it.");
+  assert.equal(permissionLine(ended("", "refused", "exited", "")), EXITED);
+  assert.equal(permissionLine(ended("", "withdrawn", undefined, "")), "The session took back its request before an answer reached it.");
+  assert.equal(permissionLine(ended("", "declined", undefined, "")), "Request declined by your message.");
+  assert.equal(permissionLine(ended("", "new_one", undefined, "")), "Request ended.");
+  assert.equal(permissionLine(ended("", "allowed", undefined, "")), "Allowed the request.");
+  assert.equal(permissionLine(ended("", "denied", undefined, "")), "Denied the request.");
+  assert.equal(permissionLine(ended("", "ended_in_session")), "Request answered or ended in the session: Which <one>?");
+});
+
+test("a line without a text, as one read back from the log, ends after its words", () => {
   const bare = (tool: string, outcome: string, reason?: string) => {
     const item = ended(tool, outcome, reason, "");
     const without = { ...item };

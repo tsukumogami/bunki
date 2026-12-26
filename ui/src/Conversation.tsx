@@ -613,14 +613,16 @@ export function unknownCommandLine(item: Item): string {
 const QUESTION_TOOL = "AskUserQuestion";
 
 // REFUSED says why bunki refused a request, by the core's word. bunki knows
-// that a conversation is open from what its windows say, and one can fall
-// silent, as when the machine sleeps. So the first two say what bunki saw.
+// that a conversation is open only from what its windows say, and their word
+// can come late or get lost, so the first two say what bunki saw. The core
+// refuses the requests before it interrupts, stops or ends a session, and that
+// can still fail, so those two say it was under way.
 const REFUSED = new Map([
   ["not_open", "bunki saw nobody with this conversation open"],
   ["left", "bunki saw nobody return to this conversation in time"],
   ["no_answer", "nobody answered in time"],
-  ["interrupted", "the session was interrupted"],
-  ["stopped", "the session was stopped or ended"],
+  ["interrupted", "the session was being interrupted"],
+  ["stopped", "the session was being stopped or ended"],
   ["bunki_closed", "bunki closed"],
   ["cannot_show", "bunki couldn't show it"],
 ]);
@@ -635,20 +637,24 @@ export function permissionLine(item: Item): string {
   const tool = item.tool ?? "";
   const text = item.text ?? "";
   const question = tool === QUESTION_TOOL;
-  const asked = question ? "question" : `${tool} request`;
-  // A line read back from a session's log has no text, so it ends here.
+  // A call without a tool's name is refused, and still has its line.
+  const request = tool === "" ? "request" : `${tool} request`;
+  const Request = tool === "" ? "Request" : request;
+  const asked = question ? "question" : request;
+  // Some lines have no text: one read back from a session's log, and one of a
+  // request that bunki couldn't read.
   const line = (words: string) => (text === "" ? `${words}.` : `${words}: ${text}`);
   switch (item.outcome) {
     case "allowed":
-      return line(`Allowed ${tool}`);
+      return line(`Allowed ${tool || "the request"}`);
     case "denied":
-      return line(`Denied ${tool}`);
+      return line(`Denied ${tool || "the request"}`);
     case "answered":
       return line(`You answered the ${asked}`);
     case "dismissed":
       return line(`You closed the ${asked} without an answer`);
     case "declined":
-      return line(question ? "Question closed by your message" : `${tool} request declined by your message`);
+      return line(question ? "Question closed by your message" : `${Request} declined by your message`);
     case "withdrawn":
       return line(`The session took back its ${asked} before an answer reached it`);
     case "refused": {
@@ -660,9 +666,9 @@ export function permissionLine(item: Item): string {
       return line(`bunki refused the ${asked}${why === undefined ? "" : ` because ${why}`}`);
     }
     case "ended_in_session":
-      return `${tool} request answered or ended in the session: ${text}`;
+      return `${Request} answered or ended in the session: ${text}`;
     default:
-      return line(question ? "Question ended" : `${tool} request ended`);
+      return line(question ? "Question ended" : `${Request} ended`);
   }
 }
 
