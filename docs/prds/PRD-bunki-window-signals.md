@@ -121,10 +121,10 @@ hours.
 
 Words used below:
 
-- **The four kinds**: questions waiting on the person; the wait declared by a
-  stopped session, or by the session that raised a shown question; a session's
-  mode, which the window shows only through what it says under a stopped session
-  with nothing armed, that is with nothing declared that will wake it; and the workflow steps of an open conversation.
+- **The four kinds**: questions waiting on the person; the wait declared by a stopped session, or
+  by the session that raised a shown question; a session's mode, which the window shows only
+  through what it says under a stopped session with nothing armed, that is with nothing declared
+  that will wake it; and the workflow steps of an open conversation.
 - **Shown**: in a window that's open, minimised or hidden windows included. With
   no window open bunki reads none of the four kinds, as today.
 - **On this computer**: made by a command that ran on the computer bunki runs on.
@@ -200,22 +200,21 @@ Words used below:
   - (a) the koto it runs is too old to leave lines, whether it was when bunki
     started or was put in place since, or can't be started at all;
   - (b) the place of the lines exists and can't be read, or isn't what koto
-    promises there.
+    promises there, or koto gives its format a version bunki doesn't know.
 
   And (c) when R8's look leads to an answer that changed with no line for it, some
   koto changed the store without leaving one. That can be an older koto used
   inside a session. bunki still hears the others.
-- **R12. The window says so.** In (a) and (b) the parts fed by lines, "Waiting on
-  you" and the step line, say they may be out of date, in the words and the place
-  the window has for a part that is. In (a) it adds "Update koto to fix this.",
-  but for a koto that can't be started, where today's words for that stay. In
-  (c) those parts stay as they are and the window adds, for 30 minutes after the
-  last such change, "Some changes reach bunki late. A session may be using an
-  older koto, or fetching changes from another computer." The two look alike from
-  here. It does so only while the koto bunki runs has koto's second part, since
-  before that moves and imports by a current koto leave no line either. While (a)
-  or (b) holds, their words show and (c)'s don't. No other part of the window says
-  anything, and what was last read stays.
+- **R12. The window says so.** In (a) and (b) the parts fed by lines, "Waiting on you" and the
+  step line, say they may be out of date, in the words and the place the window has for a part
+  that is. In (a) it adds "Update koto to fix this.", but for a koto that can't be started, where
+  today's words for that stay. In (c) those parts stay as they are and the window adds, for 30
+  minutes after the last such change, "Some changes reach bunki late. A session may be using an
+  older koto, or fetching changes from another computer." The two look alike from here. It does so
+  only while the koto bunki runs says it writes every kind of change of koto's second part. While
+  one is missing, a current koto makes changes with no line too, and the sentence would blame the
+  wrong thing. While (a) or (b) holds, their words show and (c)'s don't. No other part of the
+  window says anything, and what was last read stays.
 - **R13. It works as it did before.** While it isn't hearing, bunki asks for
   questions and steps on the record's timers, so everything shows as it would
   without this feature. While it hears, those timers stand still.
@@ -235,30 +234,31 @@ Words used below:
 
 ### What is asked of koto and niwa
 
-koto proposes the shape of what R17 and R18 ask in
-[koto#1310](https://github.com/tsukumogami/koto/issues/1310). They state what bunki
-assumes until that's settled.
+The shape of what R17 and R18 ask is agreed in
+[koto#1310](https://github.com/tsukumogami/koto/issues/1310), and not built yet.
 
-- **R17. koto leaves a line for every change.** Each koto command that changes an
-  answer about a question or a step on this computer leaves a line for each kind
-  of change and session, once that change is on disk and before the command returns,
-  in one file for the whole koto home.
-  The line says what kind of change it was and which koto session it was, by name
-  and id. A question that's answered from another session gives the session that
-  raised it as well. One for a link made
-  or removed gives child and parent, and so does one for a session that moves in
-  its tree with no link. In a first part koto does so for questions, steps, and
-  sessions made, linked, moved in their tree and removed. In a second it does for
-  moves of a session between stores, imports and records that a command which
-  writes pulled from a shared store. One that a mere read pulled leaves none; R8's
-  look finds those. A line that can't be written never fails the command.
-- **R18. What a reader can rely on.** koto tells a program where the file is and
-  which version its format has, and from that a reader knows which of the two parts
-  are there. koto's list of stable surfaces promises both. A line never holds what a
-  question or an answer says. A command that only reads leaves no line. A
-  reader that kept the last line it read can tell that the file was cut. The file
-  is readable by its owner alone and is never sent to a shared store. koto's answer
-  about a tree's open questions also names every session it went through, so that a
+- **R17. koto leaves a line for every change.** Each koto command that changes an answer about a
+  question or a step on this computer leaves a line for each kind of change and session, once that
+  change is on disk and before the command returns, in one file for the whole koto home. The line
+  says what kind of change it was and which koto session it was, by name and id. Every change to a
+  question is of one kind, so a reader asks koto what happened. A question that's answered from
+  another session gives the session that raised it as well, and one carried up gives the session
+  it left and the one that holds it now. One for a link made or removed gives child and parent,
+  and so does one for a session that moves in its tree with no link. In a first part koto does so
+  for questions, steps, and sessions made, linked, moved in their tree and removed. In a second it
+  does for moves of a session between stores, imports and records that a command which writes
+  pulled from a shared store. Each of those three has a kind of its own. One that a mere read
+  pulled leaves none; R8's look finds those. A session that's built aside and put in place when
+  it's finished, as in a replace or an import, gets its line when it's in place, and R1 to R4
+  count from there. A line that can't be written never fails the command.
+- **R18. What a reader can rely on.** koto tells a program where the file is, which version its
+  format has and which kinds of change this koto writes. The list of kinds shows which of the two
+  parts are there. The version goes up only when a reader of the one before would break; a new
+  kind or field doesn't raise it. koto's list of stable surfaces promises the place and the
+  format. A line never holds what a question or an answer says. A command that only reads leaves
+  no line. No two lines are the same, so a reader that kept the last line it read can tell that
+  the file was cut. The file is readable by its owner alone and is never sent to a shared store.
+  koto's answer about a tree's open questions also names every session it went through, so that a
   reader can tell which tree a line belongs to.
 - **R19. niwa's side.** bunki needs nothing new from niwa for this feature. A mode
   set with niwa in a workspace where koto keeps the mode shows as soon as koto has
@@ -348,11 +348,11 @@ one records how long the read took.
   log shows one read, of that tree or that conversation. A question or a
   step with a line starts no second read at the next look. A file that moved with no changed answer
   starts at most one read, and shows no words.
-- [ ] AC8 (R9, R26). With 100 lines in 10 seconds about sessions no window shows,
-  none of them about a session made, koto isn't started. With two workspaces and a window on one of them, a question
-  in the other starts none either. With 100 lines in 10 seconds whose subject bunki
-  can't tell, no tree's questions and no conversation's steps are read more than 3
-  times, and each is read at least once after the last line.
+- [ ] AC8 (R9, R26). With 100 lines in 10 seconds about sessions no window shows, none of them
+  about a session made, koto isn't started. With two workspaces and a window on one of them, a
+  question in the other starts none either. With 100 lines in 10 seconds whose subject bunki can't
+  tell, no tree's questions and no conversation's steps are read more than 3 times, and each is
+  read at least once after the last line.
 - [ ] AC9 (R10). The repository's tests of the band, the needs list, raisers,
   waits, modes, steps and notifications pass. Those whose subject is the timer are
   the only ones changed, and the pull request lists each with what replaced it.
@@ -367,14 +367,15 @@ one records how long the read took.
   question and a step then show within 7 seconds plus the read, as on the record's
   timers. With no koto that can be started, the same two parts say what they say
   today.
-- [ ] AC11 (R11, R12). Taking away the permission to read koto's file, and putting
-  a link or a folder in its place, each make the same two parts say so within 5
-  seconds, without the added sentence.
-- [ ] AC12 (R11, R12). With a fake koto that has both parts, the sentence of R12
-  (c) shows after AC7's changes with no line, and goes 30 minutes after the last of
-  them. Meanwhile a change with a line still shows within 2 seconds, and the
-  record's timers don't start. The sentence doesn't show when a file moved and the
-  answer stayed the same, nor with a fake that has the first part alone.
+- [ ] AC11 (R11, R12). Taking away the permission to read koto's file, and putting a link or a
+  folder in its place, and a fake koto that gives the format a version bunki doesn't know, each
+  make the same two parts say so within 5 seconds, without the added sentence. In the last case no
+  line is read.
+- [ ] AC12 (R11, R12). With a fake koto that has both parts, the sentence of R12 (c) shows after
+  AC7's changes with no line, and goes 30 minutes after the last of them. Meanwhile a change with
+  a line still shows within 2 seconds, and the record's timers don't start. The sentence doesn't
+  show when a file moved and the answer stayed the same, nor with a fake that has the first part
+  alone or only some kinds of the second.
 - [ ] AC13 (R14). After AC10 and after each case of AC11, putting things back makes
   bunki read the questions and steps it shows within 5 seconds. A question raised
   in between shows, and the words go when those reads have answered and not before,
@@ -389,24 +390,23 @@ one records how long the read took.
   passes while hearing and while not. A step whose read fails isn't kept.
 - [ ] AC16 (R17). In koto's own tests, once each of these commands has returned
   there's a line for it that wasn't there before: a question raised, answered, settled,
-  withdrawn, passed up and passed on; a session made, moved to another step,
+  withdrawn, passed up, passed on and carried up; a session made, moved to another step,
   finished, linked, unlinked and removed; an anchor moved under another dispatcher.
   Each line gives the right kind and the session's name and id; the raiser as
-  well when another session answered; child and parent of a link, an unlink and a
-  move. A reader that asks koto as soon as the line appears
+  well when another session answered; both sessions of a question carried up; child and parent of a
+  link, an unlink and a move. A reader that asks koto as soon as the line appears
   gets the new answer. A command that only reads leaves no line. With the file
   unwritable each command gives the same answer and exit code, with one warning on
   its error output. For the second part
   the same holds for a move between stores, an import and a record that a command
   which writes fetched from a shared store.
-- [ ] AC17 (R18). koto's own output gives the file's place and its format's
-  version, that version tells the two parts apart, and koto's list of stable surfaces
-  promises both. The file can be read and written by its owner
-  alone, and a push to a shared store doesn't take it along. A reader that kept its
-  last line finds out that the file was cut, also when it has grown past its old
-  length since. A search of the lines of AC16 finds none of the words of its
-  questions and answers. The answer about a tree's open questions names each
-  session of a tree three levels deep.
+- [ ] AC17 (R18). koto's own output gives the file's place, its format's version and the kinds
+  this koto writes. The second part adds its three kinds to that list and leaves the version as it
+  was. koto's list of stable surfaces promises the place and the format. The file can be read and
+  written by its owner alone, and a push to a shared store doesn't take it along. A reader that
+  kept its last line finds out that the file was cut, also when it has grown past its old length
+  since. A search of the lines of AC16 finds none of the words of its questions and answers. The
+  answer about a tree's open questions names each session of a tree three levels deep.
 - [ ] AC18 (R20). Neither the change nor the ask in koto's repository holds the
   word "bunki" outside a line that says who asked, and each of bunki's pull
   requests that needs koto's lines links the issue where koto agreed them.
@@ -419,12 +419,12 @@ one records how long the read took.
   folders. A link in the place of koto's file isn't followed. A line whose session
   name holds a slash, a newline, a control character or 10,000 letters puts none of
   it on the page and makes bunki open no other file.
-- [ ] AC21 (R23, R24). Every pull request of this work passes the repository's
-  checks when it's merged. The one that stops the timers says on which day or days, at least
-  one whole day, the lines were followed beside them, and that no change made on that computer without a line was found in that time. The part that needs nothing from koto was merged
-  before any that does.
-  The requirements for questions and for the step line each say which of their
-  bounds this feature replaced.
+- [ ] AC21 (R23, R24). Every pull request of this work passes the repository's checks when it's
+  merged. The one that stops the timers says on which day or days, at least one whole day, the
+  lines were followed beside them, and that no change made on that computer without a line was
+  found in that time. The part that needs nothing from koto was merged before any that does. The
+  requirements for questions and for the step line each say which of their bounds this feature
+  replaced.
 - [ ] AC22 (R25). With the fake niwa, each of these runs the listing once and shows
   within 5 seconds: a session started, stopped, renamed and removed by a program
   other than bunki, and a workspace added and one removed. One handed on to another

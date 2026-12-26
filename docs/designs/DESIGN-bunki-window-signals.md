@@ -130,8 +130,9 @@ whatever niwa says about it.
 `looks.go` gains the three missing files. When a session whose mode comes from niwa's
 record goes from working to stopped, the listing runs once, since the time a person
 last used it may have moved and the 15 minutes count from it. The clock's branch in
-the loop's `due` goes (`idleGap` in `watch.go`), and with it the only two niwa runs
-of an idle bunki.
+the loop's `due` goes, and with it the only two niwa runs of an idle bunki. The constant it uses,
+`idleGap` in `watch.go`, stays: the minute's run and the minute's retry below use it, and so does
+record step 9 for something else.
 
 What the record has otherwise stays: a run at start, after a jump of the clock, on
 Refresh, after bunki or a message changed something, when a session is missed, and
@@ -166,20 +167,21 @@ hold this step up.
 
 ### Decision 2: How koto leaves a sign that an answer changed
 
-Resolved inline. koto proposes the shape in
+Resolved inline. The shape is **agreed but not built**, in
 [koto#1310](https://github.com/tsukumogami/koto/issues/1310), and what follows takes it
-from there. It's an **assumption** until that issue is settled and built, and bunki keeps
-all that depends on it in one package.
+from there. bunki keeps all that depends on it in one package. If the koto that's built behaves
+otherwise, the step that follows the lines comes back to this design first.
 
 The sign has to come once the change it tells of is on disk, cost a reader one stat however
 many sessions there are, and lead to one tree or one conversation.
 
 #### Chosen: one more wake file, for the whole koto home
 
-koto appends a line to one file beside its wake files. A line says what kind of thing
-changed and which session it was, by name and id. An answer's line names the session it
-was given in and the one that raised the question, and doesn't say "answered". Links name child and parent. It
-names no tree and no folder.
+koto appends a line to one file beside its wake files. A line says what kind of thing changed and
+which session it was, by name and id. Every change to a question has the same kind, so bunki asks
+koto what happened. An answer's line names the session it was given in and the one that raised the
+question, and doesn't say "answered". A question carried up names the session it left and the one
+that holds it now. Links name child and parent. It names no tree and no folder.
 
 The tree comes from koto's other half of the ask: its answer about a tree's open
 questions also lists every session it went through. bunki asks for that answer
@@ -194,7 +196,11 @@ its change, as one that runs a check does, would hold its line back.
 
 koto does it in two parts. The first covers questions, steps, and sessions made,
 linked, moved within a tree and removed. The second covers moves between stores,
-imports and records fetched from a shared store.
+imports and records a writing command fetched from a shared store, each with a kind of its own.
+
+A replace, an import and an anchor are built in a staging folder. Their line comes only once the
+finished folder is in place, and the two seconds count from there: before that no reader could
+find the session.
 
 #### Alternatives Considered
 
@@ -308,17 +314,16 @@ never listed ends here.
    names. They place it with no file opened. An anchor of a session shown needs no link:
    its name places it.
 
-Nothing is opened and no program starts. `decisions` and `aimed` lead to the tree's
-questions, a log to the steps of the open conversation that has the session. bunki waits
-10 seconds after it saw the move, for a line that comes late and the read it sets off. If
-a read of that tree or conversation began after the file's change time and answered, it
-has seen the change, and nothing more is needed; a read that failed has a retry of its own. If none did, one is marked. So the net compares files
-with reads and not with lines: a line about something else, one that came before a second
-change, or one that was dropped can't hide a change. koto also moves a session's log for a
-link, which may cost one read of steps. A session
-that's new or whose folder moved, and that the net places in a tree whose last answer
-doesn't list it, marks that tree once whatever its files' times: an old question may only now
-belong there. A session that can't be placed marks nothing.
+Nothing is opened and no program starts. `decisions` and `aimed` lead to the tree's questions, a
+log to the steps of the open conversation that has the session. bunki waits 10 seconds after it
+saw the move, for a line that comes late and the read it sets off. If a read of that tree or
+conversation began after the file's change time and answered, it has seen the change, and nothing
+more is needed; a read that failed has a retry of its own. If none did, one is marked. So the net
+compares files with reads and not with lines: a line about something else, one that came before a
+second change, or one that was dropped can't hide a change. koto also moves a session's log for a
+link, which may cost one read of steps. A session that's new or whose folder moved, and that the
+net places in a tree whose last answer doesn't list it, marks that tree once whatever its files'
+times: an old question may only now belong there. A session that can't be placed marks nothing.
 
 On a made-up store, one pass of three looks a session took about 1.4 ms for 300
 sessions, 8 ms for 1,000 and 35 ms for 3,000. Once a minute, the largest is 0.06% of
@@ -352,11 +357,17 @@ Silence is right for a quiet store and wrong for a deaf bunki.
 #### Chosen: what koto says about the file, the file's own state, and the net
 
 bunki-core runs `koto session dir --json` at start and when the koto on the search path is
-another file, which the looker checks every fourth tick. The answer gives the file's place
-and the version of its format. An answer without them comes from a koto that leaves no
-lines, and bunki is deaf with the cause `old_koto`; when none can be started the cause is
-`no_koto`. The version also says whether the second part is there. That it goes up with
-that part is assumed, and is to be said on koto#1310. A koto that refuses the command is
+another file, which the looker checks every fourth tick. The answer gives the file's place,
+the version of its format and the list of kinds of change this koto writes. An answer without one
+of the three, or whose list lacks a kind of the first part, comes from a koto whose lines bunki
+can't go by, and bunki is deaf with the cause `old_koto`; when none can be started the cause is
+`no_koto`.
+
+The version goes up only when an existing reader would break. So with any version but the one
+bunki was built for it doesn't open the file at all: it's deaf, with the cause `format`, and the
+timers run. The page says what it says for `place`, with no advice: updating koto wouldn't help, and
+bunki can't tell whether there's a bunki that knows the version. A kind bunki doesn't know, in the
+list or in a line, isn't a reason to be deaf. A koto that refuses the command is
 `old_koto` too, and is asked again only when the program changes. Any other failure is
 `no_koto` and is tried again every 5 seconds, so that bunki hears within 5 seconds of koto
 being back. That's one quick command, and only while deaf.
@@ -372,12 +383,17 @@ While deaf, the record's timers for questions and steps run, exactly as without 
 feature. When the cause goes, bunki-core takes the file's end as its place, reads the
 questions and steps shown, and takes the words away once they've answered.
 
-The third case isn't deafness. When a read the net asked for gives a **changed**
-answer, some koto changed the store without a line. The entry then says `late` for 30
-minutes from the last such answer, if the koto bunki runs has the second part. Before
-that, moves and imports by a current koto leave no line either. A change that a mere read
-fetched from a shared store never has one, and bunki can't tell it from an older koto's.
-So the sentence names both.
+The third case isn't deafness. When a read the net asked for gives a **changed** answer, some koto
+changed the store without a line. The entry then says `late` for 30 minutes from the last such
+answer, if the list of the koto bunki runs holds all three kinds of the second part: a moved
+folder, an import and a fetch. With none or only some of them, a current koto makes changes with
+no line too, and bunki can't tell those from an older koto's. So `late` stays off, as with none;
+the net finds the changes all the same, and the lines of the kinds that are there set off their
+reads. When another koto is put in place, the new list decides, and a `late` that's on goes if a
+kind is missing. koto#1310 doesn't name the three kinds yet. bunki holds the names in one place in
+`kotolines`, and `late` can't come on before they're there. A change that a mere read fetched from
+a shared store never has one, and bunki can't tell it from an older koto's. So the sentence names
+both.
 
 What counts as changed, here and in the count of Decision 6, is a question, a wait, or a
 workflow's start, state, step or history. When a workflow was last active doesn't count:
@@ -404,13 +420,12 @@ Resolved inline.
 
 #### Chosen: follow the lines beside the timers, then stop them in one change
 
-One change adds the reader, the table and the net with the timers still running, and
-counts the answers a timer found changed that no line accounted for. A second lets the
-window speak. The last stops the timers while bunki hears, after at least one whole day
-of real use with a count of zero for changes made on
-that computer. Each counted change is logged with its time, and only one that's matched to the
-koto command that fetched it from another computer may be left out. The timers themselves stay, for a koto that leaves no
-lines.
+One change adds the reader, the table and the net with the timers still running, and counts the
+answers a timer found changed that no line accounted for. A second lets the window speak. The last
+stops the timers while bunki hears, after at least one whole day of real use with a count of zero
+for changes made on that computer. Each counted change is logged with its time, and only one
+that's matched to the koto command that fetched it from another computer may be left out. The
+timers themselves stay, for a koto that leaves no lines.
 
 #### Alternatives Considered
 
@@ -447,9 +462,9 @@ can work. And the part that depends on nobody ships first.
 
 ### What bunki can ship before koto has the change
 
-All of Decision 1. The rest is built against the scripted koto once koto has agreed the
-shape, and is merged only then, since bunki would otherwise hold code for a file that
-may never look like that.
+All of Decision 1. The rest can be built against the scripted koto now that the shape
+is agreed, and is merged only once it has been tested against a koto that leaves the lines, since
+bunki would otherwise hold code for a file that may in the end look different.
 
 ## Solution Architecture
 
@@ -476,7 +491,7 @@ niwa's files -- looks -- listing, lineage --> record -- feed -- page <--+
 | `core/cmd/bunki-core/main.go`, `core/internal/api/api.go` | the place of niwa's configuration, handed to the loop |
 | `core/internal/kotorun` | one more exact command shape, the tenth: `koto session dir --json`, run from `/` with the local store like the others |
 | `core/internal/fsread` | a read of new lines that follows no link, doesn't block, checks the opened file's kind, owner and mode and returns its identity; a listing of a folder's names that follows no link |
-| `core/internal/kotolines` (new) | the shared file: place, checks, reading on, lines to values. All of the assumed shape is here. Starts nothing |
+| `core/internal/kotolines` (new) | the shared file: place, checks, reading on, lines to values, the version and the names of the kinds. All that depends on the agreed shape is here. Starts nothing |
 | `core/internal/watch/lines.go` (new) | the index, the table, kept lines, the pace of reads |
 | `core/internal/watch/net.go` (new) | the comparison: what moved, and what no read has seen since |
 | `core/internal/watch/koto.go` | `lookKoto` gains the pass over koto's sessions once a minute; needs and steps gain due flags beside their cycles |
@@ -492,43 +507,41 @@ and steps cycles come into it with the record's step 8.
 each command that changes one of the kinds, the `sessions` field in the answer of `koto
 decisions open`, and the entry in `docs/STABILITY.md`.
 
-**niwa**: nothing. [niwa#1970](https://github.com/tsukumogami/niwa/issues/1970) asks that a
-mode set with `niwa mode set` reach koto at once, for finer times, and that the example in
-niwa's guide set `path` and the guide say why: without it, a koto outside the default search
-path is taken for absent. Until then such a mode
-reaches koto late or not at all, and the window goes on saying what koto has. bunki follows koto's record of a mode
-whenever it changes, so no part waits for it.
+**niwa**: nothing. [niwa#1970](https://github.com/tsukumogami/niwa/issues/1970) asks that a mode
+set with `niwa mode set` reach koto at once, for finer times, and that the example in niwa's guide
+set `path` and the guide say why: without it, a koto outside the default search path is taken for
+absent. Until then such a mode reaches koto late or not at all, and the window goes on saying what
+koto has. bunki follows koto's record of a mode whenever it changes, so no part waits for it.
 
 ### Key Interfaces
 
-**The line, as proposed in koto#1310.** A line of its own, in one write, with these facts
-whatever they come to be called:
+**The line, as agreed in koto#1310 and not built yet.** One JSON object to a line, in one write,
+with these facts whatever they come to be called:
 
 | Kind | Written when | Names |
 |------|--------------|-------|
-| `question` | a question is raised, answered, settled, withdrawn, passed up, passed on or carried up, or its content is written | the session it happened in, and the raiser when that's another |
+| `question` | a question is raised, answered, settled, withdrawn, passed up, passed on or carried up, or its content is written | the session it happened in, and the raiser when that's another; for one carried up, the session it left and the one that holds it now |
 | `step` | a workflow moves, rewinds, finishes or is cancelled | the session |
 | `made` | a session is made | the session |
 | `linked`, `unlinked` | a link between sessions is made or taken away | child and parent |
 | `moved` | a session gets another parent with no link, as when its dispatcher is corrected | child, old and new parent |
 | `removed` | a session is removed | the session |
+| three more, in the second part | a session's folder is moved, a session is imported, a writing command fetched a change | the session |
 
-What bunki relies on: one file for the koto home beside the wake files;
-appended, and cut in place at a cap (256 KiB is what bunki asks for, so a burst is seldom
-lost); a session given by name and id; no text of a question or an answer; a line written
-after its change is on disk and before the command returns; no line from a read, one that
-fetches included; a failed line never fails the command; readable by its owner alone and
-never sent to a shared store; the place and the format's version in `koto session dir
---json`, and promised in `docs/STABILITY.md`. Four things aren't in koto#1310 yet and
-are to be settled there before the code that needs them: the cap, a question carried up, how
-a line is written down (JSON is assumed), and that the version rises with the second part.
+What bunki relies on: one file for the koto home beside the wake files; appended, and cut in place
+once it reaches 256 KiB; no two lines the same; a session given by name and id; no text of a
+question or an answer; a line written as soon as its change is on disk, also when the command runs
+on; no line from a read, one that fetches included; a failed line never fails the command;
+readable by its owner alone and never sent to a shared store; the place, the format's version and
+the kinds this koto writes in `koto session dir --json`, with the place and the format promised in
+`docs/STABILITY.md`; a version that goes up only when an existing reader would break.
 
 **The reader's rule.** The reader keeps the file's identity, size, its place and the last
 line it read there.
 
 1. At start, take the end as the place, then read the questions and steps shown.
 2. When the stat differs, check that the last line still stands before the place, then
-   read on.
+   read on. No two lines are the same, so another line there means that the file was cut.
 3. If the file is gone, is another one, is shorter, or that line isn't there, take the
    present end first, then read the questions and steps shown once.
 4. A line without an end is left for the next look. One that's still so then, one over
@@ -542,11 +555,12 @@ makes the window say anything.
 
 | Line | Marks, for what windows show |
 |------|------------------------------|
-| `question` | the questions of each tree that has the raiser or the session; the waits on a question there |
+| `question` | the questions of each tree that has a session the line names, so both trees of a question carried up; the waits on a question there |
 | `step` | the steps of each open conversation whose last answer had the session |
 | `made` | the steps of every open conversation, at most once in 5 seconds; the questions of a tree whose anchor it is |
 | `linked`, `unlinked`, `moved` | the questions of each tree that has the child or a parent; the steps of the conversation whose anchor that is |
 | `removed` | the questions of each tree, and the steps of each conversation, that had it |
+| a kind of the second part | the questions of each tree, and the steps of each conversation, that has the session; one that's in none is kept and dropped like any other, and the net places it if it now belongs to a shown tree. While bunki doesn't know the kind's name, it's a line bunki doesn't understand |
 
 The steps read lists every koto session of a folder, finished ones included, so it gives
 the index for steps as the questions answer does for trees. Until a koto lists the
@@ -557,15 +571,13 @@ with lines and no list isn't expected, but that's what bunki would do.
 A changed questions answer still sets off the wait reads it does in the record, unless one
 began after the line that led to it. No other part of the record's design moves.
 
-**The entry.** `hearing`: `{state: "hearing" | "deaf", cause: "old_koto" | "no_koto" |
-"place", late: bool}`. The page draws the words from it. With `deaf`, the heading "Waiting
-on you" gets what it has for old answers in `Band.tsx`: the ending "may be old" and, as
-hover text and accessible name, "Some sessions' questions may be out of date." The step
-line gets "The steps may be out of date." `old_koto` adds "Update koto to fix this." to both
-sentences. `no_koto`
-keeps today's words. `late` adds one sentence under the heading. The general words for a
-part that's out of date belong to other work (R12), and these parts take them over when
-they're there.
+**The entry.** `hearing`: `{state: "hearing" | "deaf", cause: "old_koto" | "no_koto" | "place" |
+"format", late: bool}`. The page draws the words from it. With `deaf`, the heading "Waiting on
+you" gets what it has for old answers in `Band.tsx`: the ending "may be old" and, as hover text
+and accessible name, "Some sessions' questions may be out of date." The step line gets "The steps
+may be out of date." `old_koto` adds "Update koto to fix this." to both sentences. `no_koto` keeps
+today's words. `late` adds one sentence under the heading. The general words for a part that's out
+of date belong to other work (R12), and these parts take them over when they're there.
 
 **Nothing takes a stray press.** The words sit where the heading's ending and the step
 line are, so they add at most one line of height. Whatever they move goes through the
@@ -646,14 +658,14 @@ from koto or niwa.
 
 ### Phase 2: koto leaves lines
 
-In koto, as koto#1310 proposes, and an assumption here until it's settled.
+In koto, as agreed in koto#1310.
 
 ### Phase 3: bunki follows the lines beside its timers
 
-The reader, the index, the table, the net and the `hearing` entry, which the page doesn't
-draw yet. Needs the shape agreed, and the record's steps that bring waits and modes, then
-needs and steps, into the loop, and its feed. bunki-core counts, by kind and with no name,
-the answers that a timer found changed and no line accounted for.
+The reader, the index, the table, the net and the `hearing` entry, which the page doesn't draw
+yet. Needs a koto that leaves the lines to test against, and the record's steps that bring waits
+and modes, then needs and steps, into the loop, and its feed. bunki-core counts, by kind and with
+no name, the answers that a timer found changed and no line accounted for.
 
 ### Phase 4: the window says when it may be out of date
 
@@ -661,8 +673,8 @@ Needs the record's page steps, for the list and "Waiting on you" and for the ste
 
 ### Phase 5: the timers stop while bunki hears
 
-Needs a released koto with the first part and a day of the count at zero, as Decision 6 has it. The bounds in
-`docs/prds/PRD-window-needs.md` and `docs/prds/PRD-bunki-workflow-step-line.md` are
+Needs a released koto with the first part and a day of the count at zero, as Decision 6 has it.
+The bounds in `docs/prds/PRD-window-needs.md` and `docs/prds/PRD-bunki-workflow-step-line.md` are
 amended here.
 
 ## Security Considerations
