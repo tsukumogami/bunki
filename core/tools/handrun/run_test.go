@@ -205,9 +205,10 @@ func TestRun(t *testing.T) {
 			if text != "PONG" {
 				return false
 			}
-			s.reply("GOT " + text)
+			// Ahead of the reply, since the run counts for the last time as soon
+			// as it sees that.
 			s.prompt(stoppedLine + "\n\nNEXT")
-			s.reply("GOT NEXT")
+			s.reply("GOT " + text)
 			return true
 		}})
 		finished(t, b, b.run(context.Background()), 2)

@@ -418,9 +418,12 @@ that step fails and the run ends. `answer-in-the-terminal` fails as well then,
 since `NEXT` never arrived, and so it does when it saw the question and no
 `NEXT` was sent, because the question closed by itself or the run ended first.
 Such a run is repeated. With no question seen and no `NEXT` sent nothing is
-counted. `TestNextArrivesOnce` takes each of these. One case it can't tell: with
+counted. `TestNextArrivesOnce` takes each of these. Two cases it can't tell. With
 two questions declined, a second copy of the first `NEXT` that comes just after
-the second is sent looks like the second, should that one be lost.
+the second is sent looks like the second, should that one be lost. And a second
+copy that comes only after the last read, which follows the reply to `PONG` at
+once, isn't seen. So a test whose stand-in session writes a second copy in that
+last turn writes it before the reply.
 
 ### What a removal has to show
 
