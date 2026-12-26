@@ -135,8 +135,10 @@ the loop's `due` goes, and with it the only two niwa runs of an idle bunki. The 
 record step 9 for something else.
 
 The end of a session's process runs the listing once too, whatever the session was doing and
-whoever has its mode: only niwa can tell that such a session is gone. It runs once more when a
-job file doesn't go with what niwa last said of its session, as after niwa met it half written.
+whoever has its mode. For that end alone niwa's answer stays the same, since niwa goes by the
+session's job entry, and the job file's going is a sign of its own. The run is an extra check at
+the point where most sessions change, for the price of one. The listing runs once more when a job
+file doesn't go with what niwa last said of its session, as after niwa met it half written.
 
 What the record has otherwise stays: a run at start, after a jump of the clock, on
 Refresh, after bunki or a message changed something, when a session is missed, and
@@ -255,9 +257,9 @@ trees and which open conversations it belongs to. It's rebuilt from each answer.
 - **A session in the index** marks its tree or its conversation.
 - **A `session` line that names one session** tells of one made or removed, and doesn't say
   which. Trees and conversations are looked up apart. It marks each tree that has the session or
-  has it for its anchor, and each conversation that has it. When no conversation does, it may have
-  just been made, and the line names no folder, so bunki can't tell whose it is: it marks the steps
-  of every open conversation, each at most once in 5 seconds, also when a tree has the session.
+  has it for its anchor, and each conversation that has it. It may also have just been made, and the
+  line names no folder, so bunki can't tell whose it is: it marks the steps of every other open
+  conversation too, each at most once in 5 seconds, also when a tree has the session.
 - **A `session` line that names a parent too** tells of a link, an unlink or a move. One into a
   shown tree, or a change of parent into or out of one, marks that
   tree. The answer brings the new list, so everything below the link is found with
@@ -268,9 +270,12 @@ trees and which open conversations it belongs to. It's rebuilt from each answer.
   removed during the read is still in its answer, and one linked a moment ago is only then in a
   list. A `question` line is kept until every read of questions that was due or running when it
   came has answered, a `step` line until every such read of steps has, and any other line until
-  both have. Each answer is compared with the kept lines: a line marks the tree or conversation
-  when the answer has its session and the read began before the line came, unless a read that's
-  due already covers it. Past 4,096 kept lines the place counts as lost.
+  both have. A read that failed counts as answered here, since its retry begins after the line,
+  and so does one that no window needs any more.
+  Each answer is compared with the kept lines: a line marks the tree or conversation when the
+  answer has any session the line names, a parent included, and the read began before the line
+  came, unless a read that's due already covers it. Past 4,096 kept lines the place counts as
+  lost.
 - **A line bunki doesn't understand** marks everything of the kinds it may be about,
   and each thing is read for such a line at most once in 5 seconds.
 
@@ -598,7 +603,7 @@ makes the window say anything.
 | `question` | the questions of each tree that has a session the line names, so both trees of a question carried up; the waits on a question there |
 | `step` | the steps of each open conversation whose last answer had the session |
 | `session` with a parent | the questions of each tree that has the child or a parent; the steps of the conversation whose anchor that is |
-| `session` alone | the questions of each tree that has it, or has it for its anchor; the steps of each conversation that has it, or of every open conversation when none does, at most once in 5 seconds |
+| `session` alone | the questions of each tree that has it, or has it for its anchor; the steps of each conversation that has it, and of every other open conversation at most once in 5 seconds |
 | `folder`, `import`, `pull` | the questions of each tree, and the steps of each conversation, that has the session; when none does, the net places it if it now belongs to a shown tree |
 
 Each line is also kept until the reads that were due or running when it came have answered, and
