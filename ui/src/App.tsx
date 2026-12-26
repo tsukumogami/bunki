@@ -1097,6 +1097,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             hidden={!formOpen}
             workspace={root}
             none={none}
+            problems={fullList?.problems}
             setupReads={setupReads}
             onSetupRead={gotSetup}
             bridge={bridge}

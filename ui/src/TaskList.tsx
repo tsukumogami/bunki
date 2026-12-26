@@ -238,9 +238,11 @@ export function TaskList({
       {list === null && !failed && !lost && <p className="notice">Loading sessions...</p>}
       {list?.mode === "records" && <p className="notice">Reading niwa's session records directly.</p>}
       {/* A workspace's folder as the subject means its sessions dropped out of
-          the list, which happens while the person looks elsewhere. */}
-      {list?.problems.map((p, i) => (
-        <p className="problem" role={p.subject.startsWith("/") ? "status" : undefined} key={`${p.subject}-${i}`}>
+          the list, which happens while the person looks elsewhere. The key
+          goes by the subject, so a line isn't drawn, and said, again when one
+          above it goes. */}
+      {list?.problems.map((p, i, all) => (
+        <p className="problem" role={p.subject.startsWith("/") ? "status" : undefined} key={`${p.subject}-${all.slice(0, i).filter((q) => q.subject === p.subject).length}`}>
           {p.subject}: {p.error}
         </p>
       ))}

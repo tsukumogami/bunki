@@ -11,6 +11,7 @@ import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import { BAND_EMPTY_HERE, LIST_SHORT } from "../src/Band";
 import { goneSentence, NO_WORKSPACES, READING_WORKSPACES, UNREAD_WORKSPACES } from "../src/Chooser";
+import { CANT_START_UNLISTED, CANT_START_UNREAD } from "../src/NewTask";
 import { HELD_NO_LONGER_LISTED, HELD_NOT_IN_LIST, NOT_RESPONDING } from "../src/TaskList";
 import type { HeldTask, TaskEntry, TaskList, Workspaces } from "../src/types";
 import { hear, NOTHING_HEARD, standing, type Heard } from "../src/unread";
@@ -26,6 +27,7 @@ const { createRoot } = await import("react-dom/client");
 const WS = "/work/ws";
 const OTHER = "/work/other";
 const THIRD = "/work/third";
+const SKILL = "shirabe:work-on";
 const SAID = "Tidy the changelog.";
 
 // WORDS are bunki-core's sentences for each state (core/internal/tasks/listing).
@@ -59,6 +61,10 @@ class Core {
   private homes = new Map<string, string>();
   // failLists fails every read of the session list.
   failLists = false;
+  // plain are the workspaces whose sessions don't load the skills.
+  plain = new Set<string>();
+  // starts are the workspace and kind of each start sent. All are refused.
+  starts: unknown[][] = [];
   heldElsewhere: HeldTask[] | undefined = undefined;
   // broken are the sessions whose conversation can't be read.
   broken = new Set<string>();
@@ -102,22 +108,28 @@ class Core {
   private workspaces(): Workspaces {
     const rows = this.roots
       .filter((root) => !this.state.has(root) || this.state.get(root) === "sessions-unreadable")
-      .map((root) => ({ name: root.slice("/work/".length), root, skills: true }));
+      .map((root) => ({ name: root.slice("/work/".length), root, skills: !this.plain.has(root) }));
     return rows.length === 0
       ? { schema: "bunki.workspaces/v1", state: "none", sentence: NO_WORKSPACES, workspaces: [] }
       : { schema: "bunki.workspaces/v1", state: "ready", workspaces: rows };
   }
 
-  readonly fetch: Fetch = async (input) => {
+  readonly fetch: Fetch = async (input, init) => {
     const url = new URL(String(input), "http://bunki");
+    if (init?.method === "POST" && url.pathname === "/api/tasks") {
+      const sent = JSON.parse(String(init.body)) as Record<string, unknown>;
+      this.starts.push([sent["workspace"], sent["run_as"]]);
+      return reply(200, { result: "refused", reason: "busy", sentence: "bunki is already starting a session.", detail: "" });
+    }
     const read = /^\/api\/tasks\/([ab])\/conversation$/.exec(url.pathname)?.[1];
     if (read !== undefined) {
       // As bunki-core answers for a session its listing lacks: 503 while the
-      // session's own workspace can't be read, or, for one it never listed,
-      // while any can't.
+      // session's own workspace can't be read, or while any can't for one it
+      // never listed or whose workspace the listing doesn't name.
       if (!this.tasks.some((t) => t.id === read && !this.state.has(t.workspace_root))) {
         const home = this.homes.get(read);
-        const may = this.unread().some(([root]) => home === undefined || root === home);
+        const named = home !== undefined && this.roots.includes(home) && this.state.get(home) !== "gone";
+        const may = this.unread().some(([root]) => !named || root === home);
         return may ? reply(503, { reason: "sessions-unreadable" }) : reply(404, {});
       }
       if (this.broken.has(read)) {
@@ -136,7 +148,7 @@ class Core {
         }
         return this.answer("/api/workspaces", reply(200, this.workspaces()));
       case "/api/run-as":
-        return reply(200, { schema: "bunki.run-as/v1", options: [] });
+        return reply(200, { schema: "bunki.run-as/v1", options: [{ id: SKILL, label: "Work on" }] });
       case "/api/makes":
         return reply(200, { schema: "bunki.makes/v1", current: null, last: null, records: [] });
       case "/api/lineage":
@@ -227,11 +239,41 @@ function workspaceSelect(root: FakeElement): FakeElement {
   return el;
 }
 
-async function pick(root: FakeElement, workspace: string): Promise<void> {
-  const select = workspaceSelect(root);
-  Reflect.set(select, "value", workspace);
+async function choose(select: FakeElement, value: string): Promise<void> {
+  Reflect.set(select, "value", value);
   await dispatch(select, new FakeEvent("change"));
   Reflect.deleteProperty(select, "value");
+}
+
+async function pick(root: FakeElement, workspace: string): Promise<void> {
+  await choose(workspaceSelect(root), workspace);
+}
+
+function byId(root: FakeElement, id: string): FakeElement {
+  const el = elements(root).find((e) => e.getAttribute("id") === id);
+  assert.ok(el, `${id} is there`);
+  return el;
+}
+
+function runAs(root: FakeElement): FakeElement {
+  return byId(root, "new-task-run-as");
+}
+
+async function write(root: FakeElement, text: string): Promise<void> {
+  Reflect.set(byId(root, "new-task-text"), "value", text);
+  await dispatch(byId(root, "new-task-text"), new FakeEvent("input"));
+}
+
+// pressStart submits the form as Enter in a field would, which a disabled
+// Start doesn't stop in the fake DOM.
+async function pressStart(root: FakeElement): Promise<void> {
+  await dispatch(byClass(root, "new-task-form")[0], new FakeEvent("submit"));
+}
+
+function startDisabled(root: FakeElement): boolean {
+  const start = button(root, "Start");
+  assert.ok(start);
+  return start.hasAttribute("disabled");
 }
 
 function notCalledGone(root: FakeElement, when: string): void {
@@ -388,6 +430,121 @@ test("a picked workspace that a new read of the workspaces lacks is still the on
   });
 });
 
+for (const state of ["root-unreadable", "mid-refresh", "gone"] as const) {
+  test(`with the picked workspace in ${state}, Start waits and says why, and the skill is there again with it`, async (t) => {
+    const core = new Core();
+    core.roots = [WS, OTHER, THIRD];
+    core.state.set(WS, "mid-refresh");
+    await withPage(t, core, WS, async (root) => {
+      await dispatch(button(root, "New session"), new FakeEvent("click"));
+      await pick(root, THIRD);
+      await choose(runAs(root), SKILL);
+      await write(root, "Tidy up.");
+      assert.equal(startDisabled(root), false);
+      if (state === "gone") {
+        // The window's workspace reads again, so the page reads them all again.
+        core.state.delete(WS);
+      }
+      core.state.set(THIRD, state);
+      for (let i = 0; i < 2; i++) {
+        await poll(t);
+        assert.equal(said(root, "cannot-start"), state === "gone" ? CANT_START_UNLISTED : `${WORDS[state]} ${CANT_START_UNREAD}`);
+        assert.equal(startDisabled(root), true);
+        assert.equal(selectedValue(runAs(root)), SKILL);
+      }
+      // Opening the form again reads the workspaces again, and changes nothing.
+      const reads = core.reads["/api/workspaces"];
+      await dispatch(byClass(root, "wordmark")[0], new FakeEvent("click"));
+      await dispatch(button(root, "New session"), new FakeEvent("click"));
+      assert.equal(core.reads["/api/workspaces"], reads + 1, "reads as the form opens again");
+      assert.equal(selectedValue(workspaceSelect(root)), THIRD);
+      assert.equal(selectedValue(runAs(root)), SKILL);
+      // niwa has it again, and the page hasn't heard so yet.
+      core.state.delete(THIRD);
+      await pressStart(root);
+      assert.deepEqual(core.starts, [], "a start went out");
+
+      if (state === "gone") {
+        // No list ever had a problem with it, so opening the form reads again.
+        await dispatch(byClass(root, "wordmark")[0], new FakeEvent("click"));
+        await dispatch(button(root, "New session"), new FakeEvent("click"));
+      } else {
+        await poll(t);
+        await poll(t);
+      }
+      assert.equal(said(root, "cannot-start"), undefined);
+      assert.equal(startDisabled(root), false);
+      assert.equal(selectedValue(workspaceSelect(root)), THIRD);
+      await pressStart(root);
+      assert.deepEqual(core.starts, [[THIRD, SKILL]]);
+    });
+  });
+}
+
+test("a session can start in a workspace whose session records niwa can't read", async (t) => {
+  const core = new Core();
+  await withPage(t, core, WS, async (root) => {
+    await dispatch(button(root, "New session"), new FakeEvent("click"));
+    await choose(runAs(root), SKILL);
+    await write(root, "Tidy up.");
+    core.state.set(WS, "sessions-unreadable");
+    const reads = core.reads["/api/workspaces"];
+    for (let i = 0; i < 3; i++) {
+      await poll(t);
+      assert.equal(said(root, "cannot-start"), undefined);
+      assert.equal(startDisabled(root), false);
+    }
+    assert.equal(core.reads["/api/workspaces"], reads + 1, "one read tells whether niwa still lists it");
+    await pressStart(root);
+    assert.deepEqual(core.starts, [[WS, SKILL]]);
+  });
+});
+
+test("a refused start doesn't save the plain request a read put in a skill's place", async (t) => {
+  const core = new Core();
+  core.roots = [WS, OTHER, THIRD];
+  core.state.set(WS, "mid-refresh");
+  await withPage(t, core, WS, async (root) => {
+    await dispatch(button(root, "New session"), new FakeEvent("click"));
+    await pick(root, THIRD);
+    await choose(runAs(root), SKILL);
+    await write(root, "Tidy up.");
+    // Each time a workspace reads again the page reads all of them again.
+    core.plain.add(THIRD);
+    core.state.delete(WS);
+    core.state.set(OTHER, "mid-refresh");
+    await poll(t);
+    await poll(t);
+    assert.equal(selectedValue(runAs(root)), "plain");
+    await pressStart(root);
+    assert.deepEqual(core.starts, [[THIRD, "plain"]], "what the form shows is what's sent");
+    core.plain.delete(THIRD);
+    core.state.delete(OTHER);
+    await poll(t);
+    await poll(t);
+    assert.equal(selectedValue(runAs(root)), SKILL);
+  });
+});
+
+test("the form opening on the window's workspace doesn't undo a skill chosen before", async (t) => {
+  const core = new Core();
+  core.plain.add(WS);
+  core.state.set(WS, "mid-refresh");
+  await withPage(t, core, WS, async (root) => {
+    await dispatch(button(root, "New session"), new FakeEvent("click"));
+    await choose(runAs(root), SKILL);
+    core.state.delete(WS);
+    await poll(t);
+    await poll(t);
+    await dispatch(byClass(root, "wordmark")[0], new FakeEvent("click"));
+    await dispatch(button(root, "New session"), new FakeEvent("click"));
+    assert.equal(selectedValue(workspaceSelect(root)), WS);
+    assert.equal(selectedValue(runAs(root)), "plain", "no skill runs there");
+    await pick(root, OTHER);
+    assert.equal(selectedValue(runAs(root)), SKILL);
+  });
+});
+
 test("a form nobody picked in keeps its workspace while it's open, and opens on the window's the next time", async (t) => {
   const core = new Core();
   core.state.set(WS, "mid-refresh");
@@ -443,6 +600,21 @@ test("focus goes to the main area when the chooser takes the view's place, and w
     await dispatch(byClass(root, "chooser-choice")[0], new FakeEvent("click"));
     assert.equal(byClass(root, "chooser").length, 0);
     assert.equal(focused, 2, "after the pick");
+  });
+});
+
+test("a workspace's line stays the same element when a line above it goes", async (t) => {
+  const core = new Core();
+  core.state.set(WS, "mid-refresh");
+  core.state.set(OTHER, "mid-refresh");
+  await withPage(t, core, undefined, async (root) => {
+    const line = () => byClass(root, "problem").find((e) => e.textContent.includes(OTHER));
+    const before = line();
+    assert.ok(before);
+    core.state.delete(WS);
+    await poll(t);
+    assert.equal(byClass(root, "problem").length, 1);
+    assert.ok(line() === before, "the line was drawn anew");
   });
 });
 
