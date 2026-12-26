@@ -116,10 +116,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: packaging/install-run-issue.sh
 
-  # The two scripts above against a stand-in for gh. Nothing is written.
+  # The two scripts above against a stand-in for gh. Nothing is written. On
+  # macOS too, since the install job there reads GitHub with its older bash.
   alert-tests:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
