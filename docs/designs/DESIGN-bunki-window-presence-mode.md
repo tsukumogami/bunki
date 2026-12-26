@@ -540,11 +540,15 @@ The page's word:
 
 ```json
 POST /api/presence
-{"workspace":"/home/me/ws","task":"<task id or null>","state":"present"}
+{"workspace":"/home/me/ws","task":"<task id or null>","state":"present","window":"<id>","word":1}
 ```
 
 `state` is `present`, `away` or `left`. A `present` with `task` null is
-refused as `bad-request`. The answer:
+refused as `bad-request`. `window` names one load of the page and `word` counts
+its words. Neither touches the lease: they're for the requests of the sessions
+bunki runs itself, and so is a fourth state, `open`, which a window repeats every
+10 seconds while it's `away` and which is answered with 204 alone. The answer to
+the other three:
 
 ```json
 {"lease":"held"}

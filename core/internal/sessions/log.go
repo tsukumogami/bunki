@@ -62,11 +62,12 @@ const actMessage = "message"
 type entry struct {
 	Time  time.Time `json:"time"`
 	Event string    `json:"event"`
-	// SessionID, Instance and Message are on the prepared line, written
-	// before niwa registers the session so that a crash loses neither. niwa
+	// SessionID, Workspace, Instance and Message are on the prepared line, written
+	// before niwa registers the session so that a crash loses none. niwa
 	// doesn't keep the first message, and a start that failed before sending
-	// it needs it again.
+	// it needs it again; nor does its hold name the workspace.
 	SessionID hostlib.SessionID `json:"session_id,omitempty"`
+	Workspace string            `json:"workspace,omitempty"`
 	Instance  string            `json:"instance,omitempty"`
 	Message   string            `json:"message,omitempty"`
 	// DispatchID is on the registered line.
@@ -98,6 +99,7 @@ func logPath(id hostlib.SessionID) string {
 // history is what a log says of its session.
 type history struct {
 	dispatchID hostlib.DispatchID
+	workspace  string
 	instance   string
 	registered time.Time
 	lastAct    time.Time
@@ -152,7 +154,7 @@ func (h *history) apply(e entry) {
 		h.message, h.unsure = "", false
 		return
 	case eventPrepared:
-		h.instance, h.message = e.Instance, e.Message
+		h.workspace, h.instance, h.message = e.Workspace, e.Instance, e.Message
 		h.registered, h.lastAct = e.Time, e.Time
 	case eventRegistered:
 		h.dispatchID = e.DispatchID

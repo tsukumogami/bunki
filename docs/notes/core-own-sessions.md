@@ -91,9 +91,27 @@ by the id niwa dispatched it with), the conversation document's `card`,
 with no hand-off notice, since the session has no terminal. Its lines say nothing
 of their calls, so they go among the messages by time alone. Every presence word
 that names a session goes to `Hosted.Viewed` before bunki checks its workspace and
-session, so also when no listing is in yet and the word is refused:
-`present` and `away` both mean its conversation is open, and only `left` closes
-it. `Answerer` gives the function a process's
+session with niwa, so also when no listing is in yet and the word is refused:
+`present`, `away` and `open` all mean its conversation is open, and only `left`
+closes it. The holder checks the word itself. It counts only for a session the
+holder has, named with that session's own workspace character for character, which
+the session manager keeps on the log's first line (`prepared`). When the log was
+lost it's the folder the instance is in. `StartRequest.Workspace` must therefore
+be written as the session list writes it, since the page's words come from there.
+
+Each page load is a window with an id of its own (`window`), and its words are
+numbered (`word`), so a `present` that arrives after the `left` that followed it
+changes nothing. A session is left once no window has it open: two windows on one
+workspace both count. A window behind another repeats `open` every 10 seconds. That
+word goes to the holder alone, never to `presence.Table`, which keeps one state
+for a workspace, so a repeated `away` there would release or renew the lease of the
+window in front. Its answer is 204 whatever it names. A window silent for 3
+minutes (`WindowWait`) is dropped the next time anything looks, and its session
+counts as left from that moment, so a page has a minute to speak again after the
+machine slept. A request raised in that minute waits for its end too. At most 100
+windows are remembered (`MaxWindows`).
+
+`Answerer` gives the function a process's
 requests go to. Refused at once, each in words of its own, are a call a card
 couldn't show (no tool name, an input that isn't an object, two keys that differ
 only in case), a question the page couldn't (`readQuestions` in `question.go`) and

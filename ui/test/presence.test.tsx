@@ -119,15 +119,28 @@ class Host implements PresenceHost {
   }
 }
 
-// Posts records each word with when it was sent and answers it with answer.
+// Said is what a word says, without the window and the number it's stamped with.
+type Said = Pick<PresenceWord, "workspace" | "task" | "state">;
+
+// Posts records each word with when it was sent and answers it with answer. An
+// open goes to opens and not to words, which are the ones bunki-core's presence
+// table hears. stamps are the window and the number of every word.
 class Posts {
-  words: { word: PresenceWord; keepalive: boolean; at: number }[] = [];
+  words: { word: Said; keepalive: boolean; at: number }[] = [];
+  opens: { word: Said; at: number }[] = [];
+  stamps: { window: string; word: number }[] = [];
   answer: (word: PresenceWord) => PresenceResult = () => ({ result: "lease", lease: "held" });
 
   constructor(private readonly host: Host) {}
 
   post = (word: PresenceWord, keepalive: boolean): Promise<PresenceResult> => {
-    this.words.push({ word, keepalive, at: this.host.time });
+    const { window, word: number, ...said } = word;
+    this.stamps.push({ window, word: number });
+    if (word.state === "open") {
+      this.opens.push({ word: said, at: this.host.time });
+      return Promise.resolve({ result: "unreadable" });
+    }
+    this.words.push({ word: said, keepalive, at: this.host.time });
     return Promise.resolve(this.answer(word));
   };
 
@@ -378,6 +391,111 @@ test("a page opened hidden says away", () => {
   assert.deepEqual(posts.said(), ["t-a away"]);
 });
 
+test("an away window says open every 10 seconds, until its conversation closes or the page goes", async () => {
+  const { host, posts, t } = tracker();
+  t.setOpen(A);
+  host.advance(4000);
+  host.blurOut();
+  host.advance(2 * BEAT_MS);
+  assert.deepEqual(posts.said(), ["t-a present", "t-a away"], "away is said once");
+  const open = { workspace: "/ws", task: "t-a", state: "open" };
+  assert.deepEqual(posts.opens, [
+    { word: open, at: 14_000 },
+    { word: open, at: 24_000 },
+  ]);
+  host.focusIn();
+  host.advance(3 * BEAT_MS);
+  assert.equal(posts.opens.length, 2, "a present window says present instead");
+  host.blurOut();
+  t.setOpen(null);
+  host.advance(6 * BEAT_MS);
+  assert.equal(posts.opens.length, 2, "no open once the conversation closed");
+  t.setOpen(A);
+  await answers();
+  host.advance(BEAT_MS);
+  assert.equal(posts.opens.length, 3);
+  host.fire("pagehide");
+  host.show(false);
+  host.advance(6 * BEAT_MS);
+  assert.equal(posts.opens.length, 3, "no open once the page went");
+});
+
+test("an idle window goes over to open", () => {
+  const { host, posts, t } = tracker();
+  t.setOpen(A);
+  host.advance(IDLE_MS + 2 * BEAT_MS);
+  assert.equal(posts.words[posts.words.length - 1]?.word.state, "away");
+  assert.deepEqual(
+    posts.opens.map((o) => o.at),
+    [IDLE_MS + BEAT_MS, IDLE_MS + 2 * BEAT_MS],
+  );
+});
+
+test("open waits for an unanswered left", async () => {
+  const host = new Host(false);
+  const sent: string[] = [];
+  let release = (): void => {};
+  const post = (word: PresenceWord): Promise<PresenceResult> => {
+    sent.push(`${word.task} ${word.state}`);
+    return word.state === "left"
+      ? new Promise((resolve) => {
+          release = () => resolve({ result: "lease", lease: "none" });
+        })
+      : Promise.resolve({ result: "unreadable" });
+  };
+  const t = new PresenceTracker(host, post);
+  t.start();
+  t.setOpen(A);
+  t.setOpen(B);
+  host.advance(BEAT_MS);
+  await answers();
+  assert.deepEqual(sent, ["t-a away", "t-a left"]);
+  release();
+  await answers();
+  assert.deepEqual(sent, ["t-a away", "t-a left", "t-b away", "t-b open"]);
+});
+
+test("two windows on one workspace, one in front and one behind, add no word but one away for bunki-core's table", () => {
+  const front = tracker(true);
+  const behind = tracker(false);
+  front.t.setOpen(A);
+  behind.t.setOpen(B);
+  front.host.advance(6 * BEAT_MS);
+  behind.host.advance(6 * BEAT_MS);
+  assert.equal(front.posts.words.length, 7);
+  assert.equal(front.posts.opens.length, 0);
+  assert.deepEqual(behind.posts.said(), ["t-b away"]);
+  assert.equal(behind.posts.opens.length, 6);
+});
+
+test("every word has its window's id and the next number, and each window an id of its own", () => {
+  const { host, posts, t } = tracker();
+  t.setOpen(A);
+  host.blurOut();
+  host.advance(BEAT_MS);
+  t.setOpen(null);
+  assert.deepEqual(
+    posts.stamps.map((s) => s.word),
+    [1, 2, 3, 4],
+  );
+  const ids = new Set(posts.stamps.map((s) => s.window));
+  assert.equal(ids.size, 1);
+  const other = tracker();
+  other.t.setOpen(A);
+  assert.equal(other.posts.stamps[0]?.word, 1);
+  assert.ok(!ids.has(other.posts.stamps[0]?.window ?? ""), "a page loaded again is another window");
+});
+
+test("a page that went says nothing when the browser hides it, and speaks again once it's shown", () => {
+  const { host, posts, t } = tracker();
+  t.setOpen(A);
+  host.fire("pagehide");
+  host.show(false);
+  assert.deepEqual(posts.said(), ["t-a present", "t-a left"]);
+  host.show(true);
+  assert.deepEqual(posts.said(), ["t-a present", "t-a left", "t-a present"]);
+});
+
 test("pagehide says left for the open session with keepalive", () => {
   const { host, posts, t } = tracker();
   t.setOpen(A);
@@ -496,12 +614,12 @@ test("postPresence posts the word with the credential header and reads each answ
       calls.push({ input, init });
       return resp();
     };
-  const word: PresenceWord = { workspace: "/ws", task: "t-a", state: "present" };
+  const word: PresenceWord = { workspace: "/ws", task: "t-a", state: "present", window: "w", word: 7 };
   assert.deepEqual(await postPresence(withCredential(answering(() => json({ lease: "held" })), "cred"), word), { result: "lease", lease: "held" });
   const first = calls[0];
   assert.equal(first?.input, "/api/presence");
   assert.equal(first?.init?.method, "POST");
-  assert.equal(first?.init?.body, JSON.stringify({ workspace: "/ws", task: "t-a", state: "present" }));
+  assert.equal(first?.init?.body, JSON.stringify({ workspace: "/ws", task: "t-a", state: "present", window: "w", word: 7 }));
   assert.equal(new Headers(first?.init?.headers).get(CREDENTIAL_HEADER), "cred");
   assert.notEqual(first?.init?.keepalive, true);
   await postPresence(withCredential(answering(() => json({ lease: "none" })), "cred"), { ...word, state: "left" }, true);
@@ -521,6 +639,7 @@ test("postPresence posts the word with the credential header and reads each answ
   ] as const) {
     assert.deepEqual(await postPresence(answering(() => json({ reason }, status)), word), { result: "unreadable" }, `${status} ${reason}`);
   }
+  assert.deepEqual(await postPresence(answering(() => new Response(null, { status: 204 })), { ...word, state: "open" }), { result: "unreadable" });
   assert.deepEqual(await postPresence(answering(() => json({ reason: "credential-refused" }, 403)), word), { result: "credential" });
   assert.deepEqual(await postPresence(answering(() => json({}, 401)), word), { result: "credential" });
   assert.deepEqual(await postPresence(answering(() => json({ lease: "maybe" })), word), { result: "unreadable" });
@@ -536,7 +655,8 @@ test("postPresence posts the word with the credential header and reads each answ
 // Core is a fake bunki-core listing two sessions in /ws. It records each
 // presence request and answers it with lease.
 class Core {
-  presence: { body: PresenceWord; credential: string | null; keepalive: boolean }[] = [];
+  presence: { body: Said; credential: string | null; keepalive: boolean }[] = [];
+  stamps: { window: string; word: number }[] = [];
   lease = "held";
 
   constructor(readonly tasks: TaskEntry[]) {}
@@ -552,8 +672,10 @@ class Core {
       return json({ schema: "bunki.run-as/v1", options: [] });
     }
     if (input === "/api/presence") {
+      const { window, word, ...body } = JSON.parse(String(init?.body)) as PresenceWord;
+      this.stamps.push({ window, word });
       this.presence.push({
-        body: JSON.parse(String(init?.body)) as PresenceWord,
+        body,
         credential: new Headers(init?.headers).get(CREDENTIAL_HEADER),
         keepalive: init?.keepalive === true,
       });
@@ -631,6 +753,11 @@ test("the page says present for the conversation the rail opens, left when anoth
     assert.deepEqual(core.presence[0], { body: { workspace: "/ws", task: "t-a", state: "present" }, credential: "cred", keepalive: false });
     await click(row(container, "t-b"));
     assert.deepEqual(core.said(), ["t-a present", "t-a left", "t-b present"]);
+    assert.deepEqual(
+      core.stamps.map((s) => s.word),
+      [1, 2, 3],
+    );
+    assert.ok(core.stamps[0]?.window !== undefined && core.stamps.every((s) => s.window === core.stamps[0]?.window));
     await click(wordmark(container));
     assert.deepEqual(core.said(), ["t-a present", "t-a left", "t-b present", "t-b left"]);
     await act(async () => {

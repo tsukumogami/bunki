@@ -27,6 +27,13 @@ const (
 	// LeftWait is how long requests stay answerable once the person has left
 	// the conversation.
 	LeftWait = time.Minute
+	// WindowWait is how long a window counts after its last word. The page
+	// repeats its word every 10 seconds, but a browser may slow a hidden page's
+	// timers to one a minute.
+	WindowWait = 3 * time.Minute
+	// MaxWindows is how many windows are remembered. One more takes the place of
+	// the one heard longest ago.
+	MaxWindows = 100
 	// AnswerWait is how long a request stays open in all.
 	AnswerWait = 10 * time.Minute
 	// clockCheck is how often a held request reads the time of day. A timer
@@ -97,26 +104,48 @@ type Line struct {
 //
 // The session manager keeps the lines in each session's log and the holder
 // in step with its list, which is what three of the methods are for: Restore
-// hands back a log's lines when bunki opens, Forget drops a session the person
-// dismissed, and Owns tells the API whether a session is held here or in Table.
+// names a session's workspace and hands back its log's lines, Forget drops a
+// session the person dismissed, and Owns tells the API whether a session is
+// held here or in Table.
 type Hosted struct {
 	now   func() time.Time
 	check time.Duration // clockCheck; a test with a clock of its own looks more often
 
 	mu       sync.Mutex
 	sessions map[string]*hostedSession // by task id
-	open     map[string]string         // the task whose conversation each workspace has open
+	windows  map[string]*hostedWindow  // by the id each page load gives itself
 	dirs     []string
 	changes  atomic.Uint64
+}
+
+// View is a window's word on whether it has a session's conversation open.
+type View struct {
+	Workspace, Task string
+	Window          string // names one load of the page
+	Word            int64  // counts up with each word of the window
+	Open            bool
+}
+
+// hostedWindow is what a window said last.
+type hostedWindow struct {
+	task  string // the session whose conversation it has open, or ""
+	word  int64
+	heard time.Time
 }
 
 // hostedSession is a session the session manager has, running or not.
 type hostedSession struct {
 	process *hostedProcess
+	// workspace is the root of the session's workspace, or "" when nobody knows
+	// it, and then no word about the session counts.
+	workspace string
 	// requests are those whose end hasn't been written down yet, oldest first.
 	requests []*hostedRequest
 	lines    []hostedLine
 	left     time.Time // when its conversation was last closed
+	// silent is left when it was the last window's silence that closed it, and
+	// zero when a word did.
+	silent time.Time
 }
 
 // hostedProcess is one process of a session.
@@ -167,7 +196,7 @@ func NewHosted(now func() time.Time) *Hosted {
 	if now == nil {
 		now = time.Now
 	}
-	return &Hosted{now: now, check: clockCheck, sessions: map[string]*hostedSession{}, open: map[string]string{}}
+	return &Hosted{now: now, check: clockCheck, sessions: map[string]*hostedSession{}, windows: map[string]*hostedWindow{}}
 }
 
 // SetDataDir names bunki's data directory as Table's does. Set it before any
@@ -309,11 +338,11 @@ func (h *Hosted) finish(ctx context.Context, s *hostedSession, p *hostedProcess,
 	close(r.finished)
 }
 
-// isOpen reports whether some workspace has taskID's conversation open. Call
+// isOpen reports whether some window has taskID's conversation open. Call
 // it with h.mu held.
 func (h *Hosted) isOpen(taskID string) bool {
-	for _, id := range h.open {
-		if id == taskID {
+	for _, w := range h.windows {
+		if w.task == taskID {
 			return true
 		}
 	}
@@ -324,7 +353,13 @@ func (h *Hosted) isOpen(taskID string) bool {
 // for. Call it with h.mu held.
 func (h *Hosted) limit(taskID string, s *hostedSession, r *hostedRequest) (time.Time, Why) {
 	if !r.seen {
-		return r.raised.Add(NotOpenWait), pagedata.RefusedNotOpen
+		end := r.raised.Add(NotOpenWait)
+		// A window that fell silent may be about to speak again, as after the
+		// machine slept, so this waits for it as long as an earlier request does.
+		if back := s.silent.Add(LeftWait); !s.silent.IsZero() && back.After(end) {
+			end = back
+		}
+		return end, pagedata.RefusedNotOpen
 	}
 	end := r.raised.Add(AnswerWait)
 	if left := s.left.Add(LeftWait); !h.isOpen(taskID) && left.Before(end) {
@@ -336,6 +371,7 @@ func (h *Hosted) limit(taskID string, s *hostedSession, r *hostedRequest) (time.
 // expire refuses every request of a session that has run out. Call it with
 // h.mu held, before anything that reads or changes what limit goes by.
 func (h *Hosted) expire(taskID string, s *hostedSession) {
+	h.lapse()
 	now := h.time()
 	for _, r := range s.requests {
 		if limit, why := h.limit(taskID, s, r); !now.Before(limit) {
@@ -344,37 +380,90 @@ func (h *Hosted) expire(taskID string, s *hostedSession) {
 	}
 }
 
-// Viewed says that a workspace's window has taskID's conversation open, in
-// place of any other, or that it no longer has. A word that it closed one it
-// doesn't have open changes nothing.
-func (h *Hosted) Viewed(workspace, taskID string, open bool) {
+// lapse forgets the windows not heard from for WindowWait. A session none has
+// open any more counts as left from now rather than from the window's last
+// word, so a page that comes back, as after the machine slept, still has
+// LeftWait to say so. Call it with h.mu held.
+func (h *Hosted) lapse() {
+	now := h.time()
+	for id, w := range h.windows {
+		if now.Sub(w.heard) >= WindowWait {
+			h.drop(id, now)
+		}
+	}
+}
+
+// drop forgets a window that said nothing of leaving. Call it with h.mu held.
+func (h *Hosted) drop(id string, now time.Time) {
+	was := h.windows[id].task
+	delete(h.windows, id)
+	if s := h.sessions[was]; s != nil && !h.isOpen(was) {
+		s.left, s.silent = now, now
+	}
+}
+
+// Viewed takes a window's word that it has a session's conversation open, in
+// place of any other, or no longer has. The session counts as left once no
+// window has it open.
+//
+// The word counts only when the session is one of the holder's and v names its
+// workspace, character for character: nothing has checked v before. It must
+// also be newer than the window's last one, since two of the page's requests can
+// overtake each other. A left for a session the window doesn't have open closes
+// nothing.
+func (h *Hosted) Viewed(v View) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	was := h.open[workspace]
-	if open == (was == taskID) {
+	s := h.sessions[v.Task]
+	if s == nil || s.workspace == "" || s.workspace != v.Workspace {
 		return
 	}
-	for _, id := range []string{was, taskID} {
-		if s := h.sessions[id]; s != nil {
-			h.expire(id, s)
+	h.expire(v.Task, s)
+	now := h.time()
+	w := h.windows[v.Window]
+	if w == nil {
+		if len(h.windows) >= MaxWindows {
+			h.dropOldest(now)
 		}
+		w = &hostedWindow{}
+		h.windows[v.Window] = w
 	}
-	if !open {
-		delete(h.open, workspace)
-	} else {
-		h.open[workspace] = taskID
-		if s := h.sessions[taskID]; s != nil {
-			for _, r := range s.requests {
-				if r.isOpen() && !r.seen {
-					r.seen = true
-					h.changes.Add(1)
-				}
+	if v.Word <= w.word {
+		return
+	}
+	w.word, w.heard = v.Word, now
+	was := w.task
+	if v.Open == (was == v.Task) {
+		return
+	}
+	if o := h.sessions[was]; o != nil && was != v.Task {
+		h.expire(was, o)
+	}
+	if v.Open {
+		w.task = v.Task
+		for _, r := range s.requests {
+			if r.isOpen() && !r.seen {
+				r.seen = true
+				h.changes.Add(1)
 			}
 		}
+	} else {
+		w.task = ""
 	}
-	if s := h.sessions[was]; s != nil && !h.isOpen(was) {
-		s.left = h.time()
+	if o := h.sessions[was]; o != nil && !h.isOpen(was) {
+		o.left, o.silent = now, time.Time{}
 	}
+}
+
+// dropOldest makes room for one more window. Call it with h.mu held.
+func (h *Hosted) dropOldest(now time.Time) {
+	oldest := ""
+	for id, w := range h.windows {
+		if oldest == "" || w.heard.Before(h.windows[oldest].heard) {
+			oldest = id
+		}
+	}
+	h.drop(oldest, now)
 }
 
 // Refuse refuses every open request of the session, and returns once each has
@@ -402,12 +491,13 @@ func (h *Hosted) Refuse(taskID string, why Why, closing bool) {
 	}
 }
 
-// Restore gives a session the lines its log holds, oldest first. They have no
-// text.
-func (h *Hosted) Restore(taskID string, lines []Line) {
+// Restore gives a session its workspace and the lines its log holds, oldest
+// first. They have no text.
+func (h *Hosted) Restore(taskID, workspace string, lines []Line) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.session(taskID)
+	s.workspace = workspace
 	s.lines = nil
 	for _, l := range lines {
 		s.lines = append(s.lines, hostedLine{Line: l})

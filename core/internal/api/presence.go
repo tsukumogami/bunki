@@ -7,19 +7,24 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/tsukumogami/bunki/core/internal/permreq"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
 // maxPresenceBody bounds a presence word's body: a workspace root, a task
-// id and a state.
+// id, a state, and a window's id and its word's number.
 const maxPresenceBody = 8 << 10
+
+// maxWindowID bounds the id a page gives its window.
+const maxWindowID = 64
 
 // The page's presence states.
 const (
 	presencePresent = "present"
 	presenceAway    = "away"
 	presenceLeft    = "left"
+	presenceOpen    = "open"
 )
 
 // Refusals of a presence word.
@@ -46,7 +51,7 @@ func (s *Server) SetPresence(p Presence) {
 
 // presenceWord takes the page's word on whether the owner is in a task:
 // {"workspace": <root>, "task": <id or null>, "state": "present" | "away" |
-// "left"}. A present names a task. The workspace must be, character for
+// "left" | "open", "window": <id>, "word": <number>}. A present names a task. The workspace must be, character for
 // character, the root of one niwa's last listing vouches for
 // (watch.Loop.Workspaces), and the task one bunki knows in that workspace; both
 // are checked before the word is recorded, so nothing the page made up
@@ -61,34 +66,50 @@ func (s *Server) SetPresence(p Presence) {
 // leave that lease to lapse. The answer is {"lease": "held" | "pending" |
 // "failed" | "none"}, the lease's last known outcome, at once.
 //
-// The holder of the requests of the sessions bunki runs (Hosted) hears every
-// word that names a task: the conversation is open until the page says left,
-// so a window that lost the focus still has it open. It hears it before the
-// checks. They refuse every word until niwa has answered once, and a task bunki
-// doesn't know waits for a listing, which can take longer than a request
-// waits for its conversation to open; a slow present could then land after
-// the left that followed it. All a word can do there is keep a request on
-// screen or let it run out; an answer has checks of its own.
+// The holder of the requests of the sessions bunki runs (Hosted) is handed
+// every word that names a task, a window and the word's number: the conversation
+// is open until the page says left, so a window that lost the focus still has it
+// open. It gets the word before the checks here, which refuse every word until
+// niwa has answered once, and wait for a listing over a task bunki doesn't know,
+// longer than a request waits for its conversation to open. It checks the word
+// itself, against the sessions bunki runs and their workspaces, which it knows
+// without niwa.
+//
+// open is for that holder alone. The page repeats it while the window is away,
+// so that one which crashed can be told from one that's behind another. An away
+// repeated instead would let go of the lease of a window in front, since the
+// presence table keeps one state for a workspace. Its answer is 204 whatever it
+// names, and promises nothing about the session.
 func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Workspace string  `json:"workspace"`
 		Task      *string `json:"task"`
 		State     string  `json:"state"`
+		Window    string  `json:"window"`
+		Word      int64   `json:"word"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPresenceBody)).Decode(&body); err != nil {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
 	}
+	named := body.Task != nil && body.Window != "" && body.Word > 0
 	switch {
-	case body.State != presencePresent && body.State != presenceAway && body.State != presenceLeft,
+	case !slices.Contains([]string{presencePresent, presenceAway, presenceLeft, presenceOpen}, body.State),
 		!filepath.IsAbs(body.Workspace),
+		len(body.Window) > maxWindowID, body.Word < 0,
+		body.State == presenceOpen && !named,
 		body.State == presencePresent && body.Task == nil,
 		body.Task != nil && *body.Task == "":
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
 	}
-	if s.hosted != nil && body.Task != nil {
-		s.hosted.Viewed(body.Workspace, *body.Task, body.State != presenceLeft)
+	if s.hosted != nil && named {
+		s.hosted.Viewed(permreq.View{Workspace: body.Workspace, Task: *body.Task,
+			Window: body.Window, Word: body.Word, Open: body.State != presenceLeft})
+	}
+	if body.State == presenceOpen {
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
 	if s.presence == nil || s.starting.Niwa == nil {
 		writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonPresenceUnhandled})

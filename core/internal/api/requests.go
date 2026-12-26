@@ -70,10 +70,12 @@ type Hosted interface {
 	// Owns reports whether taskID is one of those sessions. Its requests are
 	// then held here and never in Requests.
 	Owns(taskID string) bool
-	// Viewed says that a workspace's window has taskID's conversation open,
-	// in place of any other, or that it no longer has. The holder goes by it
-	// to tell that the person left; the API has no rule of its own.
-	Viewed(workspace, taskID string, open bool)
+	// Viewed takes a window's word that it has a session's conversation open,
+	// in place of any other, or no longer has. The holder goes by it to tell
+	// that the person left. Nothing has checked the word: the holder leaves out
+	// one that names no session of its own with that session's workspace, and
+	// one older than the window's last.
+	Viewed(permreq.View)
 }
 
 // SetRequests has the server show the requests r holds as cards and apply
