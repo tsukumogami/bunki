@@ -29,6 +29,7 @@ type talking struct {
 	held  map[string]*block
 	gone  map[string]*block
 	stuck map[string]int // the reads and looks held up now, by session
+	looks map[string]int // by path
 	lines string
 }
 
@@ -68,10 +69,11 @@ func (c *talking) waits(b *block) {
 
 func newTalking(t *testing.T, sessions ...string) *talking {
 	t.Helper()
-	c := &talking{marking: newMarking(t, sessions...), held: map[string]*block{}, gone: map[string]*block{}, stuck: map[string]int{}}
+	c := &talking{marking: newMarking(t, sessions...), held: map[string]*block{}, gone: map[string]*block{}, stuck: map[string]int{}, looks: map[string]int{}}
 	src := transcript.Source{Home: c.HarnessHome}
 	c.look = func(path string) (fs.FileInfo, error) {
 		c.mu.Lock()
+		c.looks[path]++
 		b := c.gone[path]
 		c.mu.Unlock()
 		c.waits(b)
@@ -169,10 +171,33 @@ func (c *talking) reads(name string) int {
 	return n
 }
 
+// looksAt is how many looks there were at the record of a session, those that a
+// read of its closing message takes included.
+func (c *talking) looksAt(session string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.looks[transcript.RecordPath(c.HarnessHome, "/ws/inst", session)]
+}
+
+// hangs has every look at a session's record wait for the returned function.
+func (c *talking) hangs(id, session string) (release func()) {
+	b, release := c.blocks(id)
+	c.set(func() { c.gone[transcript.RecordPath(c.HarnessHome, "/ws/inst", session)] = b })
+	return release
+}
+
 func (c *talking) wantReads(when, name string, want int) {
 	c.t.Helper()
 	if got := c.reads(name); got != want {
 		c.t.Errorf("%s, there have been %d reads of %q, want %d", when, got, name, want)
+	}
+}
+
+// wantPlaces checks how many places for reads are taken.
+func (c *talking) wantPlaces(when string, want int) {
+	c.t.Helper()
+	if n := len(c.Talks.Slots); n != want {
+		c.t.Errorf("%s, %d places are taken, want %d", when, n, want)
 	}
 }
 
@@ -285,8 +310,12 @@ func TestAnAppendedItemIsCommittedAlone(t *testing.T) {
 	c.set(func() { c.lines = "a request ended" })
 	c.run(time.Second)
 	c.wantReads("after a request ended", "talk d-a", 3)
+	looks := c.looksAt("s-a")
 	c.run(time.Minute)
 	c.wantReads("with nothing new for a minute", "talk d-a", 3)
+	if n := c.looksAt("s-a") - looks; n != 240 {
+		t.Errorf("a minute took %d looks, want 4 a second", n)
+	}
 }
 
 // A line written while the record is read is in the next read, also when its
@@ -304,6 +333,7 @@ func TestALineWrittenDuringARead(t *testing.T) {
 	release()
 	c.run(time.Second)
 	c.wantTexts("after the read ended", "d-a", "Tidy up.", "All tidy.")
+	c.wantReads("after the read ended", "talk d-a", 2)
 }
 
 // A session without a record has that in its entry. It's read once a minute,
@@ -427,7 +457,12 @@ func TestAClosingMessageWrittenLate(t *testing.T) {
 	c.open()
 	c.run(20 * time.Second)
 	c.wantClosing("before the last line", "d-a", "I'll look.")
+	looks := c.looksAt("s-a")
+	c.run(20 * time.Second)
 	c.wantReads("with a record that doesn't move", "closing d-a", 1)
+	if n := c.looksAt("s-a") - looks; n != 20 {
+		t.Errorf("20 seconds took %d looks, want one a second", n)
+	}
 	r := c.reader()
 	lists, _ := c.niwa.counts("/ws")
 
@@ -649,6 +684,7 @@ func TestAHangingConversation(t *testing.T) {
 	for _, how := range []string{"look", "read"} {
 		t.Run(how, func(t *testing.T) {
 			c := newTalking(t, "/ws:a", "/ws:b")
+			k := asksKoto(t, c.marking).koto
 			text := asked("s-a", "p1", "Tidy up.")
 			c.writes("s-a", text)
 			c.writes("s-b", asked("s-b", "p1", "Build it."))
@@ -659,9 +695,7 @@ func TestAHangingConversation(t *testing.T) {
 
 			var release func()
 			if how == "look" {
-				var b *block
-				b, release = c.blocks("d-a")
-				c.set(func() { c.gone[transcript.RecordPath(c.HarnessHome, "/ws/inst", "s-a")] = b })
+				release = c.hangs("d-a", "s-a")
 			} else {
 				release = c.holds("talk d-a")
 			}
@@ -675,6 +709,7 @@ func TestAHangingConversation(t *testing.T) {
 			c.writes("s-b", asked("s-b", "p1", "Build it.")+says("s-b", "m1", "Built.")+turnEnd("s-b"))
 			c.says(2, "s-b", idleRecord)
 			lists, _ := c.niwa.counts("/ws")
+			waits, _ := k.counts("s-b")
 			c.Sent()
 			c.run(3 * time.Second)
 			c.wantTexts("while it hangs", "d-a", "Tidy up.")
@@ -683,6 +718,9 @@ func TestAHangingConversation(t *testing.T) {
 			c.wantClosing("while another's conversation hangs", "d-b", "Built.")
 			if now, _ := c.niwa.counts("/ws"); now == lists {
 				t.Error("niwa wasn't run while a conversation hung")
+			}
+			if now, _ := k.counts("s-b"); now == waits {
+				t.Error("koto wasn't asked about a session that stopped while a conversation hung")
 			}
 
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -713,12 +751,47 @@ func TestAConversationThatNeverAnswered(t *testing.T) {
 	if got := c.talk("d-a"); got.Status != pagedata.StatusUnreadable || got.Error != noAnswer {
 		t.Errorf("after 10 seconds, the entry says %q, %q", got.Status, got.Error)
 	}
-	if n := len(c.Talks.Slots); n != 0 {
-		t.Errorf("the read that hangs keeps %d places", n)
-	}
+	c.wantPlaces("with a read that hangs", 0)
 	release()
 	c.run(time.Second)
 	c.wantTexts("once it answered", "d-a", "Tidy up.")
+}
+
+// While reads that hang have both places, a conversation waits 10 seconds for
+// each two of them that are ahead of it, and no longer.
+func TestAConversationBehindReadsThatHang(t *testing.T) {
+	c := newTalking(t, "/ws:a", "/ws:b", "/ws:c", "/ws:d", "/ws:e")
+	for _, s := range []string{"s-a", "s-b", "s-c", "s-d", "s-e"} {
+		c.writes(s, asked(s, "p1", "Tidy up."))
+	}
+	c.run(time.Second)
+	hang := []string{"d-a", "d-b", "d-c", "d-d"}
+	for _, id := range hang {
+		defer c.holds("talk " + id)()
+	}
+	c.open(hang...)
+	c.run(time.Second)
+	c.open(append(hang, "d-e")...)
+	want := func(when string, hanging, behind int) {
+		t.Helper()
+		n := 0
+		for _, id := range hang {
+			n += c.reads("talk " + id)
+		}
+		if n != hanging {
+			t.Errorf("%s, %d of the reads that hang have begun, want %d", when, n, hanging)
+		}
+		c.wantReads(when, "talk d-e", behind)
+	}
+	c.run(8 * time.Second)
+	want("before 10 seconds", 2, 0)
+	c.run(2 * time.Second)
+	want("after 10 seconds", 4, 0)
+	c.run(8 * time.Second)
+	want("before 20 seconds", 4, 0)
+	c.run(2 * time.Second)
+	want("after 20 seconds", 4, 1)
+	c.wantTexts("after 20 seconds", "d-e", "Tidy up.")
 }
 
 // The items a conversation has stay when reads of it are given up on, also when
@@ -737,9 +810,7 @@ func TestItemsStayWhenReadsAreGivenUpOn(t *testing.T) {
 		t.Helper()
 		c.run(12 * time.Second)
 		c.wantReads(when, "talk d-a", reads)
-		if n := len(c.Talks.Slots); n != 0 {
-			t.Errorf("%s, it keeps %d places", when, n)
-		}
+		c.wantPlaces(when, 0)
 		c.wantTexts(when, "d-a", "Tidy up.")
 		if got := change(t, r); got != nil {
 			t.Errorf("%s, the entries %q changed", when, got)
@@ -849,32 +920,91 @@ func TestAStartInARecordThatCantBeRead(t *testing.T) {
 	}
 }
 
-// A read under way as the machine slept, or as the clock was set, hasn't taken
-// all that time.
-func TestAConversationReadAsTheClockJumps(t *testing.T) {
+// clockJumps runs test for a machine that slept for an hour, or a clock that was
+// set forward, and for a clock that was set back.
+func clockJumps(t *testing.T, test func(t *testing.T, by time.Duration)) {
 	for _, by := range []time.Duration{time.Hour, -time.Hour} {
-		t.Run(by.String(), func(t *testing.T) {
-			c := newTalking(t, "/ws:a")
-			c.writes("s-a", asked("s-a", "p1", "Tidy up."))
-			c.run(time.Second)
-			release := c.holds("talk d-a")
-			c.open("d-a")
-			c.run(2 * time.Second)
-			c.wantReads("before the clock jumps", "talk d-a", 1)
-			c.jump(by)
-			c.run(5 * time.Second)
-			if _, ok := c.store.Get(store.TalkKey("d-a")); ok {
-				t.Error("the conversation has an entry 5 seconds after the clock jumped")
-			}
-			c.run(6 * time.Second)
-			if got := c.talk("d-a"); got.Error != noAnswer {
-				t.Errorf("10 seconds after the clock jumped, the entry says %q", got.Error)
-			}
-			release()
-			c.run(time.Second)
-			c.wantTexts("once it answered", "d-a", "Tidy up.")
-		})
+		t.Run(by.String(), func(t *testing.T) { test(t, by) })
 	}
+}
+
+// A read under way as the machine slept, or as the clock was set, hasn't taken
+// all that time: it has its place, and its conversation no error, for 10 seconds
+// from then.
+func TestAConversationReadAsTheClockJumps(t *testing.T) {
+	clockJumps(t, func(t *testing.T, by time.Duration) {
+		c := newTalking(t, "/ws:a")
+		c.writes("s-a", asked("s-a", "p1", "Tidy up."))
+		c.run(time.Second)
+		release := c.holds("talk d-a")
+		c.open("d-a")
+		c.run(2 * time.Second)
+		c.wantReads("before the clock jumps", "talk d-a", 1)
+		c.jump(by)
+		c.run(5 * time.Second)
+		c.wantPlaces("5 seconds after the clock jumped", 1)
+		if _, ok := c.store.Get(store.TalkKey("d-a")); ok {
+			t.Error("the conversation has an entry 5 seconds after the clock jumped")
+		}
+		c.run(6 * time.Second)
+		c.wantPlaces("11 seconds after the clock jumped", 0)
+		if v, _ := c.store.Get(store.TalkKey("d-a")); v == nil || v.(store.Talk).Error != noAnswer {
+			t.Errorf("11 seconds after the clock jumped, the entry is %+v", v)
+		}
+		release()
+		c.run(time.Second)
+		c.wantTexts("once it answered", "d-a", "Tidy up.")
+	})
+}
+
+// So has the read of a closing message.
+func TestAClosingReadAsTheClockJumps(t *testing.T) {
+	clockJumps(t, func(t *testing.T, by time.Duration) {
+		c := newTalking(t, "/ws:a")
+		c.writes("s-a", asked("s-a", "p1", "Tidy up.")+says("s-a", "m1", "All tidy.")+turnEnd("s-a"))
+		c.says(1, "s-a", idleRecord)
+		c.run(time.Second)
+		release := c.holds("closing d-a")
+		c.open()
+		c.run(2 * time.Second)
+		c.wantReads("before the clock jumps", "closing d-a", 1)
+		c.jump(by)
+		c.run(5 * time.Second)
+		c.wantPlaces("5 seconds after the clock jumped", 1)
+		c.run(6 * time.Second)
+		c.wantPlaces("11 seconds after the clock jumped", 0)
+		release()
+		c.run(time.Second)
+		c.wantClosing("once it answered", "d-a", "All tidy.")
+	})
+}
+
+// Closing messages wait for the first look at a conversation someone opened,
+// for 10 seconds at most, and from the jump when the clock jumps meanwhile. The
+// conversation says by then that it couldn't be read.
+func TestAFirstLookAsTheClockJumps(t *testing.T) {
+	clockJumps(t, func(t *testing.T, by time.Duration) {
+		c := newTalking(t, "/ws:a", "/ws:b")
+		c.writes("s-a", asked("s-a", "p1", "Build it."))
+		c.writes("s-b", asked("s-b", "p1", "Tidy up.")+says("s-b", "m1", "All tidy.")+turnEnd("s-b"))
+		c.says(2, "s-b", idleRecord)
+		c.run(time.Second)
+		release := c.hangs("d-a", "s-a")
+		c.open("d-a")
+		c.run(2 * time.Second)
+		c.wantMark("before the clock jumps", "d-b", pagedata.MarkYourTurn)
+		c.jump(by)
+		c.run(5 * time.Second)
+		c.wantReads("5 seconds after the clock jumped", "closing d-b", 0)
+		c.run(6 * time.Second)
+		c.wantReads("11 seconds after the clock jumped", "closing d-b", 1)
+		if v, _ := c.store.Get(store.TalkKey("d-a")); v == nil || v.(store.Talk).Error != noAnswer {
+			t.Errorf("11 seconds after the clock jumped, the entry is %+v", v)
+		}
+		release()
+		c.run(time.Second)
+		c.wantTexts("once the look is back", "d-a", "Build it.")
+	})
 }
 
 // What windows show is said once, to the conversations and the koto reads alike.
@@ -901,16 +1031,9 @@ func TestNothingIsReadWithoutAWindow(t *testing.T) {
 	c.writes("s-a", asked("s-a", "p1", "Tidy up.")+says("s-a", "m1", "All tidy."))
 	c.says(1, "s-a", idleRecord)
 	c.run(5 * time.Second)
-	looked := 0
-	look := c.look
-	c.look = func(path string) (fs.FileInfo, error) {
-		if strings.HasSuffix(path, "s-a.jsonl") {
-			c.set(func() { looked++ })
-		}
-		return look(path)
-	}
 	c.run(70 * time.Second)
 	c.wantMark("a minute later", "d-a", pagedata.MarkYourTurn)
+	looked := c.looksAt("s-a")
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(c.began) != 0 || looked != 0 {
