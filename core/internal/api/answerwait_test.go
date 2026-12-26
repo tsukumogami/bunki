@@ -62,7 +62,11 @@ func TestAnAnswerThatIsNotKnownYet(t *testing.T) {
 		{"close a question", denyIt, pagedata.OutcomeDismissed, whichOne},
 	} {
 		for _, went := range []bool{true, false} {
-			t.Run(c.name, func(t *testing.T) {
+			name := c.name + ", and it goes"
+			if !went {
+				name = c.name + ", and it's dropped"
+			}
+			t.Run(name, func(t *testing.T) {
 				s := newHostedStage(t)
 				s.says(t, "present", "d1")
 				sent, handed := s.askStuck(c.req)

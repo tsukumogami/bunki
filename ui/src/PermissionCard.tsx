@@ -14,7 +14,8 @@ export const NOT_DELIVERED = "Your answer didn't reach the session. Answer it in
 export const NOT_SHOWN = "Nothing was allowed: bunki needs the whole text shown first. Show all, then allow it again.";
 
 // NOT_KNOWN says bunki-core can't tell yet whether the answer went to the
-// session. Its last sentence holds however that ends: each end has a line.
+// session. Its last sentence holds however that ends, since each end has a line,
+// unless bunki-core starts again before the line is logged.
 export const NOT_KNOWN =
   "bunki has your answer, but can't tell yet whether it went to the session. The conversation will say once it's known.";
 

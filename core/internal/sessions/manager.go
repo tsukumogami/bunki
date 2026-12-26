@@ -664,7 +664,7 @@ func (m *manager) failed(s *session, err error) {
 // ended logs how one of the session's permission requests ended. The holder
 // calls it, and shows the line in the conversation whatever comes of this, so a
 // line that isn't written is missing only once bunki-core has started again.
-// bunki-core's own log is then the one place that says so.
+// bunki-core's own log says so when the write failed or was stuck for a while.
 func (m *manager) ended(s *session, l permreq.Line) {
 	stuck := time.AfterFunc(m.stuck, func() {
 		fmt.Fprintf(m.Log, "bunki-core: session %s: how a request ended isn't in its log after %s; still trying\n", s.id, m.stuck)

@@ -129,7 +129,8 @@ sentence for it shows only when that read is slow or fails. The conversation get
 line however it ends, and the change count moves with it. It has the line even when
 the log can't be written, but only until bunki-core starts again, since the lines are
 then read from the log. bunki-core's own log says when a line failed to be written, or
-isn't there after 5 seconds, with the session and nothing of the request.
+isn't there after 5 seconds, with the session and nothing of the request. A restart
+sooner than that, or while the reply is still stuck, leaves no word.
 
 A line (`Line`) holds none of the call's text, and no answer. Both holders build a
 card's text with `cardFor`. Only
