@@ -12,6 +12,10 @@ type Read[A any] struct {
 	Began, Ended time.Time
 	Answer       A
 
+	// Ago is how long ago it began, as the Loop is told. Like Rest it's a length,
+	// which a clock that's set in the meantime doesn't change.
+	Ago time.Duration
+
 	// Rest is for how much longer koto isn't run for the same thing again, 0
 	// when it can be at once. It's a length and no time of day, so a clock that's
 	// set in the meantime makes it no longer and no shorter.

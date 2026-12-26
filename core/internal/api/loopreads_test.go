@@ -271,6 +271,8 @@ func TestTheLoopRestsAfterASlowRead(t *testing.T) {
 	told, _ = loopAsks(t, srv, "a", first.Number)
 	if again := loopGets(t, told, "anchor-x"); again.Number != first.Number || again.Rest <= never/2 || again.Rest >= first.Rest {
 		t.Errorf("during the rest the loop is told read %d with %s of the rest left, want %d and less than %s", again.Number, again.Rest, first.Number, first.Rest)
+	} else if first.Ago < first.Ended.Sub(first.Began) || again.Ago <= first.Ago {
+		t.Errorf("the read took %s and is said to have begun %s ago, and later %s ago", first.Ended.Sub(first.Began), first.Ago, again.Ago)
 	}
 	if got := ask(t, h, "a", http.StatusOK); got != "anchor-x" {
 		t.Errorf("during the rest the page got %s's need", got)

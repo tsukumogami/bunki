@@ -37,14 +37,16 @@ type needing struct {
 	asked int
 }
 
-// needsRun is one read. until is when it ends and rested when koto may be run
-// for the tree again, zero unless it was slow, both by the clock that runs on.
+// needsRun is one read. By the clock that runs on, starts is when it began, until
+// when it ends and rested when koto may be run for the tree again, zero unless it
+// was slow.
 type needsRun struct {
-	session              string
-	number               int
-	began, until, rested time.Time
-	gate                 *gate
-	answer               Read[needs.Answer]
+	session               string
+	number                int
+	began                 time.Time
+	starts, until, rested time.Time
+	gate                  *gate
+	answer                Read[needs.Answer]
 }
 
 // A read of slowRead or more is followed by a rest, as in core/internal/api.
@@ -100,6 +102,7 @@ func (n needsText) Needs(context.Context, kotorun.Anchor) (kotorun.Result, error
 func (c *needing) ask(ctx context.Context, a kotorun.Anchor, _ int, told func(Read[needs.Answer])) func() bool {
 	run := &needsRun{session: strings.TrimPrefix(a.Arg(), "anchor-"), began: c.now()}
 	text, starts := noNeeds, c.runsOn()
+	run.starts = starts
 	var again *needsRun
 	c.koto.set(func() {
 		c.asked++
@@ -118,14 +121,16 @@ func (c *needing) ask(ctx context.Context, a kotorun.Anchor, _ int, told func(Re
 	})
 	if again != nil {
 		r := again.answer
-		r.Rest = again.rested.Sub(starts)
+		r.Ago, r.Rest = starts.Sub(again.starts), again.rested.Sub(starts)
 		go told(r)
 		return func() bool { return false }
 	}
 	go func() {
 		c.koto.pass(run.gate)
 		r := Read[needs.Answer]{Number: run.number, Began: run.began, Ended: c.now(), Answer: needs.Run(ctx, needsText(text), a)}
-		if ends := c.runsOn(); ends.Sub(starts) >= slowRead {
+		ends := c.runsOn()
+		r.Ago = ends.Sub(starts)
+		if r.Ago >= slowRead {
 			c.koto.set(func() { run.answer, run.rested, c.kept[run.session] = r, ends.Add(rest), run })
 			r.Rest = rest
 		}
@@ -537,8 +542,8 @@ func TestNeedsNoMoreOftenThanThePage(t *testing.T) {
 
 // The page's cycles go by a timer and the Loop's by its ticks, which don't fall on
 // a cycle's end. No cycle is under 5 seconds, and one whose reads make it the
-// longest ends no more than one look before its 7.
-func TestACycleEndsOneLookEarlyAtMost(t *testing.T) {
+// longest ends no more than one tick before its 7.
+func TestACycleEndsOneTickEarlyAtMost(t *testing.T) {
 	for _, row := range []struct{ takes, least time.Duration }{{0, needsCycle}, {2 * time.Second, needsCycleMax - Tick}} {
 		t.Run(row.takes.String(), func(t *testing.T) {
 			c := newNeeding(t, "/ws:a")
@@ -556,7 +561,7 @@ func TestACycleEndsOneLookEarlyAtMost(t *testing.T) {
 				least = min(least, run.began.Sub(runs[i].began))
 			}
 			if least < row.least || least >= row.least+Tick {
-				t.Errorf("the shortest cycle lasted %s, want %s or up to a look more", least, row.least)
+				t.Errorf("the shortest cycle lasted %s, want %s or up to a tick more", least, row.least)
 			}
 		})
 	}
@@ -621,25 +626,42 @@ func TestStopsBringTheNextReadForward(t *testing.T) {
 		}
 	})
 
-	t.Run("during a read", func(t *testing.T) {
-		c := newNeeding(t, "/ws:a", "/ws:b")
-		c.working("/ws", "s-a", "s-b")
-		c.goes(4 * time.Second)
-		c.take("s-a", 2500*time.Millisecond)
-		before := c.count("s-a")
-		for c.count("s-a") == before {
-			c.goes(Tick)
-		}
-		c.says(2, "s-b", questionRecord)
-		c.goes(1500 * time.Millisecond)
-		if n := c.count("s-a") - before; n != 1 {
-			t.Fatalf("%d reads ran at once", n)
-		}
-		c.goes(1500 * time.Millisecond)
-		if n := c.count("s-a") - before; n != 2 {
-			t.Errorf("%d reads had begun soon after the one the session stopped in had ended, want 2", n)
-		}
-	})
+	// With the clock set back during that read the stop is answered no sooner, and
+	// once it has been it takes nothing from the next one.
+	for _, by := range []time.Duration{0, -8 * time.Second, -time.Hour} {
+		t.Run(fmt.Sprintf("during a read, the clock set by %s", by), func(t *testing.T) {
+			c := newNeeding(t, "/ws:a", "/ws:b")
+			c.working("/ws", "s-a", "s-b")
+			c.goes(4 * time.Second)
+			c.take("s-a", 2500*time.Millisecond)
+			begins := func() (before int) {
+				for before = c.count("s-a"); c.count("s-a") == before; {
+					c.goes(Tick)
+				}
+				return before
+			}
+			before := begins()
+			c.says(2, "s-b", questionRecord)
+			c.goes(1500 * time.Millisecond)
+			if n := c.count("s-a") - before; n != 1 {
+				t.Fatalf("%d reads ran at once", n)
+			}
+			c.sets(by)
+			c.goes(1500 * time.Millisecond)
+			if n := c.count("s-a") - before; n != 2 {
+				t.Errorf("%d reads had begun soon after the one the session stopped in had ended, want 2", n)
+			}
+			c.take("s-a", 0)
+			c.says(2, "s-b", busyRecord)
+			c.goes(20 * time.Second)
+			before = begins()
+			c.says(2, "s-b", questionRecord)
+			c.goes(1500 * time.Millisecond)
+			if n := c.count("s-a") - before; n != 2 {
+				t.Errorf("%d reads had begun soon after the session stopped again, want 2", n)
+			}
+		})
+	}
 
 	t.Run("during a rest", func(t *testing.T) {
 		c := newNeeding(t, "/ws:a", "/ws:b")
@@ -931,16 +953,17 @@ func newJoining(t *testing.T, others ...string) (c *needing, join func()) {
 	c.tell("s-b", asks(need("report-check", 1, "b's", 0)))
 	return c, func() {
 		c.niwa.set(func() { c.niwa.broken["/ws"] = false })
-		if _, read, ok := c.Loop.Lineage(context.Background(), "/ws"); !read || !ok {
+		if _, read, ok := c.Lineage(context.Background(), "/ws"); !read || !ok {
 			t.Error("the lineage can't be read")
 		}
 	}
 }
 
 // When a tree joins another, its entry goes in the commit in which the other's
-// says that it's being read, with the needs that has itself. It says so until a
-// read that began since has answered: until then the needs that joined may be
-// missing, and mustn't pass for none.
+// says that it's being read, with the needs that has itself and those the entry
+// that goes had. It says so until a read that began since has answered. A failed or
+// a partial answer keeps the needs of both, and the first whole one has the last
+// word.
 func TestATreeJoinsAnother(t *testing.T) {
 	mine, theirs := need("report-check", 2, "a's", 0), need("report-check", 1, "b's", 0)
 	for _, row := range []struct {
@@ -948,11 +971,17 @@ func TestATreeJoinsAnother(t *testing.T) {
 		before                       []string // a's answers
 		first, joined, after, atLast string
 	}{
-		{"it had none", []string{noNeeds}, "ok:", "reading:", asks(theirs), "ok: b's"},
-		{"it had one", []string{asks(mine)}, "ok: a's", "reading: a's", asks(mine, theirs), "ok: a's b's"},
-		{"it had failed", []string{""}, "unreadable:", "reading:", asks(theirs), "ok: b's"},
-		{"it had failed since", []string{asks(mine), ""}, "unreadable, read failed: a's", "reading, read failed: a's", asks(mine, theirs), "ok: a's b's"},
-		{"it fails after", []string{asks(mine)}, "ok: a's", "reading: a's", "", "unreadable, read failed: a's"},
+		{"it had none", []string{noNeeds}, "ok:", "reading: b's", asks(theirs), "ok: b's"},
+		{"it had one", []string{asks(mine)}, "ok: a's", "reading: a's b's", asks(mine, theirs), "ok: a's b's"},
+		{"it had the same one", []string{asks(theirs)}, "ok: b's", "reading: b's", partly(), "ok, unread: b's"},
+		{"it had failed", []string{""}, "unreadable:", "reading: b's", asks(theirs), "ok: b's"},
+		{"it had failed since", []string{asks(mine), ""}, "unreadable, read failed: a's", "reading, read failed: a's b's", asks(mine, theirs), "ok: a's b's"},
+		{"it fails after", []string{asks(mine)}, "ok: a's", "reading: a's b's", "", "unreadable, read failed: a's b's"},
+		{"it had failed and does after", []string{""}, "unreadable:", "reading: b's", "", "unreadable, read failed: b's"},
+		{"partly read after, with the need", []string{noNeeds}, "ok:", "reading: b's", partly(theirs), "ok, unread: b's"},
+		{"partly read after, without the need", []string{asks(mine)}, "ok: a's", "reading: a's b's", partly(mine), "ok, unread: a's b's"},
+		{"partly read after it had failed", []string{""}, "unreadable:", "reading: b's", partly(mine), "ok, unread: a's b's"},
+		{"the need has an answer by then", []string{asks(mine)}, "ok: a's", "reading: a's b's", asks(mine), "ok: a's"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			c, join := newJoining(t)
@@ -982,6 +1011,9 @@ func TestATreeJoinsAnother(t *testing.T) {
 				t.Errorf("a was read %d times right after, want once", n)
 			}
 			c.wantNeeds("once it was read again", "d-a", row.atLast)
+			c.tell("s-a", noNeeds)
+			c.goes(15 * time.Second)
+			c.wantNeeds("after a whole answer without needs", "d-a", "ok:")
 		})
 	}
 }
@@ -1008,7 +1040,7 @@ func TestAReadFromBeforeATreeJoined(t *testing.T) {
 			if n := c.count("s-a") - before; n != 2 {
 				t.Errorf("%d reads began, want one more once the older one answered", n-1)
 			}
-			c.wantNeeds("with the older one's answer", "d-a", "reading:")
+			c.wantNeeds("with the older one's answer", "d-a", "reading: b's")
 			c.goes(2*time.Second + Tick)
 			c.wantNeeds("with the newer one's", "d-a", "ok: b's")
 		})

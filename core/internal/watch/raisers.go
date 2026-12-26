@@ -57,10 +57,12 @@ func (l *Loop) followRaisers() {
 	k := &l.koto
 	stands := map[raiserOf]bool{}
 	for _, trees := range k.needs.placed {
-		listed := map[string][]pagedata.Need{}
+		listed, raisers := map[string][]pagedata.Need{}, map[string][]kotorun.SessionName{}
 		for _, tree := range trees {
-			if t := k.needs.trees[tree.Top]; t != nil && t.held != nil {
-				for _, need := range t.held.Needs {
+			if t := k.needs.trees[tree.Top]; t != nil {
+				shows := t.shows()
+				raisers[tree.Top] = shows.Raisers
+				for _, need := range shows.Needs {
 					need.RaisedBy.TaskID = needs.RaiserTask(need.RaisedBy.Name, l.known.tasks)
 					listed[tree.Top] = append(listed[tree.Top], need)
 				}
@@ -72,7 +74,7 @@ func (l *Loop) followRaisers() {
 				if owners[need.Identity] != tree.Top || !l.byName(tree, need.RaisedBy) {
 					continue
 				}
-				for _, name := range k.needs.trees[tree.Top].held.Raisers {
+				for _, name := range raisers[tree.Top] {
 					if name.Arg() == need.RaisedBy.Name {
 						stands[raiserOf{tree.Top, name}] = true
 					}

@@ -208,10 +208,13 @@ func (r *sharedReads[A]) awaited(l lined[A]) bool {
 	return !l.asked.IsZero() && time.Since(l.asked) < r.keep
 }
 
-// told is what the watch loop is told of a read that ended, with what's left of
-// its rest now. The caller holds mu.
+// told is what the watch loop is told of a read that ended, with how long ago it
+// began and what's left of its rest now. The caller holds mu.
 func (sr *sharedRead[A]) told() watch.Read[A] {
-	return watch.Read[A]{Number: sr.number, Began: sr.began, Ended: sr.ended, Answer: sr.answer, Rest: max(0, time.Until(sr.restUntil))}
+	return watch.Read[A]{
+		Number: sr.number, Began: sr.began, Ended: sr.ended, Answer: sr.answer,
+		Ago: time.Since(sr.began), Rest: max(0, time.Until(sr.restUntil)),
+	}
 }
 
 // start runs l's read in the slot just taken for it. waited says a request had
