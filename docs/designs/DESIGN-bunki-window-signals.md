@@ -493,8 +493,9 @@ each command that changes one of the kinds, the `sessions` field in the answer o
 decisions open`, and the entry in `docs/STABILITY.md`.
 
 **niwa**: nothing. [niwa#1970](https://github.com/tsukumogami/niwa/issues/1970) asks that a
-mode set with `niwa mode set` reach koto at once, for finer times, and that niwa's mode
-script find koto when a session's search path doesn't have it. Until then such a mode
+mode set with `niwa mode set` reach koto at once, for finer times, and that the example in
+niwa's guide set `path` and the guide say why: without it, a koto outside the default search
+path is taken for absent. Until then such a mode
 reaches koto late or not at all, and the window goes on saying what koto has. bunki follows koto's record of a mode
 whenever it changes, so no part waits for it.
 
@@ -638,7 +639,10 @@ Each phase but the second is one pull request in this repository.
 
 ### Phase 1: niwa runs on signs alone
 
-Stands on the record's loop as it is on `main`. Needs nothing else.
+Stands on the record's loop as its steps 6 and 7 leave it (bunki#368 and bunki#383). It takes
+a session's change from working to stopped from the marks step 6 has the loop work out. Beyond
+that it needs nothing they add, but they change the same files and merge first. Needs nothing
+from koto or niwa.
 
 ### Phase 2: koto leaves lines
 

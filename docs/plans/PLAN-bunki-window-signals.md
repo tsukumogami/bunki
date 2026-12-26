@@ -57,7 +57,7 @@ Each step is one pull request, but for step 2, whose cut is koto's to choose.
 
 | Step | Repository | Stands on | Takes the place of |
 |------|------------|-----------|--------------------|
-| 1 | tsukumogami/bunki | today's bunki: the loop in `core/internal/watch` that is on `main` | the clock's branch (`idleGap`) in `watch.go` |
+| 1 | tsukumogami/bunki | the loop in `core/internal/watch` as record steps 6 and 7 (bunki#368, bunki#383) leave it, mainly for the order of merging: they change the same files | the clock's branch (`idleGap`) in `watch.go` |
 | 2 | tsukumogami/koto | koto as it is | nothing |
 | 3 | tsukumogami/bunki | the record: steps 7, 8 and 11 | the rule in `watch/koto.go` that koto's folder is never listed |
 | 4 | tsukumogami/bunki | the record's page: steps 16 and 19 | nothing |
@@ -311,13 +311,15 @@ real one. See nothing noted in those ten minutes. Last, run the timed walk of th
 
 ## Implementation Sequence
 
-Step 1 can start at once, and nothing holds it. Step 2 is koto's and can run beside it. Steps 3,
+Step 1 is built on the head of bunki#383 and merges after it. Step 2 is koto's and can run beside it. Steps 3,
 4 and 5 follow in that order.
 
 What holds each step back from outside this plan:
 
-- **Step 1**: nothing. The one sign it reads from a session's mark, working to stopped, is simpler
-  once record step 6 has landed, but the mark's file is looked at today already.
+- **Step 1**: record steps 6 and 7 (bunki#368 and bunki#383), mainly for the order of merging. They
+  change `watch.go`, `looks.go`, `listing.go`, `api.go` and `main.go`, which this step changes too,
+  and step 6's marks tell it when a session goes from working to stopped. Nothing in koto or niwa
+  holds it.
 - **Step 2**: koto's maintainers, on koto#1310.
 - **Step 3**: record steps 7, 8 and 11, and koto's agreement.
 - **Step 4**: record steps 16 and 19.
