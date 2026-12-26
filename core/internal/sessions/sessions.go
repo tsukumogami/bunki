@@ -104,8 +104,8 @@ type Manager interface {
 }
 
 // ErrDeclinedNotSent is DeclineAndSend's when the open requests were ended and
-// Process.Send then failed. It wraps that error, which says whether the text can
-// have arrived all the same.
+// Process.Send then failed. It wraps that error. As after any error of Send's, the
+// text may have arrived or not.
 var ErrDeclinedNotSent = errors.New("the open requests were declined, but the message couldn't be sent")
 
 // StartRequest is what a person asks for.
