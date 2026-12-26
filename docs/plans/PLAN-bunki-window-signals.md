@@ -94,7 +94,7 @@ the list bunki-core serves, on the scripted niwa's workspace.
   them. Both end with the first listing after the files are readable again.
 - [ ] A start, a clock jump of 6 seconds forward or back and Refresh still each lead to the runs
   they lead to today. A failed listing is run again after 5 seconds, and a failed lineage read
-  after a minute.
+  after a minute, or 5 seconds at most after a session is handed on meanwhile.
 - [ ] The existing cost test of the idle loop passes with the added looks.
 
 **Check**: Run `go test -count=1 -run '^TestNiwaOnSignsAlone$' -v ./core/internal/watch` and
@@ -113,9 +113,10 @@ runs this against their own home folder.
 step changed on this computer, and which session it was. Repository: tsukumogami/koto, in
 [koto#1310](https://github.com/tsukumogami/koto/issues/1310). The shape is agreed there and not
 built. If the koto that's built behaves otherwise, step 3 goes back to its design first. koto's
-second part (moves between stores, imports, changes a writing command fetched) may land in a later
-koto, each with a kind of its own. It holds up no step. Until all three kinds are in koto's list,
-the sentence about an older koto in a session isn't shown and this work isn't finished.
+second part (moves of a session's folder, imports, changes a writing command fetched) may land in
+a later koto, each with a kind of its own. It holds up no step. Until all three kinds are in
+koto's list, the sentence about an older koto in a session isn't shown and this work isn't
+finished.
 
 **Acceptance Criteria**:
 
@@ -131,9 +132,9 @@ the sentence about an older koto in a session isn't shown and this work isn't fi
 - [ ] A reader that asks koto as soon as the line appears gets the new answer. A command that goes
   on running after its change has left its line by then. A replace, an import and an anchor leave
   theirs once the finished folder is in place, and none before.
-- [ ] For the second part, when it lands: a move between stores, an import and a record fetched by
-  a writing command each leave a line of a kind of its own, the three kinds are in koto's list,
-  and the format's version is the same as before.
+- [ ] For the second part, when it lands: a move of a session's folder, an import and a record
+  fetched by a writing command each leave a line of a kind of its own, the three kinds are in
+  koto's list, and the format's version is the same as before.
 - [ ] Neither koto's issue nor its change says "bunki" outside a line that says who asked.
 - [ ] A command that only reads leaves no line, and with the file unwritable each command gives
   the same answer and exit code, with one warning.
@@ -204,8 +205,10 @@ step 2 in a koto that can be tested against.
 - [ ] With a koto that has both parts, a changed answer with no line sets `late` in the `hearing`
   entry, and it goes 30 minutes after the last such answer. A file that moved with the same answer
   doesn't set it, nor does a koto with the first part alone or with two of the second part's three
-  kinds, whose lines still set off their reads, nor a context write that moves only the time a
-  workflow was last active. Changes with a line are still in the record within 2 seconds
+  kinds, whose lines still set off their reads, nor a
+  context write that moves only the time a workflow was last active. Nor does a session imported
+  into a shown tree with a line, though the net is what places it, nor a change made while bunki
+  was deaf. Changes with a line are still in the record within 2 seconds
   meanwhile. A koto that lacks one of the three, put in place while `late` is on, ends it within 5
   seconds.
 - [ ] A start, a clock jump of 6 seconds forward or back and the file being cut, removed or put
@@ -215,17 +218,18 @@ step 2 in a koto that can be tested against.
   may write, or that has a link, a folder or a pipe in its place, or a place koto gives outside
   its own home, a list without a kind of the first part, or a version of the format bunki doesn't
   know, are each in the record's `hearing` entry within 5 seconds with their cause, and the timers
-  go on. With such a version the file isn't opened. A field or a listed kind bunki doesn't know
-  makes it neither deaf nor `late`. Putting it back clears the entry within 5 seconds, after a
-  read of what's shown has answered.
+  go on. With such a version the file isn't opened, and the cause is the version's own also when
+  the list lacks a kind of the first part. A field or a listed kind bunki doesn't know makes it
+  neither deaf nor `late`. Putting it back clears the entry within 5 seconds, after a read of
+  what's shown has answered.
 - [ ] A line whose session name holds a slash, a newline, a control character or 10,000 letters
   leaves none of it in the record, in a log or in koto's arguments, and opens no other file. A
   link in the place of one of koto's folders isn't followed.
 - [ ] With 50 listed sessions and 3,000 koto sessions, all of bunki-core's looks together take
   under 1% of one core, averaged over two minutes.
-- [ ] The pull request links koto#1310 and says where its shape was agreed. The names of the second
-  part's three kinds are koto's own; if koto hasn't named them by then, the pull request says that
-  `late` can't come on yet and which later change adds them.
+- [ ] The pull request links koto#1310 and says where its shape was agreed. The names of all kinds
+  are koto's own; if the koto built by then has none for the second part's three, the pull request
+  says that `late` can't come on yet and which later change adds them.
 - [ ] bunki-core's log counts, by kind and with no name or text, each answer a timer found changed
   that no line accounted for. Each
   entry has its time. A new time of last activity alone isn't counted.

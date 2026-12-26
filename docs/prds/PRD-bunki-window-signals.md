@@ -202,7 +202,8 @@ Words used below:
   - (b) the place of the lines exists and can't be read, or isn't what koto
     promises there, or koto gives its format a version bunki doesn't know.
 
-  And (c) when R8's look leads to an answer that changed with no line for it, some
+  And (c) when R8's look leads to an answer that changed, with no line since the look before
+  about the session it noticed, some
   koto changed the store without leaving one. That can be an older koto used
   inside a session. bunki still hears the others.
 - **R12. The window says so.** In (a) and (b) the parts fed by lines, "Waiting on you" and the
@@ -246,11 +247,11 @@ The shape of what R17 and R18 ask is agreed in
   it left and the one that holds it now. One for a link made or removed gives child and parent,
   and so does one for a session that moves in its tree with no link. In a first part koto does so
   for questions, steps, and sessions made, linked, moved in their tree and removed. In a second it
-  does for moves of a session between stores, imports and records that a command which writes
-  pulled from a shared store. Each of those three has a kind of its own. One that a mere read
-  pulled leaves none; R8's look finds those. A session that's built aside and put in place when
-  it's finished, as in a replace or an import, gets its line when it's in place, and R1 to R4
-  count from there. A line that can't be written never fails the command.
+  does for moves of a session's folder, imports and records that a command which writes pulled
+  from a shared store. Each of those three has a kind of its own. One that a mere read pulled
+  leaves none; R8's look finds those. A session that's built aside and put in place when it's
+  finished, as in a replace or an import, gets its line when it's in place, and R1 to R4 count
+  from there. A line that can't be written never fails the command.
 - **R18. What a reader can rely on.** koto tells a program where the file is, which version its
   format has and which kinds of change this koto writes. The list of kinds shows which of the two
   parts are there. The version goes up only when a reader of the one before would break; a new
@@ -398,7 +399,7 @@ one records how long the read took.
   gets the new answer. A command that only reads leaves no line. With the file
   unwritable each command gives the same answer and exit code, with one warning on
   its error output. For the second part
-  the same holds for a move between stores, an import and a record that a command
+  the same holds for a move of a session's folder, an import and a record that a command
   which writes fetched from a shared store.
 - [ ] AC17 (R18). koto's own output gives the file's place, its format's version and the kinds
   this koto writes. The second part adds its three kinds to that list and leaves the version as it
@@ -474,7 +475,7 @@ one records how long the read took.
   session made by such a koto with no link to a tree bunki shows. Each comes in
   with the next line about its tree, when the conversation is opened, with Refresh,
   or after a sleep.
-- Until koto's second part is there, moves between stores, imports and fetched
+- Until koto's second part is there, moves of a session's folder, imports and fetched
   records leave no line. R8's look finds most of them within about a minute, and
   R12's sentence about an older koto isn't shown.
 - bunki sees what this computer's store holds. A question that exists only on

@@ -137,7 +137,8 @@ record step 9 for something else.
 What the record has otherwise stays: a run at start, after a jump of the clock, on
 Refresh, after bunki or a message changed something, when a session is missed, and
 again after a run that failed. The read of who started whom has no retry of its own
-today and counts on the minute, so it gets one, a minute after each failure.
+today and counts on the minute, so it gets one, a minute after each failure. A sign doesn't
+wait for that minute: it starts the read 2 seconds after the failed one ended, as after any other.
 
 While a workspace's files can't be looked at, it's marked out of date as today and the
 minute's run goes on. That covers both ways bunki learns of it: its own look hangs, or
@@ -195,7 +196,7 @@ command would have to hold several subjects, and a command that runs on for minu
 its change, as one that runs a check does, would hold its line back.
 
 koto does it in two parts. The first covers questions, steps, and sessions made,
-linked, moved within a tree and removed. The second covers moves between stores,
+linked, moved within a tree and removed. The second covers moves of a session's folder,
 imports and records a writing command fetched from a shared store, each with a kind of its own.
 
 A replace, an import and an anchor are built in a staging folder. Their line comes only once the
@@ -249,11 +250,11 @@ trees and which open conversations it belongs to. It's rebuilt from each answer.
 - **A link into a shown tree**, or a change of parent into or out of one, marks that
   tree. The answer brings the new list, so everything below the link is found with
   it.
-- **Any other session in no list** marks nothing. But the list may be on its way: a link made
-  a moment ago, or a session made, has set off a read that hasn't answered. So such a
-  line is kept until every read that was due or running when it came has answered, of
-  questions for a `question` line and of steps for a `step` line. It's compared once more
-  and is dropped then. Past 4,096 kept lines the place counts as lost.
+- **Any other session in no list** marks nothing. But the list may be on its way: a link made a
+  moment ago, or a session made, has set off a read that hasn't answered. So such a line is kept
+  until every read that was due or running when it came has answered, of questions for a
+  `question` line, of steps for a `step` line and of both for a kind of the second part. It's
+  compared once more and is dropped then. Past 4,096 kept lines the place counts as lost.
 - **A line bunki doesn't understand** marks everything of the kinds it may be about,
   and each thing is read for such a line at most once in 5 seconds.
 
@@ -356,21 +357,23 @@ Silence is right for a quiet store and wrong for a deaf bunki.
 
 #### Chosen: what koto says about the file, the file's own state, and the net
 
-bunki-core runs `koto session dir --json` at start and when the koto on the search path is
-another file, which the looker checks every fourth tick. The answer gives the file's place,
-the version of its format and the list of kinds of change this koto writes. An answer without one
-of the three, or whose list lacks a kind of the first part, comes from a koto whose lines bunki
-can't go by, and bunki is deaf with the cause `old_koto`; when none can be started the cause is
-`no_koto`.
+bunki-core runs `koto session dir --json` at start and when the koto on the search path is another
+file, which the looker checks every fourth tick. The answer gives the file's place, the version of
+its format and the list of kinds of change this koto writes. The version is checked first, since
+another format may well have other fields and kinds. In an answer with the version bunki knows, a
+missing list or place, or a list that lacks a kind of the first part, comes from a koto whose
+lines bunki can't go by, and bunki is deaf with the cause `old_koto`; when none can be started the
+cause is `no_koto`.
 
 The version goes up only when an existing reader would break. So with any version but the one
-bunki was built for it doesn't open the file at all: it's deaf, with the cause `format`, and the
-timers run. The page says what it says for `place`, with no advice: updating koto wouldn't help, and
-bunki can't tell whether there's a bunki that knows the version. A kind bunki doesn't know, in the
-list or in a line, isn't a reason to be deaf. A koto that refuses the command is
-`old_koto` too, and is asked again only when the program changes. Any other failure is
-`no_koto` and is tried again every 5 seconds, so that bunki hears within 5 seconds of koto
-being back. That's one quick command, and only while deaf.
+bunki was built for it doesn't open the file at all: it's deaf, with the cause `format` whatever
+else the answer holds or lacks, and the timers run. An answer with no version at all is
+`old_koto`. The page says what it says for `place`, with no advice: updating koto wouldn't help,
+and bunki can't tell whether there's a bunki that knows the version. A kind bunki doesn't know, in
+the list or in a line, isn't a reason to be deaf. A koto that refuses the command is `old_koto`
+too, and is asked again only when the program changes. Any other failure is `no_koto` and is tried
+again every 5 seconds, so that bunki hears within 5 seconds of koto being back. That's one quick
+command, and only while deaf.
 
 The place is taken only when it's a clean absolute path inside the koto home
 the same answer gives as `root`. Any other is the cause `place`.
@@ -383,17 +386,22 @@ While deaf, the record's timers for questions and steps run, exactly as without 
 feature. When the cause goes, bunki-core takes the file's end as its place, reads the
 questions and steps shown, and takes the words away once they've answered.
 
-The third case isn't deafness. When a read the net asked for gives a **changed** answer, some koto
-changed the store without a line. The entry then says `late` for 30 minutes from the last such
-answer, if the list of the koto bunki runs holds all three kinds of the second part: a moved
-folder, an import and a fetch. With none or only some of them, a current koto makes changes with
-no line too, and bunki can't tell those from an older koto's. So `late` stays off, as with none;
-the net finds the changes all the same, and the lines of the kinds that are there set off their
-reads. When another koto is put in place, the new list decides, and a `late` that's on goes if a
-kind is missing. koto#1310 doesn't name the three kinds yet. bunki holds the names in one place in
-`kotolines`, and `late` can't come on before they're there. A change that a mere read fetched from
-a shared store never has one, and bunki can't tell it from an older koto's. So the sentence names
-both.
+The third case isn't deafness. When a read the net asked for gives a **changed** answer, and no
+line named, since the look before and up to those 10 seconds after this one, the session whose
+files or place led to that read, some koto changed the store without a line. A line that was
+dropped, because its session was in no list yet, counts here as a line: an imported session is
+placed by the net although its line came. The read itself never depends on this. A move from a
+time when bunki was deaf, and a read made while it is, don't count either, since the line may have
+been there. The entry then says `late` for 30 minutes from the last such answer, if the list of
+the koto bunki runs holds all three kinds of the second part: a moved folder, an import and a
+fetch. With none or only some of them, a current koto makes changes with no line too, and bunki
+can't tell those from an older koto's. So `late` stays off, as with none; the net finds the
+changes all the same, and the lines of the kinds that are there set off their reads. When another
+koto is put in place, the new list decides, and a `late` that's on goes if a kind is missing.
+koto#1310 names no kind yet, of either part. The names come from the koto that's built, bunki
+holds them in one place in `kotolines`, and `late` can't come on before the three are there. A
+change that a mere read fetched from a shared store never has one, and bunki can't tell it from an
+older koto's. So the sentence names both.
 
 What counts as changed, here and in the count of Decision 6, is a question, a wait, or a
 workflow's start, state, step or history. When a workflow was last active doesn't count:
