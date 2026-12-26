@@ -442,7 +442,7 @@ knows it can wait for them, and stops counting on them once they leave. The wind
 couldn't tell the workflow.
 
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndPresenceLease" 7e44ea55a91f
-- test: `ui/test/presence.test.tsx` "the page says present for the conversation the rail opens, left when another opens or it goes home" b3574fc203f6
+- test: `ui/test/presence.test.tsx` "the page says present for the conversation the rail opens, left when another opens or it goes home" 9b95c6d3d038
 - test: `ui/test/presence.test.tsx` "with no counted input for 300 seconds the page says away at the mark, and input says present again" 7a1945488a45
 - test: `ui/test/presence.test.tsx` "a blur says away at once and stops the beat" d1b76a7a515e
 - test: `ui/test/presence.test.tsx` "the conversation shows the notice while the open session's lease failed" d639ce8faa0f
