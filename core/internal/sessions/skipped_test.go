@@ -147,9 +147,17 @@ func TestAStartedLineCutShort(t *testing.T) {
 	})
 	m := w.open()
 	wantState(t, only(t, m), Stopped, WhyUnknown)
+	// The first message waits for the started line to be whole, so none went.
+	if only(t, m).FirstMessageUnsure {
+		t.Error("a cut started line leaves it unsure whether the first message arrived")
+	}
 	wantRefusal(t, m.End(t.Context(), s.ID), ReasonProcessAlive)
 	m = w.restart()
 	wantState(t, only(t, m), Stopped, WhyDamaged)
+	// By now the cut line is a skipped one, which may have been about it.
+	if !only(t, m).FirstMessageUnsure {
+		t.Error("a skipped line leaves it sure that the first message didn't go")
+	}
 	wantRefusal(t, m.Resume(t.Context(), s.ID), ReasonProcessAlive)
 	if err := m.End(t.Context(), s.ID); err != nil {
 		t.Fatal(err)
