@@ -500,9 +500,9 @@ func TestAConversationThatLeftTheList(t *testing.T) {
 	}
 	c.wantTexts("off the list", "d-a", "Tidy up.")
 	c.open()
-	c.run(time.Second)
+	c.run(lingers + time.Second)
 	if _, ok := c.store.Get(store.TalkKey("d-a")); ok {
-		t.Error("the conversation is there with no window on it")
+		t.Error("the conversation is there half a minute after the last window on it")
 	}
 	if len(c.talks.by) != 0 {
 		t.Errorf("the Loop still keeps %d conversations", len(c.talks.by))
@@ -574,7 +574,7 @@ func TestAReplacedRecordHasAnotherName(t *testing.T) {
 				// Only a start other than the record's first place can tell.
 				at := int64(len(asked("s-a", "p0", "ask 0")))
 				c.open()
-				c.run(time.Second)
+				c.run(lingers + time.Second)
 				c.asks("d-a", was, at)
 				c.run(time.Second)
 				if got := c.talk("d-a"); *got.Start != at {
@@ -849,7 +849,7 @@ func TestAConversationThatCantBeReadYet(t *testing.T) {
 				}
 				c.wantReads("with four that hang", "talk d-a", maxStuck)
 				c.open()
-				c.run(time.Second)
+				c.run(lingers + time.Second)
 				free = func() {
 					for _, release := range releases {
 						release()

@@ -137,7 +137,7 @@ func (l *Loop) lookAll(now time.Time) {
 		case harness:
 			go l.lookHarness(p, l.known.tasks, l.jobLooks())
 		case kotoPlace:
-			go l.lookKoto(p, l.kotoLooks(), l.koto.Koto, l.koto.tooOld)
+			go l.lookKoto(p, l.kotoLooks(), l.koto.Koto, l.wantsProgram())
 		default:
 			go l.lookWorkspace(p, root)
 		}

@@ -6,7 +6,7 @@
 // their modes: on a sign, and by the clock to try a failed read again and to read
 // a mode once as a lease of bunki's ends (koto.go). It reads the conversations
 // some window has open and the closing messages of the stopped sessions one shows
-// (talk.go).
+// (talk.go). What windows show it's told feed by feed (open.go).
 //
 // The Loop also answers bunki-core's own lookups of a session. ForAct and
 // BySession find one the last listing had at once, so a niwa that hangs doesn't
@@ -158,6 +158,7 @@ type Loop struct {
 	statuses map[string]status
 	own      Own
 
+	opens opens
 	koto  kotoState
 	talks talks
 
@@ -203,16 +204,6 @@ func (l *Loop) SetLife(ctx context.Context) {
 // WaitReads waits until no niwa or koto read is under way, true, or ctx ends,
 // false.
 func (l *Loop) WaitReads(ctx context.Context) bool { return l.reads.wait(ctx) }
-
-// Show is told what all windows show, in place of what it was told before. It's
-// the one word of that the Loop gets: which conversations and closing messages
-// it reads, and whose waits and modes, all go by it.
-func (l *Loop) Show(in store.Interest) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.showTalks(in)
-	l.showKoto(in)
-}
 
 // Run ticks until ctx ends. A look that hangs doesn't hold up its return; the
 // niwa and koto reads it leaves are WaitReads's to wait for.
@@ -260,6 +251,7 @@ func (l *Loop) tick() {
 			for _, p := range l.places {
 				p.out = now
 			}
+			l.opensJumped(now)
 			l.kotoJumped(now)
 			l.talksJumped(now)
 		}
@@ -286,6 +278,7 @@ func (l *Loop) tick() {
 	if looks {
 		l.lookAll(now)
 	}
+	l.expireOpens(now)
 	l.askKoto(now)
 	l.lookTalks(now, looks)
 }
