@@ -8,6 +8,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/needs"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
 // NeedsSlots is how many needs reads may run koto at once, each for its own
@@ -49,6 +50,17 @@ func (s *Server) SetNeeds(koto needs.Reader) {
 	s.needsKoto = koto
 }
 
+// readNeeds is the koto read of the needs under anchor.
+func (s *Server) readNeeds(anchor kotorun.Anchor) func(context.Context) needs.Answer {
+	return func(ctx context.Context) needs.Answer { return needs.Run(ctx, s.needsKoto, anchor) }
+}
+
+// askNeeds has the watch loop told of a read of the needs under anchor, one of
+// the route's own (sharedReads.ask).
+func (s *Server) askNeeds(life context.Context, anchor kotorun.Anchor, after int, told func(watch.Read[needs.Answer])) (back func() bool) {
+	return s.needReads.ask(life, anchor.Arg(), after, s.readNeeds(anchor), told)
+}
+
 // taskNeeds answers the bunki.needs/v1 document of a listed task: the open
 // needs waiting on the person in the tree under the task's koto anchor,
 // built from the listed task's own harness session id, never from the
@@ -75,9 +87,7 @@ func (s *Server) taskNeeds(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, answer.Doc(id, listed))
 		return
 	}
-	read, ok := s.needReads.get(s.life, anchor.Arg(), s.needJoined, func(ctx context.Context) needs.Answer {
-		return needs.Run(ctx, s.needsKoto, anchor)
-	})
+	read, ok := s.needReads.get(s.life, anchor.Arg(), s.needJoined, s.readNeeds(anchor))
 	if !ok {
 		s.raisers.renew(id)
 		busy(w)

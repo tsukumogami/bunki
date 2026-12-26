@@ -6,6 +6,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/waits"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
 // WaitSlots is how many wait reads may run koto at once, each for its own
@@ -13,12 +14,35 @@ import (
 // share them. They're counted apart from StepSlots and NeedsSlots, so
 // none of the three holds up another. A read that would start koto and
 // finds every slot taken gets 503 at once. A read that runs no koto, or
-// joins one in flight, takes no slot.
+// joins one in flight, takes no slot. The watch loop's own wait reads take
+// from the same slots, as its mode reads do from ModeSlots.
 const WaitSlots = 4
 
 // SetWaits has the server read each stopped session's wait through koto.
 func (s *Server) SetWaits(koto waits.Reader) {
 	s.waitsKoto = koto
+}
+
+// WatchKoto has the watch loop read the waits and modes of the sessions windows
+// show, through the readers SetWaits and SetModes gave and in the slots of the
+// page's routes, and the needs of their trees and the steps of the open ones in
+// those routes' own reads. home is the home folder koto gets, and search the
+// folders it's looked for in. Call it after SetWaits, SetModes, SetNeeds and
+// SetSteps: it takes the readers as they are then. No window's word of what it
+// shows reaches the loop yet, so it reads nothing.
+func (s *Server) WatchKoto(home string, search []string) {
+	k := watch.Koto{
+		Home: home, Search: search,
+		Waits: s.waitsKoto, Modes: s.modesKoto,
+		WaitSlots: s.waitReads.slots, ModeSlots: s.modeReads.slots,
+	}
+	if s.needsKoto != nil {
+		k.Needs = s.askNeeds
+	}
+	if s.stepsKoto != nil {
+		k.Steps = s.askSteps
+	}
+	s.watch.SetKoto(k)
 }
 
 // taskWait answers the bunki.wait/v1 document of a listed task: what koto

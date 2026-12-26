@@ -496,6 +496,7 @@ func (l *Loop) RemovalEnded(id string, how niwarun.Outcome) {
 // publish commits what's known. The store leaves an entry that's the same as it
 // was. The Loop's lock is held.
 func (l *Loop) publish() {
+	l.follow()
 	k := &l.known
 	list := store.List{
 		Sessions:        []string{},
@@ -522,13 +523,23 @@ func (l *Loop) publish() {
 	for _, t := range k.tasks {
 		e := t.Entry
 		list.Sessions = append(list.Sessions, e.ID)
-		put[store.SessionKey(e.ID)] = store.Session{
+		entry := store.Session{
 			ID: e.ID, Name: e.Name, Created: e.Created, Agent: e.Agent, WorkspaceRoot: e.WorkspaceRoot,
 			CurrentName: e.CurrentName, DispatchRole: e.DispatchRole, Mark: e.Mark, CanMessage: e.CanMessage,
 			Parent: parents[e.ID],
 		}
+		l.describe(&entry, t)
+		l.describeKoto(&entry, t)
+		put[store.SessionKey(e.ID)] = entry
 	}
+	l.placeHeld(put, &list)
 	put[store.ListKey] = list
+	l.followNeeds(parents)
+	l.followRaisers()
+	l.followSteps()
+	l.putNeeds(put)
+	l.putRaisers(put)
+	l.putSteps(put)
 
 	var drop []store.Key
 	for key := range l.put {
@@ -544,8 +555,9 @@ func (l *Loop) publish() {
 }
 
 // staleWorkspaces are the workspaces that can't be relied on by themselves:
-// the ones niwa couldn't read, and the ones whose folder, or the harness's,
-// doesn't answer a look. The Loop's lock is held.
+// the ones niwa couldn't read, the ones whose folder, or the harness's, doesn't
+// answer a look, and all of them while the harness's can't be read. The Loop's
+// lock is held.
 func (l *Loop) staleWorkspaces() []store.StaleWorkspace {
 	k := &l.known
 	out := []store.StaleWorkspace{}
@@ -566,8 +578,11 @@ func (l *Loop) staleWorkspaces() []store.StaleWorkspace {
 			add(w.Root, since{p.out, "this workspace's folder doesn't answer"})
 		}
 	}
-	if p := l.places[harness]; p != nil && p.late {
-		s := since{p.out, "the folder the sessions' records are in doesn't answer"}
+	if p := l.places[harness]; p != nil && (p.late || p.failed.reason != "") {
+		s := p.failed
+		if p.late {
+			s = since{p.out, "the folder the sessions' records are in doesn't answer"}
+		}
 		for root := range k.roots {
 			add(root, s)
 		}

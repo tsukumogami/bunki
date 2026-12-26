@@ -12,6 +12,7 @@
 package needs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"regexp"
@@ -136,6 +137,39 @@ func (a Answer) Doc(taskID string, listed []tasks.Task) pagedata.Needs {
 		doc.Needs = append(doc.Needs, n)
 	}
 	return doc
+}
+
+// Changed are the needs that came, went or say something else between two
+// answers. How old a need is, and where it stands among the others, is no
+// change.
+func Changed(before, after []pagedata.Need) []pagedata.Need {
+	was := map[string]pagedata.Need{}
+	for _, n := range before {
+		was[n.Identity] = n
+	}
+	var changed []pagedata.Need
+	for _, n := range after {
+		old, there := was[n.Identity]
+		if !there || !same(old, n) {
+			changed = append(changed, n)
+		}
+		delete(was, n.Identity)
+	}
+	for _, n := range before {
+		if _, left := was[n.Identity]; left {
+			changed = append(changed, n)
+		}
+	}
+	return changed
+}
+
+// same says whether two needs are the same but for their ages. It goes by their
+// JSON, so that no field a need is given later can be left out.
+func same(a, b pagedata.Need) bool {
+	a.AgeSeconds, b.AgeSeconds = 0, 0
+	x, errX := json.Marshal(a)
+	y, errY := json.Marshal(b)
+	return errX == nil && errY == nil && bytes.Equal(x, y)
 }
 
 // AnchorOf decides what it can of a read without koto, for a listed task.
