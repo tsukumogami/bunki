@@ -104,33 +104,53 @@ func TestDeclineAndSend(t *testing.T) {
 }
 
 // A request raised before the turn's end can reach the holder after it: it's
-// declined too, and the text waits for it.
+// declined too, and the text waits for it. That holds for a turn that ended by
+// itself before the interrupt too, whether the manager has read its end or not.
 func TestDeclineAndSendWithARequestOnItsWay(t *testing.T) {
-	w := newWorld(t)
-	m := w.open()
-	s := w.start()
-	p := w.procs.latest()
-	w.request(s, ls)
-	late := make(chan asked, 1)
-	p.interrupt = func() error {
-		p.events <- Event{Kind: TurnEnded, Raised: 2}
-		go func() {
-			time.Sleep(50 * time.Millisecond) // for a text that wouldn't wait
-			wantMessages(t, p, first)
-			late <- p.ask(ls, nil)
-		}()
-		return nil
+	over := Event{Kind: TurnEnded, Raised: 2}
+	for _, c := range []struct {
+		name      string
+		interrupt func(*manager, *fakeProcess) error
+	}{
+		{"the interrupt ends it", func(_ *manager, p *fakeProcess) error { p.events <- over; return nil }},
+		{"it ended before", func(m *manager, p *fakeProcess) error {
+			p.events <- over
+			eventually(t, "the turn's end", func() bool { return !only(t, m).Working })
+			return child.ErrNoTurn
+		}},
+		{"its end is on its way", func(_ *manager, p *fakeProcess) error {
+			time.AfterFunc(20*time.Millisecond, func() { p.events <- over })
+			return child.ErrNoTurn
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			m := w.open()
+			s := w.start()
+			p := w.procs.latest()
+			w.request(s, ls)
+			late := make(chan asked, 1)
+			p.interrupt = func() error {
+				err := c.interrupt(m, p)
+				go func() {
+					time.Sleep(50 * time.Millisecond) // for a text that wouldn't wait
+					wantMessages(t, p, first)
+					late <- p.ask(ls, nil)
+				}()
+				return err
+			}
+			if err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil {
+				t.Fatal(err)
+			}
+			if got := (<-late).get(t); got.Message != told {
+				t.Errorf("the late request was told %+v", got)
+			}
+			wantMessages(t, p, first, text)
+			eventually(t, "both lines", func() bool { return len(w.requests.Lines(string(s.DispatchID))) == 2 })
+			w.wantEnded(s, "declined", "declined")
+			w.nextIsOpen(s)
+		})
 	}
-	if err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil {
-		t.Fatal(err)
-	}
-	if got := (<-late).get(t); got.Message != told {
-		t.Errorf("the late request was told %+v", got)
-	}
-	wantMessages(t, p, first, text)
-	eventually(t, "both lines", func() bool { return len(w.requests.Lines(string(s.DispatchID))) == 2 })
-	w.wantEnded(s, "declined", "declined")
-	w.nextIsOpen(s)
 }
 
 // With no request open the text goes as any message does: the turn isn't

@@ -91,6 +91,42 @@ func TestHostedDecline(t *testing.T) {
 	other.get(t)
 }
 
+// An answer that came first keeps its line, and Decline doesn't return before
+// that answer has gone: the turn's stop would overtake it.
+func TestHostedDeclineAfterAnAnswer(t *testing.T) {
+	t.Parallel()
+	h, _ := hosted()
+	answer := h.Answerer("d1", nil)
+	h.Viewed("w", "d1", true)
+	first := make(chan child.Answer, 1)
+	go func() { first <- answer(context.Background(), child.Request{Tool: "Bash", Input: json.RawMessage(ls)}) }()
+	until(t, "the request", func() bool { return h.Card("d1") != nil })
+	go h.ApplyAnswer("d1", h.Card("d1").ID, true, "") // returns once the answer has gone
+	a := <-first
+	other := ask(t, h, "d1", answer, "Bash", ls)
+
+	over := make(chan bool)
+	go func() {
+		declined, done := h.Decline("d1")
+		done(2)
+		over <- declined
+	}()
+	wantDeclined(t, other.get(t))
+	select {
+	case <-over:
+		t.Error("Decline didn't wait for the answer")
+	case <-time.After(50 * time.Millisecond):
+	}
+	a.Handed(true)
+	if !<-over {
+		t.Error("Decline says it ended nothing")
+	}
+	if !a.Allow || !a.ByPerson {
+		t.Errorf("answered %+v, want the person's allow", a)
+	}
+	wantOutcomes(t, h, "declined", "allowed")
+}
+
 // Nothing is declined, and nothing later is, when no request is open or none can
 // be told: one the person answered, one that ran out, one whose process is gone.
 func TestHostedDeclineOfNothing(t *testing.T) {

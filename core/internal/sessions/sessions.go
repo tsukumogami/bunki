@@ -60,7 +60,8 @@ type Manager interface {
 	//
 	// It sends text too when the turn can't be stopped, or hasn't ended after
 	// turnWait. A request that turn raises later is open like any other, and text
-	// waits behind it. The answer is nil then as well.
+	// waits behind it. The answer is nil then as well. It can take turnWait and
+	// the time Process.Interrupt has, and a Message sent meanwhile waits for it.
 	//
 	// An error that is ErrDeclinedNotSent says the requests were ended but text
 	// didn't go. After any other error no request was declined.
@@ -209,7 +210,8 @@ type Process interface {
 	// an error at once when the process exits or is being ended, however far
 	// it got: nothing else ends a send that is stuck.
 	Send(text string) error
-	// Interrupt stops the turn in flight and leaves the process running.
+	// Interrupt stops the turn in flight and leaves the process running. With no
+	// turn in flight the error is child.ErrNoTurn.
 	Interrupt() error
 	// Events reports what happens to it. The last event is Exited, and then
 	// the channel closes.
@@ -230,7 +232,9 @@ type Event struct {
 	// Why says why the process exited, as an exit status or a signal. It's
 	// logged and shown, so it holds nothing the process printed.
 	Why string
-	// Raised is child.Event's, for a turn that ended.
+	// Raised is child.Event's, for a turn that ended. What makes these events has
+	// to pass it on: without it DeclineAndSend can leave a request open that the
+	// turn raised right before its end.
 	Raised int
 }
 

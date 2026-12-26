@@ -425,7 +425,7 @@ func (h *Hosted) Refuse(taskID string, why Why, closing bool) {
 // Decline ends every open request of the session as declined, for a message the
 // person sends instead of answering, and reports whether the session was told so of
 // any. It returns once each has its reply queued, or was found gone, and its line
-// written. One that something else ended first keeps that end.
+// written, one that something else has just ended included. That one keeps its end.
 //
 // When it reports true, each request the process raises from then on is declined
 // too, until the caller calls done: before the text goes, or a request of the
@@ -441,18 +441,18 @@ func (h *Hosted) Decline(taskID string) (declined bool, done func(raised int)) {
 		return false, func(int) {}
 	}
 	h.expire(taskID, s)
-	var waiting []*hostedRequest
-	for _, r := range s.requests {
+	waiting, mine := slices.Clone(s.requests), map[*hostedRequest]bool{}
+	for _, r := range waiting {
 		if r.decline() {
-			waiting = append(waiting, r)
+			mine[r] = true
 		}
 	}
 	p := s.process
-	p.declining, p.late = len(waiting) > 0, false
+	p.declining, p.late = len(mine) > 0, false
 	h.mu.Unlock()
 	for _, r := range waiting {
 		<-r.finished
-		declined = declined || r.sent
+		declined = declined || mine[r] && r.sent
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()

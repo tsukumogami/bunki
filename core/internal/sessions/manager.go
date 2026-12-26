@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/appdata"
+	"github.com/tsukumogami/bunki/core/internal/child"
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
 )
@@ -144,9 +145,11 @@ type session struct {
 	// while DeclineAndSend has the turn's late requests declined. It's taken
 	// before answering and mu.
 	sending sync.Mutex
-	// turnOver, while DeclineAndSend waits, gets the turn's Event.Raised when it
-	// ends, or 0 when the process does. It holds one. mu guards it.
-	turnOver chan int
+	// turnOver, while DeclineAndSend waits, is closed when the turn or the
+	// process ends. raised is the Event.Raised of proc's last turn to end. mu
+	// guards both.
+	turnOver chan struct{}
+	raised   int
 }
 
 // reason is why bunki ends a process, or is zero when it doesn't.
@@ -758,7 +761,7 @@ func (m *manager) startProcess(ctx context.Context, s *session, l hostlib.Launch
 
 	live := p.Live()
 	s.mu.Lock()
-	s.proc, s.confirm, s.ending, s.working = p, cancel, reason{}, true
+	s.proc, s.confirm, s.ending, s.working, s.raised = p, cancel, reason{}, true, 0
 	s.warnings = append(s.warnings, l.Warnings...)
 	err = m.recordLocked(s, entry{Event: event, PID: live.PID, Began: live.Started})
 	s.mu.Unlock()
@@ -848,7 +851,8 @@ func (m *manager) follow(s *session, p Process) {
 			if s.proc == p { // a resume may have started another
 				s.working = e.Kind == TurnStarted
 				if e.Kind == TurnEnded {
-					s.endTurn(e.Raised)
+					s.raised = e.Raised
+					s.endTurn()
 				}
 			}
 			s.mu.Unlock()
@@ -869,9 +873,9 @@ func (s *session) halt() {
 
 // endTurn lets a DeclineAndSend that waits for the turn's end go on. The caller
 // holds s.mu.
-func (s *session) endTurn(raised int) {
+func (s *session) endTurn() {
 	if s.turnOver != nil {
-		s.turnOver <- raised
+		close(s.turnOver)
 		s.turnOver = nil
 	}
 }
@@ -885,7 +889,7 @@ func (m *manager) gone(s *session, p Process, why string) {
 	}
 	why = cmp.Or(s.ending.log, why)
 	s.halt()
-	s.endTurn(0)
+	s.endTurn()
 	s.proc, s.confirm, s.ending, s.working = nil, nil, reason{}, false
 	_ = m.recordLocked(s, entry{Event: eventStopped, Why: why})
 }
@@ -974,31 +978,37 @@ func (m *manager) decline(s *session, p Process) (declined bool, done func(raise
 
 // stopTurn interrupts p's turn and returns once it has ended, or p has, or
 // turnWait has passed. An interrupt that fails leaves the turn to end on its own,
-// and stopTurn doesn't wait for that. raised is how many requests p had raised at
-// the turn's end, and 0 when that isn't known. The caller holds s.sending.
+// and stopTurn doesn't wait for that. raised is how many requests p had raised
+// when its last turn ended. The caller holds s.sending.
 func (m *manager) stopTurn(s *session, p Process) (raised int) {
-	over := make(chan int, 1)
+	over := make(chan struct{})
 	s.mu.Lock()
 	if s.proc != p {
 		s.mu.Unlock()
 		return 0
 	}
 	s.turnOver = over // before the interrupt, whose turn can end before it returns
+	working := s.working
 	s.mu.Unlock()
-	if p.Interrupt() == nil {
+	// A turn that ended by itself just before leaves nothing to interrupt, and
+	// its end may still be on its way here.
+	if err := p.Interrupt(); err == nil || working && errors.Is(err, child.ErrNoTurn) {
 		limit := time.NewTimer(m.turnWait)
 		defer limit.Stop()
 		select {
-		case raised = <-over:
+		case <-over:
 		case <-limit.C:
 		}
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.turnOver == over {
 		s.turnOver = nil
 	}
-	s.mu.Unlock()
-	return raised
+	if s.proc != p {
+		return 0
+	}
+	return s.raised
 }
 
 func (m *manager) Interrupt(_ context.Context, id hostlib.SessionID) error {
