@@ -733,9 +733,12 @@ environment-unusable, session-unknown, failed, usage, detach-required;
 retask: busy, held-for-person, unknown-target, invalid-record,
 job-entry-gone, instance-gone, transcript-gone, options-drift,
 policy-tightened, concurrency, environment-unusable, build-forks,
-not-in-workspace, usage, failed) to one sentence, and any other word to
+copy-left, copy-started, copy-kept, not-in-workspace, usage, failed) to one
+sentence, and any other word to
 "niwa refused this request (reason: `<word>`)." niwa's `detail` is shown
-under the sentence as plain text.
+under the sentence as plain text, except for copy-left, copy-started and
+copy-kept: niwa may have delivered the message, and its detail tells a person
+to remove, stop or wake a session that can be the one the message went to.
 
 **Held file.** `<data dir>/held/<task id>.json`:
 

@@ -606,7 +606,7 @@ func actResult(a niwarun.Answer) ActResult {
 		res.Result = resultRefused
 		res.Reason = a.Reason
 		res.Sentence = refusal.Sentence(a.Reason)
-		res.Detail = a.Detail
+		res.Detail = refusal.Detail(a.Reason, a.Detail)
 	default:
 		res.Result = resultUnreadable
 		res.Sentence = UnreadableSentence

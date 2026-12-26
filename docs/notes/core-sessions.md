@@ -178,6 +178,14 @@ succeeded. A message held as bunki-core stops joins the one handed back too,
 unless one is waiting or being sent, which it then joins, or the two would pass
 128 KiB, when it's refused.
 
+For `copy-left`, `copy-started` and `copy-kept` (`refusal.Unsure`) bunki can't
+tell whether the message arrived. niwa's detail for them tells a person to
+remove, stop or wake a session, which can be the one the message went to
+(tsukumogami/niwa#1929), so `refusal.Detail` leaves it out wherever a retask refusal is
+shown: `actResult` for a message sent now, `heldEntry` for a held one. The file
+under `held/` still holds it. A text handed back with one of these reasons, or
+with `unreadable`, keeps that reason when a later refusal's text joins it.
+
 What bounds the file is `held.Reserve`, which counts a direct send in before
 niwa is asked: at most 1 MiB (`MaxOnTheWay`) per session, and none while more
 than 128 KiB (`maxReturned`) is handed back, when nothing more is held either.
