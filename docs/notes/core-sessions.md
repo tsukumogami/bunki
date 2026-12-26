@@ -384,7 +384,8 @@ presence word for a session bunki knows is therefore answered 200 where it was a
 release the 120-second lease on that session. A permission answer goes ahead the
 same way, but still has to match a request that's held. A word for a session
 bunki doesn't know is a 503 while niwa fails, whichever workspace it names, but
-for a `left` or `away` that lets go of a lease still held.
+for a `left` or `away` that lets go of a lease still held. `open` gets none of these
+checks and no lease (`core-own-sessions.md`).
 
 What niwa prints that's neither a listing nor a refusal is answered from the
 session records (`core/internal/tasks/records`). That counts as a listing that

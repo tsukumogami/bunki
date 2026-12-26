@@ -73,11 +73,17 @@ func (p *fakeProcess) order() []string {
 	return slices.Clone(p.did)
 }
 
+// says is the word of a window about a session, and later words are newer.
+func (w *world) says(task, workspace string, open bool) {
+	w.word++
+	w.requests.Viewed(permreq.View{Workspace: workspace, Task: task, Window: "w", Word: w.word, Open: open})
+}
+
 // request has the latest process ask, and waits for the card.
 func (w *world) request(s Session, input string) (asked, string) {
 	w.t.Helper()
 	task := string(s.DispatchID)
-	w.requests.Viewed("w", task, true)
+	w.says(task, "/work", true)
 	a := w.procs.latest().ask(input, nil)
 	var c *pagedata.Card
 	eventually(w.t, "the card", func() bool { c = w.requests.Card(task); return c != nil })
@@ -185,7 +191,7 @@ func TestAnActRefusesAnOpenQuestion(t *testing.T) {
 			m := w.open()
 			s := w.start()
 			task := string(s.DispatchID)
-			w.requests.Viewed("w", task, true)
+			w.says(task, "/work", true)
 			q := w.procs.latest().raise(child.Request{ID: "theirs", Tool: "AskUserQuestion", Question: true,
 				Input: json.RawMessage(`{"questions":[{"question":"hunter2?","header":"h","options":[{"label":"yes"},{"label":"no"}]}]}`)}, nil)
 			eventually(t, "the question", func() bool { return w.requests.Question(task) != nil })
@@ -305,7 +311,7 @@ func TestAnAnswerBeforeOrAfterAStop(t *testing.T) {
 			s := w.start()
 			p := w.procs.latest()
 			task := string(s.DispatchID)
-			w.requests.Viewed("w", task, true)
+			w.says(task, "/work", true)
 			slow := make(chan struct{}) // the reply is held up, so the second comes while the first ends it
 			a := p.ask(ls, slow)
 			eventually(t, "the card", func() bool { return w.requests.Card(task) != nil })
@@ -358,7 +364,7 @@ func TestAQuitDoesntWaitForASlowReply(t *testing.T) {
 	m := w.open()
 	s := w.start()
 	p := w.procs.latest()
-	w.requests.Viewed("w", string(s.DispatchID), true)
+	w.says(string(s.DispatchID), "/work", true)
 	p.ask(ls, p.quit)
 	eventually(t, "the card", func() bool { return w.requests.Card(string(s.DispatchID)) != nil })
 	quit := make(chan error, 1)

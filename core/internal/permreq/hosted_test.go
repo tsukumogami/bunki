@@ -62,6 +62,18 @@ func hosted() (*Hosted, *testClock) {
 	return h, c
 }
 
+// words numbers the words of every window.
+var words atomic.Int64
+
+// says is a window's next word, about a session it first gives the holder in /w.
+// So it can't show what a word for a session the holder doesn't have does.
+func says(h *Hosted, window, task string, open bool) {
+	h.mu.Lock()
+	h.session(task).workspace = "/w"
+	h.mu.Unlock()
+	h.Viewed(View{Workspace: "/w", Task: task, Window: window, Word: words.Add(1), Open: open})
+}
+
 // until waits for a condition another goroutine brings about.
 func until(t *testing.T, what string, ok func() bool) {
 	t.Helper()
@@ -277,7 +289,7 @@ func TestHostedEndings(t *testing.T) {
 		}, "refused", "not_open", "config", "Nobody had"},
 		{"left", "permission", false, func(t *testing.T, s *stage) {
 			s.card(t)
-			s.h.Viewed("w", "d1", false)
+			says(s.h, "w", "d1", false)
 			s.clock.advance(LeftWait)
 		}, "refused", "left", "config", "The person left"},
 		{"nobody answers", "permission", false, func(t *testing.T, s *stage) {
@@ -307,7 +319,7 @@ func TestHostedEndings(t *testing.T) {
 			t.Parallel()
 			s := newStage(t)
 			if !tc.closed {
-				s.h.Viewed("w", "d1", true)
+				says(s.h, "w", "d1", true)
 			}
 			if tc.name == tooManyOpen {
 				s.h.mu.Lock()
@@ -358,7 +370,7 @@ func TestHostedClickAgainstCancel(t *testing.T) {
 	t.Parallel()
 	const rounds = 300
 	s := newStage(t)
-	s.h.Viewed("w", "d1", true)
+	says(s.h, "w", "d1", true)
 	// Each round moves the cancel toward the side that lost, so the two stay
 	// close on a machine of any speed.
 	delay := time.Millisecond
@@ -411,7 +423,7 @@ func TestHostedClickAgainstCancel(t *testing.T) {
 func TestHostedRefuseThenEnd(t *testing.T) {
 	t.Parallel()
 	s := newStage(t)
-	s.h.Viewed("w", "d1", true)
+	says(s.h, "w", "d1", true)
 	s.send(t, "two")
 	until(t, "both requests", func() bool { return len(openIDs(s.h, "d1")) == 2 })
 	s.h.Refuse("d1", WhyStopped, true)
@@ -429,7 +441,7 @@ func TestHostedRefuseThenEnd(t *testing.T) {
 func TestHostedRefusesWhileClosing(t *testing.T) {
 	t.Parallel()
 	h, _ := hosted()
-	h.Viewed("w", "d1", true)
+	says(h, "w", "d1", true)
 	old := h.Answerer("d1", nil)
 	req := child.Request{Tool: "Bash", Input: json.RawMessage(ls)}
 	refused := func(answer child.Answerer, why Why) {
@@ -462,7 +474,7 @@ func TestHostedRefusesWhileClosing(t *testing.T) {
 func TestHostedAllowsOneCall(t *testing.T) {
 	t.Parallel()
 	s := newStage(t)
-	s.h.Viewed("w", "d1", true)
+	says(s.h, "w", "d1", true)
 	var ids []string
 	for range 2 {
 		s.send(t, "permission")
@@ -493,7 +505,7 @@ func TestHostedAllowsOneCall(t *testing.T) {
 func TestHostedShortenedNeedsDigest(t *testing.T) {
 	t.Parallel()
 	h, _ := hosted()
-	h.Viewed("w", "d1", true)
+	says(h, "w", "d1", true)
 	answer := h.Answerer("d1", nil)
 	long := `{"command":"` + strings.Repeat("z", 3000) + `"}`
 	a := ask(t, h, "d1", answer, "Bash", long)
@@ -536,11 +548,11 @@ func TestHostedNotOpen(t *testing.T) {
 	hidden()
 	clock.advance(NotOpenWait - time.Millisecond)
 	hidden()
-	h.Viewed("w", "d1", true)
+	says(h, "w", "d1", true)
 	if h.Card("d1") == nil {
 		t.Fatal("no card once the conversation opened")
 	}
-	h.Viewed("w", "d1", false)
+	says(h, "w", "d1", false)
 	clock.advance(NotOpenWait)
 	if h.Card("d1") == nil {
 		t.Error("a request the person saw goes by the wait for one who left")
@@ -571,7 +583,7 @@ func TestHostedLimits(t *testing.T) {
 	t.Parallel()
 	begin := func(t *testing.T) (*Hosted, *testClock, []asking) {
 		h, clock := hosted()
-		h.Viewed("w", "d1", true)
+		says(h, "w", "d1", true)
 		answer := h.Answerer("d1", nil)
 		var as []asking
 		for range 3 {
@@ -610,42 +622,42 @@ func TestHostedLimits(t *testing.T) {
 	}
 	t.Run("59 seconds after leaving", func(t *testing.T) {
 		h, clock, as := begin(t)
-		h.Viewed("w", "d1", false)
+		says(h, "w", "d1", false)
 		clock.advance(LeftWait - time.Second)
 		allAnswerable(t, h, as)
 	})
 	t.Run("60 seconds after leaving", func(t *testing.T) {
 		h, clock, as := begin(t)
-		h.Viewed("w", "d1", false)
+		says(h, "w", "d1", false)
 		clock.advance(LeftWait)
 		allRefused(t, h, as, pagedata.RefusedLeft)
 	})
 	t.Run("back at 59 seconds", func(t *testing.T) {
 		h, clock, as := begin(t)
-		h.Viewed("w", "d1", false)
+		says(h, "w", "d1", false)
 		clock.advance(LeftWait - time.Second)
-		h.Viewed("w", "d1", true)
+		says(h, "w", "d1", true)
 		clock.advance(LeftWait)
 		allAnswerable(t, h, as)
 	})
 	t.Run("left by opening another", func(t *testing.T) {
 		h, clock, as := begin(t)
-		h.Viewed("w", "d2", true)
+		says(h, "w", "d2", true)
 		clock.advance(LeftWait)
 		allRefused(t, h, as, pagedata.RefusedLeft)
 	})
-	t.Run("left in one workspace of two", func(t *testing.T) {
+	t.Run("left in one window of two", func(t *testing.T) {
 		h, clock, as := begin(t)
-		h.Viewed("other", "d1", true)
-		h.Viewed("w", "d1", false)
+		says(h, "other", "d1", true)
+		says(h, "w", "d1", false)
 		clock.advance(LeftWait)
 		allAnswerable(t, h, as)
 	})
 	t.Run("back too late", func(t *testing.T) {
 		h, clock, as := begin(t)
-		h.Viewed("w", "d1", false)
+		says(h, "w", "d1", false)
 		clock.advance(LeftWait)
-		h.Viewed("w", "d1", true)
+		says(h, "w", "d1", true)
 		allRefused(t, h, as, pagedata.RefusedLeft)
 	})
 	t.Run("just under 10 minutes", func(t *testing.T) {
@@ -669,11 +681,11 @@ func TestHostedLimits(t *testing.T) {
 		for _, left := range []bool{true, false} {
 			h, clock := hosted()
 			h.check = time.Hour
-			h.Viewed("w", "d1", true)
+			says(h, "w", "d1", true)
 			a := ask(t, h, "d1", h.Answerer("d1", nil), "Bash", ls)
 			id := h.Card("d1").ID
 			if left {
-				h.Viewed("w", "d1", false)
+				says(h, "w", "d1", false)
 			}
 			clock.advance(time.Hour)
 			if got := h.ApplyAnswer("d1", id, true, ""); got != AnswerEnded {
@@ -699,18 +711,18 @@ func TestHostedWorkspaces(t *testing.T) {
 			}
 		}
 	}
-	h.Viewed("a", "d1", true)
-	h.Viewed("b", "d2", true)
-	is("with one open in each workspace", "d1", "d2")
-	h.Viewed("a", "d3", false)
-	h.Viewed("a", "d2", false)
+	says(h, "a", "d1", true)
+	says(h, "b", "d2", true)
+	is("with one open in each window", "d1", "d2")
+	says(h, "a", "d3", false)
+	says(h, "a", "d2", false)
 	is("after a left that names another", "d1", "d2")
-	h.Viewed("a", "d3", true)
+	says(h, "a", "d3", true)
 	is("after another opened in its place", "d3", "d2")
-	h.Viewed("a", "d2", true)
-	h.Viewed("b", "d2", false)
-	is("while the other workspace still has it open", "d2")
-	h.Viewed("a", "d2", false)
+	says(h, "a", "d2", true)
+	says(h, "b", "d2", false)
+	is("while the other window still has it open", "d2")
+	says(h, "a", "d2", false)
 	is("after both left")
 }
 
@@ -720,7 +732,7 @@ func TestHostedCardMatchesTable(t *testing.T) {
 	h, _ := hosted()
 	tb.SetDataDir("/data/bunki", "")
 	h.SetDataDir("/data/bunki", "")
-	h.Viewed("w", "d1", true)
+	says(h, "w", "d1", true)
 	answer := h.Answerer("d1", nil)
 	for name, call := range map[string][2]string{
 		"a command":                     {"Bash", ls},
@@ -759,7 +771,7 @@ func TestHostedCardMatchesTable(t *testing.T) {
 func TestHostedCardAndChanges(t *testing.T) {
 	t.Parallel()
 	h, _ := hosted()
-	h.Viewed("w", "d1", true)
+	says(h, "w", "d1", true)
 	answer := h.Answerer("d1", nil)
 	a := ask(t, h, "d1", answer, "Bash", `{"command":"first"}`)
 	b := ask(t, h, "d1", answer, "Bash", `{"command":"second"}`)
@@ -788,7 +800,7 @@ func TestHostedRestoreAndForget(t *testing.T) {
 	for i := range maxLines + 5 {
 		logged = append(logged, Line{ID: fmt.Sprint(i), Tool: "Bash", Outcome: pagedata.OutcomeRefused, Reason: WhyStopped, At: time.Unix(0, 0)})
 	}
-	h.Restore("d1", logged)
+	h.Restore("d1", "/w", logged)
 	items := h.Lines("d1")
 	want := pagedata.Item{ID: "request-5", Kind: pagedata.KindPermission, Time: "1970-01-01T00:00:00Z", Tool: "Bash", Outcome: "refused", Reason: "stopped"}
 	if !h.Owns("d1") || len(items) != maxLines || !reflect.DeepEqual(items[0], want) {
@@ -797,7 +809,7 @@ func TestHostedRestoreAndForget(t *testing.T) {
 	if got := h.ApplyAnswer("d1", "5", true, ""); got != AnswerEnded {
 		t.Errorf("an answer to an old id gave %q", got)
 	}
-	h.Viewed("w", "d1", true)
+	says(h, "w", "d1", true)
 	a := ask(t, h, "d1", h.Answerer("d1", nil), strings.Repeat("é", maxLineTool), ls)
 	h.Refuse("d1", WhyStopped, false)
 	a.get(t)
@@ -859,7 +871,7 @@ func TestRefusalWords(t *testing.T) {
 func TestHostedLineTimes(t *testing.T) {
 	h := NewHosted(nil)
 	at := time.Date(2026, 1, 2, 5, 4, 5, 123_456_789, time.FixedZone("", 2*60*60))
-	h.Restore("d1", []Line{{ID: "r1", At: at}})
+	h.Restore("d1", "/w", []Line{{ID: "r1", At: at}})
 	if got := h.Lines("d1")[0].Time; got != "2026-01-02T03:04:05.123Z" {
 		t.Errorf("the line's time is %s", got)
 	}

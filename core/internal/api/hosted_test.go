@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -29,6 +30,7 @@ type hostedStage struct {
 	list     *listing
 	at       atomic.Int64 // the holder's time of day
 	answerer child.Answerer
+	word     int // of the page's last presence word
 }
 
 func (s *hostedStage) advance(d time.Duration) { s.at.Add(int64(d)) }
@@ -42,6 +44,7 @@ func newHostedStage(t *testing.T) *hostedStage {
 	}
 	s.at.Store(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC).UnixNano())
 	s.hosted = permreq.NewHosted(func() time.Time { return time.Unix(0, s.at.Load()) })
+	s.hosted.Restore("d1", "/ws", nil)
 	s.answerer = s.hosted.Answerer("d1", nil)
 	s.srv = testServer(nil, s.list, &conversations{}, nil)
 	s.srv.SetStarting(Starting{Niwa: &starter{workspaces: []niwarun.Workspace{{Name: "ws", Root: "/ws"}}}, Version: niwarun.VersionReady})
@@ -74,9 +77,15 @@ func bash(command string) child.Request {
 func (s *hostedStage) says(t *testing.T, state, task string) {
 	t.Helper()
 	s.srv.Tasks(context.Background())
-	if rec := postPresence(t, s.srv, `{"workspace":"/ws","task":"`+task+`","state":"`+state+`"}`); rec.Code != 200 {
+	if rec := postPresence(t, s.srv, s.next("/ws", task, state)); rec.Code != 200 {
 		t.Fatalf("%s %s: %d %s", state, task, rec.Code, rec.Body.String())
 	}
+}
+
+// next is the window's next word.
+func (s *hostedStage) next(workspace, task, state string) string {
+	s.word++
+	return fmt.Sprintf(`{"workspace":%q,"task":%q,"state":%q,"window":"w","word":%d}`, workspace, task, state, s.word)
 }
 
 func (s *hostedStage) read(t *testing.T, task string) pagedata.Conversation {
@@ -188,7 +197,7 @@ func (f *fakeHosted) Card(task string) *pagedata.Card {
 func (f *fakeHosted) Question(string) *pagedata.Question { return nil }
 func (f *fakeHosted) Lines(string) []pagedata.Item       { return nil }
 func (f *fakeHosted) Changes() uint64                    { return 0 }
-func (f *fakeHosted) Viewed(string, string, bool)        {}
+func (f *fakeHosted) Viewed(permreq.View)                {}
 func (f *fakeHosted) AnswerQuestion(task, id string, _ []permreq.Pick) string {
 	return f.ApplyAnswer(task, id, true, "")
 }
@@ -307,8 +316,8 @@ func TestHostedHearsPresenceBeforeTheListings(t *testing.T) {
 	s := newHostedStage(t)
 	s.list.fail(true)
 	for _, body := range []string{
-		`{"workspace":"ws","task":"d1","state":"present"}`,
-		`{"workspace":"/ws","task":"d1","state":"here"}`,
+		s.next("ws", "d1", "present"),
+		s.next("/ws", "d1", "here"),
 	} {
 		if rec := postPresence(t, s.srv, body); rec.Code != 400 {
 			t.Errorf("%s: %d, want 400", body, rec.Code)
@@ -319,7 +328,7 @@ func TestHostedHearsPresenceBeforeTheListings(t *testing.T) {
 	if s.hosted.Card("d1") != nil {
 		t.Fatal("a refused word opened the conversation")
 	}
-	if rec := postPresence(t, s.srv, `{"workspace":"/ws","task":"d1","state":"present"}`); rec.Code != 503 {
+	if rec := postPresence(t, s.srv, s.next("/ws", "d1", "present")); rec.Code != 503 {
 		t.Fatalf("with no listing: %d %s", rec.Code, rec.Body.String())
 	}
 	for end := time.Now().Add(20 * time.Second); s.hosted.Card("d1") == nil; time.Sleep(time.Millisecond) {
@@ -416,7 +425,7 @@ func TestHostedWithoutTheHookSocket(t *testing.T) {
 // A session the holder has is shown only when niwa lists it.
 func TestHostedAddsNoSession(t *testing.T) {
 	s := newHostedStage(t)
-	s.hosted.Restore("d9", nil)
+	s.hosted.Restore("d9", "/ws", nil)
 	var list pagedata.TaskList
 	if err := json.Unmarshal(get(t, s.h, "GET", "/api/tasks", nil).Body.Bytes(), &list); err != nil {
 		t.Fatal(err)

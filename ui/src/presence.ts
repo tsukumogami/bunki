@@ -5,15 +5,17 @@ import { postPresence, type Fetch, type Lease, type PresenceResult, type Presenc
 // bunki-core can hold a koto lease on it. The person counts as present while
 // a conversation is open, the window has focus, and the last counted input is
 // under IDLE_MS old. bunki-core takes, renews and releases the lease; the
-// page only says what it sees, on every change and on a beat while present.
+// page only says what it sees, on every change and on a beat while a
+// conversation is open. The beat of a window that's away says open, which tells
+// bunki-core that the window is still there and leaves the lease alone.
 
 // IDLE_MS is how long the page waits after the last counted input before it
 // says the person is away.
 export const IDLE_MS = 300_000;
 
-// BEAT_MS is how often the page says present again while it stays present.
-// bunki-core stops renewing a lease once the page has been silent for 30
-// seconds, so a beat of 10 survives one lost word.
+// BEAT_MS is how often the page says present again while it stays present, and
+// open while it's away. bunki-core stops renewing a lease once the page has been
+// silent for 30 seconds, so a beat of 10 survives one lost word.
 export const BEAT_MS = 10_000;
 
 // PRESENCE_FAILED is the conversation's notice while bunki-core says the
@@ -76,14 +78,20 @@ const COUNTED = ["keydown", "pointerdown", "wheel", "pointermove"];
 
 // PresenceTracker works out the person's presence in the open session and
 // posts it. It posts only when the state or the session changes, plus the
-// beat while present; switching sessions says left for the old one before
-// anything for the new one.
+// beat; switching sessions says left for the old one before anything for the
+// new one. An open for the new one follows at once, and its present or away once
+// that left is answered.
 export class PresenceTracker {
+  // id names this window to bunki-core. It's kept in memory only: a page
+  // loaded again counts its words from 1, and a copied tab copies what the
+  // browser stored for the first.
+  private readonly id = crypto.randomUUID();
   private open: OpenSession | null = null;
   private focused = false;
   private lastInput = 0;
   private pointer: { x: number; y: number } | null = null;
-  // sent is the last word posted for the open session, if any.
+  // sent is the last word posted for the open session, if any. An open isn't
+  // kept: it changes nothing about what was said before it.
   private sent: { task: string; state: PresenceState } | null = null;
   private beat: unknown = null;
   private idle: unknown = null;
@@ -94,10 +102,10 @@ export class PresenceTracker {
   private readonly outcomes = new Map<string, { lease: Lease; word: number }>();
   private words = 0;
   // leaving settles once the left said for the session the window last
-  // left has been answered, or has failed. Every word but one sent as the
-  // page goes away waits for it, so bunki-core never hears a new session's
-  // present before the old one's left: heard the other way round, it would
-  // release the new session's lease.
+  // left has been answered, or has failed. Every word but an open, or one sent
+  // as the page goes away, waits for it, so bunki-core never hears a new
+  // session's present before the old one's left: heard the other way round, it
+  // would release the new session's lease.
   private leaving: Promise<void> | null = null;
   private readonly watchers = new Set<() => void>();
 
@@ -148,7 +156,9 @@ export class PresenceTracker {
 
   // setOpen sets the session the window shows, or null for none. Leaving a
   // session says left for it first, and the words that follow wait for
-  // that left to be answered.
+  // that left to be answered. That can take as long as niwa does, and a request
+  // of the next session waits only 3 seconds for its conversation to open, so
+  // an open for it goes ahead of them. It leaves the lease alone.
   setOpen(next: OpenSession | null): void {
     const was = this.open;
     if (was?.task === next?.task && was?.workspace === next?.workspace) {
@@ -165,6 +175,9 @@ export class PresenceTracker {
     this.open = next;
     this.sent = null;
     this.stopBeat();
+    if (this.started && next !== null && this.leaving !== null) {
+      void this.send(next, "open", false);
+    }
     this.update();
   }
 
@@ -201,21 +214,25 @@ export class PresenceTracker {
       }, this.lastInput + IDLE_MS - this.host.now());
     }
     const state: PresenceState = present ? "present" : "away";
+    // The browser hides a page after its pagehide. Whatever came after the left
+    // said then would open the conversation again.
+    if (this.sent?.state === "left" && this.host.hidden()) {
+      return;
+    }
     if (this.sent?.task === this.open.task && this.sent.state === state) {
       return;
     }
     this.stopBeat();
-    this.send(this.open, state, false);
-    if (present) {
-      this.startBeat();
-    }
+    void this.send(this.open, state, false);
+    this.startBeat();
   }
 
   private startBeat(): void {
     this.beat = this.host.setTimeout(() => {
       this.beat = null;
-      if (this.open !== null && this.present()) {
-        this.send(this.open, "present", false);
+      const present = this.present();
+      if (this.open !== null && this.sent?.state === (present ? "present" : "away")) {
+        void this.send(this.open, present ? "present" : "open", false);
         this.startBeat();
       } else {
         this.update();
@@ -238,20 +255,21 @@ export class PresenceTracker {
   }
 
   // send posts one word and settles once its answer is taken. A word sent
-  // while a left is still unanswered waits for it, but for one sent with
-  // keepalive as the page goes away, which can't wait.
+  // while a left is still unanswered waits for it, but for an open, which
+  // doesn't touch the lease, and one sent with keepalive as the page goes away,
+  // which can't wait. bunki-core puts them in order by their numbers.
   private send(session: OpenSession, state: PresenceState, keepalive: boolean): Promise<void> {
-    if (session === this.open) {
+    if (session === this.open && state !== "open") {
       this.sent = { task: session.task, state };
     }
     const word = ++this.words;
     const task = session.task;
     const go = (): Promise<void> =>
-      this.post({ workspace: session.workspace, task, state }, keepalive).then(
+      this.post({ workspace: session.workspace, task, state, window: this.id, word }, keepalive).then(
         (r) => this.answered(task, word, r),
         () => undefined,
       );
-    if (this.leaving !== null && !keepalive) {
+    if (this.leaving !== null && !keepalive && state !== "open") {
       return this.leaving.then(go);
     }
     return go();

@@ -288,7 +288,8 @@ Presence holds while a session is open, the window has focus and the last
 input is under 300 seconds old. The page sends its state to bunki-core with
 `POST /api/presence`, carrying its workspace root, the open task's id (or
 none) and one of three states: `present`, `away` (focus lost or idle) or
-`left` (a deliberate leave). It sends on every change of state or session,
+`left` (a deliberate leave). A fourth, `open`, isn't about the lease (see Key
+Interfaces). The page sends its word on every change of state or session,
 and again every 10 seconds while `present`. A `setTimeout` set for the
 moment the last input turns 300 seconds old sends `away` then.
 
@@ -540,11 +541,16 @@ The page's word:
 
 ```json
 POST /api/presence
-{"workspace":"/home/me/ws","task":"<task id or null>","state":"present"}
+{"workspace":"/home/me/ws","task":"<task id or null>","state":"present","window":"<id>","word":1}
 ```
 
 `state` is `present`, `away` or `left`. A `present` with `task` null is
-refused as `bad-request`. The answer:
+refused as `bad-request`. `window` names one load of the page and `word` counts
+its words. Neither touches the lease: they're for the requests of the sessions
+bunki runs itself, and so is a fourth state, `open`, which is answered with 204
+alone. A window repeats it every 10 seconds while it's `away`, and says it once
+for the next session on a switch, ahead of the words that wait for the last
+one's `left` to be answered. The answer to the other three:
 
 ```json
 {"lease":"held"}
