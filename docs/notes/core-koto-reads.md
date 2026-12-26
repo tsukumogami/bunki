@@ -218,7 +218,8 @@ session when the answer is over a minute old (`openAge`). For a mode it's the
 mode file on the newest anchor of the session's family moving, a new anchor, or
 a lease of bunki's ending with neither a renewal nor a release. koto's folder
 is looked at once a second, as a place of its own beside the harness's folder
-and the workspaces, so when it hangs only waits and modes are unreadable. No
+and the workspaces, so when it hangs only waits, raisers' included, and modes are
+unreadable. No
 file in it is opened and it isn't listed, and koto's name for a session is part
 of a path only in koto's own form (`waits.Answer.Session`).
 
@@ -288,6 +289,122 @@ of a path only in koto's own form (`waits.Answer.Session`).
 `core/internal/watch/koto_test.go` covers these on a clock the test moves, and
 `core/internal/api/koto_slots_test.go` counts the reads that run at once, on a
 stand-in for koto, with the loop and the routes both asking.
+
+## Needs, raisers and steps in the watch loop
+
+For the workspaces a window shows, the loop also reads the needs of each session
+tree (`core/internal/watch/needs.go`) and the waits of the sessions that raised
+them (`raisers.go`), and for the sessions a window has open their workflow steps
+(`steps.go`). They're the store's `needs/<top>`, `raiser/<top>/<name>` and
+`steps/<id>`. With no window's word none of it runs, which is how the app is
+today.
+
+Which tree a session is in, and which tree owns a need that two list, is worked
+out by `core/internal/lineage`'s `Trees` and `Owners`, by the page's rules. The
+cases in `testdata/lineage/tops.json` run in a Go test and in
+`ui/test/tops.test.ts`, so the two can't drift apart. A workspace has no trees
+before niwa's word on who started whom there was read, or couldn't be, and before
+a look at the records has covered every session listed in it, or a session that's
+gone could pass for a top. Once that look is late, after 10 seconds, its trees are
+told without it.
+
+Needs and steps go through the routes' own `sharedReads` (`ask`), so a tree or a
+folder has one koto run at a time, whoever asks. Reads are numbered as they start.
+The loop takes only an answer with a higher number than the one it has, and its
+own newer answer takes the place of a kept one no request has had, so neither the
+entry nor a request goes back to an older answer. What the loop is told of still
+counts as given to no request. The loop asks for two trees at most at a time, and
+a request's place in line is kept beside those, so it has its turn however many
+trees there are.
+
+- A cycle lasts 5 to 7 seconds, four times as long as its reads ran within that,
+  as the page's does (`ui/src/needsPoll.ts`), and reads each shown tree once.
+  Many windows on one workspace share it. The loop only ends a cycle on a tick, so
+  one that would run past 7 seconds by the next tick ends now, up to one tick, 0.25
+  seconds, early. Ending late instead would break the 10 seconds below for a read
+  of just under 3. The page's longest cycle is a timer of 7 seconds, so with reads
+  that make every cycle the longest the loop has about 2% more of them than the
+  page. That's an estimate, not a count.
+- A need koto lists is in the entry within 10 seconds while koto answers a read in
+  under 3, on the terms of R12 in `docs/prds/PRD-window-needs.md`, and with fast
+  reads for 20 trees and 1,000 sessions too (R19). After a read of 3 seconds or
+  more koto rests 8 seconds before it reads that tree again, so a need raised
+  meanwhile waits for the read under way, the rest and the next read.
+- A session that stops brings the next read of its tree forward, to the front of
+  the queue, and adds none: `needTree.credit` holds a tree to one read more than
+  it had cycles, and the cycle after a read that came early goes without. When
+  reads take so long that every cycle is the longest, 7 seconds, no cycle goes
+  without, or a tree would be unread for longer than that. The extra read isn't
+  made up for then, and the next stop waits for the cycle, under 7 seconds. A
+  read that began before the stop doesn't answer it: another follows. The 8
+  seconds' rest after a slow read goes before all of this.
+- The shared reads keep the rest, by a clock nobody sets, and tell the loop how
+  much of it is left (`Read.Rest`). A loop that asks too early, because the time of
+  day was set or the machine slept, is told the same answer again with what's left,
+  and asks no more until then. The rest stands still while a machine sleeps, so
+  what was left of it as it fell asleep still has to pass once it's awake.
+- The entry of a tree whose first read hasn't ended says `reading`, and one that
+  can't be read `unreadable`: neither has needs, and neither counts as none. When
+  a tree gets another top, the old top's entry goes in the commit that brings the
+  new one's, which says `reading`.
+- When a session of another tree joins a tree that's there already, as when niwa's
+  word on who started it comes after both were read, that tree says `reading` too.
+  The commit is the one that drops the other's entry. It stays so until a read that
+  began since has answered (`needTree.joined`), and that read comes first in line,
+  as after a stop.
+- Such a tree takes over the needs of the entry that goes (`needTree.taken`), with
+  the time each was raised, and their raisers' waits go on being read. They stand
+  beside its own through a failed or a partial answer, and the first whole answer
+  that began since the join decides alone. That they come is no change that has a
+  wait read again, but one that then goes or says something else is. A tree koto
+  isn't run for takes none over, since no answer would ever end them. A session that moves between two trees that both stand takes
+  nothing along: its need stays with the first until that's read again.
+- Whether a read began since a stop or a join goes by two clocks: the time of day it
+  began at, and how long ago that is by a clock nobody sets (`Read.Ago`). Both have
+  to say so, as a clock that's set in between can make either look later than it
+  was. When they differ, the read counts as one from before, and another follows.
+  That holds for a clock set once during a read. Set twice in the same read, with a
+  stop or a join in it too, it can still have an older read pass for a newer one, or
+  keep the tree on `reading` for as long as it was set by.
+- When a top goes from the list in the same moment as a session comes that no look
+  has covered yet, the trees below can't be placed anew. Then there's no entry for
+  them until a look has: for about a second, or 10 while the harness's folder
+  hangs. A missing entry draws as one that's being read, never as no needs.
+- A read that failed keeps the needs of the last good one, with `read_failed`.
+  One koto left part of the tree out of keeps those of the last whole one, with
+  `unread`. `slow` is set when the answer is over 20 seconds old and the next is
+  over 3 seconds late. There are no tries between cycles.
+- The entry holds when a need was raised, not its age: the read's end less koto's
+  age, worked out as the need is first seen, so an answer in which only ages moved
+  changes nothing.
+- When an answer changes the needs a tree shows, ages aside, the wait of each
+  stopped session in the tree is read once more, and that of each raiser a changed
+  need names. Needs taken over count like the tree's own. A tree's first good answer
+  is no change, since each stop has a first read of its own, unless the tree took
+  needs over: then it's compared with those. One after failures is compared with the
+  needs that stayed, so what changed meanwhile counts.
+- A raiser is read by koto's name for it, by the rule the page has (`byName`, and
+  `raiserSource` in `ui/src/waits.ts`): not when it's listed and Not running,
+  Unknown or Gone, nor when it's stopped in the same tree and its own wait is of
+  that very koto session. It's read again when its koto log moves, when a need
+  that names it changes, and when a session its answer names stops, starts or ends
+  or a time in it comes. It fails and is tried again as a stop is, and takes only
+  the slots that reads which fill in may take, after the stops. A koto too old to
+  read a wait by name is said in that raiser's entry alone. The name koto is run
+  with stays in the loop (`TestNoEntryHoldsAKotoName`).
+- Steps are read as the session is opened and every 5 seconds from the start of
+  the last read. A failed one says `unreadable` until the next. The look at the
+  folder is apart from the loop, and one that hangs for 10 seconds is
+  `unreadable`; no other is sent for that session until it's back. With both slots
+  taken the read waits for the next tick.
+- As the last window leaves, asks still in line are taken back and nothing more is
+  read. The entries go 30 seconds later, as the waits' do.
+
+A slow needs read holds up no tick, no wait, no mode and no steps, and one alone no
+other tree. Two at once have both of the needs reads' slots, for up to 30 seconds,
+and the other trees' needs wait for one of them to end. The end of bunki-core waits
+for the loop to be told of the reads it cancels, which takes the loop's lock, so
+nothing may call `sharedReads.stop` while holding that (`TestStopEndsTheLoopsRead`).
 
 ## The documents' schemas
 

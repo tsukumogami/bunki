@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -341,6 +342,24 @@ func TestDocLeavesTheSharedAnswerAlone(t *testing.T) {
 	}
 	if other := a.Doc("t-other", nil); other.Needs[0].RaisedBy.TaskID != "" {
 		t.Fatalf("a document with no listed tasks mapped the raiser: %+v", other.Needs[0].RaisedBy)
+	}
+}
+
+// A need that came, one that went and one that says something else have changed.
+// One that's older, or elsewhere in the list, hasn't.
+func TestChangedNeeds(t *testing.T) {
+	need := func(identity, text string, age int) pagedata.Need {
+		return pagedata.Need{Identity: identity, Text: text, AgeSeconds: age}
+	}
+	changed := Changed(
+		[]pagedata.Need{need("goes", "a", 1), need("stays", "b", 1), need("says", "c", 1)},
+		[]pagedata.Need{need("says", "d", 9), need("stays", "b", 9), need("comes", "e", 0)})
+	var got []string
+	for _, n := range changed {
+		got = append(got, n.Identity+" "+n.Text)
+	}
+	if want := []string{"says d", "comes e", "goes a"}; !slices.Equal(got, want) {
+		t.Errorf("the changed needs are %q, want %q", got, want)
 	}
 }
 

@@ -1,0 +1,140 @@
+{
+  "about": "Which session tops each tree, who is in it and which tree owns a need, as the page and bunki-core's watch loop both have to say. core/internal/lineage/tops_test.go and ui/test/tops.test.ts run every case. started has pairs of a session and the one that started it, as niwa records them. trees are newest first by their top, with the members sorted by id. needs has, for each top, pairs of a need koto listed for it and the listed session that raised it, or \"\" for one that isn't listed. owned has the needs each tree shows, and leaves out a tree with none.",
+  "cases": [
+    {
+      "name": "a session nobody started tops a tree of everything below it",
+      "sessions": [
+        { "id": "a", "created": "2026-12-18T10:00:00Z" },
+        { "id": "b", "created": "2026-12-18T11:00:00Z" },
+        { "id": "c", "created": "2026-12-18T12:00:00Z" },
+        { "id": "d", "created": "2026-12-18T09:00:00Z" }
+      ],
+      "started": [["b", "a"], ["c", "b"]],
+      "trees": [
+        { "top": "a", "members": ["a", "b", "c"] },
+        { "top": "d", "members": ["d"] }
+      ],
+      "needs": { "a": [["n1", "c"]], "d": [["n2", "d"]] },
+      "owned": { "a": ["n1"], "d": ["n2"] }
+    },
+    {
+      "name": "a gone session tops no tree, and those it started top their own",
+      "sessions": [
+        { "id": "gone", "created": "2026-12-18T08:00:00Z", "gone": true },
+        { "id": "a", "created": "2026-12-18T10:00:00Z" },
+        { "id": "b", "created": "2026-12-18T11:00:00Z" },
+        { "id": "c", "created": "2026-12-18T12:00:00Z" }
+      ],
+      "started": [["a", "gone"], ["b", "gone"], ["c", "a"]],
+      "trees": [
+        { "top": "b", "members": ["b"] },
+        { "top": "a", "members": ["a", "c"] }
+      ],
+      "needs": { "a": [["n1", "c"], ["n2", "b"]], "b": [["n2", "b"]] },
+      "owned": { "a": ["n1"], "b": ["n2"] }
+    },
+    {
+      "name": "two gone sessions in a row at the top are both passed over",
+      "sessions": [
+        { "id": "gone-1", "created": "2026-12-18T07:00:00Z", "gone": true },
+        { "id": "gone-2", "created": "2026-12-18T08:00:00Z", "gone": true },
+        { "id": "a", "created": "2026-12-18T10:00:00Z" }
+      ],
+      "started": [["gone-2", "gone-1"], ["a", "gone-2"]],
+      "trees": [{ "top": "a", "members": ["a"] }],
+      "needs": { "a": [["n1", "a"]] },
+      "owned": { "a": ["n1"] }
+    },
+    {
+      "name": "a gone session below a top that stands stays in its tree, with those it started",
+      "sessions": [
+        { "id": "a", "created": "2026-12-18T08:00:00Z" },
+        { "id": "gone", "created": "2026-12-18T10:00:00Z", "gone": true },
+        { "id": "c", "created": "2026-12-18T11:00:00Z" }
+      ],
+      "started": [["gone", "a"], ["c", "gone"]],
+      "trees": [{ "top": "a", "members": ["a", "c", "gone"] }],
+      "needs": { "a": [["n1", "c"], ["n2", "gone"]] },
+      "owned": { "a": ["n1", "n2"] }
+    },
+    {
+      "name": "a session started by one niwa doesn't list tops its own tree",
+      "sessions": [
+        { "id": "a", "created": "2026-12-18T10:00:00Z" },
+        { "id": "b", "created": "2026-12-18T09:00:00Z" }
+      ],
+      "started": [["a", "not-listed"], ["b", "a"], ["not-listed", "b"]],
+      "trees": [{ "top": "a", "members": ["a", "b"] }],
+      "needs": { "a": [["n1", ""]] },
+      "owned": { "a": ["n1"] }
+    },
+    {
+      "name": "sessions that started each other in a circle each top a tree",
+      "sessions": [
+        { "id": "a", "created": "2026-12-18T10:00:00Z" },
+        { "id": "b", "created": "2026-12-18T11:00:00Z" },
+        { "id": "c", "created": "2026-12-18T12:00:00Z" },
+        { "id": "d", "created": "2026-12-18T13:00:00Z" },
+        { "id": "self", "created": "2026-12-18T09:00:00Z" }
+      ],
+      "started": [["a", "b"], ["b", "c"], ["c", "a"], ["d", "b"], ["self", "self"]],
+      "trees": [
+        { "top": "c", "members": ["c"] },
+        { "top": "b", "members": ["b", "d"] },
+        { "top": "a", "members": ["a"] },
+        { "top": "self", "members": ["self"] }
+      ],
+      "needs": { "c": [["n1", "d"]], "b": [["n1", "d"]], "a": [["n1", "d"]] },
+      "owned": { "b": ["n1"] }
+    },
+    {
+      "name": "a need two trees list is owned by the one that holds its raiser",
+      "sessions": [
+        { "id": "new", "created": "2026-12-18T12:00:00Z" },
+        { "id": "old", "created": "2026-12-18T10:00:00Z" },
+        { "id": "worker", "created": "2026-12-18T11:00:00Z" }
+      ],
+      "started": [["worker", "old"]],
+      "trees": [
+        { "top": "new", "members": ["new"] },
+        { "top": "old", "members": ["old", "worker"] }
+      ],
+      "needs": { "new": [["n1", "worker"], ["n2", "new"]], "old": [["n1", "worker"]] },
+      "owned": { "new": ["n2"], "old": ["n1"] }
+    },
+    {
+      "name": "a need two trees list is owned by the newest when neither holds its raiser",
+      "sessions": [
+        { "id": "old", "created": "2026-12-18T10:00:00Z" },
+        { "id": "new", "created": "2026-12-18T12:00:00Z" },
+        { "id": "other", "created": "2026-12-18T09:00:00Z" }
+      ],
+      "started": [],
+      "trees": [
+        { "top": "new", "members": ["new"] },
+        { "top": "old", "members": ["old"] },
+        { "top": "other", "members": ["other"] }
+      ],
+      "needs": { "old": [["n1", ""], ["n2", "other"]], "new": [["n1", ""]] },
+      "owned": { "new": ["n1"], "old": ["n2"] }
+    },
+    {
+      "name": "tops created together go by id, and one with no time goes last",
+      "sessions": [
+        { "id": "a-undated", "created": null },
+        { "id": "z", "created": "2026-12-18T10:00:00.0001Z" },
+        { "id": "m", "created": "2026-12-18T10:00:00.0009Z" },
+        { "id": "older", "created": "2026-12-18T09:59:59.9999Z" }
+      ],
+      "started": [],
+      "trees": [
+        { "top": "m", "members": ["m"] },
+        { "top": "z", "members": ["z"] },
+        { "top": "older", "members": ["older"] },
+        { "top": "a-undated", "members": ["a-undated"] }
+      ],
+      "needs": { "a-undated": [["n1", ""]], "z": [["n1", ""]] },
+      "owned": { "z": ["n1"] }
+    }
+  ]
+}

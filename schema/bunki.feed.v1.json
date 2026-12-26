@@ -401,6 +401,9 @@
                 "read_failed": {
                   "type": "boolean"
                 },
+                "slow": {
+                  "type": "boolean"
+                },
                 "status": {
                   "enum": [
                     "ok",

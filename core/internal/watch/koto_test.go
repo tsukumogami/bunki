@@ -2,7 +2,6 @@ package watch
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -32,10 +31,12 @@ type fakeKoto struct {
 
 	// wait and mode are what koto answers about a session, by its id, told
 	// which read of that session this is, from 1. Without one there's no wait,
-	// and no mode on record.
+	// and no mode on record. A wait that's read by koto's name for the session
+	// is there by that name.
 	wait, mode map[string]func(n int) string
 
 	broken, tooOld bool
+	nameless       bool // too old to read a wait by name
 	waits, modes   map[string]int
 
 	// gates hold up each kind of read once koto has begun it, and door a read
@@ -106,8 +107,14 @@ func (k *fakeKoto) WaitByHarness(_ context.Context, h kotorun.HarnessID) (kotoru
 	return k.read(waitRead, h.Arg(), k.waits, k.wait, noWait)
 }
 
-func (k *fakeKoto) WaitByName(context.Context, kotorun.SessionName) (kotorun.Result, error) {
-	return kotorun.Result{}, errors.New("the Loop asks for no wait by name")
+func (k *fakeKoto) WaitByName(_ context.Context, n kotorun.SessionName) (kotorun.Result, error) {
+	res, err := k.read(waitRead, n.Arg(), k.waits, k.wait, noWait)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.nameless {
+		res = kotorun.Result{ExitCode: 2}
+	}
+	return res, err
 }
 
 func (k *fakeKoto) Mode(_ context.Context, h kotorun.HarnessID) (kotorun.Result, error) {
@@ -906,7 +913,7 @@ func TestKotoFilesAreNeverOpened(t *testing.T) {
 	c.wantReads("after a write to each file", 2, 2)
 
 	opens := regexp.MustCompile(`\b(os|fsread|filepath|ioutil)\.[A-Z]\w*`)
-	for _, name := range []string{"koto.go", "leases.go"} {
+	for _, name := range []string{"koto.go", "leases.go", "needs.go", "raisers.go", "steps.go"} {
 		text, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
