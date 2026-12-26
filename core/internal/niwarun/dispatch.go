@@ -148,11 +148,9 @@ func (r Runner) Dispatch(ctx context.Context, dir string, req DispatchRequest) S
 	}
 }
 
-// dispatch runs one dispatch invocation and reads its answer. When niwa has
-// exited 0 but bunki stopped waiting for the rest of its output, a whole
-// answer that names its session still counts as started: calling it unreadable
-// would invite the person to start the same session twice. Any other answer
-// cut short is unreadable.
+// dispatch runs one dispatch invocation and reads its answer. One that says a
+// session started counts also when the run was cut short (see ifWhole), with
+// or without a session id bunki can use, as it does when it's read to its end.
 func (r Runner) dispatch(ctx context.Context, inv invocation) StartAnswer {
 	warned := &warningLines{}
 	inv.warnings = warned
@@ -161,10 +159,7 @@ func (r Runner) dispatch(ctx context.Context, inv invocation) StartAnswer {
 	if err != nil {
 		return StartAnswer{Answer: Answer{Outcome: Unreadable}}
 	}
-	a := StartAnswer{Answer: readDispatch(res)}
-	if res.CutShort && (a.Outcome != Started || a.ID == "") {
-		return StartAnswer{Answer: Answer{Outcome: Unreadable}}
-	}
+	a := StartAnswer{Answer: res.ifWhole(readDispatch(res), Started)}
 	// The page shows warnings beside the session they came with. A refusal
 	// has its own reason, and an answer bunki can't read names no session.
 	if a.Outcome == Started {

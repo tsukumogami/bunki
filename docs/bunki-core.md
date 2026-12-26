@@ -70,7 +70,10 @@ sent right away when the messages on their way to the session would come to
 more than 1 MiB.
 
 Every refusal reads as a sentence for niwa's reason word, with niwa's own
-detail under it. Once niwa says a session can't take messages any more (it no
+detail under it. When niwa says it started a copy of the session instead of
+continuing it, there's no detail: the sentence says bunki can't tell whether
+your message arrived, and to look at the conversation before sending it again.
+Once niwa says a session can't take messages any more (it no
 longer knows the session, or its harness entry, instance or conversation
 record is gone), the page stops offering to send to it until niwa lists it
 under another session id, as after a resume in a terminal, or bunki restarts.
@@ -110,6 +113,10 @@ Claude Code's status records. With no change it asks once a minute, and while a
 page is open it also asks each time the page refreshes its list, every 5
 seconds. When niwa fails to list the sessions, it's asked again 5 seconds later.
 
+The same look tells it which sessions are working, waiting on you or done, also
+with no page open. A permission request you answered in the session's own terminal
+is let go about 6 to 9 seconds after that, or a little sooner with a page open.
+
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
 to that new workspace's `.niwa/workspace.toml`, so sessions can start there
@@ -130,8 +137,10 @@ that read slows down as the store grows. bunki-core lets it run for up to 30
 seconds, two at a time, and the window shows the questions once it ends.
 "Waiting on you" ends with "reading" while a session's first read goes on, and
 with "may be old" when a later one does and the last answer came over 20
-seconds ago; "incomplete" means a read failed. Every other koto read is cut at
-3 seconds.
+seconds ago. "incomplete" means that a read of a session's questions failed or
+left some out, or that the session list itself may be missing some sessions,
+because niwa, the window's workspace or a session's record couldn't be read.
+Every other koto read is cut at 3 seconds.
 
 It needs niwa 0.71.0 or later. With an older niwa, or none on its `PATH`, the
 page says so and doesn't offer to start a session, and bunki-core refuses to
@@ -165,6 +174,8 @@ owner-only if missing, and bunki refuses one that's a symlink, someone else's,
 or readable by others. It holds:
 
 - `lock`, held while bunki-core runs;
+- `cleaning`, an empty file bunki-core also holds locked while it's stopping and
+  waits for niwa to clean up, so another bunki-core started then says that;
 - `held/`, one file per session with a held message or one given back;
 - `makes/`, the record of a workspace make while niwa runs it, kept afterwards
   when the make didn't finish, until a retry clones every repository or you
@@ -214,7 +225,9 @@ seconds and leaves no niwa running. A message cut off that way shows up as
 returned, with its text, the next time bunki-core starts. While niwa is making a
 workspace or retrying a repository, it gets up to 11 seconds to clean up
 instead. bunki-core then prints `bunki-core: waiting for niwa to clean up`, and
-is gone within 12 seconds, or as soon as niwa is done.
+is gone within 12 seconds, or as soon as niwa is done. A bunki-core started on
+the same data directory meanwhile stops, saying that an earlier one is still
+waiting for niwa to clean up.
 
 ## How the app runs it
 

@@ -12,12 +12,13 @@
 // Arg() (or the spread of RepoLines.Args()), on arguments whose leading words
 // aren't one of the runner's shapes (for niwa: --version, sessions --json, workspace
 // list --json, dispatch, retask --json, workspace make --json, workspace retry --json
-// and lineage list --json; for koto only nine exact shapes: session list
+// and lineage list --json; for koto only ten exact shapes: session list
 // --steps --execution-dir and session list --execution-dir, each followed
 // by exactly one unchanged Dir parameter's Arg(), which must also be the
 // run's working folder, and, each run from the pinned constant RootDir,
 // "/", decisions open --person owner --at, followed by exactly one
-// unchanged Anchor parameter's Arg() and then --format v1, wait show
+// unchanged Anchor parameter's Arg() and then --format v1, decisions content
+// read --, followed by exactly one unchanged NeedID parameter's Arg(), wait show
 // --harness-session and session mode get, each followed by exactly one
 // unchanged HarnessID parameter's Arg() (the wait read then --format v1),
 // wait show followed by exactly one unchanged SessionName parameter's
@@ -28,10 +29,10 @@
 // Arg(), --mode auto --by person --at, one unchanged LaunchTime parameter's
 // Arg() and --label dispatch; for claude one shape, the stream protocol's
 // flags and then the Args() of one unchanged Args parameter), on a literal
-// of a runner's validated type (kotorun's Anchor, Dir, HarnessID,
+// of a runner's validated type (kotorun's Anchor, Dir, NeedID, HarnessID,
 // SessionName, Holder and LaunchTime, niwarun's SessionID and Folder,
 // child's Args and Program) holding a value outside the type's own
-// constructor, on a reference to kotorun.NewSessionName outside
+// constructor, on a reference to kotorun.NewSessionName or NewNeedID outside
 // core/internal/needs, on an
 // exec.Cmd's Path set from anything but the runner's own
 // lookup of its program, on an *exec.Cmd a runner names or keeps in a package

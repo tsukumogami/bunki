@@ -117,23 +117,38 @@ session record files under each `--workspace-root` instead; that fallback lives 
 `core/internal/transcript` opens only that one file, and only when it's a regular
 file, not a symlink, under the harness's `projects/` directory.
 
-## A start whose output is cut short
+## A run whose output is cut short
 
-Once niwa has ended, bunki reads what it printed for at most `KillWait` (500
-ms, `core/internal/niwarun/niwarun.go`), because anything niwa left running can
-hold an output open. That limit strikes then, and also when bunki doesn't get
-to the end of a long output in time. After a niwa that exited 0 by itself, the
-run is cut short. A dispatch then keeps a whole answer that names its session
-and counts it as started (`Runner.dispatch` in
-`core/internal/niwarun/dispatch.go`): called unreadable, it would invite the
-person to start the same session twice. The answer says that warnings may be
-missing (`Warnings.CutShort`), and a last warning line with no newline is
-dropped, since it may be half read. A broken answer, one with text after it or
-one that names no session is unreadable. So is a "started" answer from a niwa
-that exited with another code or was stopped from outside, that bunki stopped
-at its time limit or as it shut down, or that printed more than bunki reads.
-Only a dispatch asks for a cut-short run (`keepCutShort`); every other command
-that goes through `Runner.run` gets an error and none of the output.
+Once a niwa started by `Runner.run` has ended, bunki reads what it printed for
+at most `KillWait` (500 ms, `core/internal/niwarun/niwarun.go`), because
+anything niwa left running can hold an output open. That limit strikes then,
+and also when bunki doesn't get to the end of a long output in time. After a
+niwa that exited 0 by itself, the run is cut short.
+
+Of the commands that go through `Runner.run`, only a dispatch reads niwa's error
+output. The others get the null device for it, so only their standard output
+can be cut short. The koto runs in `core/internal/kotorun` do the same. Don't
+set `cmd.Stderr` to `io.Discard` instead: exec then makes a pipe, and waits for
+its end as for any other.
+
+A dispatch, a send, a held message's delivery and a removal ask for what a
+cut-short run printed (`keepCutShort`), and a whole answer that says the thing
+was done counts as started, delivered or removed (`Result.ifWhole`): called
+unreadable, it would hide that the thing was done, and invite the person to
+start the same session or send the same message twice. A dispatch's answer
+counts also when it names no session, as it does when it's read to its end. It
+says that warnings may be missing (`Warnings.CutShort`), and a last warning line
+with no newline is dropped, since it may be half read. A send or a removal says
+nothing more than usual: bunki never shows what niwa prints on standard error
+for those. Any other answer from a cut-short run is unreadable, a broken one and
+one with text after it included. So is an answer that says the thing was done
+from a niwa that exited with another code or was stopped from outside, that
+bunki stopped at its time limit or as it shut down, or that printed more than
+bunki reads. The listings and the version probe don't ask for a cut-short run,
+so they get an error and none of the output: a listing fails, and the probe
+counts niwa as ready. A koto that exited 0 with its standard output still held
+open is an error too, even when its whole answer arrived.
+
 `workspace make` and `workspace retry` go through `Runner.stream`
 (`core/internal/niwarun/make.go`) instead: it passes their lines on as they
 arrive, and once niwa has ended by itself it waits for the end of the output
@@ -163,6 +178,14 @@ succeeded. A message held as bunki-core stops joins the one handed back too,
 unless one is waiting or being sent, which it then joins, or the two would pass
 128 KiB, when it's refused.
 
+For `copy-left`, `copy-started` and `copy-kept` (`refusal.Unsure`) bunki can't
+tell whether the message arrived. niwa's detail for them tells a person to
+remove, stop or wake a session, which can be the one the message went to
+(tsukumogami/niwa#1929), so `refusal.Detail` leaves it out wherever a retask refusal is
+shown: `actResult` for a message sent now, `heldEntry` for a held one. The file
+under `held/` still holds it. A text handed back with one of these reasons, or
+with `unreadable`, keeps that reason when a later refusal's text joins it.
+
 What bounds the file is `held.Reserve`, which counts a direct send in before
 niwa is asked: at most 1 MiB (`MaxOnTheWay`) per session, and none while more
 than 128 KiB (`maxReturned`) is handed back, when nothing more is held either.
@@ -171,9 +194,9 @@ it when either limit goes up.
 
 The page reads one message per session, `held` on its entry or in
 `held_elsewhere`. With two, that's the one handed back, and the other is in
-the list's `held_beside`: every field a session's entry has besides `held` has
-to be one of `store.Session` too (`TestSessionDeclaresItsFields`), and that
-type keeps no held message. `DELETE /api/tasks/{id}/held?message=<id>` takes
+the list's `held_beside`. In the store both are on the session's own entry, or
+together in the list's `held_elsewhere` when niwa doesn't list the session or
+it's marked gone, and never in both places. `DELETE /api/tasks/{id}/held?message=<id>` takes
 out the one named, and the page always names the one it shows (`ui-views.md`);
 an id that's neither's is 404 and changes nothing. Without a query, as a page
 from before messages had ids asks, it takes the one handed back, else the held
@@ -198,7 +221,9 @@ still goes to the session id, never to a name.
 
 `POST /api/tasks/{id}/remove` (`core/internal/api/remove.go`) removes a
 listed session: its body is empty or `{}`, at most 64 bytes (anything else is
-400), an unlisted id is 404, and the session id and workspace root come from
+400), an unlisted id is 404 and one bunki couldn't look up 503 (see [How often
+niwa lists sessions](#how-often-niwa-lists-sessions)), and the session id and
+workspace root come from
 the listed task only, as a `niwarun.SessionID` and `Folder` (one that doesn't
 validate answers `unreadable` without running niwa). It runs `niwa cleanup
 --json -- <session-id>` from the workspace root through `Remover`, counted in
@@ -261,7 +286,8 @@ is Not running in the same role order, then gone ones, newest first within
 each (`byRole` in `ui/src/lineage.ts`). The role is read from nothing else.
 Siblings, the flat run and the band aren't grouped, and with a niwa that
 leaves the field out the tree is newest first as before. The band and the
-home view hold, saying "Reading needs..." with no count and no entry,
+home view hold, saying "Reading needs..." with no count and no entry but an
+ask that was open ([ui-views.md](ui-views.md), "An ask, closed and open"),
 until every listed root's lineage has answered once (`settled` in
 `arrange`) and every top session has had a needs answer, so the first
 count drawn is the one those reads leave.
@@ -280,13 +306,20 @@ answer differently, or a minute after the last run. Once a second it looks at
 `.niwa-lineage` in each workspace (the last for the lineage alone), and at the
 harness's status records and the listed sessions' job state files: a record of a
 session niwa hasn't listed has one listing run, a job state that came, went or
-names the session differently another. A clock that jumped is a sign too. A run only a
+names the session differently another. A file dated up to 50 milliseconds
+(`clockLag`) before a run began counts as written after it, since Linux dates
+files by a clock that's a little behind; without that, a session's record could
+pass for one the listing had left out, and niwa wasn't asked again for a minute.
+It costs a record one more listing at most. A clock that jumped is a sign too. A run only a
 sign asks for starts 2 seconds or more after the last one ended; what bunki
 itself did and a make's end don't wait for that. The folder looks are one
 goroutine per place, since a look at a volume that doesn't answer never returns;
 after 10 seconds its workspace alone is marked out of date, or every one when
 it's the harness's folder. A link, or anything else that isn't the kind of file
-expected, counts as missing.
+expected, counts as missing. The harness's `sessions` folder is the exception,
+since the page's list reads it so: a link there is followed, and one that can't
+be read as a folder marks every list out of date. The look at the harness's folder also marks the
+sessions ([core-marks.md](core-marks.md#marks-in-the-watch-loop)).
 
 A listing that fails, or takes 10 seconds, marks the list out of date and why,
 keeps the sessions, and is tried again 5 seconds later. When four that were
@@ -315,6 +348,15 @@ Who looks a session up decides how long it may wait:
   has just set off. Since a message can go to the session id a resume elsewhere
   has just replaced, a refusal that takes the message box away holds only until
   niwa lists the session with another id.
+  What a request gets when the session isn't found (`findToAct` in
+  `core/internal/api/api.go`): 404 only when a listing was read and the session
+  isn't in it, and 503 with the reason `sessions-unreadable` when that listing
+  failed or took too long, or the request ended before it answered. A listing
+  that worked but couldn't read one workspace counts as read, so a session of
+  that workspace that bunki doesn't know still gets 404. Nothing has been done
+  for the session by then: no message is sent or held before the lookup. So the
+  page says a message with that 503 wasn't sent and keeps its text, and says "couldn't read niwa's answer" for any other 503. For an answer
+  to a request it says to try again, and for a removal that it can't tell.
 - The held messages' and the presence leases' loops (`Tasks`) never wait once
   the first listing has ended. A waiting message's session that isn't known sets
   off one listing, not one per look.
@@ -322,7 +364,12 @@ Who looks a session up decides how long it may wait:
   wait, raiser's wait and mode, the lineage) takes the
   listing under way, else the last one while it's at most `RecentList` (10 s,
   twice the page's refresh) old and nothing was started or sent since, else a new
-  one (bunki#215). `recent=1` and the needs reads go on with the last one after a
+  one (bunki#215). After a listing that failed, a conversation read gets the same
+  503 as an act, so the page keeps what it shows; the steps, needs, wait,
+  raiser's wait and mode reads still get 404, since most of them use a 503 for
+  "busy, ask again" and the page would have a failing niwa list its sessions
+  once more each time. `recent=1` and the needs reads go on
+  with the last one after a
   start or a message too, since both only need the session to be listed.
 - The page's list takes a new listing, or the one under way.
 

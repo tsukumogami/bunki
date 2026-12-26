@@ -84,7 +84,7 @@ func TestEndToEnd(t *testing.T) {
 
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -306,8 +306,8 @@ func TestEndToEnd(t *testing.T) {
 		if err := json.Unmarshal([]byte(body), &doc); err != nil {
 			t.Fatal(err)
 		}
-		if want := fixture.WantNeeds(taskID); !reflect.DeepEqual(doc, want) {
-			t.Fatalf("needs = %+v, want %+v", doc, want)
+		if got, want := fixture.WithoutContents(doc), fixture.WantNeeds(taskID); !reflect.DeepEqual(got, want) {
+			t.Fatalf("needs = %+v, want %+v", got, want)
 		}
 		t.Logf("need: %s %q raised by %s", doc.Needs[0].Identity, doc.Needs[0].Text, doc.Needs[0].RaisedBy.Name)
 
@@ -352,19 +352,8 @@ func TestEndToEnd(t *testing.T) {
 	// session, and bunki drops its card.
 	t.Run("hook on SIGTERM", func(t *testing.T) {
 		c := fixture.Client{Base: base, Origin: origin, Credential: cred}
-		pointer, err := os.ReadFile(filepath.Join(l.DataDir(), "hook-path"))
-		if err != nil {
+		if err := checkHookPath(l.DataDir(), bin); err != nil {
 			t.Fatal(err)
-		}
-		want, err := filepath.EvalSymlinks(bin)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want, err = filepath.Abs(want); err != nil {
-			t.Fatal(err)
-		}
-		if string(pointer) != want {
-			t.Fatalf("hook-path names %q, want the running bunki-core %q", pointer, want)
 		}
 		hook := exec.Command(bin, "hook")
 		hook.Dir = l.DataDir()
@@ -682,9 +671,16 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// A content read runs in the background after the needs read that
+		// first lists its need, so how many there are depends on which needs
+		// went and came back meanwhile. Each is checked like any other call.
+		contents := len(calls) - len(fixture.WithoutContentReads(calls))
+		if contents == 0 {
+			t.Error("koto's content read never ran")
+		}
 		needsWant := 1 + fixture.ScriptNeedsReads + fixture.ScriptWaitNeedsReads
-		if want := 4 + needsWant + fixture.ScriptWaitReads + fixture.ScriptRaiserReads + fixture.ScriptModeReads + 2; len(calls) != want {
-			t.Fatalf("koto was called %d times, want %d (the steps subtest's read and the script's, each refused and listed again, %d needs reads, the script's %d wait, %d raiser and %d mode reads, and its one lease take and release): %+v", len(calls), want, needsWant, fixture.ScriptWaitReads, fixture.ScriptRaiserReads, fixture.ScriptModeReads, calls)
+		if want := 4 + needsWant + fixture.ScriptWaitReads + fixture.ScriptRaiserReads + fixture.ScriptModeReads + 2 + contents; len(calls) != want {
+			t.Fatalf("koto was called %d times, want %d (the steps subtest's read and the script's, each refused and listed again, %d needs reads, the script's %d wait, %d raiser and %d mode reads, its one lease take and release, and %d content reads): %+v", len(calls), want, needsWant, fixture.ScriptWaitReads, fixture.ScriptRaiserReads, fixture.ScriptModeReads, contents, calls)
 		}
 		stepsArgs := []string{"session", "list", "--steps", "--execution-dir", l.Instance}
 		plainArgs := []string{"session", "list", "--execution-dir", l.Instance}
@@ -696,8 +692,12 @@ func TestEndToEnd(t *testing.T) {
 			"mode":    fixture.ModeArgs(fixture.SessionID),
 			"lease":   fixture.LeaseArgs(l.Workspace),
 			"release": fixture.ReleaseArgs(l.Workspace),
+
+			"content":                    fixture.ContentArgs(fixture.NeedIdentity),
+			"content of the wait's need": fixture.ContentArgs(fixture.ScriptNeedIdentity),
 		}
 		rootReads := map[string]int{}
+		var before *fixture.Call // the last call but for the content reads
 		for i, c := range calls {
 			root := ""
 			for kind, args := range fromRoot {
@@ -713,14 +713,17 @@ func TestEndToEnd(t *testing.T) {
 				rootReads[root]++
 			case slices.Equal(c.Args, stepsArgs):
 			case slices.Equal(c.Args, plainArgs):
-				if i == 0 || !slices.Equal(calls[i-1].Args, stepsArgs) || calls[i-1].Dir != c.Dir {
+				if before == nil || !slices.Equal(before.Args, stepsArgs) || before.Dir != c.Dir {
 					t.Errorf("koto call %d is the plain listing without a steps listing of %s right before it", i, c.Dir)
 				}
 			default:
-				t.Errorf("koto called with %q, want a steps listing, a plain listing, a needs, wait or mode read, or the lease's take or release", c.Args)
+				t.Errorf("koto called with %q, want a steps listing, a plain listing, a needs, content, wait or mode read, or the lease's take or release", c.Args)
 			}
 			if root == "" && !sameDir(t, c.Dir, l.Instance) {
 				t.Errorf("koto ran in %s, want the instance %s", c.Dir, l.Instance)
+			}
+			if !strings.HasPrefix(root, "content") {
+				before = &calls[i]
 			}
 			local := false
 			for _, kv := range c.Env {
@@ -753,7 +756,7 @@ func TestEndToEnd(t *testing.T) {
 				t.Errorf("koto's %s run ran %d times, want %d", kind, rootReads[kind], want)
 			}
 		}
-		t.Logf("koto was called %d times: `session list --steps --execution-dir <instance>` then `session list --execution-dir <instance>` from the instance, and `decisions open ... --format v1`, `wait show --harness-session <id> --format v1`, `wait show <name> --format v1`, `session mode get <id>` and `session mode lease ...` from /", len(calls))
+		t.Logf("koto was called %d times: `session list --steps --execution-dir <instance>` then `session list --execution-dir <instance>` from the instance, and `decisions open ... --format v1`, `decisions content read -- <identity>`, `wait show --harness-session <id> --format v1`, `wait show <name> --format v1`, `session mode get <id>` and `session mode lease ...` from /", len(calls))
 	})
 
 	t.Run("programs started", func(t *testing.T) {
@@ -826,7 +829,7 @@ func TestEndToEndWait(t *testing.T) {
 		"KOTO_SESSION_E2E_CANARY=must-not-reach-koto",
 		"KOTO_SESSION_BACKEND=cloud",
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -885,7 +888,7 @@ func TestEndToEndWait(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return len(calls)
+		return len(fixture.WithoutContentReads(calls))
 	}
 
 	// While the turn runs, the session isn't stopped: koto isn't asked, and
@@ -974,6 +977,7 @@ func TestEndToEndWait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	calls = fixture.WithoutContentReads(calls)
 	if len(calls) != 3 || !slices.Equal(calls[2].Args, fixture.RaiserWaitArgs(raiser)) || calls[2].Dir != "/" {
 		t.Fatalf("koto calls = %+v, want the harness read, the needs read and one %q from /", calls, fixture.RaiserWaitArgs(raiser))
 	}
@@ -1046,7 +1050,7 @@ func TestEndToEndMode(t *testing.T) {
 		"KOTO_SESSION_E2E_CANARY=must-not-reach-koto",
 		"KOTO_SESSION_BACKEND=cloud",
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -1183,7 +1187,7 @@ func TestEndToEndPresenceLease(t *testing.T) {
 		"KOTO_ANCHOR=anchor-11111111-2222-4333-8444-555555555555",
 		"KOTO_SESSION_ID=some-other-session",
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -1375,7 +1379,7 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 
 	cmd := exec.Command(bin, "--port", "0", "--data-dir", filepath.Join(l.Root, "data"), "--exit-with-stdin")
 	cmd.Env = []string{"HOME=" + l.Home, "CLAUDE_CONFIG_DIR=" + l.ClaudeHome, "PATH=" + l.NiwaDir}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -1518,6 +1522,35 @@ func TestStopTimeoutMatchesDesktop(t *testing.T) {
 	}
 }
 
+// checkHookPath checks that hook-path in dataDir names bin, the running
+// bunki-core, by an absolute path. Both are resolved first: on macOS
+// os.Executable, which hook-path comes from, keeps the symlinks in the path
+// the program was started by, and on Linux it doesn't.
+func checkHookPath(dataDir, bin string) error {
+	pointer, err := os.ReadFile(filepath.Join(dataDir, "hook-path"))
+	if err != nil {
+		return err
+	}
+	want, err := filepath.EvalSymlinks(bin)
+	if err != nil {
+		return err
+	}
+	if want, err = filepath.Abs(want); err != nil {
+		return err
+	}
+	if !filepath.IsAbs(string(pointer)) {
+		return fmt.Errorf("hook-path names %q, want the absolute path of the running bunki-core %q", pointer, want)
+	}
+	got, err := filepath.EvalSymlinks(string(pointer))
+	if err != nil {
+		return fmt.Errorf("hook-path names %q, want the running bunki-core %q: %w", pointer, want, err)
+	}
+	if got != want {
+		return fmt.Errorf("hook-path names %q, want the running bunki-core %q", pointer, want)
+	}
+	return nil
+}
+
 // startCore starts bin on l with --exit-with-stdin in a process group of its
 // own, which the test's cleanup kills, and returns its stdin, a client
 // holding its credential, the command and its standard error.
@@ -1525,7 +1558,7 @@ func startCore(t *testing.T, bin string, l fixture.Layout) (io.WriteCloser, fixt
 	t.Helper()
 	cmd := exec.Command(bin, "--port", "0", "--data-dir", filepath.Join(l.Root, "data"), "--exit-with-stdin")
 	cmd.Env = []string{"HOME=" + l.Home, "CLAUDE_CONFIG_DIR=" + l.ClaudeHome, "PATH=" + l.NiwaDir}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -2038,12 +2071,14 @@ func shapesSeenProblems(seen []string) []string {
 // kotoShapes are the koto command shapes bunki-core may run: the two
 // session listings of a task's folder, with each row's steps and without,
 // the read of the open needs waiting on the person under one anchor, the
+// read of one need's content by its identity, the
 // read of a stopped session's wait by its harness session id, the read of a
 // need's raiser's wait by its koto name, the read of whether a stopped
 // session is interactive, the presence lease's take and release on one
 // session under one holder, and the auto launch of one session. "<folder>"
 // stands for one argument, "(anchor)" for one argument that reads as an
-// anchor name, anchor- and a session id (anchorArg), "(harness)" for one
+// anchor name, anchor- and a session id (anchorArg), "(need)" for one that
+// reads as a need's identity (needArg), "(harness)" for one
 // that passes koto's token rule for a harness id (harnessArg), "(name)" for
 // one in koto's session-name form (nameArg), "(session-id)" for one that
 // reads as a session id (sessionIDArg), "(holder)" for one that reads as a
@@ -2056,6 +2091,7 @@ var kotoShapes = []struct {
 	{"koto session list --steps --execution-dir <folder>", []string{"session", "list", "--steps", "--execution-dir", "<folder>"}},
 	{"koto session list --execution-dir <folder>", []string{"session", "list", "--execution-dir", "<folder>"}},
 	{needsShape, []string{"decisions", "open", "--person", "owner", "--at", "(anchor)", "--format", "v1"}},
+	{contentShape, []string{"decisions", "content", "read", "--", "(need)"}},
 	{waitShape, []string{"wait", "show", "--harness-session", "(harness)", "--format", "v1"}},
 	{nameWaitShape, []string{"wait", "show", "(name)", "--format", "v1"}},
 	{modeShape, []string{"session", "mode", "get", "(harness)"}},
@@ -2110,6 +2146,14 @@ const (
 	leaseShape   = "koto session mode lease <session-id> --holder <holder> --for 120"
 	releaseShape = "koto session mode lease <session-id> --holder <holder> --release"
 )
+
+// needArg is the one form "(need)" stands for: koto's grammar for a need's
+// identity, a session name, a slash and 12 digits. It may start with '-',
+// which the "--" before it keeps from reading as a flag.
+var needArg = regexp.MustCompile(`^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,127}/[0-9]{12}$`)
+
+// contentShape names the content read of one need.
+const contentShape = "koto decisions content read -- <identity>"
 
 // needsShape names the needs read of one anchor.
 const needsShape = "koto decisions open --person owner --at <anchor> --format v1"
@@ -2179,6 +2223,10 @@ func matchShape(words, args []string) bool {
 	case strings.HasPrefix(w, "<"):
 	case w == "(anchor)":
 		if !anchorArg.MatchString(args[0]) {
+			return false
+		}
+	case w == "(need)":
+		if !needArg.MatchString(args[0]) {
 			return false
 		}
 	case w == "(harness)":

@@ -133,11 +133,15 @@ const notIdentified = "(call not identified) "
 // before the items that may still have waited where they start, and asked what
 // each line's request asked, by the line's id.
 //
+// A line whose call could be in a line too long to read (omittedInTurn) goes by
+// its time instead (laterPlace), which can still be right after the call that
+// fits it.
+//
 // A burst split in parts keeps its id on the first part, and each later part
 // has the id of its first call, so a part keeps its id as the burst grows.
 func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map[string]permreq.Asked) []pagedata.Item {
 	claimed, ahead := claims(items, lines, calls, asked)
-	return layOut(items, lines, calls, claimed, ahead)
+	return layOut(items, lines, calls, claimed, ahead, asked)
 }
 
 // placeLater is what placeLines gives for items, lines and calls, with each
@@ -160,6 +164,8 @@ func placeLater(items, lines, later []pagedata.Item, calls, withLater []transcri
 	more, _ := claims(items, later, withLater, asked)
 	added := false
 	for i, ls := range more {
+		// layOut asks omittedInTurn again, but of every line: here the answer
+		// decides whether there's a line to add, so a list to give, at all.
 		if len(ls) == 1 && len(claimed[i]) == 0 && !omittedInTurn(items, calls[i].Burst, asked[ls[0].ID].At) {
 			claimed[i] = ls
 			added = true
@@ -168,7 +174,7 @@ func placeLater(items, lines, later []pagedata.Item, calls, withLater []transcri
 	if !added {
 		return nil
 	}
-	return layOut(items, lines, calls, claimed, ahead)
+	return layOut(items, lines, calls, claimed, ahead, asked)
 }
 
 // omittedInTurn reports whether a line of the record too long to read was left
@@ -181,7 +187,8 @@ func placeLater(items, lines, later []pagedata.Item, calls, withLater []transcri
 // Only the items' part of the turn is seen here. Such a line before or after
 // the items is over the caps of the reads there (transcript's earlierCaps and
 // laterCaps), so a read that gets to it ends, and an Unsure call stands for it.
-// Those caps have to stay under fsread.RecordCaps.MaxLine.
+// Those caps have to stay under fsread.RecordCaps.MaxLine, which transcript's
+// TestReadsPastAWindowEndAtALineLeftOut holds.
 func omittedInTurn(items []pagedata.Item, burst string, at time.Time) bool {
 	from := slices.IndexFunc(items, func(it pagedata.Item) bool { return it.ID == burst })
 	if from < 0 {
@@ -228,20 +235,29 @@ func claims(items, lines []pagedata.Item, calls []transcript.Call, asked map[str
 }
 
 // layOut puts the lines ahead before items, each line that alone claims a call
-// right after it, and the rest of lines among items as mergeLines does.
-func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[int][]pagedata.Item, ahead []pagedata.Item) []pagedata.Item {
+// right after it, and the rest of lines among items as mergeLines does. A line
+// whose call could be in a line too long to read is held back from the call it
+// claims, and goes where laterPlace says. A line that's in claimed and not in
+// lines has to have passed omittedInTurn already, as placeLater's have.
+func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[int][]pagedata.Item, ahead []pagedata.Item, asked map[string]permreq.Asked) []pagedata.Item {
 	placed := map[string]bool{}
 	for _, l := range ahead {
 		placed[l.ID] = true
 	}
-	after := map[int]pagedata.Item{}
+	after := map[int][]pagedata.Item{} // the lines right after each call
+	held := map[string]string{}        // the burst of the call each line held back claims, by the line's id
 	for i, ls := range claimed {
 		// A call asks once, so with two lines at least one is another
 		// call's, a subagent's perhaps, and nothing says which.
-		if len(ls) == 1 {
-			after[i] = ls[0]
-			placed[ls[0].ID] = true
+		if len(ls) != 1 {
+			continue
 		}
+		if omittedInTurn(items, calls[i].Burst, asked[ls[0].ID].At) {
+			held[ls[0].ID] = calls[i].Burst
+		} else {
+			after[i] = ls
+		}
+		placed[ls[0].ID] = true
 	}
 	var rest []pagedata.Item
 	for _, l := range lines {
@@ -249,7 +265,21 @@ func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[i
 			rest = append(rest, l)
 		}
 	}
+	byBurst := map[string][]int{}
+	for i, c := range calls {
+		byBurst[c.Burst] = append(byBurst[c.Burst], i)
+	}
 	merged := mergeLines(items, rest)
+	for _, l := range lines {
+		if burst, ok := held[l.ID]; ok {
+			at, call := laterPlace(merged, l, burst, calls, byBurst)
+			if call >= 0 {
+				after[call] = append(after[call], l)
+			} else {
+				merged = slices.Insert(slices.Clone(merged), at, l)
+			}
+		}
+	}
 	if len(ahead) > 0 {
 		merged = append(ahead, merged...)
 	}
@@ -257,10 +287,6 @@ func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[i
 		return merged
 	}
 
-	byBurst := map[string][]int{}
-	for i, c := range calls {
-		byBurst[c.Burst] = append(byBurst[c.Burst], i)
-	}
 	out := make([]pagedata.Item, 0, len(merged)+2*len(after))
 	for _, it := range merged {
 		counted := byBurst[it.ID]
@@ -277,8 +303,8 @@ func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[i
 			if !slices.Contains(part.Tools, calls[i].Tool) {
 				part.Tools = append(part.Tools, calls[i].Tool)
 			}
-			if l, ok := after[i]; ok {
-				out = append(out, part, l)
+			if ls, ok := after[i]; ok {
+				out = append(append(out, part), ls...)
 				part = pagedata.Item{Kind: it.Kind}
 			}
 		}
@@ -287,6 +313,40 @@ func layOut(items, lines []pagedata.Item, calls []transcript.Call, claimed map[i
 		}
 	}
 	return out
+}
+
+// laterPlace finds where line l goes by its time, from the burst item with the
+// id burst on: before the first call or item with a later time, and otherwise
+// before the turn's no_closing item, or at the end. mergeLines can't tell this:
+// it knows no call's time, so it would put l under a call made after l's
+// request ended, and it stops at the no_closing item of an earlier turn. The
+// place is the one in items to put l at, with a call of -1, or, inside a burst,
+// the call in calls to put l right after. byBurst has the places in calls of
+// each burst's calls.
+func laterPlace(items []pagedata.Item, l pagedata.Item, burst string, calls []transcript.Call, byBurst map[string][]int) (at, call int) {
+	end, _ := itemTime(l)
+	from := slices.IndexFunc(items, func(it pagedata.Item) bool { return it.ID == burst })
+	// The burst of a claimed call is always among items. omittedInTurn holds a
+	// line back when it isn't, and the line then goes by its time from the start.
+	for i := max(from, 0); i < len(items); i++ {
+		it := items[i]
+		if t, ok := itemTime(it); ok && t.After(end) || it.Kind == pagedata.KindNoClosing {
+			return i, -1
+		}
+		if it.Kind != pagedata.KindBurst {
+			continue
+		}
+		for n, c := range byBurst[it.ID] {
+			if !calls[c].At.After(end) {
+				continue
+			}
+			if n == 0 {
+				return i, -1
+			}
+			return 0, byBurst[it.ID][n-1]
+		}
+	}
+	return len(items), -1
 }
 
 // raisedBefore reports whether a request was raised before the first of items,
@@ -345,7 +405,10 @@ func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (pla
 
 // mergeLines puts each permission line among items after the item it
 // follows: before the first item with a later time, and otherwise before a
-// closing "no closing message yet" item, or at the end.
+// closing "no closing message yet" item, or at the end. An earlier turn that
+// ended with no closing message has that item too, and a line that reaches it
+// goes there, though it can be a later turn's. laterPlace doesn't do that for
+// the lines layOut holds back.
 func mergeLines(items, lines []pagedata.Item) []pagedata.Item {
 	if len(lines) == 0 {
 		return items
@@ -472,10 +535,11 @@ type AnswerResult struct {
 // bunki-core that answers a request, which readonlycheck holds to. The
 // answer goes to what holds the listed task's requests, and is applied only
 // when the request is one of that task's still waiting; otherwise nothing is
-// applied and the answer is 409, the request having ended. For a session niwa
+// applied and the answer is 409 ended, though a request only marked ended can
+// become answerable again (permreq.Table's Observe). For a session niwa
 // runs, an answer whose write to the hook failed is 409 too, with reason
-// not_delivered: the request stands in the session and the task gets a
-// hand-off notice. An allow for a
+// not_delivered: the request may still stand in the session, and the task gets a
+// hand-off notice while the session waits. An allow for a
 // shortened request carries shown_sha256, the digest of the text the page
 // showed when the person clicked; one that isn't the whole text's digest
 // is 409 not_shown and the request keeps waiting. A deny needs none.

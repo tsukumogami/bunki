@@ -52,7 +52,30 @@ test("a quit that waits for niwa says so, and that bunki closes by itself", () =
   assert.equal(text.heading, "Waiting for niwa to clean up");
   assert.ok(text.lines.join("\n").includes("when you quit"), text.lines.join("\n"));
   assert.equal(text.errorLine, null, "an unrelated error line shows");
-  assert.equal(text.footer, "bunki closes by itself when niwa is done.");
+  assert.equal(text.footer, "bunki closes by itself when niwa is done. You can open it again after that.");
+});
+
+test("a start during an earlier bunki-core's clean-up says bunki is still cleaning up, with no error line", () => {
+  const text = describeCoreStopped({
+    ...base,
+    kind: "finishing",
+    exitCode: 1,
+    lastErrorLine: "bunki-core: /data: an earlier bunki-core is still waiting for niwa to clean up; start bunki-core again in a few seconds",
+  });
+  assert.deepEqual(text, {
+    heading: "bunki is still cleaning up",
+    lines: ["niwa was still working on a workspace when bunki closed, and it's still cleaning up. That can take a few seconds."],
+    errorLine: null,
+    footer: "Close this window, then open bunki again in a few seconds.",
+  });
+});
+
+test("a data folder in use shows bunki-core's own error line", () => {
+  const line = "bunki-core: /data: another bunki-core is already using this data directory";
+  const text = describeCoreStopped({ ...base, kind: "start-failed", exitCode: 1, lastErrorLine: line });
+  assert.equal(text.heading, "bunki-core didn't start");
+  assert.equal(text.errorLine, line);
+  assert.equal(text.footer, "Close this window and open bunki again to retry.");
 });
 
 test("a busy port names the port as busy", () => {

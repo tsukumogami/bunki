@@ -12,7 +12,8 @@
 // check never stops a bunki-core that runs. When bunki-core can't start,
 // or stops while its page shows, every window shows the stopped-core page
 // and nothing else starts. Only one copy runs: a second launch brings the
-// first one's window forward and exits. Every permission a page asks for is denied
+// first one's window forward, or opens the one that says a quit waits for
+// niwa when none is open, and exits. Every permission a page asks for is denied
 // but bunki-core's page writing text to the clipboard (permissionGranted).
 //
 // The one desktop notification: bunki-core's pages send, through their
@@ -26,11 +27,13 @@ import { startCore, CoreStartError, type RunningCore } from "./core.ts";
 import { asksFromPage, checkGithub, checkSetup, type GithubSignIn, Rechecker, type SetupCheck } from "./setup.ts";
 import { originOf, permissionGranted } from "./navigation.ts";
 import { desktopNotifier } from "./notifier.ts";
+import { holdQuits } from "./quit.ts";
 import { ASK_OFF, GITHUB_SIGN_IN, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../shared/channels.ts";
 import { clickWindow, NotifyState, type Shown } from "../shared/notify.ts";
 import {
   CLOSE_GRACE_MS,
   EMPTY_RECORD,
+  onOpenedAgain,
   OpenWindows,
   parseRecord,
   RECORD_FILE,
@@ -51,7 +54,6 @@ import {
   showCoreStopped,
   TOOL_CHECK_ADDRESS,
 } from "./window.ts";
-import type { CoreStoppedReport } from "../shared/corestopped.ts";
 import { needsToolCheck, toSetupLine, type ToolCheckReport } from "../shared/toolcheck.ts";
 
 // The name decides where Electron keeps its files: ~/.config/bunki (or
@@ -109,7 +111,6 @@ function main(): void {
 }
 
 let core: RunningCore | null = null;
-let coreStopped = false;
 
 /** bunki-core ships in the app's resources; an unpackaged run may name another with BUNKI_CORE_BIN. */
 function coreBinary(): string {
@@ -128,35 +129,14 @@ function coreDataDir(): string {
   return join(app.getPath("userData"), "core");
 }
 
-// cleaning is set while a quit waits for niwa to clean up a workspace it was
-// making; closing the window that says so doesn't end the app early.
-let cleaning = false;
-
-/** How long niwa may take to clean up before a window says what bunki waits for, so a quick one flashes none. */
-const CLEANING_WINDOW_MS = 500;
+// quit holds every quit back until bunki-core has stopped, and opens the
+// window that says so when that waits for niwa to clean up.
+const quit = holdQuits(openCoreStoppedWindow, () => app.quit());
 
 function onWillQuit(event: Electron.Event): void {
-  if (cleaning && !coreStopped) {
-    event.preventDefault();
-    return;
-  }
-  if (core === null || coreStopped) {
-    return;
-  }
-  event.preventDefault();
   const stopping = core;
   core = null;
-  let opening: ReturnType<typeof setTimeout> | undefined;
-  const onCleaning = (report: CoreStoppedReport): void => {
-    cleaning = true;
-    // The workspace windows have closed by now.
-    opening = setTimeout(() => openCoreStoppedWindow(report), CLEANING_WINDOW_MS);
-  };
-  void stopping.stop(onCleaning).finally(() => {
-    clearTimeout(opening);
-    coreStopped = true;
-    app.quit();
-  });
+  quit.willQuit(event, stopping);
 }
 
 // pageOrigin is bunki-core's origin once its page is in the window, the one
@@ -521,15 +501,16 @@ function startNotify(origin: string): void {
 // The single-instance lock is taken before the toolkit check starts, so a
 // second launch never reads the login shell or starts a bunki-core. It
 // brings the first copy's focused window, else one of them, forward, whichever page that window shows,
-// and quits.
+// and quits. With none open while a quit waits for niwa, the first copy opens
+// the window that says so (onOpenedAgain).
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-    if (win !== undefined) {
-      bringForward(win);
-    }
+  onOpenedAgain(app, {
+    openWindow: () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0],
+    bringForward,
+    // Does nothing unless a quit waits for niwa.
+    showCleaning: () => quit.showCleaning(),
   });
   main();
 }

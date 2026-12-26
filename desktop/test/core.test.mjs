@@ -9,6 +9,7 @@ import { join } from "node:path";
 import {
   CLEANING_LINE,
   CoreStartError,
+  FINISHING_ERROR,
   GROUP_READ_TIMEOUT_MS,
   MAKE_STOP_TIMEOUT_MS,
   START_TIMEOUT_MS,
@@ -148,6 +149,24 @@ test("the busy-port exit is told apart from other failures", async (t) => {
     false,
     "a listen failure that isn't a taken address isn't a busy port",
   );
+});
+
+test("an earlier bunki-core still cleaning up is told apart from a data folder in use", async (t) => {
+  const go = readFileSync(new URL("../../core/internal/appdata/appdata.go", import.meta.url), "utf8");
+  assert.equal(/^var ErrCleaning = errors\.New\("(.*)"\)$/m.exec(go)?.[1], FINISHING_ERROR);
+
+  for (const [words, status, kind] of [
+    [FINISHING_ERROR, 1, "finishing"],
+    ["another bunki-core is already using this data directory", 1, "start-failed"],
+    [FINISHING_ERROR, 2, "start-failed"],
+  ]) {
+    const line = `bunki-core: ${dataDir}: ${words}`;
+    const binary = standIn(t, `echo '${line}' >&2\nexit ${status}`);
+    const report = await startFailure({ binary, env, dataDir });
+    assert.equal(report.kind, kind, `status ${status} with "${line}"`);
+    assert.equal(report.exitCode, status);
+    assert.equal(report.lastErrorLine, line);
+  }
 });
 
 test("bunki-core gets its port, data folder and --exit-with-stdin, and its link is kept as printed", async (t) => {
@@ -295,8 +314,51 @@ test("the stop ends as soon as bunki-core does, not at the clean-up's limit", as
   assert.ok(took >= 950 && took < 3_000, `the stop took ${took} ms for a clean-up of 1000 ms`);
 });
 
+// The timers that keep Node running at this moment, the test's own included.
+const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length;
+
+const assertNoTimer = () => assert.equal(timers(), 0, "stop() leaves no timer running once bunki-core has exited, but one still runs");
+
+test("a stop that bunki-core ends by exiting clears its limit", async (t) => {
+  // An earlier test's timer would be counted here too.
+  assert.ok(await waitFor(() => timers() === 0, 5_000), "a timer from before this test still runs");
+
+  const plain = await startCore({ binary: stopStandIn(t, "exit 0"), env, dataDir });
+  await plain.stop();
+  assertNoTimer();
+
+  const cleaning = await startCore({ binary: stopStandIn(t, `echo '${CLEANING_LINE}'\nsleep 0.3`), env, dataDir });
+  let atLine;
+  await cleaning.stop(() => {
+    atLine = timers();
+  });
+  assert.equal(atLine, 0, "the first limit still ran once the clean-up's took its place");
+  assertNoTimer();
+});
+
+test("a second stop, before the cleaning line or after it, ends with the first and clears its own limit", async (t) => {
+  assert.ok(await waitFor(() => timers() === 0, 5_000), "a timer from before this test still runs");
+  const core = await startCore({ binary: stopStandIn(t, `sleep 0.3\necho '${CLEANING_LINE}'\nsleep 0.3`), env, dataDir });
+  const kinds = [];
+  let afterLine;
+  const first = core.stop((report) => {
+    kinds.push(report.kind);
+    afterLine = core.stop();
+  });
+  await Promise.all([first, core.stop((report) => kinds.push(report.kind))]);
+  await afterLine;
+  assert.deepEqual(kinds, ["cleaning", "cleaning"], "a stop wasn't told that niwa is cleaning up");
+  assertNoTimer();
+  await core.stop();
+  assertNoTimer();
+});
+
 test("a bunki-core still waiting for niwa at the clean-up's limit is killed, and no sooner", async (t) => {
-  const core = await startCore({ binary: stopStandIn(t, `echo '${CLEANING_LINE}'\nexec sleep 60`), env, dataDir });
+  const pidFile = join(mkdtempSync(join(tmpdir(), "bunki-core-test-")), "pid");
+  t.after(() => rmSync(join(pidFile, ".."), { recursive: true, force: true }));
+  // exec keeps the shell's pid, so the pid written is the one that sleeps.
+  const binary = stopStandIn(t, `echo $$ > '${pidFile}'\necho '${CLEANING_LINE}'\nexec sleep 60`);
+  const core = await startCore({ binary, env, dataDir });
   let ended = false;
   // From the line on, the test turns the clock, so it needn't wait it out.
   await new Promise((resolve) => {
@@ -317,6 +379,7 @@ test("a bunki-core still waiting for niwa at the clean-up's limit is killed, and
   t.mock.timers.tick(1);
   t.mock.timers.reset();
   assert.ok(await waitFor(() => ended, 3_000), "bunki-core outlived the clean-up's limit");
+  assert.ok(!alive(Number(readFileSync(pidFile, "utf8").trim())), "the stop ended at the clean-up's limit with bunki-core still running");
 });
 
 // A stand-in that does what the real bunki-core does with --setup-on-stdin:

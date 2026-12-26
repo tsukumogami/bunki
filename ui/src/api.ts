@@ -291,7 +291,7 @@ export function getRunAs(fetchFn: Fetch): Promise<Result<RunAsList>> {
   return read<RunAsList>(fetchFn, "/api/run-as", "bunki.run-as/v1");
 }
 
-// refusalReason reads the reason word of a 403 or 409 answer, or "" when
+// refusalReason reads the reason word of a 403, 409 or 503 answer, or "" when
 // there's none.
 async function refusalReason(resp: Response, timedOut?: Promise<never>): Promise<string> {
   try {
@@ -438,7 +438,7 @@ export type SendMode = "now" | "interrupt" | "decline" | "hold";
 // SendResult is what came of a send. "delivered", "held", "refused" and
 // "unreadable" are the core's answers; "credential" means the core didn't
 // take the page's credential, and "not-sent" means the core turned the
-// request down before asking niwa.
+// request down before giving niwa the message.
 // A delivered result's requestDeclined is set when the message ended the
 // permission request bunki held for the task, as declined.
 export type SendResult =
@@ -453,7 +453,9 @@ export type SendResult =
 export const UNREADABLE = "bunki couldn't read niwa's answer. Check the session list before trying again.";
 
 // sendMessage sends text to the task in mode, now unless told otherwise. A
-// busy task's answer comes back held. Anything that leaves the page unsure
+// busy task's answer comes back held. A 503 is not-sent only with the reason
+// the core gives when it couldn't read the session list, since it looks there
+// before it sends or holds anything. Anything that leaves the page unsure
 // whether niwa acted, a timeout or a network failure included, is
 // unreadable; the page never sends again on its own.
 export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode: SendMode = "now"): Promise<SendResult> {
@@ -471,6 +473,9 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode
       return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "not-sent" };
     }
     if (resp.status >= 400 && resp.status < 500) {
+      return { result: "not-sent" };
+    }
+    if (resp.status === 503 && (await refusalReason(resp)) === "sessions-unreadable") {
       return { result: "not-sent" };
     }
     const doc: unknown = resp.ok ? await resp.json() : null;
@@ -961,11 +966,13 @@ export async function postPresence(fetchFn: Fetch, word: PresenceWord, keepalive
 export type Answer = "allow" | "deny";
 
 // AnswerResult is what came of answering a request: applied, or why not.
-// "ended" means the request was already answered, withdrawn or timed out;
+// "ended" means bunki-core couldn't take an answer to the request just then: it
+// was already answered, withdrawn or timed out, or the session was last seen no
+// longer waiting on it, which a later permission wait can undo;
 // "not_delivered" means the answer didn't reach the session, where the
-// request still stands; "not_shown" means bunki-core refused an allow for a
-// shortened request because the text the page showed wasn't the whole of
-// it, and the request still waits.
+// request may or may not still be open; "not_shown" means bunki-core refused
+// an allow for a shortened request because the text the page showed wasn't the
+// whole of it, and the request still waits.
 export type AnswerResult =
   | { ok: true }
   | { ok: false; reason: "ended" | "not_delivered" | "not_shown" | "gone" | "credential" | "failed" };

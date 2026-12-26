@@ -95,7 +95,8 @@ type Server struct {
 	// cancelled, but for the niwa runs that start a task or send a message,
 	// which runs tracks and StopRuns ends. nil means the server never stops
 	// the reads. The task-list and lineage reads are waited for through
-	// WaitReads, and the koto reads by their sharedReads, through StopRuns.
+	// WaitReads, and the koto reads by their sharedReads, or needContents for
+	// what an ask says, through StopRuns.
 	life context.Context
 
 	// runs tracks the niwa runs that start a task or send a message.
@@ -135,6 +136,9 @@ type Server struct {
 	// once, apart from stepReads.
 	needsKoto needs.Reader
 	needReads sharedReads[needs.Answer]
+
+	// contents holds each listed ask's content (contents.go).
+	contents *needContents
 
 	// needJoined, when set, is called each time a request joins a needs
 	// read in flight. Only tests set it, before any request is served.
@@ -221,8 +225,12 @@ type Server struct {
 	removing map[string]bool
 
 	// watch asks niwa which sessions there are and who started whom, for
-	// itself and for every request, and keeps the last answers.
-	watch *watch.Loop
+	// itself and for every request, and keeps the last answers. It puts what
+	// it finds in store, and marks sessions by status; without a Mark there,
+	// the store's sessions are all Unknown.
+	watch  *watch.Loop
+	store  *store.Store
+	status watch.Status
 
 	// now is the clock a listing's age is told by; time.Now unless a test
 	// sets it.
@@ -245,18 +253,20 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		convSlots:     make(chan struct{}, ConversationSlots),
 		stepReads:     newSharedReads(StepSlots, steps.Answer{Status: pagedata.StepsUnreadable}),
 		needReads:     newNeedReads(),
+		contents:      newNeedContents(),
 		waitReads:     newSharedReads(WaitSlots, waits.Of(pagedata.WaitUnreadable)),
 		raisers:       newRaiserNames(time.Now),
 		modeReads:     newSharedReads(ModeSlots, pagedata.ModeDoc{Status: pagedata.ModeUnreadable}),
 		lookAt:        fsread.Stat,
 		now:           time.Now,
+		store:         store.New(),
 	}
 	s.watch = watch.New(watch.Config{
 		Roots: roots,
 		List: func(ctx context.Context, roots tasks.Roots) tasks.SourceResult {
 			return ts.Sessions(ctx, roots)
 		},
-		Store: store.New(),
+		Store: s.store,
 		// A test may set the server's clock later.
 		Now:  func() time.Time { return s.now() },
 		Made: s.lastMade,
@@ -267,6 +277,12 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 // SetMarks has the server mark each listed task through m.
 func (s *Server) SetMarks(m Marker) {
 	s.marker = m
+}
+
+// SetStatus has the watch loop mark each session as st says, from the records
+// it reads itself. The server fills in Own.
+func (s *Server) SetStatus(st watch.Status) {
+	s.status = st
 }
 
 // HTTPServer wraps the handler with the timeouts the core runs with. Every
@@ -393,7 +409,8 @@ const (
 const unnamedTool = "an unnamed tool"
 
 // ActResult is the answer to an acting request. Sentence is bunki's own,
-// chosen by Reason; Detail is niwa's explanation, shown as plain text.
+// chosen by Reason; Detail is niwa's explanation, shown as plain text,
+// and empty for the words refusal.Unsure names.
 // RequestDeclined is set when a delivered message ended the permission
 // request bunki held for the task, as declined.
 type ActResult struct {
@@ -540,18 +557,28 @@ const noSuchSession = "no session with that id is listed"
 // findToAct finds the listed task the request's path names, for a message, a
 // removal or an answer to a request. One bunki already knows is found at once,
 // so a niwa that doesn't answer holds up none of them; one it doesn't know has
-// one fresh listing first, and so has one niwa may have removed. It answers 404
-// itself when there's none, a listing that failed included, as it did before
-// the watch loop, and nothing when the request ended first.
+// one fresh listing first, and so has one niwa may have removed. It answers
+// itself when it finds none: 404 when a listing was read and the session isn't
+// in it, and listUnread's 503 when none could be, or the request ended first.
+// Callers do nothing for the session before this, so on that 503 the page tells
+// the person their message wasn't sent.
 func (s *Server) findToAct(w http.ResponseWriter, r *http.Request) (tasks.Task, bool) {
 	t, found := s.watch.ForAct(r.Context(), r.PathValue("id"))
-	if found == watch.Listed {
+	switch found {
+	case watch.Listed:
 		return t, true
-	}
-	if r.Context().Err() == nil {
+	case watch.NotListed:
 		http.Error(w, noSuchSession, http.StatusNotFound)
+	default:
+		listUnread(w)
 	}
 	return tasks.Task{}, false
+}
+
+// listUnread answers a request for a session nobody can say is there or not,
+// because the listing it would be in wasn't read.
+func listUnread(w http.ResponseWriter) {
+	writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonTasksUnread})
 }
 
 // findListed finds the listed task for a request that only reads something of
@@ -563,7 +590,9 @@ func (s *Server) findListed(w http.ResponseWriter, r *http.Request) (tasks.Task,
 }
 
 // findIn finds the listed task the request's path names in read, which is nil
-// when the request ended before the listing did.
+// when the request ended before the listing did. It answers 404 after a failed
+// listing too, on purpose: most of its routes use a 503 for "busy, ask again",
+// so the page would have a failing niwa list its sessions once more each time.
 func (s *Server) findIn(w http.ResponseWriter, r *http.Request, read *watch.Listing) (tasks.Task, []tasks.Task, bool) {
 	found, _, _, ok := s.listFrom(read)
 	if !ok {
@@ -594,7 +623,7 @@ func actResult(a niwarun.Answer) ActResult {
 		res.Result = resultRefused
 		res.Reason = a.Reason
 		res.Sentence = refusal.Sentence(a.Reason)
-		res.Detail = a.Detail
+		res.Detail = refusal.Detail(a.Reason, a.Detail)
 	default:
 		res.Result = resultUnreadable
 		res.Sentence = UnreadableSentence
@@ -689,17 +718,25 @@ func (s *Server) noteRefusal(id, session, reason string) {
 // addGone marks each listed task niwa said can't take messages. found are the
 // list's tasks, in its order.
 func (s *Server) addGone(list *pagedata.TaskList, found []tasks.Task) {
+	for i, t := range found {
+		if reason := s.goneReason(t); reason != "" {
+			list.Tasks[i].CanMessage = false
+			list.Tasks[i].MessageReason = reason
+			list.Tasks[i].MessageSentence = refusal.Sentence(reason)
+		}
+	}
+}
+
+// goneReason is why niwa said listed task t can't take messages any more, or
+// "".
+func (s *Server) goneReason(t tasks.Task) string {
 	s.goneMu.Lock()
 	defer s.goneMu.Unlock()
-	for i, t := range found {
-		gone, ok := s.gone[t.Entry.ID]
-		if !ok || gone.session != "" && gone.session != t.Session.SessionID {
-			continue
-		}
-		list.Tasks[i].CanMessage = false
-		list.Tasks[i].MessageReason = gone.reason
-		list.Tasks[i].MessageSentence = refusal.Sentence(gone.reason)
+	gone, ok := s.gone[t.Entry.ID]
+	if !ok || gone.session != "" && gone.session != t.Session.SessionID {
+		return ""
 	}
+	return gone.reason
 }
 
 func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
@@ -714,7 +751,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release(s.convSlots)
 
-	found, _, _, ok := s.listFrom(s.lookupRead(r.Context()))
+	found, _, unread, ok := s.listFrom(s.lookupRead(r.Context()))
 	if !ok {
 		return
 	}
@@ -761,6 +798,10 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, doc)
 			return
 		}
+	}
+	if unread {
+		listUnread(w)
+		return
 	}
 	http.Error(w, noSuchSession, http.StatusNotFound)
 }
@@ -824,6 +865,11 @@ func (s *Server) lookupRead(ctx context.Context) *watch.Listing { return s.watch
 // once everything has been set.
 func (s *Server) Watch(ctx context.Context) {
 	s.watch.HarnessHome = s.starting.HarnessHome
+	if s.status.Mark != nil {
+		status := s.status
+		status.Own = s.own
+		s.watch.Status = &status
+	}
 	s.watch.Run(ctx)
 }
 

@@ -374,28 +374,6 @@ func TestDispatchKeepsNiwasOwnWarnings(t *testing.T) {
 	})
 }
 
-// Warnings say that a run was cut short only when it was.
-func TestDispatchSaysWhenWarningsWereCutShort(t *testing.T) {
-	for _, c := range []struct {
-		what, end string
-		lines     []string
-		cutShort  bool
-	}{
-		{"read to the end", "", []string{"niwa: warning: one", "niwa: warning: two"}, false},
-		{"standard error held open", holdsStderr, []string{"niwa: warning: one"}, true},
-		{"standard output held open", holdsStdout, []string{"niwa: warning: one"}, true},
-	} {
-		t.Run(c.what, func(t *testing.T) {
-			bin := endingNiwa(t, started, "niwa: warning: one\nniwa: warning: two", c.end+"exit 0\n")
-			r := Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}
-			a := r.Dispatch(context.Background(), t.TempDir(), DispatchRequest{Prompt: mustPrompt(t, "x")})
-			if a.Outcome != Started || a.Warnings.CutShort != c.cutShort || !slices.Equal(a.Warnings.Lines, c.lines) {
-				t.Fatalf("Dispatch = %+v, want started, cut short %t and lines %q", a, c.cutShort, c.lines)
-			}
-		})
-	}
-}
-
 // An answer larger than bunki reads is unreadable, also when the run is cut
 // short and what was read starts with a whole answer. Twice what bunki reads
 // is printed, so the limit is passed before niwa can exit.

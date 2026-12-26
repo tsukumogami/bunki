@@ -49,16 +49,16 @@ export const START_TIMEOUT_MS = 25000;
 export const STOP_TIMEOUT_MS = 3500;
 
 /**
- * What bunki-core prints when it's told to stop while niwa makes a workspace
- * or retries a clone (CleaningLine in core/internal/api/runs.go).
+ * What bunki-core prints when it's told to stop, or its server fails, while
+ * niwa makes a workspace or retries a clone (CleaningLine in core/internal/api/runs.go).
  */
 export const CLEANING_LINE = "bunki-core: waiting for niwa to clean up";
 
 /**
- * How long a stop waits for bunki-core, from CLEANING_LINE on, before killing
- * it: longer than the 12 seconds bunki-core then takes at most
- * (MakeShutdownLimit in core/internal/api/runs.go). Without that line a stop
- * keeps STOP_TIMEOUT_MS.
+ * How long a stop waits for bunki-core, from CLEANING_LINE on, or from the stop
+ * when the line came first, before killing it: longer than the 12 seconds
+ * bunki-core then takes at most (MakeShutdownLimit in
+ * core/internal/api/runs.go). Without that line a stop keeps STOP_TIMEOUT_MS.
  */
 export const MAKE_STOP_TIMEOUT_MS = 12500;
 
@@ -141,6 +141,19 @@ export function isBusyPort(exitCode: number | null, lastErrorLine: string, port:
     lastErrorLine.startsWith(`bunki-core: can't listen on 127.0.0.1 port ${port}: `) &&
     /address already in use/i.test(lastErrorLine)
   );
+}
+
+/**
+ * How bunki-core's last error line ends when an earlier bunki-core on the same
+ * data directory is still waiting for niwa to clean up (ErrCleaning in
+ * core/internal/appdata/appdata.go).
+ */
+export const FINISHING_ERROR =
+  "an earlier bunki-core is still waiting for niwa to clean up; start bunki-core again in a few seconds";
+
+/** Whether bunki-core's exit means an earlier one is still finishing a clean-up. */
+export function isFinishing(exitCode: number | null, lastErrorLine: string): boolean {
+  return exitCode === 1 && lastErrorLine.startsWith("bunki-core: ") && lastErrorLine.endsWith(`: ${FINISHING_ERROR}`);
 }
 
 /**
@@ -274,11 +287,23 @@ export function startCore(opts: StartOptions): Promise<RunningCore> {
       return;
     }
     child.stdin.end();
-    const after = (ms: number) => new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), ms));
-    let ended = await Promise.race([exited, cleaning, after(STOP_TIMEOUT_MS)]);
+    // Each limit's timer is cleared once the wait is over, whatever ended it:
+    // one left running keeps Node alive until it fires.
+    const within = async <T>(ms: number, ...ends: Array<Promise<T>>): Promise<T | "timeout"> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const limit = new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), ms);
+      });
+      try {
+        return await Promise.race([...ends, limit]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    let ended = await within<void | "cleaning">(STOP_TIMEOUT_MS, exited, cleaning);
     if (ended === "cleaning") {
       onCleaning?.(report("cleaning", null, null));
-      ended = await Promise.race([exited, after(MAKE_STOP_TIMEOUT_MS)]);
+      ended = await within(MAKE_STOP_TIMEOUT_MS, exited);
     }
     if (ended === "timeout") {
       await killCore(child);
@@ -308,6 +333,8 @@ export function startCore(opts: StartOptions): Promise<RunningCore> {
         const r = report(kind, code, signal);
         if (kind === "start-failed" && isBusyPort(code, lastErrorLine, port)) {
           r.kind = "busy-port";
+        } else if (kind === "start-failed" && isFinishing(code, lastErrorLine)) {
+          r.kind = "finishing";
         }
         reject(new CoreStartError(message, r));
       });
