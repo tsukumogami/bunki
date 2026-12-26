@@ -314,6 +314,45 @@ test("the stop ends as soon as bunki-core does, not at the clean-up's limit", as
   assert.ok(took >= 950 && took < 3_000, `the stop took ${took} ms for a clean-up of 1000 ms`);
 });
 
+// The timers that keep Node running at this moment, the test's own included.
+const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length;
+
+const assertNoTimer = () => assert.equal(timers(), 0, "stop() leaves no timer running once bunki-core has exited, but one still runs");
+
+test("a stop that bunki-core ends by exiting clears its limit", async (t) => {
+  // An earlier test's timer would be counted here too.
+  assert.ok(await waitFor(() => timers() === 0, 5_000), "a timer from before this test still runs");
+
+  const plain = await startCore({ binary: stopStandIn(t, "exit 0"), env, dataDir });
+  await plain.stop();
+  assertNoTimer();
+
+  const cleaning = await startCore({ binary: stopStandIn(t, `echo '${CLEANING_LINE}'\nsleep 0.3`), env, dataDir });
+  let atLine;
+  await cleaning.stop(() => {
+    atLine = timers();
+  });
+  assert.equal(atLine, 0, "the first limit still ran once the clean-up's took its place");
+  assertNoTimer();
+});
+
+test("a second stop, before the cleaning line or after it, ends with the first and clears its own limit", async (t) => {
+  assert.ok(await waitFor(() => timers() === 0, 5_000), "a timer from before this test still runs");
+  const core = await startCore({ binary: stopStandIn(t, `sleep 0.3\necho '${CLEANING_LINE}'\nsleep 0.3`), env, dataDir });
+  const kinds = [];
+  let afterLine;
+  const first = core.stop((report) => {
+    kinds.push(report.kind);
+    afterLine = core.stop();
+  });
+  await Promise.all([first, core.stop((report) => kinds.push(report.kind))]);
+  await afterLine;
+  assert.deepEqual(kinds, ["cleaning", "cleaning"], "a stop wasn't told that niwa is cleaning up");
+  assertNoTimer();
+  await core.stop();
+  assertNoTimer();
+});
+
 test("a bunki-core still waiting for niwa at the clean-up's limit is killed, and no sooner", async (t) => {
   const core = await startCore({ binary: stopStandIn(t, `echo '${CLEANING_LINE}'\nexec sleep 60`), env, dataDir });
   let ended = false;
