@@ -535,10 +535,11 @@ type AnswerResult struct {
 // bunki-core that answers a request, which readonlycheck holds to. The
 // answer goes to what holds the listed task's requests, and is applied only
 // when the request is one of that task's still waiting; otherwise nothing is
-// applied and the answer is 409, the request having ended. For a session niwa
+// applied and the answer is 409 ended, though a request only marked ended can
+// become answerable again (permreq.Table's Observe). For a session niwa
 // runs, an answer whose write to the hook failed is 409 too, with reason
-// not_delivered: the request stands in the session and the task gets a
-// hand-off notice. An allow for a
+// not_delivered: the request may still stand in the session, and the task gets a
+// hand-off notice while the session waits. An allow for a
 // shortened request carries shown_sha256, the digest of the text the page
 // showed when the person clicked; one that isn't the whole text's digest
 // is 409 not_shown and the request keeps waiting. A deny needs none.
