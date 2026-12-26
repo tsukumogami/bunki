@@ -609,7 +609,9 @@ order (R11). "Turn ended" takes a top with no item whose kind is `next`,
 The marks widen `Mark.tsx`'s one table. `DisplayMark` adds `wait_other` and
 `unarmed` to the task marks, and `rowFor` applies lost, gone and refused
 first, then the wait's mark, then the harness mark. A second table,
-`stopMarks`, holds "Holding up" and "Not holding up", drawn by a `StopMark`
+`stopMarks`, holds "Holding up" and "Not holding up" (since
+[#372](https://github.com/tsukumogami/bunki/issues/372) "Session is stopped on
+this" and "Session isn't stopped on this"), drawn by a `StopMark`
 with the same shape-then-word markup, so the mark test checks all eleven
 drawings differ (gone and refused stay the one shared pair). The shapes,
 each added to the visual design's symbols and legend:

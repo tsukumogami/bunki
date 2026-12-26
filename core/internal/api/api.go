@@ -95,7 +95,8 @@ type Server struct {
 	// cancelled, but for the niwa runs that start a task or send a message,
 	// which runs tracks and StopRuns ends. nil means the server never stops
 	// the reads. The task-list and lineage reads are waited for through
-	// WaitReads, and the koto reads by their sharedReads, through StopRuns.
+	// WaitReads, and the koto reads by their sharedReads, or needContents for
+	// what an ask says, through StopRuns.
 	life context.Context
 
 	// runs tracks the niwa runs that start a task or send a message.
@@ -135,6 +136,9 @@ type Server struct {
 	// once, apart from stepReads.
 	needsKoto needs.Reader
 	needReads sharedReads[needs.Answer]
+
+	// contents holds each listed ask's content (contents.go).
+	contents *needContents
 
 	// needJoined, when set, is called each time a request joins a needs
 	// read in flight. Only tests set it, before any request is served.
@@ -249,6 +253,7 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		convSlots:     make(chan struct{}, ConversationSlots),
 		stepReads:     newSharedReads(StepSlots, steps.Answer{Status: pagedata.StepsUnreadable}),
 		needReads:     newNeedReads(),
+		contents:      newNeedContents(),
 		waitReads:     newSharedReads(WaitSlots, waits.Of(pagedata.WaitUnreadable)),
 		raisers:       newRaiserNames(time.Now),
 		modeReads:     newSharedReads(ModeSlots, pagedata.ModeDoc{Status: pagedata.ModeUnreadable}),

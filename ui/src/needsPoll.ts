@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getNeeds, type Fetch, type NeedsResult } from "./api";
 import type { NeedsByTop, TreeRead } from "./lineage";
 import { realClock, type Clock as Timers } from "./poller";
+import { needContent } from "./needContent";
 import type { Need, NeedChoice, NeedKind } from "./types";
 
 // NEEDS_CYCLE_MS is how often each top session's needs are read, while
@@ -46,16 +47,14 @@ const pageClock: Clock = { ...realClock, time: () => performance.now() };
 
 // Top is what the poller tracks of one top session. retried says its one
 // retry after a busy answer this cycle was used; retry is that retry's
-// timer while it waits. whole is its last ok read that koto read whole, and
-// some its last ok read of any kind; a failed or partial read falls back to
-// them. at is when its last ok read answered.
+// timer while it waits. last is its last ok answer, which a failed or partial
+// read falls back to, and at is when that was read.
 interface Top {
   inFlight: boolean;
   queued: boolean;
   retried: boolean;
   retry: unknown;
-  whole?: TreeRead & { state: "ok" };
-  some?: TreeRead & { state: "ok" };
+  last?: TreeRead & { state: "ok" };
   at: number;
 }
 
@@ -74,8 +73,10 @@ interface Top {
 // A read that fails, or says koto is too old, keeps the session's last good
 // answer, marked held, so the band keeps its place and only notes the
 // failure; a session with no good answer yet reads failed (or update_koto).
-// A read koto left partly unread keeps the needs of the last read koto read
-// whole, when there is one. onChange gets every answer held, by top session
+// A read koto left partly unread is put together with the answer before it: a
+// need it leaves out stays, marked unchecked. So is every need of an answer
+// held slow. A content once read stays while a later answer says it's still
+// being read or couldn't be, as after bunki-core restarted. onChange gets every answer held, by top session
 // id, each time one changes.
 export class NeedsPoller {
   private readonly tops = new Map<string, Top>();
@@ -247,7 +248,7 @@ export class NeedsPoller {
       } else if (last === undefined) {
         this.put(id, { state: "reading" });
       } else if (last.state === "ok" && last.held === undefined && this.clock.time() - top.at >= NEEDS_OLD_MS) {
-        this.put(id, { ...last, held: "slow" });
+        this.put(id, { ...last, needs: last.needs.map((n) => ({ ...n, unchecked: true })), held: "slow" });
       }
       return;
     }
@@ -257,6 +258,7 @@ export class NeedsPoller {
     const read = treeRead(id, r);
     if (read.state === "ok") {
       top.at = this.clock.time();
+      read.needs = keepContents(read.needs, top.last?.needs ?? []);
     }
     this.put(id, held(top, read));
   }
@@ -295,21 +297,38 @@ export function treeRead(id: string, r: NeedsResult): Exclude<TreeRead, { state:
 }
 
 // held is what top's session reads as after read answered, and records an
-// ok read in top. An ok read koto read whole stands as it is. A partial one
-// keeps the needs of the last whole read, when there is one, and says it's
-// partial. A failed or update_koto read keeps the last ok answer, marked
-// held; with none, it stands as it is.
+// ok read in top. An ok read koto read whole stands as it is. A partial one is
+// put together with the answer before it (merged) and says it's partial. A
+// failed or update_koto read keeps the last ok answer, marked held; with none,
+// it stands as it is. An answer marked familyUnread counts as whole here,
+// though bunki-core forgets no content by one: a koto too old to list the
+// family never answers better, so a settled need would otherwise never leave.
 function held(top: Top, read: Exclude<TreeRead, { state: "reading" }>): TreeRead {
-  if (read.state === "ok") {
-    top.some = read;
-    if (!read.unread) {
-      top.whole = read;
-      return read;
-    }
-    return top.whole === undefined ? read : { ...top.whole, unread: true, familyUnread: read.familyUnread };
+  if (read.state !== "ok") {
+    return top.last === undefined ? read : { ...top.last, held: read.state };
   }
-  const last = top.whole ?? top.some;
-  return last === undefined ? read : { ...last, held: read.state };
+  top.last = read.unread && top.last !== undefined ? { ...read, needs: merged(top.last.needs, read.needs) } : read;
+  return top.last;
+}
+
+// merged is the needs before, each as the partial read has it now, or marked
+// unchecked when that read leaves it out, and then the ones it has that are
+// new. What's before is the last answer, not the last whole one, so a need the
+// read leaves out keeps what came since, its content above all.
+function merged(before: readonly Need[], now: readonly Need[]): Need[] {
+  const read = new Map(now.map((n) => [n.identity, n]));
+  const had = new Set(before.map((n) => n.identity));
+  return [...before.map((n) => read.get(n.identity) ?? { ...n, unchecked: true }), ...now.filter((n) => !had.has(n.identity))];
+}
+
+// keepContents is needs with each content an earlier answer had read, where
+// the new answer has none yet or couldn't read it.
+function keepContents(needs: readonly Need[], before: readonly Need[]): Need[] {
+  const had = new Map(before.map((n) => [n.identity, n.content]));
+  return needs.map((n) => {
+    const content = had.get(n.identity);
+    return content?.status === "read" && (n.content === undefined || n.content.status === "reading" || n.content.status === "unreadable") ? { ...n, content } : n;
+  });
 }
 
 // sameRead says two answers would draw alike, so an answer that changes
@@ -354,6 +373,9 @@ function need(v: unknown): Need[] {
   };
   if (typeof n.full_text === "string") {
     out.full_text = n.full_text;
+  }
+  if (n.content !== undefined) {
+    out.content = needContent(n.content);
   }
   return [out];
 }

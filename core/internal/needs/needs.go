@@ -1,7 +1,8 @@
 // Package needs reads the open needs of the session tree a listed task tops:
 // the questions waiting on the person anywhere under the task's koto anchor,
 // through `koto decisions open --person owner --at anchor-<session id>
-// --format v1` (core/internal/kotorun). It starts no process and opens no
+// --format v1` (core/internal/kotorun), and what each one says, through `koto
+// decisions content read` (ReadContent). It starts no process and opens no
 // file of its own. It decides what the page shows from koto's exit code and
 // answer, and every way the read can fail becomes unreadable, so a tree
 // whose needs couldn't be read is never shown as having none. The question
@@ -17,6 +18,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
@@ -124,6 +126,16 @@ type Answer struct {
 	// session-name form gives none, so its needs get no stop mark rather
 	// than a wrong one. They never reach the page: Doc leaves them out.
 	Raisers []kotorun.SessionName
+	// Asks are Needs' identities in the form koto's content read takes, with
+	// each need's age, in the same order (core/internal/api/contents.go).
+	// They never reach the page either.
+	Asks []Ask
+}
+
+// Ask names one need whose content may be read.
+type Ask struct {
+	ID  kotorun.NeedID
+	Age time.Duration
 }
 
 // Doc is the needs document of the task with id taskID, each need's raiser
@@ -245,6 +257,14 @@ func parse(stdout []byte) Answer {
 		if !ok {
 			return Answer{Status: pagedata.NeedsUnreadable}
 		}
+		// This is the one place a NeedID is built, as below for a SessionName:
+		// from the identity koto itself wrote for a need it says waits on the
+		// person.
+		id, err := kotorun.NewNeedID(*it.Identity)
+		if err != nil {
+			return Answer{Status: pagedata.NeedsUnreadable}
+		}
+		out.Asks = append(out.Asks, Ask{ID: id, Age: time.Duration(*it.AgeSeconds) * time.Second})
 		out.Needs = append(out.Needs, n)
 		// This is the one place a SessionName is built (readonlycheck's
 		// ctor-caller rule): from the raised_by koto itself wrote for a need
@@ -281,6 +301,7 @@ func need(it item) (pagedata.Need, bool) {
 		Choices:    []pagedata.Choice{},
 		RaisedBy:   pagedata.NeedRaiser{Name: *it.RaisedBy},
 		AgeSeconds: int(*it.AgeSeconds),
+		Content:    pagedata.NeedContent{Status: pagedata.ContentReading},
 	}
 	if it.Options != nil {
 		for _, o := range *it.Options {

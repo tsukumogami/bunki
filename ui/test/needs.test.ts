@@ -570,7 +570,7 @@ test("a later read that's slow keeps the last needs, and marks them old only onc
     reads.answer("a", { ok: false, reason: "reading" });
     await flush();
     marked = clock.now - answeredAt >= NEEDS_OLD_MS;
-    assert.deepEqual(last().get("a"), marked ? { ...fresh, held: "slow" } : fresh, `${clock.now - answeredAt} ms after the last answer`);
+    assert.deepEqual(last().get("a"), marked ? { ...ok({ ...need("n", 3), unchecked: true }), held: "slow" } : fresh, `${clock.now - answeredAt} ms after the last answer`);
   }
   assert.ok(clock.now - answeredAt < NEEDS_OLD_MS + NEEDS_CYCLE_MAX_MS, "said within a cycle of the 20 seconds");
 
@@ -652,7 +652,7 @@ test("a failed or update_koto read keeps the last good answer, held; a partial o
   await next(doc("a", { status: "update_koto" }));
   assert.deepEqual(last().get("a"), { ...good, held: "update_koto" });
   await next(doc("a", { needs: [], unread: true }));
-  assert.deepEqual(last().get("a"), { ...good, unread: true }, "a partial read doesn't drop a need the whole read had");
+  assert.deepEqual(last().get("a"), { ...good, needs: [{ ...need("n", 3), unchecked: true }], unread: true }, "a partial read doesn't drop a need the whole read had, but says it wasn't checked");
   await next(doc("a", { needs: [need("n", 3)] }));
   assert.deepEqual(last().get("a"), good, "the next whole read clears every note");
   p.stop();
