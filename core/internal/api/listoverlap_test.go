@@ -28,9 +28,12 @@ type overlapNiwa struct {
 	sessions []tasks.Session
 	links    []string
 	broken   bool
-	calls    map[string]int
-	gates    map[string]map[int]chan struct{}
-	entered  chan string
+	// state is what niwa gives overlapRoot, "" for ok. In any other it lists
+	// none of the workspace's sessions.
+	state   string
+	calls   map[string]int
+	gates   map[string]map[int]chan struct{}
+	entered chan string
 }
 
 // The runs overlapNiwa can hold up.
@@ -73,6 +76,12 @@ func (n *overlapNiwa) breakReads(broken bool) {
 	n.broken = broken
 }
 
+func (n *overlapNiwa) setState(state string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.state = state
+}
+
 // holdNext holds up the next read of kind until the function it returns is
 // called.
 func (n *overlapNiwa) holdNext(kind string) func() {
@@ -110,6 +119,9 @@ func (n *overlapNiwa) Sessions(context.Context, tasks.Roots) tasks.SourceResult 
 	res := tasks.SourceResult{
 		Mode: tasks.ModeListing, Sessions: slices.Clone(n.sessions),
 		Workspaces: []tasks.Workspace{{Root: overlapRoot, State: tasks.WorkspaceOK}},
+	}
+	if n.state != "" {
+		res.Sessions, res.Workspaces[0].State = nil, n.state
 	}
 	if n.broken {
 		res = tasks.SourceResult{Mode: tasks.ModeListing, Unread: true}

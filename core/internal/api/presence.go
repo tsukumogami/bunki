@@ -108,8 +108,9 @@ func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		roots, ok = s.watch.Workspaces()
-		// While niwa fails, nobody can say whether there's such a workspace.
-		ok = ok && found != watch.ListingFailed
+		// While niwa fails, or can't read a workspace, nobody can say whether
+		// there's such a workspace.
+		ok = ok && found != watch.ListingFailed && found != watch.WorkspaceUnread
 	}
 	if !ok {
 		writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonWorkspacesUnread})
@@ -132,7 +133,7 @@ func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
 		case found == watch.NotYet:
 			// The request ended before niwa answered.
 			return
-		case found == watch.ListingFailed:
+		case found == watch.ListingFailed, found == watch.WorkspaceUnread:
 			writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonTasksUnread})
 			return
 		case found != watch.Listed || t.Entry.WorkspaceRoot != body.Workspace:

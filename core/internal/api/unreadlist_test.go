@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -10,11 +13,13 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
 // These tests hold what a request for a session gets when the listing it would
-// be in wasn't read: 503 with a reason of its own, which the page tells from
-// 404, the answer for a session a listing was read without.
+// be in, or a workspace it may be in, wasn't read: 503 with a reason of its own,
+// which the page tells from 404, the answer for a session a whole listing was
+// read without.
 
 // unreadAct is a request that does something to session d-b.
 type unreadAct struct{ name, path, body string }
@@ -125,6 +130,92 @@ func TestAnActAfterAFailedListing(t *testing.T) {
 				s.untouched(t)
 			}
 		})
+	}
+}
+
+// unreadStates are the states of a workspace niwa names but can't read.
+var unreadStates = []string{tasks.WorkspaceRootUnreadable, tasks.WorkspaceMidRefresh, tasks.WorkspaceSessionsUnreadable}
+
+// While niwa can't read a workspace, an act on a session bunki doesn't know gets
+// 503 too and has done nothing, whether an earlier listing read the workspace
+// or this is the first. Once every workspace is read it gets 404.
+func TestAnActWithAWorkspaceUnread(t *testing.T) {
+	for _, state := range unreadStates {
+		for _, act := range unreadActs {
+			t.Run(state+", "+act.name, func(t *testing.T) {
+				for _, first := range []bool{true, false} {
+					s := newUnreadStage(t, "a")
+					post := func() *httptest.ResponseRecorder {
+						return send(t, s.srv.Handler(), "POST", act.path, act.body, acting)
+					}
+					if !first {
+						wantNoSuchSession(t, post())
+					}
+					s.n.setState(state)
+					wantUnread(t, post())
+					s.n.setState("")
+					wantNoSuchSession(t, post())
+					s.untouched(t)
+				}
+			})
+		}
+	}
+}
+
+// A conversation read gets the 503 as well, for a session that was listed and
+// for one that never was.
+func TestAConversationReadWithAWorkspaceUnread(t *testing.T) {
+	for _, state := range unreadStates {
+		for _, first := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, first listing %v", state, first), func(t *testing.T) {
+				s := newUnreadStage(t, "a")
+				read := func(id string) *httptest.ResponseRecorder {
+					return get(t, s.srv.Handler(), "GET", "/api/tasks/"+id+"/conversation", nil)
+				}
+				if !first {
+					if rec := read("d-a"); rec.Code != 200 {
+						t.Fatalf("with the workspace read, got %d %s, want 200", rec.Code, rec.Body)
+					}
+					wantNoSuchSession(t, read("d-b"))
+				}
+				s.n.setState(state)
+				<-serve(context.Background(), s.srv.Handler(), "/api/tasks")
+				wantUnread(t, read("d-a"))
+				wantUnread(t, read("d-b"))
+				s.n.setState("")
+				<-serve(context.Background(), s.srv.Handler(), "/api/tasks")
+				if rec := read("d-a"); rec.Code != 200 {
+					t.Errorf("once the workspace was read again, got %d %s, want 200", rec.Code, rec.Body)
+				}
+				wantNoSuchSession(t, read("d-b"))
+			})
+		}
+	}
+}
+
+// otherUnread is a niwa that read one workspace and couldn't read another.
+type otherUnread struct{ one, two string }
+
+func (o otherUnread) Sessions(context.Context, tasks.Roots) tasks.SourceResult {
+	return tasks.SourceResult{Mode: tasks.ModeListing, Workspaces: []tasks.Workspace{
+		{Root: o.one, State: tasks.WorkspaceOK}, {Root: o.two, State: tasks.WorkspaceMidRefresh},
+	}}
+}
+
+// A workspace bunki-core isn't held to doesn't turn an unknown id into a 503:
+// bunki would never list its sessions.
+func TestAWorkspaceOutsideTheScopeUnread(t *testing.T) {
+	one, two := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(one, ".niwa"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		roots []string
+		want  func(*testing.T, *httptest.ResponseRecorder)
+	}{{[]string{one}, wantNoSuchSession}, {nil, wantUnread}} {
+		h := testServer(c.roots, otherUnread{one, two}, &conversations{}, nil).Handler()
+		c.want(t, get(t, h, "GET", "/api/tasks/d-b/conversation", nil))
+		c.want(t, send(t, h, "POST", "/api/tasks/d-b/messages", `{"text":"go on","mode":"now"}`, acting))
 	}
 }
 

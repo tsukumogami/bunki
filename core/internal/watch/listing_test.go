@@ -216,11 +216,11 @@ func TestRemovalEndsWithItsWorkspaceUnread(t *testing.T) {
 	c.niwa.set(func() { c.niwa.result = unread })
 	c.RemovalEnded("d-b", niwarun.Unreadable)
 	for range 2 {
-		if _, found := c.ForAct(ctx, "d-b"); found != NotListed {
-			t.Errorf("with its workspace unread, an act on a session niwa may have removed finds it %v, want not listed", found)
+		if _, found := c.ForAct(ctx, "d-b"); found != WorkspaceUnread {
+			t.Errorf("with its workspace unread, an act on a session niwa may have removed finds it %v, want a workspace unread", found)
 		}
-		if _, found := c.BySession(ctx, "s-b"); found != NotListed {
-			t.Errorf("with its workspace unread, a permission request of a session niwa may have removed finds it %v, want not listed", found)
+		if _, found := c.BySession(ctx, "s-b"); found != WorkspaceUnread {
+			t.Errorf("with its workspace unread, a permission request of a session niwa may have removed finds it %v, want a workspace unread", found)
 		}
 	}
 	if _, found := c.ForAct(ctx, "d-a"); found != Listed {
@@ -231,13 +231,63 @@ func TestRemovalEndsWithItsWorkspaceUnread(t *testing.T) {
 		t.Errorf("once niwa lists it again, an act on the session finds it %v, want listed", found)
 	}
 
-	// One niwa said it removed stays out, whatever can't be read.
+	// One niwa said it removed stays out, whatever can't be read, but an act
+	// on it finds a workspace unread until that workspace reads again.
 	c.niwa.set(func() { c.niwa.result = unread })
 	c.RemovalEnded("d-b", niwarun.Removed)
-	if _, found := c.ForAct(ctx, "d-b"); found != NotListed {
-		t.Errorf("with its workspace unread, an act on a removed session finds it %v, want not listed", found)
+	if _, found := c.ForAct(ctx, "d-b"); found != WorkspaceUnread {
+		t.Errorf("with its workspace unread, an act on a removed session finds it %v, want a workspace unread", found)
 	}
 	c.wantSessions("with the removed session's workspace unread", "d-a", "d-c")
+}
+
+// While niwa can't read a workspace, a session bunki doesn't know may be in it,
+// so nobody says it isn't listed. A workspace bunki isn't held to doesn't count:
+// bunki would never list its sessions.
+func TestUnknownSessionWithAWorkspaceUnread(t *testing.T) {
+	ctx := context.Background()
+	one, two := workspace(t), workspace(t)
+	for _, state := range []string{tasks.WorkspaceRootUnreadable, tasks.WorkspaceMidRefresh, tasks.WorkspaceSessionsUnreadable} {
+		for _, at := range []struct {
+			name   string
+			unread string
+			roots  []string
+			want   Found
+		}{
+			{"any workspace, held to none", two, nil, WorkspaceUnread},
+			{"the workspace bunki is held to", one, []string{one}, WorkspaceUnread},
+			{"a workspace bunki isn't held to", two, []string{one}, NotListed},
+		} {
+			t.Run(state+", "+at.name, func(t *testing.T) {
+				unread := tasks.SourceResult{Mode: tasks.ModeListing, Workspaces: []tasks.Workspace{
+					{Root: one, State: tasks.WorkspaceOK}, {Root: two, State: tasks.WorkspaceOK},
+				}}
+				for i, w := range unread.Workspaces {
+					if w.Root == at.unread {
+						unread.Workspaces[i].State = state
+					}
+				}
+				// Once as the first listing, once after one that read them all.
+				for _, first := range []bool{true, false} {
+					c := newClocked(t, unread, at.roots...)
+					if !first {
+						c.niwa.set(func() { c.niwa.result = listed(one+":a", two+":c") })
+						c.List(ctx)
+						if _, found := c.ForAct(ctx, "d-b"); found != NotListed {
+							t.Errorf("with every workspace read, an unknown session is %v, want not listed", found)
+						}
+						c.niwa.set(func() { c.niwa.result = unread })
+					}
+					if _, found := c.ForAct(ctx, "d-b"); found != at.want {
+						t.Errorf("first listing %v: an act on an unknown session finds it %v, want %v", first, found, at.want)
+					}
+					if _, found := c.BySession(ctx, "s-b"); found != at.want {
+						t.Errorf("first listing %v: a permission request of an unknown session finds it %v, want %v", first, found, at.want)
+					}
+				}
+			})
+		}
+	}
 }
 
 // The listing after one that was thrown away starts once niwa is gone, so they

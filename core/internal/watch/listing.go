@@ -26,6 +26,16 @@ type Listing struct {
 	Result tasks.SourceResult
 }
 
+// MayLack reports whether a session that isn't in the listing may still be
+// there: niwa's list wasn't read, or niwa couldn't read one of the workspaces
+// the listing was held to. A workspace outside those doesn't count, since bunki
+// never lists its sessions.
+func (l *Listing) MayLack() bool {
+	return l.Result.Unread || slices.ContainsFunc(l.Result.Workspaces, func(w tasks.Workspace) bool {
+		return w.Unread() && (!l.Roots.Named || l.Roots.Includes(w.Root))
+	})
+}
+
 // Found says how a lookup of a session ended.
 type Found int
 
@@ -41,6 +51,9 @@ const (
 	// ListingFailed is one the last listing would have told of, had it
 	// worked.
 	ListingFailed
+	// WorkspaceUnread is one the listing doesn't hold, though it may be there:
+	// niwa couldn't read every workspace.
+	WorkspaceUnread
 )
 
 // known is what the Loop goes by: the last listing that worked, with what
@@ -231,7 +244,7 @@ func (l *Loop) withUnread(result tasks.SourceResult) (tasks.SourceResult, map[st
 		}
 	}
 	for _, w := range result.Workspaces {
-		if w.State == tasks.WorkspaceRootUnreadable || w.State == tasks.WorkspaceMidRefresh || w.State == tasks.WorkspaceSessionsUnreadable {
+		if w.Unread() {
 			note(w.Root, "niwa couldn't read this workspace: "+w.State)
 		}
 	}
@@ -367,6 +380,9 @@ func (l *Loop) find(ctx context.Context, in func(*known) (tasks.Task, bool)) (ta
 			return tasks.Task{}, ListingFailed
 		}
 		if cur.n > count || cur.miss {
+			if cur.answer.MayLack() {
+				return tasks.Task{}, WorkspaceUnread
+			}
 			return tasks.Task{}, NotListed
 		}
 		// The listing had begun before this lookup, so a session started
