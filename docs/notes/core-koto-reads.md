@@ -295,7 +295,8 @@ cases in `testdata/lineage/tops.json` run in a Go test and in
 `ui/test/tops.test.ts`, so the two can't drift apart. A workspace has no trees
 before niwa's word on who started whom there was read, or couldn't be, and before
 a look at the records has covered every session listed in it, or a session that's
-gone could pass for a top.
+gone could pass for a top. Once that look is late, after 10 seconds, its trees are
+told without it.
 
 Needs and steps go through the routes' own `sharedReads` (`ask`), so a tree or a
 folder has one koto run at a time, whoever asks. Reads are numbered as they start.
@@ -308,7 +309,17 @@ trees there are.
 
 - A cycle lasts 5 to 7 seconds, four times as long as its reads ran within that,
   as the page's does (`ui/src/needsPoll.ts`), and reads each shown tree once.
-  Many windows on one workspace share it.
+  Many windows on one workspace share it. The loop only ends a cycle on a tick, so
+  one that would run past 7 seconds by the next tick ends now, up to one look, 0.25
+  seconds, early. Ending late instead would break the 10 seconds below for a read
+  of just under 3. The page's longest cycle is a timer of 7 seconds, so with reads
+  that make every cycle the longest the loop has about 2% more of them than the
+  page. That's an estimate, not a count.
+- A need koto lists is in the entry within 10 seconds while koto answers a read in
+  under 3, on the terms of R12 in `docs/prds/PRD-window-needs.md`, and with fast
+  reads for 20 trees and 1,000 sessions too (R19). After a read of 3 seconds or
+  more koto rests 8 seconds before it reads that tree again, so a need raised
+  meanwhile waits for the read under way, the rest and the next read.
 - A session that stops brings the next read of its tree forward, to the front of
   the queue, and adds none: `needTree.credit` holds a tree to one read more than
   it had cycles, and the cycle after a read that came early goes without. When
@@ -317,10 +328,24 @@ trees there are.
   made up for then, and the next stop waits for the cycle, under 7 seconds. A
   read that began before the stop doesn't answer it: another follows. The 8
   seconds' rest after a slow read goes before all of this.
+- The shared reads keep the rest, by a clock nobody sets, and tell the loop how
+  much of it is left (`Read.Rest`). A loop that asks too early, because the time of
+  day was set or the machine slept, is told the same answer again with what's left,
+  and asks no more until then. The rest stands still while a machine sleeps, so
+  what was left of it as it fell asleep still has to pass once it's awake.
 - The entry of a tree whose first read hasn't ended says `reading`, and one that
   can't be read `unreadable`: neither has needs, and neither counts as none. When
   a tree gets another top, the old top's entry goes in the commit that brings the
   new one's, which says `reading`.
+- When a session of another tree joins a tree that's there already, as when niwa's
+  word on who started it comes after both were read, that tree says `reading` too,
+  beside the needs it had itself. The commit is the one that drops the other's
+  entry. It stays so until a read that began since has answered
+  (`needTree.joined`), and that read comes first in line, as after a stop.
+- When a top goes from the list in the same moment as a session comes that no look
+  has covered yet, the trees below can't be placed anew. Then there's no entry for
+  them until a look has: for about a second, or 10 while the harness's folder
+  hangs. A missing entry draws as one that's being read, never as no needs.
 - A read that failed keeps the needs of the last good one, with `read_failed`.
   One koto left part of the tree out of keeps those of the last whole one, with
   `unread`. `slow` is set when the answer is over 20 seconds old and the next is
@@ -350,10 +375,11 @@ trees there are.
 - As the last window leaves, asks still in line are taken back and nothing more is
   read. The entries go 30 seconds later, as the waits' do.
 
-A slow read holds up no tick, no other tree and no wait or mode. The end of
-bunki-core waits for the loop to be told of the reads it cancels, which takes the
-loop's lock, so nothing may call `sharedReads.stop` while holding that
-(`TestStopEndsTheLoopsRead`).
+A slow needs read holds up no tick, no wait, no mode and no steps, and one alone no
+other tree. Two at once have both of the needs reads' slots, for up to 30 seconds,
+and the other trees' needs wait for one of them to end. The end of bunki-core waits
+for the loop to be told of the reads it cancels, which takes the loop's lock, so
+nothing may call `sharedReads.stop` while holding that (`TestStopEndsTheLoopsRead`).
 
 ## The documents' schemas
 
