@@ -58,7 +58,7 @@ for (const [when, late] of [
 ] as const) {
   for (const [end, line] of [
     [{ outcome: "allowed" }, "Allowed Bash: ls"],
-    [{ outcome: "refused", reason: "exited" }, "Bash request answered or ended in the session: ls"],
+    [{ outcome: "refused", reason: "exited" }, "No answer reached the session, because its process had exited or was ending. The Bash request was: ls"],
   ] as const) {
     test(`an answer not known yet, said ${when}, leaves no card behind, and ${end.outcome} then shows as a line`, async (t) => {
       t.mock.timers.enable({ apis: ["setInterval"] });
@@ -120,8 +120,7 @@ for (const [when, late] of [
       assert.equal(buttons(first, "Allow once").length + buttons(first, "Deny").length, 0, "the late answer brought the card back");
       assert.ok(!first.textContent.includes(NOT_KNOWN), first.textContent);
 
-      // The page's types don't name refused yet; it draws such a line as any other end.
-      items.push({ id: "request-r1", kind: "permission", time: "2026-12-20T10:01:09Z", tool: "Bash", text: "ls", ...end } as unknown as Item);
+      items.push({ id: "request-r1", kind: "permission", time: "2026-12-20T10:01:09Z", tool: "Bash", text: "ls", ...end });
       seq++;
       await tick(t, 1000);
       for (const page of [first, second]) {
