@@ -8,7 +8,7 @@ import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
 import type { CredentialStore, Fetch } from "../src/api";
 import { App, NEW_WINDOW } from "../src/App";
-import { BAND_EMPTY, BAND_EMPTY_HERE, LIST_SHORT } from "../src/Band";
+import { BAND_CHOOSE, BAND_EMPTY, BAND_EMPTY_HERE, LIST_SHORT } from "../src/Band";
 import { withNeeds } from "./needsfake";
 import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
@@ -196,6 +196,29 @@ test("a page with no window workspace says nothing waits on the whole computer",
     assert.deepEqual(said, [BAND_EMPTY, BAND_EMPTY]);
   });
 });
+
+for (const { what, opened, listed, problems } of [
+  { what: "a window that has yet to choose a workspace", opened: null, listed: [WS, OTHER], problems: [] },
+  { what: "a window that has yet to choose one, with a list that came with a problem,", opened: null, listed: [WS, OTHER], problems: [{ subject: "niwa", error: "it can't be read" }] },
+  { what: "a window whose workspace niwa no longer lists", opened: WS, listed: [OTHER], problems: [] },
+]) {
+  test(`${what} asks for a choice and says nothing of what waits`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = [task("in-ws", WS), task("in-other", OTHER)].map((s) => ({ ...s, mark: "waiting", wait: { kind: "question", card: false } }));
+    core.problems = problems;
+    core.workspaces = { ...READY, workspaces: READY.workspaces.filter((w) => listed.includes(w.root)) };
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(opened)} />, async (root) => {
+      assert.equal(byClass(root, "chooser").length, 1);
+      assert.equal(byClass(root, "home").length, 0);
+      assert.equal(byClass(root, "band")[0]?.textContent, `Waiting on you${BAND_CHOOSE}`);
+      for (const wrong of [BAND_EMPTY, BAND_EMPTY_HERE, "No sessions yet."]) {
+        assert.ok(!root.textContent.includes(wrong), root.textContent);
+      }
+      await click(byClass(root, "chooser-choice").find((b) => b.textContent.includes(OTHER)));
+      assert.ok(byClass(root, "band-heading")[0]?.textContent.startsWith("Waiting on you 1"), root.textContent);
+    });
+  });
+}
 
 test("another workspace's problem before the window's own doesn't hide it: the count still ends in incomplete", async (t) => {
   const core = new FakeCore();

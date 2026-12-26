@@ -431,8 +431,9 @@ first adds it, and the other adopts it.
   (`PermissionCard` where bunki holds the request; `NeedItem`; a wait line
   with the hand-off notice), the per-tree lines, "Turn ended", "Reading
   needs...", "Nothing in this workspace is waiting on you on this computer."
-  (or, in a window with no workspace, "Nothing on this computer is waiting on
-  you.") and the count with its ending.
+  (or "Nothing on this computer is waiting on you." on a page with no window
+  workspace, and "Choose a workspace to see what's waiting on you." in a window
+  that has yet to choose one) and the count with its ending.
 - `ui/src/NeedItem.tsx` (new): kind word, text with "(shortened)" and "Show
   all", choices as a `ul` of `li` with label and meaning word, and the
   raiser line with mark word and age. No button or link inside the choices.

@@ -237,14 +237,16 @@ export function TaskList({
       {failed && !lost && <p className="notice">{NOT_RESPONDING}</p>}
       {list === null && !failed && !lost && <p className="notice">Loading sessions...</p>}
       {list?.mode === "records" && <p className="notice">Reading niwa's session records directly.</p>}
+      {/* A workspace's folder as the subject means its sessions dropped out of
+          the list, which happens while the person looks elsewhere. */}
       {list?.problems.map((p, i) => (
-        <p className="problem" key={`${p.subject}-${i}`}>
+        <p className="problem" role={p.subject.startsWith("/") ? "status" : undefined} key={`${p.subject}-${i}`}>
           {p.subject}: {p.error}
         </p>
       ))}
       {list?.held_unreadable === true && <p className="problem">{HELD_UNREADABLE}</p>}
       {list?.requests_in_terminal === true && <p className="problem">{REQUESTS_IN_TERMINAL}</p>}
-      {list !== null && !lost && list.tasks.length === 0 && list.problems.length === 0 && (
+      {list !== null && !lost && band.choosing !== true && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No sessions yet.</p>
       )}
       {list !== null && <Band band={band} waits={waits} selected={selected} onSelect={onSelect} now={at} notificationsOff={notificationsOff} />}

@@ -315,7 +315,7 @@ window. Four more terms:
   with its mark and word, name, workspace name and age, each selecting its
   session; when there are none, the line "Nothing in this workspace is
   waiting on you on this computer.", or "Nothing on this computer is waiting
-  on you." in a window with no workspace; and a "New session" button with
+  on you." on a page with no window workspace; and a "New session" button with
   the line "or pick a session on the left to read its conversation". With no
   sessions listed at all it says "No sessions yet." in place of the counts.
   On the home view only the Your turn marks are gold.

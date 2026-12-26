@@ -88,8 +88,9 @@ as its sentence (`LIST_SHORT` in `Band.tsx`), before the needs have answered
 too. In a window with a workspace, a problem whose subject is another
 workspace's folder neither counts nor shows in the list; one about niwa,
 bunki-core, a session or the window's own workspace does both. `concerns` in
-`lineage.ts` is the one rule for the text and the count. A window or page with
-no workspace shows and counts them all. While the list is short, the heading
+`lineage.ts` is the one rule for the text and the count. A page with
+no window workspace shows and counts them all, and a window that has yet to
+choose one shows them all. While the list is short, the heading
 doesn't say that a listed session's questions can't be read, are still being
 read or may be old; only a drawn tree's own line does, for a read that failed or left some out. With a
 whole list the ending is one of three (`TROUBLES`): " · incomplete" while any
@@ -108,9 +109,12 @@ needs..." and shows no count. With nothing to count it shows no count either,
 never a 0: with the list whole and every tree read it says that nothing waits,
 and otherwise the ending's sentence. A window with a workspace says "Nothing in
 this workspace is waiting on you on this computer." (`BAND_EMPTY_HERE`), since
-it doesn't list another workspace's sessions, which may be waiting; a window or
-page without one says "Nothing on this computer is waiting on you."
-(`BAND_EMPTY`). The band and the home view both take the line from
+it doesn't list another workspace's sessions, which may be waiting; a page with
+no window workspace, which lists every session, says "Nothing on this computer
+is waiting on you." (`BAND_EMPTY`). A window that has yet to choose a workspace,
+or whose workspace niwa no longer lists, says nothing of what waits: its band
+holds only "Choose a workspace to see what's waiting on you." (`BAND_CHOOSE`,
+`whileChoosing`), with no count, and the chooser takes the home view's place. The band and the home view both take the line from
 `bandSentence`. In the rail both take two lines, where `BAND_LOST` and
 `LIST_SHORT`'s sentence take one, so the session list below moves by a line (16
 px) as one of those takes the place of the other. The rail's band reads no
@@ -175,9 +179,9 @@ of its sessions are listed then. A window on that workspace shows:
 |--------------|----------------------|
 | `root-unreadable` | "niwa can't open this workspace's folder, so its sessions aren't listed. They're still there." |
 | `mid-refresh` | "niwa's refresh of this workspace stopped partway, so its sessions aren't listed. They're still there." |
-| `sessions-unreadable` | "this workspace's sessions are unreadable: " and niwa's reason |
+| `sessions-unreadable` | "this workspace's sessions are unreadable: niwa couldn't read its session records" |
 
-With each, the band's heading ends in "incomplete" and the sentence is "Some
+The line has `role="status"`. With each, the band's heading ends in "incomplete" and the sentence is "Some
 sessions may be missing.", never that nothing waits. A window on another
 workspace says nothing of it.
 
@@ -196,13 +200,23 @@ out during that listing can be called gone until the next one.
 
 With no workspace niwa can read, the chooser and the form say "niwa lists no
 workspace it can read right now." (`UNREAD_WORKSPACES`) rather than that there
-are none, and that they're reading until a list has told which.
+are none, and that they're reading until a list has told which. They say the
+first too once a list asked for since has failed.
+
+The open form never changes its workspace by itself (`presetFor` in
+`NewTask.tsx`). When the window's workspace reads again it's chosen the next
+time the form opens, unless the person has picked or made one. A picked
+workspace that a read leaves out stays chosen, marked "not in niwa's list now",
+and bunki-core refuses a start in it.
 
 A session open when its workspace drops out keeps its conversation and its
 draft. Its conversation read gets a 503 then, and the window doesn't add "bunki
 isn't responding.", since the list already says what's wrong. A page with no
 window workspace can't tell whose session the read failed for, so it says both.
-`ui/test/unread.test.tsx` covers all of this.
+A removed session's conversation stays "no longer listed" while only another
+workspace can't be read. `ui/test/unread.test.tsx` covers the three states in
+the window, the order of the answers, the chooser and the form; the band's words
+while a window chooses are in `ui/test/window.test.tsx`.
 
 ## Warnings shown over a new session
 

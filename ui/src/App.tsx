@@ -7,7 +7,7 @@ import { Conversation, type ConversationState, type EarlierState } from "./Conve
 import { Drafts } from "./drafts";
 import { HandOffNotice } from "./HandOffNotice";
 import { Home, NEW_SESSION } from "./Home";
-import { arrange, concerns, lineageRoots, needsBand, needsTops, placementOf, railOrder, shortFor, useLineage, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
+import { arrange, concerns, lineageRoots, needsBand, needsTops, placementOf, railOrder, shortFor, useLineage, whileChoosing, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
 import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
@@ -239,6 +239,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // What the page may say of a workspace that document doesn't hold: niwa may
   // only be unable to read it.
   const { gone, none, askList, askWorkspaces } = useMemo(() => standing(heard, root), [heard, root]);
+  // The chooser shows while the window has no workspace, and when niwa no
+  // longer lists the window's, which one it can't read doesn't count as.
+  const choosing = root === null || gone;
   // What the desktop app's setup check found failing or couldn't tell about,
   // from the same document: the band under the top bar draws it. While an
   // item is failing no session can start, so the page offers no way to the
@@ -371,8 +374,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const listShort = list !== null && shortFor(list.problems, root);
   const rail = useMemo((): Rail => {
     const band = needsBand(arranged, needs, { waits: shownWaits, reads: waits, raisers, prior: placement.current, now: Date.now(), listShort });
-    return { arranged, waits: shownWaits, band: { ...band, inWorkspace: typeof root === "string" } };
-  }, [arranged, needs, shownWaits, waits, raisers, listShort, root]);
+    return { arranged, waits: shownWaits, band: choosing ? whileChoosing(band) : { ...band, inWorkspace: typeof root === "string" } };
+  }, [arranged, needs, shownWaits, waits, raisers, listShort, root, choosing]);
   // Placement is kept from the band that was drawn, never from one
   // abandoned mid-render, so it's stored after the draw commits.
   useEffect(() => {
@@ -431,6 +434,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
       onRefused?.();
     } else {
       listFailedNow.current = true;
+      tell({ failed: true, at });
       setListFailed(true);
       setSteps(lostLine);
     }
@@ -909,21 +913,17 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // the next Tab lands on the new view's first control and not back at the
   // top of the page. A control that's still there, a row or the wordmark,
   // keeps focus.
-  const viewed = useRef({ selected, formOpen });
+  const viewed = useRef({ selected, formOpen, choosing });
   useEffect(() => {
-    if (viewed.current.selected === selected && viewed.current.formOpen === formOpen) {
+    if (viewed.current.selected === selected && viewed.current.formOpen === formOpen && viewed.current.choosing === choosing) {
       return;
     }
-    viewed.current = { selected, formOpen };
+    viewed.current = { selected, formOpen, choosing };
     const active = document.activeElement;
     if (active === null || active === document.body || !document.body.contains(active) || inHidden(active)) {
       region.current?.focus();
     }
-  }, [selected, formOpen]);
-
-  // The chooser shows while the window has no workspace, and when niwa no
-  // longer lists the window's, which one it can't read doesn't count as.
-  const choosing = root === null || gone;
+  }, [selected, formOpen, choosing]);
 
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
   const selectedTask = list?.tasks.find((t) => t.id === selected);

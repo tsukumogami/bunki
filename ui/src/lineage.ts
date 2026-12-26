@@ -528,9 +528,11 @@ export type BandState = "lost" | "reading" | "some_unreadable" | "some_reading" 
 // band and the home view say nothing waits. With neither, no item was found
 // but something isn't read, and a sentence says that rather than a count of 0.
 // inWorkspace says the window shows one workspace, so that nothing waits is
-// said of that workspace only; App sets it.
+// said of that workspace only, and choosing that the window has yet to choose
+// one; App sets both.
 export interface NeedsBand {
   inWorkspace?: boolean;
+  choosing?: boolean;
   trees: BandTree[];
   turnEnded: Placed[];
   count: number;
@@ -538,6 +540,12 @@ export interface NeedsBand {
   listShort: boolean;
   counted: boolean;
   empty: boolean;
+}
+
+// whileChoosing is band in a window that has yet to choose a workspace: it
+// holds and counts nothing, whatever the list has.
+export function whileChoosing(band: NeedsBand): NeedsBand {
+  return { ...band, trees: [], turnEnded: [], count: 0, counted: false, empty: false, choosing: true };
 }
 
 // bandOf finishes a NeedsBand from its trees, Turn ended entries and reads,

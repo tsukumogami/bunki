@@ -52,6 +52,11 @@ export function workspaceLabel(w: Workspace): string {
   return w.not_finished === true ? `${label} - ${NOT_FINISHED_MARK}` : label;
 }
 
+// unlistedLabel names the chosen workspace while niwa's list lacks it.
+export function unlistedLabel(root: string): string {
+  return `${root.split("/").filter(Boolean).pop() ?? root} (${root}) - not in niwa's list now`;
+}
+
 // notFinished says whether the chosen workspace is one a task can't start
 // in yet.
 export function notFinished(workspaces: Workspaces | "failed" | null, root: string): boolean {
@@ -278,20 +283,44 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const [runAs, setRunAs] = useState<RunAs[]>([PLAIN]);
   const [form, setForm] = useState<Form>({ workspace: "", runAs: PLAIN.id, name: "", text: "" });
   // The window's workspace is chosen once per root, as soon as the
-  // workspaces document lists it; a later choice in the form (a workspace
-  // just made, say) stands until the window's workspace changes.
+  // workspaces document lists it. Once the open form has shown a choice that
+  // waits until it's closed, so nothing changes under the person, and a choice
+  // of theirs (keepChoice) stands until the window's workspace changes.
   const presetFor = useRef<string | null>(null);
+  const showed = useRef(false);
+  const windowRoot = useRef(workspace);
+  windowRoot.current = workspace;
+  const keepChoice = useCallback(() => {
+    presetFor.current = windowRoot.current ?? null;
+  }, []);
   useEffect(() => {
+    if (workspaces === null || workspaces === "failed" || workspaces.workspaces.length === 0) {
+      return;
+    }
+    const inUse = !hidden && showed.current;
+    showed.current = !hidden;
+    if (inUse) {
+      return;
+    }
     if (workspace === undefined || workspace === null || presetFor.current === workspace) {
       return;
     }
-    if (workspaces === null || workspaces === "failed" || !workspaces.workspaces.some((w) => w.root === workspace)) {
+    if (!workspaces.workspaces.some((w) => w.root === workspace)) {
       return;
     }
     presetFor.current = workspace;
     const rows = workspaces.workspaces;
     setForm((f) => chooseWorkspace(f, workspace, rows, runAs));
-  }, [workspace, workspaces, runAs]);
+  }, [workspace, workspaces, runAs, hidden]);
+  const changeForm = useCallback(
+    (next: Form) => {
+      if (next.workspace !== form.workspace) {
+        keepChoice();
+      }
+      setForm(next);
+    },
+    [form.workspace, keepChoice],
+  );
   const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState<StartNotice | null>(null);
   // A start closes the form and shows the new session, so its "Started."
@@ -366,6 +395,9 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       if (r.ok) {
         setWorkspaces(r.value);
         const chosen = pick(r.value.workspaces);
+        if (chosen !== undefined) {
+          keepChoice();
+        }
         const first = r.value.workspaces[0];
         setForm((f) => {
           if (chosen !== undefined) {
@@ -381,7 +413,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       setConfirming(false);
       setMode("task");
     },
-    [fetchFn, onRefused],
+    [fetchFn, onRefused, keepChoice],
   );
 
   // ended handles a make or retry that's no longer running. One that left a
@@ -410,6 +442,9 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
           // A made workspace niwa doesn't list yet leaves the choice as it
           // was rather than guess at another workspace.
           const made = madeWorkspace(r.value.workspaces, last);
+          if (made !== undefined) {
+            keepChoice();
+          }
           const first = r.value.workspaces[0];
           setForm((f) => {
             if (made !== undefined) {
@@ -423,7 +458,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       }
       setMode(next.mode);
     },
-    [fetchFn, onRefused, showRecord],
+    [fetchFn, onRefused, showRecord, keepChoice],
   );
 
   // showWorkspaces takes one read of the workspaces document: a good one is
@@ -820,7 +855,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       lost={lost}
       notice={notice}
       github={githubShown}
-      onChange={setForm}
+      onChange={changeForm}
       onSubmit={(e) => void submit(e)}
     />
   );
@@ -900,6 +935,8 @@ export function NewTaskView({
           disabled={starting}
           onChange={(e) => onChange(chooseWorkspace(form, e.target.value, workspaces.workspaces, runAs))}
         >
+          {/* Without its own option the browser would show the first one as chosen. */}
+          {chosen === undefined && form.workspace !== "" && <option value={form.workspace}>{unlistedLabel(form.workspace)}</option>}
           {workspaces.workspaces.map((w) => (
             <option key={w.root} value={w.root}>
               {workspaceLabel(w)}
@@ -934,7 +971,7 @@ export function NewTaskView({
           id="new-task-run-as"
           value={offered.some((o) => o.id === form.runAs) ? form.runAs : PLAIN.id}
           disabled={starting}
-          aria-describedby={offered.length < runAs.length ? "run-as-no-skills" : undefined}
+          aria-describedby={chosen !== undefined && offered.length < runAs.length ? "run-as-no-skills" : undefined}
           onChange={(e) => onChange({ ...form, runAs: e.target.value })}
         >
           {offered.map((o) => (
@@ -943,7 +980,7 @@ export function NewTaskView({
             </option>
           ))}
         </select>
-        {offered.length < runAs.length && (
+        {chosen !== undefined && offered.length < runAs.length && (
           <p id="run-as-no-skills" className="notice no-skills">
             {NO_SKILLS}
           </p>

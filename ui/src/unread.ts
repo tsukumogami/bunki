@@ -9,21 +9,23 @@ import type { TaskList, Workspaces } from "./types";
 
 // Heard is the last answer of each kind. readAt and askedAt say, on one
 // counter, when the workspaces arrived and when the newest session list that
-// niwa gave was asked for. missed are the workspaces any session list has said
+// niwa gave was asked for. triedAt says when the newest one that ended was, given
+// or not. missed are the workspaces any session list has said
 // couldn't be read since the workspaces arrived.
 export interface Heard {
   workspaces: Workspaces | null;
   readAt: number;
   list: TaskList | null;
   askedAt: number;
+  triedAt: number;
   missed: ReadonlySet<string>;
 }
 
-export const NOTHING_HEARD: Heard = { workspaces: null, readAt: 0, list: null, askedAt: 0, missed: new Set() };
+export const NOTHING_HEARD: Heard = { workspaces: null, readAt: 0, list: null, askedAt: 0, triedAt: 0, missed: new Set() };
 
-// Answer is an answer as it arrives. A session list that may be one from
+// Answer is an answer as it arrives, or a read of the session list that got none. A session list that may be one from
 // before it was asked for has at 0, so it's never newer than the workspaces.
-export type Answer = { workspaces: Workspaces; at: number } | { list: TaskList; at: number };
+export type Answer = { workspaces: Workspaces; at: number } | { list: TaskList; at: number } | { failed: true; at: number };
 
 // unreadIn are the workspaces the list says couldn't be read: a problem's
 // subject is a path only when it's a workspace's folder.
@@ -43,8 +45,13 @@ export function hear(heard: Heard, answer: Answer): Heard {
   if ("workspaces" in answer) {
     return { ...heard, workspaces: answer.workspaces, readAt: answer.at, missed: new Set(unreadIn(heard.list)) };
   }
+  const triedAt = Math.max(heard.triedAt, answer.at);
+  if ("failed" in answer) {
+    return { ...heard, triedAt };
+  }
   return {
     ...heard,
+    triedAt,
     list: answer.list,
     askedAt: given(answer.list) ? Math.max(heard.askedAt, answer.at) : heard.askedAt,
     missed: new Set([...heard.missed, ...unreadIn(answer.list)]),
@@ -67,7 +74,7 @@ export interface Standing {
 
 // standing works that out for a window on root. A workspace can be listed and
 // have session records niwa can't read: that one isn't missing.
-export function standing({ workspaces, readAt, list, askedAt, missed }: Heard, root: string | null | undefined): Standing {
+export function standing({ workspaces, readAt, list, askedAt, triedAt, missed }: Heard, root: string | null | undefined): Standing {
   if (workspaces === null || (workspaces.state !== "ready" && workspaces.state !== "none")) {
     return { gone: false, none: undefined, askList: false, askWorkspaces: false };
   }
@@ -78,9 +85,12 @@ export function standing({ workspaces, readAt, list, askedAt, missed }: Heard, r
   // A failed list names no workspace, so only one niwa gave ends a problem.
   const ended = list !== null && given(list) && [...missed].some((r) => missing(r) && !unread.includes(r));
   const newer = askedAt > readAt;
+  // A list asked for since that niwa didn't give leaves it unknown, but nothing
+  // is being read any more.
+  const untold = !newer && triedAt > readAt;
   return {
     gone: lacks && newer && !missed.has(root),
-    none: !empty ? undefined : unread.length > 0 ? UNREAD_WORKSPACES : !newer || missed.size > 0 ? READING_WORKSPACES : undefined,
+    none: !empty ? undefined : unread.length > 0 || untold ? UNREAD_WORKSPACES : !newer || missed.size > 0 ? READING_WORKSPACES : undefined,
     askList: (lacks || empty) && !newer,
     askWorkspaces: ended,
   };

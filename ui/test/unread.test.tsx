@@ -15,7 +15,7 @@ import { HELD_NO_LONGER_LISTED, HELD_NOT_IN_LIST, NOT_RESPONDING } from "../src/
 import type { HeldTask, TaskEntry, TaskList, Workspaces } from "../src/types";
 import { hear, NOTHING_HEARD, standing, type Heard } from "../src/unread";
 import type { WindowWorkspace } from "../src/windowWorkspace";
-import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
+import { elements, FakeEvent, installDom, selectedValue, type FakeElement } from "./dom";
 import { withNeeds } from "./needsfake";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -25,6 +25,7 @@ const { createRoot } = await import("react-dom/client");
 
 const WS = "/work/ws";
 const OTHER = "/work/other";
+const THIRD = "/work/third";
 const SAID = "Tidy the changelog.";
 
 // WORDS are bunki-core's sentences for each state (core/internal/tasks/listing).
@@ -52,6 +53,12 @@ type Read = "/api/tasks" | "/api/workspaces";
 class Core {
   tasks: TaskEntry[] = [task("a", WS), task("b", OTHER)];
   state = new Map<string, Unread | "gone">();
+  roots = [WS, OTHER];
+  // homes are the workspaces of the sessions listed so far, by session: the
+  // core answers for one that's gone by its own workspace.
+  private homes = new Map<string, string>();
+  // failLists fails every read of the session list.
+  failLists = false;
   heldElsewhere: HeldTask[] | undefined = undefined;
   // broken are the sessions whose conversation can't be read.
   broken = new Set<string>();
@@ -78,17 +85,22 @@ class Core {
     return body;
   }
 
-  private list(): TaskList {
-    const problems = [WS, OTHER].flatMap((subject) => {
-      const s = this.state.get(subject);
-      return s === undefined || s === "gone" ? [] : [{ subject, error: WORDS[s] }];
+  private unread(): [string, Unread][] {
+    return this.roots.flatMap((root) => {
+      const s = this.state.get(root);
+      return s === undefined || s === "gone" ? [] : [[root, s] as [string, Unread]];
     });
+  }
+
+  private list(): TaskList {
+    const problems = this.unread().map(([subject, s]) => ({ subject, error: WORDS[s] }));
     const tasks = this.tasks.filter((t) => !this.state.has(t.workspace_root));
+    tasks.forEach((t) => this.homes.set(t.id, t.workspace_root));
     return { schema: "bunki.task-list/v1", mode: "listing", problems, tasks, ...(this.heldElsewhere === undefined ? {} : { held_elsewhere: this.heldElsewhere }) };
   }
 
   private workspaces(): Workspaces {
-    const rows = [WS, OTHER]
+    const rows = this.roots
       .filter((root) => !this.state.has(root) || this.state.get(root) === "sessions-unreadable")
       .map((root) => ({ name: root.slice("/work/".length), root, skills: true }));
     return rows.length === 0
@@ -100,11 +112,15 @@ class Core {
     const url = new URL(String(input), "http://bunki");
     const read = /^\/api\/tasks\/([ab])\/conversation$/.exec(url.pathname)?.[1];
     if (read !== undefined) {
-      const at = this.state.get(this.tasks.find((t) => t.id === read)?.workspace_root ?? "");
-      if (at === "gone") {
-        return reply(404, {});
+      // As bunki-core answers for a session its listing lacks: 503 while the
+      // session's own workspace can't be read, or, for one it never listed,
+      // while any can't.
+      if (!this.tasks.some((t) => t.id === read && !this.state.has(t.workspace_root))) {
+        const home = this.homes.get(read);
+        const may = this.unread().some(([root]) => home === undefined || root === home);
+        return may ? reply(503, { reason: "sessions-unreadable" }) : reply(404, {});
       }
-      if (at !== undefined || this.broken.has(read)) {
+      if (this.broken.has(read)) {
         return reply(503, { reason: "sessions-unreadable" });
       }
       const items = [{ id: "i1", kind: "prompt", time: "2026-12-01T10:00:00Z", text: SAID }];
@@ -112,7 +128,7 @@ class Core {
     }
     switch (url.pathname) {
       case "/api/tasks":
-        return this.answer("/api/tasks", reply(200, this.list()));
+        return this.answer("/api/tasks", this.failLists ? reply(500, {}) : reply(200, this.list()));
       case "/api/workspaces":
         if (this.failWorkspaces > 0) {
           this.failWorkspaces--;
@@ -199,6 +215,23 @@ function box(root: FakeElement): FakeElement {
   const el = elements(root).find((e) => e.getAttribute("id") === "message-text");
   assert.ok(el, "the message box is there");
   return el;
+}
+
+function button(root: FakeElement, text: string): FakeElement | undefined {
+  return elements(root).find((e) => e.localName === "button" && e.textContent === text);
+}
+
+function workspaceSelect(root: FakeElement): FakeElement {
+  const el = elements(root).find((e) => e.getAttribute("id") === "new-task-workspace");
+  assert.ok(el, "the form's list of workspaces is there");
+  return el;
+}
+
+async function pick(root: FakeElement, workspace: string): Promise<void> {
+  const select = workspaceSelect(root);
+  Reflect.set(select, "value", workspace);
+  await dispatch(select, new FakeEvent("change"));
+  Reflect.deleteProperty(select, "value");
 }
 
 function notCalledGone(root: FakeElement, when: string): void {
@@ -290,6 +323,137 @@ test("a workspace unread elsewhere doesn't hide that a conversation read failed"
       assert.ok(page.textContent.includes(NOT_RESPONDING), `window on ${root}: ${page.textContent}`);
     });
   }
+});
+
+test("a removed session's conversation stays no longer listed while another workspace can't be read", async (t) => {
+  const core = new Core();
+  await withPage(t, core, WS, async (root) => {
+    await open(root, "a");
+    core.tasks = core.tasks.filter((s) => s.id !== "a");
+    core.state.set(OTHER, "mid-refresh");
+    for (let i = 0; i < 2; i++) {
+      await poll(t);
+      assert.ok(said(root, "conversation")?.includes("no longer listed"), root.textContent);
+      assert.ok(!root.textContent.includes(NOT_RESPONDING), root.textContent);
+    }
+  });
+});
+
+test("a workspace picked in the open form stays when a read brings the window's own back", async (t) => {
+  const core = new Core();
+  core.roots = [WS, OTHER, THIRD];
+  core.state.set(WS, "mid-refresh");
+  await withPage(t, core, WS, async (root) => {
+    await dispatch(button(root, "New session"), new FakeEvent("click"));
+    assert.equal(selectedValue(workspaceSelect(root)), OTHER, "the first one listed");
+    await pick(root, THIRD);
+    core.state.delete(WS);
+    for (let i = 0; i < 2; i++) {
+      await poll(t);
+      assert.equal(selectedValue(workspaceSelect(root)), THIRD);
+    }
+    assert.equal(workspaceSelect(root).options.length, 3, "the workspaces were read again");
+    // Nor does closing the form and opening it again undo the pick.
+    await dispatch(byClass(root, "wordmark")[0], new FakeEvent("click"));
+    await poll(t);
+    await dispatch(button(root, "New session"), new FakeEvent("click"));
+    assert.equal(selectedValue(workspaceSelect(root)), THIRD);
+  });
+});
+
+test("a picked workspace that a new read of the workspaces lacks is still the one the form shows", async (t) => {
+  const core = new Core();
+  core.roots = [WS, OTHER, THIRD];
+  core.state.set(WS, "mid-refresh");
+  await withPage(t, core, WS, async (root) => {
+    await dispatch(button(root, "New session"), new FakeEvent("click"));
+    await pick(root, THIRD);
+    core.state.delete(WS);
+    core.state.set(THIRD, "root-unreadable");
+    const reads = core.reads["/api/workspaces"];
+    await poll(t);
+    await poll(t);
+    assert.ok(core.reads["/api/workspaces"] > reads, "the workspaces were read again");
+    const select = workspaceSelect(root);
+    assert.equal(selectedValue(select), THIRD);
+    assert.deepEqual(
+      elements(select).filter((e) => e.localName === "option").map((e) => e.textContent),
+      [`third (${THIRD}) - not in niwa's list now`, `ws (${WS})`, `other (${OTHER})`],
+    );
+    assert.equal(byClass(root, "no-skills").length, 0, "the form says nothing of what an unlisted workspace enables");
+    core.state.delete(THIRD);
+    await poll(t);
+    await poll(t);
+    assert.equal(selectedValue(workspaceSelect(root)), THIRD);
+  });
+});
+
+test("a form nobody picked in keeps its workspace while it's open, and opens on the window's the next time", async (t) => {
+  const core = new Core();
+  core.state.set(WS, "mid-refresh");
+  await withPage(t, core, WS, async (root) => {
+    await dispatch(button(root, "New session"), new FakeEvent("click"));
+    core.state.delete(WS);
+    await poll(t);
+    await poll(t);
+    assert.equal(selectedValue(workspaceSelect(root)), OTHER);
+    await dispatch(byClass(root, "wordmark")[0], new FakeEvent("click"));
+    await dispatch(button(root, "New session"), new FakeEvent("click"));
+    assert.equal(selectedValue(workspaceSelect(root)), WS);
+  });
+});
+
+test("a form opened before the workspaces came still starts in the window's", async (t) => {
+  const core = new Core();
+  const release = core.hold("/api/workspaces");
+  await withPage(t, core, OTHER, async (root) => {
+    await dispatch(button(root, "New session"), new FakeEvent("click"));
+    await release();
+    assert.equal(selectedValue(workspaceSelect(root)), OTHER);
+  });
+});
+
+test("with no workspace listed and a session list that keeps failing, the chooser doesn't say it's reading for good", async (t) => {
+  const core = new Core();
+  core.state.set(WS, "gone");
+  core.state.set(OTHER, "gone");
+  core.failLists = true;
+  await withPage(t, core, null, async (root) => {
+    for (let i = 0; i < 2; i++) {
+      assert.ok(said(root, "chooser")?.includes(UNREAD_WORKSPACES), said(root, "chooser"));
+      await poll(t);
+    }
+    core.failLists = false;
+    await poll(t);
+    assert.ok(said(root, "chooser")?.includes(NO_WORKSPACES), said(root, "chooser"));
+  });
+});
+
+test("focus goes to the main area when the chooser takes the view's place, and when a pick ends it", async (t) => {
+  const core = new Core();
+  core.state.set(WS, "mid-refresh");
+  await withPage(t, core, WS, async (root) => {
+    let focused = 0;
+    Reflect.set(byClass(root, "main")[0] ?? {}, "focus", () => focused++);
+    core.state.set(WS, "gone");
+    await poll(t);
+    await poll(t);
+    assert.equal(byClass(root, "chooser").length, 1, root.textContent);
+    assert.equal(focused, 1, "after the chooser came");
+    await dispatch(byClass(root, "chooser-choice")[0], new FakeEvent("click"));
+    assert.equal(byClass(root, "chooser").length, 0);
+    assert.equal(focused, 2, "after the pick");
+  });
+});
+
+test("the line for a workspace that dropped out is said to a screen reader", async (t) => {
+  const core = new Core();
+  await withPage(t, core, WS, async (root) => {
+    core.state.set(WS, "mid-refresh");
+    await poll(t);
+    const line = byClass(root, "problem").find((e) => e.textContent.includes(WS));
+    assert.equal(line?.getAttribute("role"), "status");
+  });
 });
 
 for (const late of ["/api/tasks", "/api/workspaces"] as const) {

@@ -179,7 +179,10 @@ read the window says so instead of showing an empty list.
   items across all trees. With no items and every tree's read answered, the
   band shows no count and says that nothing waits: "Nothing in this workspace
   is waiting on you on this computer." in a window with a workspace, and
-  "Nothing on this computer is waiting on you." in one without.
+  "Nothing on this computer is waiting on you." on a page with no window
+  workspace. A window that has yet to choose a workspace, or whose workspace
+  niwa no longer lists, shows no count and says "Choose a workspace to see
+  what's waiting on you."
 - **R10. Turn ended.** A session at its turn adds no item and nothing to the
   count. Below the trees with items, the band shows the heading "Turn ended"
   followed by each top session at its turn that has no item, newest first,
