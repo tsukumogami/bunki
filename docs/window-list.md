@@ -88,7 +88,7 @@ bunki started.
 - test: `desktop/test/toolcheck.test.mjs` "the setup line names each failing item by one of the six item ids, none twice, inside bunki-core's limits" 8a1881747fae
 - test: `core/cmd/bunki-core/setup_test.go` "TestSetupSecondLineTurnsARefusedStartIntoAnAcceptedOne" 0ddffdf93bb7
 - test: `core/internal/appenv/appenv_test.go` "TestResolveKeepsOnlyExistingDirectories" 6461f866cfcb
-- test: `ui/test/handedon.test.tsx` "a page opened with no start code asks the app for one check as it opens, and one opened with the code asks for none" ac05e8010dfe
+- test: `ui/test/handedon.test.tsx` "a page opened with no start code asks the app for one check as it opens, and one opened with the code asks for none" ba542a576cf7
 
 ### told-to-sign-in
 
@@ -106,7 +106,7 @@ page was opened with no longer works, the window says what happened in place of 
 list. Opened while the bunki closed just before is still cleaning up, it says that, and to try
 again in a few seconds.
 
-- test: `ui/test/session.test.tsx` "page: a spent code with no working credential says the link was used" d5db4e970b20
+- test: `ui/test/session.test.tsx` "page: a spent code with no working credential says the link was used" 3fec81f33a7c
 - test: `desktop/test/installed.test.mjs` "a bunki-core that exits 3 shows the stopped-core page with the status and its last error line as text" 3066d85e7dc0
 - test: `desktop/test/installed.test.mjs` "a bunki-core killed while the task list shows is replaced by the stopped-core page" b150d63c2b3d
 - test: `desktop/test/installed.test.mjs` "with port 7471 taken, the app says the port is busy and leaves nothing running" f78bb86dd5a8
@@ -153,7 +153,7 @@ one.
 Open more windows, each on a workspace of its own and naming it. After quitting with several
 open, the ones showing a workspace come back at the next start, up to 20.
 
-- test: `desktop/test/installed.test.mjs` "two windows on two workspaces each list their own sessions, a quit reopens both, and only bunki-core's page opens a window" 1721fac1c5b5
+- test: `desktop/test/installed.test.mjs` "two windows on two workspaces each list their own sessions, a quit reopens both, and only bunki-core's page opens a window" 14aeef04a16d
 - test: `desktop/test/windows.test.mjs` "a record keeps each open root once and at most 20" bdee60afdc3d
 - test: `ui/test/window.test.tsx` "New window asks for another window on the chooser" 99f892e7a774
 - test: `ui/test/window.test.tsx` "a window lists only its own workspace's sessions and names the workspace" ddd833d85eeb
@@ -627,7 +627,7 @@ that couldn't go to it shows under the session list, with why and its text, unti
 - test: `core/internal/api/held_test.go` "TestASendCutShortIsKeptWhateverItsLength" e5d653a7a68d
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldMessageReturned" e4e2c1408ab0
 - test: `core/internal/api/held_test.go` "TestGoneSessionsHeldMessageIsHeldElsewhere" 33db9417cc90
-- test: `ui/test/session.test.tsx` "sendMessage reads refusals, unreadable answers and a refused credential" 7c61ca0cc07b
+- test: `ui/test/session.test.tsx` "sendMessage reads refusals, unreadable answers and a refused credential" 21fc30f5a780
 - test: `ui/test/session.test.tsx` "a delivery clears the box and shows the text as sent; other answers keep it" b224467b367c
 - test: `ui/test/session.test.tsx` "notices show the sentence and niwa's detail as text" 394e4665f010
 - test: `ui/test/refusal.test.tsx` "after a refused send, the refusal sentence shows once, with niwa's detail, when the list then marks the session gone" 6606564ebbea
@@ -849,7 +849,7 @@ window.
 
 - test: `ui/test/window.test.tsx` "a start into another workspace opens the session in that workspace's window, with the Started notice" f376bcd52cca
 - test: `ui/test/window.test.tsx` "a window that opens for a start in its workspace opens the session, with the Started notice" 70e7e545597e
-- test: `desktop/test/installed.test.mjs` "two windows on two workspaces each list their own sessions, a quit reopens both, and only bunki-core's page opens a window" 1721fac1c5b5
+- test: `desktop/test/installed.test.mjs` "two windows on two workspaces each list their own sessions, a quit reopens both, and only bunki-core's page opens a window" 14aeef04a16d
 
 ### make-a-workspace
 

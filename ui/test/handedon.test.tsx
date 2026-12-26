@@ -227,7 +227,7 @@ test("a page opened with no start code asks the app for one check as it opens, a
       githubSignIn: async () => "signed-in",
     };
     let stored: string | null = code === null ? "cred" : null;
-    const store: CredentialStore = { get: () => stored, set: (c) => (stored = c), clear: () => (stored = null) };
+    const store: CredentialStore = { get: () => stored, set: (c) => (stored = c) };
     const core = new FakeCore();
     t.mock.timers.reset();
     await mounted(t, <Start fetchFn={withNeeds(core.fetch)} store={store} code={code} bridge={bridge} />, async (root) => {
