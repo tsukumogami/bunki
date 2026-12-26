@@ -645,7 +645,8 @@ then, and while a message is on its way its text can't be sent a second time.
 Remove a session from the window after confirming it, or change your mind and keep it; a double
 click on either choice does no more than one click. When the removal is refused, the window says why
 and the session stays. Known fault: niwa 0.59.1 and later refuse a removal that comes from the
-opened app, and nothing is deleted (tsukumogami/niwa#1947).
+opened app, and nothing is deleted (tsukumogami/niwa#1947). No test here shows the real niwa removing
+a session; the `removal` line of `docs/window-hand-run.md` says how that went at the last hand run.
 
 - test: `core/internal/api/remove_test.go` "TestRemoveAnswers" 7a41b81ce075
 - test: `ui/test/remove.test.tsx` "a listed ${mark} session's header offers Remove session, and the confirmation names it" c90bdb96b735

@@ -533,7 +533,8 @@ the start. A session whose tool is refused is told not to try again and to reply
 After them the tool removes the session, whatever they gave. That isn't a step: "Removal" below
 says what it does and what the record says of it. `remove-a-session` rests on tests alone. Tests
 against the stand-in niwa cover bunki's own removal, and that bunki drops a session niwa no longer
-lists.
+lists. No test shows the real niwa removing a session; the entry says so, and the record's `removal`
+line says how that went at the last hand run.
 
 Two entries promise less than their names suggest, and their `hand:` lines say so. Step 1 calls
 niwa directly, as the session that runs the tool. It shows that niwa's own command still starts

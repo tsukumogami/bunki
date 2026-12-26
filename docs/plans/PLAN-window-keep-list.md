@@ -314,7 +314,7 @@ real run is step 5's.
       Each has a test, and each message says what to put right.
 - [ ] It starts its own bunki-core on a free port, with a new data folder of mode 0700 and
       `--exit-with-stdin`. It never calls `/api/presence` and never connects to port 7471.
-- [ ] It starts one session, named `hand-run-` and eight random hexadecimal digits. A test
+- [ ] It starts one session, named `bunki-release-check-` and eight random hexadecimal digits. A test
       runs bunki's own start and the command's against the stand-in niwa, compares the
       arguments, the environment and the environment document, and allows one difference by
       name in the arguments, `--model opus`, and one in niwa's environment, `NIWA_CALLER_KEY`.
@@ -324,7 +324,7 @@ real run is step 5's.
       one. An entry two steps cover passes only when both do.
 - [ ] Each step does and passes on what its entry's `hand:` line says. Where the design's
       table and the line differ, the line is corrected here or the summary says why not.
-- [ ] niwa lists a session under a slug of the name it's given, `hand_run_<digits>-` and a
+- [ ] niwa lists a session under a slug of the name it's given, `bunki_release_check_<digits>-` and a
       suffix of its own. The first step compares that form, not the name as typed.
 - [ ] `follow-workflow-steps` needs koto to know the session, which its start hook sees to.
       Without that, koto's answers read as unreadable, and the step fails and says koto
