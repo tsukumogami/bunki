@@ -33,6 +33,10 @@ type Call struct {
 	// from another of its tool.
 	Unsure bool
 
+	// Offset is where the call's line starts in the record, for one with a
+	// Burst.
+	Offset int64
+
 	// use is the call's own id, which its result names.
 	use string
 }

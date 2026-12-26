@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/appenv"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/hookclient"
@@ -35,6 +36,7 @@ type lineSession struct {
 	record  string
 	sock    string
 	table   *permreq.Table
+	srv     *api.Server
 	handler http.Handler
 	cred    string
 }
@@ -83,7 +85,8 @@ func newLineSession(t *testing.T, fake string) *lineSession {
 		cancel()
 		<-done
 	})
-	return &lineSession{t: t, record: e.writeRecord(t, nil), sock: sock, table: table, handler: srv.Handler(), cred: cred}
+	t.Cleanup(runWatch(srv))
+	return &lineSession{t: t, record: e.writeRecord(t, nil), sock: sock, table: table, srv: srv, handler: srv.Handler(), cred: cred}
 }
 
 // stamp is the time now as the harness writes it, to the millisecond. It
@@ -187,6 +190,7 @@ func (s *lineSession) read(query string) pagedata.Conversation {
 		}
 		seen[it.ID] = true
 	}
+	sameInStore(s.t, s.srv, s.handler, s.cred, doc)
 	return doc
 }
 

@@ -126,7 +126,7 @@ func (l *Loop) followNeeds(parents map[string]string) {
 	for _, t := range l.known.tasks {
 		e := t.Entry
 		at[e.ID] = t
-		if k.spaces[e.WorkspaceRoot] != nil {
+		if l.opens.spaces[e.WorkspaceRoot] != nil {
 			listed[e.WorkspaceRoot] = append(listed[e.WorkspaceRoot], lineage.Member{
 				ID: e.ID, Parent: parents[e.ID], Created: e.Created, Gone: l.statuses[e.ID].mark.Mark == pagedata.MarkGone,
 			})
@@ -165,7 +165,7 @@ func (l *Loop) followNeeds(parents map[string]string) {
 				has = newNeedTree(t, k.moves)
 				n.trees[tree.Top] = has
 			}
-			shown := k.spaces[root].windows > 0
+			shown := l.opens.spaces[root].counts
 			switch {
 			case !shown:
 				n.withdraw(k, has)
@@ -288,6 +288,17 @@ func (n *needsState) withdraw(k *kotoState, t *needTree) {
 		t.credit++
 		t.answered()
 		n.returned(k, n.since)
+	}
+}
+
+// passNeeds has the trees that no window shows but whose answers are kept wait for
+// the next cycle, so that a feed that finds those answers sets off no read by
+// coming. A stop in the meantime still brings one. The Loop's lock is held.
+func (l *Loop) passNeeds(now time.Time) {
+	for _, t := range l.koto.needs.trees {
+		if !t.shown && t.number > 0 {
+			t.credit, t.last = min(t.credit, 0), now
+		}
 	}
 }
 

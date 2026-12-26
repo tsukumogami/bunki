@@ -415,3 +415,179 @@ func TestRaisersLeaveSlotsForStops(t *testing.T) {
 	c.goes(15 * time.Second)
 	c.wantRaiser("35 seconds after the window left", "d-a", "report-check0", "none")
 }
+
+// A look at the harness's folder that fails leaves the answer of who raised a need
+// where it is, and no read of it starts until a look says how the session is. A sign
+// in the meantime has it read once then.
+func TestAFailedLookKeepsARaiser(t *testing.T) {
+	const name = "anchor-s-b"
+	for _, row := range []struct {
+		name    string
+		sign    func(c *needing)
+		more    int
+		refresh bool
+	}{
+		{name: "nothing else"},
+		{name: "its log moves", sign: func(c *needing) { c.file(logOf(name), "moved") }, more: 1},
+		{name: "Refresh, with a read that failed", refresh: true, more: 1},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			c := newNeeding(t, "/ws:a", "/ws:b")
+			c.tell("s-a", asks(need(name, 1, "one", 0)))
+			want := "1"
+			c.koto.set(func() { c.koto.wait[name] = waiting("report-check") })
+			if row.refresh {
+				want = pagedata.WaitUnreadable
+				c.fails(waitRead, name)
+			}
+			c.file(logOf(name), "written")
+			c.working("/ws", "s-a", "s-b")
+			c.goes(3 * time.Minute)
+			c.wantRaiser("at first", "d-a", name, want)
+			reads := c.reads(waitRead, name)
+			mend := c.failLook()
+			c.goes(2 * time.Second)
+			c.wantMark("with looks that fail", "d-b", pagedata.MarkUnknown)
+			if row.sign != nil {
+				row.sign(c)
+			}
+			if row.refresh {
+				c.Refresh("/ws", "")
+			}
+			for range 10 {
+				c.goes(time.Second)
+				c.wantRaiser("with looks that fail", "d-a", name, want)
+				c.wantByName("with looks that fail", name, reads)
+			}
+			mend()
+			c.goes(4 * time.Second)
+			c.wantMark("once a look is good again", "d-b", pagedata.MarkWorking)
+			if row.sign != nil {
+				want = "2"
+			}
+			c.wantRaiser("once a look is good again", "d-a", name, want)
+			c.wantByName("once a look is good again", name, reads+row.more)
+		})
+	}
+
+	t.Run("a retry that falls due", func(t *testing.T) {
+		c := newNeeding(t, "/ws:a", "/ws:b")
+		c.tell("s-a", asks(need(name, 1, "one", 0)))
+		c.fails(waitRead, name)
+		c.working("/ws", "s-a", "s-b")
+		c.goes(2 * time.Second)
+		c.wantRaiser("at first", "d-a", name, pagedata.WaitUnreadable)
+		mend := c.failLook()
+		c.goes(2 * time.Second)
+		reads := c.reads(waitRead, name)
+		c.goes(time.Minute)
+		c.wantByName("with looks that fail", name, reads)
+		mend()
+		c.goes(2 * time.Second)
+		c.wantByName("once a look is good again", name, reads+1)
+	})
+
+	t.Run("a read under way", func(t *testing.T) {
+		c := newNeeding(t, "/ws:a", "/ws:b")
+		c.tell("s-a", asks(need(name, 1, "one", 0)))
+		c.koto.set(func() { c.koto.wait[name] = waiting("report-check") })
+		c.file(logOf(name), "written")
+		release := c.koto.hold(waitRead)
+		c.working("/ws", "s-a", "s-b")
+		c.stepWith("koto", 3*time.Second)
+		c.wantByName("with its read under way", name, 1)
+		mend := c.failLook()
+		c.stepWith("koto", 2*time.Second)
+		c.file(logOf(name), "moved")
+		c.stepWith("koto", 2*time.Second)
+		release()
+		c.goes(3 * time.Second)
+		c.wantRaiser("with looks that fail", "d-a", name, "1")
+		c.wantByName("with looks that fail", name, 1)
+		mend()
+		c.goes(3 * time.Second)
+		c.wantByName("once a look is good again, after a sign", name, 2)
+	})
+
+	t.Run("one that wasn't there", func(t *testing.T) {
+		c := newNeeding(t, "/ws:a", "/ws:b")
+		c.tell("s-a", asks())
+		c.working("/ws", "s-a", "s-b")
+		c.goes(2 * time.Second)
+		mend := c.failLook()
+		c.goes(2 * time.Second)
+		c.tell("s-a", asks(need(name, 1, "one", 0)))
+		c.goes(20 * time.Second)
+		c.wantNeeds("with looks that fail", "d-a", "ok: one")
+		c.wantRaiser("with looks that fail", "d-a", name, "none")
+		c.wantByName("with looks that fail", name, 0)
+		mend()
+		c.goes(3 * time.Second)
+		c.wantByName("once a look is good again", name, 1)
+	})
+}
+
+// What a look finds after some that failed counts at once: a raiser that isn't
+// running any more loses its entry, and so does one whose need went meanwhile.
+func TestARaiserGoesAfterAFailedLook(t *testing.T) {
+	const name = "anchor-s-b"
+	for _, row := range []struct {
+		name string
+		goes func(c *needing, mend func())
+	}{
+		{"not running", func(c *needing, mend func()) {
+			if err := os.Remove(filepath.Join(c.HarnessHome, "sessions", "2.json")); err != nil {
+				c.t.Fatal(err)
+			}
+			mend()
+		}},
+		{"its need went", func(c *needing, _ func()) { c.tell("s-a", asks()) }},
+		{"no window for 30 seconds", func(c *needing, _ func()) { c.shows(); c.goes(lingers) }},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			c := newNeeding(t, "/ws:a", "/ws:b")
+			c.tell("s-a", asks(need(name, 1, "one", 0)))
+			c.koto.set(func() { c.koto.wait[name] = waiting("report-check") })
+			c.working("/ws", "s-a", "s-b")
+			c.goes(3 * time.Second)
+			mend := c.failLook()
+			c.goes(2 * time.Second)
+			c.wantRaiser("with looks that fail", "d-a", name, "1")
+			row.goes(c, mend)
+			c.goes(8 * time.Second)
+			c.wantRaiser("in the end", "d-a", name, "none")
+			c.wantByName("in the end", name, 1)
+		})
+	}
+}
+
+// Another koto on the search path has a raiser's failed wait tried again at once,
+// with no other read failing, and leaves one that was read.
+func TestAnotherKotoRetriesARaiser(t *testing.T) {
+	c := newNeeding(t, "/ws:a")
+	bin := t.TempDir()
+	c.Loop.koto.Search = []string{bin}
+	install := func(text string) {
+		file(t, filepath.Join(bin, "koto"), text, c.now())
+		if err := os.Chmod(filepath.Join(bin, "koto"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install("broken")
+	c.tell("s-a", asks(need("broken-check", 1, "one", 0), need("well-check", 2, "two", 0)))
+	c.fails(waitRead, "broken-check")
+	c.koto.set(func() { c.koto.wait["well-check"] = waiting("well-check") })
+	c.working("/ws", "s-a")
+	c.goes(3 * time.Minute) // The next try is over 2 minutes away.
+	c.wantRaiser("with the broken koto", "d-a", "broken-check", pagedata.WaitUnreadable)
+	tried := c.reads(waitRead, "broken-check")
+	c.goes(30 * time.Second)
+	c.wantByName("between two tries", "broken-check", tried)
+
+	c.koto.set(func() { c.koto.wait["broken-check"] = waiting("broken-check") })
+	install("mended")
+	c.goes(3 * time.Second)
+	c.wantRaiser("with a mended koto", "d-a", "broken-check", fmt.Sprint(tried+1))
+	c.wantByName("with a mended koto", "broken-check", tried+1)
+	c.wantByName("with a mended koto", "well-check", 1)
+}

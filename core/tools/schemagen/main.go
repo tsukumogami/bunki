@@ -1,8 +1,8 @@
 // Command schemagen writes the JSON Schemas of the documents bunki-core
 // serves, schema/bunki.task-list.v1.json, schema/bunki.conversation.v1.json,
 // schema/bunki.lineage.v1.json, schema/bunki.steps.v1.json,
-// schema/bunki.needs.v1.json, schema/bunki.wait.v1.json and
-// schema/bunki.mode.v1.json, from the Go
+// schema/bunki.needs.v1.json, schema/bunki.wait.v1.json,
+// schema/bunki.mode.v1.json and schema/bunki.feed.v1.json, from the Go
 // types bunki-core encodes them with, so the committed schemas can't drift
 // from what the core serves.
 //
@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
 	"sort"
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
@@ -32,11 +34,13 @@ import (
 const idBase = "https://github.com/tsukumogami/bunki/"
 
 // Document is one schema schemagen writes: where it lives from the
-// repository root, its title, and the Go type it describes.
+// repository root, its title, and the Go type it describes, or what describes
+// it when one type doesn't.
 type Document struct {
-	Path  string
-	Title string
-	Type  reflect.Type
+	Path     string
+	Title    string
+	Type     reflect.Type
+	Describe func() (map[string]any, error)
 }
 
 // Documents are the schemas schemagen writes, one per served document.
@@ -48,6 +52,7 @@ var Documents = []Document{
 	{Path: "schema/bunki.needs.v1.json", Title: pagedata.NeedsSchema, Type: reflect.TypeOf(pagedata.Needs{})},
 	{Path: "schema/bunki.wait.v1.json", Title: pagedata.WaitSchema, Type: reflect.TypeOf(pagedata.WaitDoc{})},
 	{Path: "schema/bunki.mode.v1.json", Title: pagedata.ModeSchema, Type: reflect.TypeOf(pagedata.ModeDoc{})},
+	{Path: "schema/bunki.feed.v1.json", Title: feedSchema, Describe: feedLine},
 }
 
 func main() {
@@ -85,7 +90,8 @@ func main() {
 }
 
 // overrides replace the generated schema of a field, keyed by
-// "<Go type name>.<json name>", where the Go type alone doesn't say enough.
+// "<Go type name>.<json name>", where the Go type alone doesn't say enough. The
+// name of a type of package store comes after "store." (see typeName).
 var overrides = map[string]map[string]any{
 	"TaskList.schema":         {"const": pagedata.TaskListSchema, "type": "string"},
 	"TaskList.mode":           {"enum": []string{string(tasks.ModeListing), string(tasks.ModeRecords)}, "type": "string"},
@@ -168,7 +174,11 @@ var timePtr = reflect.TypeOf((*time.Time)(nil))
 // Generate returns d's schema text, indented by two spaces and ending in a
 // newline. Keys come out sorted, so the text is stable.
 func Generate(d Document) ([]byte, error) {
-	s, err := object(d.Type)
+	describe := d.Describe
+	if describe == nil {
+		describe = func() (map[string]any, error) { return object(d.Type) }
+	}
+	s, err := describe()
 	if err != nil {
 		return nil, err
 	}
@@ -182,8 +192,24 @@ func Generate(d Document) ([]byte, error) {
 	return append(out, '\n'), nil
 }
 
+// typeName is a type's name in overrides, nullable and extras. Some types of
+// package store have the name of one of pagedata's.
+func typeName(t reflect.Type) string {
+	if t.PkgPath() == reflect.TypeOf(store.Line{}).PkgPath() {
+		return "store." + t.Name()
+	}
+	return t.Name()
+}
+
+// jsonName is the name a field is encoded under.
+func jsonName(f reflect.StructField) string {
+	name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+	return name
+}
+
 // object describes a struct: every field is required unless it's omitempty,
-// and no other property is allowed.
+// and no other property is allowed. An embedded struct's fields count as the
+// struct's own, as encoding/json writes them.
 func object(t reflect.Type) (map[string]any, error) {
 	props := map[string]any{}
 	required := []string{}
@@ -193,20 +219,29 @@ func object(t reflect.Type) (map[string]any, error) {
 		if name == "-" || !f.IsExported() {
 			continue
 		}
-		if name == "" {
-			return nil, fmt.Errorf("%s.%s has no json name", t.Name(), f.Name)
+		if f.Anonymous && name == "" {
+			in, err := object(f.Type)
+			if err != nil {
+				return nil, err
+			}
+			maps.Copy(props, in["properties"].(map[string]any))
+			required = append(required, in["required"].([]string)...)
+			continue
 		}
-		if s, ok := overrides[t.Name()+"."+name]; ok {
+		if name == "" {
+			return nil, fmt.Errorf("%s.%s has no json name", typeName(t), f.Name)
+		}
+		if s, ok := overrides[typeName(t)+"."+name]; ok {
 			props[name] = s
 		} else {
 			s, err := value(f.Type)
 			if err != nil {
-				return nil, fmt.Errorf("%s.%s: %w", t.Name(), f.Name, err)
+				return nil, fmt.Errorf("%s.%s: %w", typeName(t), f.Name, err)
 			}
-			for k, v := range extras[t.Name()+"."+name] {
+			for k, v := range extras[typeName(t)+"."+name] {
 				s[k] = v
 			}
-			if nullable[t.Name()+"."+name] {
+			if nullable[typeName(t)+"."+name] {
 				s["type"] = []any{s["type"], "null"}
 			}
 			props[name] = s
@@ -233,7 +268,7 @@ func value(t reflect.Type) (map[string]any, error) {
 		return map[string]any{"type": "string"}, nil
 	case reflect.Bool:
 		return map[string]any{"type": "boolean"}, nil
-	case reflect.Int:
+	case reflect.Int, reflect.Int64:
 		return map[string]any{"type": "integer"}, nil
 	case reflect.Pointer:
 		// Apart from the task's creation time above and the nullable

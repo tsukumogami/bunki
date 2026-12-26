@@ -40,7 +40,7 @@ func (l *Loop) followSteps() {
 	stands := map[string]bool{}
 	for _, t := range l.known.tasks {
 		id := t.Entry.ID
-		open := k.open[id]
+		open := l.opens.open[id]
 		if open == nil {
 			continue
 		}
@@ -48,11 +48,22 @@ func (l *Loop) followSteps() {
 		if s := k.steps[id]; s == nil || s.path != t.Session.InstancePath {
 			k.steps[id] = &stepsOf{path: t.Session.InstancePath}
 		}
-		k.steps[id].shown = open.windows > 0
+		k.steps[id].shown = open.counts
 	}
 	for id := range k.steps {
 		if !stands[id] {
 			delete(k.steps, id)
+		}
+	}
+}
+
+// passSteps lets the turns go by that came while no window had a session open whose
+// answer is kept, so that a feed that finds that answer sets off no read by coming:
+// the next turn does. The Loop's lock is held.
+func (l *Loop) passSteps(now time.Time) {
+	for _, s := range l.koto.steps {
+		if !s.shown && !s.out && s.answered {
+			s.began = s.began.Add(now.Sub(s.began).Truncate(stepsCycle))
 		}
 	}
 }

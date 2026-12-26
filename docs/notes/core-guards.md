@@ -183,3 +183,40 @@ violations, so a guard that stops catching things fails CI too.
 Every `/api/` request but the start-code exchange needs the per-start credential
 in `X-Bunki-Credential`, and requests that change something need the page's
 exact Origin; `core/internal/guard` holds those rules.
+
+## The feed
+
+`core/internal/api/feed.go` tells a page of changes over one answer that doesn't
+end. What the page says its windows show decides what the watch loop reads
+(`core/internal/watch/open.go`).
+
+- `POST /api/feed` with `{"windows": [{"workspace", "open", "start", "record",
+  "silent"}]}` answers one JSON document a line: a hello with the feed's id, a
+  commit of all the store holds of what the windows show, then a commit for each
+  change, and a beat every 5 seconds whatever else is sent. The lines' schema is
+  `schema/bunki.feed.v1.json`, and `TestFeedSchema` holds each kind to it.
+- `PUT /api/feed/{feed}/interest` takes the same body and answers 204, or 404 once
+  the feed has ended.
+- `POST /api/refresh` with `{"workspace", "open"}`, `open` optional, answers 204 at
+  once. What it finds comes over the feeds.
+- A refused credential is 403 with `credential-refused` before anything else is
+  looked at. A 33rd feed gets 503, over 64 KiB 413, over 20 windows or a body that
+  can't be read 400.
+- The feed's id is random and lets nobody in. Keep the credential, and an error
+  that could hold what a session said, out of every line and log.
+- The server's limits on reading and writing are for whole requests, and a feed
+  lasts past both. net/http lifts the limit on reading once the request's body has
+  been read to its end, and from then on notices a page that goes away. The feed
+  sets a limit of its own on each write.
+- Each 64 KiB written has 5 seconds to be taken (`stallLimit`), so a slow reader
+  goes on and one that has stopped is dropped. That's noticed only once the
+  system's buffers are full. On a quiet feed it can take very long, and until then
+  the reader costs one of the 32 places, a goroutine, and the reads its windows
+  ask for. What ends it is a line that no longer fits (beats alone take a day or
+  more to get there), its connection closing, or bunki-core stopping.
+- No lock is held while a line is encoded or written, so no reader holds up
+  another, a send or an answer.
+- A feed ends as the run's context does: `context.AfterFunc` moves the write
+  deadline to now, or a stuck write would outlast `ShutdownLimit`. The handler
+  waits for an `AfterFunc` that has begun, since `http.ResponseController` mustn't
+  be used after the handler returned.

@@ -172,7 +172,13 @@ type stopping struct {
 
 func newStopping(t *testing.T, sessions ...string) *stopping {
 	t.Helper()
-	c := &stopping{marking: newMarking(t, sessions...), koto: &fakeKoto{
+	return asksKoto(t, newMarking(t, sessions...))
+}
+
+// asksKoto has the Loop of m also ask koto.
+func asksKoto(t *testing.T, m *marking) *stopping {
+	t.Helper()
+	c := &stopping{marking: m, koto: &fakeKoto{
 		wait: map[string]func(int) string{}, mode: map[string]func(int) string{}, waits: map[string]int{}, modes: map[string]int{},
 	}}
 	c.GlanceWait = patience // A slow machine isn't a folder that hangs.

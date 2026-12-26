@@ -178,6 +178,14 @@ succeeded. A message held as bunki-core stops joins the one handed back too,
 unless one is waiting or being sent, which it then joins, or the two would pass
 128 KiB, when it's refused.
 
+For `copy-left`, `copy-started` and `copy-kept` (`refusal.Unsure`) bunki can't
+tell whether the message arrived. niwa's detail for them tells a person to
+remove, stop or wake a session, which can be the one the message went to
+(tsukumogami/niwa#1929), so `refusal.Detail` leaves it out wherever a retask refusal is
+shown: `actResult` for a message sent now, `heldEntry` for a held one. The file
+under `held/` still holds it. A text handed back with one of these reasons, or
+with `unreadable`, keeps that reason when a later refusal's text joins it.
+
 What bounds the file is `held.Reserve`, which counts a direct send in before
 niwa is asked: at most 1 MiB (`MaxOnTheWay`) per session, and none while more
 than 128 KiB (`maxReturned`) is handed back, when nothing more is held either.
@@ -274,6 +282,76 @@ home view hold, saying "Reading needs..." with no count and no entry,
 until every listed root's lineage has answered once (`settled` in
 `arrange`) and every top session has had a needs answer, so the first
 count drawn is the one those reads leave.
+
+## Conversations in the store
+
+The watch loop keeps each open conversation in the store under `talk/<id>`, and
+a stopped session's closing message in its session's entry
+(`core/internal/watch/talk.go`). What's open comes from the feeds, for the koto
+reads too (`core/internal/watch/open.go`); with none no record is looked at.
+
+- A window counts until 30 seconds after its last answer (`silentFor`). The page
+  says how long one has been silent, and the loop counts on from there.
+- What an ended feed's windows had open counts for 15 seconds more (`endedFor`), so
+  a broken connection isn't taken for a person leaving. The workspaces they showed
+  stop counting at once.
+- What was read for a window is kept 30 seconds after it went (`lingers`), and a
+  conversation is read on meanwhile. A feed that comes inside them gets it in its
+  first commit, and nothing is run or read for that. A person who opens a closed
+  conversation again in the same page gets it read anew instead: what's kept can be
+  older than the record by a look and a read.
+- At most 32 conversations are open (`maxOpen`), first come first served. One
+  beyond them has an entry that says it's read when another is closed, and gets the
+  first place that's free. One that's only kept takes no place, and is kept only
+  while there's one left beside those that are open: with all 32 taken it goes at
+  once.
+- A closing message is read while a window shows the session's workspace or has the
+  session open, since a window may name an open session with another workspace, or
+  with none.
+
+`core/internal/conversation` puts a window's items and its permission lines
+together, for the route and the loop alike, so the two can't differ. The route
+keeps what only it does: saying that a conversation is on screen (`Viewed`), the
+card, the question and the notice. The loop must never call `Viewed`: no window
+has asked it for the card. `sameInStore` in `core/cmd/bunki-core` compares the
+two in every case the route's tests read.
+
+- An open conversation's record is looked at each tick. It's read when the look
+  differs from the one before the last read, in size, time or file, when the
+  session's permission lines did, when it's opened, or when a window asks for an
+  earlier start. One that's missing, can't be read or was given up on is also read
+  once a minute, and a start that's asked for doesn't hurry that. Don't compare the
+  record's time with when a read began: a line written just after can carry a time
+  from just before.
+- One goroutine takes a tick's looks at records in turn (`takeRound`). With one for
+  each, waking threads for 32 of them cost a third of what an idle bunki-core
+  takes. A round that isn't done by the next tick has a look that hangs or is slow.
+  That tick then gives each of its looks a goroutine of its own, those the round
+  didn't get to included, so looks that hang, however many, hold the others up for
+  a tick (250 milliseconds) at most. While a look is out, no other is sent to that
+  record, and from the tick after that one goroutine takes the rest again.
+- The loop and the route share two places for reads (`ConversationSlots`). The
+  route answers 503 when both are taken. The loop waits, closing messages behind
+  open conversations, and one closing message at a time. A route's read has no
+  time limit, so two that hang keep both places and the loop reads nothing.
+- A read that takes 10 seconds loses its place and counts for nothing once a
+  newer one has stood. Four can be out for one session, and then no more start.
+  Shutdown doesn't wait for them, since they run no program.
+- A conversation that has been open for 10 seconds with nothing read of it gets
+  an entry that says so, whatever it waits for: a look, a read, a place, or one
+  of its four reads to end.
+- `Talk.record` is another name when the file is another one, got shorter, or
+  nothing starts where the entry did. Starts in the old one then count for
+  nothing. A file written over in place that's no shorter and has a line at the
+  same place isn't noticed, nor is it by the polls (`pollCache`).
+- `TalkItem.at` is `pagedata.Item.Offset`, where the item's line starts, which the
+  page isn't sent. A `no_closing` item has the place of its turn's last line that
+  made anything, so a window that starts in that turn keeps it.
+- A closing message is read once per stop: while the mark is `your_turn` and the
+  record's `statusUpdatedAt` is the same, since a whole turn can pass between two
+  looks. When the record had no turn-end line, it's looked at once a second and
+  read again when it moved. The message is the last turn's own; a turn that ended
+  without one has none.
 
 ## How often niwa lists sessions
 

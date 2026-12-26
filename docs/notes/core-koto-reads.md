@@ -203,10 +203,11 @@ line; unreadable or a failed read is can't tell.
 ## Waits and modes in the watch loop
 
 `core/internal/watch/koto.go` reads the wait of each stopped session some window
-shows (`Loop.Show`), and its mode when the wait's answer leaves the stop's
-meaning to it: Your turn, `ok` and nothing armed. The answers go into the
-session's entry in the store. Nothing calls `Show` outside tests yet, so in the
-app the loop runs no koto and the routes above are all there is.
+shows, and its mode when the wait's answer leaves the stop's meaning to it: Your
+turn, `ok` and nothing armed. The answers go into the session's entry in the
+store. What windows show comes from the feeds (`Loop.SetFeed` in `open.go`). The
+page opens none yet, so in the app the loop runs no koto and the routes above are
+all there is.
 
 A read is run only on a sign that its answer may have changed. For a wait
 that's: a new stop, or one a window comes to show; the session's status record
@@ -258,13 +259,24 @@ of a path only in koto's own form (`waits.Answer.Session`).
 - Two of niwa's entries can name one session. A renewal is settled for each.
 - A failed read says `unreadable` at once and is tried again 5, 10, 30 and 60
   seconds after each failure in a row, then every 5 minutes until it succeeds
-  (`retries`). A sign starts it over from 5 seconds. What another read does
-  changes none of that: a good answer may be from before koto broke, so it can't
-  tell that koto is back. One lasting failure costs four reads in about two
-  minutes, then 12 an hour. `koto_failures_test.go` counts that.
+  (`retries`). A sign starts it over from 5 seconds. Opening the session doesn't:
+  it only puts a read that's due already before the others, or a page that connects
+  again and again would have koto tried each time. Refresh does start it over
+  (`reading.refresh`), and no second read runs beside one under way. What another
+  read does changes none of that: a good answer may be from before koto broke, so
+  it can't tell that koto is back. One lasting failure costs four reads in about
+  two minutes, then 12 an hour. `koto_failures_test.go` counts that.
 - An `update_koto` answer isn't a failure. While it holds, no wait is asked and
   no failed mode is tried again, until the program on the search path is another
-  file. It's shown for a wait that failed before it too.
+  file. It's shown for a wait that failed before it too. The program is looked at
+  while any read is failing as well, a raiser's wait included (`wantsProgram`), and
+  another file there has the failed ones tried again: a koto that gained the waits
+  may still lack the mode read, and the one after it have that.
+- A look at the harness's folder that fails marks every session Unknown. That says
+  nothing of a stop, so its answers stay. They go when a look says the session works
+  again, or it leaves niwa's list. The wait of a listed session that raised a need
+  stays too. No read of it starts meanwhile: what a sign asks for is run once a look
+  says how the session is.
 - The loop takes its slots from the routes' own (`WaitSlots`, `ModeSlots`) and
   never waits for one: what finds none free stays owed. Reads that only fill in
   what a window newly shows, and retries, take two wait slots and one mode slot
@@ -286,8 +298,7 @@ For the workspaces a window shows, the loop also reads the needs of each session
 tree (`core/internal/watch/needs.go`) and the waits of the sessions that raised
 them (`raisers.go`), and for the sessions a window has open their workflow steps
 (`steps.go`). They're the store's `needs/<top>`, `raiser/<top>/<name>` and
-`steps/<id>`. With no window's word none of it runs, which is how the app is
-today.
+`steps/<id>`. With no feed none of it runs, and the page opens none yet.
 
 Which tree a session is in, and which tree owns a need that two list, is worked
 out by `core/internal/lineage`'s `Trees` and `Owners`, by the page's rules. The
@@ -376,7 +387,8 @@ trees there are.
 - A raiser is read by koto's name for it, by the rule the page has (`byName`, and
   `raiserSource` in `ui/src/waits.ts`): not when it's listed and Not running,
   Unknown or Gone, nor when it's stopped in the same tree and its own wait is of
-  that very koto session. It's read again when its koto log moves, when a need
+  that very koto session. One that was read already keeps its answer while it's
+  Unknown. It's read again when its koto log moves, when a need
   that names it changes, and when a session its answer names stops, starts or ends
   or a time in it comes. It fails and is tried again as a stop is, and takes only
   the slots that reads which fill in may take, after the stops. A koto too old to
@@ -388,7 +400,15 @@ trees there are.
   `unreadable`; no other is sent for that session until it's back. With both slots
   taken the read waits for the next tick.
 - As the last window leaves, asks still in line are taken back and nothing more is
-  read. The entries go 30 seconds later, as the waits' do.
+  read, but for the steps of what an ended feed had open: those are read for the 15
+  seconds in which it still counts as open (`endedFor`). The entries go 30 seconds
+  later, as the waits' do.
+- A new feed that finds those entries has nothing read by coming: the needs wait for
+  the next cycle (`passNeeds`) and the steps for their next turn (`passSteps`). A
+  session of the tree that stopped in between still brings a read of its needs. A
+  window that comes back in the same feed has them read at once.
+- Refresh tries a raiser's failed wait again, in the window's workspace. Needs and
+  steps come by their cycle whatever happened, so it doesn't touch them.
 
 A slow needs read holds up no tick, no wait, no mode and no steps, and one alone no
 other tree. Two at once have both of the needs reads' slots, for up to 30 seconds,
@@ -402,6 +422,9 @@ The task list,
 conversation, lineage, steps, needs, wait and mode documents' schemas, `schema/bunki.task-list.v1.json`,
 `schema/bunki.conversation.v1.json`, `schema/bunki.lineage.v1.json`,
 `schema/bunki.steps.v1.json`, `schema/bunki.needs.v1.json`,
-`schema/bunki.wait.v1.json` and `schema/bunki.mode.v1.json`, are
+`schema/bunki.wait.v1.json` and `schema/bunki.mode.v1.json`, and the feed's lines',
+`schema/bunki.feed.v1.json`, are
 generated from the Go types by
-`core/tools/schemagen`; rerun it after changing them.
+`core/tools/schemagen`; rerun it after changing them. The feed's comes from the
+store's types, with what they can't say (each kind of line, each kind of key) in
+`core/tools/schemagen/feed.go`.

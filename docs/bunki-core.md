@@ -70,7 +70,10 @@ sent right away when the messages on their way to the session would come to
 more than 1 MiB.
 
 Every refusal reads as a sentence for niwa's reason word, with niwa's own
-detail under it. Once niwa says a session can't take messages any more (it no
+detail under it. When niwa says it started a copy of the session instead of
+continuing it, there's no detail: the sentence says bunki can't tell whether
+your message arrived, and to look at the conversation before sending it again.
+Once niwa says a session can't take messages any more (it no
 longer knows the session, or its harness entry, instance or conversation
 record is gone), the page stops offering to send to it until niwa lists it
 under another session id, as after a resume in a terminal, or bunki restarts.
@@ -119,8 +122,20 @@ answer may have changed: koto wrote one of its files on it, the session or one i
 waits for did something, a time it waits for came, a window came to show its
 workspace, or you opened it. A question koto couldn't answer is asked again after 5,
 10, 30 and 60 seconds, then every 5 minutes until koto answers. For koto's files it
-looks at when they were last written, and opens none of them.
-Nothing turns this on yet: koto is asked when the page asks.
+looks at when they were last written, and opens none of them. While a window shows a
+workspace it also asks koto about every 5 seconds for the questions that wait on you
+there, and for the workflow step of the session that's open.
+
+bunki-core can also follow the conversations that are open in a window. It then
+looks at each one's record four times a second and reads it when it changed, and
+reads the last message of each session that's done. It follows 32 conversations
+at most, over all windows; one opened beyond those is read once another is closed.
+
+A page asks for both by opening a feed, one answer that goes on for as long as the
+page is open and tells it of each change. bunki-core stops following what a window
+showed about 30 seconds after the window went. bunki's own page opens no feed yet:
+it still asks for each thing by the clock, so for now koto is asked when the page
+asks, and none of those records is looked at or read for a window.
 
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
@@ -142,8 +157,10 @@ that read slows down as the store grows. bunki-core lets it run for up to 30
 seconds, two at a time, and the window shows the questions once it ends.
 "Waiting on you" ends with "reading" while a session's first read goes on, and
 with "may be old" when a later one does and the last answer came over 20
-seconds ago; "incomplete" means a read failed. Every other koto read is cut at
-3 seconds.
+seconds ago. "incomplete" means that a read of a session's questions failed or
+left some out, or that the session list itself may be missing some sessions,
+because niwa, the window's workspace or a session's record couldn't be read.
+Every other koto read is cut at 3 seconds.
 
 It needs niwa 0.49.0 or later. With an older niwa, or none on its `PATH`, the
 page says so and doesn't offer to start a session. It needs koto 0.56.0 or

@@ -26,7 +26,7 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 
 | Read | when a change touches |
 |------|-----------------------|
-| [core-sessions.md](docs/notes/core-sessions.md) | how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal, lineage; `core/internal/niwarun`, `tasks`, `held`, `makes`, `skills`, `transcript`, `lineage`, `refusal`, `watch` |
+| [core-sessions.md](docs/notes/core-sessions.md) | how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal, lineage; `core/internal/niwarun`, `tasks`, `held`, `makes`, `skills`, `transcript`, `conversation`, `lineage`, `refusal`, `watch` |
 | [core-marks.md](docs/notes/core-marks.md) | a session's mark, the hand-off notice, sending to a waiting session, signals that leave the window; `core/internal/marks` |
 | [core-koto-reads.md](docs/notes/core-koto-reads.md) | the steps, needs, wait, raiser and mode routes, the schemas; `core/internal/kotorun`, `steps`, `needs`, `waits`, `pagedata` |
 | [core-permission-requests.md](docs/notes/core-permission-requests.md) | the plugin, `bunki-core hook`, the permission card, the change count; `core/internal/permreq`, `hookclient`, `shown` |
@@ -105,6 +105,9 @@ go test -run TestLoadWaits -v ./core/cmd/bunki-core
 go test -run TestStraceAllowList -v ./core/cmd/bunki-core
 go test -run 'TestStepsFixtures|TestStepsRoute' -v ./core/cmd/bunki-core
 go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
+go test -run TestFeedSchema -v ./core/cmd/bunki-core
+go test -count=1 -run '^TestIdleCost$' -v ./core/internal/watch | tee "$RUNNER_TEMP/idle.txt"
+grep -E '[0-9]m?s of processor time$' "$RUNNER_TEMP/idle.txt" || { echo "the processor time of an idle core wasn't measured"; exit 1; }
 CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
 BUNKI_E2E_TASK_LIST="$RUNNER_TEMP/task-list.json" BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
 (cd ui && BUNKI_TASK_LIST_DOC="$RUNNER_TEMP/task-list.json" npm test) | tee "$RUNNER_TEMP/page.txt"

@@ -28,8 +28,7 @@ func (s *Server) SetWaits(koto waits.Reader) {
 // page's routes, and the needs of their trees and the steps of the open ones in
 // those routes' own reads. home is the home folder koto gets, and search the
 // folders it's looked for in. Call it after SetWaits, SetModes, SetNeeds and
-// SetSteps: it takes the readers as they are then. No window's word of what it
-// shows reaches the loop yet, so it reads nothing.
+// SetSteps: it takes the readers as they are then.
 func (s *Server) WatchKoto(home string, search []string) {
 	k := watch.Koto{
 		Home: home, Search: search,

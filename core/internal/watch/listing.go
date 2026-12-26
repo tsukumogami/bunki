@@ -533,6 +533,7 @@ func (l *Loop) publish() {
 		put[store.SessionKey(e.ID)] = entry
 	}
 	l.placeHeld(put, &list)
+	l.placeClosings(put)
 	put[store.ListKey] = list
 	l.followNeeds(parents)
 	l.followRaisers()
