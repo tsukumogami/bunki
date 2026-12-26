@@ -125,7 +125,8 @@ minute to be told what bunki already knew.
   the 2 seconds and the wait line follows, in one further change, when the
   answer comes. When both hold, the mark shows by itself within the 5 seconds.
 - **R5. The need follows once.** A need the stopping session raised joins
-  "Waiting on you" as one further change, within 10 seconds of koto listing it.
+  "Waiting on you" as one further change, within 10 seconds of koto listing it,
+  under the terms of R12 in `PRD-window-needs.md`.
   It moves no row of the session list and no scroll position.
 - **R6. Other sessions stay put.** A change to one session changes no other
   session's name, mark, wait line or place, except where the changed fact is
@@ -266,8 +267,9 @@ twenty niwa sessions.
       the stop, not while the settling time is still running, and the wait line
       in exactly one further change (R4).
 - [ ] The need from the koto question above joins "Waiting on you" in one further
-      change, within 10 seconds of koto listing it, and the list's rows and
-      scroll position don't move (R5).
+      change, within 10 seconds of koto listing it under R12's terms in
+      `PRD-window-needs.md`, and the list's rows and scroll position don't move
+      (R5).
 - [ ] With the redraw count on and another session open, a changed mark on one
       of twenty sessions counts a redraw for that session's row, and for
       "Waiting on you" only when what it lists changed, and none for any other
