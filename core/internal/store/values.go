@@ -186,15 +186,25 @@ const (
 // Needs is the value of the needs key of a tree's top session. Its fields are
 // as in pagedata.Needs.
 type Needs struct {
+	// Status is what the last read said, or NeedsReading.
 	Status       string `json:"status"`
 	Unread       bool   `json:"unread"`
 	FamilyUnread bool   `json:"family_unread,omitempty"`
 
 	// ReadFailed is set when the last read failed and Needs are the ones
-	// read before it.
-	ReadFailed bool   `json:"read_failed,omitempty"`
-	Needs      []Need `json:"needs"`
+	// read before it. Status then says how it failed.
+	ReadFailed bool `json:"read_failed,omitempty"`
+
+	// Slow is set when Needs are some time old and the read after them hasn't
+	// answered yet.
+	Slow  bool   `json:"slow,omitempty"`
+	Needs []Need `json:"needs"`
 }
+
+// NeedsReading is the status of a tree whose first read hasn't answered yet:
+// neither a tree without needs nor one that can't be read. The page's own
+// document says so with the response's status code instead.
+const NeedsReading = "reading"
 
 // Need is one open need, as in pagedata.Need but for its age: RaisedAt is the
 // time it was raised, worked out once from the age koto first gave and then
