@@ -354,7 +354,11 @@ test("a second stop, before the cleaning line or after it, ends with the first a
 });
 
 test("a bunki-core still waiting for niwa at the clean-up's limit is killed, and no sooner", async (t) => {
-  const core = await startCore({ binary: stopStandIn(t, `echo '${CLEANING_LINE}'\nexec sleep 60`), env, dataDir });
+  const pidFile = join(mkdtempSync(join(tmpdir(), "bunki-core-test-")), "pid");
+  t.after(() => rmSync(join(pidFile, ".."), { recursive: true, force: true }));
+  // exec keeps the shell's pid, so the pid written is the one that sleeps.
+  const binary = stopStandIn(t, `echo $$ > '${pidFile}'\necho '${CLEANING_LINE}'\nexec sleep 60`);
+  const core = await startCore({ binary, env, dataDir });
   let ended = false;
   // From the line on, the test turns the clock, so it needn't wait it out.
   await new Promise((resolve) => {
@@ -375,6 +379,7 @@ test("a bunki-core still waiting for niwa at the clean-up's limit is killed, and
   t.mock.timers.tick(1);
   t.mock.timers.reset();
   assert.ok(await waitFor(() => ended, 3_000), "bunki-core outlived the clean-up's limit");
+  assert.ok(!alive(Number(readFileSync(pidFile, "utf8").trim())), "the stop ended at the clean-up's limit with bunki-core still running");
 });
 
 // A stand-in that does what the real bunki-core does with --setup-on-stdin:
