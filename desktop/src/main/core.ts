@@ -49,16 +49,16 @@ export const START_TIMEOUT_MS = 25000;
 export const STOP_TIMEOUT_MS = 3500;
 
 /**
- * What bunki-core prints when it's told to stop while niwa makes a workspace
- * or retries a clone (CleaningLine in core/internal/api/runs.go).
+ * What bunki-core prints when it's told to stop, or its server fails, while
+ * niwa makes a workspace or retries a clone (CleaningLine in core/internal/api/runs.go).
  */
 export const CLEANING_LINE = "bunki-core: waiting for niwa to clean up";
 
 /**
- * How long a stop waits for bunki-core, from CLEANING_LINE on, before killing
- * it: longer than the 12 seconds bunki-core then takes at most
- * (MakeShutdownLimit in core/internal/api/runs.go). Without that line a stop
- * keeps STOP_TIMEOUT_MS.
+ * How long a stop waits for bunki-core, from CLEANING_LINE on, or from the stop
+ * when the line came first, before killing it: longer than the 12 seconds
+ * bunki-core then takes at most (MakeShutdownLimit in
+ * core/internal/api/runs.go). Without that line a stop keeps STOP_TIMEOUT_MS.
  */
 export const MAKE_STOP_TIMEOUT_MS = 12500;
 
