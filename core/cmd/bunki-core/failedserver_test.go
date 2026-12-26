@@ -30,10 +30,12 @@ func TestFailedServerSaysNiwaIsCleaningUp(t *testing.T) {
 	}
 	// niwa's clean-up ends only once the test has read the line.
 	// It ends with the folder too, though ownSession, which startProc calls,
-	// has ended it by then when the test fails.
+	// has ended it by then when the test fails. It's counted, to some three
+	// minutes, longer than grace, so that it also ends by itself when the test
+	// and bunki-core are both killed.
 	dir := t.TempDir()
 	read := filepath.Join(dir, "read")
-	niwa := slowCleanup(t, l, "0; while [ -d '"+dir+"' ] && [ ! -e '"+read+"' ]; do /bin/sleep 0.05; done")
+	niwa := slowCleanup(t, l, "0; i=0; while [ $i -lt 3600 ] && [ -d '"+dir+"' ] && [ ! -e '"+read+"' ]; do /bin/sleep 0.05; i=$((i+1)); done")
 	c := startProc(t, l, niwa)
 	c.startMaking(t, niwa)
 	if err := c.cmd.Process.Signal(syscall.SIGUSR1); err != nil {
