@@ -536,6 +536,9 @@ with these facts whatever they come to be called:
 | `removed` | a session is removed | the session |
 | three more, in the second part | a session's folder is moved, a session is imported, a writing command fetched a change | the session |
 
+The issue's list has neither "passed up" nor a question's content by name. bunki reads "passed on" as
+with passing up, and both are to be confirmed there: R1 needs the first.
+
 What bunki relies on: one file for the koto home beside the wake files; appended, and cut in place
 once it reaches 256 KiB; no two lines the same; a session given by name and id; no text of a
 question or an answer; a line written as soon as its change is on disk, also when the command runs
