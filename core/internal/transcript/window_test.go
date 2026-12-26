@@ -355,7 +355,16 @@ func readBytes(t *testing.T) (int64, bool) {
 // order, whichever window it's read in, and also when the page's polls read on
 // from where they stopped.
 func TestItemsHaveTheirPlace(t *testing.T) {
-	record := bigRecord(40)
+	for name, record := range map[string][]byte{
+		"turns of every kind":           bigRecord(40),
+		"turns from an unknown command": []byte(strings.Join(commandTurns, "\n") + "\n"),
+	} {
+		t.Run(name, func(t *testing.T) { itemsHaveTheirPlace(t, record) })
+	}
+}
+
+func itemsHaveTheirPlace(t *testing.T, record []byte) {
+	t.Helper()
 	src, task, _ := setupBytes(t, record)
 	src.polls = newPollCache()
 	whole := src.Conversation(t.Context(), task, pagedata.ConversationWindow{Mode: pagedata.WindowFrom, At: 0})

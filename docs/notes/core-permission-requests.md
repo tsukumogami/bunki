@@ -129,7 +129,11 @@ digest shows the client held the whole text, which the conversation
 document carries, not that a person read it: it stops a page bug or a
 client that sends the shortened text, not a client written to get past it. The
 `allowed` or `denied` line is recorded only once that write succeeds, so a
-failed one records nothing and leaves the request standing in the session.
+failed one records nothing. bunki-core can't tell then whether the request
+still stands in the session or was answered there first, and a request refused
+as `ended` can become answerable again without the page being told, so neither
+of the page's sentences for them says which (`NOT_DELIVERED` and `ENDED` in
+`ui/src/PermissionCard.tsx`, and the notice's in `ui/src/HandOffNotice.tsx`).
 
 ## How a request ends
 

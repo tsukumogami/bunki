@@ -2,6 +2,5 @@
 
 package watch
 
-// raceDetector is true when the tests run under the race detector, which takes
-// many times the processor time the looks do.
+// raceDetector is true when the tests are built with the race detector.
 const raceDetector = true

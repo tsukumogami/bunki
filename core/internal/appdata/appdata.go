@@ -44,8 +44,8 @@ const cleaningName = "cleaning"
 var ErrLocked = errors.New("another bunki-core is already using this data directory")
 
 // ErrCleaning is returned when the bunki-core holding the directory's lock has
-// been told to stop and waits only for niwa to clean up (Cleaning). The desktop
-// app knows it by this text (FINISHING_ERROR in desktop/src/main/core.ts).
+// begun to stop and waits only for niwa to clean up (Cleaning). The desktop app
+// knows it by this text (FINISHING_ERROR in desktop/src/main/core.ts).
 var ErrCleaning = errors.New("an earlier bunki-core is still waiting for niwa to clean up; start bunki-core again in a few seconds")
 
 // Dir is an open data directory, locked for this process.
@@ -137,7 +137,7 @@ func isCleaning(root *os.Root) bool {
 }
 
 // Cleaning records, until Close or the end of the process, that this
-// bunki-core has been told to stop and only waits for niwa to clean up, so an
+// bunki-core has begun to stop and only waits for niwa to clean up, so an
 // Open meanwhile is refused with ErrCleaning. Call it at most once.
 func (d *Dir) Cleaning() error {
 	f, err := d.root.OpenFile(cleaningName, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, FileMode)

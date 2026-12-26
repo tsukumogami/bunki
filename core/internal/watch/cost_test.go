@@ -133,6 +133,11 @@ const idleLooks = 142200
 // Looking at 50 sessions that don't change, with feeds that show them all, takes
 // under 1% of one core: five minutes of ticks in under 3 seconds of processor
 // time, with no look left out.
+//
+// That's bunki-core as it runs. The race detector adds processor time of its own to
+// each access to memory, so under it the test checks only that every look is in
+// place. A CI step of its own runs the test without it, and fails when it left
+// the limit out.
 func TestIdleCost(t *testing.T) {
 	l, tick := idle(t)
 	var looks atomic.Int64
@@ -188,7 +193,7 @@ func TestIdleCost(t *testing.T) {
 		t.Fatalf("the looks found %d job states, want 50", there)
 	}
 	if raceDetector {
-		t.Skip("each look is in place; what they take is measured without the race detector")
+		t.Skip("every look is in place; what they take is measured without the race detector")
 	}
 	const span = 5 * time.Minute
 	before, looked := used(t), looks.Load()

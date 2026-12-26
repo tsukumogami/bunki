@@ -6,7 +6,7 @@ import (
 )
 
 // documented are the reason words niwa v0.49.0 documents for dispatch and
-// retask refusals, and bunki's own session-gone, each with the sentence the
+// retask refusals, copy-kept from v0.71.0, and bunki's own session-gone, each with the sentence the
 // page shows for it.
 var documented = []struct{ word, sentence string }{
 	{"not-in-workspace", "niwa couldn't tell which workspace this belongs to."},
@@ -27,6 +27,9 @@ var documented = []struct{ word, sentence string }{
 	{"policy-tightened", "Your permission settings are now stricter than this session was started with."},
 	{"concurrency", "Another niwa command is acting on this session right now. Try again in a moment."},
 	{"build-forks", "The installed harness is too old for niwa to continue this session."},
+	{"copy-left", "niwa couldn't confirm that this session took your message, so bunki can't tell whether it arrived. Look at the conversation before sending it again."},
+	{"copy-started", "niwa reported that a copy of this session started and was removed, so bunki can't tell whether your message arrived. Look at the conversation before sending it again."},
+	{"copy-kept", "niwa reported that it stopped a copy of this session and kept its files, so bunki can't tell whether your message arrived. Look at the conversation before sending it again."},
 	{"session-gone", "This session was removed from Claude Code, so it can't be resumed or messaged."},
 	// bunki's own, for a held message niwa kept refusing as busy at the turn's end.
 	{"busy-at-turn-end", "niwa still reads this session as working though its turn has ended, so bunki stopped holding this message."},
@@ -72,6 +75,28 @@ func TestGoneWords(t *testing.T) {
 	}
 	if Gone("made-up-reason") {
 		t.Error("an unknown word is gone")
+	}
+}
+
+// bunki treats only the three copy words as leaving it open whether the message
+// arrived, and only they lose niwa's detail.
+func TestUnsureWordsLoseNiwasDetail(t *testing.T) {
+	const detail = "a person stops and removes it in Claude Code"
+	words := []string{"made-up-reason", ""}
+	for _, c := range documented {
+		words = append(words, c.word)
+	}
+	for _, word := range words {
+		unsure, want := false, detail
+		if word == "copy-left" || word == "copy-started" || word == "copy-kept" {
+			unsure, want = true, ""
+		}
+		if Unsure(word) != unsure {
+			t.Errorf("Unsure(%q) = %v, want %v", word, !unsure, unsure)
+		}
+		if got := Detail(word, detail); got != want {
+			t.Errorf("Detail(%q) = %q, want %q", word, got, want)
+		}
 	}
 }
 
