@@ -270,8 +270,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// A make runs under ctx, so bunki ending ends niwa's make, which gets
 	// SIGTERM and then SIGKILL at most api.MakeGrace later, sooner once its
 	// output ends; Wait lets the run write its record, as cut off, before
-	// the data directory is closed. The wait ends ctx first, so a return on
-	// a server failure doesn't wait out a make. Ending niwa takes at most
+	// the data directory is closed. The wait ends ctx first, so a return
+	// before ctx has ended doesn't wait out a make. Ending niwa takes at most
 	// api.MakeGrace and niwarun.KillWait, inside api.MakeShutdownLimit.
 	maker := makes.New(ctx, data, niwa, makeGrace)
 	defer func() {
@@ -402,25 +402,35 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 
 	served := make(chan error, 1)
+	listening(ln)
 	go func() { served <- srv.Serve(ln) }()
 
+	// A server that fails stops bunki-core the way being told to does, so
+	// the desktop app hears of a make's clean-up on that path too. ctx ends
+	// before the line below: niwa's grace then runs from the line on, and
+	// the make ends inside api.MakeShutdownLimit of it.
+	var failure error
 	select {
-	case err := <-served:
-		fmt.Fprintf(stderr, "bunki-core: %v\n", err)
-		server.StopRuns(api.RunGrace)
-		return 1
+	case failure = <-served:
+		cancelRun()
 	case <-ctx.Done():
 	}
 
 	// A make or a retry in flight may keep this stop going for up to
 	// api.MakeShutdownLimit, so the desktop app is told to wait for it. The
 	// app may be gone, and its end of both pipes with it, so asking for
-	// niwarun.BrokenPipe, before either write, keeps one from ending
+	// niwarun.BrokenPipe, before any write, keeps one from ending
 	// bunki-core here. The data directory records the clean-up before the
 	// line is printed, so a bunki-core started from then on says that this
 	// one is cleaning up, not that it's in use.
-	if maker.State().Current != nil {
+	making := maker.State().Current != nil
+	if making {
 		signal.Notify(make(chan os.Signal, 1), niwarun.BrokenPipe)
+	}
+	if failure != nil {
+		fmt.Fprintf(stderr, "bunki-core: %v\n", failure)
+	}
+	if making {
 		if err := data.Cleaning(); err != nil {
 			fmt.Fprintf(stderr, "bunki-core: %v\n", err)
 		}
@@ -430,7 +440,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// The server drains while StopRuns gives a task start or a send in
 	// flight, a held message's delivery among them, up to api.RunGrace to
 	// finish, then kills what's left, so no niwa run outlives bunki-core.
-	// Closing stdin and SIGTERM both end ctx, so both come through here.
+	// Closing stdin, SIGTERM and a failed server all end ctx, so all come
+	// through here.
 	// niwa's make was told to end when ctx ended, so it ends meanwhile. The
 	// drain is bounded by api.ShutdownLimit; StopRuns by RunGrace and
 	// niwarun.KillWait, which fit inside it, the wait for the task-list and
@@ -464,6 +475,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	err = srv.Shutdown(shutdown)
 	<-runsStopped
 	<-readsEnded
+	if failure != nil {
+		// A drain that ran out of time isn't said: the desktop app shows the
+		// last error line, and that would hide why the server failed. The
+		// two faults said above, which are rarer, still can.
+		return 1
+	}
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(stderr, "bunki-core: shutting down: %v\n", err)
 		return 1
@@ -658,6 +675,11 @@ var standingTime = permreq.StandingTime
 // ended. A test build's TestMain may shorten it before serving, as it may
 // standingTime.
 var makeGrace = api.MakeGrace
+
+// listening is given the listener just before bunki-core serves on it. It does
+// nothing; a test build's TestMain may swap it, as it may makeGrace, to close
+// the listener under the server.
+var listening = func(net.Listener) {}
 
 // writePlugin writes the hook's plugin, pointing it at this executable. A
 // test may swap it for one that fails.

@@ -48,6 +48,7 @@ jobs:
             install.sh packaging/checksums.sh packaging/test-install.sh \
             .github/workflows/published-install.yml packaging/test-published-install.sh packaging/ask-installed-app.mjs \
             packaging/readme-command.sh packaging/test-readme-command.sh \
+            packaging/read-github.sh packaging/read-published-release.sh packaging/read-published-release_test.sh packaging/install-run-issue.sh packaging/install-run-issue_test.sh \
             packaging/homebrew/bunki.rb packaging/homebrew/update-cask.sh packaging/homebrew/test-update-cask.sh \
             packaging/homebrew/publish-cask.sh packaging/homebrew/test-publish-cask.sh packaging/homebrew/test-cask-install.sh \
             packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md \
