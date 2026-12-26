@@ -115,15 +115,17 @@ with a skipped line.
 A last line with no newline is what a crash leaves, and isn't damage unless it's
 over-long. It's passed over and not counted: niwa, a process and the first message
 each wait for a line of their own (`prepared`, `starting`, `sending`), so the
-lines before it allow for whatever had happened by then. The next line written
-ends it, and later opens then count it as any other line they can't read. That
-next line is mostly a `starting`, or a `stopped` that left no process, which
-settles the log. Since the cut line can no longer be told from other damage, a
-first message that hadn't gone reads unsure from then on, and a session whose
-process wasn't known to be gone at that first open reads damaged. Where niwa lists
-no holds, that one can be ended but not resumed. A log under 1 MiB with no newline
-at all is deleted at open, whatever it holds, since niwa is asked for a session
-only once its first line is written whole.
+lines before it allow for whatever had happened by then. That trusts the cut to be
+a crash's: if something else cuts a `sending` line that had been written whole,
+the next resume sends the first message again. The next line written ends it, and
+later opens then count it as any other line they can't read. That next line is
+mostly a `starting`, or a `stopped` that left no process, which settles the log.
+Since the cut line can no longer be told from other damage, a first message that
+hadn't gone reads unsure from then on, and a session whose process wasn't known to
+be gone at that first open reads damaged. Where niwa lists no holds, that one can
+be ended but not resumed. A log under 1 MiB with no newline at all is deleted at
+open, whatever it holds, since niwa is asked for a session only once its first
+line is written whole.
 
 ## How long an open takes
 
