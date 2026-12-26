@@ -170,7 +170,8 @@ Words used below:
   start koto or niwa. It starts one of them only when a line, a file it looks at
   or R8's look says something changed; to show something for the first time; for
   something the person did; after a read that failed, as today or less often; at
-  the moments in R6; and for the reads in R14 and R15. The lease that tells koto a
+  the moments in R6; in the states in which R25 lists once a minute; and for the reads in R14 and
+  R15. The lease that tells koto a
   person is present, which bunki renews while they are, isn't a read and stays.
 - **R8. A look behind the lines.** While a window is open, bunki compares about
   once a minute the change times of koto's session files with those of the look
@@ -243,16 +244,16 @@ The shape of what R17 and R18 ask is agreed in
   says what kind of change it was and which koto session it was, by name and id. Every change to a
   question is of one kind, so a reader asks koto what happened. A question's content is written
   after the question and has a line of its own, of the same kind. A question that's answered from
-  another session gives the session that raised it as well, and one carried up gives the session
-  it left and the one that holds it now. One for a link made or removed gives child and parent,
-  and one for a session that moves in its tree with no link gives the child, the old parent and
-  the new one. In a first part koto does so for questions, for steps, and for sessions made,
-  linked, unlinked, moved in their tree and removed: three kinds, one for each of the three. In a
-  second it does for moves of a session's folder, imports and records that a command which writes
-  pulled from a shared store. Each of those three has a kind of its own. One that a mere read pulled
-  leaves none; R8's look finds those. A session that's built aside and put in place when it's
-  finished, as in a replace or an import, gets its line when it's in place, and R1 to R4 count
-  from there. A line that can't be written never fails the command.
+  another session gives the session that raised it as well, and one passed up or carried up gives
+  the session it left and the one that holds it now. One for a link made or removed gives child
+  and parent, and one for a session that moves in its tree with no link gives the child, the old
+  parent and the new one. In a first part koto does so for questions, for steps, and for sessions
+  made, linked, unlinked, moved in their tree and removed: three kinds, one for each of the three.
+  In a second it does for moves of a session's folder, imports and records that a command which
+  writes pulled from a shared store. Each of those three has a kind of its own. One that a mere
+  read pulled leaves none; R8's look finds those. A session that's built aside and put in place
+  when it's finished, as in a replace or an import, gets its line when it's in place, and R1 to R4
+  count from there. A line that can't be written never fails the command.
 - **R18. What a reader can rely on.** koto tells a program where the file is, which version its
   format has and which kinds of change this koto writes. The list of kinds shows which of the two
   parts are there. The version goes up only when a reader of the one before would break; a new

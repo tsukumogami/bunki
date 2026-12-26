@@ -254,20 +254,23 @@ trees and which open conversations it belongs to. It's rebuilt from each answer.
   it doesn't know yet, and the first line about such a session has to find its tree.
 - **A session in the index** marks its tree or its conversation.
 - **A `session` line that names one session** tells of one made or removed, and doesn't say
-  which. When the index has the session, its trees and conversations are marked. Otherwise it may
-  have just been made, and the line names no folder, so bunki can't tell whose it is: it marks the
-  steps of every open conversation, each at most once in 5 seconds, and the questions of the tree
-  whose anchor it is.
+  which. Trees and conversations are looked up apart. It marks each tree that has the session or
+  has it for its anchor, and each conversation that has it. When no conversation does, it may have
+  just been made, and the line names no folder, so bunki can't tell whose it is: it marks the steps
+  of every open conversation, each at most once in 5 seconds, also when a tree has the session.
 - **A `session` line that names a parent too** tells of a link, an unlink or a move. One into a
   shown tree, or a change of parent into or out of one, marks that
   tree. The answer brings the new list, so everything below the link is found with
   it.
-- **Any other session in no list** marks nothing. But the list may be on its way: a link made a
-  moment ago, or a session made, has set off a read that hasn't answered. So such a line is kept
-  until every read that was due or running when it came has answered, of questions for a
-  `question` line, of steps for a `step` line, and of both for a `session` line with a parent and
-  for a kind of the second part. It's compared once more and is dropped then. Past 4,096 kept
-  lines the place counts as lost.
+- **Any other session in no list** marks nothing by itself.
+- **Every line that names a session is kept** for a while, whether or not a list has the session,
+  since a read under way may be about to answer with what was so before the line: a session
+  removed during the read is still in its answer, and one linked a moment ago is only then in a
+  list. A `question` line is kept until every read of questions that was due or running when it
+  came has answered, a `step` line until every such read of steps has, and any other line until
+  both have. Each answer is compared with the kept lines: a line marks the tree or conversation
+  when the answer has its session and the read began before the line came, unless a read that's
+  due already covers it. Past 4,096 kept lines the place counts as lost.
 - **A line bunki doesn't understand** marks everything of the kinds it may be about,
   and each thing is read for such a line at most once in 5 seconds.
 
@@ -480,7 +483,8 @@ a session made or removed, which may belong to an open conversation.
 
 Once a minute, a pass over change times finds what no line told of. With an older koto,
 or a file it can't use, bunki asks on the timers it has today and the window says that
-two parts may be out of date. niwa runs only when one of its files moved.
+two parts may be out of date. While niwa's files can be looked at and its answers are good, niwa
+runs only on a sign.
 
 ### Rationale
 
@@ -594,9 +598,11 @@ makes the window say anything.
 | `question` | the questions of each tree that has a session the line names, so both trees of a question carried up; the waits on a question there |
 | `step` | the steps of each open conversation whose last answer had the session |
 | `session` with a parent | the questions of each tree that has the child or a parent; the steps of the conversation whose anchor that is |
-| `session` alone, in the index | the questions of each tree, and the steps of each conversation, that has it |
-| `session` alone, in no list | the steps of every open conversation, at most once in 5 seconds; the questions of a tree whose anchor it is |
-| `folder`, `import`, `pull` | the questions of each tree, and the steps of each conversation, that has the session; one that's in none is kept and dropped like any other, and the net places it if it now belongs to a shown tree |
+| `session` alone | the questions of each tree that has it, or has it for its anchor; the steps of each conversation that has it, or of every open conversation when none does, at most once in 5 seconds |
+| `folder`, `import`, `pull` | the questions of each tree, and the steps of each conversation, that has the session; when none does, the net places it if it now belongs to a shown tree |
+
+Each line is also kept until the reads that were due or running when it came have answered, and
+marks what their answers show it to be about ("Every line that names a session is kept", above).
 
 The steps read lists every koto session of a folder, finished ones included, so it gives
 the index for steps as the questions answer does for trees. Until a koto lists the

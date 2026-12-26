@@ -94,7 +94,8 @@ a run of niwa and the list bunki-core serves, on the scripted niwa's workspace.
   waiting or at rest and whoever has its mode, also when no look saw the end. So does a job file
   that doesn't go with what niwa last said of its session.
 - [ ] While niwa's answer isn't a list, or a workspace named with `--workspace-root` isn't there,
-  the listing runs once a minute, and the first good answer ends that.
+  the listing runs once a minute, and each ends with the first good listing after its cause is
+  gone.
 - [ ] While a workspace's files can't be looked at, the list marks it out of date and the
   listing runs once a minute, when bunki's own look hangs and when niwa says it can't read
   them. Both end with the first listing after the files are readable again.
@@ -173,7 +174,8 @@ step 2 in a koto that can be tested against.
 
 **Acceptance Criteria**:
 
-- [ ] The tests set the record's two timers to an hour, so they can't do this step's work.
+- [ ] The tests set the record's two timers to an hour, so they can't do this step's work, but for
+  the test of the count, which needs them running.
 - [ ] With 20 trees and a scripted koto that takes half a second a read, a question raised in any
   one, and one answered, is in the record within 2 seconds, and koto's log shows a read of that
   tree alone. With a read of 4 seconds it's within 5. Two raised together in two trees
@@ -185,7 +187,7 @@ step 2 in a koto that can be tested against.
 - [ ] A question whose content is written after it is in the record within 2 seconds of its first
   line, with no error. The second line is followed by one more read of its tree, when it comes
   while the first read still runs and when it comes 20 seconds later. With no second line there's
-  no further read, and the question stays as it is.
+  no further read of the tree, and the question stays as it is.
 - [ ] A question raised and a step taken while no window shows their workspace or conversation are
   in the record within 2 seconds of a window showing it again, both 20 seconds and 10 minutes after
   it left.
@@ -195,6 +197,12 @@ step 2 in a koto that can be tested against.
   is in the record within 2 seconds plus one more read, though no list held the session yet.
 - [ ] A workflow is made and moved to its next step while the steps read of its start still runs:
   the record ends on the step it moved to, within 2 seconds of that read's end.
+- [ ] A workflow is made and linked while its tree is being read, and bunki sees its line only
+  after that answer: it's on the step line within 5 seconds plus the read.
+- [ ] A session with an open question is removed while its tree is being read, once during the
+  tree's first read, once when it was also made and linked during that read, and once while its
+  line finds it in another shown tree: the question is gone from the record within 2 seconds plus
+  one more read.
 - [ ] A listed session koto refused as unknown raises its first question: it's in the record
   within 2 seconds with lines, and within 70 without.
 - [ ] A stopped session's wait on a question ends in the record within 2 seconds of the answer,
@@ -346,11 +354,11 @@ page's own polling.
 - [ ] A question first found by the look at file times, by a read after a wake or by Refresh sends
   its notification.
 - [ ] The tests of a mode's 15 minutes, a lease that ends and a wait's clock time pass unchanged,
-  and so do those of failed reads, for all four kinds. Only tests whose subject is the timer change,
-  and the pull request lists each with what replaced it. The failed-read tests run both while bunki
-  hears and while it doesn't. While it hears, a questions or steps read that fails is tried again
-  with no line, and clears at the next answer. An ask's second look and its 5-minute retry still
-  happen.
+  and so do those of failed reads, for all four kinds. Only tests whose subject is the timer
+  change, and the pull request lists each with what replaced it. The failed-read tests run both
+  while bunki hears and while it doesn't. While it hears, a questions or steps read that fails is
+  tried again with no line, no later than the record's timers would try it, until one succeeds,
+  which clears it. An ask's second look and its 5-minute retry still happen.
 - [ ] With the released koto and niwa in a throwaway home, the time from a command's return to the
   card on the page is measured for a question raised, passed up, answered, settled, withdrawn and
   passed on, its place in the count included; for a wait declared, cleared, ended by another
@@ -361,6 +369,8 @@ page's own polling.
   1,000 sessions, once with the window minimised, where the notification is sent too, and once
   from a session started in a terminal. That session's changes with no line show within 70 seconds
   as well.
+- [ ] A CI job runs `TestLinesRealKoto` with the released koto and fails when the test is skipped,
+  if step 3 couldn't add it yet.
 - [ ] `docs/prds/PRD-window-needs.md` (R12, R19) and `docs/prds/PRD-bunki-workflow-step-line.md`
   (R16, R17) say which of their bounds this replaced.
 
@@ -373,7 +383,7 @@ timed walk of the measured criterion and read its times.
 
 **Dependencies**: Step 1, Step 3, Step 4
 
-**Files**: `core/internal/watch/koto.go`, `core/internal/watch/watch_test.go`, `docs/prds/PRD-window-needs.md`, `docs/prds/PRD-bunki-workflow-step-line.md`, `docs/notes/core-koto-reads.md`
+**Files**: `core/internal/watch/koto.go`, `core/internal/watch/watch_test.go`, `.github/workflows/ci.yml`, `CLAUDE.md`, `docs/prds/PRD-window-needs.md`, `docs/prds/PRD-bunki-workflow-step-line.md`, `docs/notes/core-koto-reads.md`
 
 ## Implementation Sequence
 
