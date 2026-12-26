@@ -258,7 +258,8 @@ func (m *manager) load(ctx context.Context) error {
 			continue
 		}
 		// Its hold went while bunki wasn't running, and its process may not
-		// have. It reads removed only once that's gone.
+		// have. It reads removed only once that's gone. A process that only a
+		// damaged line named can't be looked for, and doesn't keep it from that.
 		wg.Go(func() {
 			unended := m.endLeft(ctx, s)
 			s.removed = false // or its log would take no line
@@ -288,6 +289,8 @@ func (m *manager) load(ctx context.Context) error {
 // own tells the holder of requests that the session is one of the manager's,
 // with the lines its log holds. One whose dispatch id nobody knows yet has had
 // no process, so no request either, and waits for the resume that learns it.
+// One that lost it to a damaged line shows its past requests again at the next
+// open.
 func (m *manager) own(s *session, lines []permreq.Line) {
 	if s.history.dispatchID != "" {
 		m.Requests.Restore(string(s.history.dispatchID), lines)
@@ -312,7 +315,9 @@ func (m *manager) endLeft(ctx context.Context, s *session) string {
 	ended := m.endOrphans(ctx, s.id, left)
 	switch {
 	case damaged && ended:
-		return WhyDamaged // a line that was skipped may have named another
+		// A line that was skipped may have named another. This comes before
+		// unknown: an end is let past it, and nothing more will be learned.
+		return WhyDamaged
 	case unknown:
 		return WhyUnknown
 	case !ended:
@@ -1063,9 +1068,9 @@ func (m *manager) End(ctx context.Context, id hostlib.SessionID) error {
 }
 
 // nowhere reports whether neither the session's log nor a hold names its folder,
-// as when the line that did is damaged. There's no instance to lock then, and
-// nothing but bunki's own log for an end to change: a resume, the act the lock
-// would keep it from overlapping, is refused.
+// as when the line that did is damaged. There's no instance to lock then. An end
+// touches only the session's log and a process an earlier bunki left, a resume
+// is refused, and a second end at the same time only logs the end twice.
 func (s *session) nowhere() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -28,7 +28,7 @@ func afterLine(t *testing.T, event, line string) func([][]byte) [][]byte {
 	}
 }
 
-// blank replaces every line that holds one of events with a bad one.
+// blank replaces the first line of each of events with a bad one.
 func blank(t *testing.T, events ...string) func([][]byte) [][]byte {
 	return func(lines [][]byte) [][]byte {
 		for _, event := range events {
@@ -190,7 +190,8 @@ func TestADamagedLogWithHoldsNotListed(t *testing.T) {
 	}
 }
 
-// Nor does a later open delete it, once the hold's going has been logged.
+// No open deletes a log with a skipped line, even after its last line says the
+// session was removed.
 func TestADamagedLogRemovedWhileOpen(t *testing.T) {
 	w := newWorld(t)
 	w.open()

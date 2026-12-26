@@ -107,7 +107,8 @@ type history struct {
 	why  string
 	// message is the first message until it has been sent, and empty from then
 	// on, or when the log is lost. unsure is whether it was about to be sent
-	// when bunki or the send failed, so nobody can tell whether it arrived.
+	// when bunki or the send failed, or a line that may have said so was
+	// skipped, so nobody can tell whether it arrived.
 	message  string
 	unsure   bool
 	finished bool
@@ -228,11 +229,14 @@ func (r *replayed) add(line []byte) {
 	whole := bytes.HasSuffix(line, []byte("\n"))
 	r.begun = r.begun || whole
 	var e entry
-	err := json.Unmarshal(line, &e)
-	if err != nil || e.Event != eventRequest {
-		if (err != nil || !r.history.apply(e)) && whole {
-			r.skip()
-		}
+	known := json.Unmarshal(line, &e) == nil
+	if known && e.Event != eventRequest {
+		known = r.history.apply(e)
+	}
+	if !known && whole {
+		r.skip()
+	}
+	if !known || e.Event != eventRequest {
 		return
 	}
 	// A request can end after its process has, so it says nothing of where the

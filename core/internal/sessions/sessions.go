@@ -111,8 +111,9 @@ type Session struct {
 	// Why says why a stopped session stopped.
 	Why string
 	// FirstMessageUnsure is whether the first message may not have arrived:
-	// bunki or the send failed in the middle of it. bunki doesn't send it
-	// again, and the person's next message settles it.
+	// bunki or the send failed in the middle of it, or the log's line about it
+	// may be damaged. bunki doesn't send it again, and the person's next message
+	// settles it.
 	FirstMessageUnsure bool
 	// Registered is when the session was made, or zero when its log is lost.
 	Registered time.Time
