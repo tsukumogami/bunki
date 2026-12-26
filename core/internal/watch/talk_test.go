@@ -18,29 +18,63 @@ import (
 )
 
 // talking is a marking Loop that reads conversations from real records. held
-// maps "talk <id>" and "closing <id>" to a channel: the next read of that name
-// waits for it to close once it has read the record.
+// maps "talk <id>" and "closing <id>" to what holds the next read of that name
+// up once it has read the record, and gone a record's path to what holds every
+// look at it up.
 type talking struct {
 	*marking
-	began []string // every read, in the order they began
+	began []string // every read, in the order they came to run
 	out   int
 	most  int // the most reads there were at a time
-	held  map[string]chan struct{}
+	held  map[string]*block
+	gone  map[string]*block
+	stuck map[string]int // the reads and looks held up now, by session
 	lines string
-	gone  map[string]chan struct{} // looks at these paths wait
+}
+
+// block holds up reads and looks of the session id until the test lets them go.
+type block struct {
+	id   string
+	open chan struct{}
+	over bool
+	n    int
+}
+
+// blocks makes a block for the session id, and what lets go of all it holds up.
+func (c *talking) blocks(id string) (b *block, release func()) {
+	b = &block{id: id, open: make(chan struct{})}
+	return b, func() {
+		c.set(func() {
+			b.over = true
+			c.stuck[id] -= b.n
+		})
+		close(b.open)
+	}
+}
+
+// waits returns once b is let go, at once when there's no b.
+func (c *talking) waits(b *block) {
+	if b == nil {
+		return
+	}
+	c.set(func() {
+		if !b.over {
+			b.n++
+			c.stuck[b.id]++
+		}
+	})
+	<-b.open
 }
 
 func newTalking(t *testing.T, sessions ...string) *talking {
 	t.Helper()
-	c := &talking{marking: newMarking(t, sessions...), held: map[string]chan struct{}{}, gone: map[string]chan struct{}{}}
+	c := &talking{marking: newMarking(t, sessions...), held: map[string]*block{}, gone: map[string]*block{}, stuck: map[string]int{}}
 	src := transcript.Source{Home: c.HarnessHome}
 	c.look = func(path string) (fs.FileInfo, error) {
 		c.mu.Lock()
-		gate := c.gone[path]
+		b := c.gone[path]
 		c.mu.Unlock()
-		if gate != nil {
-			<-gate
-		}
+		c.waits(b)
 		return fsread.Lstat(path)
 	}
 	read := func(name string, read func()) {
@@ -48,13 +82,11 @@ func newTalking(t *testing.T, sessions ...string) *talking {
 		c.began = append(c.began, name)
 		c.out++
 		c.most = max(c.most, c.out)
-		gate := c.held[name]
+		b := c.held[name]
 		delete(c.held, name)
 		c.mu.Unlock()
 		read()
-		if gate != nil {
-			<-gate
-		}
+		c.waits(b)
 		c.mu.Lock()
 		c.out--
 		c.mu.Unlock()
@@ -85,18 +117,28 @@ func newTalking(t *testing.T, sessions ...string) *talking {
 	return c
 }
 
-// run ticks until d has passed. Every read and look ends before the next tick,
-// but for those of the sessions in hung.
-func (c *talking) run(d time.Duration, hung ...string) {
+// run ticks until d has passed. Before the clock moves on, every read and look
+// has ended and been taken in, but for those the test holds up, and those are
+// held up already. A test that went on earlier would be about how fast the
+// machine is: the clock could make late what only had yet to run.
+func (c *talking) run(d time.Duration) {
 	c.t.Helper()
 	for ; d > 0; d -= Tick {
 		c.tick()
 		c.settle()
 		c.until("the conversations to be read", func() bool {
+			// With the Loop's lock held no read or look starts, so as many held
+			// up as are out means that every one is.
 			c.Loop.mu.Lock()
 			defer c.Loop.mu.Unlock()
+			c.mu.Lock()
+			defer c.mu.Unlock()
 			for id, t := range c.talks.by {
-				if !slices.Contains(hung, id) && (t.looking || t.out > 0) {
+				out := t.out
+				if t.looking {
+					out++
+				}
+				if out != c.stuck[id] {
 					return false
 				}
 			}
@@ -106,11 +148,13 @@ func (c *talking) run(d time.Duration, hung ...string) {
 	}
 }
 
-// holds has the next read of the name wait for the returned function.
+// holds has the next read of the name, "talk <id>" or "closing <id>", wait for
+// the returned function.
 func (c *talking) holds(name string) (release func()) {
-	gate := make(chan struct{})
-	c.set(func() { c.held[name] = gate })
-	return func() { close(gate) }
+	_, id, _ := strings.Cut(name, " ")
+	b, release := c.blocks(id)
+	c.set(func() { c.held[name] = b })
+	return release
 }
 
 func (c *talking) reads(name string) int {
@@ -254,8 +298,8 @@ func TestALineWrittenDuringARead(t *testing.T) {
 	c.run(time.Second)
 	release := c.holds("talk d-a")
 	c.open("d-a")
-	c.run(Tick, "d-a")
-	c.until("the read to begin", func() bool { return c.reads("talk d-a") == 1 })
+	c.run(Tick)
+	c.wantReads("before the line", "talk d-a", 1)
 	file(t, transcript.RecordPath(c.HarnessHome, "/ws/inst", "s-a"), text+says("s-a", "m1", "All tidy."), c.now().Add(-time.Second))
 	release()
 	c.run(time.Second)
@@ -300,20 +344,38 @@ func TestTwoReadsAtATime(t *testing.T) {
 	c.says(4, "s-d", idleRecord)
 	c.run(2 * time.Second)
 	c.wantMark("before anything is open", "d-d", pagedata.MarkYourTurn)
-	releases := []func(){c.holds("talk d-a"), c.holds("talk d-b"), c.holds("talk d-c")}
+	releases := map[string]func(){}
+	for _, name := range []string{"talk d-a", "talk d-b", "talk d-c"} {
+		releases[name] = c.holds(name)
+	}
 	c.open("d-a", "d-b", "d-c")
-	hung := []string{"d-a", "d-b", "d-c"}
-	c.run(2*time.Second, hung...)
-	c.until("two reads", func() bool { c.mu.Lock(); defer c.mu.Unlock(); return len(c.began) == 2 })
-	for _, release := range releases {
-		release()
+	// Which conversation's look comes back first, and which of two reads
+	// started together comes to run first, is up to the machine. So this lets
+	// go of whichever are held up, and says how many of each kind there are.
+	wants := func(when string, talks, closings int) []string {
+		t.Helper()
+		c.run(2 * time.Second)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		closing := 0
+		for _, name := range c.began {
+			if name == "closing d-d" {
+				closing++
+			}
+		}
+		if len(c.began)-closing != talks || closing != closings || c.most != 2 {
+			t.Fatalf("%s, the reads were %q, %d at a time at most; want %d of conversations, %d of the closing message and 2 at a time",
+				when, c.began, c.most, talks, closings)
+		}
+		return slices.Clone(c.began)
 	}
-	c.run(2 * time.Second)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.most != 2 || len(c.began) != 4 || c.began[3] != "closing d-d" {
-		t.Errorf("the reads were %q, %d at a time at most; want the closing message last and 2 at a time", c.began, c.most)
-	}
+	two := wants("with two that hang", 2, 0)
+	releases[two[0]]()
+	three := wants("with a place free and a conversation waiting", 3, 0)
+	releases[two[1]]()
+	wants("with a place free and no conversation waiting", 3, 1)
+	releases[three[2]]()
+	wants("once all are back", 3, 1)
 }
 
 // Many windows on one session have it read once.
@@ -521,10 +583,11 @@ func TestAnOlderReadDoesntReplaceANewer(t *testing.T) {
 	c.run(5 * time.Second)
 	releases := []func(){c.holds("talk d-a"), c.holds("closing d-a")}
 	c.open("d-a")
-	c.run(2*time.Second, "d-a")
-	c.until("both reads", func() bool { return c.reads("talk d-a") == 1 && c.reads("closing d-a") == 1 })
+	c.run(2 * time.Second)
+	c.wantReads("with both held up", "talk d-a", 1)
+	c.wantReads("with both held up", "closing d-a", 1)
 	c.writes("s-a", text+says("s-a", "m2", "All tidy."))
-	c.run(80*time.Second, "d-a")
+	c.run(80 * time.Second)
 	r := c.reader("d-a")
 	for _, what := range []string{"after the newer reads", "after the older ones"} {
 		c.wantTexts(what, "d-a", "Tidy up.", "I'll look.", "All tidy.")
@@ -554,15 +617,15 @@ func TestAClosingReadForAStopThatEnded(t *testing.T) {
 			c.says(1, "s-a", idleRecord)
 			release := c.holds("closing d-a")
 			c.open()
-			c.run(2*time.Second, "d-a")
-			c.until("the read", func() bool { return c.reads("closing d-a") == 1 })
+			c.run(2 * time.Second)
+			c.wantReads("with it held up", "closing d-a", 1)
 			if how == "works again" {
 				c.says(1, "s-a", busyRecord)
-				c.run(2*time.Second, "d-a")
+				c.run(2 * time.Second)
 			} else {
 				c.niwa.set(func() { c.niwa.result = listed("/ws:b") })
 				c.Sent()
-				c.run(2*time.Second, "d-a")
+				c.run(2 * time.Second)
 				c.wantSessions("after it left", "d-b")
 			}
 			r := c.reader()
@@ -596,19 +659,24 @@ func TestAHangingConversation(t *testing.T) {
 
 			var release func()
 			if how == "look" {
-				gate := make(chan struct{})
-				c.set(func() { c.gone[transcript.RecordPath(c.HarnessHome, "/ws/inst", "s-a")] = gate })
-				release = func() { close(gate) }
+				var b *block
+				b, release = c.blocks("d-a")
+				c.set(func() { c.gone[transcript.RecordPath(c.HarnessHome, "/ws/inst", "s-a")] = b })
 			} else {
 				release = c.holds("talk d-a")
 			}
 			c.writes("s-a", text+says("s-a", "m1", "All tidy."))
-			c.run(time.Second, "d-a")
+			c.run(time.Second)
+			c.set(func() {
+				if c.stuck["d-a"] != 1 {
+					t.Errorf("%d reads and looks hang, want 1", c.stuck["d-a"])
+				}
+			})
 			c.writes("s-b", asked("s-b", "p1", "Build it.")+says("s-b", "m1", "Built.")+turnEnd("s-b"))
 			c.says(2, "s-b", idleRecord)
 			lists, _ := c.niwa.counts("/ws")
 			c.Sent()
-			c.run(3*time.Second, "d-a")
+			c.run(3 * time.Second)
 			c.wantTexts("while it hangs", "d-a", "Tidy up.")
 			c.wantTexts("while another hangs", "d-b", "Build it.", "Built.")
 			c.wantMark("while another's conversation hangs", "d-b", pagedata.MarkYourTurn)
@@ -636,11 +704,12 @@ func TestAConversationThatNeverAnswered(t *testing.T) {
 	c.run(time.Second)
 	release := c.holds("talk d-a")
 	c.open("d-a")
-	c.run(9*time.Second, "d-a")
+	c.run(9 * time.Second)
+	c.wantReads("before 10 seconds", "talk d-a", 1)
 	if _, ok := c.store.Get(store.TalkKey("d-a")); ok {
 		t.Error("the conversation has an entry before 10 seconds")
 	}
-	c.run(2*time.Second, "d-a")
+	c.run(2 * time.Second)
 	if got := c.talk("d-a"); got.Status != pagedata.StatusUnreadable || got.Error != noAnswer {
 		t.Errorf("after 10 seconds, the entry says %q, %q", got.Status, got.Error)
 	}
@@ -650,6 +719,41 @@ func TestAConversationThatNeverAnswered(t *testing.T) {
 	release()
 	c.run(time.Second)
 	c.wantTexts("once it answered", "d-a", "Tidy up.")
+}
+
+// The items a conversation has stay when reads of it are given up on, also when
+// the clock is set meanwhile: that it can't be read says nothing against them.
+func TestItemsStayWhenReadsAreGivenUpOn(t *testing.T) {
+	c := newTalking(t, "/ws:a")
+	text := asked("s-a", "p1", "Tidy up.")
+	c.writes("s-a", text)
+	c.says(1, "s-a", busyRecord)
+	c.open("d-a")
+	c.run(2 * time.Second)
+	r := c.reader("d-a")
+	releases := []func(){c.holds("talk d-a")}
+	c.writes("s-a", text+says("s-a", "m1", "All tidy."))
+	stays := func(when string, reads int) {
+		t.Helper()
+		c.run(12 * time.Second)
+		c.wantReads(when, "talk d-a", reads)
+		if n := len(c.Talks.Slots); n != 0 {
+			t.Errorf("%s, it keeps %d places", when, n)
+		}
+		c.wantTexts(when, "d-a", "Tidy up.")
+		if got := change(t, r); got != nil {
+			t.Errorf("%s, the entries %q changed", when, got)
+		}
+	}
+	stays("with a read given up on", 2)
+	releases = append(releases, c.holds("talk d-a"))
+	c.jump(time.Hour)
+	stays("with another given up on, an hour later", 3)
+	for _, release := range releases {
+		release()
+	}
+	c.run(time.Second)
+	c.wantTexts("once they're back", "d-a", "Tidy up.", "All tidy.")
 }
 
 // A conversation there's no room to read says so too, after 10 seconds: one
@@ -663,20 +767,18 @@ func TestAConversationThatCantBeReadYet(t *testing.T) {
 			c.writes("s-a", text)
 			c.run(time.Second)
 			var free func()
-			var hung []string
 			if how == "its own reads hang" {
-				hung = []string{"d-a"}
 				var releases []func()
 				c.open("d-a")
 				for i := range maxStuck {
 					text += says("s-a", fmt.Sprintf("m%d", i), "More.")
 					c.writes("s-a", text)
 					releases = append(releases, c.holds("talk d-a"))
-					c.run(11*time.Second, hung...)
+					c.run(11 * time.Second)
 				}
 				c.wantReads("with four that hang", "talk d-a", maxStuck)
 				c.open()
-				c.run(time.Second, hung...)
+				c.run(time.Second)
 				free = func() {
 					for _, release := range releases {
 						release()
@@ -694,11 +796,11 @@ func TestAConversationThatCantBeReadYet(t *testing.T) {
 			}
 			before := c.reads("talk d-a")
 			c.open("d-a")
-			c.run(9*time.Second, hung...)
+			c.run(9 * time.Second)
 			if _, ok := c.store.Get(store.TalkKey("d-a")); ok {
 				t.Error("the conversation has an entry before 10 seconds")
 			}
-			c.run(2*time.Second, hung...)
+			c.run(2 * time.Second)
 			if v, ok := c.store.Get(store.TalkKey("d-a")); !ok {
 				t.Error("after 10 seconds, the conversation has no entry")
 			} else if got := v.(store.Talk); got.Status != pagedata.StatusUnreadable || got.Error != noAnswer {
@@ -729,19 +831,12 @@ func TestAStartInARecordThatCantBeRead(t *testing.T) {
 	if err := os.Chmod(path, 0); err != nil {
 		t.Fatal(err)
 	}
-	before := c.reads("talk d-a")
 	c.asks("d-a", was.Record, 0)
-	// Reads follow one another without a tick, so this waits by the machine's
-	// clock too.
-	for range 8 {
-		c.tick()
-		time.Sleep(20 * time.Millisecond)
-		c.jump(Tick)
-	}
-	// One for the window that came, and one for the file, whose look differs.
-	if n := c.reads("talk d-a") - before; n < 1 || n > 2 {
-		t.Errorf("a record that can't be read was read %d times in two seconds, want once or twice", n)
-	}
+	defer c.open() // Ends the reads of a Loop that goes on and on.
+	// Reads over and over follow one another without a tick, so run would never
+	// see one end with no other out, and fail.
+	c.run(2 * time.Second)
+	c.wantReads("with a start asked for in a record that can't be read", "talk d-a", 2)
 	if got := c.talk("d-a").Status; got != pagedata.StatusUnreadable {
 		t.Errorf("the status is %q, want %q", got, pagedata.StatusUnreadable)
 	}
@@ -764,14 +859,14 @@ func TestAConversationReadAsTheClockJumps(t *testing.T) {
 			c.run(time.Second)
 			release := c.holds("talk d-a")
 			c.open("d-a")
-			c.run(2*time.Second, "d-a")
-			c.until("the read", func() bool { return c.reads("talk d-a") == 1 })
+			c.run(2 * time.Second)
+			c.wantReads("before the clock jumps", "talk d-a", 1)
 			c.jump(by)
-			c.run(5*time.Second, "d-a")
+			c.run(5 * time.Second)
 			if _, ok := c.store.Get(store.TalkKey("d-a")); ok {
 				t.Error("the conversation has an entry 5 seconds after the clock jumped")
 			}
-			c.run(6*time.Second, "d-a")
+			c.run(6 * time.Second)
 			if got := c.talk("d-a"); got.Error != noAnswer {
 				t.Errorf("10 seconds after the clock jumped, the entry says %q", got.Error)
 			}
