@@ -2,12 +2,18 @@ import { memo, useState } from "react";
 import { answerRequest, type Answer, type Fetch } from "./api";
 import type { Card } from "./types";
 
-// ENDED says an answer came too late: the request had already ended.
-export const ENDED = "This request has already ended.";
+// ENDED says a press answered nothing, bunki-core having refused it as ended. It
+// doesn't say the request has ended: a later permission wait can make the same
+// card answerable again, and the page isn't told when. It speaks of the press,
+// not of the person's answer, since an earlier press may have got through.
+export const ENDED =
+  "That press sent no answer, because the request couldn't be answered just then. If it's still shown, you can try again.";
 
-// NOT_DELIVERED says the answer didn't reach the session, where the request
-// still stands.
-export const NOT_DELIVERED = "Your answer didn't reach the session. Answer it in a terminal attached to the session.";
+// NOT_DELIVERED says the answer didn't reach the session. bunki-core can't tell
+// whether the request was answered in a terminal before that, so this says where
+// to look and not that there's something to answer.
+export const NOT_DELIVERED =
+  "Your answer didn't reach the session. A terminal attached to the session shows whether the request is still open.";
 
 // NOT_SHOWN says bunki refused an allow because the whole text hadn't been
 // shown; the request still waits.

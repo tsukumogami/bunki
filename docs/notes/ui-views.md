@@ -38,8 +38,18 @@ the poller on the last settled rail's top sessions, so a tree keeps its last
 answer. App works out `arrange` (in the rail's order, `railOrder`) and
 `needsBand` once per draw and hands both, as a `Rail`, to the rail and the
 home view; the band's `counted` and `empty` say whether the count shows and
-whether nothing waits. A
-tree is a top session and everything drawn under it. Its items are its
+whether nothing waits. While the connection is lost the band's state is
+`lost`, never `read`, and `arrange` gives no working count: neither the band
+nor the home view shows a number, a tree or "Nothing is waiting on you.", while
+the session list below the band keeps its rows and their ages. Under the
+heading both say "Can't be read: connection lost." (`BAND_LOST`), which is the
+heading's hover text in the rail and part of its accessible name in both; the
+home view leaves out its counts line, and neither view says "No sessions yet.".
+When the connection is lost before any list was read, only the home view says
+it: the rail draws no band yet, just its alert. The ordinary words come back
+with the next list read that answers.
+
+A tree is a top session and everything drawn under it. Its items are its
 harness waits (a Waiting session, never one niwa refused a message to),
 then its needs, oldest first; a question wait whose `dialog_needs` names an
 open need its own session raised in the same tree is merged into that need
@@ -71,10 +81,19 @@ isn't drawn, uncounted and with no gold beyond their Your turn mark, each
 with the mark its row has, there and in the home view, so a stop with nothing
 declared reads Unarmed; a
 session at its turn under a listed session is in neither. The count is the
-number of items, followed by the first of three endings that holds (`TROUBLES`
-in `Band.tsx`): " · incomplete" while any tree failed or left needs unread, "
-· reading" while any tree's first read is still going, and " · may be old"
-while any tree's answer is held slow. The ending's full sentence is the
+number of items, followed by the first ending that holds. While the session
+list has `problems`, a session that waits may be missing from it, so the band is
+`listShort` and ends in " · incomplete", with "Some sessions may be missing."
+as its sentence (`LIST_SHORT` in `Band.tsx`), before the needs have answered
+too. In a window with a workspace, a problem whose subject is another
+workspace's folder doesn't count (`shortFor` in `lineage.ts`), though the list
+still names it; one about niwa, bunki-core, a session or the window's own
+workspace does. While the list is short, the heading doesn't say that a listed
+session's questions can't be read, are still being read or may be old; only a
+drawn tree's own line does, for a read that failed or left some out. With a
+whole list the ending is one of three (`TROUBLES`): " · incomplete" while any
+tree failed or left needs unread, " · reading" while any tree's first read is
+still going, and " · may be old" while any tree's answer is held slow. The ending's full sentence is the
 heading's hover text and part of its accessible name. The heading keeps one
 line and ends in an ellipsis when it's too long, so while there's a count the
 rows below don't move as an ending comes or goes: each ending has to fit 240 px
@@ -85,9 +104,12 @@ px) in the rail for "reading" and "may be old", and beside a scrollbar for
 whose read is only slow gets no line of its own. Until every top session's
 needs have answered once, or are known to be slow, the band says "Reading
 needs..." and shows no count. With nothing to count it shows no count either,
-never a 0: it says "Nothing is waiting on you." with every tree read, and
-otherwise the ending's sentence. The rail's band reads no conversations: the permission card
-and the hand-off notice show in the home view and the conversation.
+never a 0: it says "Nothing is waiting on you." with the list whole and every
+tree read, and otherwise the ending's sentence. `BAND_LOST` and `LIST_SHORT`'s
+sentence each fit the rail's one line, as "Nothing is waiting on you." does, so
+what's below doesn't move as one takes its place. The rail's band reads no
+conversations: the permission card and the hand-off notice show in the home
+view and the conversation.
 `ui/test/band.test.tsx` covers the drawing. Every tree node with children has
 a toggle that collapses and expands its whole subtree; a collapsed row shows
 "+N" for the sessions hidden below it, a collapsed row that hides the
@@ -178,8 +200,9 @@ its trees, items, lines and Turn ended from the `Rail` the band draws, so
 it draws exactly what the band does; its counts line reads "N working · M waiting on
 you", with the band's ending and its sentence as hover text, and without the
 "waiting on you" part until the needs have answered, or while nothing was found
-and some tree isn't read. This line may wrap in a narrow window. It reads the conversation of each
-waiting session and each Turn ended session on the page's 5-second timer,
+and the list or some tree isn't read. A short list with no session reads
+"0 working · incomplete" rather than "No sessions yet.". This line may wrap in
+a narrow window. It reads the conversation of each waiting session and each Turn ended session on the page's 5-second timer,
 once the band has settled, one read at a time and those with no answer yet
 first, since bunki-core answers 503 to a conversation read past its two
 slots (`useConversations` in `Home.tsx`): a session with a permission request bunki holds

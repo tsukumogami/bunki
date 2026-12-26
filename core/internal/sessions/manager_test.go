@@ -196,11 +196,11 @@ type world struct {
 	every time.Duration
 	after func(string)
 	late  func() <-chan time.Time
+	own   ownLog // bunki-core's own log
 
 	dir      *appdata.Dir
 	requests *permreq.Hosted
 	m        *manager
-	own      ownLog
 }
 
 // ownLog is bunki-core's own log. Requests that end write to it at any time.
@@ -214,6 +214,8 @@ func (l *ownLog) Write(b []byte) (int, error) {
 	defer l.mu.Unlock()
 	return l.text.Write(b)
 }
+
+func (l *ownLog) Len() int { return len(l.String()) }
 
 func (l *ownLog) String() string {
 	l.mu.Lock()
@@ -752,12 +754,12 @@ func TestHoldsThatArentListed(t *testing.T) {
 	m = w.restart()
 	wantState(t, only(t, m), Removed, "")
 
-	// A log that can't be read can't say what's running, or where.
+	// A log whose only line is lost can't say what's running, or where.
 	if err := os.WriteFile(filepath.Join(w.path, logPath(s.ID)), make([]byte, maxLine+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	m = w.restart()
-	wantState(t, only(t, m), Stopped, WhyUnreadable)
+	wantState(t, only(t, m), Stopped, WhyDamaged)
 	wantRefusal(t, m.Resume(t.Context(), s.ID), ReasonLogUnreadable)
 }
 
@@ -1167,14 +1169,14 @@ func TestNiwaAndTheLogNameDifferentProcesses(t *testing.T) {
 	}
 }
 
-// A log that stops at starting, or can't be read, names no process. niwa may,
+// A log that stops at starting, or has lost its lines, names no process. niwa may,
 // and an act tries again to end that one, without another restart.
 func TestAnActEndsAProcessOnlyNiwaNamed(t *testing.T) {
 	for name, spoil := range map[string]func(*world, hostlib.SessionID) error{
 		"starting": func(w *world, id hostlib.SessionID) error {
 			return w.dir.AppendLine(logPath(id), []byte(`{"event":"starting"}`))
 		},
-		"unreadable": func(w *world, id hostlib.SessionID) error {
+		"damaged": func(w *world, id hostlib.SessionID) error {
 			return os.WriteFile(filepath.Join(w.path, logPath(id)), make([]byte, maxLine+1), 0o600)
 		},
 	} {
@@ -1404,14 +1406,20 @@ func TestALostLogWithALiveProcess(t *testing.T) {
 }
 
 func TestAnUnreadableLog(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
 	w := newWorld(t)
 	w.open()
 	s := w.start()
 	path := filepath.Join(w.path, logPath(s.ID))
-	if err := os.WriteFile(path, make([]byte, maxLine+1), 0o600); err != nil {
+	if err := os.Chmod(path, 0); err != nil {
 		t.Fatal(err)
 	}
 	m := w.restart()
+	if err := os.Chmod(path, 0o600); err != nil { // so that it takes lines again
+		t.Fatal(err)
+	}
 	wantState(t, only(t, m), Stopped, WhyUnreadable)
 	if len(w.procs.orphans) != 1 {
 		t.Error("the process wasn't ended")

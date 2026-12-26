@@ -134,7 +134,7 @@ test("Deny on a request that has ended says so and reads the conversation again"
     <PermissionCard taskId="d1" card={card} fetchFn={async () => reply(409, { applied: false, reason: "ended" })} onAnswered={() => answered++} />,
   );
   await clickButton(container, "Deny");
-  assert.ok(container.textContent.includes("This request has already ended."), container.textContent);
+  assert.ok(container.textContent.includes(ENDED), container.textContent);
   assert.equal(answered, 1);
   await act(() => root.unmount());
 });
@@ -154,6 +154,62 @@ test("an answer that didn't reach the session says so and reads the conversation
     assert.ok(container.textContent.includes(NOT_DELIVERED), container.textContent);
     assert.ok(!container.textContent.includes(ENDED), container.textContent);
     assert.equal(answered, 1);
+    await act(() => root.unmount());
+  }
+});
+
+// PRESS_SENT_NOTHING is the whole of what a refused press says, spelled out so
+// that a change to the words is made here too. bunki-core gives the same refusal
+// for a request that ended and for one that a later permission wait makes
+// answerable again, and doesn't tell the page which, so the words claim neither.
+const PRESS_SENT_NOTHING =
+  "That press sent no answer, because the request couldn't be answered just then. If it's still shown, you can try again.";
+
+const noticeOf = (container: FakeElement) => elements(container).find((e) => e.className === "notice")?.textContent;
+
+test("a request refused as ended and then answerable again never reads as ended, and the next press answers it", async () => {
+  for (const label of ["Allow once", "Deny"]) {
+    const replies = [reply(409, { applied: false, reason: "ended" }), reply(200, { applied: true })];
+    let answered = 0;
+    const node = () => (
+      <PermissionCard taskId="d1" card={{ ...card }} fetchFn={async () => replies.shift() ?? reply(500, {})} onAnswered={() => answered++} />
+    );
+    const { container, root } = await render(node());
+    await clickButton(container, label);
+    assert.equal(noticeOf(container), PRESS_SENT_NOTHING);
+    // The conversation is read again and still has the card.
+    await act(() => root.render(node()));
+    assert.equal(noticeOf(container), PRESS_SENT_NOTHING);
+    await clickButton(container, label);
+    assert.equal(replies.length, 0, "the second press was sent");
+    assert.equal(noticeOf(container), undefined);
+    assert.equal(answered, 2);
+    await act(() => root.unmount());
+  }
+});
+
+test("a second press after an answer that got through speaks of that press only", async () => {
+  const replies = [reply(200, { applied: true }), reply(409, { applied: false, reason: "ended" })];
+  const { container, root } = await render(
+    <PermissionCard taskId="d1" card={card} fetchFn={async () => replies.shift() ?? reply(500, {})} onAnswered={() => {}} />,
+  );
+  await clickButton(container, "Allow once");
+  assert.equal(noticeOf(container), undefined);
+  await clickButton(container, "Allow once");
+  assert.equal(noticeOf(container), PRESS_SENT_NOTHING);
+  await act(() => root.unmount());
+});
+
+test("an answer that didn't reach the session doesn't say the request is still open", async () => {
+  for (const label of ["Allow once", "Deny"]) {
+    const { container, root } = await render(
+      <PermissionCard taskId="d1" card={card} fetchFn={async () => reply(409, { applied: false, reason: "not_delivered" })} onAnswered={() => {}} />,
+    );
+    await clickButton(container, label);
+    assert.equal(
+      noticeOf(container),
+      "Your answer didn't reach the session. A terminal attached to the session shows whether the request is still open.",
+    );
     await act(() => root.unmount());
   }
 });

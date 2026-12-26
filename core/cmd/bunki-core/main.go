@@ -65,6 +65,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
 	"github.com/tsukumogami/bunki/core/internal/tasks/records"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 	"github.com/tsukumogami/bunki/ui"
 )
 
@@ -269,8 +270,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// A make runs under ctx, so bunki ending ends niwa's make, which gets
 	// SIGTERM and then SIGKILL at most api.MakeGrace later, sooner once its
 	// output ends; Wait lets the run write its record, as cut off, before
-	// the data directory is closed. The wait ends ctx first, so a return on
-	// a server failure doesn't wait out a make. Ending niwa takes at most
+	// the data directory is closed. The wait ends ctx first, so a return
+	// before ctx has ended doesn't wait out a make. Ending niwa takes at most
 	// api.MakeGrace and niwarun.KillWait, inside api.MakeShutdownLimit.
 	maker := makes.New(ctx, data, niwa, makeGrace)
 	defer func() {
@@ -297,20 +298,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		// A card whose text names the data directory, in any spelling,
 		// warns that it touches bunki's own files.
 		requests.SetDataDir(dataDirSpellings(env.DataDir)...)
-		server.SetRequests(requests)
-		// A held request marks its task Waiting, in the list and for the
-		// delivery loop alike. The loop asks for one again right before a
-		// send, since the mark may be out of date by then.
-		marker.SetHeld(requests.Card)
-		// Each reading of a session's status record goes to the table. One
-		// out of waiting that started since its request was handed back
-		// forgets why it was. For a held request, only readings started since
-		// its card was shown matter: one out of waiting marks it ended in the
-		// session, a permission wait clears that, and two in a row with no
-		// permission wait close the card. Observe says which ones count.
-		marker.SetObserve(func(rd marks.Reading) {
-			requests.Observe(rd.Session, rd.At, rd.Permission, rd.Out)
-		})
+		holdRequests(server, marker, requests)
 		serving, stopServing := context.WithCancel(ctx)
 		requestsDone := make(chan struct{})
 		// Serve owns the listener from here and closes it when it ends;
@@ -414,25 +402,35 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 
 	served := make(chan error, 1)
+	listening(ln)
 	go func() { served <- srv.Serve(ln) }()
 
+	// A server that fails stops bunki-core the way being told to does, so
+	// the desktop app hears of a make's clean-up on that path too. ctx ends
+	// before the line below: niwa's grace then runs from the line on, and
+	// the make ends inside api.MakeShutdownLimit of it.
+	var failure error
 	select {
-	case err := <-served:
-		fmt.Fprintf(stderr, "bunki-core: %v\n", err)
-		server.StopRuns(api.RunGrace)
-		return 1
+	case failure = <-served:
+		cancelRun()
 	case <-ctx.Done():
 	}
 
 	// A make or a retry in flight may keep this stop going for up to
 	// api.MakeShutdownLimit, so the desktop app is told to wait for it. The
 	// app may be gone, and its end of both pipes with it, so asking for
-	// niwarun.BrokenPipe, before either write, keeps one from ending
+	// niwarun.BrokenPipe, before any write, keeps one from ending
 	// bunki-core here. The data directory records the clean-up before the
 	// line is printed, so a bunki-core started from then on says that this
 	// one is cleaning up, not that it's in use.
-	if maker.State().Current != nil {
+	making := maker.State().Current != nil
+	if making {
 		signal.Notify(make(chan os.Signal, 1), niwarun.BrokenPipe)
+	}
+	if failure != nil {
+		fmt.Fprintf(stderr, "bunki-core: %v\n", failure)
+	}
+	if making {
 		if err := data.Cleaning(); err != nil {
 			fmt.Fprintf(stderr, "bunki-core: %v\n", err)
 		}
@@ -442,7 +440,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// The server drains while StopRuns gives a task start or a send in
 	// flight, a held message's delivery among them, up to api.RunGrace to
 	// finish, then kills what's left, so no niwa run outlives bunki-core.
-	// Closing stdin and SIGTERM both end ctx, so both come through here.
+	// Closing stdin, SIGTERM and a failed server all end ctx, so all come
+	// through here.
 	// niwa's make was told to end when ctx ended, so it ends meanwhile. The
 	// drain is bounded by api.ShutdownLimit; StopRuns by RunGrace and
 	// niwarun.KillWait, which fit inside it, the wait for the task-list and
@@ -476,11 +475,34 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	err = srv.Shutdown(shutdown)
 	<-runsStopped
 	<-readsEnded
+	if failure != nil {
+		// A drain that ran out of time isn't said: the desktop app shows the
+		// last error line, and that would hide why the server failed. The
+		// two faults said above, which are rarer, still can.
+		return 1
+	}
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(stderr, "bunki-core: shutting down: %v\n", err)
 		return 1
 	}
 	return 0
+}
+
+// holdRequests has the server and its marker go by the request table.
+func holdRequests(server *api.Server, marker *marks.Marker, requests *permreq.Table) {
+	server.SetRequests(requests)
+	// A held request marks its task Waiting, in the list and for the
+	// delivery loop alike. The loop asks for one again right before a
+	// send, since the mark may be out of date by then.
+	marker.SetHeld(requests.Card)
+	// Each reading of a session's status record goes to the table. One
+	// out of waiting that started since its request was handed back
+	// forgets why it was. For a held request, only readings started since
+	// its card was shown matter: one out of waiting marks it ended in the
+	// session, a permission wait clears that, and two in a row with no
+	// permission wait close the card. Observe says which ones count. One
+	// that couldn't be read tells the table nothing.
+	marker.SetObserve(marks.WhenRead(requests.Observe))
 }
 
 // newServer wires the real sources: niwa's listing, falling back to niwa's
@@ -497,8 +519,14 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 	marker := marks.New(conv)
 	srv := api.New(g, roots, src, conv, niwa, ui.Page())
 	srv.SetMarks(marker)
-	// Asked through the server, which gets its request table later, so the
-	// loop's last check is wired here, where a test can run it.
+	srv.SetStatus(watch.Status{
+		HomeErr:    conv.HomeErr,
+		Mark:       marker.MarkRecords,
+		LastLine:   conv.LastTurnLine,
+		DialogTags: conv.DialogTags,
+	})
+	// The marker asks the server, not the request table, for a held request:
+	// the table is only made after this, and the server knows it by then.
 	marker.SetPending(srv.PendingRequest)
 	srv.SetLineage(niwa)
 	srv.SetRemover(niwa)
@@ -647,6 +675,11 @@ var standingTime = permreq.StandingTime
 // ended. A test build's TestMain may shorten it before serving, as it may
 // standingTime.
 var makeGrace = api.MakeGrace
+
+// listening is given the listener just before bunki-core serves on it. It does
+// nothing; a test build's TestMain may swap it, as it may makeGrace, to close
+// the listener under the server.
+var listening = func(net.Listener) {}
 
 // writePlugin writes the hook's plugin, pointing it at this executable. A
 // test may swap it for one that fails.
