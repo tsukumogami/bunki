@@ -183,6 +183,7 @@ func TestNiwaOnSignsAlone(t *testing.T) {
 	t.Run("a session's process ends while a listing runs", testEndInAListing)
 	t.Run("a session's process ends out of sight", testEndOutOfSight)
 	t.Run("niwa can't tell whether a session is there", testExistsUnknown)
+	t.Run("a job's folder outlasts its job state", testSlowRemoval)
 	t.Run("an answer that's no listing", testNoListing)
 	t.Run("a workspace comes back", testWorkspaceBack)
 	t.Run("a named workspace comes back", testNamedWorkspaceBack)

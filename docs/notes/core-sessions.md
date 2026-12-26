@@ -305,7 +305,8 @@ a second the loop looks at:
   which its mode goes by, has no file of its own bunki looks at.
 - Whether niwa's answer goes with those files, for a session with no process. One
   niwa counted as there with no job state left ended before the first look at it.
-  One niwa couldn't tell of has a job state that can be read by now. Each has one
+  One niwa couldn't tell of has a job state that can be read by now, or none any
+  more, as when niwa was asked while the job's folder was being removed. Each has one
   listing run (`signEnds` in `core/internal/watch/status.go`).
 
 Three things have no sign. niwa counts another agent's session as ended once it has

@@ -114,6 +114,33 @@ func testExistsUnknown(t *testing.T) {
 	}
 }
 
+// A job's folder that takes a while to go outlasts its job state, and until it's gone
+// niwa can't tell whether the session is there. The sessions are listed once more
+// after such an answer, and not again if niwa still can't tell.
+func testSlowRemoval(t *testing.T) {
+	for _, tc := range []struct{ name, exists, mark string }{
+		{"niwa can tell then", "no", pagedata.MarkGone},
+		{"niwa still can't", "unknown", pagedata.MarkUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newSigning(t)
+			lists, trees := c.niwa.counts(c.root)
+			c.lists(func(res *tasks.SourceResult) { res.Sessions[0].Exists = "unknown" })
+			remove(t, c.job("a"))
+			c.passes(3 * time.Second)
+			c.wantRuns("while the folder is there", lists+1, trees)
+			c.wantMark("while the folder is there", "d-a", pagedata.MarkUnknown)
+
+			c.lists(func(res *tasks.SourceResult) { res.Sessions[0].Exists = tc.exists })
+			remove(t, filepath.Dir(c.job("a")))
+			c.passes(5 * time.Second)
+			c.wantMark("5 seconds after it went", "d-a", tc.mark)
+			c.passes(time.Hour)
+			c.wantRuns("an hour after it went", lists+2, trees)
+		})
+	}
+}
+
 // An answer that's no listing is served from the session records, and niwa is
 // asked again once a minute until it lists, though nothing on disk moves.
 func testNoListing(t *testing.T) {

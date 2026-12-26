@@ -47,8 +47,8 @@ const (
 	retryGap = 5 * time.Second
 
 	// idleGap is how long after a listing ended it's run again with no sign
-	// while a workspace can't be read, and how long after a lineage read
-	// failed it's tried again.
+	// while a change could go unseen (unsighted), and how long after a lineage
+	// read failed it's tried again.
 	idleGap = time.Minute
 
 	// limit is how long a listing or a look may take before what it was for
@@ -162,11 +162,11 @@ type Loop struct {
 	marked map[string]string
 
 	// ran are the harness sessions a process had a status record for at the last
-	// look that could read them. doubted are the listed sessions of which niwa's
-	// answer didn't go with their job state at that look, and which have had a
-	// listing for it.
+	// look that could read them. doubted are the listed sessions with an
+	// answer of niwa's that didn't go with their job state at that look, and which
+	// have had a listing for that answer.
 	ran     map[string]bool
-	doubted map[string]bool
+	doubted map[string]string
 
 	koto kotoState
 

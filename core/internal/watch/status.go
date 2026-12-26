@@ -278,11 +278,13 @@ func (l *Loop) signStops() {
 // An end between a listing and the first look at its session leaves no record to
 // miss. What shows it is that niwa counted the session as there and it has neither
 // a process nor a job state. The other way round, niwa couldn't tell whether a
-// session is there, as when its job state was half written, and by now that can be
-// read. Either has the sessions listed once. records and jobs are what a look that
-// could read the harness's records found. The Loop's lock is held.
+// session is there, as when its job state was half written or its job was being
+// removed, and by now the job state can be read or is gone. Either has the sessions
+// listed once for each answer niwa gives. An agent that keeps no status records is
+// left out: a job state says nothing about its sessions. records and jobs are what
+// a look that could read the harness's records found. The Loop's lock is held.
 func (l *Loop) signEnds(records map[string]time.Time, jobs map[string]job) {
-	ran, doubted := map[string]bool{}, map[string]bool{}
+	ran, doubted := map[string]bool{}, map[string]string{}
 	for session := range records {
 		ran[session] = true
 	}
@@ -298,9 +300,9 @@ func (l *Loop) signEnds(records map[string]time.Time, jobs map[string]job) {
 		if !looked || !marks.KeepsRecords(t) {
 			continue
 		}
-		if t.Session.Exists == "yes" && !j.there || t.Session.Exists == "unknown" && j.data != nil {
-			doubted[session] = true
-			if !l.doubted[session] {
+		if t.Session.Exists == "yes" && !j.there || t.Session.Exists == "unknown" && (j.data != nil || !j.there) {
+			doubted[session] = t.Session.Exists
+			if l.doubted[session] != t.Session.Exists {
 				l.list.signed = true
 			}
 		}
