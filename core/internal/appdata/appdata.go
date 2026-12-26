@@ -193,9 +193,8 @@ func (d *Dir) Close() error {
 	return errors.Join(err, d.root.Close())
 }
 
-// ErrTooLarge is returned by ReadFile for a file longer than its limit, and by
-// ReadLines for a line longer than its.
-var ErrTooLarge = errors.New("the file, or a line of it, is larger than bunki reads")
+// ErrTooLarge is returned by ReadFile for a file longer than its limit.
+var ErrTooLarge = errors.New("the file is larger than bunki reads")
 
 // TmpSuffix is what WriteFile adds to a name for the temporary file it
 // writes before renaming it into place, so a reader of the directory can tell
