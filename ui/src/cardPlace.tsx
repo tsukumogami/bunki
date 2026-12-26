@@ -78,11 +78,11 @@ interface Spot {
   right: number;
 }
 
-// spots measures the answer buttons, Allow once and Deny; none under a DOM
-// that lays nothing out.
-function spots(place: HTMLElement): Spot[] {
+// spots measures the answer buttons, Allow once and Deny, or every button;
+// none under a DOM that lays nothing out.
+function spots(place: HTMLElement, every: boolean): Spot[] {
   return Array.from(place.querySelectorAll("button"))
-    .filter((b) => b.className.startsWith("permission-") && typeof b.getBoundingClientRect === "function")
+    .filter((b) => (every || b.className.startsWith("permission-")) && typeof b.getBoundingClientRect === "function")
     .map((b) => {
       const { top, bottom, left, right } = b.getBoundingClientRect();
       return { top, bottom, left, right };
@@ -143,7 +143,11 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 // gets is that presses are dropped for SETTLE_MS after it appears. It must hold
 // no button whose class starts with "permission-", or that button would be
 // measured and given room like a card's.
-export function CardPlace({ className, children }: { className?: string; children: ReactNode }) {
+//
+// With everyButton, as an ask has it, every button inside is measured and a
+// press soon after one moved is dropped, but no room is left: an ask is one of
+// a list, and a gap in it would move all the others.
+export function CardPlace({ className, everyButton = false, children }: { className?: string; everyButton?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const roomRef = useRef<HTMLDivElement | null>(null);
   const cardMoved = useContext(CardMoved);
@@ -219,13 +223,13 @@ export function CardPlace({ className, children }: { className?: string; childre
 
     const check = () => {
       around();
-      const now = spots(place);
+      const now = spots(place, everyButton);
       scrolledTo = scrolled();
       if (!moved(now, last)) {
         return;
       }
       settle();
-      if (strays(now, last)) {
+      if (!everyButton && strays(now, last)) {
         const p = pointer;
         const top = (now[0]?.top ?? 0) - room;
         // Without any room the buttons may be clear of it.
@@ -236,14 +240,14 @@ export function CardPlace({ className, children }: { className?: string; childre
           // With less room a page near its end gets shorter and is scrolled
           // back, which can leave the buttons where they were. The room to add
           // then moves them by as much, since the page is no longer too short.
-          const after = spots(place);
+          const after = spots(place, everyButton);
           if (p !== null && under(after).length > 0) {
             room += p.y + p.clear + 1 - (after[0]?.top ?? 0);
             above.style.height = `${room}px`;
           }
         }
       }
-      last = spots(place);
+      last = spots(place, everyButton);
       scrolledTo = scrolled();
       told.current();
     };
@@ -271,7 +275,7 @@ export function CardPlace({ className, children }: { className?: string; childre
     const look = () => {
       const by = scrolled() - scrolledTo;
       if (by !== 0) {
-        const at = spots(place);
+        const at = spots(place, everyButton);
         const now = performance.now();
         const byWheel = now - wheeled < WHEEL_MS && now - keyed >= WHEEL_MS;
         if (!byWheel && moved(at, last)) {
@@ -351,7 +355,7 @@ export function CardPlace({ className, children }: { className?: string; childre
       place.removeEventListener("mousedown", hold, true);
       place.removeEventListener("click", click, true);
     };
-  }, []);
+  }, [everyButton]);
 
   return (
     <div className={className} ref={ref}>

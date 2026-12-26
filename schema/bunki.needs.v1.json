@@ -47,6 +47,242 @@
             },
             "type": "array"
           },
+          "content": {
+            "additionalProperties": false,
+            "properties": {
+              "ask": {
+                "additionalProperties": false,
+                "properties": {
+                  "full_text": {
+                    "type": "string"
+                  },
+                  "shortened": {
+                    "type": "boolean"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "shortened",
+                  "text"
+                ],
+                "type": "object"
+              },
+              "command": {
+                "type": "string"
+              },
+              "command_withheld": {
+                "type": "boolean"
+              },
+              "context": {
+                "additionalProperties": false,
+                "properties": {
+                  "full_text": {
+                    "type": "string"
+                  },
+                  "shortened": {
+                    "type": "boolean"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "shortened",
+                  "text"
+                ],
+                "type": "object"
+              },
+              "label": {
+                "additionalProperties": false,
+                "properties": {
+                  "full_text": {
+                    "type": "string"
+                  },
+                  "shortened": {
+                    "type": "boolean"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "shortened",
+                  "text"
+                ],
+                "type": "object"
+              },
+              "needed": {
+                "additionalProperties": false,
+                "properties": {
+                  "full_text": {
+                    "type": "string"
+                  },
+                  "shortened": {
+                    "type": "boolean"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "shortened",
+                  "text"
+                ],
+                "type": "object"
+              },
+              "options": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "full_text": {
+                          "type": "string"
+                        },
+                        "shortened": {
+                          "type": "boolean"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "shortened",
+                        "text"
+                      ],
+                      "type": "object"
+                    },
+                    "label": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "full_text": {
+                          "type": "string"
+                        },
+                        "shortened": {
+                          "type": "boolean"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "shortened",
+                        "text"
+                      ],
+                      "type": "object"
+                    },
+                    "reason": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "full_text": {
+                          "type": "string"
+                        },
+                        "shortened": {
+                          "type": "boolean"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "shortened",
+                        "text"
+                      ],
+                      "type": "object"
+                    },
+                    "rule": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "full_text": {
+                          "type": "string"
+                        },
+                        "shortened": {
+                          "type": "boolean"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "shortened",
+                        "text"
+                      ],
+                      "type": "object"
+                    },
+                    "standing": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "problem": {
+                "additionalProperties": false,
+                "properties": {
+                  "full_text": {
+                    "type": "string"
+                  },
+                  "shortened": {
+                    "type": "boolean"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "shortened",
+                  "text"
+                ],
+                "type": "object"
+              },
+              "standing": {
+                "type": "boolean"
+              },
+              "status": {
+                "enum": [
+                  "reading",
+                  "none",
+                  "read",
+                  "unreadable",
+                  "not_shown"
+                ],
+                "type": "string"
+              },
+              "waiting": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "full_text": {
+                      "type": "string"
+                    },
+                    "shortened": {
+                      "type": "boolean"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "shortened",
+                    "text"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
           "full_text": {
             "type": "string"
           },
@@ -91,6 +327,7 @@
         "required": [
           "age_seconds",
           "choices",
+          "content",
           "identity",
           "need_kind",
           "notify_text",

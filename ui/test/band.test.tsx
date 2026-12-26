@@ -12,7 +12,8 @@ import { App } from "../src/App";
 import { BAND_EMPTY, BAND_READING, FAMILY_UNREAD, LIST_SHORT, TREE_FAILED, TREE_UNREAD, TROUBLES, TURN_ENDED, UPDATE_KOTO } from "../src/Band";
 import { Home } from "../src/Home";
 import { placementOf, type BandInputs, type LineageByRoot, type NeedsByTop, type Rail, type RootLineage, type TreeRead } from "../src/lineage";
-import { SHORTENED, SHOW_ALL, STOP_UNKNOWN } from "../src/NeedItem";
+import { STOP_UNKNOWN } from "../src/NeedItem";
+import { SHORTENED, SHOW_ALL } from "../src/OpenAsk";
 import { TaskList } from "../src/TaskList";
 import type { Card, LineageLink, Need, TaskEntry, TaskList as TaskListDoc, WaitDoc, Workspaces } from "../src/types";
 import { raiserKey, type SessionWait, type WaitRead } from "../src/waits";
@@ -234,6 +235,8 @@ test("three trees, each with one item, show three headings with 1 and the count 
     const [first, second] = items as [FakeElement, FakeElement];
     assert.equal(part(first, "need-kind"), "Ask");
     assert.equal(part(first, "need-text"), "Question lead/1?");
+    assert.equal(byClass(first, "need-choices").length, 0, "the choices wait for a press");
+    await click(byClass(first, "ask-toggle")[0]);
     const choices = one(byClass(first, "need-choices"), "choice list");
     assert.equal(choices.localName, "ul");
     const lis = choices.childNodes.filter((c): c is FakeElement => c instanceof FakeElement);
@@ -282,6 +285,8 @@ test("a long text shows its first part with (shortened) and Show all; escapes, M
   await mounted(views(doc(tasks), answered([WS]), needs), async (root) => {
     for (const where of [band(root), home(root)]) {
       const [long, whole] = byClass(where, "need-item") as [FakeElement, FakeElement];
+      await click(byClass(long, "ask-toggle")[0]);
+      await click(byClass(whole, "ask-toggle")[0]);
       const shown = one(byClass(long, "need-text"), "text");
       assert.ok(shown.textContent.startsWith("\\u202e **bold** <b>x</b> "), shown.textContent);
       assert.equal(elements(shown).filter((e) => e.localName === "b" || e.localName === "strong").length, 0, "no markup is drawn");
@@ -577,7 +582,7 @@ test("every heading, item and Turn ended entry is a plain button, in reading ord
     const stops = elements(b).filter((e) => e.localName === "button");
     assert.deepEqual(
       stops.map((e) => e.className),
-      ["band-tree-heading", "band-entry", "need-raiser", "turn-entry"],
+      ["band-tree-heading", "band-entry", "ask-toggle", "need-raiser", "turn-entry"],
       "the heading, the wait, the need and the Turn ended entry, in order",
     );
     for (const s of stops) {
@@ -650,7 +655,7 @@ test("a tree's needs come after its harness waits, holding up first, then not ho
   const rail = railFor(list, { lineage: answered([WS], STOP_LINKS), needs: STOP_NEEDS, reads: STOP_READS, raisers: STOP_RAISERS });
   await mounted(railView(list, rail), async (root) => {
     const b = band(root);
-    const want = ["Question old-held? [Holding up]", "Question young-held? [Holding up]", "Question old-free? [Not holding up]", "Question young-free? [Not holding up]"];
+    const want = ["Question old-held? [Session is stopped on this]", "Question young-held? [Session is stopped on this]", "Question old-free? [Session isn't stopped on this]", "Question young-free? [Session isn't stopped on this]"];
     assert.deepEqual(needWords(b, "band-need"), want);
     assert.deepEqual(needWords(home(root), "home-need"), want, "the home view draws them in the band's order");
     assert.equal(byClass(b, "band-entry").length, 1, "the harness wait leads");
@@ -672,7 +677,7 @@ test("a need item is a labelled group Tab reaches, named by its kind word, its s
       const held = items.find((i) => part(i, "need-text") === "Question old-held?") as FakeElement;
       assert.equal(held.getAttribute("role"), "group", cls);
       assert.equal(held.getAttribute("tabindex"), "0", `${cls}: Tab stops on it`);
-      assert.equal(accessibleName(root, held), "Ask Holding up Question old-held?", cls);
+      assert.equal(accessibleName(root, held), "Ask Session is stopped on this Question old-held?", cls);
       // The others' raisers weren't read: no stop word, and the line says so.
       const free = items.find((i) => part(i, "need-text") === "Question old-free?") as FakeElement;
       assert.equal(accessibleName(root, free), "Ask Question old-free?", cls);
@@ -709,7 +714,7 @@ test("placement is sticky: the same answers draw the same band, and a raiser rea
   assert.deepEqual(b, a, "the same answers move nothing and change no word");
   assert.deepEqual(c.order, a.order, "the need keeps its place");
   assert.equal(c.count, a.count, "can't tell never changes the count");
-  assert.equal(a.words.get("Question young-held?"), "Holding up|anchor-c · now");
+  assert.equal(a.words.get("Question young-held?"), "Session is stopped on this|anchor-c · now");
   assert.equal(c.words.get("Question young-held?"), `|anchor-c · now${STOP_UNKNOWN}`, "its mark goes and its line says it can't tell");
   for (const [text, words] of a.words) {
     if (text !== "Question young-held?") {

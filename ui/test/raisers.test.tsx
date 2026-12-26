@@ -149,8 +149,8 @@ test("the page reads each need's raiser by name under its tree, skipping a Not r
       const item = items.find((i) => elements(i).some((e) => e.hasClass("need-text") && e.textContent === text)) as FakeElement;
       return elements(item).find((e) => e.hasClass("mark-word"))?.textContent ?? "";
     };
-    assert.equal(mark("Text n-turn"), "Holding up");
-    assert.equal(mark("Text n-work"), "Not holding up");
+    assert.equal(mark("Text n-turn"), "Session is stopped on this");
+    assert.equal(mark("Text n-work"), "Session isn't stopped on this");
     assert.equal(mark("Text n-off"), "", "a Not running raiser's need is unmarked");
   } finally {
     for (const h of held.splice(0)) {
