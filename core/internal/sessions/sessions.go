@@ -53,20 +53,25 @@ type Manager interface {
 
 	// DeclineAndSend is Message for a person who won't answer what the session
 	// has open: it ends every open request as declined, stops the turn that
-	// waited on them, and sends text, in that order. A request the turn raises
-	// before it has stopped is declined too, and one of text's own turn isn't.
-	// With nothing open it stops nothing and is Message, so text can wait for a
-	// turn to end. It sends text too when the turn can't be stopped.
+	// waited on them, and sends text, in that order. A request the turn raised
+	// before it stopped is declined too, and one of text's own turn isn't. With
+	// nothing open it stops nothing and is Message, so text can wait for a turn
+	// to end.
+	//
+	// It sends text too when the turn can't be stopped, or hasn't ended after
+	// turnWait. A request that turn raises later is open like any other, and text
+	// waits behind it. The answer is nil then as well.
 	//
 	// An error that is ErrDeclinedNotSent says the requests were ended but text
 	// didn't go. After any other error no request was declined.
 	//
-	// The turn it stops is the one in flight when it gets there. A message sent
-	// before this one can be waiting in the process: when the turn the requests
-	// were raised in ends on its own first, that message's turn is the one
-	// stopped, and a request it has just raised may be declined. Nothing here can
-	// name the turn to stop. bunki#233, which gives this its caller, has to
-	// settle that.
+	// A message sent before this one can be waiting in the process. Its turn
+	// starts as soon as the stopped one ends, so text comes after it, and a
+	// request it raises at once may be declined. And the turn this stops is the
+	// one in flight when it gets there: when the turn the requests were raised in
+	// ends on its own first, the waiting message's turn is stopped instead.
+	// Nothing here can name the turn to stop. bunki#233, which gives this its
+	// caller, has to settle both.
 	DeclineAndSend(ctx context.Context, id hostlib.SessionID, text string) error
 
 	// Interrupt stops the turn in flight, once the permission requests the
@@ -225,6 +230,8 @@ type Event struct {
 	// Why says why the process exited, as an exit status or a signal. It's
 	// logged and shown, so it holds nothing the process printed.
 	Why string
+	// Raised is child.Event's, for a turn that ended.
+	Raised int
 }
 
 // EventKind is what happened.

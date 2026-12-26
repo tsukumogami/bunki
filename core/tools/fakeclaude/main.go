@@ -184,6 +184,7 @@ func (s *session) take(l line) {
 		}
 		s.got = append(s.got, string(l.Response.Response))
 		if s.again {
+			time.Sleep(50 * time.Millisecond) // so the request comes right before an interrupt sent with the answer
 			s.ask("Bash", map[string]any{"command": "ls"})
 		}
 		if len(s.asked) == 0 {

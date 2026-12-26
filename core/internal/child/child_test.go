@@ -510,6 +510,21 @@ func answered(t *testing.T, message string, answer Answerer) (Request, map[strin
 	return req, lines[1]["response"].(map[string]any)["response"].(map[string]any)
 }
 
+// A turn's end says how many requests came before it, those of earlier turns too.
+func TestTurnEndCountsTheRequests(t *testing.T) {
+	t.Parallel()
+	c := begin(t, testLaunch(t), nil)
+	for _, turn := range []struct {
+		message string
+		raised  int
+	}{{"permission", 1}, {"two", 3}} {
+		send(t, c, turn.message)
+		if ev := wait(t, c, TurnEnded); ev.Raised != turn.raised {
+			t.Errorf("after %q the turn's end says %d requests, want %d", turn.message, ev.Raised, turn.raised)
+		}
+	}
+}
+
 func TestRequestsDeniedByDefault(t *testing.T) {
 	t.Parallel()
 	for message, want := range map[string]Request{

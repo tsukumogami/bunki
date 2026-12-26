@@ -129,6 +129,9 @@ type hostedProcess struct {
 	closing Why // once set, every request is refused for it
 	// declining has every request declined as it comes, unless closing is set.
 	declining bool
+	late      bool       // a request was declined as it came
+	held      int        // how many requests have come
+	came      *sync.Cond // held went up; its lock is the holder's
 }
 
 type hostedRequest struct {
@@ -211,7 +214,7 @@ func (h *Hosted) Owns(taskID string) bool {
 // with the holder's lock held; it may be nil. ApplyAnswer, AnswerQuestion, Refuse
 // and Forget wait for it, so call none of them holding a lock that ended takes.
 func (h *Hosted) Answerer(taskID string, ended func(Line)) child.Answerer {
-	p := &hostedProcess{ended: ended}
+	p := &hostedProcess{ended: ended, came: sync.NewCond(&h.mu)}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.session(taskID)
@@ -243,10 +246,13 @@ func (h *Hosted) hold(ctx context.Context, taskID string, s *hostedSession, p *h
 	h.expire(taskID, s)
 	full := len(s.requests) >= MaxHosted
 	s.requests = append(s.requests, r)
+	p.held++
+	p.came.Broadcast()
 	switch {
 	case p.closing != "":
 		r.refuse(p.closing)
 	case p.declining:
+		p.late = true
 		r.decline()
 	case !can:
 		r.refuse(pagedata.RefusedCannotShow)
@@ -423,14 +429,16 @@ func (h *Hosted) Refuse(taskID string, why Why, closing bool) {
 //
 // When it reports true, each request the process raises from then on is declined
 // too, until the caller calls done: before the text goes, or a request of the
-// text's own turn would be declined with them. A refusal for a stop or an end wins
-// over it. done may be called more than once, and does nothing after false.
-func (h *Hosted) Decline(taskID string) (declined bool, done func()) {
+// text's own turn would be declined with them. done first waits until raised of
+// the process's requests have come, counted from its start: one raised before the
+// turn's end can still be on its way here after it. A refusal for a stop or an end
+// wins over it. done may be called more than once, and does nothing after false.
+func (h *Hosted) Decline(taskID string) (declined bool, done func(raised int)) {
 	h.mu.Lock()
 	s := h.sessions[taskID]
 	if s == nil || s.process == nil {
 		h.mu.Unlock()
-		return false, func() {}
+		return false, func(int) {}
 	}
 	h.expire(taskID, s)
 	var waiting []*hostedRequest
@@ -440,21 +448,26 @@ func (h *Hosted) Decline(taskID string) (declined bool, done func()) {
 		}
 	}
 	p := s.process
-	p.declining = len(waiting) > 0
+	p.declining, p.late = len(waiting) > 0, false
 	h.mu.Unlock()
-	done = func() {
-		h.mu.Lock()
-		p.declining = false
-		h.mu.Unlock()
-	}
 	for _, r := range waiting {
 		<-r.finished
 		declined = declined || r.sent
 	}
-	if !declined {
-		done()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !declined && !p.late {
+		p.declining = false
+		return false, func(int) {}
 	}
-	return declined, done
+	return true, func(raised int) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for p.held < raised {
+			p.came.Wait()
+		}
+		p.declining = false
+	}
 }
 
 // Restore gives a session the lines its log holds, oldest first. They have no

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/child"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
@@ -62,13 +63,20 @@ func TestHostedDecline(t *testing.T) {
 	for _, a := range []asking{unseen, second, question} {
 		wantDeclined(t, a.get(t))
 	}
+	// The fourth was raised before the turn's end and comes after it.
+	over := make(chan struct{})
+	go func() { done(4); close(over) }()
+	select {
+	case <-over:
+		t.Error("done didn't wait for a request on its way")
+	case <-time.After(50 * time.Millisecond):
+	}
 	late := answer(context.Background(), child.Request{Tool: "Bash", Input: json.RawMessage(ls)})
 	late.Handed(true)
 	wantDeclined(t, late)
 	wantOutcomes(t, h, "declined", "declined", "declined", "declined")
-
-	done()
-	done()
+	<-over
+	done(0)
 	next := ask(t, h, "d1", answer, "Bash", ls)
 	if got := h.ApplyAnswer("d1", h.Card("d1").ID, true, ""); got != "" {
 		t.Errorf("the click gave %q", got)
@@ -119,7 +127,7 @@ func TestHostedDeclineOfNothing(t *testing.T) {
 			if h.Card("d1") == nil {
 				t.Error("the next request has no card")
 			}
-			done()
+			done(9)
 			h.Refuse("d1", WhyStopped, true)
 			b.get(t)
 		})
@@ -148,6 +156,31 @@ func TestHostedDeclineThenStop(t *testing.T) {
 	if late.Message != refusals[WhyStopped] {
 		t.Errorf("answered %+v, want the stop's refusal", late)
 	}
-	done()
+	done(2)
 	wantOutcomes(t, h, pagedata.OutcomeDeclined, "refusedstopped")
+}
+
+// A late request that was declined counts, though the one Decline found was
+// taken back before it was told.
+func TestHostedDeclineOfALateOneAlone(t *testing.T) {
+	t.Parallel()
+	h, _ := hosted()
+	answer := h.Answerer("d1", nil)
+	ctx, end := context.WithCancelCause(context.Background())
+	first := make(chan child.Answer, 1)
+	go func() { first <- answer(ctx, child.Request{Tool: "Bash", Input: json.RawMessage(ls)}) }()
+	until(t, "the request", func() bool { return len(openIDs(h, "d1")) == 1 })
+	go func() {
+		a := <-first // claimed by Decline, which now waits for its line
+		late := answer(context.Background(), child.Request{Tool: "Bash", Input: json.RawMessage(ls)})
+		late.Handed(true)
+		end(child.ErrWithdrawn)
+		a.Handed(false)
+	}()
+	declined, done := h.Decline("d1")
+	if !declined {
+		t.Error("Decline says it ended nothing")
+	}
+	done(2)
+	wantOutcomes(t, h, "declined", "withdrawn")
 }

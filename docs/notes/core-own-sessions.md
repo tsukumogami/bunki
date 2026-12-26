@@ -59,9 +59,11 @@ lines, which take the session's lock, so it's never called with that lock held.
 "Decline and send" is an act of its own, `Manager.DeclineAndSend`:
 `Hosted.Decline` ends every open request as declined, `Interrupt` stops the turn,
 and the text goes once the turn has ended (`turnWait`, 5 seconds at most). A
-request the turn raises before that is declined too; `Decline`'s `done` stops that
-before the text goes, so the text's own turn keeps its requests, and a lock keeps
-any other message back meanwhile. With nothing open it stops nothing. When the text
+request the turn raised before that is declined too, one still on its way to the
+holder included: the turn's end carries how many were raised (`Event.Raised`), and
+`Decline`'s `done` waits for them before it stops the declining and the text goes.
+So the text's own turn keeps its requests, and a lock keeps any other message back
+meanwhile. With nothing open it stops nothing. When the text
 can't go after the declines, the error is `ErrDeclinedNotSent`. Nothing calls it
 yet (bunki#233).
 At open the manager joins the
