@@ -21,7 +21,8 @@ on the tagged commit before it builds anything. The link opens once the
 release it names is published.
 
 A prerelease tag, which is pushed by hand, needs the README of the commit it
-tags to name that prerelease (`/releases/tag/v0.11.0-rc.1`, say).
+tags to name that prerelease (`/releases/tag/v0.11.0-rc.1`, say). Nothing checks
+the hand-run record below for a tag pushed by hand.
 
 What hosted tests can't show has to have been tried by hand in the last 7 days,
 for this minor version of bunki and on Claude Code's newest one. A dispatched
@@ -47,7 +48,9 @@ of it:
   never gave that session's id, the name to look for in niwa's list. The record
   is new only when the session was what couldn't be removed.
 
-The record has to be merged and the release cut within 7 days of the run. A
+The record has to be merged and the release cut within 7 days of the run. When
+`prepare-release.yml`'s `release` job fails, start a new dispatch rather than
+re-running the failed job, which would keep the record check's earlier result. A
 failed step blocks the release unless the owner waives it, for that one version
 of bunki. The waiver is five lines under the step's result in the record, and
 the next version needs a new one:

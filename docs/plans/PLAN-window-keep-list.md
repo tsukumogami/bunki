@@ -656,8 +656,8 @@ Nothing states the old rule:
 - [ ] The PRD's requirement on time and its acceptance check state both limits and their sum: up to
       five minutes for the checks and bunki-core's build, then up to ten from the dispatch, session
       removal included, so fifteen at most, and the run stops itself at each. So does
-      `docs/notes/releases.md` where it gives a time. The PRD's user story keeps "about ten minutes"
-      as a typical time, which step 5 checks against the first real run. The command isn't changed.
+      `docs/notes/releases.md` where it gives a time. The PRD's user story says "within a
+      quarter of an hour", which step 5 checks against the real run. The command isn't changed.
 - [ ] Before the step closes, the whole tree is searched for "minor", "newest", "current versions",
       "behind", "out of date", "all five", "age limit", "max_age_days" and "stop or warn", and every
       hit is read. The summary says which were changed.
@@ -745,8 +745,8 @@ The run:
 - [ ] Afterwards the session it started isn't listed, every session listed before the run is still
       there unless its own owner ended it, the installed bunki still answers, and the command's own
       folder in `/tmp` is gone.
-- [ ] The time from dispatch to the end is compared with "about ten minutes" in the PRD's user story.
-      If it's clearly different, that story and `docs/notes/releases.md` are corrected. The limits of
+- [ ] The time from dispatch to the end is compared with "within a quarter of an hour" in the PRD's
+      user story. If it's clearly different, that story and `docs/notes/releases.md` are corrected. The limits of
       five minutes and ten don't change.
 - [ ] If a step fails, the step stops there and the failure is reported. The defect isn't fixed here,
       the record isn't changed by hand, and only the owner can waive a failed step. If the session

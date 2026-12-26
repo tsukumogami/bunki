@@ -49,6 +49,8 @@ Whoever writes or reviews a change has to watch for these:
   noticed either.
 - A workflow that starts for fewer changes, through a path filter under `on:`, or a `GOFLAGS`
   that narrows which tests run.
+- A `shell:` that hides a test's failure, such as `bash {0} || true`, on the step that runs the
+  test or in the defaults it gets its shell from.
 - Digits refreshed without rewording an entry that needed it.
 - An entry deleted together with its test.
 - One change to `ci.yml` that takes this check's own step out and also skips the `core` job,
@@ -101,13 +103,25 @@ go on using bunki meanwhile. Checking again after signing in clears it, with no 
 
 When bunki can't start, the part of it that reads sessions stops while it's open, or the link its
 page was opened with no longer works, the window says what happened in place of an empty or frozen
-list.
+list. Opened while the bunki closed just before is still cleaning up, it says that, and to try
+again in a few seconds.
 
 - test: `ui/test/session.test.tsx` "page: a spent code with no working credential says the link was used" d5db4e970b20
 - test: `desktop/test/installed.test.mjs` "a bunki-core that exits 3 shows the stopped-core page with the status and its last error line as text" 3066d85e7dc0
 - test: `desktop/test/installed.test.mjs` "a bunki-core killed while the task list shows is replaced by the stopped-core page" b150d63c2b3d
 - test: `desktop/test/installed.test.mjs` "with port 7471 taken, the app says the port is busy and leaves nothing running" f78bb86dd5a8
 - test: `core/internal/api/api_test.go` "TestExchange" 9eb40265db92
+- test: `desktop/test/core.test.mjs` "an earlier bunki-core still cleaning up is told apart from a data folder in use" 6f49f504bab4
+- test: `desktop/test/corestopped.test.mjs` "a start during an earlier bunki-core's clean-up says bunki is still cleaning up, with no error line" 0ea5c3b46ed2
+
+### told-what-quitting-waits-for
+
+Quit bunki while niwa is still cleaning up a workspace, and a window says what bunki waits for.
+Closing that window doesn't cut the clean-up short, and starting bunki again opens it again. bunki
+closes by itself once niwa is done.
+
+- test: `desktop/test/installed.test.mjs` "a quit during niwa's clean-up says what bunki waits for, and closing that window doesn't cut it short" 6f5ef90d5a2e
+- test: `desktop/test/installed.test.mjs` "a second launch during niwa's clean-up opens the closed waiting window again, starts no second bunki-core and doesn't hold up the quit" 164a58f340dd
 
 ### reopen-running-app
 
@@ -795,11 +809,13 @@ new one. A refusal says why.
 ### read-start-warnings
 
 When niwa warns while it starts a session, read the warnings with that session, and how many bunki
-left out. They stay until they're dismissed, for the newest 20 starts that had any.
+left out. When bunki couldn't read all of them, or any, it says that some may be missing. All this
+stays until it's dismissed, for the newest 20 starts that had any.
 
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskWarnings" 38fab01bcc6b
 - test: `ui/test/home.test.tsx` "niwa's warnings about a start show as text over its session, across a reload, until dismissed" 790f1db8fd25
 - test: `ui/test/home.test.tsx` "the browser keeps the last 20 starts' warnings, and reads anything malformed as none" 97d45a3e5502
+- test: `ui/test/home.test.tsx` "a start whose warnings were cut short says so with none read, across a reload, until dismissed, and starts once" 9596bdf6a1eb
 
 ### start-in-another-workspace
 

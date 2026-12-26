@@ -51,6 +51,10 @@ record is 7 days old at most. The table at the top of the script, with the
 7 days beside it, is the one place to change which tools stop a release and how
 old a record may be. The five minutes stand just below, as `max_ahead_seconds`.
 
+When the `release` job fails, start a new dispatch. GitHub's "Re-run failed jobs"
+keeps the `window-record` result from before, so a record that has gone out of
+date since would still pass.
+
 The preflight asks the same question first, on the releaser's machine and
 before a draft exists, about the commit being released, so a record nobody has
 merged doesn't count. To make a new record, a dispatched agent session runs
@@ -91,6 +95,8 @@ version and the hand-run record included, and tag nothing.
 Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
 `.github/workflows/release.yml`; a prerelease tag, which the skill doesn't
 cut, is still pushed by hand, and needs the README to name that prerelease.
+This workflow doesn't read the hand-run record, so nothing checks one for a tag
+pushed by hand.
 Its `version` job, which every build job waits on, checks the tag's form and
 runs `scripts/check-readme-version.sh` on the tagged commit, so a README
 that doesn't cover the version builds nothing. Its `linux` and `macos` jobs build, check and

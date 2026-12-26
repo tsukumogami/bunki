@@ -325,7 +325,7 @@ The entries are the groups and ids below. **Bold** ones carry a hand step.
 
 | Group | Entries |
 |---|---|
-| Opening the app | open-to-sessions, told-what-to-install, told-to-sign-in, told-why-it-stopped, reopen-running-app |
+| Opening the app | open-to-sessions, told-what-to-install, told-to-sign-in, told-why-it-stopped, told-what-quitting-waits-for, reopen-running-app |
 | Windows and moving around | choose-workspace, several-windows, move-and-size-window, follow-system-dark-mode, get-around-by-keyboard, use-the-macos-menu, open-links-in-browser |
 | The session list | **see-workspace-sessions**, see-who-started-whom, switch-to-flat-list, fold-a-branch, **tell-session-state**, see-what-it-waits-for, spot-a-stuck-session, recognise-by-name-and-age, see-home-summary, told-what-cannot-be-read |
 | What waits on the person | see-what-waits-on-me, read-a-need-in-full, see-which-need-blocks, get-notified, open-from-notification, sessions-know-i-am-here |
@@ -333,7 +333,7 @@ The entries are the groups and ids below. **Bold** ones carry a hand step.
 | Acting on a session | **send-a-message**, **hold-a-message**, **interrupt-a-session**, told-why-not-sent, keep-unsent-text, **remove-a-session**, **answer-a-permission-request**, read-what-is-asked, answer-only-on-purpose, **decline-with-a-message**, **answer-in-the-terminal**, **keep-sessions-after-quitting** |
 | Starting work | **start-a-session**, **choose-how-it-runs**, keep-a-draft, read-start-warnings, start-in-another-workspace, make-a-workspace, settle-an-unfinished-workspace |
 
-That's 55 entries, 14 of them with a hand step. Walking the window while writing the list
+That's 56 entries, 14 of them with a hand step. Walking the window while writing the list
 added `use-the-macos-menu` and `settle-an-unfinished-workspace`. An entry is left out only when the
 window doesn't do it.
 
@@ -517,7 +517,7 @@ the start. A session whose tool is refused is told not to try again and to reply
 | Step | Entry | What happens | Passes when |
 |---|---|---|---|
 | 1 | start-a-session, see-workspace-sessions | dispatch with bunki's arguments | bunki lists it under its id and name |
-| 2 | answer-in-the-terminal | send nothing; look at the first turn | waiting on a question, with the hand-off notice and its attach command; and, if a later step declined a question, `NEXT` arrived exactly once for each time it was sent |
+| 2 | answer-in-the-terminal | send nothing; look at the first turn | waiting on a question, with the hand-off notice and its attach command; and a later step sent `NEXT` to decline it, which arrived exactly once for each time it was sent |
 | 3 | choose-how-it-runs | `GET /api/run-as` | shirabe's skills are offered, read from the real install |
 | 4 | tell-session-state, answer-a-permission-request | ask for `hold.sh 1`; then allow | first waiting with a card and no `started-1`; after, the file exists and it reads working |
 | 5 | hold-a-message | hold `PING1`; restart bunki-core; release 1 | still held after the restart, then `GOT PING1` |
@@ -530,9 +530,9 @@ the start. A session whose tool is refused is told not to try again and to reply
 | 12 | remove-a-session | `niwa stop`, `niwa cleanup` | niwa answers that it removed it, its list no longer holds the id, the session's folder is gone and bunki's list drops it |
 
 Three entries promise less than their names suggest, and their `hand:` lines say so. Steps 1
-and 12 call niwa directly, so they show that niwa and Claude Code still accept what bunki
-asks, not bunki asking. The removal is the tool's own `niwa stop` and `niwa cleanup`, so the run
-says nothing about bunki's removal of a session. Messages do go through bunki, all but `PONG`,
+and 12 call niwa directly, as the session that runs the tool. They show that niwa's own commands
+still start and remove a session on this machine, not that niwa takes them from bunki, so the
+run says nothing about bunki starting or removing one. Messages do go through bunki, all but `PONG`,
 and so do its listings. Step 10 shows koto answering for a session with no workflow.
 
 An entry that two steps cover passes only when both do. A step that fails is recorded with a
@@ -557,15 +557,18 @@ on counts bunki's mark only for a prompt it had already seen before it read the 
 or reply within a step's limit is a failure, not a skip.
 
 `NEXT` has to arrive once each time it's sent, and more than one question can be declined in a
-run. The tool counts it in the prompts of the conversation at the person's turn that follows, and
-again at one last read right before the session is stopped, since a second delivery can come late.
-niwa can put a line ahead of a message, so `NEXT` is looked for inside each prompt, and a prompt
+run. The tool counts it in the prompts of the conversation right before another one is sent, at
+the person's turn that follows, and again at one last read right before the session is stopped,
+since a second delivery can come late. niwa can put a line ahead of a message, so `NEXT` is looked for inside each prompt, and a prompt
 that holds it twice counts as two. These reads ask bunki for up to 500 items, because the 40 the
 page asks for can leave out the first turns. More arrivals than sends, or fewer at the last read,
 fail step 2, each in its own words, and so does a last read that couldn't be made or that left
-out the start of the conversation. The other steps go on. A `NEXT` that niwa refused isn't expected
-to arrive: the step that sent it fails and the run ends there. A run that sent no `NEXT` has
-nothing to count.
+out the start of the conversation. The other steps go on.
+
+Once step 2 has seen the question, it passes only when `NEXT` arrived. A `NEXT` that was refused
+fails it, and so do a question that closed by itself before `NEXT` was sent and a run that ended
+before a step got to send it, each in its own words. A refusal also fails the step that sent it and
+ends the run. When step 2 saw no question and none opened later, there's nothing to count.
 
 Several steps pass because something is gone: a request, or the session itself at the end.
 bunki answers even when it couldn't read niwa's list, with a problem and no sessions, so such
