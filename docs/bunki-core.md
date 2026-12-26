@@ -120,13 +120,17 @@ waits for did something, a time it waits for came, a window came to show its
 workspace, or you opened it. A question koto couldn't answer is asked again after 5,
 10, 30 and 60 seconds, then every 5 minutes until koto answers. For koto's files it
 looks at when they were last written, and opens none of them.
-Nothing turns this on yet: koto is asked when the page asks.
 
 bunki-core can also follow the conversations that are open in a window. It then
 looks at each one's record four times a second and reads it when it changed, and
-reads the last message of each session that's done. No window asks for that yet:
-the page still asks for a conversation itself, and with no window asking, none
-of those records is looked at or read for it.
+reads the last message of each session that's done. It follows 32 conversations
+at most, over all windows; one opened beyond those is read once another is closed.
+
+A page asks for both by opening a feed, one answer that goes on for as long as the
+page is open and tells it of each change. bunki-core stops following what a window
+showed about 30 seconds after the window went. bunki's own page opens no feed yet:
+it still asks for each thing by the clock, so for now koto is asked when the page
+asks, and none of those records is looked at or read for a window.
 
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block

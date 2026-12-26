@@ -279,9 +279,23 @@ count drawn is the one those reads leave.
 
 The watch loop keeps each open conversation in the store under `talk/<id>`, and
 a stopped session's closing message in its session's entry
-(`core/internal/watch/talk.go`). What's open comes from `Server.Show`, the
-one word the loop gets of what windows show, for the koto reads too. Only tests
-call it until there's a feed; without it no record is looked at.
+(`core/internal/watch/talk.go`). What's open comes from the feeds, for the koto
+reads too (`core/internal/watch/open.go`); with none no record is looked at.
+
+- A window counts until 30 seconds after its last answer (`silentFor`). The page
+  says how long one has been silent, and the loop counts on from there.
+- What an ended feed's windows had open counts for 15 seconds more (`endedFor`), so
+  a broken connection isn't taken for a person leaving. The workspaces they showed
+  stop counting at once.
+- What was read for a window is kept 30 seconds after it went (`lingers`), and a
+  conversation is read on meanwhile. A feed that comes inside them gets it in its
+  first commit, and nothing is run or read for that.
+- At most 32 conversations are open (`maxOpen`), first come first served. One
+  beyond them has an entry that says it's read when another is closed, and gets the
+  first place that's free. One that's only kept takes no place.
+- A closing message is read while a window shows the session's workspace or has the
+  session open, since a window may name an open session with another workspace, or
+  with none.
 
 `core/internal/conversation` puts a window's items and its permission lines
 together, for the route and the loop alike, so the two can't differ. The route

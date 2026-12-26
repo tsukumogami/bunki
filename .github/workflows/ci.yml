@@ -239,6 +239,9 @@ jobs:
       - name: Needs fixtures and route
         run: go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
 
+      - name: Feed lines against their schema
+        run: go test -run TestFeedSchema -v ./core/cmd/bunki-core
+
       - name: Build
         run: CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
 
