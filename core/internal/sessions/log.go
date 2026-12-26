@@ -220,9 +220,10 @@ func (r *replayed) skip() {
 }
 
 // add takes the next line. A last one that a crash cut short is passed over:
-// bunki writes the line of a step before it takes it, so the ones before say
-// where the session stands. The next line written ends it, and from then on it
-// counts as any other that can't be read.
+// niwa, a process and the first message each wait for a line of their own
+// (prepared, starting, sending), so the ones before it allow for whatever had
+// happened by then. The next line written ends it, and from then on it counts as
+// any other that can't be read.
 func (r *replayed) add(line []byte) {
 	whole := bytes.HasSuffix(line, []byte("\n"))
 	r.begun = r.begun || whole

@@ -198,6 +198,7 @@ func (m *manager) load(ctx context.Context) error {
 
 	var wg sync.WaitGroup
 	requests := map[hostlib.SessionID][]permreq.Line{}
+	skipped := map[hostlib.SessionID]bool{} // the logs with a line skipped
 	for _, name := range names {
 		base, ok := strings.CutSuffix(name, logSuffix)
 		id := hostlib.SessionID(base)
@@ -214,6 +215,7 @@ func (m *manager) load(ctx context.Context) error {
 			}
 			s.history, requests[id] = r.history, r.requests
 			if r.skipped > 0 {
+				skipped[id] = true
 				fmt.Fprintf(m.Log, "bunki-core: session %s: damaged lines skipped in its log: %d\n", id, r.skipped)
 			}
 		} else {
@@ -270,10 +272,10 @@ func (m *manager) load(ctx context.Context) error {
 	}
 	wg.Wait()
 
-	// bunki was killed before niwa registered these, so there's no session. A
-	// damaged log may have lost the line that says there was one.
+	// bunki was killed before niwa registered these, so there's no session. A log
+	// with a line skipped may have lost the one that says there was.
 	for id, s := range m.sessions {
-		if listed && s.removed && s.history.last == eventPrepared && !s.history.damaged {
+		if listed && s.removed && s.history.last == eventPrepared && !skipped[id] {
 			_ = m.Dir.Remove(logPath(id))
 			delete(m.sessions, id)
 			continue
@@ -1074,9 +1076,8 @@ func (s *session) nowhere() bool {
 // after one more try at ending one an earlier bunki left. Where niwa lists no
 // holds, only the process can be checked, and one whose id was never logged
 // counts as alive. One that a damaged log may have lost counts only for a
-// resume, which could put two on one conversation. For an end, a log known to be
-// damaged says as much as it ever will, while one that stops at starting is whole
-// and may well mean a process.
+// resume, which could put two on one conversation: such a session could
+// otherwise never be ended.
 func (m *manager) idle(ctx context.Context, s *session, ending bool) error {
 	why := m.endLeft(ctx, s)
 	holds, err := m.Library.OwnHolds(ctx, m.copyID)

@@ -190,6 +190,28 @@ func TestADamagedLogWithHoldsNotListed(t *testing.T) {
 	}
 }
 
+// Nor does a later open delete it, once the hold's going has been logged.
+func TestADamagedLogRemovedWhileOpen(t *testing.T) {
+	w := newWorld(t)
+	w.open()
+	s := w.start()
+	w.kill()
+	w.spoil(s.ID, func(lines [][]byte) [][]byte { return append(lines[:1], []byte(badLine)) })
+	m := w.open()
+	wantState(t, only(t, m), Stopped, WhyDamaged)
+	w.lib.DropHold(s.ID)
+	m.sweep()
+	wantState(t, only(t, m), Removed, "")
+	m = w.restart()
+	wantState(t, only(t, m), Removed, "")
+	if err := m.Dismiss(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.List(); len(got) != 0 {
+		t.Errorf("still listed: %+v", got)
+	}
+}
+
 // With only the first line lost, the later ones settle where the session stands
 // but nothing says where its folder is. It can still be ended.
 func TestALogWithOnlyItsFolderLost(t *testing.T) {
