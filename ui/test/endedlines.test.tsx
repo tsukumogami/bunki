@@ -1,0 +1,125 @@
+// The line a permission request or a question leaves in the conversation once
+// it has ended: one sentence for each outcome and each reason bunki-core writes.
+import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Conversation, permissionLine } from "../src/Conversation";
+import type { Item } from "../src/types";
+
+const QUESTION = "AskUserQuestion";
+
+// The words of each end, as [outcome, reason, question's line, Bash request's
+// line], up to the text of what was asked.
+const LINES: [string, string | undefined, string, string][] = [
+  ["allowed", undefined, "Allowed AskUserQuestion", "Allowed Bash"],
+  ["denied", undefined, "Denied AskUserQuestion", "Denied Bash"],
+  ["answered", undefined, "You answered the question", "You answered the Bash request"],
+  ["dismissed", undefined, "You closed the question without an answer", "You closed the Bash request without an answer"],
+  ["declined", undefined, "Question closed by your message", "Bash request declined by your message"],
+  [
+    "withdrawn",
+    undefined,
+    "The session took back its question before an answer reached it",
+    "The session took back its Bash request before an answer reached it",
+  ],
+  ...(
+    [
+      ["not_open", "bunki saw nobody with this conversation open"],
+      ["left", "bunki saw nobody return to this conversation in time"],
+      ["no_answer", "nobody answered in time"],
+      ["interrupted", "the session was interrupted"],
+      ["stopped", "the session was stopped or ended"],
+      ["bunki_closed", "bunki closed"],
+      ["cannot_show", "bunki couldn't show it"],
+    ] as const
+  ).map(([reason, why]): [string, string, string, string] => [
+    "refused",
+    reason,
+    `bunki refused the question because ${why}`,
+    `bunki refused the Bash request because ${why}`,
+  ]),
+];
+
+// EXITED is the one end whose sentence comes before what was asked.
+const EXITED = "No answer reached the session, because its process had exited or was ending.";
+
+// ended is the line's item. The outcome and the reason are any words, since a
+// newer bunki-core may send ones this page doesn't know.
+function ended(tool: string, outcome: string | undefined, reason?: string, text: string | undefined = "Which <one>?"): Item {
+  return { id: "p1", kind: "permission", time: "2026-12-01T10:05:00Z", tool, text, outcome, reason } as Item;
+}
+
+test("each end of a request or a question has its own words", () => {
+  for (const [outcome, reason, question, request] of LINES) {
+    assert.equal(permissionLine(ended(QUESTION, outcome, reason)), `${question}: Which <one>?`);
+    assert.equal(permissionLine(ended("Bash", outcome, reason)), `${request}: Which <one>?`);
+  }
+  assert.equal(permissionLine(ended(QUESTION, "refused", "exited")), `${EXITED} The question was: Which <one>?`);
+  assert.equal(permissionLine(ended("Bash", "refused", "exited")), `${EXITED} The Bash request was: Which <one>?`);
+});
+
+test("a line read back from the log, which has no text, ends after its words", () => {
+  const bare = (tool: string, outcome: string, reason?: string) => {
+    const item = ended(tool, outcome, reason, "");
+    const without = { ...item };
+    delete without.text;
+    assert.equal(permissionLine(item), permissionLine(without));
+    return permissionLine(item);
+  };
+  for (const [outcome, reason, question, request] of LINES) {
+    assert.equal(bare(QUESTION, outcome, reason), `${question}.`);
+    assert.equal(bare("Bash", outcome, reason), `${request}.`);
+  }
+  assert.equal(bare(QUESTION, "refused", "exited"), EXITED);
+  assert.equal(bare("Bash", "refused", "exited"), EXITED);
+  assert.equal(bare(QUESTION, "new_one"), "Question ended.");
+  assert.equal(bare("Bash", "new_one"), "Bash request ended.");
+  assert.equal(bare(QUESTION, "refused", "new_one"), "bunki refused the question.");
+  assert.equal(bare("Bash", "refused", "new_one"), "bunki refused the Bash request.");
+});
+
+// constructor is a name every object has, so a plain object's lookup finds it.
+test("an outcome or a reason the page doesn't know says only that it ended or was refused", () => {
+  for (const outcome of ["new_one", "constructor", "", undefined]) {
+    assert.equal(permissionLine(ended(QUESTION, outcome)), "Question ended: Which <one>?");
+    assert.equal(permissionLine(ended("Bash", outcome)), "Bash request ended: Which <one>?");
+  }
+  for (const reason of ["new_one", "constructor", "", undefined]) {
+    assert.equal(permissionLine(ended(QUESTION, "refused", reason)), "bunki refused the question: Which <one>?");
+    assert.equal(permissionLine(ended("Bash", "refused", reason)), "bunki refused the Bash request: Which <one>?");
+  }
+});
+
+test("a request that ended in its terminal keeps its line", () => {
+  assert.equal(permissionLine(ended("Bash", "ended_in_session")), "Bash request answered or ended in the session: Which <one>?");
+  assert.equal(
+    permissionLine(ended(QUESTION, "ended_in_session")),
+    "AskUserQuestion request answered or ended in the session: Which <one>?",
+  );
+});
+
+test("the conversation draws the line with its reason, as text", () => {
+  const html = renderToStaticMarkup(
+    <Conversation
+      name="fix-report"
+      conversation={{
+        schema: "bunki.conversation/v1",
+        task: { id: "d1", name: "fix-report" },
+        status: "ok",
+        items: [ended(QUESTION, "refused", "no_answer")],
+      }}
+      state="shown"
+    />,
+  );
+  assert.ok(html.includes(">bunki refused the question because nobody answered in time: Which &lt;one&gt;? <time "), html);
+});
+
+test("every outcome and reason bunki-core names has words here", () => {
+  const source = readFileSync("../core/internal/pagedata/pagedata.go", "utf8");
+  const named = (prefix: string) => [...source.matchAll(new RegExp(`^\\t${prefix}\\w+\\s*= "(\\w+)"`, "gm"))].map((m) => m[1]).sort();
+  const outcomes = new Set([...LINES.map(([outcome]) => outcome), "ended_in_session"]);
+  const reasons = LINES.flatMap(([, reason]) => (reason === undefined ? [] : [reason]));
+  assert.deepEqual(named("Outcome"), [...outcomes].sort());
+  assert.deepEqual(named("Refused"), [...reasons, "exited"].sort());
+});
