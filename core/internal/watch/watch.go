@@ -1,7 +1,9 @@
 // Package watch notices what changes about the sessions niwa lists and puts it
 // in the store. One Loop looks at files once a second and runs niwa when it's
 // asked to, on a sign that it could answer differently, or a minute after the
-// last run without one.
+// last run without one. It runs koto for what the stopped sessions some window
+// shows wait for, and for their modes: on a sign, and by the clock to try a
+// failed read again and to read a mode once as a lease of bunki's ends (koto.go).
 //
 // The Loop also answers bunki-core's own lookups of a session. ForAct and
 // BySession find one the last listing had at once, so a niwa that hangs doesn't
@@ -9,8 +11,10 @@
 // gets it from the Loop's one runner.
 //
 // The Loop's lock is held for as long as it takes to compare and commit what's
-// in memory, never while a file is looked at or niwa runs. Only the store's lock
-// and the run counter's are taken under it, and neither takes another.
+// in memory, never while a file is looked at, niwa or koto runs or a session is
+// marked.
+// Only the store's lock and the run counter's are taken under it, and neither
+// takes another.
 package watch
 
 import (
@@ -43,7 +47,9 @@ const (
 	idleGap = time.Minute
 
 	// limit is how long a listing or a look may take before what it was for
-	// is said to be out of date. The reason tick gives names it in words.
+	// is said to be out of date. The reason tick gives names it in words. A
+	// koto read still out after it has failed: koto has a shorter time limit of
+	// its own, so that's one that outlived it.
 	limit = 10 * time.Second
 
 	// jump is the least difference between two ticks that means the clock was
@@ -54,7 +60,7 @@ const (
 // maxThrown is how many runs in a row may be thrown away for beginning too
 // early. The next one stands, or a steady run of sends would keep the list from
 // ever being read; what bunki did since then still holds over it, and another
-// run follows.
+// run follows. koto's reads go by it too, for a log that moves all the time.
 const maxThrown = 2
 
 // maxStuck is how many listings, or lineage reads of one workspace, may be under
@@ -87,23 +93,33 @@ type Loop struct {
 	// before Run, and only the ticks read it.
 	HarnessHome string
 
+	// Status is how the Loop marks sessions, nil for one that doesn't. It's
+	// set before Run.
+	Status *Status
+
 	// Only tests set these, before a read they bear on. LineageLimit is how
 	// long a lineage read may take, the constant of that name unless a test
-	// shortens it. Joined and LineageJoined are called each time someone joins
-	// a read under way.
+	// shortens it, and GlanceWait how long a lease renewal waits for a look,
+	// glanceWait unless a test sets it. Joined and LineageJoined are called each
+	// time someone joins a read under way.
 	LineageLimit  time.Duration
+	GlanceWait    time.Duration
 	Joined        func()
 	LineageJoined func()
 
 	cfg  Config
 	look func(path string) (fs.FileInfo, error)
 
-	// life is what niwa runs under. reads counts the runs under way.
+	// life is what niwa and koto run under. reads counts the runs under way.
 	life  context.Context
 	reads counter
 
 	readLineage func(ctx context.Context, root string) (niwarun.Result, error)
 	slots       chan struct{}
+
+	// gathering is held while marks and bunki's own facts are worked out and
+	// published, so that older ones never replace newer. It's taken before mu.
+	gathering sync.Mutex
 
 	// mu guards everything below, the runners' fields included.
 	mu    sync.Mutex
@@ -125,6 +141,16 @@ type Loop struct {
 	foreign map[string]bool
 	missed  map[string]bool
 
+	// lastLook is the last look at the harness's records that came back, and
+	// statuses, by the page's id, and own are what was last worked out from
+	// one. They're kept here and not only in the entries, so an entry a
+	// listing writes again has them too.
+	lastLook harnessLook
+	statuses map[string]status
+	own      Own
+
+	koto kotoState
+
 	// put are the keys the Loop has in the store.
 	put map[store.Key]bool
 }
@@ -133,6 +159,7 @@ type Loop struct {
 func New(cfg Config) *Loop {
 	l := &Loop{
 		LineageLimit: LineageLimit,
+		GlanceWait:   glanceWait,
 		cfg:          cfg,
 		look:         fsread.Lstat,
 		life:         context.Background(),
@@ -155,18 +182,19 @@ func New(cfg Config) *Loop {
 	return l
 }
 
-// SetLife has every niwa read end when ctx does.
+// SetLife has every niwa and koto read end when ctx does.
 func (l *Loop) SetLife(ctx context.Context) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.life = ctx
 }
 
-// WaitReads waits until no niwa read is under way, true, or ctx ends, false.
+// WaitReads waits until no niwa or koto read is under way, true, or ctx ends,
+// false.
 func (l *Loop) WaitReads(ctx context.Context) bool { return l.reads.wait(ctx) }
 
 // Run ticks until ctx ends. A look that hangs doesn't hold up its return; the
-// niwa reads it leaves are WaitReads's to wait for.
+// niwa and koto reads it leaves are WaitReads's to wait for.
 func (l *Loop) Run(ctx context.Context) {
 	t := time.NewTicker(Tick)
 	defer t.Stop()
@@ -211,6 +239,7 @@ func (l *Loop) tick() {
 			for _, p := range l.places {
 				p.out = now
 			}
+			l.kotoJumped(now)
 		}
 		if made != "" && made != l.made {
 			l.list.overtake()
@@ -235,6 +264,7 @@ func (l *Loop) tick() {
 	if looks {
 		l.lookAll(now)
 	}
+	l.askKoto(now)
 }
 
 // runner runs one kind of niwa read, at most one at a time, for whoever asks.
@@ -458,15 +488,36 @@ func (r *runner[T]) due(now time.Time) bool {
 	return since > idleGap
 }
 
+// clockLag is how far a file's time may be behind bunki-core's own clock when
+// it's written: Linux dates files by a clock that moves in steps of up to 10
+// milliseconds. It's kept short, since a file written that shortly before a run
+// can cost one more.
+const clockLag = 50 * time.Millisecond
+
+// writeLag is clockLag for koto's files. It's longer, since the mode file is
+// behind by more than the clock: koto writes it under another name, which dates
+// it, and only then puts it in place. The wait pointer and the log are written
+// in place, and go by the same margin. It can afford to be longer: only the
+// first look at a file goes by it, so it costs one more read for each file at
+// most, while clockLag counts each time a folder or a record changes.
+const writeLag = Tick
+
+// knows says whether cur, by the time written of a file, began after that file
+// was written. One whose time is at most clockLag before cur began may have been
+// written after.
+func (cur *run[T]) knows(written time.Time) bool {
+	return written.Before(cur.at.Add(-clockLag))
+}
+
 // covers says whether something written at the given time is known to the last
 // run that began. With none, the first one will know it. The Loop's lock is
 // held.
 func (r *runner[T]) covers(written time.Time) bool {
 	switch {
 	case r.running != nil:
-		return written.Before(r.running.at)
+		return r.running.knows(written)
 	case r.last != nil:
-		return written.Before(r.last.at)
+		return r.last.knows(written)
 	}
 	return true
 }
@@ -505,15 +556,15 @@ func (r *runner[T]) get(ctx context.Context, miss bool) *run[T] {
 	}
 }
 
-// counter counts the niwa reads under way. Each runs under the Loop's own
+// counter counts the niwa and koto reads under way. Each runs under the Loop's own
 // context, apart from whoever asked for it, so the server ending cancels it and
-// its niwa's process group is killed. That kill is sent from os/exec's own
+// its program's process group is killed. That kill is sent from os/exec's own
 // goroutine, though, and with no request open to hold the shutdown, bunki-core
 // could exit before it went out and leave niwa running (bunki#59). WaitReads
-// lets the shutdown wait for each read to end, its niwa killed and reaped.
+// lets the shutdown wait for each read to end, its program killed and reaped.
 //
 // Unlike a sync.WaitGroup it may be added to while a wait is under way: a read
-// started after the context ended runs no niwa and ends at once.
+// started after the context ended runs no program and ends at once.
 type counter struct {
 	mu   sync.Mutex
 	n    int

@@ -65,6 +65,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
 	"github.com/tsukumogami/bunki/core/internal/tasks/records"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 	"github.com/tsukumogami/bunki/ui"
 )
 
@@ -297,20 +298,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		// A card whose text names the data directory, in any spelling,
 		// warns that it touches bunki's own files.
 		requests.SetDataDir(dataDirSpellings(env.DataDir)...)
-		server.SetRequests(requests)
-		// A held request marks its task Waiting, in the list and for the
-		// delivery loop alike. The loop asks for one again right before a
-		// send, since the mark may be out of date by then.
-		marker.SetHeld(requests.Card)
-		// Each reading of a session's status record goes to the table. One
-		// out of waiting that started since its request was handed back
-		// forgets why it was. For a held request, only readings started since
-		// its card was shown matter: one out of waiting marks it ended in the
-		// session, a permission wait clears that, and two in a row with no
-		// permission wait close the card. Observe says which ones count.
-		marker.SetObserve(func(rd marks.Reading) {
-			requests.Observe(rd.Session, rd.At, rd.Permission, rd.Out)
-		})
+		holdRequests(server, marker, requests)
 		serving, stopServing := context.WithCancel(ctx)
 		requestsDone := make(chan struct{})
 		// Serve owns the listener from here and closes it when it ends;
@@ -366,7 +354,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// releases every lease it holds or has queued, side by side with the
 	// server's drain, within presence.ShutdownBound and niwarun.KillWait,
 	// which fit inside api.ShutdownLimit.
-	present := presence.New(kotorun.Runner{SearchPath: niwa.SearchPath}, server.Tasks)
+	present := presence.New(server.Leases(kotorun.Runner{SearchPath: niwa.SearchPath}), server.Tasks)
 	server.SetPresence(present)
 	presenceDone := make(chan struct{})
 	go func() {
@@ -446,15 +434,16 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// niwa's make was told to end when ctx ended, so it ends meanwhile. The
 	// drain is bounded by api.ShutdownLimit; StopRuns by RunGrace and
 	// niwarun.KillWait, which fit inside it, the wait for the task-list and
-	// lineage reads below by KillWait too, and the make, waited for as run
-	// returns, by api.MakeShutdownLimit.
+	// lineage reads and the watch loop's koto reads below by KillWait too, and
+	// the make, waited for as run returns, by api.MakeShutdownLimit.
 	runsStopped := make(chan struct{})
 	go func() {
 		defer close(runsStopped)
 		server.StopRuns(api.RunGrace)
 	}()
-	// The task-list and lineage reads ended with ctx, which kills each one's
-	// niwa, but that kill is sent from os/exec's own goroutine; with no
+	// The task-list and lineage reads, and the watch loop's koto reads, ended
+	// with ctx, which kills each one's program, but that kill is sent from
+	// os/exec's own goroutine; with no
 	// request open to hold the drain, bunki-core could exit before it went
 	// out and leave niwa running (bunki#59). So the shutdown also waits for
 	// those reads. The wait runs in a goroutine of its own so it overlaps
@@ -468,7 +457,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		reads, cancelReads := context.WithTimeout(context.Background(), api.ShutdownLimit)
 		defer cancelReads()
 		if !server.WaitReads(reads) {
-			fmt.Fprintf(stderr, "bunki-core: a niwa read was still running %v after the stop\n", api.ShutdownLimit)
+			fmt.Fprintf(stderr, "bunki-core: a niwa or koto read was still running %v after the stop\n", api.ShutdownLimit)
 		}
 	}()
 	shutdown, cancel := context.WithTimeout(context.Background(), api.ShutdownLimit)
@@ -481,6 +470,23 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return 1
 	}
 	return 0
+}
+
+// holdRequests has the server and its marker go by the request table.
+func holdRequests(server *api.Server, marker *marks.Marker, requests *permreq.Table) {
+	server.SetRequests(requests)
+	// A held request marks its task Waiting, in the list and for the
+	// delivery loop alike. The loop asks for one again right before a
+	// send, since the mark may be out of date by then.
+	marker.SetHeld(requests.Card)
+	// Each reading of a session's status record goes to the table. One
+	// out of waiting that started since its request was handed back
+	// forgets why it was. For a held request, only readings started since
+	// its card was shown matter: one out of waiting marks it ended in the
+	// session, a permission wait clears that, and two in a row with no
+	// permission wait close the card. Observe says which ones count. One
+	// that couldn't be read tells the table nothing.
+	marker.SetObserve(marks.WhenRead(requests.Observe))
 }
 
 // newServer wires the real sources: niwa's listing, falling back to niwa's
@@ -497,8 +503,14 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 	marker := marks.New(conv)
 	srv := api.New(g, roots, src, conv, niwa, ui.Page())
 	srv.SetMarks(marker)
-	// Asked through the server, which gets its request table later, so the
-	// loop's last check is wired here, where a test can run it.
+	srv.SetStatus(watch.Status{
+		HomeErr:    conv.HomeErr,
+		Mark:       marker.MarkRecords,
+		LastLine:   conv.LastTurnLine,
+		DialogTags: conv.DialogTags,
+	})
+	// The marker asks the server, not the request table, for a held request:
+	// the table is only made after this, and the server knows it by then.
 	marker.SetPending(srv.PendingRequest)
 	srv.SetLineage(niwa)
 	srv.SetRemover(niwa)
@@ -510,6 +522,7 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 	// Without a home directory, the page leaves a new workspace's folder
 	// for the person to fill.
 	home, _ := os.UserHomeDir()
+	srv.WatchKoto(home, niwa.SearchPath)
 	srv.SetStarting(api.Starting{Niwa: niwa, Version: versions, HarnessHome: conv.Home, Home: home})
 	d := &held.Deliverer{
 		Store: store,
