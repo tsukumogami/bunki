@@ -159,6 +159,21 @@ func TestEndToEnd(t *testing.T) {
 		if len(fonts) != 7 {
 			t.Errorf("the page's stylesheet names %d font files, want 7", len(fonts))
 		}
+		// The worker that reads the feed for every window is a file of its own,
+		// under a name with its hash that the page's HTML carries. A browser
+		// starts one only from a script type.
+		m := regexp.MustCompile(`<meta name="bunki-feed-worker" content="(/assets/worker-[0-9A-Z]{8}\.js)">`).FindStringSubmatch(body)
+		if m == nil {
+			t.Fatalf("the page names no feed worker: %q", body)
+		}
+		worker, text := fetch(t, "GET", strings.TrimSuffix(base, "/")+m[1], nil)
+		if ct := worker.Header.Get("Content-Type"); worker.StatusCode != 200 || !strings.HasPrefix(ct, "text/javascript") {
+			t.Errorf("GET %s = %d with Content-Type %q, want 200 and text/javascript", m[1], worker.StatusCode, ct)
+		}
+		checkSecurityHeaders(t, worker, false)
+		if !strings.Contains(text, "onconnect") {
+			t.Errorf("GET %s isn't the worker's script", m[1])
+		}
 		// The served page reads the step and draws its line; where the line
 		// sits, under the header, is checked by ui/test/steps.test.tsx,
 		// which renders the page, since no browser runs here.
