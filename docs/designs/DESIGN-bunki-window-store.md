@@ -608,15 +608,15 @@ as showing it, the loop's own looks least of all, so a question no window shows
 is let go as soon as it is today.
 
 A window that crashed counts as open for up to 30 seconds from its last answer
-to the worker, whatever becomes of its feed. When they run out and no window
-has the conversation open, a permission request or a question that came in
-during them is let go at once and isn't kept for the rest of its normal hold.
-One that came before that last answer may have been seen, and keeps the time a
-person who leaves gives it. So does one that came while another window, one that
-answered, had the conversation open: what's let go is what came after both the
-crashed window's last answer and the last moment such a window had it open. When a
-feed ends and none follows in its 15 seconds, what came in during those is let
-go the same way.
+to the worker, whatever becomes of its feed, but for a worker that hangs
+(below). When they run out and no window has the conversation open, a permission
+request or a question that came in during them is let go at once and isn't kept
+for the rest of its normal hold. One that came before that last answer may have
+been seen, and keeps the time a person who leaves gives it. So does one that
+came while another window, one that answered, had the conversation open: what's
+let go is what came after both the crashed window's last answer and the last
+moment such a window had it open. When a feed ends and none follows in its 15
+seconds, what came in during those is let go the same way.
 
 `permreq.Hosted` gets a method for this, which refuses as left the open
 requests of a session that came since a given time. The session is told so, and
@@ -688,11 +688,14 @@ late, or whose clock jumped, starts its count over first.
 The window then looks for a worker under three names, always in the same order.
 It starts the first by its address and name and says what it shows. That's a new
 worker when the old one died, and the same one when it hangs. One that hasn't
-answered after 5 seconds, or that didn't load, is left for the next name, and
-after the third the window begins with the first again, for as long as it's open.
-A window that opens looks the same way. So all windows arrive at the first name
-that answers, with nothing kept anywhere to agree on, and a worker that hangs is
-passed by about 17 seconds after its last word.
+answered after 5 seconds is left for the next name. One that didn't load takes
+its 5 seconds too, so that windows don't race through the names when every load
+fails at once. A window that leaves a worker says goodbye to it and takes
+nothing more from it, also when it speaks later. After the third name the window
+begins with the first again, for as long as it's open. A window that opens looks
+the same way. So all windows arrive at the first name that answers, with nothing
+kept anywhere to agree on, and a worker that hangs is passed by about 17 seconds
+after its last word.
 
 A worker that hangs may keep its connection, and one that was only slow goes on
 beside the next. Three names mean at most three connections for feeds, so three
@@ -700,6 +703,14 @@ are always left for what people do, however many windows there are. A window
 never runs the hub itself where there are shared workers: six that did would
 take all six connections, and no request would get through. When all three
 names are silent, the windows say that the connection is lost and go on looking.
+
+While a worker that hangs keeps its feed, it goes on naming what its windows
+showed when it stopped, and tells bunki-core of no silence. So a conversation
+one of them had open counts as open until that feed ends, also after the window
+has closed or picked another conversation. A permission request or a question
+that comes in there meanwhile is held until its holder's own limit: 10 minutes
+for a session bunki runs itself, about 2 for a terminal session's question.
+That's accepted, with no rule of its own.
 
 **Several windows.** One connection of the six is the feed's, however many
 windows there are, and the other five are for what people do. Without the
@@ -1438,9 +1449,9 @@ its own origin and nothing else.
 it's bounded: at most 32 feeds, 20 windows each, 64 KiB, 32 different
 conversations over all of them read two at a time, and only workspaces and
 sessions niwa lists or whose conversation is still held. A window that has gone
-stops counting within 30 seconds. The slots on koto reads hold whatever the
-interest asks for. A reader that stops reading costs a set of keys and is cut
-off after 5 seconds.
+stops counting within 30 seconds, unless its worker hangs and keeps the feed.
+The slots on koto reads hold whatever the interest asks for. A reader that stops
+reading costs a set of keys and is cut off after 5 seconds.
 
 **What a stop does.** Every feed and every process the loop started end with
 the server's context, inside today's shutdown limit, so no niwa or koto run is
@@ -1469,10 +1480,11 @@ new.
 where it's answered now, with the request's id and, for a shortened text, the
 digest of the whole. A window that shows a card already answered gets the same
 refusal as today. A window that crashed counts as having its conversation open
-for up to 30 seconds, so a request of a session bunki runs itself, or a
-terminal session's question, that comes in that time is held as if someone
-could see it. When the time runs out and no window has the conversation open,
-it's let go at once, not kept for the rest of its hold.
+for up to 30 seconds, so a request of a session bunki runs itself, or a terminal
+session's question, that comes in that time is held as if someone could see it.
+When the time runs out and no window has the conversation open, it's let go at
+once, not kept for the rest of its hold. Under a worker that hangs and keeps its
+feed, it's kept for that rest.
 
 **Sending.** Taking the session from the record instead of a new listing
 doesn't loosen who can be messaged: niwa checks the target again as it takes

@@ -491,8 +491,10 @@ This one is about a claim, and holds from the start:
 - [ ] When the worker dies under its windows, each one notices after 12 seconds without a word from it and starts it again, and they meet in the same new one. Each says the connection is lost 15 seconds after the last word if no feed is back by then, and never when one is. Its entries stay shown meanwhile. A window whose own timer was late, or whose clock jumped, starts its count over first.
 - [ ] A window looks for a worker under three names, always in the same order from the first, and leaves one that hasn't answered after 5 seconds, or didn't load, for the next. After the third it begins again with the first, for as long as it's open. It runs the hub itself only in a browser without shared workers.
 - [ ] With seven windows and a worker that hangs and keeps its feed, all seven are in the same second worker within 20 seconds of the last word, and a window opened then arrives there too. With a worker that fails to load once, all seven recover the same way. With all three names silent, each window says the connection is lost, goes on looking, and recovers when one answers. In every case at most three feeds are open at once, so a request still gets a connection.
+- [ ] When a worker answers after 6 seconds, the window that left it for the next name takes no line from it and isn't in its interest.
+- [ ] When every load of the worker fails at once, a window starts at most one worker in 5 seconds.
 - [ ] The build writes the worker under a name with its content's hash that the HTML carries. `core/cmd/bunki-core/e2e_test.go` finds bunki-core serving it under that name, with the script type and the page's own headers.
-- [ ] In the packaged app, a window under the page's own content policy starts the worker, two windows get the same one, and the policy refuses nothing.
+- [ ] In the packaged app, a window under the page's own content policy starts the worker, two windows get the same one, and the policy refuses nothing. The same address under another of the three names gives a separate worker, on Linux and on macOS.
 
 It can be built before step 11 is merged, from the lines `core/internal/store/reader.go` has declared since step 1. It merges after step 11, whose interest route, refusals and test cases the client has to pass.
 
