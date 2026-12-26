@@ -310,7 +310,7 @@ trees there are.
 - A cycle lasts 5 to 7 seconds, four times as long as its reads ran within that,
   as the page's does (`ui/src/needsPoll.ts`), and reads each shown tree once.
   Many windows on one workspace share it. The loop only ends a cycle on a tick, so
-  one that would run past 7 seconds by the next tick ends now, up to one look, 0.25
+  one that would run past 7 seconds by the next tick ends now, up to one tick, 0.25
   seconds, early. Ending late instead would break the 10 seconds below for a read
   of just under 3. The page's longest cycle is a timer of 7 seconds, so with reads
   that make every cycle the longest the loop has about 2% more of them than the
@@ -338,10 +338,21 @@ trees there are.
   a tree gets another top, the old top's entry goes in the commit that brings the
   new one's, which says `reading`.
 - When a session of another tree joins a tree that's there already, as when niwa's
-  word on who started it comes after both were read, that tree says `reading` too,
-  beside the needs it had itself. The commit is the one that drops the other's
-  entry. It stays so until a read that began since has answered
-  (`needTree.joined`), and that read comes first in line, as after a stop.
+  word on who started it comes after both were read, that tree says `reading` too.
+  The commit is the one that drops the other's entry. It stays so until a read that
+  began since has answered (`needTree.joined`), and that read comes first in line,
+  as after a stop.
+- Such a tree takes over the needs of the entry that goes (`needTree.taken`), with
+  the time each was raised, and their raisers' waits go on being read. They stand
+  beside its own through a failed or a partial answer, and the first whole answer
+  that began since the join decides alone. They count as no answer of its own when
+  a change is looked for. A tree koto isn't run for takes none over, since no answer
+  would ever end them. A session that moves between two trees that both stand takes
+  nothing along: its need stays with the first until that's read again.
+- Whether a read began since a stop or a join goes by two clocks: the time of day it
+  began at, and how long ago that is by a clock nobody sets (`Read.Ago`). Both have
+  to say so, as a clock that's set in between can make either look later than it
+  was. When they differ, the read counts as one from before, and another follows.
 - When a top goes from the list in the same moment as a session comes that no look
   has covered yet, the trees below can't be placed anew. Then there's no entry for
   them until a look has: for about a second, or 10 while the harness's folder
