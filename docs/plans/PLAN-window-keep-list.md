@@ -284,10 +284,11 @@ where Step 1's don't.
 **Goal**: An agent session preparing a release runs `scripts/hand-run.sh <version>` and, with no
 screen, has bunki-core tried against real niwa, koto and Claude Code and
 `docs/window-hand-run.md` written. That takes up to five minutes for the checks and the build,
-then up to ten from bunki-core's first start, removal included, so fifteen at most. The list's
-fourteen hand entries each get a result, and the one session the command started is gone. One real dispatch and removal, timed before this
-step, fits the design's split of seven minutes for the steps and three for removal, so the
-split stands. This step builds the command and proves it against the stand-in niwa; the first
+then up to 22 from bunki-core's first start, removal included, so 27 at most. The list's
+fourteen hand entries each get a result, and the one session the command started is gone. The
+design's split is seven minutes for the steps and fifteen for the removal, most of which is a wait
+for a program of the machine's own setup that can use the session's folder for several minutes, or
+for a check of the workspace's that ran out of time. This step builds the command and proves it against the stand-in niwa; the first
 real run is step 5's.
 
 **Acceptance Criteria**:
@@ -331,18 +332,19 @@ real run is step 5's.
       unshortened, and its whole text is the `hold.sh` command asked for. Any other is denied
       and recorded as a failure. A command that runs with no request ends the steps.
 - [ ] The dispatch and the steps stop at seven minutes whatever is running, and removal ends
-      by ten. A step that never finishes is recorded as failed and the session is removed. A
+      by 22. A step that never finishes is recorded as failed and the session is removed. A
       test holds both with a clock it controls.
 - [ ] On every way out, `SIGINT`, `SIGTERM` and `SIGHUP` included, it releases every
       `hold.sh`, stops and cleans up that one session, closes bunki-core's input and removes
       its folder. Before either niwa verb it reads the session back and goes on only when the
       id and the name both match. With a second session listed by the stand-in niwa, a test
       finds no message, stop or cleanup for it.
-- [ ] A cleanup refused for `instance-in-use` alone is tried again about every ten seconds for
-      at most four minutes. Any other reason stops it at once. Then it prints the id, what niwa
+- [ ] A cleanup refused for `instance-in-use`, for a `removal-gate` whose whole text says that the
+      workspace's check ran out of time, or for both and nothing else, is tried again about every
+      ten seconds for at most 13 minutes. Any other reason or text stops it at once. Then it prints the id, what niwa
       says is in the way and the plain `niwa cleanup -- <id>`, writes the record with
       `remove-a-session` failed, and exits 2. It never prints niwa's option that discards
-      unpushed work. Tests cover a refusal that clears, one that doesn't and a different one.
+      unpushed work. Tests cover each reason that clears, each that doesn't and different ones.
 - [ ] The record is in the form `scripts/check-window-record.sh` accepts: a test writes one
       with every step passing and the check takes it, with the newest versions supplied to
       it. A run that couldn't try the steps writes nothing. A failure's text comes from fixed
@@ -654,10 +656,10 @@ Nothing states the old rule:
 - [ ] `prepare-release.yml`'s comments and the design's "Where they run" change together and stay the
       same text. No line of the workflow that runs changes.
 - [ ] The PRD's requirement on time and its acceptance check state both limits and their sum: up to
-      five minutes for the checks and bunki-core's build, then up to ten from bunki-core's
-      first start, session removal included, so fifteen at most, and the run stops itself at each. So does
-      `docs/notes/releases.md` where it gives a time. The PRD's user story says "within a
-      quarter of an hour", which step 5 checks against the real run. The command isn't changed.
+      five minutes for the checks and bunki-core's build, then up to 22 from bunki-core's
+      first start, session removal included, so 27 at most, and the run stops itself at each. So does
+      `docs/notes/releases.md` where it gives a time. The PRD's user story says "within half an
+      hour", which step 5 checks against the real run. The command isn't changed.
 - [ ] Before the step closes, the whole tree is searched for "minor", "newest", "current versions",
       "behind", "out of date", "all five", "age limit", "max_age_days" and "stop or warn", and every
       hit is read. The summary says which were changed.
@@ -745,9 +747,9 @@ The run:
 - [ ] Afterwards the session it started isn't listed, every session listed before the run is still
       there unless its own owner ended it, the installed bunki still answers, and the command's own
       folder in `/tmp` is gone.
-- [ ] The time from dispatch to the end is compared with "within a quarter of an hour" in the PRD's
+- [ ] The time from dispatch to the end is compared with "within half an hour" in the PRD's
       user story. If it's clearly different, that story and `docs/notes/releases.md` are corrected. The limits of
-      five minutes and ten don't change.
+      five minutes and 22 don't change.
 - [ ] If a step fails, the step stops there and the failure is reported. The defect isn't fixed here,
       the record isn't changed by hand, and only the owner can waive a failed step. If the session
       couldn't be removed, its id and the command that removes it are reported.

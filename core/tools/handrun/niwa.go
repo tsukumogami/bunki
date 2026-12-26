@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -217,6 +218,7 @@ type refusal struct {
 	Reason   string `json:"reason"`
 	Blockers []struct {
 		Reason    string `json:"reason"`
+		Detail    string `json:"detail"`
 		Processes []struct {
 			Command string `json:"command"`
 		} `json:"processes"`
@@ -227,6 +229,7 @@ type refusal struct {
 
 const (
 	instanceInUse     = "instance-in-use"
+	removalGate       = "removal-gate"       // the workspace's own check before a removal kept the instance
 	cleanupIncomplete = "cleanup-incomplete" // cleanup had begun to remove things, and a step of it failed
 )
 
@@ -259,18 +262,63 @@ func (n niwa) act(ctx context.Context, dir string, c command) (done bool, r refu
 	return false, refusal{}, nil
 }
 
-// onlyInUse reports whether a program still using the instance is all that
-// niwa says is in the way.
-func (r refusal) onlyInUse() bool {
-	if r.Reason != instanceInUse {
-		return false
+var (
+	// gateForm is the whole of what niwa says of a removal the workspace's check
+	// kept: the last line the check printed, quoted, and after it, when a program
+	// still used the instance, that the check wasn't told the session had ended.
+	gateForm = regexp.MustCompile(`^the workspace's before-removal gate kept instance [^\s:;"]+: ` +
+		`reason from before_remove: (".*")` +
+		`(; the command wasn't told its sessions have ended: process [0-9]+ is still using the instance)?` +
+		`; once that is settled, run niwa cleanup again$`)
+	// uncheckedForm is koto's line when its look for copies of the session's
+	// questions in the bucket ran out of time. koto cuts the line's end. Without
+	// the limit in it, the look failed for another reason.
+	uncheckedForm = regexp.MustCompile(`^can't decide: [0-9]+ of [0-9]+ sessions' bucket copies weren't checked ` +
+		`\(the [0-9]+ m?s limit was reached\); session \S.*$`)
+)
+
+// gateWaits reports whether detail, what niwa says of a removal the workspace's
+// check kept, gives a reason that passes by itself and no other: the check ran
+// out of time. inUse is whether it also says that a program still uses the
+// instance, which niwa only ever adds to a reason of the check's own. The text
+// has to match from end to end, so one worded another way isn't waited for.
+func gateWaits(detail string) (waits, inUse bool) {
+	m := gateForm.FindStringSubmatch(detail)
+	if m == nil {
+		return false, false
+	}
+	line, err := strconv.Unquote(m[1])
+	if err != nil || !uncheckedForm.MatchString(line) {
+		return false, false
+	}
+	return true, m[2] != ""
+}
+
+// passes reports whether everything niwa says is in the way passes by itself:
+// a program still using the instance, the workspace's check having run out of
+// time, or both. inUse is whether the program is among them.
+func (r refusal) passes() (passes, inUse bool) {
+	if len(r.Blockers) == 0 {
+		return r.Reason == instanceInUse, r.Reason == instanceInUse
+	}
+	if r.Reason != instanceInUse && r.Reason != removalGate {
+		return false, false
 	}
 	for _, b := range r.Blockers {
-		if b.Reason != instanceInUse {
-			return false
+		switch b.Reason {
+		case instanceInUse:
+			inUse = true
+		case removalGate:
+			waits, using := gateWaits(b.Detail)
+			if !waits {
+				return false, false
+			}
+			inUse = inUse || using
+		default:
+			return false, false
 		}
 	}
-	return true
+	return true, inUse
 }
 
 // reasons are the words niwa gives for what is in the way, each once.

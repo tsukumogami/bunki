@@ -543,7 +543,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("a step that never finishes, and a removal still going near ten minutes", func(t *testing.T) {
+	t.Run("a step that never finishes, and a removal still going near 22 minutes", func(t *testing.T) {
 		b := withCore(t)
 		clock := newHandClock()
 		clock.still = true
@@ -562,8 +562,8 @@ func TestRun(t *testing.T) {
 		}
 		clock.Advance(time.Second)
 		waitFor(t, "the cleanup", func() bool { return len(b.verbs("cleanup")) == 1 })
-		// The last twenty of the ten minutes' seconds are bunki-core's to stop in.
-		clock.Advance(3*time.Minute - b.lim.coreStop - time.Second)
+		// The last twenty of the 22 minutes' seconds are bunki-core's to stop in.
+		clock.Advance(15*time.Minute - b.lim.coreStop - time.Second)
 		select {
 		case <-code:
 			t.Fatal("the removal was given up before its time was over")
@@ -574,7 +574,7 @@ func TestRun(t *testing.T) {
 			t.Errorf("exit %d, want 2", got)
 		}
 		// The run began at nine.
-		if line := lineOf(b.record(), "- date: "); line != "- date: 2027-01-12T09:09:40Z" {
+		if line := lineOf(b.record(), "- date: "); line != "- date: 2027-01-12T09:21:40Z" {
 			t.Errorf("the record says %q", line)
 		}
 		if line := lineOf(b.record(), "- tell-session-state: "); !strings.Contains(line, "cut short: the time for the steps was over") {
@@ -592,8 +592,8 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	// The wait for the program is cut short so that the last cleanup, and what
-	// follows it, end by themselves: none begins at 8:40 or later.
+	// The wait for the program is whole though the steps took all their time, and
+	// the last cleanup, and what follows it, still end by themselves.
 	t.Run("a step that never finishes, and a program that never lets go", func(t *testing.T) {
 		b := withCore(t)
 		clock := newHandClock()
@@ -613,18 +613,18 @@ func TestRun(t *testing.T) {
 		}
 		b.onlyOurs()
 		b.quietOnceStopped()
-		if s, c := len(b.verbs("stop")), len(b.verbs("cleanup")); s != 1 || c != 10 {
-			t.Errorf("niwa was asked to stop %d times and clean up %d times, want 1 and 10", s, c)
+		if s, c := len(b.verbs("stop")), len(b.verbs("cleanup")); s != 1 || c != 78 {
+			t.Errorf("niwa was asked to stop %d times and clean up %d times, want 1 and 78", s, c)
 		}
 		// The last try is the last thing before the record.
-		if line := lineOf(b.record(), "- date: "); line != "- date: 2027-01-12T09:08:30Z" {
+		if line := lineOf(b.record(), "- date: "); line != "- date: 2027-01-12T09:19:50Z" {
 			t.Errorf("the record says %q", line)
 		}
 		if line := lineOf(b.record(), "- remove-a-session: "); line != "- remove-a-session: fail ("+string(stillInUse)+")" {
 			t.Errorf("the record says %q; it printed:\n%s", line, b.out)
 		}
 		out := b.out.String()
-		for _, want := range []string{"trying again for up to 1m40s\n", "in the way, in niwa's words: instance-in-use\n", "still using its instance: node\n",
+		for _, want := range []string{"trying again for up to 13m0s\n", "in the way, in niwa's words: instance-in-use\n", "still using its instance: node\n",
 			"couldn't confirm that session " + sessionID + " was removed: " + string(stillInUse), "the session may still be there: the removal wasn't confirmed",
 			"in its workspace: niwa cleanup -- " + sessionID + "\n"} {
 			if !strings.Contains(out, want) {

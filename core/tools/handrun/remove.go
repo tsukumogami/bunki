@@ -19,8 +19,9 @@ type removal struct {
 }
 
 const (
-	stillInUse fault = "a program was still using the session's instance when the wait for it ended"
-	listUnseen fault = "niwa removed the session, but bunki-core wasn't running to show its list"
+	stillInUse     fault = "a program was still using the session's instance when the wait for it ended"
+	stillUnchecked fault = "the workspace's check before a removal still hadn't been made in time when the wait for it ended"
+	listUnseen     fault = "niwa removed the session, but bunki-core wasn't running to show its list"
 )
 
 // removalEnd is when the removal is cut off: early enough for bunki-core's last
@@ -31,7 +32,8 @@ func (h *hand) removalEnd() time.Time { return h.from.Add(h.lim.total - h.lim.co
 // niwa cleanup get only the id this run's own dispatch returned, and with none
 // neither runs. Before each it reads the session back from niwa and goes on
 // only when the id and the name both match. A cleanup refused only because a
-// program still uses the instance is tried again for a while; nothing else is.
+// program still uses the instance, or because the workspace's own check before a
+// removal ran out of time, is tried again for a while; nothing else is.
 // That niwa answers it removed the session isn't enough: gone looks. All this
 // is niwa called directly, so it says nothing about bunki's own removal.
 // bunki-core is never started here, so with none running at the end the step
@@ -75,6 +77,7 @@ func (h *hand) remove(ctx context.Context) removal {
 	}
 	waited := false
 	var before refusal // of the last cleanup
+	var over fault     // what that one was still waiting for
 	for {
 		if listed, err := h.confirmed(ctx); err != nil {
 			return h.leave(ctx, unlisted(err, "nothing was removed"), refusal{}, true)
@@ -83,7 +86,7 @@ func (h *hand) remove(ctx context.Context) removal {
 		}
 		// Reading the list can itself have taken what was left of the wait.
 		if waited && !h.clock.Now().Before(giveUp) {
-			return h.leave(ctx, stillInUse, before, true)
+			return h.leave(ctx, over, before, true)
 		}
 		done, why, err := h.end(ctx, "cleanup", cleanupCommand(id))
 		if err != nil || !done && why.Reason == "" {
@@ -95,18 +98,28 @@ func (h *hand) remove(ctx context.Context) removal {
 		if why.Reason == cleanupIncomplete {
 			return h.leave(ctx, h.incomplete(), why, true)
 		}
-		if !why.onlyInUse() || !h.lim.repeat {
+		passes, inUse := why.passes()
+		if !passes || !h.lim.repeat {
 			return h.leave(ctx, "niwa refused to remove the session", why, true)
 		}
-		if !h.clock.Now().Add(h.lim.retryEvery).Before(giveUp) {
-			return h.leave(ctx, stillInUse, why, true)
+		over = stillUnchecked
+		note := "The removal had to wait for the workspace's own check before a removal, which wasn't made in time at first."
+		what := "the workspace's check before a removal wasn't made in time"
+		if inUse {
+			over = stillInUse
+			note = "The removal had to wait for a program that was still using the session's instance."
+			what = "a program is still using the session's instance"
+			if using := programs(why); using != "" {
+				what += " (" + using + ")"
+			}
 		}
-		before = why
-		if !waited {
-			waited = true
-			h.notes = append(h.notes, "The removal had to wait for a program that was still using the session's instance.")
-			h.say("a program is still using the session's instance (%s): trying again for up to %s", programs(why),
-				giveUp.Sub(h.clock.Now()).Truncate(time.Second))
+		if !h.clock.Now().Add(h.lim.retryEvery).Before(giveUp) {
+			return h.leave(ctx, over, why, true)
+		}
+		before, waited = why, true
+		if !slices.Contains(h.notes, note) { // once for each thing waited for
+			h.notes = append(h.notes, note)
+			h.say("%s: trying again for up to %s", what, giveUp.Sub(h.clock.Now()).Truncate(time.Second))
 		}
 		if h.clock.Sleep(ctx, h.lim.retryEvery) != nil {
 			return h.leave(ctx, "the removal didn't finish in the time kept for it", why, true)

@@ -64,9 +64,11 @@ more than the record does. It can hold session ids, folders of the machine and
 niwa's own error text, so it's never committed.
 `.claude/shirabe-extensions/release.md` has what its exit statuses mean, how a
 waiver is written, how to run it in the background and which tools to update
-first. The run takes fifteen minutes at most: up to five for its checks and bunki-core's build, then
-up to ten from bunki-core's first start to its last stop, removing its session
-included. It stops itself at each limit; compiling the command itself comes
+first. The run takes 27 minutes at most: up to five for its checks and bunki-core's build, then
+up to 22 from bunki-core's first start to its last stop, removing its session
+included. Up to 13 of those are a wait, when a program of the machine's own setup
+still uses the session's folder or the workspace's check before a removal ran out
+of time. It stops itself at each limit; compiling the command itself comes
 first and has none. "The hand run" in [core-tests.md](core-tests.md) says how it
 works, and lists every command it can give niwa. A new command there, or a new
 option on one of them, needs its own go-ahead from the maintainer before it's

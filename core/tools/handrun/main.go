@@ -42,7 +42,7 @@ type limits struct {
 	reply                 time.Duration // a card, a reply, a change of mark
 	poll                  time.Duration // between two looks at bunki
 	coreStart, coreStop   time.Duration
-	repeat                bool          // cleanup is run again while a program still uses the instance
+	repeat                bool          // cleanup is run again while what is in the way passes by itself
 	retryEvery, retryFor  time.Duration // how often then, and for how long at most
 	afterRetries          time.Duration // kept free after that, for the last cleanup and for drop
 	lookupEvery, lookupIn time.Duration // a list of sessions niwa couldn't give
@@ -52,16 +52,30 @@ type limits struct {
 
 // repeatCleanup is the one switch of the only niwa command this program runs
 // again after a refusal: the same cleanup, while niwa answers that a program
-// still uses the instance and nothing else. false ends the run at the first
-// refusal of any kind.
+// still uses the instance, that the workspace's check before a removal ran out
+// of time, or both, and nothing else. false ends the run at the first refusal
+// of any kind.
 const repeatCleanup = true
+
+// A program of the machine's own setup that starts with every session can use
+// the instance for several minutes, and removalWait is how long the removal
+// waits for one, or for a check of the workspace's that ran out of time. The
+// run's whole time follows from it: the steps', the wait, and two minutes, of
+// which afterRetries and coreStop keep 80 seconds for what comes after it. So
+// after steps that took all their time the wait is whole when the session is
+// stopped within 40 seconds, and is cut short by what that takes beyond them.
+const (
+	stepsTime   = 7 * time.Minute
+	removalWait = 13 * time.Minute
+	totalTime   = stepsTime + removalWait + 2*time.Minute
+)
 
 var defaults = limits{
 	repeat:  repeatCleanup,
-	prepare: 5 * time.Minute, steps: 7 * time.Minute, total: 10 * time.Minute,
+	prepare: 5 * time.Minute, steps: stepsTime, total: totalTime,
 	reply: time.Minute, poll: 500 * time.Millisecond,
 	coreStart: 40 * time.Second, coreStop: 20 * time.Second,
-	retryEvery: 10 * time.Second, retryFor: 4 * time.Minute, afterRetries: time.Minute,
+	retryEvery: 10 * time.Second, retryFor: removalWait, afterRetries: time.Minute,
 	lookupEvery: 2 * time.Second, lookupIn: 10 * time.Second,
 	drop: 30 * time.Second, takeBack: 15 * time.Second,
 }

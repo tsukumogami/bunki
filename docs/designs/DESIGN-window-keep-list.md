@@ -244,8 +244,8 @@ things to do. With `-refresh`, the same command rewrites the fingerprints and no
 Before a release, a dispatched agent session runs `scripts/hand-run.sh <version>`. It builds
 what it needs, then dispatches one session, takes it through every hand step, removes it,
 and writes `docs/window-hand-run.md`: the time, five versions, the commit, and a result per
-hand step. From bunki-core's first start to its last stop takes a few minutes, and never more
-than ten; the checks and bunki-core's build before it never take more than five. That file
+hand step. From bunki-core's first start to its last stop often takes a few minutes, and never more
+than 22; the checks and bunki-core's build before it never take more than five. That file
 goes in with a pull request.
 
 When the release starts, the preflight and then the `window-record` job run
@@ -450,8 +450,8 @@ niwa then answers `not-dispatched`, never a false `bound`, and the message says 
 Any of these failing is exit 2 with nothing started. The message says what to put right, and
 holds neither the session's id nor what niwa printed. The checks and bunki-core's build have
 five minutes together, so a program that hangs there can't hold a run nobody watches. That
-limit is apart from the ten minutes below, which count from bunki-core's first start, before
-the dispatch, and hold its last stop too. So the command takes fifteen at most. The checks and the build normally take seconds, and only a first build
+limit is apart from the 22 minutes below, which count from bunki-core's first start, before
+the dispatch, and hold its last stop too. So the command takes 27 at most. The checks and the build normally take seconds, and only a first build
 on a machine takes longer. The wrapper's own build of the command comes before all of that
 and has no limit.
 
@@ -576,17 +576,18 @@ a look counts as unread and is taken again. When the last look of a step was one
 fails, saying that bunki couldn't read the list or the conversation.
 
 **Time.** The clock starts at bunki-core's first start. The dispatch and the steps stop at
-seven minutes, whatever is running, and at least three are kept for the removal and bunki-core's
-last stop. A dispatch still going is told to end twelve seconds before that, so that the time it's
-given to end is over by seven minutes too. The removal ends twenty seconds before ten, which
+seven minutes, whatever is running, and at least fifteen are kept for the removal and bunki-core's
+last stop: thirteen for the wait described under "Removal", and two for what comes before and
+after it. A dispatch still going is told to end twelve seconds before that, so that the time it's
+given to end is over by seven minutes too. The removal ends twenty seconds before 22, which
 is what bunki-core is given to stop. One still going then is cut off and reported like one
 niwa refused, saying it didn't finish in time. That can happen to a cleanup that is only slow:
-bunki itself allows one five minutes, and here it can have under three, or little more than one
-when it's the last try of a wait. The limit stays, because a
+bunki itself allows one five minutes, and here it can have little more than one when it's the
+last try of a wait. The limit stays, because a
 run nobody watches has to end; niwa may still have removed the session, so the tool says that
 the removal wasn't confirmed and prints the plain cleanup to run again. bunki allows a dispatch ten minutes, and source
-readings put a whole run at four to six. One real dispatch and removal, timed before the tool
-was built, took 58 and 18 seconds, so the split stands. The page tells the agent to run the command in the background, since a tool's own
+readings put a whole run at four to six, with no wait in it. One real dispatch and removal, timed
+before the tool was built, took 58 and 18 seconds. The page tells the agent to run the command in the background, since a tool's own
 time limit would kill it before it cleans up.
 
 **Removal.** The session's id is kept from the moment niwa prints it, and only that id is ever
@@ -630,18 +631,24 @@ checked: the tool says so, records the step as failed, and the run has to be rep
 still held then is removed with the run's folder.
 
 A program of this machine's own setup that starts with every session can still be using
-the instance when the cleanup runs, and niwa then refuses. The tool waits for that one
-refusal and no other: `niwa stop` succeeded, the only reason niwa gives is
-`instance-in-use`, and the id and name have matched again. It then runs the same plain
-`niwa cleanup` about every ten seconds, for at most four minutes, since such a program has been
-seen to run for 198 seconds. The wait also ends a minute before the removal does, which leaves
+the instance when the cleanup runs, and niwa then refuses. The workspace's own check before a
+removal, which asks koto whether anything still needs the session, can also run out of time, and
+niwa then refuses as well. The tool waits for those two reasons, alone or together, and no other:
+`niwa stop` succeeded, every reason niwa gives is one of the two, and the id and name have
+matched again. For the program niwa's word is `instance-in-use`. For the check it's
+`removal-gate`, which niwa also gives for an open question or an unfinished run, so there the
+tool matches niwa's whole text: koto's line that the look for copies in the bucket reached its
+time limit, and nothing else but niwa's own addition that the check wasn't told the session had
+ended because a process still uses the instance. The tool then runs the same plain
+`niwa cleanup` about every ten seconds, for at most 13 minutes, since such a program can run for
+several. The wait also ends a minute before the removal does, which leaves
 room for a last cleanup, up to 20 seconds so far, and for the looks that follow it, which share
-30: 50 of the 60 seconds. The first cleanup is tried whatever the time. So the wait has its four
-minutes only when it begins by 4:40 on the run's clock, and about a hundred seconds when the
-steps took all seven minutes. One constant, `repeatCleanup`, turns this off, and the run then ends
+30: 50 of the 60 seconds. The first cleanup is tried whatever the time. The run's limit is made
+from the wait, so the wait is whole when it begins by 7:40 on the run's clock, which leaves 40
+seconds for the stop after steps that took all seven minutes. One constant, `repeatCleanup`, turns this off, and the run then ends
 at that refusal as at any other. The limit is read again after the list, so a list niwa was slow
 to give adds no try after it. It ends no process and adds no option. The record says when it had
-to wait. Any other reason, one beside it, or an answer the tool doesn't recognise stops it at once.
+to wait, and for which. Any other reason, one beside it, or an answer the tool doesn't recognise stops it at once.
 
 niwa's answer that it removed the session isn't taken as proof. The tool reads
 `niwa sessions --json` once more, where no row may hold the id, under any name, and looks for the

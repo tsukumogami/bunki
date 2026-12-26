@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -521,6 +522,73 @@ func refusing(reason string, blockers ...string) string {
 	return `{"schema":"niwa.refusal/v1","reason":"` + reason + `","detail":"--force would discard it","blockers":[` + strings.Join(list, ",") + `]}`
 }
 
+// The workspace's check before a removal, as niwa and koto word it: koto's look
+// that ran out of time, with its end cut, and what niwa adds to a reason of the
+// check's while a program uses the instance.
+const (
+	late    = "can't decide: 1 of 1 sessions' bucket copies weren't checked (the 3500 ms limit was reached); session anchor-6f1c...: the bucket's koto/children can't be listed: no answer be"
+	untold  = "; the command wasn't told its sessions have ended: process 12 is still using the instance"
+	printed = "reason from before_remove: "
+)
+
+// gateSays is what niwa says when that check kept the instance for reason.
+func gateSays(reason string) string {
+	return "the workspace's before-removal gate kept instance ws+bunki_release_check_5b35fb10-" + suffix + ": " + reason +
+		"; once that is settled, run niwa cleanup again"
+}
+
+// gated is refusing with that check's detail given.
+func gated(detail, reason string, blockers ...string) string {
+	quoted, _ := json.Marshal(detail)
+	return strings.ReplaceAll(refusing(reason, blockers...), `{"reason":"`+removalGate+`","detail":"advice niwa gives"}`,
+		`{"reason":"`+removalGate+`","detail":`+string(quoted)+`}`)
+}
+
+// TestPasses holds what a cleanup is run again after to three things niwa can
+// say, and nothing beside them or worded another way.
+func TestPasses(t *testing.T) {
+	lateLine := printed + strconv.Quote(late)
+	for name, c := range map[string]struct {
+		answer        string
+		passes, inUse bool
+	}{
+		"a program":                            {refusing(instanceInUse, instanceInUse), true, true},
+		"a program, with no blocker listed":    {refusing(instanceInUse), true, true},
+		"the check out of time":                {gated(gateSays(lateLine), removalGate, removalGate), true, false},
+		"the check untold, and out of time":    {gated(gateSays(lateLine+untold), removalGate, removalGate), true, true},
+		"both":                                 {gated(gateSays(lateLine), removalGate, removalGate, instanceInUse), true, true},
+		"both, and the check untold":           {gated(gateSays(lateLine+untold), removalGate, removalGate, instanceInUse), true, true},
+		"both, the program first":              {gated(gateSays(lateLine), instanceInUse, instanceInUse, removalGate), true, true},
+		"a limit in whole seconds":             {gated(gateSays(printed+strconv.Quote(strings.Replace(late, "3500 ms", "4 s", 1))), removalGate, removalGate), true, false},
+		"the check, with no blocker listed":    {refusing(removalGate), false, false},
+		"the check, in words not known":        {refusing(removalGate, removalGate), false, false},
+		"both and unpushed work":               {gated(gateSays(lateLine+untold), removalGate, removalGate, instanceInUse, "unpushed-commits"), false, false},
+		"unpushed work first":                  {gated(gateSays(lateLine), "unpushed-commits", removalGate), false, false},
+		"another reason over the same blocker": {refusing("unpushed-commits", instanceInUse), false, false},
+		"copies unchecked for another cause": {gated(gateSays(printed+strconv.Quote(
+			"can't decide: 1 of 1 sessions' bucket copies weren't checked; session a: the bucket can't be reached")), removalGate, removalGate), false, false},
+		"another thing it can't decide": {gated(gateSays(printed+strconv.Quote("can't decide: the path can't be resolved: x")), removalGate, removalGate), false, false},
+		"an open question":              {gated(gateSays(printed+`"session a has an open question"`), removalGate, removalGate), false, false},
+		"an open question, and untold":  {gated(gateSays(printed+`"session a has an open question"`+untold), removalGate, removalGate, instanceInUse), false, false},
+		"no reason, and untold":         {gated(gateSays("before_remove exited with status 2"+untold), removalGate, removalGate, instanceInUse), false, false},
+		"untold for another cause": {gated(gateSays(lateLine+"; the command wasn't told its sessions have ended: another session may be mapped to it"),
+			removalGate, removalGate), false, false},
+		"the check cut off":               {gated(gateSays("before_remove timed out after 10s"), removalGate, removalGate), false, false},
+		"something before the line":       {gated(gateSays(printed+strconv.Quote("an open question; "+late)), removalGate, removalGate), false, false},
+		"something after niwa's own text": {gated(gateSays(lateLine)+"; and unsaved work", removalGate, removalGate), false, false},
+		"something between the two":       {gated(gateSays(lateLine+"; an open question"+untold), removalGate, removalGate), false, false},
+		"a quote inside the line":         {gated(gateSays(printed+`"`+late+`"; "an open question"`), removalGate, removalGate), false, false},
+	} {
+		r, ok := refusalIn([]byte(c.answer))
+		if !ok {
+			t.Fatalf("%s: not a refusal: %s", name, c.answer)
+		}
+		if passes, inUse := r.passes(); passes != c.passes || inUse != c.inUse {
+			t.Errorf("%s: passes %v, in use %v, want %v and %v", name, passes, inUse, c.passes, c.inUse)
+		}
+	}
+}
+
 // TestRemoval removes, or gives up on, a session already started.
 func TestRemoval(t *testing.T) {
 	started := func(t *testing.T) (*bench, *hand, *handClock) {
@@ -633,20 +701,121 @@ func TestRemoval(t *testing.T) {
 		if r.clean || r.fault != "a program was still using the session's instance when the wait for it ended" {
 			t.Errorf("got %+v", r)
 		}
-		// A try as the four minutes end would be one too late.
-		if took := clock.Now().Sub(from); took != 4*time.Minute-10*time.Second {
-			t.Errorf("it kept trying for %s, want the last try 10 seconds before four minutes", took)
+		// A try as the 13 minutes end would be one too late.
+		if took := clock.Now().Sub(from); took != 13*time.Minute-10*time.Second {
+			t.Errorf("it kept trying for %s, want the last try 10 seconds before 13 minutes", took)
 		}
-		left(t, b, "in the way, in niwa's words: instance-in-use", "still using its instance: node", "trying again for up to 4m0s\n")
-		verbs(t, b, 1, 24)
+		left(t, b, "in the way, in niwa's words: instance-in-use", "still using its instance: node",
+			"a program is still using the session's instance (node): trying again for up to 13m0s\n")
+		verbs(t, b, 1, 78)
 	})
 
-	t.Run("a program that lets go after 200 seconds", func(t *testing.T) {
+	// The workspace's check, by itself, beside the program, and saying itself
+	// that a program is there: each is waited for, and told apart.
+	const noteInUse = "The removal had to wait for a program that was still using the session's instance."
+	const noteLate = "The removal had to wait for the workspace's own check before a removal, which wasn't made in time at first."
+	for name, c := range map[string]struct {
+		refusal string
+		note    string
+		says    string
+		fault   fault // when it never passes
+	}{
+		"the check out of time": {gated(gateSays(printed+strconv.Quote(late)), removalGate, removalGate), noteLate,
+			"the workspace's check before a removal wasn't made in time: trying again", stillUnchecked},
+		"the check untold, and out of time": {gated(gateSays(printed+strconv.Quote(late)+untold), removalGate, removalGate), noteInUse,
+			"a program is still using the session's instance: trying again", stillInUse},
+		"both": {gated(gateSays(printed+strconv.Quote(late)+untold), removalGate, removalGate, instanceInUse), noteInUse,
+			"a program is still using the session's instance (node): trying again", stillInUse},
+	} {
+		t.Run(name+", until it passes", func(t *testing.T) {
+			b, h, clock := started(t)
+			b.answer("cleanup.stdout.txt", c.refusal)
+			b.answer("cleanup.exit.txt", "1")
+			clock.slept = func(n int) {
+				if n == 3 {
+					b.answer("cleanup.stdout.txt", `{"schema":"niwa.cleanup/v1"}`)
+					b.answer("cleanup.exit.txt", "0")
+				}
+			}
+			if r := h.remove(context.Background()); !r.clean {
+				t.Errorf("not removed: %s\n%s", r.fault, b.out)
+			}
+			verbs(t, b, 1, 4)
+			// Read back before the stop and before each cleanup, and looked for after.
+			if read := len(b.verbs("sessions")); read != 6 {
+				t.Errorf("niwa's list was read %d times, want 6", read)
+			}
+			if !slices.Equal(h.notes, []string{c.note}) || !strings.Contains(b.out.String(), c.says) {
+				t.Errorf("the notes are %q, want %q; it printed:\n%s\nwant %q", h.notes, c.note, b.out, c.says)
+			}
+		})
+		t.Run(name+", and it never passes", func(t *testing.T) {
+			b, h, clock := started(t)
+			b.answer("cleanup.stdout.txt", c.refusal)
+			b.answer("cleanup.exit.txt", "1")
+			from := clock.Now()
+			if r := h.remove(context.Background()); r.clean || r.fault != c.fault {
+				t.Errorf("got %+v, want %q", r, c.fault)
+			}
+			if took := clock.Now().Sub(from); took != 13*time.Minute-10*time.Second {
+				t.Errorf("it kept trying for %s, want the last try 10 seconds before 13 minutes", took)
+			}
+			verbs(t, b, 1, 78)
+			left(t, b, "in the way, in niwa's words: removal-gate")
+		})
+	}
+
+	// Another reason doesn't start the wait again, and the fault is the last one's.
+	t.Run("a program, then the check, and neither passes", func(t *testing.T) {
 		b, h, clock := started(t)
 		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
 		b.answer("cleanup.exit.txt", "1")
 		clock.slept = func(n int) {
-			if n == 20 {
+			if n == 40 {
+				b.answer("cleanup.stdout.txt", gated(gateSays(printed+strconv.Quote(late)), removalGate, removalGate))
+			}
+		}
+		from := clock.Now()
+		if r := h.remove(context.Background()); r.clean || r.fault != stillUnchecked {
+			t.Errorf("got %+v, want %q", r, stillUnchecked)
+		}
+		if took := clock.Now().Sub(from); took != 13*time.Minute-10*time.Second {
+			t.Errorf("it kept trying for %s, want the last try 10 seconds before 13 minutes", took)
+		}
+		verbs(t, b, 1, 78)
+		left(t, b, "trying again for up to 13m0s\n", "trying again for up to 6m20s\n")
+	})
+
+	// What is in the way can change: each is noted once, and one that doesn't
+	// pass by itself ends the wait there.
+	t.Run("the check, then a program, then unpushed work", func(t *testing.T) {
+		b, h, clock := started(t)
+		b.answer("cleanup.stdout.txt", gated(gateSays(printed+strconv.Quote(late)), removalGate, removalGate))
+		b.answer("cleanup.exit.txt", "1")
+		clock.slept = func(n int) {
+			switch n {
+			case 2:
+				b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
+			case 4:
+				b.answer("cleanup.stdout.txt", refusing("unpushed-commits", "unpushed-commits"))
+			}
+		}
+		if r := h.remove(context.Background()); r.clean || r.fault != "niwa refused to remove the session" {
+			t.Errorf("got %+v", r)
+		}
+		verbs(t, b, 1, 5)
+		left(t, b, "in the way, in niwa's words: unpushed-commits")
+		if !slices.Equal(h.notes, []string{noteLate, noteInUse}) {
+			t.Errorf("the notes are %q, want one on each", h.notes)
+		}
+	})
+
+	t.Run("a program that lets go after nine minutes", func(t *testing.T) {
+		b, h, clock := started(t)
+		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
+		b.answer("cleanup.exit.txt", "1")
+		clock.slept = func(n int) {
+			if n == 54 {
 				b.answer("cleanup.stdout.txt", `{"schema":"niwa.cleanup/v1"}`)
 				b.answer("cleanup.exit.txt", "0")
 			}
@@ -655,46 +824,55 @@ func TestRemoval(t *testing.T) {
 		if r := h.remove(context.Background()); !r.clean {
 			t.Errorf("not removed: %s\n%s", r.fault, b.out)
 		}
-		if took := clock.Now().Sub(from); took != 200*time.Second {
-			t.Errorf("it was removed after %s, want 200 seconds", took)
+		if took := clock.Now().Sub(from); took != 9*time.Minute {
+			t.Errorf("it was removed after %s, want nine minutes", took)
 		}
-		verbs(t, b, 1, 21)
+		verbs(t, b, 1, 55)
 	})
 
-	// The steps took all their time, so the wait is cut shorter than four
-	// minutes: it ends at 8:40, a minute before the removal is cut off.
-	t.Run("a program that doesn't, after steps that took seven minutes", func(t *testing.T) {
-		b, h, clock := started(t)
-		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
-		b.answer("cleanup.exit.txt", "1")
-		clock.Advance(7 * time.Minute)
-		if r := h.remove(context.Background()); r.clean || r.fault != stillInUse {
-			t.Errorf("got %+v", r)
-		}
-		// The last try is the last thing done, and the next would begin at 8:40.
-		if at := clock.Now().Sub(h.from); at != 8*time.Minute+30*time.Second {
-			t.Errorf("the last cleanup began at %s, want 8m30s", at)
-		}
-		verbs(t, b, 1, 10)
-		left(t, b, "in the way, in niwa's words: instance-in-use", "trying again for up to 1m40s\n")
-	})
+	// The wait is whole when the steps took all their time. One that begins a
+	// minute later still is cut short: it ends at 20:40, a minute before the
+	// removal is cut off. The last try is the last thing done.
+	for _, c := range []struct {
+		begins, last time.Duration
+		tries        int
+		wait         string
+	}{
+		{7 * time.Minute, 19*time.Minute + 50*time.Second, 78, "13m0s"},
+		{8 * time.Minute, 20*time.Minute + 30*time.Second, 76, "12m40s"},
+	} {
+		t.Run("a program that doesn't, and a removal that begins at "+c.begins.String(), func(t *testing.T) {
+			b, h, clock := started(t)
+			b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
+			b.answer("cleanup.exit.txt", "1")
+			clock.Advance(c.begins)
+			if r := h.remove(context.Background()); r.clean || r.fault != stillInUse {
+				t.Errorf("got %+v", r)
+			}
+			if at := clock.Now().Sub(h.from); at != c.last {
+				t.Errorf("the last cleanup began at %s, want %s", at, c.last)
+			}
+			verbs(t, b, 1, c.tries)
+			left(t, b, "in the way, in niwa's words: instance-in-use", "trying again for up to "+c.wait+"\n")
+		})
+	}
 
 	// With no time left for a wait, the cleanup is still tried once.
 	t.Run("a removal that begins in the minute kept free", func(t *testing.T) {
 		b, h, clock := started(t)
 		b.answer("cleanup.stdout.txt", refusing(instanceInUse, instanceInUse))
 		b.answer("cleanup.exit.txt", "1")
-		clock.Advance(9 * time.Minute)
+		clock.Advance(21 * time.Minute)
 		if r := h.remove(context.Background()); r.clean || r.fault != stillInUse {
 			t.Errorf("got %+v", r)
 		}
 		verbs(t, b, 1, 1)
-		if at := clock.Now().Sub(h.from); at != 9*time.Minute || strings.Contains(b.out.String(), "trying again") {
+		if at := clock.Now().Sub(h.from); at != 21*time.Minute || strings.Contains(b.out.String(), "trying again") {
 			t.Errorf("it ended at %s, want no wait; it printed:\n%s", at, b.out)
 		}
 	})
 
-	// The list is read again five times after the 23rd wait, up to the four
+	// The list is read again five times after the 77th wait, up to the 13
 	// minutes, so the cleanup that wait was for isn't tried.
 	t.Run("a program that doesn't, and a list slow to come", func(t *testing.T) {
 		b, h, clock := started(t)
@@ -702,9 +880,9 @@ func TestRemoval(t *testing.T) {
 		b.answer("cleanup.exit.txt", "1")
 		clock.slept = func(n int) {
 			switch n {
-			case 23:
+			case 77:
 				b.answer("stdout.txt", "advice niwa gives")
-			case 28:
+			case 82:
 				b.list(listedName(h))
 			}
 		}
@@ -712,11 +890,11 @@ func TestRemoval(t *testing.T) {
 		if r := h.remove(context.Background()); r.clean || r.fault != stillInUse {
 			t.Errorf("got %+v", r)
 		}
-		if took := clock.Now().Sub(from); took != 4*time.Minute {
-			t.Errorf("it kept trying for %s, want four minutes", took)
+		if took := clock.Now().Sub(from); took != 13*time.Minute {
+			t.Errorf("it kept trying for %s, want 13 minutes", took)
 		}
 		left(t, b, "in the way, in niwa's words: instance-in-use", "still using its instance: node")
-		verbs(t, b, 1, 23)
+		verbs(t, b, 1, 77)
 	})
 
 	for name, c := range map[string]struct {
@@ -724,8 +902,12 @@ func TestRemoval(t *testing.T) {
 		fault   fault
 		says    string
 	}{
-		"unpushed work":                 {refusing("unpushed-commits", "unpushed-commits"), "niwa refused to remove the session", "unpushed-commits"},
-		"a program and something else":  {refusing(instanceInUse, instanceInUse, "uncommitted-changes"), "niwa refused to remove the session", "instance-in-use, uncommitted-changes"},
+		"unpushed work":                {refusing("unpushed-commits", "unpushed-commits"), "niwa refused to remove the session", "unpushed-commits"},
+		"a program and something else": {refusing(instanceInUse, instanceInUse, "uncommitted-changes"), "niwa refused to remove the session", "instance-in-use, uncommitted-changes"},
+		"the check, a program and something else": {gated(gateSays(printed+strconv.Quote(late)+untold), removalGate, removalGate, instanceInUse, "uncommitted-changes"),
+			"niwa refused to remove the session", "removal-gate, instance-in-use, uncommitted-changes"},
+		"the check, for an open question": {gated(gateSays(printed+`"session a has an open question"`+untold), removalGate, removalGate, instanceInUse),
+			"niwa refused to remove the session", `niwa cleanup said: removal-gate: ` + gateSays(printed+`"session a has an open question"`+untold)},
 		"an answer that can't be read":  {"advice niwa gives", "niwa didn't answer that it removed the session", ""},
 		"a refusal of a form not known": {`{"schema":"niwa.refusal/v2","reason":"instance-in-use"}`, "niwa didn't answer that it removed the session", ""},
 	} {
