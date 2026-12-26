@@ -201,6 +201,7 @@ func TestADamagedLogRemovedWhileOpen(t *testing.T) {
 	wantState(t, only(t, m), Stopped, WhyDamaged)
 	w.lib.DropHold(s.ID)
 	m.sweep()
+	m.acts.Wait()
 	wantState(t, only(t, m), Removed, "")
 	m = w.restart()
 	wantState(t, only(t, m), Removed, "")
