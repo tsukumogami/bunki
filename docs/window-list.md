@@ -179,7 +179,7 @@ Space. Outside a field, Escape goes back to the summary of every session; while 
 to remove a session, Escape cancels that and Tab keeps to its two answers.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
-- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" df9ece38ebae
+- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" e984bdeabc7f
 - test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area" f5dd756e2d83
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" db4c35f9dca7
 - test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
@@ -311,7 +311,7 @@ last line it wrote, or none when a later part of its record is too long to read.
 - test: `ui/test/home.test.tsx` "the home view shows each session at its turn with its closing message's last line, read again on each tick" b5a7e907e70c
 - test: `ui/test/home.test.tsx` "the home view lists under Turn ended only a top whose wait is the person's turn or can't be told yet" 14372d872ddb
 - test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
-- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" df9ece38ebae
+- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" e984bdeabc7f
 - test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" cf8da5d64765
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
@@ -322,12 +322,13 @@ last line it wrote, or none when a later part of its record is too long to read.
 
 ### told-what-cannot-be-read
 
-When bunki can't read a workspace, a session, who started whom, what a session asks of a person or
-the messages it holds, read what it couldn't, while everything it could read stays listed. While
-reading what a session asks takes long, the window says it's still being read, or that what it shows
-may be out of date. When bunki lists the sessions from niwa's records directly, it says that too.
+When bunki can't read the window's workspace, a session, who started whom, what a session asks of a
+person or the messages it holds, read what it couldn't, while everything it could read stays listed.
+While reading what a session asks takes long, the window says it's still being read, or that what it
+shows may be out of date. When bunki lists the sessions from niwa's records directly, it says that
+too.
 
-- test: `ui/test/band.test.tsx` "a tree whose needs can't be read says so under its items, and the count and the home view's line end with incomplete" 2c4cea9b1214
+- test: `ui/test/band.test.tsx` "a tree whose needs can't be read says so under its items, and the count and the home view's line end with incomplete" 968c537f8b96
 - test: `ui/test/band.test.tsx` "the count's ending comes and goes in the heading alone: the rows are the same, in the same order, and the sentence is its hover text and name" 344de967065f
 - test: `ui/test/bridge.test.tsx` "a need koto was slow to list shows and goes out in the snapshot once its read has ended, and stays through the next slow one" a04ef2450346
 - test: `ui/test/held.test.tsx` "the list says when held messages couldn't be read and shows those of unlisted tasks" b496a776a5c4
@@ -335,6 +336,7 @@ may be out of date. When bunki lists the sessions from niwa's records directly, 
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListRejectsInvalidSessions" 1b7936b14524
 - test: `ui/test/page.test.tsx` "the task list shows problems and a failed refresh" a65996b77f4b
 - test: `ui/test/page.test.tsx` "a list with only problems names them and doesn't say there are no tasks" 2ed002180d4b
+- test: `ui/test/window.test.tsx` "a problem with ${what}" 5c703c22b7f4
 - test: `ui/test/rail.test.tsx` "a workspace whose tree can't be read shows its sessions at the top level with a line saying so" 0a488394da8e
 - test: `ui/test/lineage.test.tsx` "a root whose lineage can't be read draws its tasks at the top level until a read is ok again" b93405a1da18
 - test: `ui/test/needs.test.ts` "treeRead keeps ok, update_koto and failed apart, and a document for another session is failed" 7786c57c94f8
@@ -360,7 +362,7 @@ person, is listed apart and isn't counted.
 - test: `ui/test/band.test.tsx` "Turn ended lists top sessions at their turn, uncounted and selectable; a heading selects its top and an item its raiser, or the top when the raiser isn't listed" 7f3ab4a50b24
 - test: `ui/test/band.test.tsx` "Turn ended lists a top with no item only when its wait is the person's turn or can't be told yet; other and need show in the rail only" e76f7a1d93ab
 - test: `ui/test/needs.test.ts` "a top session at its turn with no item is under Turn ended, a failed read too; with an item it is a tree, never both" 1e9af354ba7e
-- test: `ui/test/band.test.tsx` "a tree whose needs can't be read says so under its items, and the count and the home view's line end with incomplete" 2c4cea9b1214
+- test: `ui/test/band.test.tsx` "a tree whose needs can't be read says so under its items, and the count and the home view's line end with incomplete" 968c537f8b96
 - test: `ui/test/band.test.tsx` "the count's ending comes and goes in the heading alone: the rows are the same, in the same order, and the sentence is its hover text and name" 344de967065f
 - test: `ui/test/bridge.test.tsx` "a need koto was slow to list shows and goes out in the snapshot once its read has ended, and stays through the next slow one" a04ef2450346
 - test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" cb03781289da
@@ -650,7 +652,7 @@ then, and while a message is on its way its text can't be sent a second time.
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after the person opens another session and comes back" 044ba4bd43f9
 - test: `ui/test/drafts.test.tsx` "a session's unsent text is still in its box after Overview" 07c7d8be0001
 - test: `ui/test/home.test.tsx` "text typed and not sent is kept after going home by each of the three ways and selecting the session again" 130d8897eab2
-- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" df9ece38ebae
+- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" e984bdeabc7f
 - test: `ui/test/drafts.test.tsx` "sending clears only its own session's text, whenever its answer comes" 58de0c15f3bc
 - test: `ui/test/drafts.test.tsx` "a handed-back message whose answer comes after the person left goes into its own session's text" f13da9419813
 - test: `ui/test/drafts.test.tsx` "a message handed back while another session is open goes into its own session's box once, with its warning" e1b7e3b37c7e
