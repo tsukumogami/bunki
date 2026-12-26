@@ -7,7 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/store"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
 // idle is a Loop over 50 sessions of 5 workspaces, their files on disk, that
@@ -34,6 +37,11 @@ func idle(t testing.TB) (l *Loop, tick func()) {
 	n := &niwa{result: res, trees: map[string]int{}, links: map[string][]string{}, broken: map[string]bool{}}
 	l = New(Config{List: n.list, Store: store.New(), Now: func() time.Time { return at }})
 	l.HarnessHome = home
+	src := transcript.Source{Home: home}
+	l.Status = &Status{
+		Mark: marks.New(src).MarkRecords, LastLine: src.LastTurnLine, DialogTags: src.DialogTags,
+		Own: func([]tasks.Task, []marks.Mark) Own { return Own{} },
+	}
 	l.SetLineage(n.lineage)
 	return l, func() {
 		l.tick()
@@ -57,6 +65,11 @@ func idle(t testing.TB) (l *Loop, tick func()) {
 
 // Looking at 50 sessions that don't change takes under 1% of one core: five
 // minutes of ticks in under 3 seconds of processor time.
+//
+// That's bunki-core as it runs. The race detector adds processor time of its own to
+// each access to memory, so under it the test checks only that every look is in
+// place. A CI step of its own runs the test without it, and fails when it left
+// the limit out.
 func TestIdleCost(t *testing.T) {
 	l, tick := idle(t)
 	for range 8 {
@@ -76,6 +89,9 @@ func TestIdleCost(t *testing.T) {
 	}
 	if there != 50 {
 		t.Fatalf("the looks found %d job states, want 50", there)
+	}
+	if raceDetector {
+		t.Skip("every look is in place; what they take is measured without the race detector")
 	}
 	const span = 5 * time.Minute
 	before := used(t)

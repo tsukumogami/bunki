@@ -19,8 +19,9 @@
 // in the session, and two in a row with no permission wait close the card
 // and its connection unanswered. A reading with a permission wait sets the
 // count back to none and clears the mark, inside that gap too, so a card that
-// stays on the page can be answered. An unreadable reading counts
-// toward the two but marks nothing ended. Readings can be handed over out of
+// stays on the page can be answered. A reading that shows neither counts
+// toward the two but marks nothing ended; one that couldn't tell the session's
+// status isn't handed over at all (marks.WhenRead). Readings can be handed over out of
 // order, when one read is held up while a later one finishes: one that
 // started before the newest taken never counts toward the two, and a
 // permission wait that started before the last that counted sets nothing
@@ -541,8 +542,8 @@ func lineID(l line) string { return "request-" + l.id }
 // Observe takes one reading of sessionID's status record, started at at:
 // whether it showed a permission wait, and whether it showed the session
 // out of waiting (working, idle or not running). A reading that shows
-// neither is another wait or one bunki couldn't read. A reading out of
-// waiting that started after the session's request was handed back forgets
+// neither is another wait, or of a session with several records and no
+// permission wait among them. A reading out of waiting that started after the session's request was handed back forgets
 // why. For a request held for the session, a reading with a permission wait
 // sets its misses back to none and clears its ended mark, unless it started
 // before the last that counted. Any other reading counts only when it started

@@ -1,6 +1,7 @@
 package appdata
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -122,26 +123,27 @@ func TestReadLines(t *testing.T) {
 	file := filepath.Join(path, "log")
 	for _, c := range []struct {
 		name, content string
-		want          []string
-		err           error
+		want          []string // a skipped line is "-"
 	}{
-		{"empty", "", nil, nil},
-		{"whole lines", "one\n\ntwo\n", []string{"one\n", "\n", "two\n"}, nil},
-		{"the last cut short", "one\ntw", []string{"one\n", "tw"}, nil},
-		{"the longest line there may be", "1234567\none\n", []string{"1234567\n", "one\n"}, nil},
-		{"the longest line cut short", "one\n1234567", []string{"one\n", "1234567"}, nil},
-		{"a longer line cut short", "one\n12345678", []string{"one\n"}, ErrTooLarge},
-		{"a longer line", "one\n12345678\ntwo\n", []string{"one\n"}, ErrTooLarge},
-		{"no line at all", strings.Repeat("\x00", 100), nil, ErrTooLarge},
+		{"empty", "", nil},
+		{"whole lines", "one\n\ntwo\n", []string{"one\n", "\n", "two\n"}},
+		{"the last cut short", "one\ntw", []string{"one\n", "tw"}},
+		{"the longest line there may be", "1234567\none\n", []string{"1234567\n", "one\n"}},
+		{"the longest line cut short", "one\n1234567", []string{"one\n", "1234567"}},
+		{"a longer line cut short", "one\n12345678", []string{"one\n", "-"}},
+		{"a longer line", "one\n12345678\ntwo\n", []string{"one\n", "-", "two\n"}},
+		{"longer lines", "12345678\n123456789\none\n", []string{"-", "-", "one\n"}},
+		{"no line at all", strings.Repeat("\x00", 100), []string{"-"}},
+		{"a line of many reads", "one\n" + strings.Repeat("x", 20000) + "\ntwo\n", []string{"one\n", "-", "two\n"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if err := os.WriteFile(file, []byte(c.content), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			var got []string
-			err := d.ReadLines("log", 8, func(line []byte) { got = append(got, string(line)) })
-			if !errors.Is(err, c.err) || !slices.Equal(got, c.want) {
-				t.Errorf("read %q, %v, want %q, %v", got, err, c.want, c.err)
+			err := d.ReadLines("log", 8, func(line []byte) { got = append(got, string(line)) }, func() { got = append(got, "-") })
+			if err != nil || !slices.Equal(got, c.want) {
+				t.Errorf("read %q, %v, want %q", got, err, c.want)
 			}
 		})
 	}
@@ -151,7 +153,7 @@ func TestReadLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"link", "../outside", "folder", "missing"} {
-		if err := d.ReadLines(name, 8, func([]byte) { t.Errorf("%s gave a line", name) }); err == nil {
+		if err := d.ReadLines(name, 8, func([]byte) { t.Errorf("%s gave a line", name) }, func() { t.Errorf("%s had a line skipped", name) }); err == nil {
 			t.Errorf("%s was read", name)
 		}
 	}
@@ -162,9 +164,31 @@ func TestReadLines(t *testing.T) {
 func TestReadLinesFailingPartway(t *testing.T) {
 	broken := errors.New("broken disk")
 	var got []string
-	err := readLines(io.MultiReader(strings.NewReader("one\ntw"), iotest.ErrReader(broken)), 8, func(line []byte) { got = append(got, string(line)) })
+	err := readLines(io.MultiReader(strings.NewReader("one\ntw"), iotest.ErrReader(broken)), 8, func(line []byte) { got = append(got, string(line)) }, func() { got = append(got, "-") })
 	if want := []string{"one\n", "tw"}; !errors.Is(err, broken) || !slices.Equal(got, want) {
 		t.Errorf("read %q, %v, want %q, %v", got, err, want, broken)
+	}
+}
+
+// A line too long to give is never held.
+func TestReadLinesPastAnOverLongLine(t *testing.T) {
+	d, path := openNew(t)
+	const size = 32 << 20
+	if err := os.WriteFile(filepath.Join(path, "log"), append(bytes.Repeat([]byte("x"), size), "\none\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const max = 64 << 10
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	var got []string
+	skipped := 0
+	err := d.ReadLines("log", max, func(line []byte) { got = append(got, string(line)) }, func() { skipped++ })
+	runtime.ReadMemStats(&after)
+	if err != nil || skipped != 1 || !slices.Equal(got, []string{"one\n"}) {
+		t.Fatalf("read %q, skipped %d, %v", got, skipped, err)
+	}
+	if took := after.TotalAlloc - before.TotalAlloc; took > 1<<20 {
+		t.Errorf("reading past %d bytes took %d of memory", size, took)
 	}
 }
 
@@ -179,7 +203,7 @@ func TestReadLinesOfALongFile(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	n := 0
-	err := d.ReadLines("log", 1<<20, func(line []byte) { n += len(line) })
+	err := d.ReadLines("log", 1<<20, func(line []byte) { n += len(line) }, func() { t.Error("a line was skipped") })
 	runtime.ReadMemStats(&after)
 	if err != nil || n != size {
 		t.Fatalf("read %d bytes, %v", n, err)
