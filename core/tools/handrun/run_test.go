@@ -795,6 +795,9 @@ func kotoIsOnlyRead(t *testing.T, b *bench) {
 		{"decisions", "open", "--person", "owner", "--at", "anchor-" + sessionID, "--format", "v1"},
 		{"wait", "show", "--harness-session", sessionID, "--format", "v1"},
 		{"session", "mode", "get", sessionID},
+		// The one need koto lists for this run's session. The read runs in the
+		// background, so a run may end before it.
+		fixture.ContentArgs(fixture.NeedIdentity),
 	}
 	kinds := map[string]bool{}
 	for _, c := range calls {
