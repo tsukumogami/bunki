@@ -97,6 +97,7 @@ func startOn(t *testing.T, l fixture.Layout, niwaDir, data string, stdout io.Wri
 	c.cmd = exec.Command(os.Args[0], "--port", "0", "--data-dir", data)
 	c.cmd.Env = append(os.Environ(), coreEnv+"=1", "PATH="+niwaDir, "HOME="+l.Home, "CLAUDE_CONFIG_DIR="+l.ClaudeHome, "GORACE=atexit_sleep_ms=0")
 	c.cmd.Stdout, c.cmd.Stderr = stdout, c.stderr
+	ownSession(t, c.cmd)
 	if err := c.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
