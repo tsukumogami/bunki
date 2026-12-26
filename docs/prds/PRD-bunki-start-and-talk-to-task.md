@@ -308,6 +308,11 @@ throughout:
   v0.49.0 documents for `niwa dispatch` and `niwa retask` refusals has its
   own sentence; the design lists them. Any other reason word gets "niwa
   refused this request (reason: `<word>`)." followed by niwa's explanation.
+  For `copy-left`, `copy-started` and `copy-kept` the sentence says bunki
+  can't tell whether the message arrived and to look at the conversation
+  before sending it again, and niwa's explanation isn't shown: it tells a
+  person to remove, stop or wake a session, which can be the very session the
+  message went to.
 - **R26.** When niwa isn't found, or the installed niwa is older than
   v0.49.0, the task list and conversations work as the read-only page's do,
   starting and sending are disabled, and the page says which: "bunki can't
