@@ -240,7 +240,8 @@ no answer, and `version-unknown` when it answered with no version bunki can read
 or its answer was cut short.
 That last one still lets a start, a make or a send go on. The lowest version is
 `niwarun.MinimumVersion`; `TestRequiredNiwaVersionAgrees` holds the app's
-`MINIMUMS.niwa`, the install guides and `docs/bunki-core.md` to it.
+`MINIMUMS.niwa`, the install guides, `docs/bunki-core.md` and the release walk
+guide `desktop/test/app-walks.md` to it.
 One removal per session runs at a time: a second answers `refused` with
 bunki's own `removal-running`. When niwa answers, the listing under way is
 cancelled, unless two in a row were, and whoever asks from then on gets a newer

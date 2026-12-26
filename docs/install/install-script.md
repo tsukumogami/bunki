@@ -202,7 +202,7 @@ line for each item, so a home with none of them ends like this:
 
 ```text
 bunki: app       installed  0.3.0
-bunki: niwa      installed  0.58.0
+bunki: niwa      installed  0.71.0
 bunki: koto      installed  0.60.0
 bunki: shirabe   installed  0.75.0
 bunki: plugin    installed
