@@ -81,6 +81,12 @@ export function TaskListHeader({
   );
 }
 
+// The heading over held messages whose session the list doesn't hold. A held
+// message doesn't say which workspace its session is in, so while the list came
+// with a problem, the heading is the one that's true whichever it is.
+export const HELD_NO_LONGER_LISTED = "Messages for sessions no longer listed";
+export const HELD_NOT_IN_LIST = "Messages for sessions not in this list";
+
 interface Props {
   list: TaskListDoc | null;
   selected: string | null;
@@ -107,6 +113,9 @@ interface Props {
   // notificationsOff says a refusal has turned the desktop notification
   // off; the band then says so as its last line.
   notificationsOff?: boolean | undefined;
+  // mayLack says the whole list came with a problem, this window's or another
+  // workspace's, so a session that isn't in it may still be there.
+  mayLack?: boolean | undefined;
   // viewStore keeps the Tree or Flat choice across loads. Without one the
   // list opens on Tree and the choice lasts for this load.
   viewStore?: RailViewStore | undefined;
@@ -135,6 +144,7 @@ export function TaskList({
   rail,
   waits,
   notificationsOff,
+  mayLack = false,
   viewStore,
   top,
   now,
@@ -227,22 +237,26 @@ export function TaskList({
       {failed && !lost && <p className="notice">{NOT_RESPONDING}</p>}
       {list === null && !failed && !lost && <p className="notice">Loading sessions...</p>}
       {list?.mode === "records" && <p className="notice">Reading niwa's session records directly.</p>}
-      {list?.problems.map((p, i) => (
-        <p className="problem" key={`${p.subject}-${i}`}>
+      {/* A workspace's folder as the subject means its sessions dropped out of
+          the list, which happens while the person looks elsewhere. The key
+          goes by the subject, so a line isn't drawn, and said, again when one
+          above it goes. */}
+      {list?.problems.map((p, i, all) => (
+        <p className="problem" role={p.subject.startsWith("/") ? "status" : undefined} key={`${p.subject}-${all.slice(0, i).filter((q) => q.subject === p.subject).length}`}>
           {p.subject}: {p.error}
         </p>
       ))}
       {list?.held_unreadable === true && <p className="problem">{HELD_UNREADABLE}</p>}
       {list?.requests_in_terminal === true && <p className="problem">{REQUESTS_IN_TERMINAL}</p>}
-      {list !== null && !lost && list.tasks.length === 0 && list.problems.length === 0 && (
+      {list !== null && !lost && band.choosing !== true && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No sessions yet.</p>
       )}
       {list !== null && <Band band={band} waits={waits} selected={selected} onSelect={onSelect} now={at} notificationsOff={notificationsOff} />}
       {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
       {view === "tree" ? <SessionTree groups={arranged.groups} row={row} fold={fold} /> : <FlatList entries={arranged.flat} row={row} />}
       {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (
-        <section className="held-elsewhere" aria-label="Messages for sessions no longer listed">
-          <h2>Messages for sessions no longer listed</h2>
+        <section className="held-elsewhere" aria-label={mayLack ? HELD_NOT_IN_LIST : HELD_NO_LONGER_LISTED}>
+          <h2>{mayLack ? HELD_NOT_IN_LIST : HELD_NO_LONGER_LISTED}</h2>
           <ul>
             {list.held_elsewhere.map((h) => (
               <HeldElsewhere key={h.id} item={h} fetchFn={fetchFn} onRefused={onRefused} onChanged={onChanged} />

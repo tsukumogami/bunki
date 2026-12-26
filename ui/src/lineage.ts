@@ -498,11 +498,17 @@ export interface BandTree {
   familyUnread: boolean;
 }
 
+// concerns says whether a problem of the list is the window's: any but one
+// whose subject is another workspace's folder. root is the window's workspace;
+// a window with none keeps them all. The rail names the ones it's true of.
+export function concerns(problem: Problem, root: string | null | undefined): boolean {
+  return typeof root !== "string" || problem.subject === root || !problem.subject.startsWith("/");
+}
+
 // shortFor says whether the list's problems can leave a session of the window
-// out: any problem but one whose subject is another workspace's folder. root
-// is the window's workspace; a window with none keeps them all.
+// out: whether any concerns it.
 export function shortFor(problems: readonly Problem[], root: string | null | undefined): boolean {
-  return problems.some((p) => typeof root !== "string" || p.subject === root || !p.subject.startsWith("/"));
+  return problems.some((p) => concerns(p, root));
 }
 
 // BandState is how far the band's reads have got: lost while the connection
@@ -521,7 +527,12 @@ export type BandState = "lost" | "reading" | "some_unreadable" | "some_reading" 
 // empty says the whole list and every tree were read and there's none, so the
 // band and the home view say nothing waits. With neither, no item was found
 // but something isn't read, and a sentence says that rather than a count of 0.
+// inWorkspace says the window shows one workspace, so that nothing waits is
+// said of that workspace only, and choosing that the window has yet to choose
+// one; App sets both.
 export interface NeedsBand {
+  inWorkspace?: boolean;
+  choosing?: boolean;
   trees: BandTree[];
   turnEnded: Placed[];
   count: number;
@@ -529,6 +540,12 @@ export interface NeedsBand {
   listShort: boolean;
   counted: boolean;
   empty: boolean;
+}
+
+// whileChoosing is band in a window that has yet to choose a workspace: it
+// holds and counts nothing, whatever the list has.
+export function whileChoosing(band: NeedsBand): NeedsBand {
+  return { ...band, trees: [], turnEnded: [], count: 0, counted: false, empty: false, choosing: true };
 }
 
 // bandOf finishes a NeedsBand from its trees, Turn ended entries and reads,

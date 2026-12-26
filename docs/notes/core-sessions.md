@@ -341,11 +341,26 @@ Who looks a session up decides how long it may wait:
   has just replaced, a refusal that takes the message box away holds only until
   niwa lists the session with another id.
   What a request gets when the session isn't found (`findToAct` in
-  `core/internal/api/api.go`): 404 only when a listing was read and the session
-  isn't in it, and 503 with the reason `sessions-unreadable` when that listing
-  failed or took too long, or the request ended before it answered. A listing
-  that worked but couldn't read one workspace counts as read, so a session of
-  that workspace that bunki doesn't know still gets 404. Nothing has been done
+  `core/internal/api/api.go`): 404 only when a listing read every workspace
+  the session may be in and the session isn't in it, and 503 with the reason
+  `sessions-unreadable` when that listing failed or took too long, the request
+  ended before it answered, or it couldn't read one of those workspaces
+  (`WorkspaceUnread` in `core/internal/watch/listing.go`): the session may be
+  there (bunki#374). For a session bunki has listed since it started, only that
+  session's own workspace counts (`homeByID`, `homeBySession`): one that was
+  removed, or that niwa stopped listing, gets the 503 while its workspace can't
+  be read, since only a listing that reads it tells the two apart, and 404
+  whatever becomes of the others. When the listing doesn't name that workspace
+  at all, any unread one counts: niwa gives the path a workspace was registered
+  with while it can't follow that to the folder, and lists sessions by the
+  folder. Such a session stays in the list too (`withUnread`), and so do those of
+  a workspace niwa dropped, until every workspace bunki-core lists is read. For one
+  it never listed, any of them counts,
+  so an unknown id gets the 503 for as long as one stays unread. An unread
+  workspace outside the ones named with `--workspace-root` doesn't count. One
+  that's named does though bunki-core can't use its folder, as long as niwa
+  lists it as unread (`Counting` in `core/internal/tasks/tasks.go`); a named
+  folder niwa says nothing of is a mistake and counts for nothing. Nothing has been done
   for the session by then: no message is sent or held before the lookup. So the
   page says a message with that 503 wasn't sent and keeps its text, and says "couldn't read niwa's answer" for any other 503. For an answer
   to a request it says to try again, and for a removal that it can't tell.
@@ -356,8 +371,8 @@ Who looks a session up decides how long it may wait:
   wait, raiser's wait and mode, the lineage) takes the
   listing under way, else the last one while it's at most `RecentList` (10 s,
   twice the page's refresh) old and nothing was started or sent since, else a new
-  one (bunki#215). After a listing that failed, a conversation read gets the same
-  503 as an act, so the page keeps what it shows; the steps, needs, wait,
+  one (bunki#215). After a listing that failed or couldn't read a workspace, a
+  conversation read of a session it lacks gets what an act on it would, so the page keeps what it shows; the steps, needs, wait,
   raiser's wait and mode reads still get 404, since most of them use a 503 for
   "busy, ask again" and the page would have a failing niwa list its sessions
   once more each time. `recent=1` and the needs reads go on
@@ -383,8 +398,11 @@ presence word for a session bunki knows is therefore answered 200 where it was a
 503 when each word ran `niwa workspace list`. All such a word can do is take or
 release the 120-second lease on that session. A permission answer goes ahead the
 same way, but still has to match a request that's held. A word for a session
-bunki doesn't know is a 503 while niwa fails, whichever workspace it names, but
-for a `left` or `away` that lets go of a lease still held.
+bunki doesn't know is a 503 while niwa fails or can't read a workspace the
+session may be in, by the same rule as an act, whichever workspace it names, but for a `left` or `away` that lets go of a lease
+still held. `Workspaces` leaves out one that's `root-unreadable` or
+`mid-refresh`, so a word that names it, with no session or with one bunki
+knows, gets 404 until niwa reads it.
 
 What niwa prints that's neither a listing nor a refusal is answered from the
 session records (`core/internal/tasks/records`). That counts as a listing that

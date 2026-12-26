@@ -177,7 +177,12 @@ read the window says so instead of showing an empty list.
 - **R9. One count.** The band's count, shown beside "Waiting on you", and the
   M of the home view's line "N working · M waiting on you", is the number of
   items across all trees. With no items and every tree's read answered, the
-  band shows "Nothing is waiting on you." and no count, as now.
+  band shows no count and says that nothing waits: "Nothing in this workspace
+  is waiting on you on this computer." in a window with a workspace, and
+  "Nothing on this computer is waiting on you." on a page with no window
+  workspace. A window that has yet to choose a workspace, or whose workspace
+  niwa no longer lists, shows no count and says "Choose a workspace to see
+  what's waiting on you."
 - **R10. Turn ended.** A session at its turn adds no item and nothing to the
   count. Below the trees with items, the band shows the heading "Turn ended"
   followed by each top session at its turn that has no item, newest first,
@@ -205,7 +210,7 @@ read the window says so instead of showing an empty list.
   30 seconds), the tree keeps its place, its harness waits and the needs of
   its last good read, with the line "This session's needs can't be read." A
   tree with nothing to show isn't drawn for a failed read. While any tree's
-  read is failed, the band never shows "Nothing is waiting on you.", and the
+  read is failed, the band never says that nothing waits (R9), and the
   count beside "Waiting on you" and the home view's line both end with "·
   incomplete", with "Some sessions' questions can't be read." as the hover
   text and in the heading's name. A read koto is still at isn't a failed one:
@@ -282,8 +287,8 @@ read the window says so instead of showing an empty list.
   nowhere in the band or the home view's list; a top session at its turn with
   an open need shows as a tree with that need, not under "Turn ended".
 - [ ] AC8 (R13). With koto's session store made unreadable, every tree with an
-  item shows "This session's needs can't be read.", the band doesn't show
-  "Nothing is waiting on you.", and the band's heading and the home view's line
+  item shows "This session's needs can't be read.", the band doesn't say
+  that nothing waits, and the band's heading and the home view's line
   end with "· incomplete". Restoring the store brings the needs back within 10
   seconds.
 - [ ] AC9 (R13). With a fake koto that, for one of two trees, exits
@@ -327,8 +332,10 @@ read the window says so instead of showing an empty list.
   selecting a need selects its listed raiser; a tree with no items has no
   heading; the home view shows the same order.
 - [ ] AC19 (R9). With every read answered and no items, the band shows
-  "Nothing is waiting on you." and no count, and the home view's line reads
-  "N working · 0 waiting on you".
+  "Nothing in this workspace is waiting on you on this computer." and no
+  count, also while a session of another workspace waits, and the home view's
+  line reads "N working · 0 waiting on you". A page with no window workspace
+  shows "Nothing on this computer is waiting on you.".
 - [ ] AC20 (R15). When koto's answer has one `unread` entry, the tree shows
   its needs and "Some of this session's needs can't be read.", and the count
   ends with "· incomplete".

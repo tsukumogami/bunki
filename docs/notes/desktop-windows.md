@@ -6,7 +6,8 @@ Read this before changing the app's windows, navigation, preload bridge, notific
 
 A window with no workspace, or one niwa's ready or empty answer no longer
 lists, shows the chooser (`ui/src/Chooser.tsx`), saying so in the second case;
-a failed read leaves the window on its workspace. A window lists only its
+a failed read leaves the window on its workspace, and so does a workspace niwa
+only can't read right now ([ui-views.md](ui-views.md#a-workspace-niwa-cant-read)). A window lists only its
 workspace's sessions, names it in the top bar, and presets the new-session
 form to it; a session started in another workspace opens or brings forward
 that workspace's window, and the start goes with it: the starting window goes

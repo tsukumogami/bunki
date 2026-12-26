@@ -149,16 +149,20 @@ func (s Source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceRes
 	}
 }
 
+// unreadWords say, for each state in which niwa's listing holds none of a
+// workspace's sessions though they may be there, what's wrong.
+var unreadWords = map[string]string{
+	tasks.WorkspaceRootUnreadable:     "niwa can't open this workspace's folder, so its sessions aren't listed. They're still there.",
+	tasks.WorkspaceMidRefresh:         "niwa's refresh of this workspace stopped partway, so its sessions aren't listed. They're still there.",
+	tasks.WorkspaceSessionsUnreadable: "this workspace's sessions are unreadable: niwa couldn't read its session records",
+}
+
 func fromListing(doc sessionList) tasks.SourceResult {
 	out := tasks.SourceResult{Mode: tasks.ModeListing}
 	for _, w := range doc.Workspaces {
 		out.Workspaces = append(out.Workspaces, tasks.Workspace{Root: w.Root, State: w.State})
-		if w.State == tasks.WorkspaceSessionsUnreadable {
-			out.Problems = append(out.Problems, tasks.Problem{
-				Subject:   w.Root,
-				Error:     "this workspace's sessions are unreadable: niwa couldn't read its session records",
-				Workspace: true,
-			})
+		if why := unreadWords[w.State]; why != "" {
+			out.Problems = append(out.Problems, tasks.Problem{Subject: w.Root, Error: why, Workspace: true})
 		}
 	}
 	for _, r := range doc.Sessions {

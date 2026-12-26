@@ -8,7 +8,14 @@ import { holdWords, type SessionWaits } from "./waits";
 
 // The band's words.
 export const BAND_HEADING = "Waiting on you";
-export const BAND_EMPTY = "Nothing is waiting on you.";
+export const BAND_EMPTY = "Nothing on this computer is waiting on you.";
+// BAND_EMPTY_HERE is BAND_EMPTY in a window with a workspace, which knows of
+// that workspace's sessions only.
+export const BAND_EMPTY_HERE = "Nothing in this workspace is waiting on you on this computer.";
+// BAND_CHOOSE is all the band says in a window that has yet to choose a
+// workspace, or whose workspace niwa no longer lists: it lists no session, so
+// it can't say what waits.
+export const BAND_CHOOSE = "Choose a workspace to see what's waiting on you.";
 // BAND_READING stands in for the band's trees until every tree has had a
 // first needs answer.
 export const BAND_READING = "Reading needs...";
@@ -67,7 +74,11 @@ export function treeLines(tree: BandTree): string[] {
 // short for. There's neither when the list and every tree are read, or before
 // the first answers to a whole list. With the connection lost there's no count
 // to end, so only the sentence.
-export function countEnding({ state, listShort }: NeedsBand): { ending: string; why?: string } {
+// A window that has yet to choose a workspace has neither too.
+export function countEnding({ state, listShort, choosing }: NeedsBand): { ending: string; why?: string } {
+  if (choosing === true) {
+    return { ending: "" };
+  }
   if (state === "lost") {
     return { ending: "", why: BAND_LOST };
   }
@@ -82,9 +93,13 @@ export function headingName(band: NeedsBand): string | undefined {
 }
 
 // bandSentence stands in for the count when there's none: the band is still
-// reading, nothing waits, or why that can't be said.
+// reading, nothing waits, why that can't be said, or that a workspace has to be
+// chosen first.
 export function bandSentence(band: NeedsBand): string {
-  return band.state === "reading" ? BAND_READING : (countEnding(band).why ?? BAND_EMPTY);
+  if (band.choosing === true) {
+    return BAND_CHOOSE;
+  }
+  return band.state === "reading" ? BAND_READING : (countEnding(band).why ?? (band.inWorkspace === true ? BAND_EMPTY_HERE : BAND_EMPTY));
 }
 
 // itemKey names an item among its tree's.

@@ -26,6 +26,33 @@ type Listing struct {
 	Result tasks.SourceResult
 }
 
+// mayLack reports whether a session that isn't in the listing may still be
+// there: niwa's list wasn't read, or niwa couldn't read its workspace. home is
+// that workspace, "" when bunki never listed the session.
+func (l *Listing) mayLack(home string) bool {
+	return l.Result.Unread || l.unread(home)
+}
+
+// unread reports whether niwa couldn't read the workspace at home. When the
+// listing doesn't name home, that may be any it couldn't read: niwa names a
+// workspace by the path it was registered with while it can't follow that to the
+// folder. A workspace outside the ones the listing was held to doesn't count,
+// since bunki never lists its sessions.
+func (l *Listing) unread(home string) bool {
+	named := slices.ContainsFunc(l.Result.Workspaces, func(w tasks.Workspace) bool { return w.Root == home })
+	return slices.ContainsFunc(l.Result.Workspaces, func(w tasks.Workspace) bool {
+		return w.Unread() && (!named || w.Root == home) && (!l.Roots.Named || l.Roots.Includes(w.Root))
+	})
+}
+
+// MayLack reports whether the session the page knows by id may still be there
+// though it isn't in listing.
+func (l *Loop) MayLack(listing *Listing, id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return listing.mayLack(l.known.homeByID[id])
+}
+
 // Found says how a lookup of a session ended.
 type Found int
 
@@ -41,6 +68,10 @@ const (
 	// ListingFailed is one the last listing would have told of, had it
 	// worked.
 	ListingFailed
+	// WorkspaceUnread is one the listing doesn't hold, though it may be there:
+	// niwa couldn't read its workspace, or, for a session bunki never listed,
+	// one of them.
+	WorkspaceUnread
 )
 
 // known is what the Loop goes by: the last listing that worked, with what
@@ -57,6 +88,11 @@ type known struct {
 
 	byID      map[string]tasks.Task
 	bySession map[string]tasks.Task
+
+	// homeByID and homeBySession are the workspace of every session listed
+	// since bunki-core started, the ones that are gone too.
+	homeByID      map[string]string
+	homeBySession map[string]string
 
 	// named are the workspaces of the last listing niwa itself gave, and
 	// naming is set once there has been one. Output that's no listing is
@@ -94,7 +130,10 @@ type since struct {
 }
 
 func (k *known) clear() {
-	*k = known{removed: map[string]int{}, unsure: map[string]int{}, unread: map[string]since{}}
+	*k = known{
+		removed: map[string]int{}, unsure: map[string]int{}, unread: map[string]since{},
+		homeByID: map[string]string{}, homeBySession: map[string]string{},
+	}
 	k.set(tasks.Roots{}, tasks.SourceResult{Mode: tasks.ModeListing})
 }
 
@@ -109,6 +148,8 @@ func (k *known) set(within tasks.Roots, result tasks.SourceResult) {
 		k.roots[t.Entry.WorkspaceRoot] = true
 		k.byID[t.Entry.ID] = t
 		k.bySession[t.Session.SessionID] = t
+		k.homeByID[t.Entry.ID] = t.Entry.WorkspaceRoot
+		k.homeBySession[t.Session.SessionID] = t.Entry.WorkspaceRoot
 	}
 }
 
@@ -135,6 +176,7 @@ func (k *known) workspaces() []tasks.Workspace {
 func (l *Loop) readList(ctx context.Context) (Listing, string) {
 	got := Listing{Roots: tasks.ResolveRoots(l.cfg.Roots)}
 	got.Result = l.cfg.List(ctx, got.Roots)
+	got.Roots = got.Roots.Counting(got.Result.Workspaces)
 	if !got.Result.Unread {
 		return got, ""
 	}
@@ -188,7 +230,7 @@ func (l *Loop) tookList(cur *run[Listing]) {
 	if result.Mode == tasks.ModeListing {
 		k.named, k.naming = result.Workspaces, true
 	}
-	shown, kept := l.withUnread(*result)
+	shown, kept := l.withUnread(cur.answer)
 	for id, act := range k.unsure {
 		if act <= cur.began && !kept[id] {
 			delete(k.unsure, id)
@@ -210,10 +252,11 @@ func (l *Loop) tookList(cur *run[Listing]) {
 }
 
 // withUnread is a listing with the sessions of the workspaces niwa couldn't
-// read put back as they were last listed, and the ids of those. The Loop's lock
-// is held.
-func (l *Loop) withUnread(result tasks.SourceResult) (tasks.SourceResult, map[string]bool) {
-	k := &l.known
+// read put back as they were last listed, and the ids of those. A session whose
+// workspace the listing doesn't name is put back too while it may be one of those
+// (unread). The Loop's lock is held.
+func (l *Loop) withUnread(got Listing) (tasks.SourceResult, map[string]bool) {
+	k, result := &l.known, got.Result
 	unread := map[string]since{}
 	note := func(root, reason string) {
 		if _, noted := unread[root]; noted {
@@ -231,7 +274,7 @@ func (l *Loop) withUnread(result tasks.SourceResult) (tasks.SourceResult, map[st
 		}
 	}
 	for _, w := range result.Workspaces {
-		if w.State == tasks.WorkspaceRootUnreadable || w.State == tasks.WorkspaceMidRefresh || w.State == tasks.WorkspaceSessionsUnreadable {
+		if w.Unread() {
 			note(w.Root, "niwa couldn't read this workspace: "+w.State)
 		}
 	}
@@ -244,7 +287,7 @@ func (l *Loop) withUnread(result tasks.SourceResult) (tasks.SourceResult, map[st
 		listed[s.ID()] = true
 	}
 	for _, s := range k.result.Sessions {
-		if _, ok := unread[s.WorkspaceRoot]; ok && !listed[s.ID()] {
+		if _, ok := unread[s.WorkspaceRoot]; (ok || got.unread(s.WorkspaceRoot)) && !listed[s.ID()] {
 			result.Sessions = append(result.Sessions, s)
 			kept[s.ID()] = true
 		}
@@ -323,50 +366,56 @@ func (l *Loop) Session(id string) (tasks.Task, Found) {
 // One that isn't sets off a listing, which everyone who misses then shares, and
 // is looked for in that. NotYet means ctx ended first.
 func (l *Loop) ForAct(ctx context.Context, id string) (tasks.Task, Found) {
-	return l.find(ctx, func(k *known) (tasks.Task, bool) {
+	return l.find(ctx, func(k *known) (tasks.Task, bool, string) {
 		t, ok := k.byID[id]
-		return t, ok
+		return t, ok, k.homeByID[id]
 	})
 }
 
 // BySession is ForAct by the harness's id for the session.
 func (l *Loop) BySession(ctx context.Context, session string) (tasks.Task, Found) {
-	return l.find(ctx, func(k *known) (tasks.Task, bool) {
+	return l.find(ctx, func(k *known) (tasks.Task, bool, string) {
 		t, ok := k.bySession[session]
-		return t, ok
+		return t, ok, k.homeBySession[session]
 	})
 }
 
-func (l *Loop) find(ctx context.Context, in func(*known) (tasks.Task, bool)) (tasks.Task, Found) {
+// find looks a session up with in, which gives the session, whether it's known
+// and the workspace it was last listed in, "" when it never was.
+func (l *Loop) find(ctx context.Context, in func(*known) (tasks.Task, bool, string)) (tasks.Task, Found) {
 	// look is false for a session niwa may have removed: only a listing begun
 	// since can say.
-	look := func() (tasks.Task, bool) {
+	look := func() (t tasks.Task, ok bool, home string) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		t, ok := in(&l.known)
+		t, ok, home = in(&l.known)
 		if _, unsure := l.known.unsure[t.Entry.ID]; !ok || unsure {
-			return tasks.Task{}, false
+			return tasks.Task{}, false, home
 		}
-		return t, true
+		return t, true, home
 	}
 	l.mu.Lock()
 	count := l.list.count
 	l.mu.Unlock()
 	for {
-		if t, ok := look(); ok {
+		if t, ok, _ := look(); ok {
 			return t, Listed
 		}
 		cur := l.list.get(ctx, true)
 		if cur == nil {
 			return tasks.Task{}, NotYet
 		}
-		if t, ok := look(); ok {
+		t, ok, home := look()
+		if ok {
 			return t, Listed
 		}
 		if cur.reason != "" {
 			return tasks.Task{}, ListingFailed
 		}
 		if cur.n > count || cur.miss {
+			if cur.answer.mayLack(home) {
+				return tasks.Task{}, WorkspaceUnread
+			}
 			return tasks.Task{}, NotListed
 		}
 		// The listing had begun before this lookup, so a session started
