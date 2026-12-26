@@ -226,6 +226,10 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // holds back neither the list nor the conversation; the Refresh control
   // asks for none, and a root is asked once as soon as the list names it.
   const [tick, setTick] = useState(0);
+  // listTurn is the timer's turn (turn, counted as it asks) the last session
+  // list came in.
+  const turn = useRef(0);
+  const [listTurn, setListTurn] = useState(0);
   const lineage = useLineage(fetchFn, lineageRoots(list), tick);
 
   // The workspaces' names, from the document the new-session form reads. The
@@ -424,6 +428,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     if (r.ok) {
       listFailedNow.current = false;
       tell({ list: r.value, at });
+      setListTurn(turn.current);
       setListFailed(false);
       const ids = r.value.tasks.map((t) => t.id);
       if (latestBridge.current !== undefined && !sameIds(sentIds.current, ids)) {
@@ -631,6 +636,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   useEffect(() => {
     void refresh();
     const poll = () => {
+      turn.current++;
       void refresh();
       setTick((n) => n + 1);
     };
@@ -1098,6 +1104,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             workspace={root}
             none={none}
             problems={fullList?.problems}
+            turn={listTurn}
             setupReads={setupReads}
             onSetupRead={gotSetup}
             bridge={bridge}

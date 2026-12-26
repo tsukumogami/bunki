@@ -272,6 +272,9 @@ interface Props {
   // problems are the last session list's. One naming the chosen workspace's
   // folder says niwa can't read it, or only its session records.
   problems?: Problem[] | undefined;
+  // turn is the turn of the page's timer that list came in. A list asked for
+  // over a workspaces document comes in the same turn as the one before.
+  turn?: number | undefined;
   // setupReads goes up each time the desktop app has checked the setup
   // again, and when a workspace the document lacks can be read again: the
   // form then reads the workspaces document again, keeping what was typed.
@@ -296,7 +299,26 @@ function niwaNotReady(workspaces: Workspaces | "failed" | null): boolean {
 // keeps mounted while hidden: it reads the run-as choices once and the
 // workspaces once, again after each setup check and again when it's opened
 // while niwa wasn't ready, then starts a task with one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, none, problems = [], setupReads = 0, onSetupRead, bridge }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, none, problems = [], turn = 0, setupReads = 0, onSetupRead, bridge }: Props) {
+  // readWorkspaces reads the workspaces document. An answer older than one
+  // already taken gives that one instead, so it undoes nothing. out counts the
+  // reads under way.
+  const out = useRef(0);
+  const asked = useRef(0);
+  const taken = useRef<{ at: number; answer: Awaited<ReturnType<typeof getWorkspaces>> } | null>(null);
+  const readWorkspaces = useCallback(async () => {
+    const at = ++asked.current;
+    out.current++;
+    const answer = await getWorkspaces(fetchFn);
+    out.current--;
+    if (taken.current !== null && taken.current.at > at) {
+      return taken.current.answer;
+    }
+    if (answer.ok) {
+      taken.current = { at, answer };
+    }
+    return answer;
+  }, [fetchFn]);
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   useEffect(() => {
     if (workspaces !== null && workspaces !== "failed") {
@@ -414,7 +436,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   // then shows the new-task form.
   const reload = useCallback(
     async (pick: (rows: Workspace[]) => Workspace | undefined) => {
-      const r = await getWorkspaces(fetchFn);
+      const r = await readWorkspaces();
       if (!live.current) {
         return;
       }
@@ -439,7 +461,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       setConfirming(false);
       setMode("task");
     },
-    [fetchFn, onRefused, keepChoice],
+    [readWorkspaces, onRefused, keepChoice],
   );
 
   // ended handles a make or retry that's no longer running. One that left a
@@ -459,7 +481,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       const next = afterMakeEnded(last);
       setMakeNotice(next.notice);
       if (last !== null && last.result === "finished") {
-        const r = await getWorkspaces(fetchFn);
+        const r = await readWorkspaces();
         if (!live.current) {
           return;
         }
@@ -484,7 +506,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       }
       setMode(next.mode);
     },
-    [fetchFn, onRefused, showRecord, keepChoice],
+    [readWorkspaces, onRefused, showRecord, keepChoice],
   );
 
   // showWorkspaces takes one read of the workspaces document: a good one is
@@ -506,7 +528,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
 
   useEffect(() => {
     let live = true;
-    void getWorkspaces(fetchFn).then((r) => {
+    void readWorkspaces().then((r) => {
       if (!live) {
         return;
       }
@@ -535,7 +557,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     return () => {
       live = false;
     };
-  }, [fetchFn, showWorkspaces]);
+  }, [fetchFn, readWorkspaces, showWorkspaces]);
 
   // After a new setup check the workspaces are read again; a read that fails
   // leaves the last document.
@@ -544,7 +566,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       return;
     }
     let current = true;
-    void getWorkspaces(fetchFn).then((r) => {
+    void readWorkspaces().then((r) => {
       if (current) {
         showWorkspaces(r);
         onSetupRead?.(r.ok ? r.value : null);
@@ -553,48 +575,49 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     return () => {
       current = false;
     };
-  }, [setupReads, fetchFn, showWorkspaces, onSetupRead]);
+  }, [setupReads, readWorkspaces, showWorkspaces, onSetupRead]);
 
-  // Opening the form after an answer that wasn't niwa ready, or that lacks the
-  // chosen workspace, reads the workspaces again, once, so a niwa put right
-  // since is seen. The last answer stays drawn until a good read replaces it,
-  // with CHECKING_AGAIN under it, unless it's the form, while the read runs. A
-  // version probe slower than this read's time limit goes on without it, and the
-  // next opening gets what it found.
+  // Opening the form after an answer that wasn't niwa ready reads the
+  // workspaces again, once, so a niwa put right since is seen. The last answer
+  // stays drawn until a good read replaces it, with CHECKING_AGAIN under it
+  // while the read runs. A version probe slower than this read's time limit
+  // goes on without it, and the next opening gets what it found.
   const wasHidden = useRef(hidden);
   const [checking, setChecking] = useState(false);
   useEffect(() => {
     const opened = wasHidden.current && !hidden;
     wasHidden.current = hidden;
-    if (!opened || checking || !(niwaNotReady(workspaces) || (form.workspace !== "" && unlisted(workspaces, form.workspace)))) {
+    if (!opened || checking || !niwaNotReady(workspaces)) {
       return;
     }
     setChecking(true);
-    void getWorkspaces(fetchFn).then((r) => {
+    void readWorkspaces().then((r) => {
       if (live.current) {
         setChecking(false);
         showWorkspaces(r);
       }
     });
-  }, [hidden, checking, workspaces, form.workspace, fetchFn, showWorkspaces]);
+  }, [hidden, checking, workspaces, readWorkspaces, showWorkspaces]);
 
-  // A problem with the chosen workspace may mean niwa lists it no more, so the
-  // open form reads the workspaces again, once for each.
-  const askedFor = useRef<string | null>(null);
+  // While the chosen workspace is missing or has a problem, opening the form,
+  // and the session list of each turn while it's open, reads the workspaces
+  // again unless a read is out. A read that fails changes nothing, and the next
+  // turn's list has another made. It goes by turns, not lists, because a
+  // document that lacks the window's workspace has App ask for a list at once:
+  // a read for that one would go round without a pause.
+  const seen = useRef<number | null>(null);
   useEffect(() => {
-    const key = problem === undefined ? null : `${form.workspace}: ${problem}`;
-    if (hidden || key === askedFor.current) {
+    const again = !hidden && seen.current !== turn;
+    seen.current = hidden ? null : turn;
+    if (!again || out.current > 0 || form.workspace === "" || niwaNotReady(workspaces) || (problem === undefined && !unlisted(workspaces, form.workspace))) {
       return;
     }
-    askedFor.current = key;
-    if (key !== null && !unlisted(workspaces, form.workspace)) {
-      void getWorkspaces(fetchFn).then((r) => {
-        if (live.current) {
-          showWorkspaces(r);
-        }
-      });
-    }
-  }, [hidden, problem, workspaces, form.workspace, fetchFn, showWorkspaces]);
+    void readWorkspaces().then((r) => {
+      if (live.current) {
+        showWorkspaces(r);
+      }
+    });
+  }, [hidden, turn, problem, workspaces, form.workspace, readWorkspaces, showWorkspaces]);
 
   // While a make runs, the box reads it every second until it ends.
   useEffect(() => {
@@ -815,7 +838,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       // the page last read it: the workspaces are read again, and the page
       // draws the band from what they say now.
       if (r.result === "refused" && r.reason === SETUP_INCOMPLETE) {
-        const again = await getWorkspaces(fetchFn);
+        const again = await readWorkspaces();
         if (!live.current) {
           return;
         }
@@ -826,7 +849,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
         }
       }
     },
-    [fetchFn, form, starting, lost, withheld, workspaces, runAs, chosen, opens, bridge, githubShown, onRefused, onStarted],
+    [fetchFn, readWorkspaces, form, starting, lost, withheld, workspaces, runAs, chosen, opens, bridge, githubShown, onRefused, onStarted],
   );
 
   // While a setup item is failing the form isn't drawn at all, whatever it
@@ -995,7 +1018,7 @@ export function NewTaskView({
           ))}
         </select>
         {withheld !== null && (
-          <p className="notice cannot-start" role="status">
+          <p id="cannot-start" className="notice cannot-start" role="status">
             {withheld}
           </p>
         )}
@@ -1052,7 +1075,7 @@ export function NewTaskView({
           onChange={(e) => onChange({ ...form, text: e.target.value })}
         />
         {github !== null && <GithubNotice problem={github} />}
-        <button type="submit" disabled={!canStart(form, starting, lost, withheld !== null || unfinished)}>
+        <button type="submit" aria-describedby={withheld !== null ? "cannot-start" : undefined} disabled={!canStart(form, starting, lost, withheld !== null || unfinished)}>
           {starting ? STARTING : "Start"}
         </button>
       </form>

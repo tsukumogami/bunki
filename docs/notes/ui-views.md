@@ -268,11 +268,15 @@ workspace that a read leaves out stays chosen, marked "not in niwa's list now".
 While it's out of the list Start can't be pressed and the form says why
 (`cannotStart`): the session list's own words when niwa can't read it, else that
 it isn't in niwa's list now. One that's listed though niwa can't read its session
-records takes a start, as bunki-core does. The open form reads the workspaces
-again when the session list gets a problem with the chosen one, and when it's
-opened with the chosen one missing. The Run as choice is the person's too: a
-read never changes it, though the form shows, and sends, Plain request in a
-workspace that doesn't offer it.
+records takes a start, as bunki-core does. While the
+chosen workspace is missing or has a problem, opening the form reads the
+workspaces again, and so does the session list of each of the timer's turns
+while it's open, one read at a time, so a read that fails is made again. A list
+asked for over a workspaces document starts none, or the two would go round
+without a pause. An answer older than one already taken is dropped
+(`readWorkspaces`). The Run as choice is the person's too: a read never changes
+it, though the form shows, and sends, Plain request in a workspace that doesn't
+offer it.
 
 A session open when its workspace drops out keeps its conversation and its
 draft. Its conversation read gets a 503 then, and the window doesn't add "bunki
