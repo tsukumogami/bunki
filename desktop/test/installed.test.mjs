@@ -641,7 +641,7 @@ test("with niwa missing and koto too old, the installed app shows the tool check
   for (const want of [
     "niwa",
     "none found",
-    "0.49.0",
+    "0.71.0",
     "https://github.com/tsukumogami/niwa",
     "koto",
     join(tools, "koto"),
@@ -1064,7 +1064,7 @@ test("a niwa run holds none of the window's descriptors, and the app starts agai
     [],
     "the niwa bunki-core ran holds descriptors of the app's main process",
   );
-  // The next start's version probe mustn't hang.
+  // The next start's listings mustn't hang.
   rmSync(sleepFile);
 
   await closeAndCheckGone(t, app, exited);

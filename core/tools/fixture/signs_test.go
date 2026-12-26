@@ -735,7 +735,7 @@ func fakes(l Layout) map[string]struct {
 			{RunCleanup, []string{"cleanup", "--json", "--", RemovedSessionID}},
 			{RunMake, []string{"workspace", "make", "--json", "acme", "/x"}},
 			{RunRetry, []string{"workspace", "retry", "--json", "acme", "web"}},
-			{RunProbe, []string{"sessions", "--json", "bunki-version-probe"}},
+			{RunProbe, []string{"--version"}},
 		}},
 		"koto": {filepath.Join(l.KotoDir, "koto"), l.KotoLog(), l.TroubleKoto, []aRun{
 			{RunSteps, []string{"session", "list", "--execution-dir", l.Instance}},

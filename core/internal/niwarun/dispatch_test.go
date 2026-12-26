@@ -218,19 +218,38 @@ func TestWorkspacesErrors(t *testing.T) {
 }
 
 func TestProbe(t *testing.T) {
-	bin := recordingNiwa(t, `{"schema":"niwa.refusal/v1","reason":"unknown-target"}`, 1)
+	bin := recordingNiwa(t, "niwa version "+MinimumVersion, 0)
 	if v := (Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}).Probe(context.Background()); v != VersionReady {
-		t.Fatalf("an unknown-target refusal gave %s, want ready", v)
+		t.Fatalf("the lowest version gave %s, want ready", v)
 	}
-	if args := readBeside(t, bin, "args"); args != "sessions\n--json\nbunki-version-probe\n" {
+	if args := readBeside(t, bin, "args"); args != "--version\n" {
 		t.Fatalf("the probe ran niwa with %q", args)
 	}
 	if dir := strings.TrimSpace(readBeside(t, bin, "dir")); dir != "/" {
 		t.Fatalf("the probe ran in %s, want /", dir)
 	}
-	old := recordingNiwa(t, `{"schema":"niwa.refusal/v1","reason":"usage","detail":"unknown argument"}`, 2)
-	if v := (Runner{SearchPath: []string{old, "/bin", "/usr/bin"}}).Probe(context.Background()); v != VersionTooOld {
-		t.Fatalf("a usage refusal gave %s, want too-old", v)
+	for _, c := range []struct {
+		answer string
+		exit   int
+		want   Version
+	}{
+		{"niwa version 0.70.0", 0, VersionTooOld},
+		{"niwa version 0.70.99", 0, VersionTooOld},
+		{"niwa version v0.9.80", 0, VersionTooOld},
+		{"niwa version 0.71.0-rc.1", 0, VersionReady},
+		{"niwa version 0.71.1", 0, VersionReady},
+		{"niwa version 0.100.0", 0, VersionReady},
+		{"niwa version 1.0.0", 0, VersionReady},
+		{"niwa version dev-1a2b3c4-dirty", 0, VersionUnknown},
+		{"niwa version 0.71", 0, VersionUnknown},
+		{"niwa version 99999999999999999999.0.0", 0, VersionUnknown},
+		{"", 0, VersionUnknown},
+		{"niwa version 0.71.0", 1, VersionUnknown},
+	} {
+		bin := recordingNiwa(t, c.answer, c.exit)
+		if v := (Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}).Probe(context.Background()); v != c.want {
+			t.Errorf("%q with exit %d gave %s, want %s", c.answer, c.exit, v, c.want)
+		}
 	}
 	if v := (Runner{SearchPath: []string{t.TempDir()}}).Probe(context.Background()); v != VersionMissing {
 		t.Fatalf("no niwa gave %s, want missing", v)

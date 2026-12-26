@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -291,9 +292,15 @@ func TestStartSaysItsWarningsWereCutShort(t *testing.T) {
 type versionReader struct {
 	niwarun.Version
 	doubts int
+	fresh  int
 }
 
 func (v *versionReader) Doubt() { v.doubts++ }
+
+func (v *versionReader) ReadFresh() niwarun.Version {
+	v.fresh++
+	return v.Version
+}
 
 // A niwa call that fails as another version's would puts the version reading
 // in doubt, and nothing is run a second time because of it.
@@ -357,6 +364,8 @@ func (v *changingVersion) Read() niwarun.Version {
 
 func (*changingVersion) Doubt() {}
 
+func (v *changingVersion) ReadFresh() niwarun.Version { return v.Read() }
+
 // A make or a retry refused for the version isn't run by itself once a new
 // reading says niwa is ready, and one asked for then runs once, whatever
 // comes of it.
@@ -379,6 +388,28 @@ func TestAMakeAndARetryRunOnce(t *testing.T) {
 		retryOne()
 		if len(m.reqs) != 1 || len(m.retries) != 1 {
 			t.Fatalf("with %v: %d makes and %d retries, want one of each", failure, len(m.reqs), len(m.retries))
+		}
+	}
+}
+
+// The sentences for a niwa that's too old, or whose version can't be read, name
+// the version needed, and those two and the one for a missing niwa give the
+// app's own install command.
+func TestNiwaSentencesSayHowToGetIt(t *testing.T) {
+	app, err := os.ReadFile("../../../desktop/src/shared/toolcheck.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`INSTALL_COMMANDS[^}]*?\bniwa: "([^"]+)"`).FindSubmatch(app)
+	if m == nil {
+		t.Fatal("no install command for niwa in toolcheck.ts")
+	}
+	if want := "bunki can't find niwa. To install or update it, run this in a terminal: " + string(m[1]); NiwaMissingSentence != want {
+		t.Errorf("with niwa missing the sentence is %q, want %q", NiwaMissingSentence, want)
+	}
+	for _, s := range []string{NiwaTooOldSentence, NiwaUnknownSentence} {
+		if !strings.Contains(s, "bunki needs niwa v"+niwarun.MinimumVersion+" or later. ") || !strings.HasSuffix(s, "run this in a terminal: "+string(m[1])) {
+			t.Errorf("%q doesn't name the version needed and end with the app's command %q", s, m[1])
 		}
 	}
 }

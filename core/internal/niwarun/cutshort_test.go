@@ -289,16 +289,16 @@ func TestListingsKeepNoCutShortAnswer(t *testing.T) {
 }
 
 // What niwa leaves running with its error output changes nothing the version
-// probe finds: an older niwa's refusal is still seen, and any other whole
-// answer is still a niwa that's ready.
+// probe finds: an older niwa is still seen as too old, the one bunki needs is
+// still ready, and an answer without a version is still unknown.
 func TestProbeWithErrorOutputHeldOpen(t *testing.T) {
 	for _, c := range []struct {
 		what, out, exit string
 		want            Version
 	}{
-		{"an older niwa's refusal", `{"schema":"niwa.refusal/v1","reason":"usage","detail":"unknown argument"}`, "exit 2\n", VersionTooOld},
-		{"the refusal of a name no session has", `{"schema":"niwa.refusal/v1","reason":"unknown-target"}`, "exit 1\n", VersionReady},
-		{"a whole listing", `{"schema":"niwa.session.list/v1","sessions":[]}`, "exit 0\n", VersionReady},
+		{"an older niwa's version", "niwa version 0.70.0", "exit 0\n", VersionTooOld},
+		{"the version bunki needs", "niwa version " + MinimumVersion, "exit 0\n", VersionReady},
+		{"an answer without a version", `{"schema":"niwa.refusal/v1","reason":"usage","detail":"unknown argument"}`, "exit 2\n", VersionUnknown},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			bin := endingNiwa(t, c.out, "", holdsStderr+c.exit)

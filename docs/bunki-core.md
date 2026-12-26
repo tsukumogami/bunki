@@ -142,8 +142,11 @@ left some out, or that the session list itself may be missing some sessions,
 because niwa, the window's workspace or a session's record couldn't be read.
 Every other koto read is cut at 3 seconds.
 
-It needs niwa 0.49.0 or later. With an older niwa, or none on its `PATH`, the
-page says so and doesn't offer to start a session. It needs koto 0.56.0 or
+It needs niwa 0.71.0 or later. With an older niwa, or none on its `PATH`, the
+page says so and doesn't offer to start a session, and bunki-core refuses to
+remove one: a niwa older than that can remove a folder that a koto session still
+needs. It reads niwa's version again before each removal, and also refuses when
+it can't read a version number there, as with a development build of niwa. It needs koto 0.56.0 or
 later, the first with `wait show` and `session mode get`.
 
 ## Build and run it from a clone

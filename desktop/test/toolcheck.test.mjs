@@ -36,7 +36,7 @@ test("niwa missing and koto too old are listed together, with what was found and
         name: "niwa",
         path: null,
         version: null,
-        minimum: "0.49.0",
+        minimum: "0.71.0",
         installUrl: "https://github.com/tsukumogami/niwa",
         problem: "missing",
       },
@@ -58,7 +58,7 @@ test("niwa missing and koto too old are listed together, with what was found and
       name: "niwa",
       found: "none found",
       version: "-",
-      needed: "0.49.0",
+      needed: "0.71.0",
       install: "https://github.com/tsukumogami/niwa",
       problem: "not found",
       fixNote: "To install or update niwa, run this in a terminal:",
@@ -90,7 +90,7 @@ test("an unreadable version says why", () => {
 });
 
 test("the page says when the login shell wasn't read, and why", () => {
-  const tools = [{ ...ok("niwa", "0.49.0"), path: null, version: null, problem: "missing" }];
+  const tools = [{ ...ok("niwa", "0.71.0"), path: null, version: null, problem: "missing" }];
   const shellTimeoutMs = 5000;
   assert.match(
     describeToolCheck({ shellRead: "timeout", shellTimeoutMs, tools }).shellNote,
@@ -112,7 +112,7 @@ test("the page says when the login shell wasn't read, and why", () => {
   assert.equal(describeToolCheck({ shellRead: "ok", shellTimeoutMs, tools }).shellNote, null);
 });
 
-const allOk = () => [ok("niwa", "0.49.0"), ok("koto", "0.48.0"), ok("shirabe", "0.66.0"), ok("claude", "2.1.183")];
+const allOk = () => [ok("niwa", "0.71.0"), ok("koto", "0.48.0"), ok("shirabe", "0.66.0"), ok("claude", "2.1.183")];
 const record = "/home/p/.claude/plugins/installed_plugins.json";
 
 test("with every tool fine and the shirabe plugin missing, the page names the plugin and gives the guides' commands", () => {
@@ -360,4 +360,11 @@ test("install.sh prints the same commands for a failed tool or plugin as the pag
   });
   assert.equal(r.stderr, "");
   assert.deepEqual(r.stdout.trimEnd().split("\n"), [...Object.values(INSTALL_COMMANDS), PLUGIN_COMMANDS.join(" && ")]);
+});
+
+test("the setup line for a niwa that's too old names the version needed and carries the command that gets it", () => {
+  const report = { ...setupReport("ok"), tools: [{ ...ok("niwa", "0.71.0"), version: "0.70.0", problem: "too-old" }] };
+  const [item] = JSON.parse(toSetupLine(report)).items;
+  assert.equal(item.sentence, "The niwa bunki found is too old for it. bunki needs 0.71.0 or later. Update it, then press Check again.");
+  assert.ok(JSON.stringify(item.fix).includes(INSTALL_COMMANDS.niwa), JSON.stringify(item.fix));
 });
