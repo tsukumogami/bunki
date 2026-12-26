@@ -76,38 +76,50 @@ func (d *Dir) AppendLine(name string, line []byte) error {
 // following a symlink out of the data directory. A line comes with its newline,
 // so one without is the last, cut short by a crash or a full disk. It's each's
 // only until each returns: a file of any length takes the memory of its longest
-// line. A line longer than max bytes, newline included, ends the reading with
-// ErrTooLarge, once each has had the lines before it. So does a last line of
-// max bytes with no newline: it would be longer with one. A read that fails
-// partway returns its error, once each has had what came before.
-func (d *Dir) ReadLines(name string, max int, each func(line []byte)) error {
+// line. A line longer than max bytes, newline included, is read past without
+// being held, and skipped is called in its place, told nothing of what it held.
+// So is a last line of max bytes with no newline, since it would be longer with
+// one. A read that fails partway returns its error, once both have had what came
+// before.
+func (d *Dir) ReadLines(name string, max int, each func(line []byte), skipped func()) error {
 	f, err := d.openRegular(name)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	return readLines(f, max, each)
+	return readLines(f, max, each, skipped)
 }
 
-func readLines(r io.Reader, max int, each func(line []byte)) error {
-	lines := bufio.NewScanner(r)
-	lines.Buffer(nil, max)
-	lines.Split(func(data []byte, atEOF bool) (int, []byte, error) {
-		if i := bytes.IndexByte(data, '\n'); i >= 0 {
-			return i + 1, data[:i+1], nil
+func readLines(r io.Reader, max int, each func(line []byte), skipped func()) error {
+	in := bufio.NewReader(r)
+	var line []byte
+	long := false
+	for {
+		part, err := in.ReadSlice('\n')
+		room := max - len(line)
+		if err != nil {
+			room-- // for the newline it hasn't had yet
 		}
-		if atEOF && len(data) > 0 {
-			return len(data), data, nil
+		if long = long || len(part) > room; !long {
+			line = append(line, part...)
 		}
-		return 0, nil, nil
-	})
-	for lines.Scan() {
-		each(lines.Bytes())
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue // the line goes on
+		}
+		switch {
+		case long:
+			skipped()
+		case len(line) > 0:
+			each(line)
+		}
+		line, long = line[:0], false
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 	}
-	if errors.Is(lines.Err(), bufio.ErrTooLong) {
-		return ErrTooLarge
-	}
-	return lines.Err()
 }
 
 func appendLine(f *os.File, line []byte) error {

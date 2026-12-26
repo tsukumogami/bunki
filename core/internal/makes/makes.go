@@ -132,13 +132,16 @@ const MaxRecords = 100
 
 // Errors Start, Retry and Dismiss return.
 var (
-	ErrBusy    = errors.New("a workspace is already being made")
-	ErrRecord  = errors.New("can't write the make's record")
-	ErrUnknown = errors.New("no record has that id")
-	ErrRepo    = errors.New("the record doesn't list that repository")
-	ErrNoRetry = errors.New("the record can't be retried")
-	ErrCloned  = errors.New("the repository is already cloned")
-	ErrFull    = errors.New("bunki keeps as many records as it reads")
+	ErrBusy = errors.New("a workspace is already being made")
+	// ErrStopping comes before ErrBusy: once bunki quits, waiting for a live
+	// run to finish doesn't help.
+	ErrStopping = errors.New("bunki is quitting")
+	ErrRecord   = errors.New("can't write the make's record")
+	ErrUnknown  = errors.New("no record has that id")
+	ErrRepo     = errors.New("the record doesn't list that repository")
+	ErrNoRetry  = errors.New("the record can't be retried")
+	ErrCloned   = errors.New("the repository is already cloned")
+	ErrFull     = errors.New("bunki keeps as many records as it reads")
 )
 
 // Niwa runs the make and the retry. niwarun.Runner is the real one.
@@ -492,13 +495,14 @@ func parseRecord(id string, data []byte) (*run, bool) {
 }
 
 // Start claims the run slot, writes the make's record, starts niwa and
-// returns the record's id. It returns ErrBusy when no run can start (busy) and
-// ErrRecord when the record can't be written; in both cases niwa isn't run.
+// returns the record's id. It returns ErrStopping or ErrBusy when no run can
+// start (free), ErrFull when bunki keeps MaxRecords records and ErrRecord when
+// the record can't be written; in each case niwa isn't run.
 func (m *Manager) Start(req Request) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.busy() {
-		return "", ErrBusy
+	if err := m.free(); err != nil {
+		return "", err
 	}
 	if len(m.records)+len(m.unread) >= MaxRecords {
 		return "", ErrFull
@@ -542,24 +546,30 @@ func (m *Manager) Start(req Request) (string, error) {
 	return id, nil
 }
 
-// busy reports whether no run can start: one holds the slot, or bunki is
-// quitting. So once bunki-core has been told to stop and State shows no run,
-// none follows. The caller holds m.mu.
-func (m *Manager) busy() bool {
-	return m.run != nil || m.ctx.Err() != nil
+// free is nil when a run can start, ErrStopping once bunki is quitting, and
+// ErrBusy while a run holds the slot. So once bunki-core has been told to stop
+// and State shows no run, none follows. The caller holds m.mu.
+func (m *Manager) free() error {
+	if m.ctx.Err() != nil {
+		return ErrStopping
+	}
+	if m.run != nil {
+		return ErrBusy
+	}
+	return nil
 }
 
 // Retry claims the run slot for a retry of repo in the record id, writes
 // the record with running retry, starts niwa and returns nil. It returns
-// ErrBusy when no run can start (busy), ErrUnknown when no record has that id,
-// ErrNoRetry when the record can't be retried or couldn't be read, ErrRepo
-// when the record doesn't list repo, ErrCloned when repo is cloned, and ErrRecord when the
-// record can't be written; in each case niwa isn't run and nothing changes.
+// ErrStopping or ErrBusy when no run can start (free), ErrUnknown when no
+// record has that id, ErrNoRetry when the record can't be retried or couldn't
+// be read, ErrRepo when the record doesn't list repo, ErrCloned when repo is
+// cloned, and ErrRecord when the record can't be written; in each case niwa isn't run and nothing changes.
 func (m *Manager) Retry(id, repo string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.busy() {
-		return ErrBusy
+	if err := m.free(); err != nil {
+		return err
 	}
 	if _, ok := m.unread[id]; ok {
 		return ErrNoRetry

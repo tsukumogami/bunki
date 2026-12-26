@@ -107,7 +107,8 @@ type history struct {
 	why  string
 	// message is the first message until it has been sent, and empty from then
 	// on, or when the log is lost. unsure is whether it was about to be sent
-	// when bunki or the send failed, so nobody can tell whether it arrived.
+	// when bunki or the send failed, or a line that may have said so was
+	// skipped, so nobody can tell whether it arrived.
 	message  string
 	unsure   bool
 	finished bool
@@ -117,6 +118,9 @@ type history struct {
 	// running that the log can't name.
 	left    []hostlib.LiveProcess
 	unknown bool
+	// damaged is whether a line was skipped that may have moved the session, with
+	// none after it that settles where it stands.
+	damaged bool
 }
 
 // withLive is left with the process niwa names, if any, added. One with the
@@ -136,21 +140,37 @@ func withLive(left []hostlib.LiveProcess, live *hostlib.LiveProcess) []hostlib.L
 	return append(all, *live)
 }
 
-// apply adds one line to what's known.
-func (h *history) apply(e entry) {
+// skip takes the place of a line that can't be read. Any line may have been the
+// one that moved the session, until a later one settles it: a process starting,
+// a stop that left none, or an end. A removal doesn't, since the session goes on
+// where it stood when niwa lists its hold again. Nothing moves a session after its
+// end but its removal, which niwa's holds say better.
+func (h *history) skip() {
+	if h.finished {
+		return
+	}
+	h.damaged = true
+	if h.message != "" || h.registered.IsZero() {
+		h.unsure = true // the line may have said the first message was going
+	}
+}
+
+// apply adds one line to what's known. It reports whether the line is of a kind
+// bunki writes, and changes nothing when it isn't.
+func (h *history) apply(e entry) bool {
 	switch e.Event {
 	case eventActed:
 		h.lastAct = e.Time
 		if e.Act == actMessage {
 			h.message, h.unsure = "", false // the person has moved on
 		}
-		return
+		return true
 	case eventSending:
 		h.unsure = true
-		return
+		return true
 	case eventSent:
 		h.message, h.unsure = "", false
-		return
+		return true
 	case eventPrepared:
 		h.instance, h.message = e.Instance, e.Message
 		h.registered, h.lastAct = e.Time, e.Time
@@ -159,25 +179,28 @@ func (h *history) apply(e entry) {
 	case eventRemoved:
 		h.removed = true
 		h.left, h.unknown = nil, false // no more is known of a process by now
-		return
+		// damaged stays: see skip.
+		return true
 	case eventStarting:
-		h.why, h.left, h.unknown = "", nil, true
+		h.why, h.left, h.unknown, h.damaged = "", nil, true, false
 	case eventStarted, eventResumed:
-		h.why, h.unknown = "", false
+		h.why, h.unknown, h.damaged = "", false, false
 		h.left = []hostlib.LiveProcess{{PID: e.PID, Started: e.Began}}
 	case eventStopped:
 		h.why = e.Why
 		if !e.Unended {
-			h.left, h.unknown = nil, false
+			h.left, h.unknown, h.damaged = nil, false, false
 		}
 	case eventEnded:
 		h.finished = true
 		h.why = ""
-		h.left, h.unknown = nil, false // it's logged only once no process is left
+		// It's logged only once no process is left that bunki knows of.
+		h.left, h.unknown, h.damaged = nil, false, false
 	default:
-		return
+		return false
 	}
 	h.last = e.Event
+	return true
 }
 
 // replayed is what a log's lines say, taken one at a time.
@@ -187,33 +210,50 @@ type replayed struct {
 	// begun is whether the log has a whole line. One without was cut short as
 	// its first was written.
 	begun bool
+	// skipped is how many lines couldn't be read: too long, not JSON, or of no
+	// kind bunki writes. A last line cut short isn't one.
+	skipped int
 }
 
-// add takes the next line. One that doesn't parse, as one a crash cut short, is
-// passed over.
+// skip takes the place of a line that can't be read.
+func (r *replayed) skip() {
+	r.begun = true
+	r.skipped++
+	r.history.skip()
+}
+
+// add takes the next line. A last one that a crash cut short is passed over:
+// niwa, a process and the first message each wait for a line of their own
+// (prepared, starting, sending), so the ones before it allow for whatever had
+// happened by then. The next line written ends it, and from then on it counts as
+// any other that can't be read.
 func (r *replayed) add(line []byte) {
-	r.begun = r.begun || bytes.HasSuffix(line, []byte("\n"))
+	whole := bytes.HasSuffix(line, []byte("\n"))
+	r.begun = r.begun || whole
 	var e entry
-	if json.Unmarshal(line, &e) != nil {
+	known := json.Unmarshal(line, &e) == nil
+	if known && e.Event != eventRequest {
+		known = r.history.apply(e)
+	}
+	if !known && whole {
+		r.skip()
+	}
+	if !known || e.Event != eventRequest {
 		return
 	}
 	// A request can end after its process has, so it says nothing of where the
 	// session stands.
-	if e.Event != eventRequest {
-		r.history.apply(e)
-		return
-	}
 	if len(r.requests) == 2*maxRequests { // seldom, since it moves them all
 		r.requests = slices.Delete(r.requests, 0, maxRequests)
 	}
 	r.requests = append(r.requests, permreq.Line{ID: e.Request, Tool: e.Tool, Outcome: e.Outcome, Reason: e.Reason, At: e.Time})
 }
 
-// readLog reads a session's log back, in the memory of its longest line and the
-// requests it keeps, however long the log is.
+// readLog reads what it can of a session's log back, in the memory of its
+// longest line and the requests it keeps, however long the log is.
 func readLog(d *appdata.Dir, id hostlib.SessionID) (replayed, error) {
 	var r replayed
-	if err := d.ReadLines(logPath(id), maxLine, r.add); err != nil {
+	if err := d.ReadLines(logPath(id), maxLine, r.add, r.skip); err != nil {
 		return replayed{}, err
 	}
 	r.requests = r.requests[max(0, len(r.requests)-maxRequests):]

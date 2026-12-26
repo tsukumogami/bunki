@@ -465,14 +465,18 @@ time,
   text-align: right;
 }
 
+/* How a request or a question ended comes first and what was asked after it.
+ * That can be some 2,000 characters, so the line stops after three rows. */
 .permission-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   margin-bottom: var(--s-4);
   padding: 0 var(--s-3);
   font-size: 0.9rem;
   opacity: 0.7;
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .burst,

@@ -1,14 +1,17 @@
 package marks
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
 // wantRead checks one Read result: its mark, and its wait's kind and card,
@@ -226,8 +229,9 @@ func TestNoticeFor(t *testing.T) {
 
 // Read hands Observe one Reading per listed session with an id: Out for a
 // record reading a state other than waiting, Permission for a permission
-// wait, and neither for another wait, a record that can't be read or reads
-// Unknown, or a directory that can't be read. A held session's reading is
+// wait, one among several records included, neither for another wait and for
+// several records with no permission wait among them, and Unread for a record that can't be read or reads Unknown, or a
+// directory that can't be read. A held session's reading is
 // its record's, so one reading busy is Out though its mark is Waiting.
 func TestReadings(t *testing.T) {
 	h := newHarness(t)
@@ -240,6 +244,10 @@ func TestReadings(t *testing.T) {
 	h.write(t, "906.json", `{"sessionId":"number","status":"waiting","waitingFor":7}`)
 	h.write(t, "907.json", `{"sessionId":"held","status":"busy"}`)
 	h.write(t, "908.json", `{"sessionId":"question","status":"waiting","waitingFor":"input needed"}`)
+	for i, second := range []string{`"status":"idle"`, `"status":"waiting","waitingFor":"permission prompt"`, `"status":"dreaming"`, `"status":"waiting","waitingFor":7`} {
+		h.write(t, fmt.Sprintf("92%d.json", i), fmt.Sprintf(`{"sessionId":"two-%d","status":"busy"}`, i))
+		h.write(t, fmt.Sprintf("93%d.json", i), fmt.Sprintf(`{"sessionId":"two-%d",%s}`, i, second))
+	}
 	m := h.marker()
 	m.SetHeld(held("t-held"))
 	var got []string
@@ -250,8 +258,10 @@ func TestReadings(t *testing.T) {
 		}
 		state := "neither"
 		switch {
-		case rd.Permission && rd.Out:
+		case rd.Permission && rd.Out, rd.Unread && (rd.Permission || rd.Out):
 			state = "both"
+		case rd.Unread:
+			state = "unread"
 		case rd.Permission:
 			state = "permission"
 		case rd.Out:
@@ -267,14 +277,19 @@ func TestReadings(t *testing.T) {
 		listed("t-idle", "idle"), listed("t-busy", "busy"), listed("t-shell", "shell"), listed("t-waiting", "waiting"),
 		listed("t-strange", "strange"), listed("t-number", "number"), gone, unanswered, listed("t-held", "held"),
 		listed("t-question", "question"),
+		listed("t-two-0", "two-0"), listed("t-two-1", "two-1"), listed("t-two-2", "two-2"), listed("t-two-3", "two-3"),
 	})
-	want := []string{"idle=out", "busy=out", "shell=out", "waiting=permission", "strange=neither", "number=neither",
-		"gone=out", "unanswered=neither", "held=out", "question=neither"}
+	want := []string{"idle=out", "busy=out", "shell=out", "waiting=permission", "strange=unread", "number=unread",
+		"gone=out", "unanswered=unread", "held=out", "question=neither",
+		"two-0=neither", "two-1=permission", "two-2=unread", "two-3=unread"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("readings %q, want %q", got, want)
 	}
 	if read[8].Mark != pagedata.MarkWaiting || read[8].Wait == nil || !read[8].Wait.Card {
 		t.Fatalf("the held session marked %+v, want Waiting with its card", read[8])
+	}
+	for _, m := range read[10:] {
+		wantRead(t, "two records", m, pagedata.MarkUnknown, "", false)
 	}
 	t.Log("a held session whose record reads busy is marked Waiting with its card and read as out of waiting")
 
@@ -291,8 +306,72 @@ func TestReadings(t *testing.T) {
 		var got []Reading
 		m.SetObserve(func(rd Reading) { got = append(got, rd) })
 		m.Read([]tasks.Task{listed("ta", "a")})
-		if len(got) != 1 || got[0].Out || got[0].Permission {
-			t.Fatalf("an unreadable record gave %+v, want one reading of neither", got)
+		if len(got) != 1 || got[0].Out || got[0].Permission || !got[0].Unread {
+			t.Fatalf("an unreadable record gave %+v, want one unread reading", got)
+		}
+	})
+
+	// What a session's mark rests on for now, though this look couldn't read
+	// it, is no reading of it: its own record, or a new one that may be its.
+	t.Run("a record that stands", func(t *testing.T) {
+		m := New(transcript.Source{})
+		var got []Reading
+		m.SetObserve(func(rd Reading) { got = append(got, rd) })
+		marked := m.MarkRecords([]tasks.Task{listed("ta", "a"), listed("tb", "b"), listed("tc", "c")}, Records{At: start, Status: []StatusRecord{
+			{Name: "1.json", Data: []byte(`{"sessionId":"a","status":"busy"}`), Torn: true},
+			{Name: "2.json", Data: []byte(`{"sessionId":"b","status":"busy"}`)},
+			{Name: "3.json", Torn: true},
+		}}, start)
+		if marked[0].Mark.Mark != pagedata.MarkWorking || marked[1].Mark.Mark != pagedata.MarkWorking || marked[2].Mark.Mark != pagedata.MarkNotRunning {
+			t.Errorf("marks %+v, want them as if the records had been read", marked)
+		}
+		want := []Reading{{At: start, Session: "a", Unread: true}, {At: start, Session: "b", Out: true}, {At: start, Session: "c", Unread: true}}
+		if !slices.Equal(got, want) {
+			t.Errorf("readings %+v, want %+v", got, want)
+		}
+	})
+
+	// Nor does a good record speak for a session beside one of its own that this
+	// look, or the last few, couldn't read, unless it waits on a permission. Beside a
+	// file no look has read, it does.
+	t.Run("a good record beside a bad one", func(t *testing.T) {
+		m := New(transcript.Source{})
+		var got []Reading
+		m.SetObserve(func(rd Reading) { got = append(got, rd) })
+		const asks = `"status":"waiting","waitingFor":"permission prompt"}`
+		m.MarkRecords([]tasks.Task{listed("ta", "a"), listed("tb", "b"), listed("tc", "c"), listed("td", "d"), listed("te", "e"), listed("tf", "f")}, Records{At: start, Status: []StatusRecord{
+			{Name: "1.json", Data: []byte(`{"sessionId":"a","status":"busy"}`)},
+			{Name: "2.json", Data: []byte(`{"sessionId":"a","status":"idle"}`), Torn: true},
+			{Name: "3.json", Data: []byte(`{"sessionId":"b","status":"busy"}`)},
+			{Name: "4.json", Err: os.ErrPermission, Session: "b", Torn: true},
+			{Name: "5.json", Data: []byte(`{"sessionId":"c","status":"busy"}`)},
+			{Name: "6.json", Err: os.ErrPermission, Torn: true},
+			{Name: "7.json", Data: []byte(`{"sessionId":"d",` + asks)},
+			{Name: "8.json", Data: []byte(`{"sessionId":"d","status":"busy"}`), Torn: true},
+			{Name: "9.json", Data: []byte(`{"sessionId":"e",` + asks)},
+			{Name: "10.json", Err: os.ErrPermission, Session: "e"},
+			{Name: "11.json", Data: []byte(`{"sessionId":"f",` + asks), Torn: true},
+			{Name: "12.json", Data: []byte(`{"sessionId":"f","status":"busy"}`)},
+		}}, start)
+		want := []Reading{
+			{At: start, Session: "a", Unread: true}, {At: start, Session: "b", Unread: true}, {At: start, Session: "c", Out: true},
+			{At: start, Session: "d", Permission: true}, {At: start, Session: "e", Permission: true}, {At: start, Session: "f", Unread: true},
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("readings %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("told when read", func(t *testing.T) {
+		var got []string
+		observe := WhenRead(func(session string, at time.Time, permission, out bool) {
+			got = append(got, fmt.Sprintf("%s %v %v %v", session, at.Equal(start), permission, out))
+		})
+		observe(Reading{At: start, Session: "waits", Permission: true})
+		observe(Reading{At: start, Session: "unread", Unread: true})
+		observe(Reading{At: start, Session: "busy", Out: true})
+		if want := []string{"waits true true false", "busy true false true"}; !slices.Equal(got, want) {
+			t.Errorf("told %q, want %q", got, want)
 		}
 	})
 
@@ -301,8 +380,8 @@ func TestReadings(t *testing.T) {
 		var got []Reading
 		m.SetObserve(func(rd Reading) { got = append(got, rd) })
 		m.Read([]tasks.Task{listed("t-idle", "idle"), listed("t-busy", "busy")})
-		if len(got) != 2 || got[0].Out || got[0].Permission || got[1].Out || got[1].Permission {
-			t.Fatalf("a failed reading gave %+v, want two readings of neither", got)
+		if len(got) != 2 || got[0].Out || got[0].Permission || !got[0].Unread || got[1].Out || got[1].Permission || !got[1].Unread {
+			t.Fatalf("a failed reading gave %+v, want two unread readings", got)
 		}
 	})
 
