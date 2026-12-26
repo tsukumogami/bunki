@@ -22,6 +22,7 @@ import {
   MINIMUMS,
   parseVersion,
 } from "../src/main/toolkit.ts";
+import { describeToolCheck, INSTALL_COMMANDS, needsToolCheck } from "../src/shared/toolcheck.ts";
 
 const platform = process.platform;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -335,6 +336,27 @@ describe("findToolkit", { concurrency: true }, () => {
       assert.equal(koto.version, version);
       assert.equal(koto.problem, problem, `koto ${version}: ${JSON.stringify(koto)}`);
     }
+  });
+
+  test("with niwa 0.70.0 the app opens its tool-check page, which says 0.71.0 is needed and how to get it", async (t) => {
+    const home = newHome(t);
+    writeTools(current(home), { niwa: "echo 'niwa version 0.70.0'" });
+    const kit = await findToolkit(launchEnv(home), { shell: "/nonexistent/fish", home, platform, systemDirs: [] });
+    assert.equal(needsToolCheck(kit), true);
+    const { rows } = describeToolCheck(kit);
+    assert.deepEqual(
+      rows.map(({ name, version, needed, problem, fixNote, fix }) => ({ name, version, needed, problem, fixNote, fix })),
+      [
+        {
+          name: "niwa",
+          version: "0.70.0",
+          needed: "0.71.0",
+          problem: "too old",
+          fixNote: "To install or update niwa, run this in a terminal:",
+          fix: INSTALL_COMMANDS.niwa,
+        },
+      ],
+    );
   });
 
   test("a tool with no file on the PATH is missing", async (t) => {
