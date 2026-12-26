@@ -532,6 +532,10 @@ time,
   margin-top: var(--s-5);
 }
 
+.message-box .answer-below {
+  margin: 0;
+}
+
 .message-box .detail {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -770,6 +774,183 @@ time,
 
 /* Allow once held off drops its fill, so its word keeps its contrast. */
 .permission-card .actions button:disabled {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-3);
+}
+
+/*
+ * A session's question (QuestionCard.tsx). Every word of the session's sits
+ * in its question's one shaded .question-words block, in the machine face,
+ * and bunki's own words never do. Gold is kept for the permission card and
+ * the marks.
+ */
+.question-card {
+  max-width: 600px;
+  margin: var(--s-4) 0;
+  padding: var(--s-3) var(--s-4) var(--s-4);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--accent);
+  border-radius: var(--r-2);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.question-card p {
+  margin: 0;
+}
+
+.question-lead,
+.question-count,
+.question-long {
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.question-part {
+  display: grid;
+  gap: var(--s-2);
+  margin-top: var(--s-4);
+}
+
+.question-name {
+  font-size: var(--t-word);
+  font-weight: 700;
+  line-height: var(--lh-word);
+}
+
+.question-asked {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.question-words {
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border-radius: var(--r-1);
+  background: var(--sunken);
+  font-family: var(--f-mono);
+  font-size: var(--t-mono);
+  line-height: var(--lh-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.question-header {
+  color: var(--ink-2);
+}
+
+.question-option {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.question-option label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+}
+
+.question-option input {
+  flex: none;
+}
+
+.question-label {
+  flex: 1;
+  font-weight: 700;
+}
+
+.question-option textarea,
+.question-card .question-long {
+  margin-left: var(--s-5);
+}
+
+/* A long preview scrolls in its own box, so nothing is hidden or cut. */
+.question-preview {
+  position: relative;
+  max-height: 12rem;
+  overflow: auto;
+  padding: var(--s-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-1);
+}
+
+.question-preview pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+}
+
+.question-card .question-about {
+  margin-left: var(--s-5);
+  color: var(--ink-2);
+}
+
+.question-long,
+.question-elsewhere,
+.question-status {
+  font-weight: 700;
+}
+
+.question-card .question-elsewhere,
+.question-card .question-count,
+.question-card .question-status {
+  margin-top: var(--s-3);
+}
+
+/* What came of a reply, once its question is gone: the sentence alone. */
+.question-card.question-done {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.question-done .question-status {
+  margin-top: 0;
+}
+
+.question-over .card-room {
+  display: none;
+}
+
+.question-unsent {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.question-card > .question-unsent {
+  margin-top: var(--s-4);
+}
+
+.question-typed {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.question-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+
+.question-actions button {
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-2);
+  font-size: var(--t-mono);
+  font-weight: 700;
+}
+
+.question-actions .question-send {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Send answer held off drops its fill, so its word keeps its contrast. */
+.question-actions .question-send:disabled {
   border-color: var(--line-strong);
   background: var(--surface);
   color: var(--ink-3);

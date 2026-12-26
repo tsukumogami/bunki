@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
-// A permission card arrives on a timer, above things the person may be about
-// to press, and it moves when something above it comes or goes. This file
-// keeps its buttons from taking a click or a key press meant for what was
-// there before.
+// A permission card or a question arrives on a timer, above things the person
+// may be about to press, and it moves when something above it comes or goes.
+// This file keeps its buttons from taking a click or a key press meant for what
+// was there before.
 
 // SETTLE_MS is how long a card takes no press after it appears or moves: long
 // enough for the person to see it, and longer than a double-click, 500 ms on
@@ -11,8 +11,9 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, type Rea
 // was drawn at most 17 ms after the change that brought it, tall or short.
 export const SETTLE_MS = 700;
 
-// WHEEL_MS is how long after a turn of the wheel a scroll is still its doing,
-// and how long after a key press a scroll may be the key's instead.
+// WHEEL_MS is how long after a turn of the wheel, or an arrow key on a choice,
+// a scroll is still its doing, and how long after a key press a scroll may be
+// the key's instead of the wheel's.
 const WHEEL_MS = 500;
 
 // CLEAR is the room kept between a resting pointer and the buttons, in
@@ -78,11 +79,15 @@ interface Spot {
   right: number;
 }
 
-// spots measures the answer buttons, Allow once and Deny; none under a DOM
-// that lays nothing out.
-function spots(place: HTMLElement): Spot[] {
-  return Array.from(place.querySelectorAll("button"))
-    .filter((b) => b.className.startsWith("permission-") && typeof b.getBoundingClientRect === "function")
+// permissionButtons are a permission card's answer buttons, Allow once and Deny.
+function permissionButtons(place: HTMLElement): HTMLElement[] {
+  return Array.from(place.querySelectorAll("button")).filter((b) => b.className.startsWith("permission-"));
+}
+
+// spots measures the card's controls; none under a DOM that lays nothing out.
+function spots(controls: readonly HTMLElement[]): Spot[] {
+  return controls
+    .filter((b) => typeof b.getBoundingClientRect === "function")
     .map((b) => {
       const { top, bottom, left, right } = b.getBoundingClientRect();
       return { top, bottom, left, right };
@@ -114,7 +119,10 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
   return a.length !== b.length || a.some((s, i) => Math.abs(s.top - (b[i]?.top ?? 0)) >= 1 || Math.abs(s.left - (b[i]?.left ?? 0)) >= 1);
 }
 
-// CardPlace holds one permission card; give it the request's id as its key.
+// CardPlace holds one card; give it the request's id as its key. controls finds
+// the buttons it keeps clear of the pointer, the topmost first: a permission
+// card's unless another card says which are its own. The rest below calls them
+// the buttons.
 //
 // When the card appears, or a change to the page moves it,
 // and a button would then sit under the resting pointer, it leaves room above
@@ -130,6 +138,13 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 // press is judged by when it was made, by the event's own time, so one that
 // waited for a slow draw counts as made before it.
 //
+// arrows is for a card with choices that the arrow keys move between; a
+// permission card has none and leaves it off. With it, a scroll that an arrow
+// key on a choice made, to bring the next one into view, holds up no further
+// arrow key on a choice. It holds up all else: a click, Enter and Space. And an
+// arrow key that comes too early is dropped whole, so the choice with the focus
+// stays the one that's chosen.
+//
 // Moves are found by watching the page for changes. The watcher runs after
 // the change and the conversation's own scroll that goes with it, and before
 // they're drawn. A font that arrives or a window that's resized can move the
@@ -143,12 +158,14 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 // gets is that presses are dropped for SETTLE_MS after it appears. It must hold
 // no button whose class starts with "permission-", or that button would be
 // measured and given room like a card's.
-export function CardPlace({ className, children }: { className?: string; children: ReactNode }) {
+export function CardPlace({ className, controls = permissionButtons, arrows = false, children }: { className?: string; controls?: (place: HTMLElement) => HTMLElement[]; arrows?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const roomRef = useRef<HTMLDivElement | null>(null);
   const cardMoved = useContext(CardMoved);
   const told = useRef(cardMoved);
   told.current = cardMoved;
+  const find = useRef(controls);
+  find.current = controls;
 
   useLayoutEffect(() => {
     const place = ref.current;
@@ -160,12 +177,19 @@ export function CardPlace({ className, children }: { className?: string; childre
     // the page was scrolled then.
     let last: Spot[] = [];
     let scrolledTo = 0;
+    // since is when the card last moved, and arrowsSince the same for arrow
+    // keys on a choice, which don't count a scroll that one of them made.
     let since = performance.now();
+    let arrowsSince = since;
     let room = 0;
     // early says the last press on the card began before it had settled, so
     // the click that ends it is dropped however long it was held. So is one
     // from a key that repeats: it was held since before focus got here.
     let early = false;
+    // byArrow says that press was an arrow key on a choice, and arrowed when
+    // the last one came that wasn't early. Neither is set without arrows.
+    let byArrow = false;
+    let arrowed = -Infinity;
     // pressing is what a press on the card was made with, a key's name or
     // "pointer", until that's let go; another key let go of doesn't end it. from
     // is what had the focus before a pointer's press, which moves it; a key's
@@ -176,8 +200,12 @@ export function CardPlace({ className, children }: { className?: string; childre
     // began on what was there before the move, so the click that ends it is
     // dropped. The focus it brought to the card goes back to the text field it
     // was in, or else to nothing, so the next key pressed answers nothing.
-    const settle = () => {
+    // arrowsToo is false for a scroll that an arrow key on a choice made.
+    const settle = (arrowsToo = true) => {
       since = performance.now();
+      if (arrowsToo) {
+        arrowsSince = since;
+      }
       if (pressing === null) {
         return;
       }
@@ -219,7 +247,7 @@ export function CardPlace({ className, children }: { className?: string; childre
 
     const check = () => {
       around();
-      const now = spots(place);
+      const now = spots(find.current(place));
       scrolledTo = scrolled();
       if (!moved(now, last)) {
         return;
@@ -236,14 +264,14 @@ export function CardPlace({ className, children }: { className?: string; childre
           // With less room a page near its end gets shorter and is scrolled
           // back, which can leave the buttons where they were. The room to add
           // then moves them by as much, since the page is no longer too short.
-          const after = spots(place);
+          const after = spots(find.current(place));
           if (p !== null && under(after).length > 0) {
             room += p.y + p.clear + 1 - (after[0]?.top ?? 0);
             above.style.height = `${room}px`;
           }
         }
       }
-      last = spots(place);
+      last = spots(find.current(place));
       scrolledTo = scrolled();
       told.current();
     };
@@ -271,21 +299,30 @@ export function CardPlace({ className, children }: { className?: string; childre
     const look = () => {
       const by = scrolled() - scrolledTo;
       if (by !== 0) {
-        const at = spots(place);
+        const at = spots(find.current(place));
         const now = performance.now();
         const byWheel = now - wheeled < WHEEL_MS && now - keyed >= WHEEL_MS;
         if (!byWheel && moved(at, last)) {
-          settle();
+          settle(now - arrowed >= WHEEL_MS);
         }
         const expected = last.map((s) => ({ ...s, top: s.top - by, bottom: s.bottom - by }));
         last = moved(at, last) && moved(at, expected) ? expected : at;
       }
       check();
     };
-    const settling = (e: Event) => e.timeStamp < since + SETTLE_MS;
+    const settling = (e: Event) => e.timeStamp < (byArrow ? arrowsSince : since) + SETTLE_MS;
     const press = (e: Event) => {
       look();
+      byArrow = arrows && e.type === "keydown" && (e as KeyboardEvent).key.startsWith("Arrow") && (e.target as HTMLInputElement).type === "radio";
       early = settling(e) || (e as KeyboardEvent).repeat === true;
+      if (byArrow && !early) {
+        arrowed = e.timeStamp;
+      } else if (byArrow) {
+        // An arrow key moves the focus to the next choice and then clicks it.
+        // With the click alone dropped, the focus would be on one choice and
+        // another one chosen.
+        e.preventDefault();
+      }
       pressing = madeWith(e);
       from = e.type === "pointerdown" ? (document.activeElement as HTMLElement | null) : null;
     };
@@ -306,8 +343,13 @@ export function CardPlace({ className, children }: { className?: string; childre
       if (early || settling(e)) {
         e.preventDefault();
         e.stopPropagation();
+      } else if (byArrow) {
+        // The page hears of a scroll later than of the click, and a change the
+        // click makes would be taken for what moved the card.
+        look();
       }
       early = false;
+      byArrow = false;
     };
 
     const watcher = new MutationObserver(check);
@@ -351,7 +393,7 @@ export function CardPlace({ className, children }: { className?: string; childre
       place.removeEventListener("mousedown", hold, true);
       place.removeEventListener("click", click, true);
     };
-  }, []);
+  }, [arrows]);
 
   return (
     <div className={className} ref={ref}>

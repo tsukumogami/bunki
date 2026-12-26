@@ -41,7 +41,8 @@ sends and how picks become text. This design uses all three as they are.
 
 [PRD-bunki-permission-requests](../../prds/PRD-bunki-permission-requests.md) left
 answering a question in the page out of scope. This takes it in. The PRD's rule
-that a question gets a hand-off notice and never a permission card still holds.
+that a question never gets a permission card still holds. Its hand-off notice is
+left out while the page can answer the question itself.
 
 Two things are different here. The session has a terminal where the question can
 still be answered, and the answer travels as a hook's output, not as a reply on
@@ -120,8 +121,8 @@ open for 15 seconds after the last (`ViewedFor`). `drawsQuestions` in
 doesn't draw a question, so its reads don't count. When and how often the page
 reads doesn't change.
 
-So a page without the card, as bunki's was when this was written, holds nothing:
-its questions go straight to the terminal, as without bunki.
+So a page without the card holds nothing: its questions go straight to the
+terminal, as without bunki.
 
 A question that arrives with no open conversation goes back at once, before
 bunki-core looks the session up, so it waits on nothing but one local
@@ -246,8 +247,8 @@ reading said so, and a click must not go to a question that's over.
 `GET /api/tasks/{id}/conversation` fills in `question`, and the hand-off notice
 stays beside it. The home view reads the same document and draws no question, and
 a page without the question's card draws none either, so the notice has to say
-where to answer. A page that draws a question it can answer may leave the notice
-out.
+where to answer. The conversation leaves the notice out beside a question the
+page can answer.
 
 `POST /api/tasks/{id}/requests/{request}` takes one more answer:
 
@@ -282,8 +283,6 @@ drawn as text.
   check against the real program.
 - A window left open on a conversation holds its question for up to 2 minutes,
   and a person who takes longer to answer has to go to the terminal.
-- Until the page draws the question and says so (#234), no question is held, and
-  none can be answered in the window.
 - The first read after a conversation is opened has no `from`, so a question
   raised before the next, normally 5 seconds later, stays in the terminal.
 - Where niwa's listing takes several seconds, the page's reads can come 15

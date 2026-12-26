@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getChanges, getConversation, getSteps, getTasks, keepWarnings, keptWarnings, type Fetch, type KeptWarnings, type StartWarnings } from "./api";
+import {
+  answerQuestion,
+  getChanges,
+  getConversation,
+  getSteps,
+  getTasks,
+  keepWarnings,
+  keptWarnings,
+  type Fetch,
+  type KeptWarnings,
+  type QuestionReply,
+  type StartWarnings,
+} from "./api";
 import { Chooser, listedState } from "./Chooser";
 import { ContextPanel } from "./ContextPanel";
 import { CardPlace, usePointer } from "./cardPlace";
@@ -10,6 +22,7 @@ import { Home, NEW_SESSION } from "./Home";
 import { arrange, lineageRoots, needsBand, needsTops, placementOf, railOrder, shortFor, useLineage, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
+import { answerable, QuestionSlot } from "./QuestionCard";
 import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
 import { usePresence, type PresenceHost } from "./presence";
 import { MessageBox } from "./MessageBox";
@@ -72,6 +85,7 @@ export const NEW_WINDOW = "New window";
 
 // SESSION_GONE stands where the message box would for a session read as
 // gone: its Claude Code job no longer exists, so nothing can take a message.
+// When the box holds typed words, they stay above it, read-only.
 // bunki-core gives the same sentence for its session-gone refusal.
 export const SESSION_GONE = "This session was removed from Claude Code, so it can't be resumed or messaged.";
 
@@ -136,6 +150,12 @@ function joined(conversation: ConversationDoc | null, older: Older | null): Conv
     return conversation;
   }
   return { ...conversation, items: [...older.items, ...conversation.items], earlier: older.earlier };
+}
+
+// unasked is a conversation without what its session waited on.
+function unasked(conversation: ConversationDoc): ConversationDoc {
+  const { card: _card, question: _question, notice: _notice, ...rest } = conversation;
+  return rest;
 }
 
 // inHidden says whether an element is inside a subtree the hidden attribute
@@ -455,7 +475,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
       } else if (r.reason === "refused") {
         onRefused?.();
       } else if (r.reason === "gone") {
-        // The core answered: the task left the list. What's shown stays.
+        // The core answered: the task left the list. What's shown stays, but
+        // for what it waited on, which nothing here can answer any more.
+        setConversation((was) => (was === null ? null : unasked(was)));
         setConversationState("gone");
         setConversationFailed(false);
       } else {
@@ -587,6 +609,21 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     const running = inFlight.current ?? Promise.resolve();
     void running.then(() => refresh());
   }, [refresh]);
+
+  // replyTo posts the person's reply to a session's question, and reads the
+  // conversation again when the question is over, so its card goes.
+  const replyTo = useCallback(
+    async (id: string, questionId: string, reply: QuestionReply) => {
+      const r = await answerQuestion(fetchFn, id, questionId, reply);
+      if (r.ok || r.reason === "ended" || r.reason === "not_delivered") {
+        started();
+      } else if (r.reason === "credential") {
+        onRefused?.();
+      }
+      return r;
+    },
+    [fetchFn, onRefused, started],
+  );
 
   useEffect(() => {
     void refresh();
@@ -891,8 +928,22 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const choosing = root === null || gone;
 
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
+  const question = conversation?.question;
+  const asking = question !== undefined && answerable(question);
+  // askedIn is the open session once it has asked a question here. The slot
+  // then stays, since it may hold what the person typed after the question went.
+  const [askedIn, setAskedIn] = useState<string | null>(null);
+  const asked = question !== undefined || askedIn === selected ? selected : null;
+  if (asked !== askedIn) {
+    setAskedIn(asked);
+  }
   const selectedTask = list?.tasks.find((t) => t.id === selected);
   const lost = listFailed;
+  const noticed = conversation?.card === undefined && !asking && !lost ? conversation?.notice : undefined;
+  // With nothing to show, the conversation gets no card at all rather than an
+  // empty one: it keeps the reading position by whether there is one. Once the
+  // session has asked a question, its slot counts as one, empty or not.
+  const carded = conversation?.card !== undefined || asked !== null || noticed !== undefined;
   const shownWarnings = warned.find((w) => w.id === (selected ?? ""));
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
   const selectedGone = lost ? undefined : goneReason(selectedTask);
@@ -1006,37 +1057,39 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             removal={removal}
             presenceFailed={presenceFailed}
             card={
-              conversation?.card !== undefined ? (
-                <CardPlace key={conversation.card.id}>
-                  <PermissionCard
-                    taskId={selected}
-                    card={conversation.card}
-                    fetchFn={fetchFn}
-                    onRefused={onRefused}
-                    onAnswered={started}
-                  />
-                </CardPlace>
-              ) : (
-                conversation?.notice !== undefined && !lost && <HandOffNotice notice={conversation.notice} />
-              )
+              carded ? (
+                <>
+                  {/* First, so a question that comes or goes can't put Allow once under the pointer. */}
+                  {conversation?.card !== undefined && (
+                    <CardPlace key={conversation.card.id}>
+                      <PermissionCard
+                        taskId={selected}
+                        card={conversation.card}
+                        fetchFn={fetchFn}
+                        onRefused={onRefused}
+                        onAnswered={started}
+                      />
+                    </CardPlace>
+                  )}
+                  <QuestionSlot question={question} onAnswer={(id, reply) => replyTo(selected, id, reply)} />
+                  {noticed !== undefined && <HandOffNotice notice={noticed} />}
+                </>
+              ) : undefined
             }
             footer={
-              selectedMark === "gone" ? (
-                // A standing state, not news, so no role="alert".
-                <p className="cannot-message">{SESSION_GONE}</p>
-              ) : (
-                <MessageBox
-                  taskId={selected}
-                  fetchFn={fetchFn}
-                  onRefused={onRefused}
-                  mark={selectedMark}
-                  held={selectedTask?.held}
-                  lost={lost}
-                  blocked={selectedTask?.can_message === false ? (selectedTask.message_sentence ?? "") : null}
-                  onChanged={started}
-                  drafts={drafts}
-                />
-              )
+              <MessageBox
+                taskId={selected}
+                fetchFn={fetchFn}
+                onRefused={onRefused}
+                mark={selectedMark}
+                held={selectedMark === "gone" ? undefined : selectedTask?.held}
+                lost={lost}
+                blocked={selectedMark === "gone" ? SESSION_GONE : selectedTask?.can_message === false ? (selectedTask.message_sentence ?? "") : null}
+                gone={selectedMark === "gone"}
+                onChanged={started}
+                drafts={drafts}
+                waits={conversation?.card !== undefined ? "permission" : asking ? "question" : undefined}
+              />
             }
           />
         )}

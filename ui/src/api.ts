@@ -140,7 +140,9 @@ export async function getChanges(fetchFn: Fetch): Promise<Result<Changes>> {
 // window from that cursor to the record's end (a poll of the window the page
 // holds); with before, the window that ends at that cursor (Earlier
 // messages); with neither, the latest window. The cursors are the start of a
-// window bunki-core answered.
+// window bunki-core answered. A read with from is the open conversation's, and
+// its address says the page draws questions (questions=1): bunki-core holds a
+// session's question only for a page that does.
 export interface ConversationWindow {
   from?: string;
   before?: string;
@@ -149,7 +151,7 @@ export interface ConversationWindow {
 export function conversationPath(id: string, window: ConversationWindow = {}): string {
   const path = `/api/tasks/${encodeURIComponent(id)}/conversation`;
   if (window.from !== undefined) {
-    return `${path}?from=${encodeURIComponent(window.from)}`;
+    return `${path}?from=${encodeURIComponent(window.from)}&questions=1`;
   }
   if (window.before !== undefined) {
     return `${path}?before=${encodeURIComponent(window.before)}`;
@@ -994,25 +996,72 @@ export async function answerRequest(
 ): Promise<AnswerResult> {
   try {
     const body = answer === "allow" && shown !== undefined ? { answer, shown_sha256: await sha256Hex(shown) } : { answer };
-    const resp = await fetchFn(`/api/tasks/${encodeURIComponent(taskId)}/requests/${encodeURIComponent(requestId)}`, {
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
-      cache: "no-store",
-      body: JSON.stringify(body),
-    });
-    if (resp.status === 403) {
-      return { ok: false, reason: (await refusalReason(resp)) === "credential-refused" ? "credential" : "failed" };
-    }
-    if (resp.status === 404) {
-      return { ok: false, reason: "gone" };
-    }
-    if (resp.status === 409) {
-      const why = await refusalReason(resp);
-      return { ok: false, reason: why === "not_delivered" || why === "not_shown" ? why : "ended" };
-    }
-    const doc: unknown = resp.ok ? await resp.json() : null;
-    const applied = typeof doc === "object" && doc !== null ? (doc as { applied?: unknown }).applied : undefined;
-    return applied === true ? { ok: true } : { ok: false, reason: "failed" };
+    const r = await postAnswer(fetchFn, taskId, requestId, body);
+    return r === "applied" ? { ok: true } : { ok: false, reason: r === "not_chosen" ? "ended" : r };
+  } catch {
+    return { ok: false, reason: "failed" };
+  }
+}
+
+// postAnswer posts one answer to a request or a question the task's session
+// raised, and reads what came of it: "applied", or why not. A 409 with a
+// reason the page doesn't know reads "ended". It throws when the core can't be
+// reached or its answer isn't JSON.
+async function postAnswer(
+  fetchFn: Fetch,
+  taskId: string,
+  requestId: string,
+  body: object,
+): Promise<"applied" | "ended" | "not_delivered" | "not_shown" | "not_chosen" | "gone" | "credential" | "failed"> {
+  const resp = await fetchFn(`/api/tasks/${encodeURIComponent(taskId)}/requests/${encodeURIComponent(requestId)}`, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    cache: "no-store",
+    body: JSON.stringify(body),
+  });
+  if (resp.status === 403) {
+    return (await refusalReason(resp)) === "credential-refused" ? "credential" : "failed";
+  }
+  if (resp.status === 404) {
+    return "gone";
+  }
+  if (resp.status === 409) {
+    const why = await refusalReason(resp);
+    return why === "not_delivered" || why === "not_shown" || why === "not_chosen" ? why : "ended";
+  }
+  const doc: unknown = resp.ok ? await resp.json() : null;
+  const applied = typeof doc === "object" && doc !== null ? (doc as { applied?: unknown }).applied : undefined;
+  return applied === true ? "applied" : "failed";
+}
+
+// QuestionPick is the person's answer to one question of a call: the question's place,
+// the places of the options picked, all from 0, and the text they typed, ""
+// for none. A question the person skipped has no pick.
+export interface QuestionPick {
+  question: number;
+  options: number[];
+  text: string;
+}
+
+// QuestionReply is what the person did with a question: answered it, or
+// closed it with no answer.
+export type QuestionReply = { picks: QuestionPick[] } | "dismiss";
+
+// QuestionResult is what came of a reply, as an AnswerResult is.
+// "not_chosen" means the core read no answer in the picks and the question
+// still waits.
+export type QuestionResult =
+  | { ok: true }
+  | { ok: false; reason: "ended" | "not_delivered" | "not_chosen" | "gone" | "credential" | "failed" };
+
+// answerQuestion posts the person's reply to the question questionId of the
+// task's session. Dismissing posts a deny, which closes the question and
+// carries no answer.
+export async function answerQuestion(fetchFn: Fetch, taskId: string, questionId: string, reply: QuestionReply): Promise<QuestionResult> {
+  try {
+    const body = reply === "dismiss" ? { answer: "deny" } : { answer: "choose", picks: reply.picks };
+    const r = await postAnswer(fetchFn, taskId, questionId, body);
+    return r === "applied" ? { ok: true } : { ok: false, reason: r === "not_shown" ? "ended" : r };
   } catch {
     return { ok: false, reason: "failed" };
   }

@@ -27,11 +27,11 @@ interface Props {
   wait?: SessionWait | undefined;
   conversation: ConversationDoc | null;
   state: ConversationState;
-  // card is the permission request the task waits on, or the hand-off
-  // notice of a wait the page can't answer, shown between the conversation
-  // and the controls.
+  // card is what the task waits on: its permission request, its question, or
+  // the hand-off notice of a wait the page can't answer. It shows under the
+  // footer, so it can't push the message box as it comes and goes.
   card?: ReactNode;
-  // footer holds the controls under the conversation.
+  // footer holds the message box, shown above the card and the items.
   footer?: ReactNode;
   // steps is the task's workflow step, shown under the header; none shows
   // nothing.
@@ -609,11 +609,12 @@ export function unknownCommandLine(item: Item): string {
   return `This session didn't run ${item.text ?? ""}: its workspace doesn't have that command, so nothing ran. Start the request again as a plain request, or in a workspace that enables the skill.`;
 }
 
-// permissionLine says how a permission request bunki held ended, with its
-// tool and the card's text.
+// permissionLine says how a permission request or a question bunki held
+// ended, with its tool and the shortened text.
 export function permissionLine(item: Item): string {
   const tool = item.tool ?? "";
   const text = item.text ?? "";
+  const asked = tool === "AskUserQuestion";
   switch (item.outcome) {
     case "allowed":
       return `Allowed ${tool}: ${text}`;
@@ -621,8 +622,29 @@ export function permissionLine(item: Item): string {
       return `Denied ${tool}: ${text}`;
     case "declined":
       return `${tool} request declined by your message: ${text}`;
+    case "answered":
+      return `You answered the question: ${text}`;
+    case "dismissed":
+      return `You closed the question without an answer: ${text}`;
+    case "withdrawn":
+      return `The session took back its ${asked ? "question" : `${tool} request`}: ${text}`;
+    case "refused": {
+      const why = new Map([
+        ["not_open", "nobody had this conversation open"],
+        ["left", "you left this conversation"],
+        ["no_answer", "nobody answered in time"],
+        ["interrupted", "the session was interrupted"],
+        ["stopped", "the session was stopped or ended"],
+        ["bunki_closed", "bunki closed"],
+        ["exited", "the session's process exited"],
+        ["cannot_show", "bunki couldn't show it"],
+      ]).get(item.reason ?? "");
+      return `bunki refused the ${asked ? "question" : `${tool} request`}${why === undefined ? "" : ` because ${why}`}: ${text}`;
+    }
+    case "ended_in_session":
+      return `${asked ? "Question ended" : `${tool} request answered or ended`} in the session: ${text}`;
     default:
-      return `${tool} request answered or ended in the session: ${text}`;
+      return `${asked ? "Question" : `${tool} request`} ended: ${text}`;
   }
 }
 

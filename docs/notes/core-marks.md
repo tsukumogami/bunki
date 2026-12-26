@@ -41,7 +41,8 @@ reason `session-gone` in every mode, hold included, without running niwa;
 the held loop hands a waiting message for it back as `returned` with that
 reason, also without niwa; its held message is listed under
 `held_elsewhere`, not on its entry (with two, one is under `held_beside`); and its conversation shows the
-`cannot-message` paragraph where the message box would be. A record whose `status` is `waiting`
+`cannot-message` paragraph where the message box would be, or, when the box
+holds typed words, that sentence with the words still there to copy. A record whose `status` is `waiting`
 gives `waiting`, and the entry's `wait` names its kind from `waitingFor`:
 `permission prompt` is `permission`, `input needed` is `question`, and any
 other string, an object or none is `dialog` (a number or a list is
