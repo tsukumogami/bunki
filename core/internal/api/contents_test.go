@@ -265,6 +265,34 @@ func TestAFailedContentReadIsTriedAgainAfterFiveMinutes(t *testing.T) {
 	r.want(askOne, pagedata.ContentRead, 3)
 }
 
+// A second look that fails is a failed read like any other, also for an older
+// ask that said it had none: it's tried again five minutes later, and what that
+// finds is final, with no further second look.
+func TestAFailedSecondLookIsTriedAgain(t *testing.T) {
+	r := newContentsRig(t, &contentKoto{answers: []any{saysNothing, errors.New("cut"), saysNothing}})
+	r.second = 200 * time.Millisecond
+	list := askList{ids: []string{askOne}, age: time.Hour}
+	r.hears(treeA, list)
+	r.settled()
+	r.want(askOne, pagedata.ContentNone, 1)
+	eventually(t, "the second look", func() bool { return r.koto.ran(askOne) == 2 })
+	r.settled()
+	r.pass(ContentRetry - time.Second)
+	r.hears(treeA, list)
+	r.settled()
+	r.want(askOne, pagedata.ContentUnreadable, 2)
+
+	r.pass(time.Second)
+	r.hears(treeA, list)
+	r.settled()
+	r.want(askOne, pagedata.ContentNone, 3)
+	r.pass(2 * ContentRetry)
+	r.hears(treeA, list)
+	time.Sleep(2 * r.second)
+	r.settled()
+	r.want(askOne, pagedata.ContentNone, 3)
+}
+
 // Many asks are read one after another, and no answer waits for them.
 func TestContentsAreReadOneAtATime(t *testing.T) {
 	koto := &contentKoto{answers: []any{saysSomething}, hold: make(chan struct{})}
