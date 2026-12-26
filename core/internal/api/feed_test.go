@@ -790,7 +790,30 @@ func big(mark string) store.Talk {
 	return t
 }
 
+// bigWrites returns what waits until a feed is about to write a line with a big
+// conversation. It's called before any feed is opened.
+func (f *feeding) bigWrites() (wait func()) {
+	encode, begun := f.srv.feeds.encode, make(chan struct{})
+	begin := sync.OnceFunc(func() { close(begun) })
+	f.srv.feeds.encode = func(l store.Line) ([]byte, error) {
+		b, err := encode(l)
+		if len(b) > 256*64<<10 {
+			begin()
+		}
+		return b, err
+	}
+	return func() {
+		f.t.Helper()
+		select {
+		case <-begun:
+		case <-time.After(20 * time.Second):
+			f.t.Fatal("waited 20 seconds for a big line")
+		}
+	}
+}
+
 // halfRead opens a feed whose page has read the answer's head and nothing since.
+// No feed may be on its way out: the new one is known by there being one more.
 func (f *feeding) halfRead(windows string) net.Conn {
 	f.t.Helper()
 	conn, err := net.Dial("tcp", strings.TrimPrefix(f.origin, "http://"))
@@ -816,27 +839,38 @@ func TestStalledReader(t *testing.T) {
 	if got := newFeeds().stall; got != 5*time.Second {
 		t.Errorf("a reader is given %s, want 5 seconds", got)
 	}
+
+	// Here the reader that stopped is given an hour, so whatever it held up
+	// would never come.
 	f := quiet(t)
-	log.SetOutput(f.logged)
-	defer log.SetOutput(os.Stderr)
-	const stall = 2 * time.Second
-	f.srv.feeds.stall = stall
+	f.srv.feeds.stall = time.Hour
+	writing := f.bigWrites()
 	f.session("x", "/ws", "one")
 	other := f.feed(`[{"workspace":"/ws"}]`)
 	other.commit("the first commit")
 	f.halfRead(`[{"workspace":"/ws","open":"x"}]`)
-	began := time.Now()
 	f.commits(map[store.Key]store.Value{"talk/x": big("a")})
+	writing()
 	for i := range 5 {
 		f.session("x", "/ws", fmt.Sprint(i))
 		other.commit("a change beside a reader that stopped")
 		other.interest(`[{"workspace":"/ws"}]`)
 	}
 	f.feed("[]").close()
-	if took := time.Since(began); took > stall {
-		t.Errorf("beside a reader that stopped, five changes and a new feed took %s", took)
-	}
-	f.until("the stalled feed and the new one to end", func() bool { return f.open() == 1 })
+	f.until("the new feed to end and the stalled one to stay", func() bool { return f.open() == 2 })
+
+	f = quiet(t)
+	log.SetOutput(f.logged)
+	defer log.SetOutput(os.Stderr)
+	const stall = 2 * time.Second
+	f.srv.feeds.stall = stall
+	f.session("x", "/ws", "one")
+	other = f.feed(`[{"workspace":"/ws"}]`)
+	other.commit("the first commit")
+	f.halfRead(`[{"workspace":"/ws","open":"x"}]`)
+	began := time.Now()
+	f.commits(map[store.Key]store.Value{"talk/x": big("a")})
+	f.until("the stalled feed to end", func() bool { return f.open() == 1 })
 	if took := time.Since(began); took < stall {
 		t.Errorf("the stalled feed ended after %s, want it given %s", took, stall)
 	}
@@ -844,6 +878,7 @@ func TestStalledReader(t *testing.T) {
 		t.Errorf("a write that failed was logged: %q", logs)
 	}
 	other.close()
+	f.until("the other feed to end", func() bool { return f.open() == 0 })
 
 	slow := f.halfRead(`[{"workspace":"/ws","open":"x"}]`)
 	_ = slow.SetReadDeadline(time.Now().Add(time.Minute))
@@ -889,6 +924,7 @@ func TestStopWithAHungLook(t *testing.T) {
 	go func() { defer close(watching); srv.Watch(ctx) }()
 	<-looking
 
+	writing := f.bigWrites()
 	f.session("x", "/ws", "one")
 	reader := f.feed(`[{"workspace":"/ws"}]`)
 	f.halfRead(`[{"workspace":"/ws","open":"x"}]`)
@@ -908,9 +944,12 @@ func TestStopWithAHungLook(t *testing.T) {
 		}
 	}()
 	defer func() { close(halt); <-changing }()
-	reader.commit("the first commit")
-	// The stalled write has to have begun; the buffers it fills show nothing.
-	time.Sleep(300 * time.Millisecond)
+	// The stalled write has to have begun. The buffers it fills show nothing, but
+	// they're full by the time the other feed was told of a few changes.
+	writing()
+	for range 10 {
+		reader.commit("a change beside a reader that stopped")
+	}
 
 	began := time.Now()
 	stopWatch()
@@ -963,6 +1002,7 @@ func TestFeedFails(t *testing.T) {
 			switch how {
 			case "a write that fails":
 				s.close()
+				f.until("the first feed to end", func() bool { return f.open() == 0 })
 				conn := f.halfRead(`[{"workspace":"/x","open":"d1"}]`)
 				_ = conn.(*net.TCPConn).SetLinger(0)
 				_ = conn.Close()
