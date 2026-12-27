@@ -2,6 +2,7 @@ package watch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
@@ -917,5 +919,49 @@ func TestListingPanics(t *testing.T) {
 	c.cfg.List = list
 	if l := c.List(context.Background()); l.Result.Unread {
 		t.Errorf("the listing after one that panicked gave %+v", l.Result)
+	}
+}
+
+// A workspace named through a link keeps its sessions while the link can't be
+// followed, and is out of date meanwhile, whether niwa still lists it or not.
+func TestNamedLinkOutOfReach(t *testing.T) {
+	root, link := workspace(t), filepath.Join(t.TempDir(), "link")
+	leads := func(to string) {
+		t.Helper()
+		if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	leads(root)
+	c := newClocked(t, listed(root+":a", root+":b", "/other:c"), link)
+	c.Folders = spelling.New()
+	c.List(context.Background())
+	c.wantSessions("with the link followed", "d-a", "d-b")
+	if stale := c.listEntry().StaleWorkspaces; len(stale) != 0 {
+		t.Fatalf("with the link followed, out of date are %+v", stale)
+	}
+	// A link to itself can't be followed.
+	leads(link)
+	for _, answer := range []tasks.SourceResult{listed(root+":a", root+":b", "/other:c"), listed("/other:c")} {
+		c.niwa.set(func() { c.niwa.result = answer })
+		c.List(context.Background())
+		c.wantSessions("with the link out of reach", "d-a", "d-b")
+		stale := c.listEntry().StaleWorkspaces
+		if len(stale) != 1 || stale[0].Root != root {
+			t.Errorf("with the link out of reach, out of date are %+v, want %s", stale, root)
+		}
+		if _, found := c.ForAct(context.Background(), "d-a"); found != Listed {
+			t.Errorf("an act on a session known before finds it %v, want listed", found)
+		}
+	}
+	leads(root)
+	c.niwa.set(func() { c.niwa.result = listed(root+":a", "/other:c") })
+	c.List(context.Background())
+	c.wantSessions("with the link followed again", "d-a")
+	if stale := c.listEntry().StaleWorkspaces; len(stale) != 0 {
+		t.Errorf("with the link followed again, out of date are %+v", stale)
 	}
 }

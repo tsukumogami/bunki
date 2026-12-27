@@ -160,7 +160,7 @@ func (k *known) workspaces() []tasks.Workspace {
 	var out []tasks.Workspace
 	if k.result.Mode == tasks.ModeRecords {
 		for _, r := range k.within.Usable {
-			out = append(out, tasks.Workspace{Root: r.Path, State: tasks.WorkspaceOK})
+			out = append(out, tasks.Workspace{Root: r.Resolved, State: tasks.WorkspaceOK})
 		}
 		return out
 	}
@@ -183,7 +183,7 @@ func (k *known) absent(root string) bool {
 
 // readList is the listing's read.
 func (l *Loop) readList(ctx context.Context) (Listing, string) {
-	got := Listing{Roots: tasks.ResolveRoots(l.cfg.Roots)}
+	got := Listing{Roots: tasks.ResolveRoots(l.cfg.Roots, l.Folders)}
 	got.Result = l.cfg.List(ctx, got.Roots)
 	got.Roots = got.Roots.Counting(got.Result.Workspaces)
 	if !got.Result.Unread {
@@ -285,6 +285,11 @@ func (l *Loop) withUnread(got Listing) (tasks.SourceResult, map[string]bool) {
 	for _, w := range result.Workspaces {
 		if w.Unread() {
 			note(w.Root, "niwa couldn't read this workspace: "+w.State)
+		}
+	}
+	for _, r := range got.Roots.Usable {
+		if r.Unread != "" {
+			note(r.Resolved, r.Unread)
 		}
 	}
 	k.unread = unread

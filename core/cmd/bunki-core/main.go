@@ -61,6 +61,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
 	"github.com/tsukumogami/bunki/core/internal/presence"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
 	"github.com/tsukumogami/bunki/core/internal/tasks/records"
@@ -196,7 +197,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 	defer data.Close()
 
-	niwa := niwarun.Runner{SearchPath: env.SearchPath}
+	niwa := niwarun.Runner{SearchPath: env.SearchPath, Folders: spelling.New()}
 	// The plugin every task bunki starts carries, and the socket its hook
 	// dials. Either failing leaves requests standing in each task's own
 	// terminal, which the task list says; bunki-core runs on, and starts
@@ -235,6 +236,19 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		versions.Wait()
 	}()
 	versions.Read()
+
+	// A window may have been saved under another spelling of its workspace's
+	// folder than bunki goes by, and only this list tells which workspace that
+	// is, so niwa is asked for it before the page is offered (api.index).
+	named := make(chan struct{})
+	go func() {
+		defer close(named)
+		_, _ = niwa.Workspaces(ctx)
+	}()
+	defer func() {
+		cancelRun()
+		<-named
+	}()
 
 	// Held messages are read before the page is offered: a file left in
 	// sending by a crash is handed back, and one bunki can't read is left
@@ -515,10 +529,11 @@ func holdRequests(server *api.Server, marker *marks.Marker, requests *permreq.Ta
 // the loop share that one Marker, so a mark is worked out the same way for
 // both.
 func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api.VersionReader, store *held.Store) (*api.Server, *held.Deliverer, *marks.Marker) {
-	src := listing.Source{Run: niwa.Sessions, Fallback: records.Source{}}
+	src := listing.Source{Run: niwa.Sessions, Fallback: records.Source{}, Folders: niwa.Folders}
 	conv := transcript.NewSource()
 	marker := marks.New(conv)
 	srv := api.New(g, roots, src, conv, niwa, ui.Page())
+	srv.SetFolders(niwa.Folders)
 	srv.SetMarks(marker)
 	srv.SetStatus(watch.Status{
 		HomeErr:    conv.HomeErr,

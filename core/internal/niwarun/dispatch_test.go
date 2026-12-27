@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 )
 
 // recordingNiwa writes a niwa that records its arguments one per line to
@@ -197,6 +199,45 @@ func TestWorkspacesKeepsOKRowsOncePerFolder(t *testing.T) {
 	want := []Workspace{{Name: "a", Root: real}, {Name: "f", Root: other}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Workspaces = %+v, want %+v", got, want)
+	}
+}
+
+// A workspace registered through a link is given as the folder the link leads
+// to, which is how niwa names it in its session list. One that isn't ok isn't
+// given, but its spelling is known.
+func TestWorkspacesGoByTheResolvedFolder(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	spelled := map[string]string{}
+	for _, name := range []string{"ok", "aside"} {
+		folder, link := filepath.Join(dir, name), filepath.Join(dir, name+"-link")
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(folder, link); err != nil {
+			t.Fatal(err)
+		}
+		spelled[link] = folder
+	}
+	okLink, asideLink := filepath.Join(dir, "ok-link"), filepath.Join(dir, "aside-link")
+	doc := `{"schema":"niwa.workspace.list/v1","workspaces":[
+		{"name":"a","root":"` + okLink + `","state":"ok"},
+		{"name":"b","root":"` + spelled[okLink] + `","state":"ok"},
+		{"name":"c","root":"` + asideLink + `","state":"mid-refresh"}]}`
+	r := Runner{SearchPath: []string{recordingNiwa(t, doc, 0), "/bin", "/usr/bin"}, Folders: spelling.New()}
+	got, err := r.Workspaces(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Workspace{{Name: "a", Root: spelled[okLink]}}; !slices.Equal(got, want) {
+		t.Errorf("Workspaces = %+v, want %+v", got, want)
+	}
+	for link, folder := range spelled {
+		if at, ok := r.Folders.Workspace(context.Background(), link); at != folder || !ok {
+			t.Errorf("niwa's %s is known as %q, %v, want %s", link, at, ok, folder)
+		}
 	}
 }
 

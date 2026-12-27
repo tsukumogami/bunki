@@ -295,6 +295,50 @@ until every listed root's lineage has answered once (`settled` in
 `arrange`) and every top session has had a needs answer, so the first
 count drawn is the one those reads leave.
 
+## One spelling for a workspace's folder
+
+niwa names a workspace's folder in two ways: `workspace list` gives it as it was
+registered, with any symbolic link in it, and `sessions` gives it with links
+resolved. The page compares folders as plain text, so bunki-core names every
+workspace by its resolved folder, and nothing else reaches the page. The page has
+no rule for this and shouldn't get one.
+
+`core/internal/spelling` does it. One `Settler` is made in `main.go` and shared by
+everything that reads a folder from niwa or the command line:
+`niwarun.Workspaces`, which also gives two spellings of one folder as one
+workspace, the session list (`tasks/listing`), and `--workspace-root`
+(`tasks.ResolveRoots`). A new place that reads a workspace's folder settles it
+too.
+
+- A look at the disk can hang, as when macOS asks about a removable volume. A
+  caller waits 2 seconds at most (`spelling.Wait`) for all its paths together, then gets
+  the folder remembered. A path has one look at a time, so a hung disk holds one
+  goroutine and an older answer can't replace a newer one.
+- `Settler` remembers where each spelling led. When a link can't be followed for a
+  while, the workspace keeps its folder: a `--workspace-root` like that is
+  still named, its sessions stay, and it's in the list's out-of-date ones, as a
+  workspace niwa can't read is.
+- Nothing is remembered over a restart. When bunki-core starts while the link can't
+  be followed, it doesn't know the folder, so it lists no session under that
+  `--workspace-root` and reports the root as a problem. The window says the
+  workspace can't be read, not that nothing is there.
+- A window saved under another spelling is sent on: `GET /` with such a `workspace`
+  answers 307 to the same address with the folder in its place
+  (`core-guards.md`). bunki-core reads niwa's workspace list once at its start for
+  this, since a window's address is loaded before anything asks for that list.
+- The app's record keeps the last pick (`default`) under the old spelling until the
+  next pick, and is sent on each time.
+- niwa runs in the resolved folder for a start, and in it for `lineage`. It finds
+  the workspace from its working directory, so either spelling works there.
+
+Letter case isn't covered. On a Mac's disk, which ignores case, a workspace
+registered as `/Users/me/Work` in a folder stored as `work` has the same fault:
+niwa's session list gives the case the disk stores, and its workspace list the
+case it was registered with. The system call niwa asks for the stored case needs
+`unsafe`, which `.golangci.yml` keeps out of here. Reading the parent folder's
+entries and comparing each with `os.SameFile` would give it without that.
+Until then, registering the workspace again under the stored case is the way out.
+
 ## How often niwa lists sessions
 
 Every listing and lineage read is run by `core/internal/watch`: one `Loop`,
@@ -454,8 +498,7 @@ neither runs `niwa workspace list`; a start and the new-session form still do.
 Before the first listing there are none. A presence word is refused then, and the
 page says it again; the default folder waits for that listing (`FirstEnded`),
 since the form asks for it once, and is the home folder when the listing fails.
-niwa lists sessions by resolved root, so for a workspace registered through a
-symlink the default is the folder the link leads to. A workspace made a moment
+A workspace made a moment
 ago counts once the listing its make's end sets off is in. A folder that's gone
 since the last listing isn't offered, nor one that doesn't answer a look within 2
 seconds (`parentWait`).

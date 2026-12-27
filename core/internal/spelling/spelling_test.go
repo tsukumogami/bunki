@@ -1,0 +1,197 @@
+package spelling
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+)
+
+// linked makes a folder and a link to it, below a folder of their own, and
+// returns the link, the folder with every link in it resolved, and that folder
+// above the link.
+func linked(t *testing.T) (link, folder, above string) {
+	t.Helper()
+	dir := t.TempDir()
+	above = filepath.Join(dir, "above")
+	folder = filepath.Join(dir, "folder")
+	for _, d := range []string{above, folder} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link = filepath.Join(above, "link")
+	if err := os.Symlink(folder, link); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return link, folder, above
+}
+
+// shut keeps anything from looking into dir until the test ends.
+func shut(t *testing.T, dir string) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root can search any folder")
+	}
+	if err := os.Chmod(dir, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+}
+
+func TestEverySpellingSettlesOnTheFolder(t *testing.T) {
+	link, folder, _ := linked(t)
+	for i, got := range New().All([]string{link, link + "/", folder, folder + "/."}) {
+		if got != (Settled{Folder: folder, Known: true}) {
+			t.Errorf("spelling %d settles on %+v, want %s", i, got, folder)
+		}
+	}
+}
+
+// While a link can't be followed, it stands for the folder it led to, and so
+// does the way niwa spells it then: with the folders above it resolved.
+func TestALinkThatCantBeFollowed(t *testing.T) {
+	link, folder, above := linked(t)
+	resolvedAbove, err := filepath.EvalSymlinks(above)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "other")
+	if err := os.Symlink(above, other); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	s.One(link)
+	s.One(filepath.Join(other, "link"))
+	shut(t, above)
+	for _, path := range []string{link, filepath.Join(other, "link"), filepath.Join(resolvedAbove, "link")} {
+		got := s.One(path)
+		if got.Folder != folder || !got.Known || got.Err == nil {
+			t.Errorf("%s settles on %+v, want %s, known, with an error", path, got, folder)
+		}
+	}
+	want := filepath.Join(resolvedAbove, "link")
+	if got := New().One(link); got.Folder != want || got.Known || got.Err == nil {
+		t.Errorf("a link never followed settles on %+v, want %s, not known, with an error", got, want)
+	}
+}
+
+// A disk that hangs holds its caller for the wait and no longer, and holds one
+// look, however often it's asked. The answer that comes late is still taken, and
+// none sent before it can come after it.
+func TestADiskThatHangs(t *testing.T) {
+	s := New()
+	s.wait = 20 * time.Millisecond
+	sent := make(chan chan string, 10)
+	s.resolve = func(string) (string, error) {
+		answer := make(chan string)
+		sent <- answer
+		return <-answer, nil
+	}
+	first := make(chan Settled)
+	go func() { first <- s.One("/link") }()
+	(<-sent) <- "/old"
+	<-first
+
+	for range 3 {
+		if got := s.One("/link"); got != (Settled{Folder: "/old", Known: true, Err: ErrNoAnswer}) {
+			t.Fatalf("while the disk hangs, the link settles on %+v, want where it led before", got)
+		}
+	}
+	if got := s.One("/never"); got.Folder != "/never" || got.Known || !errors.Is(got.Err, ErrNoAnswer) {
+		t.Errorf("a path never followed settles on %+v, want the path itself", got)
+	}
+	hung := <-sent
+	<-sent // the look at /never
+	if n := len(sent); n != 0 {
+		t.Fatalf("%d more looks were sent at a disk that hangs, want none", n)
+	}
+	hung <- "/new"
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		s.mu.Lock()
+		folder := s.places["/link"].folder
+		s.mu.Unlock()
+		if folder == "/new" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the late answer wasn't taken: the link still leads to %s", folder)
+		}
+	}
+}
+
+// Of two readings of niwa's list, the one begun last says what niwa lists,
+// whichever ends last.
+func TestAnOlderReadingEndsLast(t *testing.T) {
+	link, folder, _ := linked(t)
+	s := New()
+	older, newer := s.Read(), s.Read()
+	newer.Listed([]string{link})
+	newer.End()
+	older.Listed([]string{"/gone"})
+	older.End()
+	if got, ok := s.Workspace(context.Background(), link); got != folder || !ok {
+		t.Errorf("the link leads to %q, %v, want %s: an older reading took the newer one's place", got, ok, folder)
+	}
+	if _, ok := s.Workspace(context.Background(), "/gone"); ok {
+		t.Error("a workspace only the older reading held is still listed")
+	}
+}
+
+// Workspace answers from niwa's list alone, waits for the first one, and looks
+// at nothing on disk.
+func TestWorkspace(t *testing.T) {
+	link, folder, _ := linked(t)
+	s := New()
+	if _, ok := s.Workspace(context.Background(), link); ok {
+		t.Error("a workspace is listed before niwa was asked")
+	}
+	failed, reading := s.Read(), s.Read()
+	type answer struct {
+		folder string
+		ok     bool
+	}
+	got := make(chan answer)
+	go func() {
+		folder, ok := s.Workspace(context.Background(), link)
+		got <- answer{folder, ok}
+	}()
+	failed.End()
+	select {
+	case a := <-got:
+		t.Fatalf("with a reading still under way the answer is %+v, want none yet", a)
+	case <-time.After(50 * time.Millisecond):
+	}
+	reading.Listed([]string{link})
+	reading.End()
+	if a := <-got; a != (answer{folder, true}) {
+		t.Errorf("after the first reading the answer is %+v, want %s", a, folder)
+	}
+
+	var looked []string
+	s.resolve = func(path string) (string, error) {
+		looked = append(looked, path)
+		return path, nil
+	}
+	if _, ok := s.Workspace(context.Background(), filepath.Dir(link)); ok {
+		t.Error("a folder niwa doesn't list counts as a workspace")
+	}
+	if !slices.Equal(looked, nil) {
+		t.Errorf("asking about a workspace looked at %q", looked)
+	}
+
+	waiting := New()
+	waiting.Read()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, ok := waiting.Workspace(ctx, link); ok {
+		t.Error("a request that ended was told of a workspace")
+	}
+}

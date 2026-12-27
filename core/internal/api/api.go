@@ -31,6 +31,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 	"github.com/tsukumogami/bunki/core/internal/steps"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -224,6 +225,10 @@ type Server struct {
 	// mu guards removing, the ids of the tasks a removal runs for now.
 	mu       sync.Mutex
 	removing map[string]bool
+
+	// folders settles the spelling of a workspace's folder; without it the
+	// page's address is taken as it is.
+	folders *spelling.Settler
 
 	// watch asks niwa which sessions there are and who started whom, for
 	// itself and for every request, and keeps the last answers. It puts what
@@ -633,7 +638,29 @@ func actResult(a niwarun.Answer) ActResult {
 	return res
 }
 
+// SetFolders gives the server what settles the spelling of a workspace's
+// folder, the one niwa's answers go through. Call it before Watch.
+func (s *Server) SetFolders(f *spelling.Settler) {
+	s.folders, s.watch.Folders = f, f
+}
+
+// index serves the page. An address that names a workspace by another spelling
+// than bunki goes by, as a window saved before bunki settled on one does, is
+// sent on to the same address with that spelling. The start code, after the
+// address's #, never reaches bunki-core, and the browser carries it along.
+// Anyone may ask for the page, so the path in the address is only compared with
+// what niwa lists: no file is looked at for it, and it leads nowhere else.
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if root, ok := niwarun.CleanRoot(q.Get("workspace")); ok && s.folders != nil {
+		if folder, ok := s.folders.Workspace(r.Context(), root); ok && folder != root {
+			q.Set("workspace", folder)
+			// Where a link leads can change, so the browser asks again.
+			w.Header().Set("Cache-Control", "no-store")
+			http.Redirect(w, r, "/?"+q.Encode(), http.StatusTemporaryRedirect)
+			return
+		}
+	}
 	http.ServeFileFS(w, r, s.page, "index.html")
 }
 

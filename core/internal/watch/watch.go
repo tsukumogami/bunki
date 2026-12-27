@@ -28,6 +28,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
@@ -101,6 +102,10 @@ type Loop struct {
 	// NiwaConfig is niwa's own configuration file, empty when its place isn't
 	// known. It's set before Run, and only the ticks read it.
 	NiwaConfig string
+
+	// Folders settles the spelling of Config.Roots. It's set before Run; nil
+	// remembers nowhere a root led before.
+	Folders *spelling.Settler
 
 	// Status is how the Loop marks sessions, nil for one that doesn't. It's
 	// set before Run.

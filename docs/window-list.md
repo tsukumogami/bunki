@@ -140,10 +140,12 @@ minimized too. No second copy starts.
 
 Pick which workspace a window shows. The next start opens on the workspaces whose windows were open
 when bunki quit, or on the last one picked when none was, and asks again when niwa no longer has
-one.
+one. A workspace registered through a symbolic link is one choice, named by the folder the link
+leads to, and a window saved under the link opens on it.
 
 - test: `desktop/test/installed.test.mjs` "the first start asks which workspace the window shows, and the next start opens on it without asking" b221f5b5f1db
 - test: `desktop/test/installed.test.mjs` "a window whose workspace niwa no longer lists opens on the chooser, saying so, and the record waits for a pick" 8c6bb3fc6dd4
+- test: `desktop/test/installed.test.mjs` "a window saved under a link to its workspace signs in, and opens on the folder with its sessions" d0b4c9da8ffe
 - test: `ui/test/window.test.tsx` "a window with no workspace shows the chooser, and a pick shows that workspace" ab466f561bec
 - test: `desktop/test/windows.test.mjs` "a start opens the open windows, else the default, else a chooser" c2f0d08099be
 - test: `desktop/test/windows.test.mjs` "a pick in a chooser sets the default; a load doesn't" e3f80deb3d5a
@@ -350,10 +352,12 @@ too.
 
 When niwa can't read the window's workspace for a while, the window stays on it and says why its
 sessions aren't listed. An open conversation and unsent text stay, and the sessions come back
-without a restart.
+without a restart. When bunki was started on a folder named through a symbolic link that can't be
+followed for a while, the sessions it knew stay in the list, marked out of date.
 
 - test: `ui/test/unread.test.tsx` "a window on a workspace in ${state} says so, ${first ? "from the first list" : "after a good list"}, and is right again without a restart" 70db24e3cec2
 - test: `ui/test/unread.test.tsx` "an open session keeps its conversation and unsent text while its workspace is in ${state}" 0815743edd8b
+- test: `core/internal/watch/listing_test.go` "TestNamedLinkOutOfReach" ec3a4afbbb07
 
 ## What waits on the person
 

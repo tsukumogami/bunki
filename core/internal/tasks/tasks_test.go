@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 )
 
 func at(s string) *time.Time {
@@ -442,7 +443,7 @@ func TestResolveRoots(t *testing.T) {
 	}
 	missing := filepath.Join(dir, "missing")
 
-	rs := ResolveRoots([]string{good + "/", link, missing, plain, "relative"})
+	rs := ResolveRoots([]string{good + "/", link, missing, plain, "relative"}, nil)
 	if !rs.Named {
 		t.Fatal("Named is false with roots named")
 	}
@@ -471,7 +472,59 @@ func TestResolveRoots(t *testing.T) {
 		}
 	}
 
-	if none := ResolveRoots(nil); none.Named || len(none.Usable) != 0 || len(none.Problems) != 0 {
+	if none := ResolveRoots(nil, nil); none.Named || len(none.Usable) != 0 || len(none.Problems) != 0 {
 		t.Fatalf("no roots named = %+v", none)
+	}
+}
+
+// A root whose link can't be followed any more still counts as the folder it
+// led to, and is a problem under that folder's name.
+func TestResolveRootsGoesOnByWhereALinkLed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can search any folder")
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, above := filepath.Join(dir, "ws"), filepath.Join(dir, "above")
+	for _, d := range []string{filepath.Join(folder, ".niwa"), above} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(above, "link")
+	if err := os.Symlink(folder, link); err != nil {
+		t.Fatal(err)
+	}
+	f := spelling.New()
+	if rs := ResolveRoots([]string{link}, f); len(rs.Problems) != 0 || !rs.Includes(folder) {
+		t.Fatalf("before, the roots are %+v", rs)
+	}
+	if err := os.Chmod(above, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(above, 0o700) })
+
+	rs := ResolveRoots([]string{link}, f)
+	if !rs.Includes(folder) || len(rs.Usable) != 1 || rs.Usable[0].Unread == "" {
+		t.Errorf("with the link out of reach the roots are %+v, want the folder among them, unread", rs)
+	}
+	if len(rs.Problems) != 1 || rs.Problems[0].Subject != folder || !rs.Problems[0].Workspace {
+		t.Errorf("problems = %+v, want one naming %s", rs.Problems, folder)
+	}
+	unread := rs.Counting([]Workspace{{Root: folder, State: WorkspaceRootUnreadable}})
+	if len(unread.Problems) != 0 || !unread.Includes(folder) {
+		t.Errorf("with niwa's own word for it the roots are %+v, want bunki's problem gone", unread)
+	}
+
+	for _, named := range [][]string{{link, folder}, {folder, link}} {
+		rs = ResolveRoots(named, f)
+		if len(rs.Usable) != 1 || rs.Usable[0].Unread != "" || len(rs.Problems) != 0 {
+			t.Errorf("named by the folder too, the roots are %+v, want it once and read", rs)
+		}
+	}
+	if rs = ResolveRoots([]string{link}, spelling.New()); rs.Includes(folder) || len(rs.Problems) != 1 {
+		t.Errorf("a link never followed gives %+v, want only a problem", rs)
 	}
 }

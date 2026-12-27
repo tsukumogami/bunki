@@ -2991,6 +2991,31 @@ function readWindowRecord(home) {
   return JSON.parse(readFileSync(join(home, ".config", "bunki", "windows.json"), "utf8"));
 }
 
+test("a window saved under a link to its workspace signs in, and opens on the folder with its sessions", async (t) => {
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", windowRecord: null });
+  // niwa lists the workspace by the link it was registered through, and its
+  // session by the folder the link leads to.
+  const link = join(work, "link");
+  symlinkSync(layout.Workspace, link);
+  const workspaces = join(layout.NiwaDir, "workspace.stdout.txt");
+  const list = JSON.parse(readFileSync(workspaces, "utf8"));
+  assert.deepEqual(list.workspaces.map((w) => w.root), [layout.Workspace], "the fixture's workspaces changed");
+  list.workspaces[0].root = link;
+  writeFileSync(workspaces, JSON.stringify(list));
+  mkdirSync(join(home, ".config", "bunki"), { recursive: true, mode: 0o700 });
+  writeFileSync(join(home, ".config", "bunki", "windows.json"), JSON.stringify({ version: 1, default: link, open: [link] }), { mode: 0o600 });
+
+  // The home is fresh, so the window lists sessions only if the start code
+  // came through the redirect.
+  const { app, exited } = await launch(t, env);
+  const win = await pageOn(app, layout.Workspace);
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await win.locator(".main .chooser").count(), 0, "the window asks for a workspace");
+  assert.equal(new URL(win.url()).hash, "", "the start code is still in the address");
+  await closeAndCheckGone(t, app, exited);
+  assert.deepEqual(readWindowRecord(home).open, [layout.Workspace], "the record keeps the window under the link");
+});
+
 test("the first start asks which workspace the window shows, and the next start opens on it without asking", async (t) => {
   const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", windowRecord: null });
   const other = addOtherWorkspace(work, layout);
