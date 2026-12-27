@@ -281,7 +281,9 @@ func testStopSigns(t *testing.T) {
 	c.passes(10 * time.Second)
 	c.wantMark("while its record is half written", "d-a", pagedata.MarkUnknown)
 	c.wantRuns("while its record is half written", 2, 1)
-	c.says(1, "s-a", idleRecord)
+	// A question shows at once, while an idle session goes on as working for a few
+	// seconds, which would show the stop without the mark from before.
+	c.says(1, "s-a", questionRecord)
 	c.passes(5 * time.Second)
 	if at := c.held("d-a").Activity.At; at == nil || !at.Equal(used) {
 		t.Errorf("5 seconds after it stopped, it was last used at %v, want %v", at, used)
@@ -289,10 +291,14 @@ func testStopSigns(t *testing.T) {
 	c.passes(10 * time.Minute)
 	c.wantRuns("once the one with a mode stopped", 3, 1)
 
+	c.says(1, "s-a", idleRecord)
+	c.passes(time.Minute)
+	c.wantMark("once it's idle", "d-a", pagedata.MarkYourTurn)
+	c.wantRuns("once it went on for a few seconds and stopped", 4, 1)
 	c.says(1, "s-a", questionRecord)
 	c.passes(time.Minute)
-	c.wantMark("once it asks", "d-a", pagedata.MarkWaiting)
-	c.wantRuns("from one stop to another", 3, 1)
+	c.wantMark("once it asks again", "d-a", pagedata.MarkWaiting)
+	c.wantRuns("from one stop to another", 4, 1)
 }
 
 // ends has the processes with these numbers end. The scripted niwa then counts their
