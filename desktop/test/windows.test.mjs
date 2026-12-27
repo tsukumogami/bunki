@@ -13,6 +13,7 @@ import {
   EMPTY_RECORD,
   fitPlace,
   moveTo,
+  NormalBox,
   onOpenedAgain,
   openingAt,
   OpenWindows,
@@ -26,6 +27,7 @@ import {
   watchPlace,
   windowAddress,
   workspaceOf,
+  ZOOM_CHANGE_MS,
 } from "../src/shared/windows.ts";
 import { ownWindowAddress } from "../src/main/navigation.ts";
 import { TOP_BAR_COLOURS, TOP_BAR_HEIGHT, titleBarOverlay } from "../src/shared/titlebar.ts";
@@ -217,7 +219,7 @@ test("a place is taken half a second after the last change, and at once on close
   const win = new EventEmitter();
   let taken = 0;
   watchPlace(win, () => taken++);
-  for (const event of ["move", "resize", "maximize", "unmaximize"]) {
+  for (const event of ["move", "resize", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) {
     taken = 0;
     win.emit(event);
     t.mock.timers.tick(499);
@@ -444,6 +446,241 @@ test("moving a window to its place leaves the kept place as it was, maximized or
       assert.deepEqual(w.placeOn("/a"), kept, "after the close");
     }
   }
+});
+
+/**
+ * A stand-in for a window on macOS: zooming and full screen go through boxes
+ * in between, during which the window says it's neither, and getNormalBounds
+ * gives the box it opened with from then on.
+ */
+class MacWindow extends EventEmitter {
+  zoomed = false;
+  fullScreen = false;
+  minimized = false;
+  constructor(box) {
+    super();
+    this.opened = this.box = box;
+  }
+  getNormalBounds() {
+    return this.zoomed || this.fullScreen || this.minimized ? this.opened : this.box;
+  }
+  isMaximized() {
+    return this.zoomed;
+  }
+  isMinimized() {
+    return this.minimized;
+  }
+  isFullScreen() {
+    return this.fullScreen;
+  }
+  to(box) {
+    this.box = box;
+    this.emit("resize");
+  }
+}
+
+const OPENED = { x: 0, y: -33, width: 1200, height: 800 };
+const RESIZED = { x: 110, y: 101, width: 820, height: 560 };
+const BETWEEN = { x: 60, y: 70, width: 930, height: 620 };
+const FULL = { x: 0, y: 0, width: 1024, height: 768 };
+
+/** A macOS window as the app keeps it. kept is every place written, in order. */
+function macRun(t, start = OPENED, opened = start) {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const win = new MacWindow(opened);
+  const box = new NormalBox(win, start);
+  const kept = [];
+  watchPlace(win, (still) => {
+    const { maximized, ...rest } = readPlace(win, kept.at(-1), true, box.read(still));
+    kept.push({ ...rest, maximized });
+  });
+  const wait = (ms) => {
+    // In small steps: within one tick, every timer reads the time at its end.
+    for (let left = ms; left > 0; left -= 50) {
+      t.mock.timers.tick(Math.min(50, left));
+    }
+  };
+  return { win, box, kept, wait };
+}
+
+/** The changes a person makes, each with the state it ends in and its event. pause is how long the window stands still halfway. */
+const CHANGES = {
+  zoom: { state: "zoomed", starts: "maximize", ends: "unmaximize" },
+  "full screen": { state: "fullScreen", starts: "enter-full-screen", ends: "leave-full-screen" },
+};
+function grow({ win, wait }, { state, starts }, pause) {
+  win.to(BETWEEN);
+  wait(pause);
+  win.to(FULL);
+  wait(pause);
+  win[state] = true;
+  win.emit(starts);
+}
+
+for (const [name, change] of Object.entries(CHANGES)) {
+  for (const pause of [50, PLACE_SETTLE_MS + 100]) {
+    test(`on macOS the box from before ${name} is kept, with ${pause} ms between the boxes on the way`, (t) => {
+      const run = macRun(t);
+      const { win, kept, wait } = run;
+      win.to(RESIZED);
+      wait(5_000);
+      assert.deepEqual(kept.at(-1), { ...RESIZED, maximized: false });
+      const maximized = name === "zoom";
+      grow(run, change, pause);
+      wait(PLACE_SETTLE_MS);
+      assert.deepEqual(kept.at(-1), { ...RESIZED, maximized }, "once it's there");
+      wait(60_000);
+      win.emit("close");
+      assert.deepEqual(kept.at(-1), { ...RESIZED, maximized }, "at a quit");
+    });
+
+    test(`on macOS no box on the way back from ${name} is kept, with ${pause} ms between them`, (t) => {
+      const run = macRun(t);
+      const { win, kept, wait } = run;
+      win.to(RESIZED);
+      wait(5_000);
+      grow(run, change, 50);
+      wait(5_000);
+      kept.length = 0;
+      win[change.state] = false;
+      win.to(BETWEEN);
+      if (name === "full screen") {
+        // leave-full-screen comes once the window is back.
+        wait(pause);
+      } else {
+        wait(50);
+      }
+      const back = { ...RESIZED, x: 111 };
+      win.to(back);
+      win.emit(change.ends);
+      wait(PLACE_SETTLE_MS);
+      assert.deepEqual(kept.at(-1), { ...back, maximized: false });
+      assert.ok(kept.every(({ width }) => width === RESIZED.width), `kept on the way: ${JSON.stringify(kept)}`);
+      win.to(BETWEEN);
+      wait(PLACE_SETTLE_MS);
+      assert.deepEqual(kept.at(-1), { ...BETWEEN, maximized: false }, "a resize afterwards isn't kept");
+    });
+
+    test(`on macOS a quit on the way back from ${name} keeps the box it goes back to, after ${pause} ms`, (t) => {
+      const run = macRun(t);
+      const { win, kept, wait } = run;
+      win.to(RESIZED);
+      wait(5_000);
+      grow(run, change, 50);
+      wait(5_000);
+      win[change.state] = false;
+      win.to(BETWEEN);
+      wait(name === "zoom" ? 50 : pause);
+      win.emit("close");
+      assert.deepEqual(kept.at(-1), { ...RESIZED, maximized: false });
+    });
+  }
+
+  test(`on macOS a quit on the way back from ${name}, left as soon as it was reached, keeps the box from before`, (t) => {
+    const run = macRun(t);
+    const { win, kept, wait } = run;
+    win.to(RESIZED);
+    wait(5_000);
+    grow(run, change, 50);
+    wait(50);
+    win[change.state] = false;
+    if (name === "full screen") {
+      win.emit(change.ends);
+    }
+    win.to(BETWEEN);
+    win.emit("close");
+    assert.deepEqual(kept.at(-1), { ...RESIZED, maximized: false });
+  });
+
+  test(`on macOS a window that opens in ${name} keeps the saved box at every quit until it leaves`, (t) => {
+    // The box it opened with is the one cut to the display.
+    const { win, kept, wait } = macRun(t, RESIZED, OPENED);
+    win[change.state] = true;
+    win.emit(change.starts);
+    wait(5_000);
+    win.emit("close");
+    assert.equal(kept.length, 2);
+    for (const { x, y, width, height } of kept) {
+      assert.deepEqual({ x, y, width, height }, RESIZED);
+    }
+    t.mock.timers.reset();
+    const again = macRun(t, kept.at(-1), OPENED);
+    again.win[change.state] = true;
+    again.win.emit("close");
+    assert.equal(again.kept.at(-1).width, RESIZED.width);
+  });
+}
+
+test("on macOS a minimized window keeps the box it had, also one it got just before", (t) => {
+  const { win, kept, wait } = macRun(t);
+  win.to(RESIZED);
+  wait(PLACE_SETTLE_MS);
+  win.minimized = true;
+  win.emit("close");
+  assert.deepEqual(kept.at(-1), { ...RESIZED, maximized: false });
+});
+
+test("on macOS a window resized and minimized at once has its new box again once it's back from the Dock", (t) => {
+  const { win, kept, wait } = macRun(t);
+  win.to(RESIZED);
+  wait(100);
+  win.minimized = true;
+  wait(5_000);
+  assert.deepEqual(kept.at(-1), { ...OPENED, maximized: false });
+  win.minimized = false;
+  win.emit("close");
+  assert.deepEqual(kept.at(-1), { ...RESIZED, maximized: false });
+});
+
+test("on macOS a window minimized on its way back from a zoom keeps the box it goes back to", (t) => {
+  const run = macRun(t);
+  const { win, kept, wait } = run;
+  win.to(RESIZED);
+  wait(5_000);
+  grow(run, CHANGES.zoom, 50);
+  wait(5_000);
+  win.zoomed = false;
+  win.to(BETWEEN);
+  win.minimized = true;
+  wait(5_000);
+  win.minimized = false;
+  win.emit("close");
+  assert.deepEqual(kept.at(-1), { ...RESIZED, maximized: false });
+});
+
+test("on macOS a window zoomed before it's watched keeps the saved box at a quit during its first way back", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const win = new MacWindow(OPENED);
+  win.zoomed = true;
+  const box = new NormalBox(win, RESIZED);
+  win.zoomed = false;
+  win.to(BETWEEN);
+  assert.deepEqual(box.read(false), RESIZED);
+});
+
+test("on macOS a window the app puts at a zoomed place keeps that place's box", (t) => {
+  const { win, box, kept, wait } = macRun(t);
+  wait(5_000);
+  box.set(RESIZED);
+  win.to(FULL);
+  win.zoomed = true;
+  win.emit("maximize");
+  wait(PLACE_SETTLE_MS);
+  assert.deepEqual(kept.at(-1), { ...RESIZED, maximized: true });
+});
+
+test("on macOS a box read long before a zoom stands, however many were read since the window opened", (t) => {
+  const { win, kept, wait } = macRun(t);
+  assert.equal(ZOOM_CHANGE_MS, 1500);
+  for (let i = 0; i < 5; i++) {
+    win.to({ ...RESIZED, x: i });
+    wait(PLACE_SETTLE_MS);
+  }
+  wait(ZOOM_CHANGE_MS + 1);
+  win.zoomed = true;
+  win.emit("maximize");
+  win.emit("close");
+  assert.deepEqual(kept.at(-1), { ...RESIZED, x: 4, maximized: true });
 });
 
 test("a chooser takes the size alone where the system keeps places to itself, and a place on a gone display comes back on one", () => {

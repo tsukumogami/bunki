@@ -36,6 +36,7 @@ import {
   CLOSE_GRACE_MS,
   EMPTY_RECORD,
   moveTo,
+  NormalBox,
   onOpenedAgain,
   openingAt,
   OpenWindows,
@@ -342,15 +343,20 @@ function saveRecord(): void {
   }
 }
 
+// On macOS, each workspace window's unmaximized box, which Electron loses there.
+const normalBoxes = new WeakMap<BrowserWindow, NormalBox>();
+
 /**
- * Keeps win's place as its workspace's and writes the record. Once bunki-core
- * is gone every window shows the stopped-core page, whose place isn't kept.
+ * Keeps win's place as its workspace's and writes the record; still says that
+ * win has stopped changing. Once bunki-core is gone every window shows the
+ * stopped-core page, whose place isn't kept.
  */
-function takePlace(win: BrowserWindow): void {
+function takePlace(win: BrowserWindow, still = false): void {
+  const box = normalBoxes.get(win)?.read(still);
   if (windows === null || core === null) {
     return;
   }
-  windows.placed(win.id, readPlace(win, windows.placeOn(windows.rootOf(win.id) ?? null), givesPlaces()));
+  windows.placed(win.id, readPlace(win, windows.placeOn(windows.rootOf(win.id) ?? null), givesPlaces(), box));
   saveRecord();
 }
 
@@ -401,6 +407,7 @@ function openCoreWindow(address: string, origin: string): number | undefined {
         const place = tracked.arrives(id);
         // Without bunki-core the window shows the stopped-core page by now.
         if (place !== undefined && core !== null) {
+          normalBoxes.get(win)?.set(place);
           moveTo(win, openingAt(place, displayAreas(), givesPlaces()));
         }
       });
@@ -414,7 +421,10 @@ function openCoreWindow(address: string, origin: string): number | undefined {
   );
   const id = win.id;
   tracked.opened(id, root);
-  watchPlace(win, () => takePlace(win));
+  if (process.platform === "darwin") {
+    normalBoxes.set(win, new NormalBox(win, tracked.placeOn(root) ?? win.getNormalBounds()));
+  }
+  watchPlace(win, (still) => takePlace(win, still));
   win.on("closed", () => {
     tracked.closed(id, Date.now());
     notify?.closed(id);
