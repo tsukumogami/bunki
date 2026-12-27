@@ -512,7 +512,7 @@ func TestAnOlderLookDoesNotUndoAHeldMessage(t *testing.T) {
 		return own
 	}
 	var both sync.WaitGroup
-	both.Go(c.Loop.refresh)
+	both.Go(c.refresh)
 	<-entered
 	both.Go(func() {
 		c.MoveHeld("d-a", func() []*Message { c.keptAs(pagedata.HeldWaiting, "heron"); return []*Message{m} })
