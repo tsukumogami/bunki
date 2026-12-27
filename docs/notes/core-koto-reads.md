@@ -288,8 +288,9 @@ of a path only in koto's own form (`waits.Answer.Session`).
   presence loop therefore takes its leases through `Loop.Leases`, which compares
   koto's answer to a renewal with the mode the loop holds. When only that
   lease's end differs (`waits.Mode.Renews`), the answer takes the held one's
-  place and the file as it is then counts as seen. Anything else is left for the
-  next look to find, which is a sign.
+  place and the file as it is then counts as seen, so nothing is read. Anything else
+  is left for the next look to find, which is a sign. So is a renewal while a read of
+  the mode is under way, and that read is run again.
 - While the mode's read is failing the loop may hold no mode, so koto's answer
   is compared with its answer to the lease before (`kotoState.leased`). A renewal
   is no sign then either: it starts no tries over, and one that got no answer
@@ -343,7 +344,9 @@ of a path only in koto's own form (`waits.Answer.Session`).
 - What a window showed is kept 30 seconds after it left (`lingers`), so a reload
   asks nothing. Meanwhile signs are noted and no read is run.
 
-`core/internal/watch/koto_test.go` covers these on a clock the test moves, and
+`core/internal/watch/koto_test.go` covers these on a clock the test moves, with failed
+reads, renewals, the ends of leases and the turns reads take in the `koto_failures`,
+`koto_renewals`, `koto_lapses` and `koto_turns` test files beside it, and
 `core/internal/api/koto_slots_test.go` counts the reads that run at once, on a
 stand-in for koto, with the loop and the routes both asking.
 

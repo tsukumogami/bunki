@@ -126,7 +126,8 @@ is let go about 6 to 9 seconds after that, or a little sooner with a page open.
 bunki-core can also ask koto about a stopped session only when something says the
 answer may have changed: koto wrote one of its files on it, the session or one it
 waits for did something, a time it waits for came, a window came to show its
-workspace, you opened it, or bunki's own mark that you're there ran out. A question
+workspace, you opened it with an answer over a minute old, or bunki's own mark that
+you're there ran out. A question
 koto couldn't answer is asked again after 5, 10, 30 and 60 seconds, then every 5
 minutes until koto answers. For koto's files it looks at when they were last
 written, and opens none of them. While a window shows a workspace it also asks koto
