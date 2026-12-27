@@ -95,6 +95,7 @@ func TestActsDontWaitForAHangingListing(t *testing.T) {
 	srv := testServer(nil, src, &conversations{}, m)
 	r := &remover{answer: niwarun.Answer{Outcome: niwarun.Removed}}
 	srv.SetRemover(r)
+	srv.SetStarting(Starting{Version: niwarun.VersionReady})
 	st, err := held.Load(openData(t), func() ([]string, error) { return []string{"/ws"}, nil })
 	if err != nil {
 		t.Fatal(err)

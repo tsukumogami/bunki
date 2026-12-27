@@ -13,7 +13,10 @@ reusable release workflow, which refuses unless every job of `ci.yml` is
 green on the release commit (the `required-checks` list), then tags the
 commit `v<version>` with the notes as the tag's message and pushes the tag
 with the secret `RELEASE_PAT` (a tag pushed with github.token starts no
-workflow). bunki has no `.release/set-version.sh`: the version lives only in
+workflow). Which commit that is, the job `commit` settles once, first: the one
+the dispatch names, or else the branch's tip at that moment. Every later job
+takes it from there. The job also refuses a tag that isn't `v` and the version.
+bunki has no `.release/set-version.sh`: the version lives only in
 the tag, so the push carries no commit, which main's branch protection would
 refuse. Before that call, the job `readme-version` runs
 `scripts/check-readme-version.sh` on the commit being released with a
@@ -24,21 +27,133 @@ that version, and the pull request that brings a minor or major release's
 feature changes it. A patch release (patch above 0, no suffix) also passes
 when the README names the same major and minor version with a lower patch
 number and no suffix, so it needs no README change; a README naming a newer
-version never passes. `release-required-checks.yml` runs
+version never passes.
+
+The `release` job also needs `window-record`, which runs
+`scripts/check-window-record.sh` on the same commit with a read-only token. It
+reads `docs/window-hand-run.md`, the record of the last hand run, and refuses
+the release when:
+
+- there's no record, it can't be read, or a `hand:` line of
+  `docs/window-list.md` has no result or a failed one the owner hasn't waived
+  for this version;
+- the record lists no niwa command, or has a line among them that isn't one;
+- the record doesn't say, in the form the run writes, whether the run's own session
+  was removed;
+- the hand run was more than 7 days ago, or the record's time is more than five
+  minutes ahead, since such a record would pass for longer than 7 days;
+- it was made for an older minor version of bunki than this release;
+- it was made on an older minor version of Claude Code than the newest, or the
+  newest can't be read.
+
+A session the run couldn't remove stops nothing. The run removes it with niwa
+directly, so a refusal says nothing about bunki's own removal. The record and
+the check's output name the session, for a person to remove by hand. niwa's list
+shows that name with underscores for its hyphens and an ending of its own. The
+check also prints what the record adds about a session that was removed, such as
+that bunki's list still held it.
+
+A newer minor version of niwa, koto or shirabe than the record names, or one
+that can't be read, is a warning and holds nothing up. Patch versions never
+count, so a patch release passes on the record of its minor version while that
+record is 7 days old at most. The table at the top of the script, with the
+7 days beside it, is the one place to change which tools stop a release and how
+old a record may be. The five minutes stand just below, as `max_ahead_seconds`.
+
+When the `release` job fails, start a new dispatch. GitHub's "Re-run failed jobs"
+keeps the `window-record` result from before, so a record that has gone out of
+date since would still pass.
+
+When `window-record` itself refuses, merge a new record, or the owner's waiver for
+a failed step, and start a new dispatch. Re-running the job reads the same
+commit again, so it only helps when Claude Code's newest version couldn't be
+read.
+
+The preflight asks the same question first, on the releaser's machine and
+before a draft exists, about the commit being released, so a record nobody has
+merged doesn't count. To make a new record, a dispatched agent session runs
+`scripts/hand-run.sh <version>`, and the file it writes is merged. Keep what
+the run prints in a file outside the repository: when something fails, it says
+more than the record does. It can hold session ids, folders of the machine and
+niwa's own error text, so it's never committed.
+`.claude/shirabe-extensions/release.md` has what its exit statuses mean, how a
+waiver is written, how to run it in the background and which tools to update
+first. A run where nothing is in the way takes about four minutes. It takes 30 at
+most: up to five for its checks and bunki-core's build, then
+up to 25 from bunki-core's first start to its last stop, removing its session
+included. Up to 13 of those are a wait, when a program of the machine's own setup
+still uses the session's folder or the workspace's check before a removal keeps
+it. It stops itself at each limit; compiling the command itself comes
+first and has none. "The hand run" in [core-tests.md](core-tests.md) says how it
+works, and lists every command it can give niwa. A new command there, or a new
+option on one of them, needs its own go-ahead from the maintainer before it's
+used.
+
+The first release of a minor version needs a hand run of its own. Run
+`scripts/hand-run.sh <version>` with the new version on the code to be
+released, merge the record, then cut the release. Nothing in the source changes
+first, since the command is given the version. That also means the version in
+the record is what the caller said it was preparing, and nothing proves the
+code it ran on became that release. A pass prints the commit the record was
+made on beside the one being released. Compare them: they differ at least by
+the record's own pull request, which stops nothing.
+
+`release-required-checks.yml` runs
 `scripts/check-release-required-checks.sh` on any pull request that changes
-a workflow, `scripts/`, the README or the release extension, so a renamed
-`ci.yml` job can't silently refuse every release, and tests it, the preflight
-and the README's version check. The dispatch takes `dry-run: true` to check everything, the README's
-version included, and tag nothing.
+a workflow, `scripts/`, the README, the release extension, the window's list
+or its hand-run record, so a renamed `ci.yml` job can't silently refuse every
+release, and tests it, the preflight, the job that settles the commit, the
+README's version check, the record's, and the checks `release.yml` makes on a
+pushed tag. Those tests write records of their own:
+a record a pull request changes isn't checked there. The dispatch takes `dry-run: true` to check everything, the README's
+version and the hand-run record included, and tag nothing.
 
 ## The release workflow
 
 Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
 `.github/workflows/release.yml`; a prerelease tag, which the skill doesn't
-cut, is still pushed by hand, and needs the README to name that prerelease.
-Its `version` job, which every build job waits on, checks the tag's form and
-runs `scripts/check-readme-version.sh` on the tagged commit, so a README
-that doesn't cover the version builds nothing. Its `linux` and `macos` jobs build, check and
+cut, is still pushed by hand, and needs the README to name that prerelease:
+`prepare-release.yml` can't push it, since the shirabe workflow it calls takes
+only versions without a suffix.
+Its `version` job, which every other job waits on, checks the tag's form and
+then checks the tagged commit itself, for every tag:
+`scripts/check-readme-version.sh`, `scripts/check-ci-green.sh` and
+`scripts/check-window-record.sh`. A tag one of them refuses builds nothing and
+publishes nothing, and the step says what to do next. Whether a release was
+already cut from a later commit is something only `prepare-release.yml` asks.
+
+`check-ci-green.sh` takes the job names from `prepare-release.yml`'s
+`required-checks`, so there's one list, and their results from `ci.yml`'s own
+newest run for the push of that commit to main; a pull request's run doesn't
+count, since it tests a merge with main. It can't look them up by name among all
+the commit's checks, since another workflow's job can have the same name. It doesn't wait: a release
+cut the usual way has its tag on the commit `prepare-release.yml` found green.
+Before pushing a prerelease's tag, wait for `ci.yml` on that commit; a tag refused
+because it was still running passes when the job is re-run after it.
+`scripts/release-tag-checks_test.sh` runs the `version` job's steps with
+stand-ins for the checks, and fails when another job could run after one refused.
+It also fails when `prepare-release.yml` gains a job, a step or a release input it
+doesn't know: a check added there belongs in the `version` job and in this test too.
+
+A tag runs the `release.yml` of its own commit, so a tag on an older commit, or
+on a branch cut before these checks, isn't held to them all. The commits up to
+v0.9.9 check none of the three, and those from v0.10.0 to v0.14.0 only the README.
+None of those looks again at which commit the tag names before it publishes, as
+described below. Where the three checks are there, a tag on any branch but main is
+refused, a maintenance branch included, since only `ci.yml`'s runs for main count.
+
+`.claude/shirabe-extensions/release.md` has the commands that push a prerelease's
+tag and delete a refused one.
+
+No job of `release.yml` may make a check with the name of one of `ci.yml`'s. A
+release takes the newest check of each name on its commit, whichever workflow made
+it, so a job skipped behind a refused tag would stop the next release of that
+commit. `release-tag-checks_test.sh` compares the names as GitHub shows them, a
+matrix job's included. Until after v0.14.0 the job `release-page` was named `ui`, so
+a refused tag on such a commit leaves `ui` skipped there. Running `ci.yml`'s `ui` job
+again on the commit frees it.
+
+Its `linux` and `macos` jobs build, check and
 install-test the deb, the Linux tarball and the two macOS zips, and build
 and check the two macOS disk images, from the tagged commit, as above, with
 a read-only token. So does the `core` job,
@@ -54,6 +169,26 @@ files on the tag's draft (the skill's, or one it creates from the tag's
 message when there is none, failing on two drafts or leftover files), and
 publishes it. Nothing is code-signed beyond the macOS
 apps' ad-hoc signature.
+
+The `release` job publishes only the files of the commit its tag names. A refused
+tag can be deleted and pushed again on another commit while the first run goes on,
+or before that run's `release` job alone is re-run. (A job that checks out the tag
+stops by itself then.) So the job asks GitHub which commit the tag names, before
+the attestation and again right before it publishes, and stops when that isn't the
+commit it built, when the tag is gone and when GitHub gives no answer. A tag that
+moves in the seconds between the second look and the publishing isn't noticed.
+
+Stopped at the second look, the job leaves its files on the draft, which stays
+unpublished. The next run for the tag replaces every file with the same name and
+refuses to publish beside any other. One `release` job runs at a time for a tag,
+so the first run can't upload over it. GitHub keeps only one more waiting and
+cancels that one when a third comes; if the cancelled one was the right run's,
+re-run it.
+
+Keep the draft: it can hold the release's notes. A draft the first run made itself
+has the message of the first tag as its notes, so read the notes over once the
+release is out. `release-tag-checks_test.sh` runs the whole job with a stand-in
+for `gh`.
 
 ## The install routes a release feeds
 
@@ -100,7 +235,8 @@ dpkg-query on Linux unless `BUNKI_TEST_APT=real`, which the `desktop` and
 `install-route` jobs and the release's `linux` job set so the deb is really
 installed and removed on the runner. With `--real-installers`, which runs on
 GitHub Actions only and which only the `install-route` and `install-route-macos`
-jobs pass, it runs the route once with the tools' real installers instead. The Homebrew cask
+jobs pass, it runs the route once with the tools' real installers instead, and
+ends with status 75 when only their download failed ([CI](ci.md)). The Homebrew cask
 `packaging/homebrew/bunki.rb` is a template `update-cask.sh` fills from a
 release's `checksums.txt`. The `homebrew` job fills it from the published
 `checksums.txt` and pushes it to `tsukumogami/homebrew-tap` as

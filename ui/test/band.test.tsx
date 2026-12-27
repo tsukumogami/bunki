@@ -220,7 +220,12 @@ test("three trees, each with one item, show three headings with 1 and the count 
     { id: "deep", parent: "mid" },
     { id: "ender", parent: "second" },
   ];
-  core.needs.set("lead", [need("lead/1", { raised_by: raisedBy("deep") })]);
+  const content = {
+    status: "read" as const,
+    needed: { text: "Set the key", shortened: false },
+    context: { text: "The test reads it.", shortened: false },
+  };
+  core.needs.set("lead", [need("lead/1", { raised_by: raisedBy("deep"), content })]);
   core.needs.set("second", [need("second/1", { raised_by: raisedBy("ender"), age_seconds: 90 })]);
   core.cards.set("perm", { id: "r1", tool: "Bash", text: "make test", raised_at: new Date().toISOString(), shortened: false, touches_bunki: false });
 
@@ -235,8 +240,10 @@ test("three trees, each with one item, show three headings with 1 and the count 
     const [first, second] = items as [FakeElement, FakeElement];
     assert.equal(part(first, "need-kind"), "Ask");
     assert.equal(part(first, "need-text"), "Question lead/1?");
+    assert.equal(part(first, "ask-needed"), "Set the key");
     assert.equal(byClass(first, "need-choices").length, 0, "the choices wait for a press");
     await click(byClass(first, "ask-toggle")[0]);
+    assert.match(one(byClass(first, "ask-details"), "details").textContent, /The test reads it\./);
     const choices = one(byClass(first, "need-choices"), "choice list");
     assert.equal(choices.localName, "ul");
     const lis = choices.childNodes.filter((c): c is FakeElement => c instanceof FakeElement);

@@ -102,12 +102,9 @@ test("an outcome or a reason the page doesn't know says only that it ended or wa
   }
 });
 
-test("a request that ended in its terminal keeps its line", () => {
+test("a request or a question that ended in its terminal says so", () => {
   assert.equal(permissionLine(ended("Bash", "ended_in_session")), "Bash request answered or ended in the session: Which <one>?");
-  assert.equal(
-    permissionLine(ended(QUESTION, "ended_in_session")),
-    "AskUserQuestion request answered or ended in the session: Which <one>?",
-  );
+  assert.equal(permissionLine(ended(QUESTION, "ended_in_session")), "Question ended in the session: Which <one>?");
 });
 
 test("the conversation draws the line with its reason, as text", () => {
