@@ -330,7 +330,8 @@ two in every case the route's tests read.
   didn't get to included, so looks that hang, however many, hold the others up for
   a tick (250 milliseconds) at most. While a look is out, no other is sent to that
   record, and from the tick after that one goroutine takes the rest again.
-- The loop and the route share two places for reads (`ConversationSlots`). The
+- The loop and the route share two places for reads (`ConversationSlots`), which the
+  route gives back before it writes its answer. The
   route answers 503 when both are taken. The loop waits, closing messages behind
   open conversations, and one closing message at a time. A route's read has no
   time limit, so two that hang keep both places and the loop reads nothing.

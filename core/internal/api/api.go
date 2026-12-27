@@ -42,7 +42,9 @@ import (
 // those of requests and those of the watch loop, closing messages included,
 // taken together. A conversation request that finds every slot taken gets 503 at
 // once instead of queueing, though no other request may be in flight; the loop
-// waits for one, and gives a slot back when its read takes 10 seconds. The task
+// waits for one, and gives a slot back when its read takes 10 seconds. A request
+// gives its slot back before its answer is written, so more answers than this can
+// be on their way out at once. The task
 // list has no slots: at most one read of it,
 // and so one niwa run, is in flight at a time, and a request that needs the
 // list while a read is in flight waits for that read's result, or for the next
@@ -751,7 +753,10 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 		busy(w)
 		return
 	}
-	defer release(s.convSlots)
+	// The slot is for the read. An answer can take as long as its reader likes,
+	// so it's given back before one is written.
+	free := sync.OnceFunc(func() { release(s.convSlots) })
+	defer free()
 
 	found, _, unread, ok := s.listFrom(s.lookupRead(r.Context()))
 	if !ok {
@@ -784,6 +789,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 					doc.Notice = marks.NoticeFor(t, read[0], s.handOff())
 				}
 			}
+			free()
 			writeJSON(w, doc)
 			return
 		}

@@ -1037,6 +1037,22 @@ func TestSteadyReader(t *testing.T) {
 	}
 }
 
+// Pages that ask for long conversations and never read them hold up no other read.
+func TestUnreadAnswersHoldNoSlot(t *testing.T) {
+	f := newFeeding(t, testServer(nil, &source{}, &longTalk{}, nil), nil)
+	for range ConversationSlots {
+		conn := f.dial(0)
+		if err := f.request(t.Context(), "GET", "/api/tasks/d1/conversation", nil).Write(conn); err != nil {
+			t.Fatal(err)
+		}
+		// Its first byte is there, so the answer is being written.
+		if _, err := io.ReadFull(conn, make([]byte, 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.readLong(f.dial(0))
+}
+
 // sized is a connection that counts how often its send buffer is set.
 type sized struct {
 	net.Conn
