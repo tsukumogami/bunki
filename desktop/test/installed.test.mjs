@@ -97,10 +97,9 @@
 //
 // Linux only; CI runs it under xvfb-run, with openbox as the window
 // manager, after installing the deb. It needs the go command, to lay out the
-// fixture, pgrep, and xdotool, xwininfo and xprop for the second-launch case,
-// which minimizes the window through the window manager, and the title-bar
-// case. The app reads the login
-// shell from the user's passwd entry, so the shell variables only arrive
+// fixture, pgrep, and xdotool, xwininfo and xprop for the cases that place,
+// minimize, close or drag a window through the window manager. The app reads
+// the login shell from the user's passwd entry, so the shell variables only arrive
 // when that shell is bash, zsh or sh, as on CI.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -374,8 +373,9 @@ function driver(browser) {
       }
     },
     /**
-     * Closes the window, which emits its close event as the window's close
-     * button does. It asks Chromium for the page targets rather than relying
+     * Closes the window from the page's side, which may skip the close event
+     * the window's close button gives: a case that needs that event closes the
+     * window through the window manager instead. It asks Chromium for the page targets rather than relying
      * on the pages Playwright has seen, and fails if there's none to close or
      * one won't close, so a close that never happened can't pass for a slow
      * quit.
@@ -542,7 +542,7 @@ async function stoppedPageText(win) {
 }
 
 /**
- * Closes the window as a person would and checks the app quits and leaves
+ * Closes the window and checks the app quits and leaves
  * nothing running, reporting how long the quit took.
  */
 async function closeAndCheckGone(t, app, exited) {
@@ -1202,7 +1202,7 @@ test("a quit during niwa's clean-up says what bunki waits for, and closing that 
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
 
   // Closed as a person does, through the window manager: closeWindow() may skip
-  // the window's close event, which is when the app reads its last place.
+  // the window's close event, when the app reads the place checked below.
   const [xwin] = await shownWindows(proc.pid, 1);
   xdo("windowactivate", "--sync", xwin);
   const closedAt = Date.now();
