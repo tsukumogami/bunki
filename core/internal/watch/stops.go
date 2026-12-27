@@ -385,19 +385,34 @@ func (l *Loop) lookStops(now time.Time) {
 		return
 	}
 	jobs := l.jobLooks()
-	p.busy, p.out = true, now
+	p.busy, p.out, p.skipped = true, now, false
 	ts := l.known.tasks
 	go func() {
 		if whole || l.moved(p, sessions, idle, jobs) {
 			l.lookHarness(p, ts, jobs)
 			return
 		}
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		if _, late := l.back(p); late {
-			l.publish()
+		if ts, jobs, skipped := l.backFromStops(p); skipped {
+			l.lookHarness(p, ts, jobs)
 		}
 	}()
+}
+
+// backFromStops notes that a look for stops found nothing. When it kept a slow look
+// from being made, that one takes its place at once, over the sessions and the jobs
+// it returns: with a folder that answers slowly, there may be a look for stops out
+// each time a slow look is due.
+func (l *Loop) backFromStops(p *place) (ts []tasks.Task, jobs []jobLook, skipped bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, late := l.back(p); late {
+		l.publish()
+	}
+	if !p.skipped {
+		return nil, nil, false
+	}
+	p.busy, p.out, p.skipped = true, l.now(), false
+	return l.known.tasks, l.jobLooks(), true
 }
 
 // moved says whether a status record of sessions, or a job state of idle, isn't as
