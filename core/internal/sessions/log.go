@@ -234,9 +234,10 @@ func (r *replayed) skip() {
 // any other that can't be read.
 //
 // An only line with no newline is a crash's cut when it can be the start of a
-// first line. A whole first line that lacks just its newline counts as written,
-// since niwa may have been asked for the session. Anything else is a log that
-// lost its line breaks, and is damaged.
+// first line. A first line that lacks just its newline counts as written: a crash
+// may have cut it there, before niwa was asked for the session, but it may also
+// have lost the newline later, and nothing tells the two apart. Anything else is a
+// log that lost its line breaks, and is damaged.
 func (r *replayed) add(line []byte) {
 	whole := bytes.HasSuffix(line, []byte("\n"))
 	var e entry
@@ -262,23 +263,29 @@ func (r *replayed) add(line []byte) {
 }
 
 // startsFirstLine reports whether line can be the start of a log's first line,
-// cut short: an unfinished object whose event, as far as it goes, is prepared.
-// Lines that run together give a finished object with more after it, or hold a
-// second event. A quote in the first message is escaped, so none of its text
-// reads as a field.
+// cut short: an unfinished object with nothing but a time before its event,
+// which is prepared as far as it goes. Lines that run together give a finished
+// object with more after it, or hold a second event. A quote in the first message
+// is escaped, so none of its text reads as a field.
 func startsFirstLine(line []byte) bool {
 	var object json.RawMessage
 	if err := json.NewDecoder(bytes.NewReader(line)).Decode(&object); !errors.Is(err, io.ErrUnexpectedEOF) {
 		return false
 	}
-	// agree reports whether the shorter of the two starts the longer.
-	agree := func(a []byte, b string) bool {
-		n := min(len(a), len(b))
-		return string(a[:n]) == b[:n]
+	rest, ok := strings.CutPrefix(string(line), "{")
+	if !ok {
+		return false
 	}
-	field := []byte(`"event":`)
-	before, event, _ := bytes.Cut(line, field)
-	return agree(before, `{"time":`) && agree(event, `"`+eventPrepared+`"`) && !bytes.Contains(event, field)
+	const start, field = `"time":"`, `"event":`
+	if strings.HasPrefix(start, rest) {
+		return true // cut before the time
+	}
+	if time, ok := strings.CutPrefix(rest, start); ok {
+		_, rest, _ = strings.Cut(time, `",`) // nothing is left when it's cut in the time
+	}
+	const event = field + `"` + eventPrepared + `"`
+	n := min(len(rest), len(event))
+	return rest[:n] == event[:n] && strings.Count(rest, field) <= 1
 }
 
 // readLog reads what it can of a session's log back, in the memory of its

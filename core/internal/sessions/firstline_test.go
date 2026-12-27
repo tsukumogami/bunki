@@ -51,7 +51,7 @@ func (w *world) wantDropped(path string) {
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		w.t.Errorf("the log is still there: %v", err)
 	}
-	want := "bunki-core: session " + string(lostID) + ": its log is deleted, since bunki ended before the session was made\n"
+	want := "bunki-core: session " + string(lostID) + ": its log is deleted; it doesn't say that the session was made\n"
 	if got := w.own.String(); got != want {
 		w.t.Errorf("logged %q, want %q", got, want)
 	}
@@ -139,6 +139,8 @@ func TestALogThatIsNoCutFirstLine(t *testing.T) {
 		{"two lines, a brace of it left", first + "{", WhyDamaged},
 		{"another event, with a process", at + `"event":"started","pid":4242}`, WhyUnconfirmed},
 		{"another event, cut", at + `"event":"star`, WhyDamaged},
+		{"another field after the time, cut", at + `"pid":4242`, WhyDamaged},
+		{"no object, cut", `"ti`, WhyDamaged},
 		{"another field first, cut", `{"pid":4242,"event":"prep`, WhyDamaged},
 		{"lines run together in an object", first[:len(first)-1] + `,"event":"started","pi`, WhyDamaged},
 		{"bytes that say nothing", strings.TrimSuffix(badLine, "\n"), WhyDamaged},
@@ -208,4 +210,28 @@ func TestAFirstLineWithoutItsNewline(t *testing.T) {
 		t.Errorf("listed %+v", l)
 	}
 	w.wantDropped(path)
+}
+
+// A log that can't be deleted isn't said to be.
+func TestALogThatCantBeDeleted(t *testing.T) {
+	w := newWorld(t)
+	w.unlisted()
+	w.open()
+	w.kill()
+	path := w.put("")
+	dir := filepath.Dir(path)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if l := w.open().List(); len(l) != 0 {
+		t.Errorf("listed %+v", l)
+	}
+	if _, err := os.Lstat(path); err != nil {
+		t.Skipf("this user can delete from a folder that isn't writable: %v", err)
+	}
+	want := "bunki-core: session " + string(lostID) + ": its log couldn't be deleted for certain; it doesn't say that the session was made\n"
+	if got := w.own.String(); got != want {
+		t.Errorf("logged %q, want %q", got, want)
+	}
 }

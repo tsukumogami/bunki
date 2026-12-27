@@ -286,12 +286,15 @@ func (m *manager) load(ctx context.Context) error {
 	return nil
 }
 
-// dropLog deletes the log of a session that was never made, at open, and says so
-// in bunki-core's own log. One it can't delete is found again at the next open.
+// dropLog deletes a log that doesn't say its session was made, at open, and says
+// so in bunki-core's own log. One that's still there is found again at the next
+// open.
 func (m *manager) dropLog(id hostlib.SessionID) {
-	if m.Dir.Remove(logPath(id)) == nil {
-		fmt.Fprintf(m.Log, "bunki-core: session %s: its log is deleted, since bunki ended before the session was made\n", id)
+	did := "is deleted"
+	if m.Dir.Remove(logPath(id)) != nil {
+		did = "couldn't be deleted for certain"
 	}
+	fmt.Fprintf(m.Log, "bunki-core: session %s: its log %s; it doesn't say that the session was made\n", id, did)
 }
 
 // own tells the holder of requests that the session is one of the manager's,
