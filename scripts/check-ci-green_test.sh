@@ -2,7 +2,8 @@
 # check-ci-green_test.sh - tests for check-ci-green.sh
 # Runs the check in a scratch repository with a list of its own, then with the
 # list prepare-release.yml really has, against a stand-in gh that answers from
-# files. Nothing here reaches the network.
+# files. Last it holds that list to ci.yml's jobs. Nothing here reaches the
+# network.
 #
 # Usage: bash scripts/check-ci-green_test.sh (from anywhere)
 # Needs: yq (mikefarah v4); jq, which the stand-in gh runs the check's own
@@ -40,7 +41,7 @@ if [ "$#" -ne 4 ] || [ "$1" != api ] || [ "$3" != --jq ]; then
   exit 64
 fi
 case "$2" in
-  "repos/o/r/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&event=push&per_page=100") file=runs ;;
+  "repos/o/r/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&branch=main&event=push&per_page=100") file=runs ;;
   "repos/o/r/actions/runs/"*"/jobs?filter=latest&per_page=100")
     file=${2#repos/o/r/actions/runs/}
     file=${file%%/*} ;;
@@ -103,6 +104,7 @@ expect "a job with nearly the name" 1 "core \(ubuntu-latest\) isn't green on $he
 jobs 10 ui=failure 'core (ubuntu-latest)=failure'
 expect "the first of two red jobs is named" 1 "ui isn't green"
 expect "the second of two red jobs is named" 1 "core \(ubuntu-latest\) isn't green"
+expect "a refusal links the run" 1 "see https://github\.com/o/r/actions/runs/10;"
 
 runs 9 11 10
 jobs 9 ui=success 'core (ubuntu-latest)=success'
@@ -143,6 +145,28 @@ for name in "${real[@]}"; do
   jobs 13 "${others[@]}" "$name=failure"
   expect "prepare-release.yml's own list, $name red" 1 "check-ci-green: .* isn't green on $head: failure$"
 done
+
+# listed <ci.yml> <list>: the difference between the workflow's jobs and the
+# list. A job the list leaves out would be green or red with nobody asking, and
+# a line that's no job of ci.yml would refuse every release.
+listed() {
+  diff <(yq '.jobs | to_entries[] | .value.name // .key' "$1" | sort) \
+    <(yq '.jobs.release.with."required-checks"' "$2" | sed '/^$/d' | sort)
+}
+if found=$(listed "$root/.github/workflows/ci.yml" "$list"); then
+  pass "prepare-release.yml's own list is every job of ci.yml"
+else
+  fail "prepare-release.yml's list isn't ci.yml's jobs: $found"
+fi
+yq '.jobs.added = {"runs-on": "ubuntu-latest"}' "$root/.github/workflows/ci.yml" >"$work/ci.yml"
+if listed "$work/ci.yml" "$list" >/dev/null; then fail "planted: a job of ci.yml that isn't listed"
+else pass "planted: a job of ci.yml that isn't listed"; fi
+yq '.jobs.release.with."required-checks" += "ci.yml: ui\n"' "$list" >"$work/list.yml"
+if listed "$root/.github/workflows/ci.yml" "$work/list.yml" >/dev/null; then fail "planted: a line that's no job of ci.yml"
+else pass "planted: a line that's no job of ci.yml"; fi
+
+(cd "$work/repo" && env -u GITHUB_REPOSITORY bash "$root/scripts/check-ci-green.sh") >/dev/null 2>&1
+if [ "$?" -eq 2 ]; then pass "no repository named"; else fail "no repository named: not exit 2"; fi
 
 if [ "$failures" -eq 0 ]; then
   echo "check-ci-green_test: all cases passed"

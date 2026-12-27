@@ -9,8 +9,10 @@
 #   variables the step itself names;
 # - every other job waits for the version job, through the jobs it needs, and
 #   its condition, if it has one, calls no status function (always() and the
-#   like), without which a job never runs after a failure.
-# The same reading is then tried on copies of the workflow with a fault planted
+#   like), without which a job never runs after a failure;
+# - prepare-release.yml is read too: a check it makes that isn't one of those
+#   shown here fails this test, so the two workflows can't drift apart.
+# The same reading is then tried on copies of the workflows with a fault planted
 # in each, so a rule that stopped working fails here.
 #
 # Usage: bash scripts/release-tag-checks_test.sh (from anywhere)
@@ -19,6 +21,7 @@ set -u
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 workflow="$root/.github/workflows/release.yml"
+prepare="$root/.github/workflows/prepare-release.yml"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failures=0
@@ -130,21 +133,22 @@ done
 says() {
   if version_job "$workflow" "$2" "$3"; then
     fail "$1: the version job passes"
-  elif grep -qi "^::error::.*nothing was built or published.*$4" "$work/log"; then
+  elif grep -qi "^::error::.*this run built and published nothing.*$4" "$work/log"; then
     pass "$1: the message says what to do next"
   else
     fail "$1: the message doesn't say what to do next: $(cat "$work/log")"
   fi
 }
 says "a tag that names no version" v1.2 "" 'delete this tag'
-says "a README that doesn't cover the version" v1.2.3 check-readme-version 'delete this tag'
+says "a README that doesn't cover the version" v1.2.3 check-readme-version 'merge a README.*delete this tag'
 says "a commit ci.yml isn't green on" v1.2.3 check-ci-green 're-run this job'
-says "a record that isn't current" v1.2.3 check-window-record 'delete this tag'
+says "a record that isn't current" v1.2.3 check-window-record "new hand run's record.*delete this tag"
 
-# skipping <label> <yq edit of the last step> <tag> <what unheld has to say>
+# skipping <label> <yq edit of the hand-run record's step> <tag> <what unheld has to say>
 skipping() {
   local found
-  yq ".jobs.version.steps[-1] |= ($2)" "$workflow" >"$work/planted.yml"
+  yq "(.jobs.version.steps[] | select(.run // \"\" | test(\"check-window-record\"))) |= ($2)" \
+    "$workflow" >"$work/planted.yml"
   found=$(unheld "$work/planted.yml" "$3")
   if grep -qF -- "$4" <<<"$found"; then pass "planted: $1"
   else fail "planted: $1: found '$found', want '$4'"; fi
@@ -157,6 +161,52 @@ skipping "a check with no token" 'del(.env.GH_TOKEN)' v1.2.3 "fails with every c
 # shellcheck disable=SC2016 # the step expands it, not this script
 skipping "a check that lets prereleases by" '.run = "[[ $GITHUB_REF_NAME != *-* ]] || exit 0\n" + .run' \
   v1.2.3-rc.1 "doesn't check that the hand part was done"
+
+# --- prepare-release.yml makes no other check ---------------------------------
+# unshared <prepare-release.yml>: one line for each thing it does before a
+# release that isn't settling the commit, checking it out, or running one of
+# $checks for the version. Its release job's required-checks are what
+# check-ci-green.sh reads.
+unshared() {
+  yq -o=json '.' "$1" | checks=$checks jq -r '
+    (env.checks | split(" ")) as $checks
+    | .jobs | to_entries[] | select(.key != "release") | .key as $job
+    | (select(.value | has("steps") | not) | "\($job) runs a workflow of its own"),
+      (.value.steps // [] | to_entries[]
+       | select(($job == "commit" and .key == 0 and .value.id == "settle") | not) | .value
+       | select(.uses // "" | startswith("actions/checkout@") | not)
+       | select(.run // "" | rtrimstr("\n") as $run
+                | any($checks[]; "bash scripts/\(.).sh \"$VERSION\"" == $run) | not)
+       | "\($job) makes a check release.yml isn'"'"'t shown to make: \(.name // .uses // .run)")'
+}
+
+if found=$(unshared "$prepare") && [ -z "$found" ]; then
+  pass "prepare-release.yml makes no check release.yml doesn't"
+else
+  fail "prepare-release.yml: $found"
+fi
+
+# drifted <label> <yq edit of prepare-release.yml> <what unshared has to say>
+drifted() {
+  local found
+  yq "$2" "$prepare" >"$work/planted.yml"
+  found=$(unshared "$work/planted.yml")
+  if [ "$found" = "$3" ]; then pass "planted: $1"
+  else fail "planted: $1: found '$found', want '$3'"; fi
+}
+# shellcheck disable=SC2016 # the workflow expands it, not this script
+{
+  drifted "a check only prepare-release.yml makes" \
+    '.jobs.licences = {"steps": [{"name": "Licences", "run": "bash scripts/check-licences.sh \"$VERSION\""}]}' \
+    "licences makes a check release.yml isn't shown to make: Licences"
+  drifted "a check added to a job that's there" \
+    '.jobs."window-record".steps += [{"name": "More", "run": "test -s NOTICE"}]' \
+    "window-record makes a check release.yml isn't shown to make: More"
+}
+drifted "a check beside the commit's" '.jobs.commit.steps += [{"name": "More", "run": "test -s NOTICE"}]' \
+  "commit makes a check release.yml isn't shown to make: More"
+drifted "a check in a workflow of its own" '.jobs.audit = {"uses": "./.github/workflows/audit.yml"}' \
+  "audit runs a workflow of its own"
 
 # --- nothing else runs when it fails ------------------------------------------
 # faults <workflow>: one line for each way a job could run, or write, although
@@ -173,7 +223,13 @@ faults() {
           | "the version job may do more or less than read runs and code"),
          (.steps[0] | select((.uses // "" | startswith("actions/checkout@") | not) or (.with // {} | has("ref") or has("repository")))
           | "the version job doesn'"'"'t start from the tagged commit"),
-         (.steps[1:][] | select(has("uses")) | "a later step of the version job runs an action, which this can'"'"'t follow")),
+         (.steps[1:][] | select(has("uses")) | "a later step of the version job runs an action, which this can'"'"'t follow"),
+         (select((.outputs != {version: "${{ steps.version.outputs.version }}", deb_version: "${{ steps.version.outputs.deb_version }}"})
+                 or ([.steps[] | select(.id == "version" and (.run // "" | contains("version=${TAG#v}")))] | length != 1))
+          | "the version isn'"'"'t the one the tag step gave out"),
+         (.steps[] | select(.run // "" | test("scripts/check-"))
+          | select(.run | test("^bash scripts/[a-z-]+\\.sh( \"\\$VERSION\")? \\|\\| \\{\n  echo \"::error::[^\n]*\"\n  exit 1\n\\}\n?$") | not)
+          | "a check does more than run its script and refuse: \(.name)")),
       (select(.permissions != {}) | "a job with no permissions of its own gets some"),
       ($jobs | keys[] | select(. != "version")
        | (select(reaches(.) | not) | "\(.) doesn'"'"'t wait for the version job"),
@@ -214,6 +270,14 @@ planted "a second checkout" '.jobs.version.steps |= [.[0], .[0] * {"with": {"ref
   "a later step of the version job runs an action, which this can't follow"
 planted "a version job with no checkout" 'del(.jobs.version.steps[0])' \
   "the version job doesn't start from the tagged commit"
+# shellcheck disable=SC2016 # the step expands it, not this script
+planted "a check left out for one person" \
+  '(.jobs.version.steps[] | select(.name == "CI is green*")).run |= "[ \"$GITHUB_ACTOR\" != me ] || exit 0\n" + .' \
+  "a check does more than run its script and refuse: CI is green on this commit"
+planted "a version read from a step that isn't there" '.jobs.version.steps[1].id = "tag"' \
+  "the version isn't the one the tag step gave out"
+planted "a version given out from somewhere else" '.jobs.version.outputs.version = "1.2.3"' \
+  "the version isn't the one the tag step gave out"
 planted "permissions for every job" 'del(.permissions)' "a job with no permissions of its own gets some"
 
 if [ "$failures" -eq 0 ]; then

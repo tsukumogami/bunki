@@ -41,9 +41,9 @@ anything:
 A tag it refuses builds and publishes nothing, and the failed step says what to
 do next. A tag runs the `release.yml` of its own commit, so one on an older
 commit, or on a branch cut before these checks, still skips the last two: tag a
-current commit of main. Where the checks are there, a tag on any other branch is refused,
-a maintenance branch for an older version included, since only `ci.yml`'s runs for
-main count.
+current commit of main. Where the checks are there, a tag on any other branch is
+refused, a maintenance branch for an older version included, since only
+`ci.yml`'s runs for main count.
 
 What hosted tests can't show has to have been tried by hand in the last 7 days,
 for this minor version of bunki and on Claude Code's newest one. A dispatched

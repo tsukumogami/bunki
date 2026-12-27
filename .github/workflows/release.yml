@@ -69,7 +69,7 @@ jobs:
         run: |
           version=${TAG#v}
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
-            echo "::error::the tag $TAG isn't v<major>.<minor>.<patch>, with an optional -suffix. Nothing was built or published. Delete this tag and push one that is"
+            echo "::error::the tag $TAG isn't v<major>.<minor>.<patch>, with an optional -suffix. This run built and published nothing. Delete this tag and push one that is"
             exit 1
           fi
           deb_version=$(packaging/deb-version.sh "$version")
@@ -89,7 +89,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           bash scripts/check-readme-version.sh "$VERSION" || {
-            echo "::error::nothing was built or published. Merge a README that covers this version, then delete this tag and push it on the commit that has it. Re-running this job reads the same README"
+            echo "::error::this run built and published nothing. Merge a README that covers this version, then delete this tag, unless its release is already out, and tag the commit that has it. Re-running this job reads the same README"
             exit 1
           }
 
@@ -103,7 +103,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/check-ci-green.sh || {
-            echo "::error::nothing was built or published. If ci.yml is still running on this commit for its push to main, or a job there failed by chance, wait for it or re-run its failed jobs, then re-run this job once every job there is green. If the commit needs a change, or is on another branch, where no run counts, delete this tag and push it on a commit of main that is green"
+            echo "::error::this run built and published nothing. If ci.yml is still running on this commit for its push to main, or a job there failed by chance, wait for it or re-run its failed jobs, then re-run this job once every job there is green. If the commit needs a change, or is on another branch, where no run counts, delete this tag, unless its release is already out, and tag a commit of main that is green"
             exit 1
           }
 
@@ -113,7 +113,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/check-window-record.sh "$VERSION" || {
-            echo "::error::nothing was built or published. Merge a new hand run's record, or the owner's waiver for a failed step, then delete this tag and push it on the commit that has the record. Re-running this job reads the same record, so it only helps when Claude Code's newest version couldn't be read"
+            echo "::error::this run built and published nothing. Merge a new hand run's record, or the owner's waiver for a failed step, then delete this tag, unless its release is already out, and tag the commit that has the record. Re-running this job reads the same record, so it only helps when Claude Code's newest version couldn't be read"
             exit 1
           }
 
