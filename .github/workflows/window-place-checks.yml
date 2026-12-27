@@ -43,6 +43,11 @@ jobs:
           go-version-file: go.mod
           cache: false
 
+      - name: Have both apps write down their windows' boxes
+        run: |
+          node desktop/trial/log-bounds.mjs "$GITHUB_WORKSPACE"
+          node desktop/trial/log-bounds.mjs "$GITHUB_WORKSPACE/control"
+
       - name: Package both apps
         run: |
           for root in "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/control"; do

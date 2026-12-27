@@ -99,10 +99,10 @@ export function setUp() {
 /** The app's record of its windows, in its own folder. */
 export const recordFile = join(process.platform === "darwin" ? join(home, "Library", "Application Support") : join(home, ".config"), "bunki", "windows.json");
 
-/** Has the next start open one window on each root, with no place kept. */
-export function writeRecord(roots) {
+/** Has the next start open one window on each root, with places as the ones kept. */
+export function writeRecord(roots, places = []) {
   mkdirSync(join(recordFile, ".."), { recursive: true, mode: 0o700 });
-  writeFileSync(recordFile, JSON.stringify({ version: 1, default: roots[0], open: roots }), { mode: 0o600 });
+  writeFileSync(recordFile, JSON.stringify({ version: 1, default: roots[0], open: roots, places }), { mode: 0o600 });
 }
 
 export function readRecord() {
