@@ -289,8 +289,12 @@ func testStopWhileHung(t *testing.T) {
 
 	release := hangAt(c.clocked, c.HarnessHome)
 	c.stepWith("the harness", 2*time.Second)
+	// Each tick works the marks out again in a goroutine no step waits for, and does
+	// nothing while the one before is still at it. So what's asked changes between two
+	// of them: one that read it as it was would leave the only tick here without effect.
+	c.gathering.Lock()
 	c.set(func() { asks = true })
-	// Each tick works the marks out again in a goroutine no step waits for.
+	c.gathering.Unlock()
 	c.tick()
 	c.until("the request", func() bool { return c.entry("d-a").Mark == pagedata.MarkWaiting })
 	c.stepWith("the harness", 5*time.Second)
