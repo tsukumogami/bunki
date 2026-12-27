@@ -44,6 +44,10 @@ type place struct {
 	out  time.Time
 	late bool
 
+	// skipped is set when the harness's folder was due a look and one was out. When
+	// that was only a look for stops, it's made as soon as that one comes back.
+	skipped bool
+
 	// looked is set once a look has come back. seen, config and jobs are what
 	// the last one found, config the workspace's configuration or niwa's own.
 	looked bool
@@ -140,11 +144,12 @@ func (l *Loop) lookAll(now time.Time) {
 				p.late, late = true, true
 			}
 			if root == harness && l.Status != nil {
+				p.skipped = true
 				go l.refresh()
 			}
 			continue
 		}
-		p.busy, p.out = true, now
+		p.busy, p.out, p.skipped = true, now, false
 		switch root {
 		case harness:
 			go l.lookHarness(p, l.known.tasks, l.jobLooks())

@@ -793,6 +793,62 @@ func TestANeedShowsAfterItsStop(t *testing.T) {
 	t.Errorf("the need didn't come with the stop, which is marked %q", c.entry("d-a").Mark)
 }
 
+// A look for stops that's still out each time a slow look is due keeps nothing
+// from being seen: the slow look is made as that one comes back.
+func TestASlowLookForStopsHoldsUpNoOther(t *testing.T) {
+	c := newHeldStops(t)
+	m := c.marks()
+	m.says(2, "s-b", idleRecord)
+	c.goes(8 * time.Second)
+	record := filepath.Join(m.HarnessHome, "sessions", "1.json")
+	next := func() int {
+		m.Loop.mu.Lock()
+		defer m.Loop.mu.Unlock()
+		return m.ticks % lookEvery
+	}
+	out := func() bool {
+		m.Loop.mu.Lock()
+		defer m.Loop.mu.Unlock()
+		return m.places[harness].busy
+	}
+	for next() != lookEvery-1 {
+		c.goes(Tick)
+	}
+	m.says(2, "s-b", questionRecord) // Only a slow look finds it, since b doesn't work.
+	for range 3 {
+		gate := make(chan struct{})
+		m.Loop.mu.Lock()
+		look := m.look
+		m.look = func(path string) (fs.FileInfo, error) {
+			if path == record {
+				<-gate
+			}
+			return look(path)
+		}
+		m.Loop.mu.Unlock()
+		m.tick()
+		if !out() {
+			t.Fatal("no look for stops is out")
+		}
+		m.jump(Tick)
+		m.tick() // The slow look is due here.
+		if !out() {
+			t.Fatal("the look for stops came back early")
+		}
+		close(gate)
+		m.until("the looks to end", c.quiet)
+		m.Loop.mu.Lock()
+		m.look = look
+		m.Loop.mu.Unlock()
+		m.jump(Tick)
+		c.goes((lookEvery - 2) * Tick)
+	}
+	v, _ := m.store.Get(store.SessionKey("d-b"))
+	if e, _ := v.(store.Session); e.Mark != pagedata.MarkWaiting {
+		t.Errorf("after 3 slow looks were due, b is marked %q", e.Mark)
+	}
+}
+
 // A new stop's wait goes before one that has waited longest.
 func TestAStopIsReadBeforeAllElse(t *testing.T) {
 	c := newHeldStops(t, "/ws:a", "/ws:b", "/ws:c")
