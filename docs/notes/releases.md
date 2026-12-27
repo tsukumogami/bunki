@@ -235,7 +235,8 @@ dpkg-query on Linux unless `BUNKI_TEST_APT=real`, which the `desktop` and
 `install-route` jobs and the release's `linux` job set so the deb is really
 installed and removed on the runner. With `--real-installers`, which runs on
 GitHub Actions only and which only the `install-route` and `install-route-macos`
-jobs pass, it runs the route once with the tools' real installers instead. The Homebrew cask
+jobs pass, it runs the route once with the tools' real installers instead, and
+ends with status 75 when only their download failed ([CI](ci.md)). The Homebrew cask
 `packaging/homebrew/bunki.rb` is a template `update-cask.sh` fills from a
 release's `checksums.txt`. The `homebrew` job fills it from the published
 `checksums.txt` and pushes it to `tsukumogami/homebrew-tap` as
