@@ -81,11 +81,21 @@ func (s *Server) PendingRequest(taskID string) string {
 // if the message can't be held, that answer goes back as it is. Once
 // bunki-core is stopping, the store's HoldStopping says where the text goes.
 func (s *Server) hold(w http.ResponseWriter, t tasks.Task, text string, busy *niwarun.Answer) {
+	answerHeld(w, s.keepHeld(t, text), busy)
+}
+
+// keepHeld is hold without the answer.
+func (s *Server) keepHeld(t tasks.Task, text string) error {
 	keep := s.held.Hold
 	if s.runs.isStopping() {
 		keep = s.held.HoldStopping
 	}
 	_, err := keep(heldTask(t), text)
+	return err
+}
+
+// answerHeld is hold's answer, with keepHeld's error.
+func answerHeld(w http.ResponseWriter, err error, busy *niwarun.Answer) {
 	switch {
 	case err == nil:
 		writeJSON(w, ActResult{Result: resultHeld, Declined: []niwarun.Declined{}})
@@ -125,17 +135,6 @@ func heldTask(t tasks.Task) held.Task {
 		Workspace: t.Session.WorkspaceRoot,
 		Name:      t.Entry.Name,
 	}
-}
-
-// handBack keeps text, a message to t whose retask bunki-core cut short as
-// it stopped, as a held message handed back as unreadable, so the page
-// shows it after the next start and never sends it again on its own.
-// Without a held store there's nowhere to keep it.
-func (s *Server) handBack(t tasks.Task, text string) {
-	if s.held == nil {
-		return
-	}
-	_, _ = s.held.HandBack(heldTask(t), text)
 }
 
 // withdraw removes one of a task's held messages: a waiting one is withdrawn

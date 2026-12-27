@@ -1249,3 +1249,61 @@ func TestDelivererTellsOfADeliveryNiwaDidntRefuse(t *testing.T) {
 		}
 	}
 }
+
+// A message niwa took stays as being sent when that can't be written down, and
+// Taken is told so. It never goes to niwa again: not while bunki-core runs, and the
+// next start hands it back as one bunki can't tell about, with its text.
+func TestATakenMessageThatCantBeWrittenDown(t *testing.T) {
+	d, path := openDir(t)
+	c := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	s := newStore(t, d, c)
+	if _, err := s.Hold(task1, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(path, Dir)
+	t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
+	r := &retasker{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
+	var told []bool
+	deliverer := func(s *Store) *Deliverer {
+		return &Deliverer{
+			Store: s, Niwa: r, now: c.now,
+			Tasks: func(context.Context) ([]tasks.Task, bool) { return nil, true },
+			Mark:  func(tasks.Task) string { return pagedata.MarkYourTurn },
+			Taken: func(_ string, _ Message, record func() bool) {
+				// The folder is read-only, so no file can be put in place.
+				if err := os.Chmod(folder, 0o500); err != nil {
+					t.Error(err)
+				}
+				told = append(told, record())
+				if err := os.Chmod(folder, 0o700); err != nil {
+					t.Error(err)
+				}
+			},
+		}
+	}
+	ticks := func(s *Store) {
+		dl := deliverer(s)
+		for range 5 {
+			dl.tick(context.Background())
+			dl.wg.Wait()
+			c.add(time.Minute)
+		}
+		if r.count() != 1 {
+			t.Fatalf("niwa was asked %d times, want once", r.count())
+		}
+	}
+	ticks(s)
+	if len(told) != 1 || told[0] {
+		t.Errorf("Taken was told %v, want one false", told)
+	}
+	if got := s.Both()["d1"]; got.Held.State != pagedata.HeldSending || got.Held.Text != "heron" {
+		t.Errorf("before the next start the message is %+v", got.Held)
+	}
+
+	s = newStore(t, d, c)
+	ticks(s)
+	got := s.Both()["d1"]
+	if got.Held.There() || got.Returned.State != pagedata.HeldReturned || got.Returned.Reason != ReasonUnreadable || got.Returned.Text != "heron" {
+		t.Errorf("after the next start it's %+v", got)
+	}
+}

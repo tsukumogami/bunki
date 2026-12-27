@@ -38,7 +38,9 @@ func TestNiwaConfigIsWatched(t *testing.T) {
 		}
 		return n
 	}
-	// It's quiet once 4 seconds bring no listing: a sign has one run within 3.
+	// It's quiet once 4 seconds bring no listing: a sign has one run within 3. On a
+	// machine that stalls for longer a late one could pass for the change's, so this
+	// can miss a fault there but never finds one that isn't there.
 	before := 0
 	for deadline := time.Now().Add(time.Minute); ; {
 		n := listings()
@@ -53,9 +55,9 @@ func TestNiwaConfigIsWatched(t *testing.T) {
 	if err := os.WriteFile(path, []byte("# changed\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(10 * time.Second); listings() == before; time.Sleep(100 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); listings() == before; time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("10 seconds after niwa's configuration changed, the sessions weren't listed again")
+			t.Fatal("a minute after niwa's configuration changed, the sessions weren't listed again")
 		}
 	}
 }

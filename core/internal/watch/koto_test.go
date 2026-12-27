@@ -2,7 +2,6 @@ package watch
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -32,10 +31,12 @@ type fakeKoto struct {
 
 	// wait and mode are what koto answers about a session, by its id, told
 	// which read of that session this is, from 1. Without one there's no wait,
-	// and no mode on record.
+	// and no mode on record. A wait that's read by koto's name for the session
+	// is there by that name.
 	wait, mode map[string]func(n int) string
 
 	broken, tooOld bool
+	nameless       bool // too old to read a wait by name
 	waits, modes   map[string]int
 
 	// gates hold up each kind of read once koto has begun it, and door a read
@@ -106,8 +107,14 @@ func (k *fakeKoto) WaitByHarness(_ context.Context, h kotorun.HarnessID) (kotoru
 	return k.read(waitRead, h.Arg(), k.waits, k.wait, noWait)
 }
 
-func (k *fakeKoto) WaitByName(context.Context, kotorun.SessionName) (kotorun.Result, error) {
-	return kotorun.Result{}, errors.New("the Loop asks for no wait by name")
+func (k *fakeKoto) WaitByName(_ context.Context, n kotorun.SessionName) (kotorun.Result, error) {
+	res, err := k.read(waitRead, n.Arg(), k.waits, k.wait, noWait)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.nameless {
+		res = kotorun.Result{ExitCode: 2}
+	}
+	return res, err
 }
 
 func (k *fakeKoto) Mode(_ context.Context, h kotorun.HarnessID) (kotorun.Result, error) {
@@ -165,7 +172,13 @@ type stopping struct {
 
 func newStopping(t *testing.T, sessions ...string) *stopping {
 	t.Helper()
-	c := &stopping{marking: newMarking(t, sessions...), koto: &fakeKoto{
+	return asksKoto(t, newMarking(t, sessions...))
+}
+
+// asksKoto has the Loop of m also ask koto.
+func asksKoto(t *testing.T, m *marking) *stopping {
+	t.Helper()
+	c := &stopping{marking: m, koto: &fakeKoto{
 		wait: map[string]func(int) string{}, mode: map[string]func(int) string{}, waits: map[string]int{}, modes: map[string]int{},
 	}}
 	c.GlanceWait = patience // A slow machine isn't a folder that hangs.
@@ -191,7 +204,7 @@ func (c *stopping) shows(these ...string) {
 			in.Windows = append(in.Windows, store.Window{Open: s})
 		}
 	}
-	c.Show(in)
+	c.SetFeed("f", in)
 }
 
 func (c *stopping) file(path string, text string) {
@@ -563,6 +576,19 @@ func TestALogThatKeepsMoving(t *testing.T) {
 	c.step(10*time.Second, false)
 	c.wantReads("with the log still", 1+4, 0)
 	c.wantWait("with the log still", "5")
+
+	// Now that an answer was kept, two are let go of again before one stands.
+	release = c.koto.hold(waitRead)
+	for i := range 6 {
+		c.file(logOfA, fmt.Sprint("again", i))
+		c.stepWith("koto", time.Second)
+	}
+	c.stepWith("koto", time.Second)
+	c.wantReads("with the log moving again", 1+4+3, 0)
+	release()
+	c.step(10*time.Second, false)
+	c.wantReads("with the log still again", 1+4+4, 0)
+	c.wantWait("with the log still again", "9")
 }
 
 // A person last in a session 15 minutes ago is there no longer at that moment,
@@ -902,7 +928,7 @@ func TestKotoFilesAreNeverOpened(t *testing.T) {
 	c.wantReads("after a write to each file", 2, 2)
 
 	opens := regexp.MustCompile(`\b(os|fsread|filepath|ioutil)\.[A-Z]\w*`)
-	for _, name := range []string{"koto.go", "leases.go"} {
+	for _, name := range []string{"koto.go", "leases.go", "needs.go", "raisers.go", "steps.go"} {
 		text, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -1089,6 +1115,8 @@ func TestKotoReadsAreToldToEnd(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			c := newStopping(t, "/ws:a")
+			// So that on a slow machine too, only being told ends a read.
+			c.kotoTimeout = 6 * patience
 			k := &obedient{fakeKoto: c.koto, kind: row.kind}
 			c.SetKoto(Koto{Home: filepath.Dir(filepath.Dir(c.dir)), Waits: k, Modes: k, WaitSlots: make(chan struct{}, 4), ModeSlots: make(chan struct{}, 2)})
 			life, end := context.WithCancel(context.Background())
@@ -1231,4 +1259,25 @@ func TestTwoEntriesOfOneSession(t *testing.T) {
 	c.Loop.mu.Unlock()
 	c.stepWith("koto", Tick)
 	c.wantReads("with two marks for one session", 1, 0)
+}
+
+// A message sent to a stopped session has its wait read once more, and no
+// other session's.
+func TestAMessageHasTheWaitRead(t *testing.T) {
+	c, k := both(t)
+	c.open()
+	c.run(5 * time.Second)
+	k.wantReads("before the message", 1, 0)
+	m := c.keeps("d-a", "m1", "heron")
+	c.run(3 * time.Second)
+	k.wantReads("on its way", 1, 0)
+	c.answers(m, store.SentTaken)
+	c.Sent()
+	c.Messaged("d-a")
+	c.Messaged("d-none")
+	c.run(20 * time.Second)
+	k.wantReads("after the message", 2, 0)
+	c.TakeHeld("d-a", "h1", "egret", c.now(), func() bool { return true })
+	c.run(20 * time.Second)
+	k.wantReads("after a held one", 3, 0)
 }

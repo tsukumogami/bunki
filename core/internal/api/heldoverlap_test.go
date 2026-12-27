@@ -114,7 +114,7 @@ func TestOverlappingRequestsLeaveHeldMessagesRight(t *testing.T) {
 			srv.handBack(tasks.Task{
 				Entry:   pagedata.TaskEntry{ID: "d1", Name: "fix the report"},
 				Session: tasks.Session{SessionID: "s1", WorkspaceRoot: "/ws"},
-			}, text)
+			}, nil, text)
 		}
 	}
 

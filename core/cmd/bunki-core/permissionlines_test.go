@@ -83,6 +83,7 @@ func newLineSession(t *testing.T, fake string) *lineSession {
 		cancel()
 		<-done
 	})
+	t.Cleanup(runWatch(srv))
 	return &lineSession{t: t, record: e.writeRecord(t, nil), sock: sock, table: table, handler: srv.Handler(), cred: cred}
 }
 
@@ -187,6 +188,7 @@ func (s *lineSession) read(query string) pagedata.Conversation {
 		}
 		seen[it.ID] = true
 	}
+	sameInStore(s.t, s.handler, s.cred, doc)
 	return doc
 }
 

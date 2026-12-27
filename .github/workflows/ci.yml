@@ -272,6 +272,9 @@ jobs:
       - name: Needs fixtures and route
         run: go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
 
+      - name: Feed lines against their schema
+        run: go test -run TestFeedSchema -v ./core/cmd/bunki-core
+
       # The unit tests above are built with the race detector, which takes
       # processor time of its own, so there TestIdleCost leaves its limit out.
       # The last line looks for the figure the test logs when it passes, so a skip,

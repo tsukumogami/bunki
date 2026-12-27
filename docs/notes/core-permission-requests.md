@@ -260,7 +260,7 @@ reason. One added in `pagedata` needs words there and a row in `LINES` in
 `PermissionOutcome` in `ui/src/types.ts`. The line is placed
 right after the call it was for, which splits the call's burst in two there
 when more calls follow
-(`placeLines` in `core/internal/api/requests.go`). The harness gives the hook no
+(`placeLines` in `core/internal/conversation`). The harness gives the hook no
 call id, so the call is the one of the request's tool and whole input
 (`transcript.InputDigest`) that was made and had no result yet when the request
 was raised. When none or several fit, when an open call can't be compared (a

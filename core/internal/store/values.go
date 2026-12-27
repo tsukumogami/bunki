@@ -121,11 +121,17 @@ type Closing struct {
 	Text string `json:"text"`
 }
 
+// TalkReading is the status of a conversation with sent messages of which
+// nothing has been read for a window.
+const TalkReading = "reading"
+
 // Talk is the value of an open conversation's key: the part of its record
-// from the earliest start a window asked for that can be used.
+// from the earliest start a window asked for that can be used, and the messages
+// sent to it that aren't in there. A session with such messages has one whether
+// or not a window has it open.
 type Talk struct {
-	// Status is one of the conversation statuses in pagedata, and Error
-	// what went wrong when the record can't be read.
+	// Status is one of the conversation statuses in pagedata, or TalkReading,
+	// and Error what went wrong when the record can't be read.
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`
 
@@ -160,6 +166,10 @@ type TalkItem struct {
 	// At is where the item's line starts in the record; nil for a line of
 	// bunki's own.
 	At *int64 `json:"at,omitempty"`
+
+	// Sent is the id of the sent message the item is, empty for any other
+	// item. The commit that sets it takes the message out of Talk.Sent.
+	Sent string `json:"sent,omitempty"`
 }
 
 // Sent is a message on its way from the page to its session.
@@ -168,7 +178,8 @@ type Sent struct {
 	Text  string `json:"text"`
 	State string `json:"state"`
 
-	// Sentence says why a refused message was refused.
+	// Sentence says why a message was refused, or why bunki can't tell whether
+	// it arrived.
 	Sentence string `json:"sentence,omitempty"`
 	SentAt   string `json:"sent_at"`
 }
@@ -186,15 +197,26 @@ const (
 // Needs is the value of the needs key of a tree's top session. Its fields are
 // as in pagedata.Needs.
 type Needs struct {
+	// Status is what the last read said, or NeedsReading.
 	Status       string `json:"status"`
 	Unread       bool   `json:"unread"`
 	FamilyUnread bool   `json:"family_unread,omitempty"`
 
 	// ReadFailed is set when the last read failed and Needs are the ones
-	// read before it.
-	ReadFailed bool   `json:"read_failed,omitempty"`
-	Needs      []Need `json:"needs"`
+	// read before it. Status then says how it failed, or NeedsReading.
+	ReadFailed bool `json:"read_failed,omitempty"`
+
+	// Slow is set when Needs are some time old and the read after them hasn't
+	// answered yet.
+	Slow  bool   `json:"slow,omitempty"`
+	Needs []Need `json:"needs"`
 }
+
+// NeedsReading is the status of a tree whose first read hasn't answered yet:
+// neither a tree without needs nor one that can't be read. A tree that another's
+// session joined has it too until a read from after that has answered, beside the
+// needs it had. The page's own document says so with the response's status code instead.
+const NeedsReading = "reading"
 
 // Need is one open need, as in pagedata.Need but for its content, which the
 // server's needContents holds, and its age: RaisedAt is the

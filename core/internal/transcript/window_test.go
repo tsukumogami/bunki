@@ -350,3 +350,58 @@ func readBytes(t *testing.T) (int64, bool) {
 	}
 	return 0, false
 }
+
+// Every item has the place of a line of the record that made it, in the record's
+// order, whichever window it's read in, and also when the page's polls read on
+// from where they stopped.
+func TestItemsHaveTheirPlace(t *testing.T) {
+	for name, record := range map[string][]byte{
+		"turns of every kind":           bigRecord(40),
+		"turns from an unknown command": []byte(strings.Join(commandTurns, "\n") + "\n"),
+	} {
+		t.Run(name, func(t *testing.T) { itemsHaveTheirPlace(t, record) })
+	}
+}
+
+func itemsHaveTheirPlace(t *testing.T, record []byte) {
+	t.Helper()
+	src, task, _ := setupBytes(t, record)
+	src.polls = newPollCache()
+	whole := src.Conversation(t.Context(), task, pagedata.ConversationWindow{Mode: pagedata.WindowFrom, At: 0})
+	places := map[string]int64{}
+	last := int64(0)
+	for _, it := range whole.Items {
+		if it.Offset < last {
+			t.Errorf("item %s is at %d, before the one ahead of it at %d", it.ID, it.Offset, last)
+		}
+		last = it.Offset
+		if it.Offset > 0 && record[it.Offset-1] != '\n' {
+			t.Errorf("item %s is at %d, where no line starts", it.ID, it.Offset)
+		}
+		line, _, _ := bytes.Cut(record[it.Offset:], []byte("\n"))
+		id, _, _ := strings.Cut(it.ID, "#")
+		if it.Kind != pagedata.KindNoClosing && !bytes.Contains(line, []byte(`"uuid":"`+id+`"`)) && id != placeID(it.Offset) {
+			t.Errorf("item %s is at the line %.80s", it.ID, line)
+		}
+		places[it.ID] = it.Offset
+	}
+	for limit := 1; limit < 60; limit++ {
+		doc := src.Conversation(t.Context(), task, pagedata.ConversationWindow{Limit: limit})
+		start, err := strconv.ParseInt(doc.Start, 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tail := whole.Items[len(whole.Items)-len(doc.Items):]
+		for i, it := range doc.Items {
+			if it.Offset != tail[i].Offset || it.Offset < start {
+				t.Errorf("in a window from %d, item %s is at %d, want %d", start, it.ID, it.Offset, tail[i].Offset)
+			}
+		}
+	}
+	again := src.Conversation(t.Context(), task, pagedata.ConversationWindow{Mode: pagedata.WindowFrom, At: 0})
+	for _, it := range again.Items {
+		if it.Offset != places[it.ID] {
+			t.Errorf("read on, item %s is at %d, want %d", it.ID, it.Offset, places[it.ID])
+		}
+	}
+}

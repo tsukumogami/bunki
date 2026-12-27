@@ -172,7 +172,11 @@ there joins it under a new id, so taking the first out by its id finds nothing
 instead of taking text its reader never saw. A send cut off as bunki-core stops
 is handed back whatever its length, after what's handed back already and after
 a waiting message or text added to a delivery in flight, which it takes with
-it. That delivery's own text comes after both if it's returned as well: kept
+it. A stop cuts off every send at once, and each write of the file is synced to
+disk, so the sends to one session queue up and one write keeps all that wait
+(`handBack` in `core/internal/api/sent.go`, `held.HandBackAll`): with a write each,
+some would still be unwritten when the 3 seconds a stop has are over. That
+delivery's own text comes after both if it's returned as well: kept
 with the delivery, the send's text would go out a second time once the delivery
 succeeded. A message held as bunki-core stops joins the one handed back too,
 unless one is waiting or being sent, which it then joins, or the two would pass
@@ -295,6 +299,165 @@ until every listed root's lineage has answered once (`settled` in
 `arrange`) and every top session has had a needs answer, so the first
 count drawn is the one those reads leave.
 
+## Conversations in the store
+
+The watch loop keeps each open conversation in the store under `talk/<id>`, and
+a stopped session's closing message in its session's entry
+(`core/internal/watch/talk.go`). What's open comes from the feeds, for the koto
+reads too (`core/internal/watch/open.go`); with none no record is looked at.
+
+- A window counts until 30 seconds after its last answer (`silentFor`). The page
+  says how long one has been silent, and the loop counts on from there.
+- What an ended feed's windows had open counts for 15 seconds more (`endedFor`), so
+  a broken connection isn't taken for a person leaving. The workspaces they showed
+  stop counting at once.
+- What was read for a window is kept 30 seconds after it went (`lingers`), and a
+  conversation is read on meanwhile. A feed that comes inside them gets it in its
+  first commit, and nothing is run or read for that. A person who opens a closed
+  conversation again in the same page gets it read anew instead: what's kept can be
+  older than the record by a look and a read.
+- At most 32 conversations are open (`maxOpen`), first come first served. One
+  beyond them has an entry that says it's read when another is closed, and gets the
+  first place that's free. One that's only kept takes no place, and is kept only
+  while there's one left beside those that are open: with all 32 taken it goes at
+  once.
+- A closing message is read while a window shows the session's workspace or has the
+  session open, since a window may name an open session with another workspace, or
+  with none.
+
+`core/internal/conversation` puts a window's items and its permission lines
+together, for the route and the loop alike, so the two can't differ. The route
+keeps what only it does: saying that a conversation is on screen (`Viewed`), the
+card, the question and the notice. The loop must never call `Viewed`: no window
+has asked it for the card. `sameInStore` in `core/cmd/bunki-core` compares the
+two in every case the route's tests read.
+
+- An open conversation's record is looked at each tick. It's read when the look
+  differs from the one before the last read, in size, time or file, when the
+  session's permission lines did, when it's opened, or when a window asks for an
+  earlier start. One that's missing, can't be read or was given up on is also read
+  once a minute, and a start that's asked for doesn't hurry that. Don't compare the
+  record's time with when a read began: a line written just after can carry a time
+  from just before.
+- One goroutine takes a tick's looks at records in turn (`takeRound`). With one for
+  each, waking threads for 32 of them cost a third of what an idle bunki-core
+  takes. A round that isn't done by the next tick has a look that hangs or is slow.
+  That tick then gives each of its looks a goroutine of its own, those the round
+  didn't get to included, so looks that hang, however many, hold the others up for
+  a tick (250 milliseconds) at most. While a look is out, no other is sent to that
+  record, and from the tick after that one goroutine takes the rest again.
+- The loop and the route share two places for reads (`ConversationSlots`), which the
+  route gives back before it writes its answer. The
+  route answers 503 when both are taken. The loop waits, closing messages behind
+  open conversations, and one closing message at a time. A route's read has no
+  time limit, so two that hang keep both places and the loop reads nothing.
+- A read that takes 10 seconds loses its place and counts for nothing once a
+  newer one has stood. Four can be out for one session, and then no more start.
+  Shutdown doesn't wait for them, since they run no program.
+- A conversation that has been open for 10 seconds with nothing read of it gets
+  an entry that says so, whatever it waits for: a look, a read, a place, or one
+  of its four reads to end.
+- `Talk.record` is another name when the file is another one, got shorter, or
+  nothing starts where the entry did. Starts in the old one then count for
+  nothing. A file written over in place that's no shorter and has a line at the
+  same place isn't noticed, nor is it by the polls (`pollCache`).
+- `TalkItem.at` is `pagedata.Item.Offset`, where the item's line starts, which the
+  page isn't sent. A `no_closing` item has the place of its turn's last line that
+  made anything, so a window that starts in that turn keeps it.
+- A closing message is read once per stop: while the mark is `your_turn` and the
+  record's `statusUpdatedAt` is the same, since a whole turn can pass between two
+  looks. When the record had no turn-end line, it's looked at once a second and
+  read again when it moved. The message is the last turn's own; a turn that ended
+  without one has none.
+
+## Sent messages
+
+A message sent with an `id` (32 hexadecimal digits, lower case) is kept in the
+session's `talk` entry, in `sent`, from before niwa is asked until the record
+holds it (`core/internal/watch/sent.go`, `core/internal/api/sent.go`). One without
+an id is answered the same and isn't kept.
+
+- What's shown changes in one commit. The one that puts the record's item in, with
+  the message's id in `TalkItem.sent`, takes the message out. `MoveHeld` and
+  `TakeHeld` put what's held and what's sent in one commit too: they hold
+  `gathering`, so no look that read the held messages earlier can undo it.
+  `talk.entry` makes every value of a `talk` entry; commit nothing else there.
+- A prompt is a message when its text is the same, as the record's reader gives it,
+  and it was written since the send began. The oldest message gets the earliest
+  prompt, and a prompt is one message at most. One bunki can't tell about comes
+  after those on their way or taken, since it may never have arrived: a person
+  who sends its text again has the prompt go to the new one. When a prompt is found
+  before niwa answered, the item stands for the message, and the message is back
+  when niwa says it refused it.
+- A known limit: when the computer's clock is set back by less than 5 seconds
+  between a send and its prompt, the prompt's time can be before the send's, and
+  bunki doesn't take it for the message. The person sees the text twice, as the
+  prompt and as a message under it. One niwa took goes after an hour, and one bunki
+  can't tell about stays until it's taken out or bunki stops. A clock set back by
+  more is noticed, and the send's time is moved with it (`sendsJumped`). A prompt
+  written between such a step and the next look at the clock, 250 ms at most, shows
+  twice the same way.
+- Another known limit: when niwa took a held message, its file can't be written and
+  the record holds the prompt, the person sees the text in the conversation and also
+  as a held message that's being sent. After the next start it's one that was handed
+  back because bunki can't tell whether it arrived, so its text is offered to them
+  again. bunki doesn't send it.
+- A command of the harness's own, such as `/compact`, may never be a prompt in the
+  record: in a line with no origin the reader leaves it out as the harness's own
+  (`harnessTags`), like the output that follows it. Then the message shows as taken
+  for an hour. Nothing cheap tells it from the record: the reader gives no item for
+  such a line, and an old record's lines look the same.
+- The harness can rewrite a text. The only message niwa took and a prompt after it
+  that no message matches are taken for one after 5 seconds, unless another
+  message is on its way, since the prompt may be that one.
+- A session no window has open is looked at once a second while niwa has a message
+  the record doesn't hold, or may have, for an hour at most. Its record is read at
+  most once every 5 seconds then, from the end of the last read (`seekGap`), since a
+  long one that grows costs much to read. A change in between is read once they're
+  over. A window that opens the session has it read at once. Its entry has the
+  status `reading` and the messages alone. Nothing is looked at with no message
+  under way.
+- A message niwa took goes after an hour. A refused one and one bunki can't tell
+  about (`refusal.Unsure` included) stay until `DELETE
+  /api/tasks/{id}/sent/{message}`, which answers 409 for the other two.
+- A message bunki itself refuses because its session can't be messaged is kept as
+  refused too, with the sentence it's answered, and its id is remembered. Every such
+  refusal in the message route goes through `sending.turnAway`, which needs no
+  listed session. These aren't kept, and their id can be sent again: a bad request,
+  a session niwa doesn't list or bunki can't look up, a message that finds
+  bunki-core stopping with nowhere to hold it, and one there's no room for. A
+  refusal counts for the 1 MiB below and not for the 50, and is answered the same
+  with no room for it.
+- A second request with an id waits for the first's answer and gets it, for an hour
+  after the message is no longer kept. That goes for a message to hold too. When the
+  first one's connection ends before anything was done with the message, one of
+  those that wait sends it (`LeaveSend`).
+- A session's messages on their way or taken are 50 at most, and the text of all
+  that's kept 1 MiB. niwa may take a held message when that's full: the oldest ones
+  niwa took go for it, if that makes room.
+- A held message niwa took has no text in the feed's `held` (`withoutTold`): the
+  conversation has it, as a sent message or in the record, also after a restart. Its
+  text stays there in two cases. One is while its session isn't listed, unless the
+  conversation's entry has the message. The other is when there was no room for it
+  as a sent one: then it's looked for in the record like one, and its text goes in
+  the commit that has it found. While a delivered message is held, each commit of
+  the conversation's entry has what's held with it (`showTalk`).
+- A known limit of that: when niwa took a held message and the record never gets it,
+  its text is in neither place, once bunki-core has started again or an hour has
+  gone by. The notice still says that niwa took a message. Two more cases of the
+  same kind end when the record has it: bunki-core started again between niwa's
+  answer and the prompt, and a text was added while the message was being sent, which
+  takes the delivered one's place (`finishAt`). The second only matters for a session
+  that isn't listed or has no room for the message as a sent one.
+- After a restart, a session that goes from the list while a window has it open can
+  show a delivered text twice, as the record's item and as the held message, until
+  the notice is cleared: which item is the message was only in memory.
+- When the held file can't be written, it says the message is being sent. So it isn't
+  sent again, and the next start hands it back as one bunki can't tell about.
+- A message, held ones included, has a stopped session's wait read again once.
+- The messages are in memory only. A send cut off by a stop is a held message
+  after the next start.
+
 ## How often niwa lists sessions
 
 Every listing and lineage read is run by `core/internal/watch`: one `Loop`,
@@ -316,7 +479,9 @@ a second the loop looks at:
   and niwa's own `config.toml`, which names the workspaces (`niwarun.ConfigFile`:
   under `XDG_CONFIG_HOME`, else `~/.config`). Whether they changed is all that's
   looked at, never what's in them. On the first look one that's missing has no time,
-  so the time of the folder it was in stands for it.
+  so the time of the folder it was in stands for it. A workspace niwa's answer calls
+  missing that's there at the first look at it has the sessions listed once more: a
+  disk put in between the two gives its files no new time.
 - The harness's status records and the listed sessions' job state files. A record
   of a session niwa hasn't listed has one listing run, and so does a job state that
   came, went or names the session differently: niwa goes by a session's job when it
@@ -331,7 +496,7 @@ a second the loop looks at:
   sessions listed once for each answer niwa gives (`signEnds` in
   `core/internal/watch/status.go`).
 
-Five things have no sign. niwa counts another agent's session as ended once it has
+Seven things have no sign. niwa counts another agent's session as ended once it has
 been idle for a day, but bunki shows those as Unknown whatever niwa says. A
 folder niwa may no longer read, though its time can still be read, shows as out of
 date only after the next listing that something else runs. A person's use of a
@@ -340,7 +505,10 @@ within a second, counts from the next stop on. And a session
 niwa couldn't tell of twice, since its job's folder was still there at the second
 listing, stays Unknown until the next one that something else runs: bunki looks at
 the job's state file, not at the folder. The same holds when niwa couldn't tell
-because it doesn't trust the folder all jobs are in, and that's then put right. The
+because it doesn't trust the folder all jobs are in, and that's then put right. A
+workspace that goes and comes back between two looks, with the old times on its files,
+was never seen to be away. A `.niwa/sessions`, or another folder of a workspace the
+loop looks at, that's a link counts as missing, so nothing in it signs. The
 last is one session's own file, niwa's record of it or its state, that can't be read
 while its folder can: niwa's answer then lacks the session, or its mode, until the
 next listing after the permission is given back.

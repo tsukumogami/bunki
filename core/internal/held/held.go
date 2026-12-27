@@ -500,6 +500,13 @@ func (s *Store) hold(t Task, text string, stopping bool) (Message, error) {
 // after both. A delivered notice is dropped. Text is kept whatever its length:
 // its sender is gone, so there's nobody to refuse it to.
 func (s *Store) HandBack(t Task, text string) (Message, error) {
+	return s.HandBackAll(t, []string{text})
+}
+
+// HandBackAll is HandBack for several texts, in their order. It writes the
+// session's file once: with a write for each, a stop that cuts off many sends
+// wouldn't have the time to keep them all.
+func (s *Store) HandBackAll(t Task, texts []string) (Message, error) {
 	if !t.valid() {
 		return Message{}, errBadTask
 	}
@@ -510,7 +517,7 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 		return Message{}, ErrUnreadable
 	}
 
-	m := s.newMessage(t, text, pagedata.HeldReturned)
+	m := s.newMessage(t, strings.Join(texts, separator), pagedata.HeldReturned)
 	m.Reason = ReasonUnreadable
 	switch {
 	case k.Held.State == pagedata.HeldSending && k.Held.Pending != "":
