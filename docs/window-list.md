@@ -803,8 +803,8 @@ what it did meanwhile shows when bunki is opened again.
 
 Choose a workspace, say what is wanted, optionally give a name, and start a session. It opens once
 niwa has started it, unless the person has moved to another view by then, and shows in the list.
-While niwa can't read the chosen workspace or doesn't list it, the workspace stays chosen, no
-session can be started there, and the form says why.
+While the chosen workspace isn't in niwa's list, also because niwa can't read it, it stays chosen,
+no session can be started there, and the form says why.
 
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTask" c9c9ae42c472
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskShapes" a7dc890e46e7
