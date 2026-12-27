@@ -56,6 +56,7 @@ jobs:
             core/tools/wordcheck/check.go core/tools/wordcheck/check_test.go ui/test/words.test.tsx \
             docs/window-list.md core/tools/windowlist/main.go core/tools/windowlist/windowlist_test.go \
             scripts/check-window-record.sh scripts/check-window-record_test.sh \
+            scripts/check-ci-green.sh scripts/check-ci-green_test.sh scripts/release-tag-checks_test.sh \
             scripts/hand-run.sh scripts/hand-run_test.sh core/tools/handrun/main.go core/tools/handrun/run_test.go \
             schema/bunki.lineage.v1.json schema/bunki.steps.v1.json \
             ui/src/tokens.css ui/src/fonts.css ui/src/fonts/README.md ui/contrast.json ui/css-exceptions.json \

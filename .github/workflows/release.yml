@@ -29,6 +29,13 @@ name: Release
 # on that draft and publishes it. A tag pushed by hand runs this workflow the
 # same way, and the release job then creates the draft itself, with the tag's
 # message as its notes. Nothing else starts this workflow.
+#
+# A tag pushed by hand, as every prerelease's is, never went through
+# prepare-release.yml's checks, so the version job makes them on the tagged
+# commit, for every tag: the README covers the version, every job of ci.yml is
+# green, and the hand-run record is current. Every other job waits on it, so a
+# tag it refuses builds and publishes nothing. A tag runs the release.yml of
+# its own commit: one on a commit older than these checks doesn't meet them.
 on:
   push:
     tags:
@@ -39,10 +46,13 @@ permissions: {}
 jobs:
   # The version every file is named by, checked once and held against the
   # release the README names, and the deb's version made from it. Later jobs
-  # read both from here, through env.
+  # read both from here, through env. The tagged commit's other checks are here
+  # too, since every job waits on this one.
   version:
     runs-on: ubuntu-latest
+    # actions: read is for ci.yml's run on the tagged commit.
     permissions:
+      actions: read
       contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -78,6 +88,28 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: bash scripts/check-readme-version.sh "$VERSION"
+
+      # A normal release's tag sits on the commit prepare-release.yml checked,
+      # so it passes these two again. scripts/release-tag-checks_test.sh holds
+      # the steps of this job, and that nothing else runs when one refuses.
+      - name: CI is green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/check-ci-green.sh || {
+            echo "::error::nothing was built or published. Once every job of ci.yml is green on this commit, re-run this job. If that takes a change, merge it, then delete this tag and push it on the new commit"
+            exit 1
+          }
+
+      - name: The window's hand part is current
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/check-window-record.sh "$VERSION" || {
+            echo "::error::nothing was built or published. Merge a new hand run's record, or the owner's waiver for a failed step, then delete this tag and push it on the commit that has the record. Re-running this job reads the same record, so it only helps when Claude Code's newest version couldn't be read"
+            exit 1
+          }
 
   # The page, built once and embedded in every bunki-core the packages carry.
   ui:

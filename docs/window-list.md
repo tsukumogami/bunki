@@ -21,9 +21,9 @@ do, not how it looks. A proof is one of three:
   alone gives it what it needs, so it doesn't show that the page hands it that; name a test of
   the whole page as well.
 - A `hand:` line says what is done with the real tools, what counts as a pass, and what hosted
-  tests can't show. An entry has one at most. A dispatched release is refused until each has
+  tests can't show. An entry has one at most. A release is refused until each has
   passed, or its failure is waived, in `docs/window-hand-run.md`, which an agent session writes
-  by running `scripts/hand-run.sh`. A version tag pushed by hand isn't held to it.
+  by running `scripts/hand-run.sh`. A version tag pushed by hand is held to it too.
 - An `eye:` line says why only a person looking can tell. It never holds up a release, and
   never stands beside a `hand:` line.
 

@@ -66,6 +66,11 @@ that takes the behaviour away, whose description says why.
 The CI job `skeleton` lists the required files; add a file to its list when it
 becomes required too.
 
+A prerelease's tag is pushed by hand. `release.yml` holds it to what every
+release passes: the README names that version, every job of `ci.yml` is green on
+the commit, and the hand-run record is current. A tag runs the `release.yml` of
+its own commit, so one on a commit older than these checks still skips them.
+
 ## Conventions
 
 - Commit messages and pull request titles follow Conventional Commits

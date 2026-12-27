@@ -5,7 +5,8 @@
 # those entries have a "hand:" line, and scripts/hand-run.sh tries them against
 # the real tools and writes what came of it to docs/window-hand-run.md. This
 # holds that record to the release being cut. prepare-release.yml runs it on
-# the commit being released before it pushes a tag.
+# the commit being released before it pushes a tag, and release.yml runs it on
+# the tagged commit, which covers a tag pushed by hand.
 #
 # A release is refused when the record is more than 7 days old, or was made for
 # an older minor version of bunki than this release or on an older one of
