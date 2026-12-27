@@ -27,6 +27,16 @@ const (
 	// after its turn has ended, and holding the message then would never
 	// end.
 	BusyTurnEnded = time.Minute
+	// LockedLimit is how long niwa may go on refusing a message with
+	// concurrency before it's handed back. The command with the session's
+	// lock is most often bunki's own retask for a message sent with an
+	// interrupt, which waits for the old turn to stop and the new one to
+	// start. bunki ends that retask after niwarun.RetaskTimeout, and it was
+	// running by the first refusal, so an attempt this long after can't meet
+	// it any more; Retry on top covers the moment bunki waits for a retask it
+	// ended. A retask somebody runs in a terminal has no such end and can
+	// outlast this: the message is then handed back, and can be sent again.
+	LockedLimit = niwarun.RetaskTimeout + Retry
 )
 
 // Retasker sends a prompt to a session. niwarun.Runner is the real one.
