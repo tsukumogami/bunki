@@ -135,6 +135,7 @@ func TestTheLoopsContentIsTheRoutes(t *testing.T) {
 	if got := w.route().Content; !reflect.DeepEqual(got, content) {
 		t.Errorf("the route's content is %+v and the entry's %+v", got, content)
 	}
+	w.content.Add(int64(time.Hour))
 	w.cycles(3)
 	if n := koto.ran(loopsAsk); n != 1 {
 		t.Errorf("koto ran %d times for the content, want once", n)
@@ -151,17 +152,35 @@ func TestTheLoopsContentIsTheRoutes(t *testing.T) {
 	}
 }
 
-// A content is in the entry as soon as it's read, also when no needs answer comes
-// after the one that listed the ask.
+// With no request, the loop's own answer has the content read, and it's in the entry
+// by the time the loop has been told of it, with no needs answer after that.
 func TestAContentWaitsForNoNeedsAnswer(t *testing.T) {
 	koto := &contentKoto{answers: []any{saysSomething}, hold: make(chan struct{})}
-	w := newSaidByLoop(t, koto, never, func(w *saidByLoop) { w.needs.once = true })
+	told := make(chan pagedata.NeedContent, 1)
+	w := newSaidByLoop(t, koto, never, func(w *saidByLoop) {
+		w.needs.once = true
+		c := w.srv.contents
+		tell := c.changed
+		if tell == nil {
+			t.Error("nobody tells the loop of a content")
+			return
+		}
+		c.changed = func(identity string) {
+			tell(identity)
+			if e, _ := w.needsEntry("d1"); len(e.Needs) == 1 {
+				told <- e.Needs[0].Content
+			}
+		}
+	})
 	w.saysOf(pagedata.ContentReading)
 	close(koto.hold)
-	w.saysOf(pagedata.ContentRead)
-	// An answer that has got old changes the entry too, 20 seconds on.
-	if e, _ := w.needsEntry("d1"); e.Slow {
-		t.Error("the content came only as the needs were marked as old")
+	select {
+	case content := <-told:
+		if content.Status != pagedata.ContentRead {
+			t.Errorf("once the loop has been told, the entry's content is %s, want read", content.Status)
+		}
+	case <-time.After(tooLong):
+		t.Error("the loop was told of no content")
 	}
 }
 
