@@ -89,7 +89,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           bash scripts/check-readme-version.sh "$VERSION" || {
-            echo "::error::this run built and published nothing. Merge a README that covers this version, then delete this tag, unless its release is already out, and tag the commit that has it. Re-running this job reads the same README"
+            echo "::error::this run built and published nothing. If this version is already released, leave its tag as it is. Otherwise merge a README that covers this version, delete this tag and tag the commit that has it, a normal release through prepare-release.yml. Re-running this job reads the same README"
             exit 1
           }
 
@@ -103,7 +103,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/check-ci-green.sh || {
-            echo "::error::this run built and published nothing. If ci.yml is still running on this commit for its push to main, or a job there failed by chance, wait for it or re-run its failed jobs, then re-run this job once every job there is green. If the commit needs a change, or is on another branch, where no run counts, delete this tag, unless its release is already out, and tag a commit of main that is green"
+            echo "::error::this run built and published nothing. If this version is already released, leave its tag as it is. If ci.yml is still running on this commit for its push to main, or a job there failed by chance, wait for it or re-run its failed jobs, then re-run this job once every job there is green. If the commit needs a change, or is on another branch, where no run counts, delete this tag and tag a commit of main that is green, a normal release through prepare-release.yml"
             exit 1
           }
 
@@ -113,7 +113,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/check-window-record.sh "$VERSION" || {
-            echo "::error::this run built and published nothing. Merge a new hand run's record, or the owner's waiver for a failed step, then delete this tag, unless its release is already out, and tag the commit that has the record. Re-running this job reads the same record, so it only helps when Claude Code's newest version couldn't be read"
+            echo "::error::this run built and published nothing. If this version is already released, leave its tag as it is. Otherwise merge a new hand run's record, or the owner's waiver for a failed step, delete this tag and tag the commit that has the record, a normal release through prepare-release.yml. Re-running this job reads the same record, so it only helps when Claude Code's newest version couldn't be read"
             exit 1
           }
 

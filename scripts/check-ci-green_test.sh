@@ -148,9 +148,11 @@ done
 
 # listed <ci.yml> <list>: the difference between the workflow's jobs and the
 # list. A job the list leaves out would be green or red with nobody asking, and
-# a line that's no job of ci.yml would refuse every release.
+# a line that's no job of ci.yml would refuse every release. It goes by each
+# job's name or id, so a matrix job has to be split into named ones, as ci.yml's
+# are.
 listed() {
-  diff <(yq '.jobs | to_entries[] | .value.name // .key' "$1" | sort) \
+  diff -U0 --label "jobs of ci.yml" --label "required-checks" <(yq '.jobs | to_entries[] | .value.name // .key' "$1" | sort) \
     <(yq '.jobs.release.with."required-checks"' "$2" | sed '/^$/d' | sort)
 }
 if found=$(listed "$root/.github/workflows/ci.yml" "$list"); then
@@ -166,7 +168,11 @@ if listed "$root/.github/workflows/ci.yml" "$work/list.yml" >/dev/null; then fai
 else pass "planted: a line that's no job of ci.yml"; fi
 
 (cd "$work/repo" && env -u GITHUB_REPOSITORY bash "$root/scripts/check-ci-green.sh") >/dev/null 2>&1
-if [ "$?" -eq 2 ]; then pass "no repository named"; else fail "no repository named: not exit 2"; fi
+got=$?
+if [ "$got" -eq 2 ]; then pass "no repository named"; else fail "no repository named: exit $got, want 2"; fi
+(cd "$work/repo" && GITHUB_REPOSITORY=o/r bash "$root/scripts/check-ci-green.sh" 1.2.3) >/dev/null 2>&1
+got=$?
+if [ "$got" -eq 2 ]; then pass "an argument it doesn't take"; else fail "an argument it doesn't take: exit $got, want 2"; fi
 
 if [ "$failures" -eq 0 ]; then
   echo "check-ci-green_test: all cases passed"
