@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# release-tag-checks_test.sh - a pushed tag that fails a check publishes nothing
+# release-tag-checks_test.sh - a pushed tag that fails a check publishes nothing,
+# and one that passes publishes its own commit's files
+#
 # A tag pushed by hand starts release.yml with nothing checked before it. This
 # reads that workflow and shows, with no tag and no release, that its version
 # job makes the checks prepare-release.yml makes, and that no other job runs
@@ -13,7 +15,11 @@
 # - prepare-release.yml is read too: a job or step it adds before its release
 #   job that isn't one of the checks shown here fails this test, and so does a
 #   new input to that job. Not read: the script that settles which commit to
-#   release, and what shirabe's release workflow checks by itself.
+#   release, and what shirabe's release workflow checks by itself;
+# - the release job is run too, with a stand-in for gh: it publishes only when
+#   the tag names the commit the run built, however the tag changed since, and
+#   says what to do when it doesn't;
+# - no check of release.yml has the name of one of ci.yml's.
 # The same reading is then tried on copies of the workflows with a fault planted
 # in each, so a rule that stopped working fails here.
 #
@@ -65,6 +71,7 @@ value() {
   case $2 in
     '${{ github.ref_name }}') echo "$1" ;;
     '${{ github.token }}') echo token ;;
+    '${{ runner.temp }}'*) echo "$work/temp${2#'${{ runner.temp }}'}" ;;
     '${{ steps.version.outputs.version }}') sed -n 's/^version=//p' "$work/output" ;;
     *'${{'*) echo "no value known for $2" >&2; return 1 ;;
     *) echo "$2" ;;
@@ -251,6 +258,12 @@ faults() {
          (.steps[] | select(.run // "" | test("scripts/check-"))
           | select(.run | test("^bash scripts/[a-z-]+\\.sh( \"\\$VERSION\")? \\|\\| \\{\n  echo \"::error::[^\n]*\"\n  exit 1\n\\}\n?$") | not)
           | "a check does more than run its script and refuse: \(.name)")),
+      ($jobs.release
+       | (select(has("continue-on-error") or any(.steps[]; has("if") or has("continue-on-error")))
+          | "a step of the release job can be skipped, or its failure ignored"),
+         (select(any(.steps[]; .uses // "" | startswith("actions/checkout@"))) | "the release job checks out the repository"),
+         (select(.permissions != {contents: "write", "id-token": "write", attestations: "write"})
+          | "the release job may do more or less than publish and attest")),
       (select(has("defaults")) | "every step has a shell or defaults of its own"),
       (select(.permissions != {}) | "a job with no permissions of its own gets some"),
       ($jobs | keys[] | select(. != "version")
@@ -274,8 +287,8 @@ planted() {
   if [ "$found" = "$3" ]; then pass "planted: $1"
   else fail "planted: $1: found '$found', want '$3'"; fi
 }
-planted "a job that waits for nothing" 'del(.jobs.ui.needs) | .jobs.linux.needs = "version"' \
-  "ui doesn't wait for the version job"
+planted "a job that waits for nothing" 'del(.jobs.release-page.needs) | .jobs.linux.needs = "version"' \
+  "release-page doesn't wait for the version job"
 planted "a release job that always runs" '.jobs.release.if = "always()"' "release can run after a failure"
 planted "a release job that runs unless all passed" '.jobs.release.if = "!success()"' "release can run after a failure"
 planted "a release job that runs either way" '.jobs.release.if = "success() || true"' "release can run after a failure"
@@ -307,7 +320,293 @@ planted "a version given out from somewhere else" '.jobs.version.outputs.version
 planted "a check that's only parsed" '.jobs.version.steps[-1].shell = "bash -n {0}"' \
   "a step of the version job has a shell or defaults of its own"
 planted "a shell for every step" '.defaults.run.shell = "bash -n {0}"' "every step has a shell or defaults of its own"
+planted "a release job that checks out" '.jobs.release.steps = [.jobs.version.steps[0]] + .jobs.release.steps' \
+  "the release job checks out the repository"
+planted "a release job that may do more" '.jobs.release.permissions.actions = "write"' \
+  "the release job may do more or less than publish and attest"
+planted "a look at the tag that may be skipped" \
+  '(.jobs.release.steps[] | select(.name == "The tag still names*"))."continue-on-error" = true' \
+  "a step of the release job can be skipped, or its failure ignored"
 planted "permissions for every job" 'del(.permissions)' "a job with no permissions of its own gets some"
+
+# --- the release job publishes only what its tag names -------------------------
+# The whole release job is run, step by step, with a stand-in for gh that keeps
+# what GitHub would hold: which commit the tag names, and the files on its draft.
+# Each file says which commit it was built from. sha256sum and find are stand-ins
+# too, since macOS lacks what the steps ask of them. An action isn't run, only
+# noted; the attestation is the moment a tag can move while the job runs.
+older=1111111111111111111111111111111111111111
+newer=2222222222222222222222222222222222222222
+github="$work/github"
+mkdir -p "$work/bin"
+cat >"$work/bin/gh" <<'EOF_GH'
+#!/usr/bin/env bash
+# $GITHUB_STATE/tag is "commit <sha>" for a lightweight tag, "tag <sha>" for an
+# annotated one, "lost <sha>" for one whose annotation can't be read, "gone",
+# "down" when GitHub doesn't answer, or "odd" when the answer makes no sense.
+state=$GITHUB_STATE
+[ -n "${GH_TOKEN:-}" ] || exit 4
+read -r kind sha <"$state/tag"
+object="0000000000000000000000000000000000000000"
+answer() {
+  if [ "$filter" = "" ]; then printf '%s\n' "$1"; else jq -r "$filter" <<<"$1"; fi
+}
+filter=""
+args=("$@")
+for ((i = 0; i < $#; i++)); do
+  [ "${args[i]}" != --jq ] || filter=${args[i + 1]}
+done
+upload() {
+  mkdir -p "$state/draft"
+  for file in "${args[@]}"; do
+    case $file in */assets/*) cp "$file" "$state/draft/" ;; esac
+  done
+}
+case "$1 $2" in
+  "api --paginate")
+    if [ -d "$state/draft" ]; then answer '[{"id": 7, "draft": true, "tag_name": "v1.2.3"}]'; else answer '[]'; fi ;;
+  "api repos/o/r/git/ref/tags/v1.2.3")
+    case $kind in
+      gone) echo '{"message": "Not Found", "status": "404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+      down) echo "error connecting to api.github.com" >&2; exit 1 ;;
+      odd) answer '{}' ;;
+      commit) answer "{\"object\": {\"type\": \"commit\", \"sha\": \"$sha\"}}" ;;
+      *) answer "{\"object\": {\"type\": \"tag\", \"sha\": \"$object\"}}" ;;
+    esac ;;
+  "api repos/o/r/git/tags/$object")
+    [ "$kind" = tag ] || { echo '{"message": "Server Error", "status": "500"}'; exit 1; }
+    answer "{\"message\": \"bunki 1.2.3\", \"object\": {\"type\": \"commit\", \"sha\": \"$sha\"}}" ;;
+  "release upload" | "release create") echo "write" >>"$CALLED"; upload ;;
+  "release view") ls "$state/draft" ;;
+  "release edit") echo "publish" >>"$CALLED"; touch "$state/published" ;;
+  *) echo "the stand-in for gh doesn't know: $*" >&2; exit 97 ;;
+esac
+EOF_GH
+printf '#!/usr/bin/env bash\ntrue\n' >"$work/bin/sha256sum"
+cat >"$work/bin/find" <<'EOF_FIND'
+#!/usr/bin/env bash
+cd "$1" || exit 1
+case "$*" in *'! -name checksums.txt'*) ls | grep -vx checksums.txt ;; *) ls ;; esac
+EOF_FIND
+chmod +x "$work/bin/gh" "$work/bin/sha256sum" "$work/bin/find"
+
+# release_job <workflow> <commit the run built> <the tag> [<the tag from the
+# attestation on>]: run the job's steps in order, up to the first that fails.
+# The draft is left as the run before it left it.
+release_job() {
+  local count i uses name raw got vars dir
+  : >"$work/called"
+  : >"$work/log"
+  echo "$3" >"$github/tag"
+  rm -rf "$work/temp"
+  mkdir -p "$work/temp/assets"
+  echo "bunki.deb built from $2" >"$work/temp/assets/bunki.deb"
+  echo "bunki.deb's sum, built from $2" >"$work/temp/assets/checksums.txt"
+  yq -o=json '.jobs.release.steps' "$1" >"$work/steps.json"
+  count=$(jq 'length' "$work/steps.json")
+  for ((i = 0; i < count; i++)); do
+    uses=$(jq -r ".[$i].uses // \"\"" "$work/steps.json")
+    if [ -n "$uses" ]; then
+      case $uses in
+        actions/attest-build-provenance@*)
+          echo attest >>"$work/called"
+          [ -z "${4:-}" ] || echo "$4" >"$github/tag" ;;
+      esac
+      continue
+    fi
+    jq -r ".[$i].run" "$work/steps.json" >"$work/step.sh"
+    vars=("PATH=$work/bin:$PATH" "HOME=$work" "RUNNER_TEMP=$work/temp" "GITHUB_REPOSITORY=o/r"
+      "GITHUB_SHA=$2" "GITHUB_REF_NAME=v1.2.3" "GITHUB_REF=refs/tags/v1.2.3"
+      "CALLED=$work/called" "GITHUB_STATE=$github")
+    while IFS=$'\t' read -r name raw; do
+      [ -n "$name" ] || continue
+      got=$(value v1.2.3 "$raw" 2>"$work/log") || return 1
+      vars+=("$name=$got")
+    done < <(jq -r ".[$i].env // {} | to_entries[] | \"\(.key)\t\(.value)\"" "$work/steps.json")
+    dir=$(value v1.2.3 "$(jq -r ".[$i].\"working-directory\" // \"$work/temp\"" "$work/steps.json")" 2>"$work/log") || return 1
+    (cd "$dir" && env -i "${vars[@]}" bash -e "$work/step.sh") >"$work/log" 2>&1 || return 1
+  done
+}
+
+# fresh [<file>]: no release for the tag but the draft with the notes, with that
+# file on it when one is named.
+fresh() {
+  rm -rf "$github"
+  mkdir -p "$github/draft"
+  [ -z "${1:-}" ] || echo "$1 left over" >"$github/draft/$1"
+}
+
+# refuses <workflow> <label> <when: before or after> <the tag at that time> <what
+# the message says>: one line for each thing wrong with how the job of the older
+# commit's run ends when its tag is like that before, or only after, it attests.
+refuses() {
+  local message ended
+  fresh
+  if [ "$3" = before ]; then release_job "$1" "$older" "$4"; ended=$?
+  else release_job "$1" "$older" "tag $older" "$4"; ended=$?; fi
+  if [ -e "$github/published" ]; then
+    echo "$2, $3 the attestation: the release job publishes the older commit's files under it"
+  elif [ "$ended" -eq 0 ]; then
+    echo "$2, $3 the attestation: the release job passes"
+  elif [ "$3" = before ] && [ -s "$work/called" ]; then
+    echo "$2, before the attestation: the release job went on to: $(tr '\n' ' ' <"$work/called")"
+  else
+    message=$(grep '^::error::' "$work/log")
+    if ! grep -qi "$5" <<<"$message" || ! grep -q "This run published nothing" <<<"$message"; then
+      echo "$2, $3 the attestation: the message doesn't say what happened and what to do: $(cat "$work/log")"
+    elif ! grep -q "Keep the draft release" <<<"$message" || grep -qiE "(delet|remov)[a-z]* (the|this|that|any|its) draft" <<<"$message"; then
+      echo "$2, $3 the attestation: the message doesn't keep the draft: $message"
+    fi
+  fi
+}
+
+# publishes <workflow> <label> <the tag>: one line when the run of the commit the
+# tag names doesn't publish that commit's files, whatever was on the draft.
+publishes() {
+  if ! release_job "$1" "$newer" "$3"; then
+    echo "$2: the release job fails: $(cat "$work/log")"
+  elif [ ! -e "$github/published" ]; then
+    echo "$2: the release job publishes nothing"
+  elif grep -qv "built from $newer" "$github/draft"/*; then
+    echo "$2: a published file wasn't built from the commit the tag names"
+  fi
+}
+
+# moved_tags <workflow>: one line for each way the release job lets a tag that
+# doesn't name its commit by, or stops one that does.
+moved_tags() {
+  local when
+  fresh; publishes "$1" "a lightweight tag that didn't move" "commit $newer"
+  fresh; publishes "$1" "an annotated tag that didn't move" "tag $newer"
+  rm -rf "$github/draft" "$github/published"; publishes "$1" "a tag with no draft" "tag $newer"
+  for when in before after; do
+    refuses "$1" "a lightweight tag that moved" "$when" "commit $newer" "names $newer now.*built $older.*don't re-run"
+    refuses "$1" "an annotated tag that moved" "$when" "tag $newer" "names $newer now.*built $older.*don't re-run"
+    refuses "$1" "a deleted tag" "$when" gone "v1.2.3 is gone.*push the tag"
+    refuses "$1" "a tag GitHub gives no answer about" "$when" down "couldn't read.*re-run this job"
+    refuses "$1" "a tag whose annotation can't be read" "$when" "lost $older" "couldn't read.*re-run this job"
+    refuses "$1" "a tag with an answer that names no commit" "$when" odd "couldn't read.*re-run this job"
+  done
+  # The older run stopped only after its files were on the draft. The run of the
+  # commit the tag names now puts its own in their place, and it can't publish
+  # beside a file it didn't build.
+  fresh
+  if release_job "$1" "$older" "tag $older" "tag $newer"; then
+    echo "a tag that moved while the job ran: the release job publishes the older commit's files under it"
+  elif ! grep -q "built from $older" "$github/draft/bunki.deb"; then
+    echo "a tag that moved while the job ran: nothing was on the draft, so this shows nothing"
+  else
+    publishes "$1" "a draft with the older commit's files" "tag $newer"
+  fi
+  fresh old-name.deb
+  if release_job "$1" "$newer" "tag $newer" || [ -e "$github/published" ]; then
+    echo "a draft with a file the run didn't build: the release job publishes it"
+  elif ! grep -q "^::error::.*delete-asset v1.2.3.*re-run this job" "$work/log" || ! grep -q '^> old-name.deb$' "$work/log"; then
+    echo "a draft with a file the run didn't build: the message doesn't say what to do: $(cat "$work/log")"
+  fi
+}
+
+if found=$(moved_tags "$workflow") && [ -z "$found" ]; then
+  pass "the release job publishes the files of the commit its tag names, and stops when the tag moved, is gone or can't be read"
+else
+  while read -r line; do fail "$line"; done <<<"$found"
+fi
+real=$failures
+
+# unmoved <label> <yq edit> <what moved_tags has to say>
+unmoved() {
+  local found
+  [ "$real" -eq 0 ] || return 0
+  yq "$2" "$workflow" >"$work/planted.yml"
+  found=$(moved_tags "$work/planted.yml")
+  if grep -qF -- "$3" <<<"$found"; then pass "planted: $1"
+  else fail "planted: $1: found '$found', want '$3'"; fi
+}
+looks='(.jobs.release.steps | to_entries | map(select(.value.name == "The tag still names this commit*")) | .[].key)'
+unmoved "no look before the attestation" "del(.jobs.release.steps[$looks | select(. < 4)])" \
+  "a lightweight tag that moved, before the attestation: the release job went on to: attest"
+unmoved "no look before publishing" "del(.jobs.release.steps[$looks | select(. > 4)])" \
+  "a deleted tag, after the attestation: the release job publishes the older commit's files under it"
+# shellcheck disable=SC2016 # the step expands it, not this script
+{
+  unmoved "an annotated tag taken for its commit" \
+    '(.jobs.release.steps[] | select(.name == "The tag still names*")).run |= sub("= tag \]", "= never ]")' \
+    "an annotated tag that didn't move: the release job fails"
+  unmoved "files left beside the older ones" \
+    '(.jobs.release.steps[] | select(.name == "The draft holds*")).run = "true"' \
+    "a draft with a file the run didn't build: the release job publishes it"
+}
+
+# --- no check of release.yml is named like one of ci.yml's ----------------------
+# A release asks for ci.yml's jobs by name and takes the newest check of that name
+# on the commit, whichever workflow made it. A job here with the same name, skipped
+# when a tag is refused, would then stop the next release of that commit.
+# same_names <release.yml> <ci.yml>: one line for each check name both have, as
+# GitHub shows it, a matrix job once for each combination ("core (ubuntu-latest)").
+# A job whose names can't be known from the file is named too.
+same_names() {
+  jq -rn --slurpfile release <(yq -o=json '.' "$1") --slurpfile ci <(yq -o=json '.' "$2") '
+    def combinations_of($matrix):
+      if $matrix == null then [null]
+      elif ($matrix | type) != "object" or ($matrix | has("include") or has("exclude"))
+        or ([$matrix[] | type] | all(. == "array") | not) then []
+      else reduce ($matrix | to_entries[]) as $axis ([{}]; [.[] as $so_far | $axis.value[] | $so_far + {($axis.key): .}])
+      end;
+    def names:
+      (.value.name // .key) as $name
+      | if .value.uses then []
+        else [combinations_of(.value.strategy.matrix)[] as $values
+          | if $values == null then $name
+            elif $name | contains("${{") then
+              reduce ($values | to_entries[]) as $axis ($name;
+                gsub("\\$\\{\\{\\s*matrix\\.\($axis.key)\\s*\\}\\}"; $axis.value | tostring))
+            else "\($name) (\([$values[] | tostring] | join(", ")))" end]
+        end;
+    def jobs: [.jobs | to_entries[] | {id: .key, names: names}];
+    ($release[0] | jobs) as $ours | ($ci[0] | jobs) as $theirs
+    | ({"release.yml": $ours, "ci.yml": $theirs} | to_entries[] | .key as $file | .value[]
+       | select(.names == [] or any(.names[]; contains("${{")))
+       | "the check names of the job \(.id) of \($file) can'"'"'t be known, so nothing shows the two files share none"),
+      ([$theirs[].names[]] as $taken | $ours[] | .id as $id | .names[] | select(IN($taken[]))
+       | "the job \($id) of release.yml makes a check named \(.), as ci.yml does")'
+}
+
+ci="$root/.github/workflows/ci.yml"
+if found=$(same_names "$workflow" "$ci") && [ -z "$found" ]; then
+  pass "no check of release.yml has the name of one of ci.yml's"
+else
+  while read -r line; do fail "$line"; done <<<"$found"
+fi
+real=$failures
+
+# same <label> <yq edit of release.yml> <yq edit of ci.yml> <what same_names has to say>
+same() {
+  local found
+  [ "$real" -eq 0 ] || return 0
+  yq "$2" "$workflow" >"$work/planted.yml"
+  yq "$3" "$ci" >"$work/planted-ci.yml"
+  found=$(same_names "$work/planted.yml" "$work/planted-ci.yml")
+  if [ "$found" = "$4" ]; then pass "planted: $1"
+  else fail "planted: $1: found '$found', want '$4'"; fi
+}
+same "a job named by its id like one of ci.yml's" '.jobs.ui = .jobs.release-page' . \
+  "the job ui of release.yml makes a check named ui, as ci.yml does"
+same "a job renamed in ci.yml" . '.jobs.page.name = "release-page"' \
+  "the job release-page of release.yml makes a check named release-page, as ci.yml does"
+same "a job given a name with a runner" '.jobs.core.name = "core (ubuntu-latest)"' . \
+  "the job core of release.yml makes a check named core (ubuntu-latest), as ci.yml does"
+same "a matrix job here" '.jobs.core.strategy.matrix.os = ["windows-latest", "macos-latest"]' . \
+  "the job core of release.yml makes a check named core (macos-latest), as ci.yml does"
+# shellcheck disable=SC2016 # the workflow expands it, not this script
+{
+  same "a matrix job in ci.yml" '.jobs.linux.name = "try 2 on x64"' \
+    '.jobs.try = {"name": "try ${{ matrix.n }} on ${{ matrix.arch }}", "strategy": {"matrix": {"n": [1, 2], "arch": ["x64"]}}}' \
+    "the job linux of release.yml makes a check named try 2 on x64, as ci.yml does"
+  same "a matrix made while it runs" '.jobs.core.strategy.matrix = "${{ fromJSON(needs.version.outputs.m) }}"' . \
+    "the check names of the job core of release.yml can't be known, so nothing shows the two files share none"
+}
+same "a job that calls a workflow" . '.jobs.audit = {"uses": "./.github/workflows/audit.yml"}' \
+  "the check names of the job audit of ci.yml can't be known, so nothing shows the two files share none"
 
 [ "$real" -eq 0 ] || echo "release-tag-checks_test: planted cases left out until the workflows themselves pass"
 if [ "$failures" -eq 0 ]; then
