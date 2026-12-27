@@ -774,6 +774,23 @@ func TestLines(t *testing.T) {
 	t.Logf("lines: %s", want)
 }
 
+// A session's newest 200 ended requests keep their lines; the oldest go.
+func TestLinesKeepTheNewest200(t *testing.T) {
+	tb, path := table(t)
+	for i := range 201 {
+		conn := raise(t, path, "s1", "Bash", fmt.Sprintf(`{"command":"make n%d"}`, i))
+		id := waitCard(t, tb, "d1")
+		if problem := tb.ApplyAnswer("d1", id, false, ""); problem != "" {
+			t.Fatalf("request %d wasn't answered: %s", i, problem)
+		}
+		_ = conn.Close()
+	}
+	lines := tb.Lines("d1")
+	if len(lines) != 200 || lines[0].Text != "make n1" || lines[199].Text != "make n200" {
+		t.Fatalf("%d lines, from %q to %q, want the newest 200", len(lines), lines[0].Text, lines[len(lines)-1].Text)
+	}
+}
+
 // A request held for the standing time is dropped: its card goes, its
 // connection closes with nothing written, and the table remembers its
 // session stood too long.

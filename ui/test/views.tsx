@@ -3,6 +3,7 @@
 // answers.test.tsx (how a control answers the pointer). A view added to the
 // page goes in the list here once, and both read it.
 import type { ReactElement } from "react";
+import type { AskState } from "../src/askStates";
 import { App } from "../src/App";
 import { Chooser } from "../src/Chooser";
 import { ContextPanel } from "../src/ContextPanel";
@@ -13,6 +14,7 @@ import type { RootLineage, TreeRead } from "../src/lineage";
 import { MakeFormView, MakeNoticeView, type MakeNotice } from "../src/MakeForm";
 import { MakeView, RecordView } from "../src/MakeView";
 import { HeldView, MessageBox, NoticeView, type Notice } from "../src/MessageBox";
+import { NeedItem } from "../src/NeedItem";
 import { NewTaskView, PLAIN, StartNoticeView, StartWarningsView, type StartNotice } from "../src/NewTask";
 import { PermissionCard } from "../src/PermissionCard";
 import { SetupBand } from "../src/SetupBand";
@@ -269,6 +271,35 @@ const openNeed: Need = {
   age_seconds: 60,
   raised_by: { name: "anchor-worker", task_id: "worker" },
 };
+// An ask opened in its place, which takes a click on its first line, so it's
+// drawn as the band and the home view draw it.
+const wholeAsk: Need = {
+  ...openNeed,
+  content: {
+    status: "read",
+    needed: { text: "Pick which change goes first", shortened: false },
+    context: { text: "Two changes are ready.", shortened: true, full_text: "Two changes are ready, and each waits for the other." },
+    problem: { text: "They touch the same file.", shortened: false },
+    command: "git merge --ff-only first",
+    options: [{ label: { text: "Yes", shortened: false }, reason: { text: "It's the smaller one.", shortened: false } }],
+    waiting: [{ text: "The release", shortened: false }],
+  },
+};
+function askView(className: "band-need" | "home-need", state: Partial<AskState>): ReactElement {
+  return (
+    <NeedItem
+      need={wholeAsk}
+      unchecked={true}
+      lost={false}
+      states={{ of: () => ({ open: true, all: false, ...state }), change: noop }}
+      stop="none"
+      raiser={undefined}
+      onSelect={noop}
+      selected={false}
+      className={className}
+    />
+  );
+}
 const treeNeeds = new Map<string, TreeRead>([
   ...allNeedsRead(treeTasks.tasks),
   ["lead", { state: "ok", needs: [openNeed], unread: true, familyUnread: false }],
@@ -296,7 +327,7 @@ export const views: [string, ReactElement, Place?][] = [
   ["the home view, no sessions", <Home list={empty} rail={railFor(empty)} onSelect={noop} onNew={noop} />],
   ["the home view, sessions waiting", <Home list={list} rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} onNew={noop} />],
   ["the home view, nothing waiting", <Home list={working} rail={railFor(working)} onSelect={noop} onNew={noop} />],
-  ["the home view, connection lost", <Home list={list} rail={railFor(list, { lost: true })} lost={true} onSelect={noop} onNew={noop} />],
+  ["the home view, connection lost", <Home list={list} rail={railFor(list, { lost: true })} onSelect={noop} onNew={noop} />],
   ["the list, loading", <TaskList list={null} rail={railFor(null)} selected={null} failed={false} onSelect={noop} />, "rail"],
   ["the list, empty", <TaskList list={empty} rail={railFor(empty)} selected={null} failed={false} onSelect={noop} />, "rail"],
   ["the list, filled", <TaskList list={list} rail={railFor(list)} selected="dispatch-0" failed={false} onSelect={noop} fetchFn={noFetch} />, "rail"],
@@ -451,6 +482,10 @@ export const views: [string, ReactElement, Place?][] = [
   ["the list, a session whose turn ended selected", <TaskList list={treeTasks} rail={treeRail} selected="ender" failed={false} onSelect={noop} />, "rail"],
   ["the list, the session that raised a question selected", <TaskList list={treeTasks} rail={treeRail} selected="worker" failed={false} onSelect={noop} />, "rail"],
   ["the home view, a tree with a need, a question and an ended turn", <Home list={treeTasks} rail={treeRail} onSelect={noop} onNew={noop} fetchFn={noFetch} />],
+  ["an open ask in the list", askView("band-need", {}), "rail"],
+  ["an open ask in the list, its command copied", askView("band-need", { all: true, copied: { what: "command", result: "copied" } }), "rail"],
+  ["an open ask in the home view", askView("home-need", {})],
+  ["an open ask in the home view, a copy failed", askView("home-need", { all: true, copied: { what: "pending", result: "failed" } })],
   [
     "a conversation with a permission card, links and earlier messages",
     <Conversation

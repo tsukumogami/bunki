@@ -18,7 +18,7 @@ export interface ToolResult {
   path: string | null;
   /** The version read, or null. */
   version: string | null;
-  /** The lowest version bunki works with, e.g. "0.49.0". */
+  /** The lowest version bunki works with, e.g. "0.71.0". */
   minimum: string;
   installUrl: string;
   problem: Problem;
@@ -283,13 +283,13 @@ export const SIGN_IN_UNKNOWN_SENTENCE =
 export const PLUGIN_ITEM_ID = "plugin";
 
 /** What bunki-core's page says about a tool found wrong while bunki-core runs. */
-function toolSentence(name: ToolName, problem: Exclude<Problem, "ok">): string {
+function toolSentence(name: ToolName, problem: Exclude<Problem, "ok">, minimum: string): string {
   const shown = DISPLAY_NAMES[name];
   switch (problem) {
     case "missing":
       return `bunki can't find ${shown}. Install it, then press Check again.`;
     case "too-old":
-      return `The ${shown} bunki found is too old for it. Update it, then press Check again.`;
+      return `The ${shown} bunki found is too old for it. bunki needs ${minimum} or later. Update it, then press Check again.`;
     case "unreadable":
       return `bunki couldn't read ${shown}'s version. Install it again, then press Check again.`;
   }
@@ -320,14 +320,15 @@ export interface SetupItem {
  * both an unknown item, each with its own sentence, and "ok", "not-checked" or
  * no result send nothing. The sign-in is never a failing item: a failing one
  * takes New session and Make a workspace away and refuses every start, and
- * no answer of that check is sure enough for it. Every word in the line is a constant from this file; nothing else
- * in the report (a path, a version, a detail) is ever copied into it.
+ * no answer of that check is sure enough for it. Every word in the line is a constant from this file but a
+ * too-old tool's minimum, a constant in main/toolkit.ts; nothing found on the
+ * computer (a path, a version, a detail) is ever copied into it.
  */
 export function toSetupLine(report: ToolCheckReport): string {
   const items: SetupItem[] = [];
   for (const tool of report.tools) {
     if (tool.problem !== "ok") {
-      items.push({ id: tool.name, state: "failing", sentence: toolSentence(tool.name, tool.problem), fix: [installFix(tool.name)] });
+      items.push({ id: tool.name, state: "failing", sentence: toolSentence(tool.name, tool.problem, tool.minimum), fix: [installFix(tool.name)] });
     }
   }
   if (report.plugin !== undefined && report.plugin.problem !== "ok") {

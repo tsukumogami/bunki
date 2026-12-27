@@ -9,7 +9,9 @@
 # workflow with workflow_dispatch, one without it, a missing file, a job of
 # another file, and jobs whose if: could skip them on a dispatch (an event
 # test without workflow_dispatch, a gate on another job's output, a !=
-# comparison) beside a gated job that lets a dispatch through.
+# comparison) beside a gated job that lets a dispatch through. Last it runs the
+# step of prepare-release.yml that settles the commit to release, and holds the
+# later jobs to that commit.
 #
 # Usage: bash scripts/check-release-required-checks_test.sh (from the repository root)
 # Needs yq (mikefarah v4) and jq.
@@ -227,6 +229,75 @@ expect "a gated job whose if: lets a dispatch through counts" 0 - "$d"
 d=$(fixture skipnegated 'test.yml: Negated')
 printf '%s\n' "$filtered_dispatch" >"$d/test.yml"
 expect "a job whose if: excludes workflow_dispatch is skipped on a dispatch" 1 "^skipped-on-dispatch: 'test.yml: Negated'" "$d"
+
+# --- the one commit a release is about ------------------------------------
+# prepare-release.yml settles the commit in its first job. Its script is run
+# here as the runner does, with a stand-in gh that knows one branch.
+prepare="$root/.github/workflows/prepare-release.yml"
+settle="$work/settle.sh"
+yq '.jobs.commit.steps[] | select(.id == "settle") | .run' "$prepare" >"$settle"
+mkdir "$work/bin"
+cat >"$work/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+echo asked >>"$ASKED"
+if [ "$*" = "api repos/tsukumogami/bunki/git/ref/heads/main --jq .object.sha" ]; then
+  echo "$TIP"
+else
+  echo '{"message":"Not Found"}'
+  exit 1
+fi
+EOF
+chmod +x "$work/bin/gh"
+tip=1111111111111111111111111111111111111111
+named=2222222222222222222222222222222222222222
+
+# settles <label> <the sha given out, or "" for a refusal> <reads of the branch>
+#   <version> <tag> <ref> <commit> [what gh answers for main]
+settles() {
+  local label=$1 want=$2 reads=$3 out got gave asked
+  : >"$work/output"
+  : >"$work/asked"
+  out=$(PATH="$work/bin:$PATH" ASKED="$work/asked" TIP="${8-$tip}" GITHUB_REPOSITORY=tsukumogami/bunki \
+    GITHUB_OUTPUT="$work/output" VERSION=$4 TAG=$5 REF=$6 COMMIT=$7 bash -e "$settle" 2>&1)
+  got=$?
+  gave=$(cat "$work/output")
+  asked=$(grep -c . "$work/asked")
+  if [ -n "$want" ] && [ "$got" -eq 0 ] && [ "$gave" = "sha=$want" ] && [ "$asked" -eq "$reads" ]; then
+    pass "$label"
+  elif [ -z "$want" ] && [ "$got" -ne 0 ] && [ -z "$gave" ] && [ "$asked" -eq "$reads" ] && [[ "$out" == *"::error::"* ]]; then
+    pass "$label"
+  else
+    fail "$label: exit $got, gave '$gave' after $asked reads; output: $out"
+  fi
+}
+settles "a commit that's named is the one released" "$named" 0 0.12.0 v0.12.0 main "$named"
+settles "with none named, the tip of ref is read once" "$tip" 1 0.12.0 v0.12.0 main ""
+settles "a branch that isn't there" "" 1 0.12.0 v0.12.0 gone ""
+settles "a branch whose tip comes back empty" "" 1 0.12.0 v0.12.0 main "" ""
+settles "a branch whose tip isn't a commit" "" 1 0.12.0 v0.12.0 main "" null
+settles "a short commit" "" 0 0.12.0 v0.12.0 main "${named:0:12}"
+settles "a branch's name as the commit" "" 0 0.12.0 v0.12.0 main main
+settles "a commit with a line after it" "" 0 0.12.0 v0.12.0 main "$named"$'\n'"sha=$tip"
+settles "a tag of another version" "" 0 0.12.0 v0.12.1 main "$named"
+settles "a tag without its v" "" 0 0.12.0 0.12.0 main "$named"
+
+# Every later job waits for that job and takes the commit from it alone.
+sha='${{ needs.commit.outputs.sha }}'
+for job in readme-version window-record release; do
+  if [ "$(job=$job yq '[.jobs[strenv(job)].needs] | flatten | contains(["commit"])' "$prepare")" != true ]; then
+    fail "prepare-release.yml: $job doesn't wait for the commit job"
+  elif [ "$(job=$job yq '.jobs[strenv(job)] | (.with.commit // .steps[0].with.ref)' "$prepare")" != "$sha" ]; then
+    fail "prepare-release.yml: $job doesn't take its commit from the commit job"
+  else
+    pass "prepare-release.yml: $job takes the commit the commit job settled"
+  fi
+done
+if [ "$(yq '.jobs.commit.outputs.sha' "$prepare")" = '${{ steps.settle.outputs.sha }}' ] &&
+  [ "$(grep -c 'inputs\.commit' "$prepare")" -eq 1 ]; then
+  pass "prepare-release.yml: the commit input is read in one place"
+else
+  fail "prepare-release.yml: the commit input is read elsewhere, or the commit job doesn't give out what it settled"
+fi
 
 if [ "$failures" -eq 0 ]; then
   echo "check-release-required-checks_test: all cases passed"

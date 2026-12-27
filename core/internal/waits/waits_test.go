@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
@@ -175,6 +177,42 @@ func TestStoppedIsYourTurnOrWaiting(t *testing.T) {
 		want := m == pagedata.MarkYourTurn || m == pagedata.MarkWaiting
 		if Stopped(m) != want {
 			t.Errorf("Stopped(%q) = %v, want %v", m, !want, want)
+		}
+	}
+}
+
+// TestAnswerKeepsWhatItRestsOn checks what an answer says beside its document:
+// the koto session, held to koto's form, the sessions and times a wait in effect
+// waits for, and whether nothing will wake the session.
+func TestAnswerKeepsWhatItRestsOn(t *testing.T) {
+	const items = `[{"kind":"session","sessions":["anchor-a","b"],"met":false},{"kind":"time","at":"2026-12-24T20:40:12Z","met":false},
+		{"kind":"time","at":"2026-12-24T20:41:12Z","met":true},{"kind":"time","at":"soon","met":false}]`
+	of := func(session, armed, hook, ended string) Answer {
+		k := &fake{res: kotorun.Result{Stdout: []byte(`{"v":1,"session":` + session + `,"armed":` + armed + `,"reason":"koto","wait":{"recorded_at":"x","activity_hook":"` +
+			hook + `","items":` + items + `,"ended_at":` + ended + `},"needs":[]}`)}}
+		return Run(context.Background(), k, harness(t))
+	}
+	due := []time.Time{time.Date(2026, 12, 24, 20, 40, 12, 0, time.UTC)}
+	for _, c := range []struct {
+		name    string
+		a       Answer
+		status  string
+		names   []string
+		due     []time.Time
+		unarmed bool
+	}{
+		{"in effect", of(`"one"`, "true", "seen", "null"), pagedata.WaitOK, []string{"anchor-a", "b"}, due, false},
+		{"not armed", of(`"one"`, "false", "seen", "null"), pagedata.WaitOK, []string{"anchor-a", "b"}, due, true},
+		{"unconfirmed", of(`"one"`, "true", "unseen", "null"), pagedata.WaitUnconfirmed, []string{"anchor-a", "b"}, due, false},
+		{"ended", of(`"one"`, "true", "seen", `"x"`), pagedata.WaitOK, nil, nil, true},
+	} {
+		if c.a.Status() != c.status || c.a.Session() != "one" || !slices.Equal(c.a.Names(), c.names) || !slices.Equal(c.a.Due(), c.due) || c.a.Unarmed() != c.unarmed {
+			t.Errorf("%s: %s of %q, waiting for %q and %v, unarmed %v", c.name, c.a.Status(), c.a.Session(), c.a.Names(), c.a.Due(), c.a.Unarmed())
+		}
+	}
+	for _, name := range []string{`null`, `""`, `"a/b"`, `"../a"`, `".."`, `"-a"`, `"9a"`, `"a b"`, `"a\n"`, `"a\u202e"`, `"` + strings.Repeat("a", kotorun.MaxSessionName+1) + `"`} {
+		if got := of(name, "true", "seen", "null"); got.Status() != pagedata.WaitOK || got.Session() != "" {
+			t.Errorf("the session %s is kept as %q, status %s", name, got.Session(), got.Status())
 		}
 	}
 }

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sendMessage, withdrawHeld, type Fetch } from "../src/api";
-import { afterSend, HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, withText } from "../src/MessageBox";
+import { afterSend, HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, withText, WITHDRAW_FAILED } from "../src/MessageBox";
 import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
 import type { Held, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
@@ -202,6 +202,24 @@ test("withdrawing puts the held text back in the box", async () => {
   await act(() => root.unmount());
 });
 
+test("a withdrawal that fails says so and leaves the held message where it is", async () => {
+  const fetchFn: Fetch = async () => reply(500, {});
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="working" held={waiting} />);
+  const button = elements(container).find((e) => e.localName === "button" && e.textContent === "Withdraw");
+  assert.ok(button);
+  await act(async () => {
+    button.dispatchEvent(new FakeEvent("click"));
+  });
+  await settle();
+  const alert = elements(container).find((e) => e.getAttribute("role") === "alert");
+  assert.equal(alert?.textContent, WITHDRAW_FAILED);
+  const strip = elements(container).find((e) => e.hasClass("held"));
+  assert.ok(strip?.textContent.includes(waiting.text), container.textContent);
+  assert.ok(!button.hasAttribute("disabled"), "it can be tried again");
+  assert.equal(Reflect.get(textarea(container), "value"), "", "nothing is put in the box");
+  await act(() => root.unmount());
+});
+
 // sendFrom types text into the box and submits its form, the way a person
 // sending a message does.
 async function sendFrom(container: FakeElement, text: string) {
@@ -254,6 +272,21 @@ for (const answer of [
     await act(() => root.unmount());
   });
 }
+
+test("a message sent at once to a session that turns out to be busy leaves the box, and the window says it's held", async () => {
+  const modes: string[] = [];
+  const fetchFn: Fetch = async (_input, init) => {
+    modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
+    return reply(200, { result: "held", declined: [] });
+  };
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="your_turn" />);
+  await sendFrom(container, "please continue");
+  assert.deepEqual(modes, ["now"]);
+  const notice = elements(container).find((e) => e.hasClass("held-notice"));
+  assert.equal(notice?.textContent, HELD_BUSY);
+  assert.equal(Reflect.get(textarea(container), "value"), "");
+  await act(() => root.unmount());
+});
 
 test("a send that didn't go keeps the Interrupt choice with the text, for a retry", async () => {
   const modes: string[] = [];

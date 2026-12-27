@@ -60,6 +60,7 @@ func quitMidMake(t *testing.T, sig os.Signal) {
 	core.Env = append(os.Environ(), coreEnv+"=1", "PATH="+l.NiwaDir, "HOME="+l.Home, "CLAUDE_CONFIG_DIR="+l.ClaudeHome, "GORACE=atexit_sleep_ms=0", makeGraceEnv+"="+quitGrace.String())
 	var stdout, stderr syncBuffer
 	core.Stdout, core.Stderr = &stdout, &stderr
+	ownSession(t, core)
 	if err := core.Start(); err != nil {
 		t.Fatal(err)
 	}

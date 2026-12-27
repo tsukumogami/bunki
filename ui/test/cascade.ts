@@ -78,7 +78,7 @@ interface Selector {
   weight: number;
 }
 
-const PSEUDO = new Set([":root", ":enabled", ":disabled", ":hover", ":active", ":focus", ":focus-visible", ":first-child", ":last-child"]);
+const PSEUDO = new Set([":root", ":enabled", ":disabled", ":hover", ":active", ":focus", ":focus-visible", ":first-child", ":last-child", ":empty"]);
 
 function readCompound(text: string): { compound: Compound; weight: number } {
   const c: Compound = { tag: null, classes: [], attrs: [], pseudos: [], not: [] };
@@ -174,6 +174,8 @@ function fits(e: El, c: Compound, state: State | null): boolean {
         return siblings[0] === e;
       case ":last-child":
         return siblings[siblings.length - 1] === e;
+      case ":empty":
+        return e.children.length === 0 && !e.text;
       default:
         // The focus is a look of its own, and nothing here has it.
         return false;
