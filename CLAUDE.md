@@ -32,7 +32,7 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 | [core-permission-requests.md](docs/notes/core-permission-requests.md) | the plugin, `bunki-core hook`, the permission card, the change count; `core/internal/permreq`, `hookclient`, `shown` |
 | [core-own-sessions.md](docs/notes/core-own-sessions.md) | `core/internal/sessions`, `core/internal/hostlib`, `permreq.Hosted` |
 | [core-guards.md](docs/notes/core-guards.md) | anything bunki-core writes, dials, imports or runs, an API route, `core/internal/api`, `guard`, `appdata`, `appenv`, `fsread`, `child`, `wstrust`, `presence`, `readonlycheck`, `.golangci.yml` |
-| [core-tests.md](docs/notes/core-tests.md) | a new Go test package, a test that needs a `HOME` or `PATH`, the scripted session, the fake niwa and koto, the sentinel, the strace allow-list, the timed tests |
+| [core-tests.md](docs/notes/core-tests.md) | a new Go test package, a test that needs a `HOME` or `PATH`, the scripted session, the fake niwa and koto, the sentinel, the strace allow-list, the timed tests, the hand run (`core/tools/handrun`) |
 | [ui-look.md](docs/notes/ui-look.md) | the page's styles, tokens, contrast, fonts, Markdown reader and mark drawings |
 | [ui-views.md](docs/notes/ui-views.md) | the rail, the band, the home view, the conversation, the new-session form, which of niwa's start warnings show, how a permission card keeps its place and drops stray clicks |
 | [desktop-start.md](docs/notes/desktop-start.md) | the toolkit, setup and GitHub checks, how the app starts bunki-core, the tool-check and core-stopped pages |
@@ -57,6 +57,11 @@ the tests select by. Two tests hold that, each with planted violations:
 bunki-core's source and allows only the wire names it lists, and
 `ui/test/words.test.tsx` renders every view from fixtures and reads every string
 in `ui/src`. A new wire name that holds "task" goes on `wordcheck`'s list.
+
+A change to what a person can do in the window edits its entry in
+[window-list.md](docs/window-list.md) in the same pull request, and a new thing
+they can do gets an entry. An entry is retired by deleting it in the pull request
+that takes the behaviour away, whose description says why.
 
 The CI job `skeleton` lists the required files; add a file to its list when it
 becomes required too.
@@ -95,6 +100,7 @@ go run ./core/tools/lintfixture golangci-lint
 go run ./core/tools/readonlycheck
 go run ./core/tools/readonlycheck -self-test
 go run ./core/tools/readonlycheck -self-test-deps
+scripts/hand-run_test.sh
 go run "golang.org/x/vuln/cmd/govulncheck@v1.1.4" ./...
 go test -race ./...
 go run ./core/tools/schemagen -check
@@ -208,14 +214,15 @@ outside GitHub Actions, since it runs whatever the tools' main branches hold.
 Afterwards `node_modules/electron/dist` is gone; `node node_modules/electron/install.js`
 puts the host's runtime back.
 
-The release configuration, from the repository root with goreleaser v2 (Node 22
-and Go as above). The snapshot build runs the page's install and build itself,
+The window list's check, then the release configuration, from the repository
+root with goreleaser v2 (Node 22 and Go as above). The snapshot build runs the page's install and build itself,
 then builds the four embedded binaries into `dist/`. goreleaser writes no
 checksums file: `packaging/checksums.sh` writes one `checksums.txt` over a
 folder of assets, as the release does over all of them. The checks after it
 use `sha256sum`, as on Linux, and need `RUNNER_TEMP` set as for the core:
 
 ```bash
+go run ./core/tools/windowlist
 goreleaser check
 goreleaser release --snapshot --clean
 test "$(find dist -maxdepth 1 -name 'bunki-core_*.tar.gz' | wc -l)" -eq 4 || { echo "expected 4 archives in dist"; exit 1; }
