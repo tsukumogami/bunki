@@ -30,11 +30,26 @@
 #
 # The list must not be empty: an empty list turns the gate off.
 #
+# The other way round, every job of ci.yml must be in the list, a matrix job
+# with each of its names, or a release could go out although that job failed.
+# A job whose names can't be known, and one that calls a reusable workflow
+# (its checks are named after that workflow's jobs), can't be held to the list,
+# so either fails here until it's left out on purpose. So does a ci.yml that
+# isn't there, since nothing would be left to compare.
+#
+# A job is left out on purpose by a line "<job id>: <reason>" in
+# release-unlisted-jobs.txt in the workflows directory. The job's id is its key
+# under jobs: in ci.yml, and the line covers all its names. A line with no
+# reason fails, and so does one for a job that ci.yml doesn't have or that the
+# list holds. Empty lines and lines that start with # are skipped, and no file
+# means no job is left out.
+#
 # Usage: scripts/check-release-required-checks.sh [caller] [workflows-dir]
 #   caller defaults to .github/workflows/prepare-release.yml,
 #   workflows-dir to the caller's directory.
-# Exit: 0 every line matches exactly one job; 1 a line fails (each printed);
-# 2 usage, or a file yq can't read. Needs yq (mikefarah v4) and jq.
+# Exit: 0 every line matches exactly one job and no job of ci.yml is missing;
+# 1 a line or a job fails (each printed); 2 usage, or a file that can't be
+# read. Needs yq (mikefarah v4) and jq.
 # The jq program and the workflow text hold literal ${{ }} on purpose.
 # shellcheck disable=SC2016
 set -euo pipefail
@@ -72,9 +87,11 @@ if [ "${#lines[@]}" -eq 0 ]; then
   exit 1
 fi
 
-# One line per job of a workflow: "<always-run push 0|1>\t<dispatchable 0|1>\t<if>\t<check-run name>".
-# Unknowable names (still holding an expression) are dropped.
-JQ_JOBS='
+# What both programs below share: how a trigger reads, and names, which gives
+# out a job entry's check-run names, one per matrix combination. A name that
+# can't be known still holds its expression, and a matrix that can't be worked
+# out gives none.
+JQ_DEFS='
 def on_obj:
   if type == "string" then {(.): null}
   elif type == "array" then (map({(.): null}) | add)
@@ -103,20 +120,39 @@ def combos($m):
 def subst($c):
   reduce ($c | to_entries[]) as $e (.;
     gsub("\\$\\{\\{\\s*matrix\\." + $e.key + "\\s*\\}\\}"; ($e.value | tostring)));
+def names:
+  (.value.name // .key) as $n
+  | combos(.value.strategy.matrix) as $cs
+  | $cs[] as $c
+  | (if $c == null then $n
+     elif ($n | test("\\$\\{\\{")) then ($n | subst($c))
+     else "\($n) (\([$c[] | tostring] | join(", ")))"
+     end);
+def knowable: test("\\$\\{\\{") | not;
+'
+
+# One line per job of a workflow: "<always-run push 0|1>\t<dispatchable 0|1>\t<if>\t<check-run name>".
+# Unknowable names (still holding an expression) are dropped.
+JQ_JOBS=$JQ_DEFS'
 (.on | on_obj) as $on
 | (if ($on | has("push")) and ($on.push | covers_main) then 1 else 0 end) as $always
 | (if ($on | has("workflow_dispatch")) then 1 else 0 end) as $disp
 | .jobs | to_entries[] | select(.value.uses == null)
-| (.value.name // .key) as $n
 | ((.value.if // "") | tostring | gsub("[\t\n]"; " ")) as $if
-| combos(.value.strategy.matrix) as $cs
-| $cs[] as $c
-| (if $c == null then $n
-   elif ($n | test("\\$\\{\\{")) then ($n | subst($c))
-   else "\($n) (\([$c[] | tostring] | join(", ")))"
-   end) as $name
-| select($name | test("\\$\\{\\{") | not)
+| names as $name
+| select($name | knowable)
 | "\($always)\t\($disp)\t\($if)\t\($name)"'
+
+# Every job of a workflow, none dropped: "<job id>\tname\t<check-run name>" for
+# each name that can be known, "<job id>\tunknown" when one or all can't, and
+# "<job id>\tcalls" for a job that calls a reusable workflow.
+JQ_COVER=$JQ_DEFS'
+.jobs | to_entries[] | .key as $id
+| if .value.uses != null then "\($id)\tcalls"
+  else [names] as $all
+    | (if ($all | length) == 0 or ($all | all(knowable) | not) then "\($id)\tunknown" else empty end),
+      ($all[] | select(knowable) | "\($id)\tname\t\(.)")
+  end'
 
 # jobs_of <file>: the job lines of one workflow file.
 jobs_of() {
@@ -187,4 +223,79 @@ for l in "${lines[@]}"; do
     fi
   fi
 done
+
+# The other direction: every job of ci.yml is in the list or left out on purpose.
+ci="$dir/ci.yml"
+unlisted="$dir/release-unlisted-jobs.txt"
+if [ ! -f "$ci" ]; then
+  echo "no-ci: there's no $ci, so nothing shows that the list holds every job"
+  exit 1
+fi
+if ! cover=$(yq -o=json '.' "$ci" | jq -r "$JQ_COVER") || ! ci_jobs=$(jobs_of "$ci"); then
+  echo "check-release-required-checks: cannot read $ci" >&2
+  exit 2
+fi
+if [ -e "$unlisted" ] && { [ ! -f "$unlisted" ] || [ ! -r "$unlisted" ]; }; then
+  echo "check-release-required-checks: cannot read $unlisted" >&2
+  exit 2
+fi
+# A bare line is a job of ci.yml only while ci.yml runs on every push to main.
+ci_always=$(printf '%s\n' "$ci_jobs" | awk -F '\t' 'NR == 1 { print $1 }')
+
+# in_list <check name>: whether a line of the list names that check of ci.yml.
+in_list() {
+  local l
+  for l in "${lines[@]}"; do
+    if [ "$ci_always" = 1 ] && [ "$l" = "$1" ]; then return 0; fi
+    if [[ "$l" =~ ^ci\.yml:[[:space:]]+(.*)$ ]] && [ "${BASH_REMATCH[1]}" = "$1" ]; then return 0; fi
+  done
+  return 1
+}
+
+ids=$(printf '%s\n' "$cover" | cut -f 1)
+
+# The jobs left out on purpose, one id per line.
+left_out=""
+if [ -e "$unlisted" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    case $line in '' | '#'*) continue ;; esac
+    if ! [[ "$line" =~ ^([A-Za-z0-9_-]+):[[:space:]]+(.+)$ ]]; then
+      echo "no-reason: '$line' in $unlisted isn't '<job id>: <reason>'; a job is left out only with its reason"
+      fail=1
+      continue
+    fi
+    id=${BASH_REMATCH[1]}
+    if ! grep -qxF -- "$id" <<<"$ids"; then
+      echo "stale: $unlisted leaves out '$id', which is not a job of ci.yml"
+      fail=1
+      continue
+    fi
+    left_out+="$id"$'\n'
+  done <"$unlisted"
+fi
+
+while IFS=$'\t' read -r id kind name; do
+  [ -n "$id" ] || continue
+  if grep -qxF -- "$id" <<<"$left_out"; then
+    if [ "$kind" = name ] && in_list "$name"; then
+      echo "contradiction: '$name' is in the list, and $unlisted leaves out its job '$id'"
+      fail=1
+    fi
+    continue
+  fi
+  case $kind in
+    name)
+      in_list "$name" && continue
+      echo "missing: '$name' (job '$id' of ci.yml) is not in the list, so a release could go out although it failed; add the name to required-checks in $caller, or, when the job can't be green on a release commit (one that runs only on pull requests, say), leave it out with a line '$id: <reason>' in $unlisted"
+      ;;
+    calls)
+      echo "unknowable: job '$id' of ci.yml calls a reusable workflow, whose jobs name its checks, so it can't be held to the list; leave it out with a line '$id: <reason>' in $unlisted"
+      ;;
+    *)
+      echo "unknowable: job '$id' of ci.yml has a check name that can't be worked out, so it can't be held to the list; give it names that can be known, or leave it out with a line '$id: <reason>' in $unlisted"
+      ;;
+  esac
+  fail=1
+done <<<"$cover"
 exit "$fail"

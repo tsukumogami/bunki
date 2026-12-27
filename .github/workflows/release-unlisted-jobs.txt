@@ -1,0 +1,11 @@
+# The jobs of ci.yml that a release doesn't wait for, each with its reason.
+#
+# prepare-release.yml's required-checks names the checks that must be green on
+# the commit being released, and scripts/check-release-required-checks.sh fails
+# when a job of ci.yml is neither there nor here. A job belongs here when it
+# can't be green on a release commit: one that runs only on pull requests, say.
+#
+# One line per job, the job's id in ci.yml and then why:
+#   <job id>: <reason>
+#
+# No job is left out today.

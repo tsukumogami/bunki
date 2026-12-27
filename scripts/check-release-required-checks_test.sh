@@ -9,9 +9,13 @@
 # workflow with workflow_dispatch, one without it, a missing file, a job of
 # another file, and jobs whose if: could skip them on a dispatch (an event
 # test without workflow_dispatch, a gate on another job's output, a !=
-# comparison) beside a gated job that lets a dispatch through. Last it runs the
-# step of prepare-release.yml that settles the commit to release, and holds the
-# later jobs to that commit.
+# comparison) beside a gated job that lets a dispatch through. Then the other
+# direction: a job of ci.yml the list doesn't hold, planted in the repository's
+# own ci.yml and in fixtures, each of the list's own names taken out in turn,
+# jobs whose names can't be known, a call of a reusable workflow, and the jobs
+# left out on purpose, with and without a reason. Last it runs the step of
+# prepare-release.yml that settles the commit to release, and holds the later
+# jobs to that commit.
 #
 # Usage: bash scripts/check-release-required-checks_test.sh (from the repository root)
 # Needs yq (mikefarah v4) and jq.
@@ -28,6 +32,8 @@ pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; failures=$((failures + 1)); }
 
 # expect <label> <want exit> <want output pattern or -> <dir>
+# With exit 1 every line of the output has to match, so a case fails for its
+# own fault and for nothing else.
 expect() {
   local label=$1 want=$2 pattern=$3 d=$4 got out
   out=$(bash "$check" "$d/prepare-release.yml" "$d" 2>&1)
@@ -36,6 +42,8 @@ expect() {
     fail "$label: exit $got, want $want; output: $out"
   elif [ "$pattern" != "-" ] && ! printf '%s\n' "$out" | grep -qE -- "$pattern"; then
     fail "$label: output does not match /$pattern/: $out"
+  elif [ "$want" -eq 1 ] && printf '%s\n' "$out" | grep -vqE -- "$pattern"; then
+    fail "$label: a line does not match /$pattern/: $out"
   else
     pass "$label"
   fi
@@ -83,41 +91,41 @@ d=$(fixture ok 'Tests\nlint')
 printf '%s\n' "$always_push" >"$d/ci.yml"
 expect "a named job and an unnamed job (by id) pass" 0 - "$d"
 
-d=$(fixture renamed 'Tests\nUnit Tests')
+d=$(fixture renamed 'Tests\nlint\nUnit Tests')
 printf '%s\n' "$always_push" >"$d/ci.yml"
 expect "a renamed job is unknown" 1 "^unknown: 'Unit Tests'" "$d"
 
-d=$(fixture filtered 'Tests\nDocs')
+d=$(fixture filtered 'Tests\nlint\nDocs')
 printf '%s\n' "$always_push" >"$d/ci.yml"
 printf '%s\n' 'on: {push: {branches: [main], paths: ["docs/**"]}}' 'jobs: {docs: {name: Docs, runs-on: ubuntu-latest, steps: [{run: "true"}]}}' >"$d/docs.yml"
 expect "a path-filtered push workflow does not count" 1 "^unknown: 'Docs'" "$d"
 
-d=$(fixture ignored 'Tests\nDocs')
+d=$(fixture ignored 'Tests\nlint\nDocs')
 printf '%s\n' "$always_push" >"$d/ci.yml"
 printf '%s\n' 'on: {push: {branches: [main], paths-ignore: ["src/**"]}}' 'jobs: {docs: {name: Docs, runs-on: ubuntu-latest, steps: [{run: "true"}]}}' >"$d/docs.yml"
 expect "a paths-ignore push workflow does not count" 1 "^unknown: 'Docs'" "$d"
 
-d=$(fixture pronly 'Tests\nPR Body')
+d=$(fixture pronly 'Tests\nlint\nPR Body')
 printf '%s\n' "$always_push" >"$d/ci.yml"
 printf '%s\n' 'on: pull_request' 'jobs: {body: {name: PR Body, runs-on: ubuntu-latest, steps: [{run: "true"}]}}' >"$d/pr.yml"
 expect "a pull-request-only workflow does not count" 1 "^unknown: 'PR Body'" "$d"
 
-d=$(fixture tags 'Tests\nBuild')
+d=$(fixture tags 'Tests\nlint\nBuild')
 printf '%s\n' "$always_push" >"$d/ci.yml"
 printf '%s\n' 'on: {push: {tags: ["v*"]}}' 'jobs: {build: {name: Build, runs-on: ubuntu-latest, steps: [{run: "true"}]}}' >"$d/release.yml"
 expect "a tag-only push workflow does not count" 1 "^unknown: 'Build'" "$d"
 
-d=$(fixture otherbranch 'Tests\nNightly')
+d=$(fixture otherbranch 'Tests\nlint\nNightly')
 printf '%s\n' "$always_push" >"$d/ci.yml"
 printf '%s\n' 'on: {push: {branches: [develop]}}' 'jobs: {n: {name: Nightly, runs-on: ubuntu-latest, steps: [{run: "true"}]}}' >"$d/dev.yml"
 expect "a push workflow on another branch does not count" 1 "^unknown: 'Nightly'" "$d"
 
-d=$(fixture bare 'Tests\nAny')
+d=$(fixture bare 'Tests\nlint\nAny')
 printf '%s\n' "$always_push" >"$d/ci.yml"
 printf '%s\n' 'on: [push, pull_request]' 'jobs: {any: {name: Any, runs-on: ubuntu-latest, steps: [{run: "true"}]}}' >"$d/any.yml"
 expect "an unfiltered push (on: [push]) counts" 0 - "$d"
 
-d=$(fixture shared 'Tests')
+d=$(fixture shared 'Tests\nlint')
 printf '%s\n' "$always_push" >"$d/ci.yml"
 printf '%s\n' 'on: {push: {branches: [main]}}' 'jobs: {other: {name: Tests, runs-on: ubuntu-latest, steps: [{run: "true"}]}}' >"$d/other.yml"
 expect "a name two always-run jobs share is ambiguous" 1 "^ambiguous: 'Tests' is the name of 2" "$d"
@@ -130,7 +138,7 @@ d=$(fixture appended 'Test (ubuntu-latest)\nTest (macos-latest)')
 printf '%s\n' 'on: {push: {branches: [main]}}' 'jobs: {test: {name: Test, strategy: {matrix: {os: [ubuntu-latest, macos-latest]}}, runs-on: x, steps: [{run: "true"}]}}' >"$d/ci.yml"
 expect "matrix values are appended to a name with no expression" 0 - "$d"
 
-d=$(fixture appendedbare 'Test')
+d=$(fixture appendedbare 'Test\nTest (ubuntu-latest)')
 printf '%s\n' 'on: {push: {branches: [main]}}' 'jobs: {test: {name: Test, strategy: {matrix: {os: [ubuntu-latest]}}, runs-on: x, steps: [{run: "true"}]}}' >"$d/ci.yml"
 expect "a matrix job's bare name is not a check name" 1 "^unknown: 'Test'" "$d"
 
@@ -142,6 +150,7 @@ expect "matrix values are substituted into a name with an expression" 0 - "$d"
 
 d=$(fixture dynamic 'Build (amd64)')
 printf '%s\n' 'on: {push: {branches: [main]}}' 'jobs: {b: {name: "Build (${{ matrix.arch }})", strategy: {matrix: "${{ fromJSON(needs.p.outputs.m) }}"}, runs-on: x, steps: [{run: "true"}]}}' >"$d/ci.yml"
+printf '%s\n' 'b: its names come from another job' >"$d/release-unlisted-jobs.txt"
 expect "a name from an expression-built matrix can't be known" 1 "^unknown: 'Build \\(amd64\\)'" "$d"
 
 d="$work/nocaller"; mkdir -p "$d"
@@ -193,42 +202,176 @@ jobs:
     runs-on: x
     steps: [{run: "true"}]'
 
-d=$(fixture dispatch 'test.yml: Test (ubuntu-latest)\ntest.yml: Mac 1\ntest.yml: Mac 2')
+d=$(fixture dispatch 'Tests\nlint\ntest.yml: Test (ubuntu-latest)\ntest.yml: Mac 1\ntest.yml: Mac 2')
 printf '%s\n' "$filtered_dispatch" >"$d/test.yml"
+printf '%s\n' "$always_push" >"$d/ci.yml"
 expect "a path-filtered workflow with workflow_dispatch counts on a test.yml: line" 0 - "$d"
 
-d=$(fixture dispatchbare 'Test (ubuntu-latest)')
+d=$(fixture dispatchbare 'Tests\nlint\nTest (ubuntu-latest)')
 printf '%s\n' "$filtered_dispatch" >"$d/test.yml"
+printf '%s\n' "$always_push" >"$d/ci.yml"
 expect "the same job as a bare name is still held to always-run push" 1 "^unknown: 'Test \\(ubuntu-latest\\)'" "$d"
 
-d=$(fixture nodispatch 'ci.yml: Tests')
+d=$(fixture nodispatch 'Tests\nlint\nci.yml: Tests')
 printf '%s\n' "$always_push" >"$d/ci.yml"
 expect "a workflow with no workflow_dispatch can't be dispatched" 1 "^undispatchable: 'ci.yml: Tests'" "$d"
 
-d=$(fixture nofile 'gone.yml: Test')
+d=$(fixture nofile 'Tests\nlint\ngone.yml: Test')
 printf '%s\n' "$filtered_dispatch" >"$d/test.yml"
+printf '%s\n' "$always_push" >"$d/ci.yml"
 expect "a line naming a workflow file that doesn't exist is unknown" 1 "^unknown: 'gone.yml: Test' names gone.yml" "$d"
 
-d=$(fixture wrongfile 'test.yml: Tests')
+d=$(fixture wrongfile 'Tests\nlint\ntest.yml: Tests')
 printf '%s\n' "$filtered_dispatch" >"$d/test.yml"
 printf '%s\n' "$always_push" >"$d/ci.yml"
 expect "a job of another workflow is unknown on a test.yml: line" 1 "^unknown: 'test.yml: Tests' is not a job of test.yml" "$d"
 
-d=$(fixture skipdispatch 'test.yml: PR Only')
+d=$(fixture skipdispatch 'Tests\nlint\ntest.yml: PR Only')
 printf '%s\n' "$filtered_dispatch" >"$d/test.yml"
+printf '%s\n' "$always_push" >"$d/ci.yml"
 expect "a job whose if: tests the event without workflow_dispatch is skipped on a dispatch" 1 "^skipped-on-dispatch: 'test.yml: PR Only'" "$d"
 
-d=$(fixture skipgated 'test.yml: Gated')
+d=$(fixture skipgated 'Tests\nlint\ntest.yml: Gated')
 printf '%s\n' "$filtered_dispatch" >"$d/test.yml"
+printf '%s\n' "$always_push" >"$d/ci.yml"
 expect "a job gated only on another job's output can be skipped on a dispatch" 1 "^skipped-on-dispatch: 'test.yml: Gated'" "$d"
 
-d=$(fixture gateddispatch 'test.yml: Gated Dispatch')
+d=$(fixture gateddispatch 'Tests\nlint\ntest.yml: Gated Dispatch')
 printf '%s\n' "$filtered_dispatch" >"$d/test.yml"
+printf '%s\n' "$always_push" >"$d/ci.yml"
 expect "a gated job whose if: lets a dispatch through counts" 0 - "$d"
 
-d=$(fixture skipnegated 'test.yml: Negated')
+d=$(fixture skipnegated 'Tests\nlint\ntest.yml: Negated')
 printf '%s\n' "$filtered_dispatch" >"$d/test.yml"
+printf '%s\n' "$always_push" >"$d/ci.yml"
 expect "a job whose if: excludes workflow_dispatch is skipped on a dispatch" 1 "^skipped-on-dispatch: 'test.yml: Negated'" "$d"
+
+# --- the other direction: every job of ci.yml is in the list -----------------
+# left_out <label> <text of release-unlisted-jobs.txt> <dir>: refused without
+# the file, and passes with it.
+left_out() {
+  local out got
+  if bash "$check" "$3/prepare-release.yml" "$3" >/dev/null 2>&1; then
+    fail "$1: it passes before the job is left out"
+    return
+  fi
+  printf '%b' "$2" >"$3/release-unlisted-jobs.txt"
+  out=$(bash "$check" "$3/prepare-release.yml" "$3" 2>&1)
+  got=$?
+  if [ "$got" -eq 0 ] && [ -z "$out" ]; then pass "$1"; else fail "$1: exit $got; output: $out"; fi
+}
+
+# planted <label> <pattern> <yq edit of the repository's own ci.yml>
+planted() {
+  local d="$work/planted"
+  mkdir -p "$d"
+  cp "$root"/.github/workflows/* "$d/"
+  yq "$3" "$root/.github/workflows/ci.yml" >"$d/ci.yml"
+  expect "$1" 1 "$2" "$d"
+}
+planted "a job planted in the repository's ci.yml is missing" "^missing: 'planted' \\(job 'planted' of ci.yml\\)" \
+  '.jobs.planted = {"runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}'
+planted "a planted job goes by its name" "^missing: 'Planted job' \\(job 'planted' of ci.yml\\)" \
+  '.jobs.planted = {"name": "Planted job", "runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}'
+planted "a planted matrix job is missing by its names alone" "^missing: 'planted \\((a|b)\\)' " \
+  '.jobs.planted = {"strategy": {"matrix": {"part": ["a", "b"]}}, "runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}'
+if [ "$(bash "$check" "$work/planted/prepare-release.yml" "$work/planted" | grep -c "^missing: 'planted (")" -eq 2 ]; then
+  pass "a planted matrix job is missing under each of its names"
+else
+  fail "a planted matrix job is missing under each of its names"
+fi
+
+# Each name of the repository's own list, taken out, is the one that's missing.
+listed=$(yq '.jobs.release.with["required-checks"]' "$root/.github/workflows/prepare-release.yml")
+d="$work/shorter"
+mkdir "$d"
+cp "$root"/.github/workflows/* "$d/"
+taken=0
+while IFS= read -r name; do
+  [ -n "$name" ] || continue
+  taken=$((taken + 1))
+  rest=$(printf '%s\n' "$listed" | grep -vxF -- "$name")
+  rest=$rest yq '.jobs.release.with["required-checks"] = strenv(rest)' "$root/.github/workflows/prepare-release.yml" >"$d/prepare-release.yml"
+  out=$(bash "$check" "$d/prepare-release.yml" "$d" 2>&1)
+  got=$?
+  if [ "$got" -eq 1 ] && [ "$(printf '%s\n' "$out" | grep -c .)" -eq 1 ] && [[ "$out" == "missing: '$name' "* ]]; then
+    pass "without '$name' the repository's list is refused"
+  else
+    fail "without '$name' the repository's list: exit $got; output: $out"
+  fi
+done <<<"$listed"
+[ "$taken" -gt 0 ] || fail "the repository's own list came out empty"
+
+d=$(fixture missing 'Tests')
+printf '%s\n' "$always_push" >"$d/ci.yml"
+expect "the message for a missing job names both ways out" 1 "^missing: 'lint' .*add the name to required-checks in .*, or, .*only on pull requests.*'lint: <reason>' in .*release-unlisted-jobs.txt" "$d"
+
+d=$(fixture onematrix 'Test (a)')
+printf '%s\n' 'on: {push: {branches: [main]}}' 'jobs: {test: {name: Test, strategy: {matrix: {part: [a, b]}}, runs-on: x, steps: [{run: "true"}]}}' >"$d/ci.yml"
+expect "one name of a matrix job in the list doesn't cover the other" 1 "^missing: 'Test \\(b\\)'" "$d"
+
+d=$(fixture byfile 'Tests\nci.yml: lint')
+printf '%s\n' 'on: {push: {branches: [main]}, workflow_dispatch: }' 'jobs:' \
+  '  tests: {name: Tests, runs-on: x, steps: [{run: "true"}]}' \
+  '  lint: {runs-on: x, steps: [{run: "true"}]}' \
+  '  extra: {runs-on: x, steps: [{run: "true"}]}' >"$d/ci.yml"
+expect "a ci.yml: line holds its own job and no other" 1 "^missing: 'extra' " "$d"
+
+d=$(fixture elsewhere 'Tests\nlint')
+printf '%s\n' "$always_push" >"$d/other.yml"
+printf '%s\n' 'on: {push: {branches: [main], paths: ["docs/**"]}}' 'jobs: {lint: {runs-on: x, steps: [{run: "true"}]}}' >"$d/ci.yml"
+expect "a bare line another workflow answers doesn't hold a path-filtered ci.yml's job" 1 "^missing: 'lint' " "$d"
+
+d=$(fixture noci 'Tests\nlint')
+printf '%s\n' "$always_push" >"$d/build.yml"
+expect "a ci.yml that isn't there fails" 1 "^no-ci: " "$d"
+
+# Names that can't be known, and calls of a reusable workflow.
+d=$(fixture unknown 'Tests\nlint')
+printf '%s\n' "$always_push" '  b: {name: "Build (${{ matrix.arch }})", strategy: {matrix: "${{ fromJSON(needs.p.outputs.m) }}"}, runs-on: x, steps: [{run: "true"}]}' >"$d/ci.yml"
+expect "a job whose matrix comes from an expression is unknowable" 1 "^unknowable: job 'b' of ci.yml has a check name that can't be worked out" "$d"
+left_out "an unknowable job is left out with its reason" 'b: it builds what another job picks\n' "$d"
+
+d=$(fixture expression 'Tests\nlint')
+printf '%s\n' "$always_push" '  b: {name: "Build ${{ github.ref_name }}", runs-on: x, steps: [{run: "true"}]}' >"$d/ci.yml"
+expect "a job whose name holds an expression is unknowable" 1 "^unknowable: job 'b' of ci.yml has a check name" "$d"
+
+d=$(fixture calls 'Tests\nlint')
+printf '%s\n' "$always_push" '  shared: {uses: ./.github/workflows/shared.yml}' >"$d/ci.yml"
+expect "a job that calls a reusable workflow is unknowable" 1 "^unknowable: job 'shared' of ci.yml calls a reusable workflow" "$d"
+left_out "a job that calls a reusable workflow is left out with its reason" 'shared: its own workflow runs on every push\n' "$d"
+
+# Jobs left out on purpose.
+d=$(fixture leftout 'Tests')
+printf '%s\n' "$always_push" >"$d/ci.yml"
+left_out "a job left out on purpose passes" '# why\n\n  lint: it runs only on pull requests  ' "$d"
+
+d=$(fixture leftmatrix 'Tests\nlint')
+printf '%s\n' "$always_push" '  m: {strategy: {matrix: {part: [a, b]}}, runs-on: x, steps: [{run: "true"}]}' >"$d/ci.yml"
+left_out "a matrix job is left out with all its names" 'm: it runs only on pull requests\n' "$d"
+
+for line in 'lint:' 'lint:   ' 'lint'; do
+  printf '%s\n' "$line" >"$work/leftout/release-unlisted-jobs.txt"
+  expect "a job left out by '$line' has no reason, and is still missing" 1 "^(no-reason: 'lint:?' in |missing: 'lint' )" "$work/leftout"
+  if bash "$check" "$work/leftout/prepare-release.yml" "$work/leftout" | grep -q '^no-reason: '; then
+    pass "'$line' is named as a line with no reason"
+  else
+    fail "'$line' is named as a line with no reason"
+  fi
+done
+
+d=$(fixture stale 'Tests\nlint')
+printf '%s\n' "$always_push" >"$d/ci.yml"
+printf '%s\n' 'gone: it ran only on pull requests' >"$d/release-unlisted-jobs.txt"
+expect "a line for a job that's gone fails" 1 "^stale: .* leaves out 'gone'" "$d"
+printf '%s\n' 'Tests: it runs only on pull requests' >"$d/release-unlisted-jobs.txt"
+expect "a line goes by the job's id, not its name" 1 "^stale: .* leaves out 'Tests'" "$d"
+printf '%s\n' 'lint: it runs only on pull requests' >"$d/release-unlisted-jobs.txt"
+expect "a job both in the list and left out fails" 1 "^contradiction: 'lint' is in the list" "$d"
+d=$(fixture nofolder 'Tests\nlint')
+printf '%s\n' "$always_push" >"$d/ci.yml"
+mkdir "$d/release-unlisted-jobs.txt"
+expect "a file of left-out jobs that can't be read is exit 2" 2 "cannot read .*release-unlisted-jobs.txt" "$d"
 
 # --- the one commit a release is about ------------------------------------
 # prepare-release.yml settles the commit in its first job. Its script is run
