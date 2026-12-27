@@ -161,11 +161,15 @@ export interface Sent {
   sent_at: string;
 }
 
+// Needs are the needs of a session's tree. The status is reading until the
+// first read of them has answered, and slow says that these are some time old
+// and that the read after them hasn't answered yet.
 export interface Needs {
-  status: NeedsStatus;
+  status: NeedsStatus | "reading";
   unread: boolean;
   family_unread?: boolean;
   read_failed?: boolean;
+  slow?: boolean;
   needs: Need[];
 }
 

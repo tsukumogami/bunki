@@ -3,11 +3,8 @@ import type { Line } from "../store";
 
 // What the feed asks of bunki-core and how its answers are read. Everything
 // about the two routes is here, so a change to them changes this file alone.
-//
-// bunki-core doesn't serve them yet. The paths, the 404 and the limit on
-// windows are the window store's design's (bunki#300), "the design" below;
-// the names in the body and how each refusal is told apart are what this page
-// expects, to be settled with the routes.
+// They're in core/internal/api/feed.go, and the design below is the window
+// store's (bunki#300).
 
 // Shown is what one window shows, as core/internal/store's Window says it.
 // start is the place in the record from which the window holds the open

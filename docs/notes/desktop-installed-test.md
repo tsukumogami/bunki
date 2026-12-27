@@ -48,7 +48,10 @@ on two workspaces each listing their own sessions and both reopened after a
 quit, a second window opened only for bunki-core's exact origin and with the
 same locks while every other `window.open` opens nothing, the worker that reads
 the feed shared by two windows under the page's policy, a separate one under
-each of its three names (the one test `desktop-macos` runs too), and both
+each of its three names, that worker keeping its feed while two 12 MB messages
+come in and the page is busy for 9 of every 10 seconds, where the same page
+without shared workers loses the feed and reads anew (`desktop-macos` runs these
+two tests as well), and both
 windows in one new worker after theirs ends, a workspace niwa no
 longer lists opening on the chooser with its sentence and the record kept
 until a pick, and, driven through the X server, no decorations and no frame,

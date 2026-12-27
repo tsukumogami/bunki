@@ -198,8 +198,8 @@ scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.
 scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.zip" x64 "$(git rev-parse HEAD)"
 work=$(mktemp -d)
 ditto -x -k "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.zip" "$work"
-BUNKI_APP="$work/bunki.app/Contents/MacOS/bunki" node --test --test-reporter=tap --test-name-pattern="another name is another worker" test/installed.test.mjs | tee "$work/tap"
-grep -q '^# pass 1$' "$work/tap" || { echo "the test of the worker's names didn't run"; exit 1; }
+BUNKI_APP="$work/bunki.app/Contents/MacOS/bunki" node --test --test-reporter=tap --test-name-pattern="another name is another worker|a busy page keeps its feed" test/installed.test.mjs | tee "$work/tap"
+grep -q '^# pass 2$' "$work/tap" || { echo "the two tests of the feed's worker didn't both run"; exit 1; }
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")

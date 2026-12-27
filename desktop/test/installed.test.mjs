@@ -67,8 +67,10 @@
 // reopens both, and only bunki-core's own address opens a window, with the
 // same locks; two windows start the worker that reads bunki-core's feed, get
 // the same one, and the page's policy refuses nothing; the worker's address
-// under another name is another worker (the one test CI runs on macOS too);
-// when a worker ends, both go over to one new worker by themselves; a
+// under another name is another worker; the worker keeps its feed while a long
+// conversation comes in and the page is busy, where a page that reads for itself
+// loses it and reads anew (these two CI runs on macOS too); when a worker ends,
+// both windows go over to one new worker by themselves; a
 // workspace niwa no longer lists opens on the chooser with its
 // sentence; and the window has no system title bar, read and driven through
 // the X server: the top bar drags, double-click maximizes, the window
@@ -94,8 +96,8 @@
 // can't reach the main process; it starts the app with Chromium's
 // --remote-debugging-port and drives the window over the DevTools protocol.
 //
-// Linux only, but for the one test on the names of the feed's worker, which CI
-// also runs on macOS. On Linux CI runs it under xvfb-run, with openbox as the
+// Linux only, but for two tests on the feed's worker, on its names and on a busy
+// page, which CI also runs on macOS. On Linux CI runs it under xvfb-run, with openbox as the
 // window manager, after installing the deb. It needs the go command, to lay out the
 // fixture, pgrep, and xdotool, xwininfo and xprop for the second-launch case,
 // which minimizes the window through the window manager, and the title-bar
@@ -380,6 +382,29 @@ function driver(browser) {
       try {
         const { targetInfos } = await session.send("Target.getTargets");
         return targetInfos.filter((info) => info.type === "shared_worker").map(({ targetId, url }) => ({ targetId, url }));
+      } finally {
+        await session.detach().catch(() => {});
+      }
+    },
+    /** Runs an expression in a shared worker and returns its value, which has to be JSON. */
+    async inSharedWorker(targetId, expression) {
+      const session = await browser.newBrowserCDPSession();
+      try {
+        const { sessionId } = await session.send("Target.attachToTarget", { targetId, flatten: false });
+        const answered = new Promise((resolve, reject) => {
+          setTimeout(() => reject(new Error("the shared worker didn't answer within 10 seconds")), 10_000).unref();
+          session.on("Target.receivedMessageFromTarget", ({ message }) => {
+            const answer = JSON.parse(message);
+            if (answer.id === 1) {
+              resolve(answer);
+            }
+          });
+        });
+        const message = JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true } });
+        await session.send("Target.sendMessageToTarget", { sessionId, message });
+        const { result } = await answered;
+        assert.equal(result?.exceptionDetails, undefined, JSON.stringify(result));
+        return result.result.value;
       } finally {
         await session.detach().catch(() => {});
       }
@@ -3260,10 +3285,11 @@ test("the feed's worker started under another name is another worker", async (t)
 
 /**
  * Runs the page's own feed client in a window, which nothing in the page
- * starts yet, with a credential bunki-core refuses. What the client was told,
- * and how often it went over to another hub, is kept on the window.
+ * starts yet, with a credential bunki-core refuses, or with the page's own when
+ * own is set. What the client was told, how often it went over to another hub
+ * and how much text the open conversation holds is kept on the window.
  */
-async function runFeedClient(page) {
+async function runFeedClient(page, { own = false } = {}) {
   const { outputFiles } = await esbuild.build({
     stdin: { contents: 'export { Client, openLink, workerAddress } from "./client";', resolveDir: join(repo, "ui", "src", "feed"), loader: "ts" },
     bundle: true,
@@ -3273,9 +3299,9 @@ async function runFeedClient(page) {
     footer: { js: "globalThis.bunkiTestFeed = bunkiTestFeed;" },
   });
   await page.evaluate(outputFiles[0].text);
-  await page.evaluate(() => {
+  await page.evaluate((own) => {
     const { Client, openLink, workerAddress } = window.bunkiTestFeed;
-    const seen = { swaps: 0, since: [], states: [] };
+    const seen = { swaps: 0, since: [], states: [], text: 0 };
     window.bunkiTestSeen = seen;
     const connect = openLink((path, init) => fetch(path, init), workerAddress(document));
     window.bunkiTestClient = new Client({
@@ -3293,13 +3319,19 @@ async function runFeedClient(page) {
           },
         };
       },
-      credential: "not-the-credential",
+      credential: own ? window.localStorage.getItem("bunki.credential") : "not-the-credential",
       shown: { workspace: "" },
-      onLine: () => {},
+      onLine: ({ put = {} }) => {
+        for (const [key, talk] of Object.entries(put)) {
+          if (key.startsWith("talk/")) {
+            seen.text = (talk.items ?? []).reduce((sum, item) => sum + (item.text?.length ?? 0), 0);
+          }
+        }
+      },
       onState: (state) => seen.states.push(state),
       page: window,
     });
-  });
+  }, own);
 }
 
 test("two windows whose shared worker ends meet in a new one by themselves", async (t) => {
@@ -3329,6 +3361,148 @@ test("two windows whose shared worker ends meet in a new one by themselves", asy
   for (const win of windows) {
     assert.equal(await win.evaluate(() => window.bunkiTestSeen.states.at(-1)), "refused");
   }
+  await closeAndCheckGone(t, app, exited);
+});
+
+/**
+ * Has fetch note each feed that's opened where this runs, a page or a shared
+ * worker: the bytes read of it, and how it ended. That's "cut" when bunki-core
+ * broke it off, and "given up" when its reader did.
+ */
+function watchFeeds() {
+  const feeds = (globalThis.bunkiTestFeeds = []);
+  const real = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const resp = await real(input, init);
+    if (init?.method === "POST" && String(input).endsWith("/api/feed") && resp.ok) {
+      const feed = { bytes: 0, end: "open" };
+      feeds.push(feed);
+      const body = resp.body;
+      const getReader = body.getReader.bind(body);
+      body.getReader = () => {
+        const reader = getReader();
+        const read = reader.read.bind(reader);
+        reader.read = async () => {
+          try {
+            const piece = await read();
+            if (piece.done) {
+              feed.end = "ended";
+            } else {
+              feed.bytes += piece.value.length;
+            }
+            return piece;
+          } catch (error) {
+            feed.end = init.signal?.aborted ? "given up" : "cut";
+            throw error;
+          }
+        };
+        return reader;
+      };
+    }
+    return resp;
+  };
+}
+
+// bunki-core drops a feed once a write to it has waited 5 seconds. The page is
+// busy for longer than that at a time, and for less than the 12 seconds after
+// which a hub in the page would open its feed again by itself.
+const BUSY_MS = 9_000;
+
+/**
+ * Opens session in the page's feed client and keeps the page busy, twice, with
+ * a second between. Then the page is free, and this waits until it holds a
+ * conversation of at least length characters.
+ */
+async function openWhileBusy(page, session, length) {
+  await page.evaluate(
+    async ([open, ms]) => {
+      const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      window.bunkiTestClient.show({ workspace: "", open });
+      // A hub in the page sends this on from its microtasks, so it's on its way
+      // before the page is busy.
+      await pause(0);
+      for (const free of [1_000, 0]) {
+        for (const until = performance.now() + ms; performance.now() < until; );
+        await pause(free);
+      }
+    },
+    [session, BUSY_MS],
+  );
+  await page.waitForFunction((n) => window.bunkiTestSeen.text >= n, length, { timeout: 30_000 });
+}
+
+// The feed's worker reads on while a page has no time to, so bunki-core never
+// finds its connection full for long. The second half shows that this can fail:
+// without shared workers the page's own hub reads the feed, and the same page
+// loses it. CI runs this one on macOS too, where the app opens on the chooser
+// (see above).
+test("a busy page keeps its feed through a long conversation, and one that reads for itself loses it and reads anew", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
+  // Two of the four messages are 12 MB each, well over what a connection's
+  // buffers hold, and under the 16 MB at which bunki-core skips a record's line.
+  const long = 12_000_000;
+  const projects = join(layout.ClaudeHome, "projects");
+  const record = join(projects, readdirSync(projects, { recursive: true }).find((f) => f.endsWith(".jsonl")));
+  const lines = readFileSync(record, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+  for (const { message } of lines.filter((line) => line.type === "assistant")) {
+    message.content[0].text = "long ".repeat(long / 5);
+  }
+  writeFileSync(record, lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
+
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const ready = async () => {
+    await win.locator('meta[name="bunki-feed-worker"]').waitFor({ state: "attached", timeout: START_TIMEOUT_MS + 10_000 });
+    await win.waitForFunction(() => window.localStorage.getItem("bunki.credential") !== null, undefined, { timeout: 10_000 });
+  };
+  const connected = () => win.waitForFunction(() => window.bunkiTestSeen.states.at(-1) === "connected", undefined, { timeout: 20_000 });
+  await ready();
+  const sessions = async () => JSON.parse(await askCore(win, "GET", "/api/tasks")).tasks ?? [];
+  let [listed] = await sessions();
+  for (const deadline = Date.now() + 20_000; listed === undefined; [listed] = await sessions()) {
+    assert.ok(Date.now() < deadline, "bunki-core lists no session");
+    await sleep(100);
+  }
+
+  // The worker is started before the client is, so that its feeds are noted
+  // from the first on.
+  await win.evaluate(() => {
+    const address = document.querySelector('meta[name="bunki-feed-worker"]').getAttribute("content");
+    window.bunkiTestWorker = new SharedWorker(address, { type: "module", name: "bunki feed" });
+  });
+  let [worker] = await app.sharedWorkers();
+  for (const deadline = Date.now() + 5_000; worker === undefined; [worker] = await app.sharedWorkers()) {
+    assert.ok(Date.now() < deadline, "the worker didn't start");
+    await sleep(100);
+  }
+  await app.inSharedWorker(worker.targetId, `(${watchFeeds})()`);
+  await runFeedClient(win, { own: true });
+  await connected();
+  await openWhileBusy(win, listed.id, 2 * long);
+  const feeds = await app.inSharedWorker(worker.targetId, "globalThis.bunkiTestFeeds");
+  t.diagnostic(`the worker's feeds: ${JSON.stringify(feeds)}`);
+  assert.equal(feeds.length, 1, "the worker had to open its feed again");
+  assert.equal(feeds[0].end, "open");
+  assert.ok(feeds[0].bytes >= 2 * long, "the conversation didn't come over the feed");
+  const seen = await win.evaluate(() => window.bunkiTestSeen);
+  assert.equal(seen.swaps, 0, "the window went over to another worker");
+  assert.deepEqual(seen.states, ["connecting", "connected"]);
+
+  // The same page in a browser without shared workers.
+  await win.reload();
+  await ready();
+  await win.evaluate(() => {
+    window.SharedWorker = undefined;
+  });
+  await win.evaluate(watchFeeds);
+  await runFeedClient(win, { own: true });
+  await connected();
+  await openWhileBusy(win, listed.id, 2 * long);
+  const alone = await win.evaluate(() => ({ feeds: window.bunkiTestFeeds, states: window.bunkiTestSeen.states }));
+  t.diagnostic(`the page's own feeds: ${JSON.stringify(alone)}`);
+  assert.equal(alone.feeds[0].end, "cut", "a page that reads for itself kept its feed, so this test can't tell a lost one");
+  assert.equal(alone.feeds.at(-1).end, "open", "the page didn't get its feed back");
+  assert.equal(alone.states.at(-1), "connected");
   await closeAndCheckGone(t, app, exited);
 });
 
