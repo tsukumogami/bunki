@@ -38,9 +38,30 @@ anything:
   0.11.0-rc.1 covers 0.11.0 too while it's current, unless it rests on a waiver,
   which is for the one version it names.
 
+Once all three hold, tag the commit of main you checked and push the tag:
+
+```bash
+git fetch origin main
+git tag -a v0.11.0-rc.1 -m "bunki 0.11.0-rc.1" <commit>
+git push origin v0.11.0-rc.1
+```
+
 A tag it refuses builds and publishes nothing, and the failed step says what to
-do next. A tag runs the `release.yml` of its own commit, so one on an older
-commit, or on a branch cut before these checks, still skips the last two: tag a
+do next. When that's to delete the tag, and the version was never released,
+delete it on GitHub and in your checkout, then tag the right commit as above:
+
+```bash
+git push origin --delete v0.11.0-rc.1
+git tag -d v0.11.0-rc.1
+```
+
+Don't re-run the refused run after that: its files are the first commit's, and
+its `release` job stops because the tag names another one. If the version has a
+draft release, keep it, since it can hold the notes.
+
+A tag runs the `release.yml` of its own commit, so one on an older commit, or on a
+branch cut before these checks, isn't held to them all: commits up to v0.9.9 check
+none of the three, and those from v0.10.0 to v0.13.0 only the README. Tag a
 current commit of main. Where the checks are there, a tag on any other branch is
 refused, a maintenance branch for an older version included, since only
 `ci.yml`'s runs for main count.
