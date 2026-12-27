@@ -94,7 +94,8 @@ type Server struct {
 	// which runs tracks and StopRuns ends. nil means the server never stops
 	// the reads. The task-list and lineage reads and the watch loop's koto
 	// reads are waited for through WaitReads, and the routes' koto reads by
-	// their sharedReads, through StopRuns.
+	// their sharedReads, or needContents for what an ask says, through
+	// StopRuns.
 	life context.Context
 
 	// runs tracks the niwa runs that start a task or send a message.
@@ -134,6 +135,9 @@ type Server struct {
 	// once, apart from stepReads.
 	needsKoto needs.Reader
 	needReads sharedReads[needs.Answer]
+
+	// contents holds each listed ask's content (contents.go).
+	contents *needContents
 
 	// needJoined, when set, is called each time a request joins a needs
 	// read in flight. Only tests set it, before any request is served.
@@ -251,6 +255,7 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		convSlots:     make(chan struct{}, ConversationSlots),
 		stepReads:     newSharedReads(StepSlots, steps.Answer{Status: pagedata.StepsUnreadable}),
 		needReads:     newNeedReads(),
+		contents:      newNeedContents(),
 		waitReads:     newSharedReads(WaitSlots, waits.Of(pagedata.WaitUnreadable)),
 		raisers:       newRaiserNames(time.Now),
 		modeReads:     newSharedReads(ModeSlots, pagedata.ModeDoc{Status: pagedata.ModeUnreadable}),
@@ -561,8 +566,9 @@ const noSuchSession = "no session with that id is listed"
 // removal or an answer to a request. One bunki already knows is found at once,
 // so a niwa that doesn't answer holds up none of them; one it doesn't know has
 // one fresh listing first, and so has one niwa may have removed. It answers
-// itself when it finds none: 404 when a listing was read and the session isn't
-// in it, and listUnread's 503 when none could be, or the request ended first.
+// itself when it finds none: 404 when the session isn't listed and every
+// workspace it may be in was read (watch.WorkspaceUnread), and listUnread's 503
+// when the listing or one of those couldn't be, or the request ended first.
 // Callers do nothing for the session before this, so on that 503 the page tells
 // the person their message wasn't sent.
 func (s *Server) findToAct(w http.ResponseWriter, r *http.Request) (tasks.Task, bool) {
@@ -579,7 +585,7 @@ func (s *Server) findToAct(w http.ResponseWriter, r *http.Request) (tasks.Task, 
 }
 
 // listUnread answers a request for a session nobody can say is there or not,
-// because the listing it would be in wasn't read.
+// because the listing it would be in, or a workspace it may be in, wasn't read.
 func listUnread(w http.ResponseWriter) {
 	writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonTasksUnread})
 }
@@ -757,7 +763,8 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	free := sync.OnceFunc(func() { release(s.convSlots) })
 	defer free()
 
-	found, _, unread, ok := s.listFrom(s.lookupRead(r.Context()))
+	read := s.lookupRead(r.Context())
+	found, _, _, ok := s.listFrom(read)
 	if !ok {
 		return
 	}
@@ -793,7 +800,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if unread {
+	if s.watch.MayLack(read, id) {
 		listUnread(w)
 		return
 	}

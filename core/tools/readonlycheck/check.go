@@ -108,13 +108,13 @@ const (
 const testProgramField = "testProgram"
 
 // validatedTypes are the runners' validated argument types, each with the
-// one function that may build one with a value: an Anchor, a Dir, a
+// one function that may build one with a value: an Anchor, a Dir, a NeedID, a
 // HarnessID, a SessionName, a SessionID or a Folder holds only what its
 // constructor checked, so a literal with a value anywhere else would pass
 // the shape and dir rules unchecked. An empty literal is the zero value,
 // which every runner refuses or treats as nothing to run, and is allowed.
 var validatedTypes = map[string]map[string]string{
-	kotoPkg:  {"Anchor": "AnchorFor", "Dir": "NewDir", "HarnessID": "HarnessIDFor", "SessionName": "NewSessionName", "Holder": "HolderFor", "LaunchTime": "LaunchTimeOf"},
+	kotoPkg:  {"Anchor": "AnchorFor", "Dir": "NewDir", "NeedID": "NewNeedID", "HarnessID": "HarnessIDFor", "SessionName": "NewSessionName", "Holder": "HolderFor", "LaunchTime": "LaunchTimeOf"},
 	niwaPkg:  {"SessionID": "NewSessionID", "Folder": "NewFolder"},
 	childPkg: {"Args": "NewArgs", "Program": "NewProgram"},
 }
@@ -125,9 +125,10 @@ var validatedTypes = map[string]map[string]string{
 // itself gave by letting only the needs parse, which builds them from a
 // needs answer's raised_by, make one: a reference anywhere else, a call or
 // a function value, and in kotorun itself outside the declaration, is
-// refused. Test files aren't in the binary, so they may build one.
+// refused. kotorun.NewNeedID is held the same way, to the identities of a
+// needs answer. Test files aren't in the binary, so they may build one.
 var ctorCallers = map[string]map[string]string{
-	kotoPkg: {"NewSessionName": needsPkg},
+	kotoPkg: {"NewSessionName": needsPkg, "NewNeedID": needsPkg},
 }
 
 // The one outbound connection bunki-core's binary makes: the permission
@@ -345,11 +346,12 @@ type exactShape struct {
 // designs' seven shapes, the dispatch in two forms, with --interactive and,
 // for the auto launch, without it, and the one exact removal, `cleanup
 // --json -- <session-id>` from the session's workspace root; kotorun runs
-// koto in nine exact shapes only, `session list --steps --execution-dir
+// koto in ten exact shapes only, `session list --steps --execution-dir
 // <folder>` and `session list --execution-dir <folder>`, each with <folder>
 // a Dir parameter's Arg() and run from that same Arg(), the needs read,
 // `decisions open --person owner --at <anchor> --format v1`, with <anchor>
-// an Anchor parameter's Arg(), the wait read, `wait show --harness-session
+// an Anchor parameter's Arg(), the content read, `decisions content read --
+// <identity>`, with <identity> a NeedID parameter's Arg(), the wait read, `wait show --harness-session
 // <id> --format v1`, and the mode read, `session mode get <id>`, each with
 // <id> a HarnessID parameter's Arg(), the by-name wait read, `wait show
 // <name> --format v1`, with <name> a SessionName parameter's Arg(), the
@@ -386,6 +388,8 @@ var runners = []runner{
 		{words: []string{"session", "list", "--execution-dir"}, value: "Dir", dirIsValue: true},
 		{words: []string{"decisions", "open", "--person", "owner", "--at"}, value: "Anchor",
 			after: []string{"--format", "v1"}, dirConst: "RootDir", dirValue: "/"},
+		{words: []string{"decisions", "content", "read", "--"}, value: "NeedID",
+			dirConst: "RootDir", dirValue: "/"},
 		{words: []string{"wait", "show", "--harness-session"}, value: "HarnessID",
 			after: []string{"--format", "v1"}, dirConst: "RootDir", dirValue: "/"},
 		{words: []string{"wait", "show"}, value: "SessionName",

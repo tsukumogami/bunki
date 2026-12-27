@@ -318,14 +318,13 @@ export function withCredential(fetchFn: Fetch, credential: string): Fetch {
 export interface CredentialStore {
   get(): string | null;
   set(credential: string): void;
-  clear(): void;
 }
 
 export const CREDENTIAL_KEY = "bunki.credential";
 
 // storedCredentials keeps the credential in storage, such as localStorage.
 // Storage that throws (blocked, full) acts as empty.
-export function storedCredentials(storage: Pick<Storage, "getItem" | "setItem" | "removeItem">): CredentialStore {
+export function storedCredentials(storage: Pick<Storage, "getItem" | "setItem">): CredentialStore {
   return {
     get() {
       try {
@@ -339,13 +338,6 @@ export function storedCredentials(storage: Pick<Storage, "getItem" | "setItem" |
         storage.setItem(CREDENTIAL_KEY, credential);
       } catch {
         // The page still works this load; a reload needs the link again.
-      }
-    },
-    clear() {
-      try {
-        storage.removeItem(CREDENTIAL_KEY);
-      } catch {
-        // Nothing to clear.
       }
     },
   };
@@ -384,11 +376,6 @@ export async function startSession(fetchFn: Fetch, store: CredentialStore, code:
     const r = await getTasks(withCredential(fetchFn, stored));
     if (r.ok) {
       return { ok: true, credential: stored };
-    }
-    // Cleared only while it's still the stored one: another window of the
-    // app may have stored a newer one meanwhile.
-    if (r.reason === "refused" && store.get() === stored) {
-      store.clear();
     }
   }
   return { ok: false, reason: exchanged.reason };
@@ -898,15 +885,20 @@ export async function removeSession(fetchFn: Fetch, id: string): Promise<RemoveR
 
 // PresenceState is the page's word on whether the person is in the open
 // session: present, away (the window lost focus or went idle) or left (the
-// session was closed, or the page is going away).
-export type PresenceState = "present" | "away" | "left";
+// session was closed, or the page is going away). open says only that the window
+// has the session open: a window that's away repeats it, and any window says it
+// for the next session while the last one's left is unanswered.
+export type PresenceState = "present" | "away" | "left" | "open";
 
 // PresenceWord is one word to POST /api/presence: the window's workspace
-// root, the session it's about, and the state.
+// root, the session it's about, the state, the id of the window that says it,
+// and the word's number, which counts up in each window.
 export interface PresenceWord {
   workspace: string;
   task: string;
   state: PresenceState;
+  window: string;
+  word: number;
 }
 
 // Lease is bunki-core's last known outcome of the lease for the word's
@@ -916,8 +908,8 @@ export type Lease = "held" | "pending" | "failed" | "none";
 
 // PresenceResult is what came of a word: the lease's outcome, a credential
 // the core didn't take (401 or 403), or anything else (a refusal, an answer
-// the page can't read, no answer at all), which tells the page nothing about
-// the lease.
+// the page can't read, no answer at all, the 204 to an open), which tells the
+// page nothing about the lease.
 export type PresenceResult = { result: "lease"; lease: Lease } | { result: "credential" } | { result: "unreadable" };
 
 // PRESENCE_TIMEOUT_MS is how long a word waits for the core, which answers at
@@ -938,7 +930,7 @@ export async function postPresence(fetchFn: Fetch, word: PresenceWord, keepalive
     const init: RequestInit = {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ workspace: word.workspace, task: word.task, state: word.state }),
+      body: JSON.stringify({ workspace: word.workspace, task: word.task, state: word.state, window: word.window, word: word.word }),
       cache: "no-store",
       signal: controller.signal,
     };

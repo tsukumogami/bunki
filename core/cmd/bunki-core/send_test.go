@@ -395,6 +395,8 @@ func TestStraceAllowList(t *testing.T) {
 		{"session", "list", "--execution-dir", "/w/inst-1"},
 		{"session", "list", "--steps", "--execution-dir", "/w/inst-1"},
 		{"decisions", "open", "--person", "owner", "--at", "anchor-7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", "--format", "v1"},
+		{"decisions", "content", "read", "--", "anchor-7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b/000000000001"},
+		{"decisions", "content", "read", "--", "-s1/000000000001"},
 		{"wait", "show", "--harness-session", "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", "--format", "v1"},
 		{"wait", "show", "--harness-session", "s1_x", "--format", "v1"},
 		{"session", "mode", "get", "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b"},
@@ -436,6 +438,15 @@ func TestStraceAllowList(t *testing.T) {
 		{"decisions", "open", "--person", "owner", "--at", "anchor-s1/x", "--format", "v1"},
 		{"decisions", "open", "--person", "owner", "--at", "/w/inst-1", "--format", "v1"},
 		{"decisions", "open", "--person", "owner", "--format", "v1"},
+		{"decisions", "content", "read", "anchor-s1/000000000001"},
+		{"decisions", "content", "read", "--"},
+		{"decisions", "content", "read", "--", "anchor-s1"},
+		{"decisions", "content", "read", "--", "--all"},
+		{"decisions", "content", "read", "--", "anchor-s1/1"},
+		{"decisions", "content", "read", "--", "anchor-s1/000000000001", "anchor-s1/000000000002"},
+		{"decisions", "content", "read", "--all", "--", "anchor-s1/000000000001"},
+		{"decisions", "content", "write", "--", "anchor-s1/000000000001"},
+		{"decisions", "content", "--", "anchor-s1/000000000001"},
 		{"decisions", "settle", "--person", "owner", "--at", "anchor-s1", "--format", "v1"},
 		{"wait", "show", "--harness-session", "-s1", "--format", "v1"},
 		{"wait", "show", "--harness-session", "_s1", "--format", "v1"},
@@ -519,6 +530,7 @@ func TestStraceAllowList(t *testing.T) {
 		`108   execve("/tmp/koto-bin/koto", ["koto", "session", "list", "--execution-dir", "/w/inst-1"], 0xc000 /* 5 vars */) = 0`,
 		`109   execve("/tmp/koto-bin/koto", ["koto", "session", "list", "--steps", "--execution-dir", "/w/inst-1"], 0xc000 /* 5 vars */) = 0`,
 		`113   execve("/tmp/koto-bin/koto", ["koto", "decisions", "open", "--person", "owner", "--at", "anchor-s1", "--format", "v1"], 0xc000 /* 5 vars */) = 0`,
+		`120   execve("/tmp/koto-bin/koto", ["koto", "decisions", "content", "read", "--", "anchor-s1/000000000001"], 0xc000 /* 5 vars */) = 0`,
 		`114   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--for", "120"], ["HOME=/h", "PATH=/tmp/koto-bin", "KOTO_SESSION_BACKEND=local"]) = 0`,
 		`115   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--release"], ["HOME=/h", "PATH=/tmp/koto-bin", "KOTO_SESSION_BACKEND=local"]) = 0`,
 		`117   execve("/tmp/koto-bin/koto", ["koto", "wait", "show", "--harness-session", "s1", "--format", "v1"], 0xc000 /* 5 vars */) = 0`,
@@ -528,8 +540,8 @@ func TestStraceAllowList(t *testing.T) {
 		`112   execve("/tmp/bin/niwa", ["niwa", "cleanup", "--json", "--", "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"], 0xc000 /* 5 vars */) = 0`,
 	}, "\n")
 	problems, cleanShapes := traceProblems(clean, rule)
-	if len(problems) != 0 || len(cleanShapes) != 16 {
-		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the eight niwa shapes and koto's eight", problems, cleanShapes)
+	if len(problems) != 0 || len(cleanShapes) != 17 {
+		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the eight niwa shapes and koto's nine", problems, cleanShapes)
 	}
 	// The every-shape-seen rule: the clean trace runs every shape but the
 	// two not yet called, which passes; a trace that also runs either of
@@ -553,7 +565,7 @@ func TestStraceAllowList(t *testing.T) {
 			t.Logf("ran %s: %s", name, p[0])
 		}
 	}
-	for _, drop := range []string{"cleanup --json -- <session-id>", leaseShape, needsShape, waitShape, nameWaitShape, modeShape} {
+	for _, drop := range []string{"cleanup --json -- <session-id>", leaseShape, needsShape, contentShape, waitShape, nameWaitShape, modeShape} {
 		kept := slices.DeleteFunc(slices.Clone(cleanShapes), func(s string) bool { return s == drop })
 		if p := shapesSeenProblems(kept); len(p) != 1 {
 			t.Errorf("a run without %q gave %q from the every-shape-seen rule, want one problem", drop, p)
@@ -567,7 +579,7 @@ func TestStraceAllowList(t *testing.T) {
 		`108   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
 		`107   <... execve resumed>)            = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(split, rule); len(problems) != 0 || len(shapes) != 16 {
+	if problems, shapes := traceProblems(split, rule); len(problems) != 0 || len(shapes) != 17 {
 		t.Fatalf("a trace with a split execve gave %q, shapes %q", problems, shapes)
 	}
 	if problems, _ := traceProblems(clean+"\n"+`109   execve("/bin/sh", ["sh"], 0xc000 /* 5 vars */ <unfinished ...>`+"\n"+`109   <... execve resumed>) = 0`, rule); len(problems) == 0 {
@@ -590,6 +602,8 @@ func TestStraceAllowList(t *testing.T) {
 		"koto's needs read for another person":   `109   execve("/tmp/koto-bin/koto", ["koto", "decisions", "open", "--person", "other", "--at", "anchor-s1", "--format", "v1"], 0xc000 /* 5 vars */) = 0`,
 		"koto's needs read at a flag":            `109   execve("/tmp/koto-bin/koto", ["koto", "decisions", "open", "--person", "owner", "--at", "--all", "--format", "v1"], 0xc000 /* 5 vars */) = 0`,
 		"koto's needs read at a non-anchor":      `109   execve("/tmp/koto-bin/koto", ["koto", "decisions", "open", "--person", "owner", "--at", "s1", "--format", "v1"], 0xc000 /* 5 vars */) = 0`,
+		"koto's content read of a non-need":      `109   execve("/tmp/koto-bin/koto", ["koto", "decisions", "content", "read", "--", "anchor-s1"], 0xc000 /* 5 vars */) = 0`,
+		"koto's content written":                 `109   execve("/tmp/koto-bin/koto", ["koto", "decisions", "content", "write", "--", "anchor-s1/000000000001"], 0xc000 /* 5 vars */) = 0`,
 		"koto's shape under niwa's name":         `109   execve("/tmp/bin/niwa", ["niwa", "session", "list", "--execution-dir", "/w/inst-1"], 0xc000 /* 5 vars */) = 0`,
 		"niwa's shape under koto's name":         `109   execve("/tmp/koto-bin/koto", ["koto", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
 		"koto from another folder":               `109   execve("/tmp/inst/koto", ["koto", "session", "list", "--execution-dir", "/w/inst-1"], 0xc000 /* 5 vars */) = 0`,
@@ -639,7 +653,7 @@ func TestStraceAllowList(t *testing.T) {
 		`120   bind(4, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0`,
 		`120   listen(4, 128)                  = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(network, rule); len(problems) != 0 || len(shapes) != 16 {
+	if problems, shapes := traceProblems(network, rule); len(problems) != 0 || len(shapes) != 17 {
 		t.Fatalf("a run's own binds and listens, and niwa's connects, gave %q, shapes %q, want no problems", problems, shapes)
 	}
 	for name, planted := range map[string]string{

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -307,8 +306,8 @@ func TestEndToEnd(t *testing.T) {
 		if err := json.Unmarshal([]byte(body), &doc); err != nil {
 			t.Fatal(err)
 		}
-		if want := fixture.WantNeeds(taskID); !reflect.DeepEqual(doc, want) {
-			t.Fatalf("needs = %+v, want %+v", doc, want)
+		if got, want := fixture.WithoutContents(doc), fixture.WantNeeds(taskID); !reflect.DeepEqual(got, want) {
+			t.Fatalf("needs = %+v, want %+v", got, want)
 		}
 		t.Logf("need: %s %q raised by %s", doc.Needs[0].Identity, doc.Needs[0].Text, doc.Needs[0].RaisedBy.Name)
 
@@ -674,12 +673,19 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// A content read runs in the background after the needs read that
+		// first lists its need, so how many there are depends on which needs
+		// went and came back meanwhile. Each is checked like any other call.
+		contents := len(calls) - len(fixture.WithoutContentReads(calls))
+		if contents == 0 {
+			t.Error("koto's content read never ran")
+		}
 		needsWant := 1 + fixture.ScriptNeedsReads + fixture.ScriptWaitNeedsReads
 		// The feed is the last thing that has koto run. Up to it the calls are
 		// counted one by one.
 		want := 4 + needsWant + fixture.ScriptWaitReads + fixture.ScriptRaiserReads + fixture.ScriptModeReads + 2
-		if len(calls) < want {
-			t.Fatalf("koto was called %d times, want %d before the feed (the steps subtest's read and the script's, each refused and listed again, %d needs reads, the script's %d wait, %d raiser and %d mode reads, and its one lease take and release): %+v", len(calls), want, needsWant, fixture.ScriptWaitReads, fixture.ScriptRaiserReads, fixture.ScriptModeReads, calls)
+		if len(calls)-contents < want {
+			t.Fatalf("koto was called %d times but for its content reads, want %d before the feed (the steps subtest's read and the script's, each refused and listed again, %d needs reads, the script's %d wait, %d raiser and %d mode reads, and its one lease take and release): %+v", len(calls)-contents, want, needsWant, fixture.ScriptWaitReads, fixture.ScriptRaiserReads, fixture.ScriptModeReads, calls)
 		}
 		stepsArgs := []string{"session", "list", "--steps", "--execution-dir", l.Instance}
 		plainArgs := []string{"session", "list", "--execution-dir", l.Instance}
@@ -691,11 +697,17 @@ func TestEndToEnd(t *testing.T) {
 			"mode":    fixture.ModeArgs(fixture.SessionID),
 			"lease":   fixture.LeaseArgs(l.Workspace),
 			"release": fixture.ReleaseArgs(l.Workspace),
+
+			"content":                    fixture.ContentArgs(fixture.NeedIdentity),
+			"content of the wait's need": fixture.ContentArgs(fixture.ScriptNeedIdentity),
 		}
 		rootReads, feedReads := map[string]int{}, map[string]int{}
+		var before *fixture.Call // the last call but for the content reads, and but for the feed's from /
+		n := 0                   // the calls but for the content reads
 		for i, c := range calls {
 			reads := rootReads
-			if i >= want {
+			feed := n >= want
+			if feed {
 				reads = feedReads
 			}
 			root := ""
@@ -713,20 +725,22 @@ func TestEndToEnd(t *testing.T) {
 			case slices.Equal(c.Args, stepsArgs):
 				reads["steps"]++
 			case slices.Equal(c.Args, plainArgs):
-				// For the feed koto runs at once for reads of other kinds, which
-				// may come between.
-				last := i - 1
-				for i >= want && last >= want && slices.ContainsFunc(slices.Collect(maps.Values(fromRoot)), func(args []string) bool { return slices.Equal(args, calls[last].Args) }) {
-					last--
-				}
-				if last < 0 || !slices.Equal(calls[last].Args, stepsArgs) || calls[last].Dir != c.Dir {
+				if before == nil || !slices.Equal(before.Args, stepsArgs) || before.Dir != c.Dir {
 					t.Errorf("koto call %d is the plain listing without a steps listing of %s right before it", i, c.Dir)
 				}
 			default:
-				t.Errorf("koto called with %q, want a steps listing, a plain listing, a needs, wait or mode read, or the lease's take or release", c.Args)
+				t.Errorf("koto called with %q, want a steps listing, a plain listing, a needs, content, wait or mode read, or the lease's take or release", c.Args)
 			}
 			if root == "" && !sameDir(t, c.Dir, l.Instance) {
 				t.Errorf("koto ran in %s, want the instance %s", c.Dir, l.Instance)
+			}
+			if !strings.HasPrefix(root, "content") {
+				n++
+				// For the feed koto runs at once for reads of other kinds, which may
+				// come between the two listings.
+				if !feed || root == "" {
+					before = &calls[i]
+				}
 			}
 			local := false
 			for _, kv := range c.Env {
@@ -769,7 +783,7 @@ func TestEndToEnd(t *testing.T) {
 				t.Errorf("for the feed, koto's %s run ran %d times, want 1 to %d", kind, n, fixture.ScriptFeedCycles)
 			}
 		}
-		t.Logf("koto was called %d times: `session list --steps --execution-dir <instance>` then `session list --execution-dir <instance>` from the instance, and `decisions open ... --format v1`, `wait show --harness-session <id> --format v1`, `wait show <name> --format v1`, `session mode get <id>` and `session mode lease ...` from /", len(calls))
+		t.Logf("koto was called %d times: `session list --steps --execution-dir <instance>` then `session list --execution-dir <instance>` from the instance, and `decisions open ... --format v1`, `decisions content read -- <identity>`, `wait show --harness-session <id> --format v1`, `wait show <name> --format v1`, `session mode get <id>` and `session mode lease ...` from /", len(calls))
 	})
 
 	t.Run("programs started", func(t *testing.T) {
@@ -901,7 +915,7 @@ func TestEndToEndWait(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return len(calls)
+		return len(fixture.WithoutContentReads(calls))
 	}
 
 	// While the turn runs, the session isn't stopped: koto isn't asked, and
@@ -990,6 +1004,7 @@ func TestEndToEndWait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	calls = fixture.WithoutContentReads(calls)
 	if len(calls) != 3 || !slices.Equal(calls[2].Args, fixture.RaiserWaitArgs(raiser)) || calls[2].Dir != "/" {
 		t.Fatalf("koto calls = %+v, want the harness read, the needs read and one %q from /", calls, fixture.RaiserWaitArgs(raiser))
 	}
@@ -2082,12 +2097,14 @@ func shapesSeenProblems(seen []string) []string {
 // kotoShapes are the koto command shapes bunki-core may run: the two
 // session listings of a task's folder, with each row's steps and without,
 // the read of the open needs waiting on the person under one anchor, the
+// read of one need's content by its identity, the
 // read of a stopped session's wait by its harness session id, the read of a
 // need's raiser's wait by its koto name, the read of whether a stopped
 // session is interactive, the presence lease's take and release on one
 // session under one holder, and the auto launch of one session. "<folder>"
 // stands for one argument, "(anchor)" for one argument that reads as an
-// anchor name, anchor- and a session id (anchorArg), "(harness)" for one
+// anchor name, anchor- and a session id (anchorArg), "(need)" for one that
+// reads as a need's identity (needArg), "(harness)" for one
 // that passes koto's token rule for a harness id (harnessArg), "(name)" for
 // one in koto's session-name form (nameArg), "(session-id)" for one that
 // reads as a session id (sessionIDArg), "(holder)" for one that reads as a
@@ -2100,6 +2117,7 @@ var kotoShapes = []struct {
 	{"koto session list --steps --execution-dir <folder>", []string{"session", "list", "--steps", "--execution-dir", "<folder>"}},
 	{"koto session list --execution-dir <folder>", []string{"session", "list", "--execution-dir", "<folder>"}},
 	{needsShape, []string{"decisions", "open", "--person", "owner", "--at", "(anchor)", "--format", "v1"}},
+	{contentShape, []string{"decisions", "content", "read", "--", "(need)"}},
 	{waitShape, []string{"wait", "show", "--harness-session", "(harness)", "--format", "v1"}},
 	{nameWaitShape, []string{"wait", "show", "(name)", "--format", "v1"}},
 	{modeShape, []string{"session", "mode", "get", "(harness)"}},
@@ -2154,6 +2172,14 @@ const (
 	leaseShape   = "koto session mode lease <session-id> --holder <holder> --for 120"
 	releaseShape = "koto session mode lease <session-id> --holder <holder> --release"
 )
+
+// needArg is the one form "(need)" stands for: koto's grammar for a need's
+// identity, a session name, a slash and 12 digits. It may start with '-',
+// which the "--" before it keeps from reading as a flag.
+var needArg = regexp.MustCompile(`^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,127}/[0-9]{12}$`)
+
+// contentShape names the content read of one need.
+const contentShape = "koto decisions content read -- <identity>"
 
 // needsShape names the needs read of one anchor.
 const needsShape = "koto decisions open --person owner --at <anchor> --format v1"
@@ -2223,6 +2249,10 @@ func matchShape(words, args []string) bool {
 	case strings.HasPrefix(w, "<"):
 	case w == "(anchor)":
 		if !anchorArg.MatchString(args[0]) {
+			return false
+		}
+	case w == "(need)":
+		if !needArg.MatchString(args[0]) {
 			return false
 		}
 	case w == "(harness)":

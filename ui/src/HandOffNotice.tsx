@@ -39,7 +39,7 @@ export interface Clipboard {
 }
 
 // browserClipboard is the page's clipboard, when it has one.
-function browserClipboard(): Clipboard | undefined {
+export function browserClipboard(): Clipboard | undefined {
   return typeof navigator === "undefined" ? undefined : navigator.clipboard;
 }
 
