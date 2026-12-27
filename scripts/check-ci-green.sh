@@ -7,8 +7,10 @@
 #
 # The jobs asked for are the required-checks prepare-release.yml names, read
 # from that file, so there's one list. Each has to have succeeded in ci.yml's
-# newest run on the commit. A job that failed, was cancelled or skipped, or
-# hasn't finished refuses the release, and so does a commit ci.yml never ran on.
+# newest run for a push of the commit, which ci.yml makes for main alone: a
+# pull request's run tests a merge with main, not the commit. A job that
+# failed, was cancelled or skipped, or hasn't finished refuses the release, and
+# so does a commit with no such run.
 #
 # The jobs are read from ci.yml's own run and never looked up by name among all
 # of the commit's checks: release.yml has a job named ui too, so on a tagged
@@ -41,10 +43,10 @@ unread() {
   exit 1
 }
 
-run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$commit&per_page=100" \
+run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$commit&event=push&per_page=100" \
   --jq '[.workflow_runs[].id] | max // empty') || unread runs
 if [ -z "$run" ]; then
-  echo "check-ci-green: ci.yml never ran on $commit; tag a commit of main" >&2
+  echo "check-ci-green: ci.yml never ran on $commit for a push to main; tag a commit of main" >&2
   exit 1
 fi
 # One line per job of the run's latest attempt: how it ended, or its state

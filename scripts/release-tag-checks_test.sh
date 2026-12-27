@@ -5,9 +5,11 @@
 # job makes the checks prepare-release.yml makes, and that no other job runs
 # when one of them refuses:
 # - the version job's own steps are run in order, as the runner runs them, with
-#   a stand-in for each check that passes or refuses;
+#   a stand-in for each check that passes or refuses, and with only the
+#   variables the step itself names;
 # - every other job waits for the version job, through the jobs it needs, and
-#   has no condition that would run it after a failure.
+#   its condition, if it has one, calls no status function (always() and the
+#   like), without which a job never runs after a failure.
 # The same reading is then tried on copies of the workflow with a fault planted
 # in each, so a rule that stopped working fails here.
 #
@@ -32,7 +34,8 @@ done
 
 # --- the version job's steps, run --------------------------------------------
 # A folder with a stand-in for every script the steps call. Each notes its name
-# and arguments, and refuses when it's the one named in $REFUSE.
+# and arguments, and refuses when it's the one named in $REFUSE. The two that
+# read GitHub refuse without a token, as they'd fail to there.
 checks='check-readme-version check-ci-green check-window-record'
 mkdir -p "$work/repo/scripts" "$work/repo/packaging"
 for check in $checks; do
@@ -40,23 +43,46 @@ for check in $checks; do
 #!/usr/bin/env bash
 name=$(basename "$0" .sh)
 echo "$name $*" >>"$CALLED"
+[ "$name" = check-readme-version ] || [ -n "${GH_TOKEN:-}" ] || exit 1
 [ "$name" != "$REFUSE" ]
 EOF
 done
 printf '#!/usr/bin/env bash\necho 1.2.3\n' >"$work/repo/packaging/deb-version.sh"
 chmod +x "$work/repo/packaging/deb-version.sh"
 
-# version_job <tag> <check that refuses, or "">: run the job's steps one after
-# another, as the runner does, up to the first that fails.
+# value <tag> <a step's env value>: what the runner puts there. An expression
+# this doesn't know fails the step that has it.
+# shellcheck disable=SC2016 # the patterns are the workflow's own text
+value() {
+  case $2 in
+    '${{ github.ref_name }}') echo "$1" ;;
+    '${{ github.token }}') echo token ;;
+    '${{ steps.version.outputs.version }}') sed -n 's/^version=//p' "$work/output" ;;
+    *'${{'*) echo "no value known for $2" >&2; return 1 ;;
+    *) echo "$2" ;;
+  esac
+}
+
+# version_job <workflow> <tag> <check that refuses, or "">: run the job's steps
+# one after another, as the runner does, up to the first that fails. A step has
+# the runner's own variables and those its env names, and nothing else.
 version_job() {
-  local count i
+  local count i name raw got vars
   : >"$work/called"
   : >"$work/output"
-  count=$(yq '.jobs.version.steps | length' "$workflow")
+  : >"$work/log"
+  count=$(yq '.jobs.version.steps | length' "$1")
   for ((i = 0; i < count; i++)); do
-    i=$i yq '.jobs.version.steps[env(i)].run // ""' "$workflow" >"$work/step.sh"
-    (cd "$work/repo" && TAG=$1 VERSION=${1#v} REFUSE=$2 CALLED="$work/called" \
-      GITHUB_OUTPUT="$work/output" bash -e "$work/step.sh") >"$work/log" 2>&1 || return 1
+    i=$i yq '.jobs.version.steps[env(i)].run // ""' "$1" >"$work/step.sh"
+    vars=("PATH=$PATH" "HOME=$work" "GITHUB_REF_NAME=$2" "GITHUB_REF=refs/tags/$2"
+      "GITHUB_OUTPUT=$work/output" "CALLED=$work/called" "REFUSE=$3")
+    while IFS=$'\t' read -r name raw; do
+      [ -n "$name" ] || continue
+      got=$(value "$2" "$raw" 2>"$work/log") || return 1
+      vars+=("$name=$got")
+    done < <(i=$i yq -o=json '.jobs.version.steps[env(i)].env // {}' "$1" |
+      jq -r 'to_entries[] | "\(.key)\t\(.value)"')
+    (cd "$work/repo" && env -i "${vars[@]}" bash -e "$work/step.sh") >"$work/log" 2>&1 || return 1
   done
 }
 
@@ -69,41 +95,68 @@ unchecked() {
   esac
 }
 
-for tag in v1.2.3 v1.2.3-rc.1; do
-  if ! version_job "$tag" ""; then
-    fail "$tag: the version job fails with every check passing: $(cat "$work/log")"
+# unheld <workflow> <tag>: one line for each check the version job doesn't hold
+# the tag to.
+unheld() {
+  local check want
+  if ! version_job "$1" "$2" ""; then
+    echo "$2: the version job fails with every check passing: $(cat "$work/log")"
   fi
   cp "$work/called" "$work/passing"
   for check in $checks; do
+    want="$check ${2#v}"
+    [ "$check" != check-ci-green ] || want="$check "
     if ! grep -q "^$check " "$work/passing"; then
-      fail "$tag: release.yml doesn't check $(unchecked "$check")"
-    elif version_job "$tag" "$check"; then
-      fail "$tag: the version job passes when $check refuses"
-    else
-      pass "$tag: the version job fails when $check refuses"
+      echo "$2: release.yml doesn't check $(unchecked "$check")"
+    elif ! grep -qxF "$want" "$work/passing"; then
+      echo "$2: $check isn't asked about the tag's own version"
+    elif version_job "$1" "$2" "$check"; then
+      echo "$2: the version job passes when $check refuses"
     fi
   done
+}
+
+for tag in v1.2.3 v1.2.3-rc.1; do
+  found=$(unheld "$workflow" "$tag")
+  if [ -z "$found" ]; then
+    pass "$tag: the version job makes every check, for that version, and fails when one refuses"
+  else
+    while read -r line; do fail "$line"; done <<<"$found"
+  fi
 done
-if grep -qx 'check-readme-version 1.2.3-rc.1' "$work/passing" &&
-  grep -qx 'check-window-record 1.2.3-rc.1' "$work/passing"; then
-  pass "the README and the record are checked for the tag's own version"
-else
-  fail "the README or the record isn't checked for the tag's own version: $(cat "$work/passing")"
-fi
 
 # A refusal ends with what to do about the tag, which stays where it is.
-version_job v1.2.3 check-ci-green
-if grep -q '^::error::nothing was built or published.*re-run' "$work/log"; then
-  pass "a refusal over ci.yml says to re-run"
-else
-  fail "a refusal over ci.yml doesn't say what to do next: $(cat "$work/log")"
-fi
-version_job v1.2.3 check-window-record
-if grep -q '^::error::nothing was built or published.*delete this tag' "$work/log"; then
-  pass "a refusal over the record says to delete the tag"
-else
-  fail "a refusal over the record doesn't say what to do next: $(cat "$work/log")"
-fi
+# says <label> <tag> <check that refuses, or ""> <what the message has to say>
+says() {
+  if version_job "$workflow" "$2" "$3"; then
+    fail "$1: the version job passes"
+  elif grep -qi "^::error::.*nothing was built or published.*$4" "$work/log"; then
+    pass "$1: the message says what to do next"
+  else
+    fail "$1: the message doesn't say what to do next: $(cat "$work/log")"
+  fi
+}
+says "a tag that names no version" v1.2 "" 'delete this tag'
+says "a README that doesn't cover the version" v1.2.3 check-readme-version 'delete this tag'
+says "a commit ci.yml isn't green on" v1.2.3 check-ci-green 're-run this job'
+says "a record that isn't current" v1.2.3 check-window-record 'delete this tag'
+
+# skipping <label> <yq edit of the last step> <tag> <what unheld has to say>
+skipping() {
+  local found
+  yq ".jobs.version.steps[-1] |= ($2)" "$workflow" >"$work/planted.yml"
+  found=$(unheld "$work/planted.yml" "$3")
+  if grep -qF -- "$4" <<<"$found"; then pass "planted: $1"
+  else fail "planted: $1: found '$found', want '$4'"; fi
+}
+skipping "a check that's gone" '.run = "true"' v1.2.3 "doesn't check that the hand part was done"
+skipping "a check whose failure is ignored" '.run = "(" + .run + ") || true"' v1.2.3 "passes when check-window-record refuses"
+skipping "a check with no version" 'del(.env.VERSION)' v1.2.3 "check-window-record isn't asked about"
+skipping "a check of a fixed version" '.env.VERSION = "0.1.0"' v1.2.3 "check-window-record isn't asked about"
+skipping "a check with no token" 'del(.env.GH_TOKEN)' v1.2.3 "fails with every check passing"
+# shellcheck disable=SC2016 # the step expands it, not this script
+skipping "a check that lets prereleases by" '.run = "[[ $GITHUB_REF_NAME != *-* ]] || exit 0\n" + .run' \
+  v1.2.3-rc.1 "doesn't check that the hand part was done"
 
 # --- nothing else runs when it fails ------------------------------------------
 # faults <workflow>: one line for each way a job could run, or write, although
@@ -116,11 +169,14 @@ faults() {
       ($jobs.version
        | (select(has("if") or has("continue-on-error")) | "the version job can be skipped, or its failure ignored"),
          (.steps[] | select(has("if") or has("continue-on-error")) | "a step of the version job can be skipped, or its failure ignored"),
-         (select(.permissions | type != "object" or any(.[]; . != "read")) | "the version job can write")),
+         (select(.permissions != {actions: "read", contents: "read"})
+          | "the version job may do more or less than read runs and code"),
+         (.steps[0] | select((.uses // "" | startswith("actions/checkout@") | not) or (.with // {} | has("ref") or has("repository")))
+          | "the version job doesn'"'"'t start from the tagged commit")),
       (select(.permissions != {}) | "a job with no permissions of its own gets some"),
       ($jobs | keys[] | select(. != "version")
        | (select(reaches(.) | not) | "\(.) doesn'"'"'t wait for the version job"),
-         (select($jobs[.].if // "" | tostring | test("always|failure|cancelled")) | "\(.) can run after a failure"))'
+         (select($jobs[.].if // "" | tostring | test("(always|failure|cancelled|success)\\s*\\("; "i")) | "\(.) can run after a failure"))'
 }
 
 if found=$(faults "$workflow") && [ -z "$found" ]; then
@@ -140,11 +196,21 @@ planted() {
 planted "a job that waits for nothing" 'del(.jobs.ui.needs) | .jobs.linux.needs = "version"' \
   "ui doesn't wait for the version job"
 planted "a release job that always runs" '.jobs.release.if = "always()"' "release can run after a failure"
+planted "a release job that runs unless all passed" '.jobs.release.if = "!success()"' "release can run after a failure"
+planted "a release job that runs either way" '.jobs.release.if = "success() || true"' "release can run after a failure"
+planted "always, spelt otherwise" '.jobs.release.if = "Always ()"' "release can run after a failure"
 planted "a version job that may fail" '.jobs.version."continue-on-error" = true' \
   "the version job can be skipped, or its failure ignored"
 planted "a check that may be skipped" '.jobs.version.steps[-1].if = "false"' \
   "a step of the version job can be skipped, or its failure ignored"
-planted "a version job that can write" '.jobs.version.permissions.contents = "write"' "the version job can write"
+planted "a version job that can write" '.jobs.version.permissions.contents = "write"' \
+  "the version job may do more or less than read runs and code"
+planted "a version job that can't read runs" 'del(.jobs.version.permissions.actions)' \
+  "the version job may do more or less than read runs and code"
+planted "a version job on main" '.jobs.version.steps[0].with.ref = "main"' \
+  "the version job doesn't start from the tagged commit"
+planted "a version job with no checkout" 'del(.jobs.version.steps[0])' \
+  "the version job doesn't start from the tagged commit"
 planted "permissions for every job" 'del(.permissions)' "a job with no permissions of its own gets some"
 
 if [ "$failures" -eq 0 ]; then

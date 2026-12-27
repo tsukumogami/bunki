@@ -30,7 +30,7 @@ head=$(git -C "$work/repo" rev-parse HEAD)
 mkdir -p "$work/repo/.github/workflows" "$work/bin" "$work/data"
 list="$work/repo/.github/workflows/prepare-release.yml"
 
-# The stand-in gh answers two reads: ci.yml's runs on this commit, from
+# The stand-in gh answers two reads: ci.yml's push runs on this commit, from
 # <data>/runs.json, and one run's jobs, from <data>/<run>.json. With no such
 # file it fails as gh does.
 cat >"$work/bin/gh" <<'EOF'
@@ -40,7 +40,7 @@ if [ "$#" -ne 4 ] || [ "$1" != api ] || [ "$3" != --jq ]; then
   exit 64
 fi
 case "$2" in
-  "repos/o/r/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&per_page=100") file=runs ;;
+  "repos/o/r/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&event=push&per_page=100") file=runs ;;
   "repos/o/r/actions/runs/"*"/jobs?filter=latest&per_page=100")
     file=${2#repos/o/r/actions/runs/}
     file=${file%%/*} ;;
@@ -91,7 +91,8 @@ expect "every job green" 0 "is green on $head$"
 jobs 10 ui=success 'core (ubuntu-latest)=success' other=failure
 expect "a job the list doesn't name stops nothing" 0 "is green on $head$"
 
-for result in failure cancelled skipped timed_out neutral queued in_progress; do
+for result in failure cancelled skipped timed_out neutral action_required startup_failure stale \
+  queued in_progress; do
   jobs 10 ui=success "core (ubuntu-latest)=$result"
   expect "a job that's $result" 1 "core \(ubuntu-latest\) isn't green on $head: $result$"
 done

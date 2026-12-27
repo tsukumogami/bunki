@@ -31,7 +31,7 @@ name: Release
 # message as its notes. Nothing else starts this workflow.
 #
 # A tag pushed by hand, as every prerelease's is, never went through
-# prepare-release.yml's checks, so the version job makes them on the tagged
+# prepare-release.yml's checks, so the version job makes these on the tagged
 # commit, for every tag: the README covers the version, every job of ci.yml is
 # green, and the hand-run record is current. Every other job waits on it, so a
 # tag it refuses builds and publishes nothing. A tag runs the release.yml of
@@ -69,7 +69,7 @@ jobs:
         run: |
           version=${TAG#v}
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
-            echo "::error::the tag $TAG isn't v<major>.<minor>.<patch>, with an optional -suffix"
+            echo "::error::the tag $TAG isn't v<major>.<minor>.<patch>, with an optional -suffix. Nothing was built or published. Delete this tag and push one that is"
             exit 1
           fi
           deb_version=$(packaging/deb-version.sh "$version")
@@ -87,11 +87,17 @@ jobs:
       - name: The README covers this version
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: bash scripts/check-readme-version.sh "$VERSION"
+        run: |
+          bash scripts/check-readme-version.sh "$VERSION" || {
+            echo "::error::nothing was built or published. Merge a README that covers this version, then delete this tag and push it on the commit that has it. Re-running this job reads the same README"
+            exit 1
+          }
 
       # A normal release's tag sits on the commit prepare-release.yml checked,
-      # so it passes these two again. scripts/release-tag-checks_test.sh holds
-      # the steps of this job, and that nothing else runs when one refuses.
+      # so it passes these two again, unless the record ran out or Claude Code
+      # had a new minor version in between. scripts/release-tag-checks_test.sh
+      # holds the steps of this job, and that nothing else runs when one
+      # refuses.
       - name: CI is green on this commit
         env:
           GH_TOKEN: ${{ github.token }}

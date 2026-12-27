@@ -112,18 +112,24 @@ version and the hand-run record included, and tag nothing.
 
 Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
 `.github/workflows/release.yml`; a prerelease tag, which the skill doesn't
-cut, is still pushed by hand, and needs the README to name that prerelease.
+cut, is still pushed by hand, and needs the README to name that prerelease:
+`prepare-release.yml` can't push it, since the shirabe workflow it calls takes
+only versions without a suffix.
 Its `version` job, which every other job waits on, checks the tag's form and
-then makes `prepare-release.yml`'s checks on the tagged commit, for every tag:
+then checks the tagged commit itself, for every tag:
 `scripts/check-readme-version.sh`, `scripts/check-ci-green.sh` and
 `scripts/check-window-record.sh`. A tag one of them refuses builds nothing and
-publishes nothing, and the step says what to do next.
+publishes nothing, and the step says what to do next. Whether a later version is
+already out is something only `prepare-release.yml` asks.
 
 `check-ci-green.sh` takes the job names from `prepare-release.yml`'s
 `required-checks`, so there's one list, and their results from `ci.yml`'s own
-newest run on the commit. It can't look them up by name among all the commit's
-checks, since this workflow has a job named `ui` too. It doesn't wait: a release
+newest run for the push of that commit to main; a pull request's run doesn't
+count, since it tests a merge with main. It can't look them up by name among all
+the commit's checks, since this workflow has a job named `ui` too. It doesn't wait: a release
 cut the usual way has its tag on the commit `prepare-release.yml` found green.
+Before pushing a prerelease's tag, wait for `ci.yml` on that commit; a tag refused
+because it was still running passes when the job is re-run after it.
 `scripts/release-tag-checks_test.sh` runs the `version` job's steps with
 stand-ins for the checks, and fails when another job could run after one refused.
 
