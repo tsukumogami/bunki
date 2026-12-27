@@ -24,6 +24,10 @@ export const HELD_CHOSEN_UNKNOWN = "bunki is holding this message.";
 // read, and what sending it all the same may do.
 export const HELD_UNKNOWN =
   "bunki can't tell what the session is doing, so it's holding this message. Sending it now declines anything the session is waiting on.";
+// HELD_ELSEWHERE is what the rail says of a message held for a session it has no
+// row for, or whose row says it's gone. bunki may know what that session does and
+// send the message, or not, so it says neither.
+export const HELD_ELSEWHERE = "bunki is holding this message for this session.";
 export const WITHDRAW_FAILED = "bunki couldn't withdraw the held message.";
 
 // REQUEST_DECLINED is the sent notice's sentence when the message declined

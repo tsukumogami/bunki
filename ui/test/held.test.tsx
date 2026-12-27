@@ -7,7 +7,7 @@ import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sendMessage, withdrawHeld, type Fetch } from "../src/api";
 import { Drafts } from "../src/drafts";
-import { afterSend, HELD_BUSY, HELD_BUSY_UNKNOWN, HELD_CHOSEN, HELD_CHOSEN_UNKNOWN, HELD_UNKNOWN, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, withText } from "../src/MessageBox";
+import { afterSend, HELD_BUSY, HELD_BUSY_UNKNOWN, HELD_CHOSEN, HELD_CHOSEN_UNKNOWN, HELD_ELSEWHERE, HELD_UNKNOWN, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, withText } from "../src/MessageBox";
 import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
 import type { Held, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
@@ -124,9 +124,10 @@ test("the list says when held messages couldn't be read and shows those of unlis
   assert.equal(HELD_UNREADABLE, "bunki couldn't read its held messages.");
   assert.ok(html.includes("old task"), html);
   assert.ok(html.includes("please continue"), html);
-  // Nothing says what an unlisted session is doing, so no turn's end is promised.
-  assert.ok(html.includes("bunki can&#x27;t tell what the session is doing"), html);
-  assert.ok(!html.includes("turn ends"), html);
+  // bunki may know what an unlisted session is doing and send the message, or not.
+  // The row promises neither, and speaks of no sending where only Withdraw is.
+  assert.ok(html.includes(HELD_ELSEWHERE), html);
+  assert.ok(!/can&#x27;t tell|turn ends|[Ss]ending/.test(html), html);
 });
 
 // render mounts a message box and lets its effects and fetches settle.

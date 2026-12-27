@@ -445,8 +445,9 @@ A session whose agent keeps no status records is `unknown` for good, so while th
 mark is `unknown` nothing promises that bunki sends the message: the notice after a
 send that was held (`HELD_BUSY`, `HELD_CHOSEN`) goes by the mark as it is now and has
 a second form for that, and the strip says only that the message waits while there's
-no Send anyway. The rail's row for a session that isn't listed says `HELD_UNKNOWN`
-too.
+no Send anyway. The rail's row for a message whose session isn't listed, or is gone,
+says only that bunki is holding it (`HELD_ELSEWHERE`): bunki may know what that
+session is doing and send the message, or not, and the row has only Withdraw.
 The box knows a delivered or handed-back message it has dealt with by that id
 too (`heldKey`), since one that other text joined keeps its time.
 `ui/test/held.test.tsx` covers it with a fake that keeps messages by id.
