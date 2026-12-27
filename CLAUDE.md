@@ -160,6 +160,7 @@ if grep -q 'bunki-launcher' <<<"$listing"; then echo "the deb holds bunki-launch
 scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.tar.gz" "$(git rev-parse HEAD)"
 (cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh packaging/tsuku/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher)
 (cd .. && packaging/test-deb-version.sh)
+(cd .. && packaging/repeat-on-outage_test.sh)
 (cd .. && BUNKI_TEST_APT=real packaging/apt/test-repo.sh "desktop/release/bunki_${DEB_VERSION}_amd64.deb")
 (cd .. && packaging/homebrew/test-update-cask.sh)
 (cd .. && packaging/homebrew/test-publish-cask.sh)
@@ -198,6 +199,7 @@ scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.zi
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
+(cd .. && packaging/repeat-on-outage_test.sh)
 (cd .. && packaging/tsuku/test-recipe.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 (cd .. && packaging/homebrew/test-cask-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
@@ -208,7 +210,7 @@ with the tools' real installers. Don't run this one on your own machine: the scr
 outside GitHub Actions, since it runs whatever the tools' main branches hold.
 
 ```bash
-(cd .. && BUNKI_TEST_APT=real packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)" --real-installers)
+(cd .. && BUNKI_TEST_APT=real packaging/repeat-on-outage.sh packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)" --real-installers)
 ```
 
 Afterwards `node_modules/electron/dist` is gone; `node node_modules/electron/install.js`
