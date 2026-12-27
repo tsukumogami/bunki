@@ -38,12 +38,13 @@ const (
 	// somebody runs in a terminal has no such end and can outlast this: the
 	// message is then handed back, and can be sent again.
 	LockedLimit = niwarun.RetaskTimeout + Retry
-	// LockedGap is the longest time between a concurrency refusal and the next
-	// attempt that still counts as niwa going on refusing. A message that may be
-	// tried is tried by Retry after its last attempt; twice that means the loop
-	// had stopped trying, for a session waiting on a person, a bunki-core that
-	// wasn't running or a computer that slept.
-	LockedGap = 2 * Retry
+	// RefusalGap is the longest time between a refusal that BusyTurnEnded or
+	// LockedLimit counts and the next attempt that still counts as niwa going on
+	// refusing. A message that may be tried is tried by Retry after its last
+	// attempt; twice that means the loop had stopped trying, for a session
+	// waiting on a person, a bunki-core that wasn't running or a computer that
+	// slept.
+	RefusalGap = 2 * Retry
 )
 
 // Retasker sends a prompt to a session. niwarun.Runner is the real one.
