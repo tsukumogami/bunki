@@ -337,7 +337,7 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 	was := p.jobs
 	p.jobs = jobs
 	l.lastLook, l.statuses, l.own = k, statuses, own
-	l.signStops()
+	l.followStops()
 	l.koto.said = says
 	if l.Talks != nil {
 		l.talks.changed = statusChanges(k.recs.Status)
@@ -353,6 +353,7 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 	if _, late := l.back(p); late || l.Status != nil {
 		l.publish()
 	}
+	l.startHeld()
 	for _, look := range looks {
 		now := jobs[look.session]
 		before, looked := was[look.session]

@@ -41,8 +41,8 @@ import (
 // The Loop's times.
 const (
 	// Tick is how often the Loop compares what it knows, the last make
-	// included, and looks at the records of open conversations. It looks at
-	// all other files every lookEvery ticks.
+	// included, and looks at the records of open conversations and for stops.
+	// It looks at all other files every lookEvery ticks.
 	Tick      = 250 * time.Millisecond
 	lookEvery = 4
 
@@ -172,8 +172,13 @@ type Loop struct {
 	statuses map[string]status
 	own      Own
 
-	// marked is each harness session's last mark that wasn't unknown.
-	marked map[string]string
+	// phases are how each harness session was last found, and left when it last
+	// left a request, a question or a dialog. holds are the stops that aren't
+	// shown whole, by the page's id, and opened is set when one was just found.
+	phases map[string]phase
+	left   map[string]time.Time
+	holds  map[string]*hold
+	opened bool
 
 	// ran are the harness sessions a process had a status record for at the last
 	// look that could read them. doubted are the listed entries, by id, with an
@@ -205,6 +210,8 @@ func New(cfg Config) *Loop {
 		foreign:      map[string]bool{},
 		missed:       map[string]bool{},
 		put:          map[store.Key]bool{},
+		left:         map[string]time.Time{},
+		holds:        map[string]*hold{},
 	}
 	l.list = &runner[Listing]{l: l, read: l.readList, failed: unread, took: l.tookList, retry: retryGap, joined: func() {
 		if l.Joined != nil {
@@ -277,6 +284,7 @@ func (l *Loop) tick() {
 				p.out = now
 			}
 			l.opensJumped(now)
+			l.holdsJumped(now)
 			l.kotoJumped(now)
 			l.talksJumped(now)
 		}
@@ -302,10 +310,13 @@ func (l *Loop) tick() {
 	}
 	if looks {
 		l.lookAll(now)
+	} else {
+		l.lookStops(now)
 	}
 	l.expireOpens(now)
 	l.askKoto(now)
 	l.lookTalks(now, looks)
+	l.showLate(now)
 }
 
 // runner runs one kind of niwa read, at most one at a time, for whoever asks.

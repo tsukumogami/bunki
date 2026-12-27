@@ -179,7 +179,7 @@ func (l *Loop) owedRaisers(now time.Time) []owed {
 	})
 	out := make([]owed, len(order))
 	for i, r := range order {
-		out[i] = owed{&r.wait, func() { l.readRaiser(r) }}
+		out[i] = owed{reading: &r.wait, start: func() { l.readRaiser(r) }}
 	}
 	return out
 }

@@ -15,7 +15,6 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
-	"github.com/tsukumogami/bunki/core/internal/waits"
 )
 
 // Status is how the Loop marks sessions and learns what bunki itself knows of
@@ -34,6 +33,10 @@ type Status struct {
 	// LastLine and DialogTags read a session's transcript.
 	LastLine   marks.LastLine
 	DialogTags marks.DialogTags
+
+	// LastPrompt reads when the newest prompt in a session's transcript was sent,
+	// zero for none. Without it, every session has none.
+	LastPrompt func(t tasks.Task) (time.Time, error)
 
 	// Own is what bunki knows of the sessions ts, marked read, in its order.
 	Own func(ts []tasks.Task, read []marks.Mark) Own
@@ -79,6 +82,7 @@ type harnessLook struct {
 type status struct {
 	session string
 	mark    marks.Mark
+	idle    *marks.Idle // of an idle session, nil for any other
 	fact    Fact
 }
 
@@ -199,11 +203,11 @@ func (l *Loop) gather(k harnessLook) (map[string]status, Own) {
 	for seen < len(ts) && k.uncovered(ts[seen]) == 0 {
 		seen++
 	}
-	read := make([]marks.Mark, len(ts))
+	read, idles := make([]marks.Mark, len(ts)), make([]*marks.Idle, len(ts))
 	var own Own
 	for range maxGathers {
 		for i, m := range l.Status.Mark(ts[:seen], k.recs, k.now) {
-			read[i] = m.Mark
+			read[i], idles[i] = m.Mark, m.Idle
 		}
 		if seen < len(ts) {
 			for i, m := range l.Status.Mark(ts[seen:], marks.Records{At: k.recs.At, Err: errNotLooked, HandOn: none}, k.now) {
@@ -216,7 +220,7 @@ func (l *Loop) gather(k harnessLook) (map[string]status, Own) {
 	}
 	out := make(map[string]status, len(ts))
 	for i, t := range ts {
-		out[t.Entry.ID] = status{session: t.Session.SessionID, mark: read[i], fact: own.Sessions[t.Entry.ID]}
+		out[t.Entry.ID] = status{session: t.Session.SessionID, mark: read[i], idle: idles[i], fact: own.Sessions[t.Entry.ID]}
 	}
 	return out, own
 }
@@ -246,30 +250,9 @@ func (l *Loop) refresh() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.statuses, l.own = statuses, own
-	l.signStops()
+	l.followStops()
 	l.publish()
-}
-
-// signStops has the sessions listed when one of which niwa holds the mode stopped
-// working, since a person may have used it meanwhile, which only niwa can tell. A
-// mark that's unknown for a while in between says neither. The Loop's lock is held.
-func (l *Loop) signStops() {
-	marked := map[string]string{}
-	for _, t := range l.known.tasks {
-		session := t.Session.SessionID
-		before, mark := l.marked[session], pagedata.MarkUnknown
-		if st, ok := l.statuses[t.Entry.ID]; ok && st.session == session {
-			mark = st.mark.Mark
-		}
-		if mark == pagedata.MarkUnknown {
-			mark = before
-		}
-		marked[session] = mark
-		if waits.Stopped(mark) && before == pagedata.MarkWorking && t.Session.NiwaMode != "" {
-			l.list.signed = true
-		}
-	}
-	l.marked = marked
+	l.startHeld()
 }
 
 // signEnds has the sessions listed when one's last process ended, whatever it was
@@ -413,6 +396,7 @@ func (l *Loop) describe(e *store.Session, t tasks.Task) {
 		return
 	}
 	e.Mark, e.Wait, e.DialogNeeds = s.mark.Mark, s.mark.Wait, s.mark.DialogNeeds
+	l.describeHeld(e)
 	e.Card, e.Question, e.Notice = s.fact.Card, s.fact.Question, s.fact.Notice
 	if s.fact.MessageReason != "" {
 		e.CanMessage, e.MessageReason, e.MessageSentence = false, s.fact.MessageReason, s.fact.MessageSentence
