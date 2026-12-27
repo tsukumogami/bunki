@@ -1197,7 +1197,7 @@ func TestTreesArePlacedFirst(t *testing.T) {
 	c.goes(2 * time.Second)
 	tops("with the lineage read", "[d-a]")
 	c.niwa.set(func() { c.niwa.broken["/ws"] = true })
-	c.Loop.Lineage(context.Background(), "/ws")
+	c.Lineage(context.Background(), "/ws")
 	c.goes(2 * time.Minute)
 	c.wantLineage("with it broken", "/ws", store.LineageFailed)
 	tops("with the lineage broken since", "[d-a]")
