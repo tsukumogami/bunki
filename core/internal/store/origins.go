@@ -64,6 +64,7 @@ var origins = []origin{
 	{"Talk", fromNiwa, []string{"unlisted"}},
 	{"Talk", fromItem, []string{"items"}},
 	{"TalkItem", fromHarness, []string{"at"}},
+	{"TalkItem", fromBunki, []string{"sent"}},
 	{"Item", fromItem, []string{"id", "kind", "time", "text"}},
 	{"Item", fromHarness, []string{"request", "calls", "tools"}},
 	{"Item", fromBunki, []string{"tool", "outcome", "reason"}},

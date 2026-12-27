@@ -555,7 +555,11 @@ func (l *Loop) RemovalEnded(id string, how niwarun.Outcome) {
 
 // publish commits what's known. The store leaves an entry that's the same as it
 // was. The Loop's lock is held.
-func (l *Loop) publish() {
+func (l *Loop) publish() { l.publishWith(nil) }
+
+// publishWith is publish with the entry of the conversation t, if any, in the
+// same commit. The Loop's lock is held.
+func (l *Loop) publishWith(t *talk) {
 	l.follow()
 	k := &l.known
 	list := store.List{
@@ -572,24 +576,24 @@ func (l *Loop) publish() {
 	parents := map[string]string{}
 	for root := range k.roots {
 		status := store.LineageNotRead
-		if t := l.trees[root]; t != nil {
-			status = t.status()
-			for _, link := range lineage.Join(t.entries, k.tasks, root) {
+		if tree := l.trees[root]; tree != nil {
+			status = tree.status()
+			for _, link := range lineage.Join(tree.entries, k.tasks, root) {
 				parents[link.ID] = link.Parent
 			}
 		}
 		put[store.LineageKey(root)] = store.Lineage{Status: status}
 	}
-	for _, t := range k.tasks {
-		e := t.Entry
+	for _, task := range k.tasks {
+		e := task.Entry
 		list.Sessions = append(list.Sessions, e.ID)
 		entry := store.Session{
 			ID: e.ID, Name: e.Name, Created: e.Created, Agent: e.Agent, WorkspaceRoot: e.WorkspaceRoot,
 			CurrentName: e.CurrentName, DispatchRole: e.DispatchRole, Mark: e.Mark, CanMessage: e.CanMessage,
 			Parent: parents[e.ID],
 		}
-		l.describe(&entry, t)
-		l.describeKoto(&entry, t)
+		l.describe(&entry, task)
+		l.describeKoto(&entry, task)
 		put[store.SessionKey(e.ID)] = entry
 	}
 	l.placeHeld(put, &list)
@@ -611,6 +615,13 @@ func (l *Loop) publish() {
 	l.put = make(map[store.Key]bool, len(put))
 	for key := range put {
 		l.put[key] = true
+	}
+	if t != nil {
+		if v, ok := t.entry(); ok {
+			put[store.TalkKey(t.id)] = v
+		} else {
+			drop = append(drop, store.TalkKey(t.id))
+		}
 	}
 	l.cfg.Store.Commit(put, drop)
 }

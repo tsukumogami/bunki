@@ -121,11 +121,17 @@ type Closing struct {
 	Text string `json:"text"`
 }
 
+// TalkReading is the status of a conversation with sent messages of which
+// nothing has been read for a window.
+const TalkReading = "reading"
+
 // Talk is the value of an open conversation's key: the part of its record
-// from the earliest start a window asked for that can be used.
+// from the earliest start a window asked for that can be used, and the messages
+// sent to it that aren't in there. A session with such messages has one whether
+// or not a window has it open.
 type Talk struct {
-	// Status is one of the conversation statuses in pagedata, and Error
-	// what went wrong when the record can't be read.
+	// Status is one of the conversation statuses in pagedata, or TalkReading,
+	// and Error what went wrong when the record can't be read.
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`
 
@@ -160,6 +166,10 @@ type TalkItem struct {
 	// At is where the item's line starts in the record; nil for a line of
 	// bunki's own.
 	At *int64 `json:"at,omitempty"`
+
+	// Sent is the id of the sent message the item is, empty for any other
+	// item. The commit that sets it takes the message out of Talk.Sent.
+	Sent string `json:"sent,omitempty"`
 }
 
 // Sent is a message on its way from the page to its session.
@@ -168,7 +178,8 @@ type Sent struct {
 	Text  string `json:"text"`
 	State string `json:"state"`
 
-	// Sentence says why a refused message was refused.
+	// Sentence says why a message was refused, or why bunki can't tell whether
+	// it arrived.
 	Sentence string `json:"sentence,omitempty"`
 	SentAt   string `json:"sent_at"`
 }

@@ -1260,3 +1260,24 @@ func TestTwoEntriesOfOneSession(t *testing.T) {
 	c.stepWith("koto", Tick)
 	c.wantReads("with two marks for one session", 1, 0)
 }
+
+// A message sent to a stopped session has its wait read once more, and no
+// other session's.
+func TestAMessageHasTheWaitRead(t *testing.T) {
+	c, k := both(t)
+	c.open()
+	c.run(5 * time.Second)
+	k.wantReads("before the message", 1, 0)
+	m := c.keeps("d-a", "m1", "heron")
+	c.run(3 * time.Second)
+	k.wantReads("on its way", 1, 0)
+	c.answers(m, store.SentTaken)
+	c.Sent()
+	c.Messaged("d-a")
+	c.Messaged("d-none")
+	c.run(20 * time.Second)
+	k.wantReads("after the message", 2, 0)
+	c.TakeHeld("d-a", "h1", "egret", c.now(), func() {})
+	c.run(20 * time.Second)
+	k.wantReads("after a held one", 3, 0)
+}

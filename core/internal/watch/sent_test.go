@@ -1,0 +1,542 @@
+package watch
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/marks"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/store"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+)
+
+// keeps sends text to a session under an id and keeps it, on its way.
+func (c *talking) keeps(id, message, text string) *Message {
+	c.t.Helper()
+	m, first := c.ClaimSend(id, message)
+	if !first {
+		c.t.Fatalf("%s was sent before", message)
+	}
+	if err := c.keep(m, text); err != nil {
+		c.t.Fatal(err)
+	}
+	return m
+}
+
+func (c *talking) keep(m *Message, text string) error {
+	c.Loop.mu.Lock()
+	task := c.known.byID[m.session]
+	c.Loop.mu.Unlock()
+	return c.KeepSend(m, task, text)
+}
+
+// answers settles m and ends its request.
+func (c *talking) answers(m *Message, state string) {
+	c.SettleSend(m, state, "")
+	c.EndSend(m, Reply{Status: 200, Body: []byte(state)}, true)
+}
+
+// prompts is a prompt's line written now, or later by d.
+func (c *talking) prompts(session, id, text string, d time.Duration) string {
+	return strings.Replace(asked(session, id, text), "2026-01-02T03:04:05Z", c.now().Add(d).UTC().Format("2006-01-02T15:04:05.000Z"), 1)
+}
+
+// seq is the number of the store's last commit.
+func (c *talking) seq() uint64 {
+	seq, _ := c.store.Commit(nil, nil)
+	return seq
+}
+
+// goes lets d go by in steps the Loop doesn't take for a clock that was set.
+func (c *talking) goes(d time.Duration) {
+	for ; d > 0; d -= 4 * time.Second {
+		c.run(Tick)
+		c.jump(4*time.Second - Tick)
+	}
+	c.run(Tick)
+}
+
+// wantSent checks the messages an entry keeps, each as "id state", and the items
+// that were sent messages, each as "item=id".
+func (c *talking) wantSent(when, id string, want ...string) {
+	c.t.Helper()
+	var got []string
+	if v, ok := c.store.Get(store.TalkKey(id)); ok {
+		for _, s := range v.(store.Talk).Sent {
+			got = append(got, s.ID+" "+s.State)
+		}
+		for _, it := range v.(store.Talk).Items {
+			if it.Sent != "" {
+				got = append(got, it.ID+"="+it.Sent)
+			}
+		}
+	}
+	if !slices.Equal(got, want) {
+		c.t.Errorf("%s, %s keeps %q, want %q", when, id, got, want)
+	}
+}
+
+func (c *talking) wantNoTalk(when, id string) {
+	c.t.Helper()
+	if v, ok := c.store.Get(store.TalkKey(id)); ok {
+		c.t.Errorf("%s, there's an entry: %+v", when, v)
+	}
+}
+
+// opened is a talking with a session a whose record holds one old prompt, open
+// in a window when shown is set.
+func opened(t *testing.T, shown bool) (*talking, string) {
+	t.Helper()
+	c := newTalking(t, "/ws:a")
+	text := asked("s-a", "p1", "go on")
+	c.writes("s-a", text)
+	c.says(1, "s-a", busyRecord)
+	if shown {
+		c.open("d-a")
+	}
+	c.run(3 * time.Second)
+	return c, text
+}
+
+// A message is in its session's entry, open in a window or not, from before niwa
+// answers, and then says what niwa answered.
+func TestAMessageSaysWhatBecameOfIt(t *testing.T) {
+	for _, shown := range []bool{true, false} {
+		for _, state := range []string{store.SentTaken, store.SentRefused, store.SentUnknown} {
+			t.Run(fmt.Sprintf("%s, open %v", state, shown), func(t *testing.T) {
+				c, _ := opened(t, shown)
+				m := c.keeps("d-a", "m1", "heron")
+				c.wantSent("on its way", "d-a", "m1 on_its_way")
+				got := c.talk("d-a")
+				if s := got.Sent[0]; s.Text != "heron" || s.SentAt != stamped(c.now()) {
+					t.Errorf("the message is %+v", s)
+				}
+				if want := map[bool]string{true: pagedata.StatusOK, false: store.TalkReading}[shown]; got.Status != want || got.Unlisted {
+					t.Errorf("the entry has status %q, unlisted %v, want %q and listed", got.Status, got.Unlisted, want)
+				}
+				c.SettleSend(m, state, "why")
+				c.wantSent("once niwa answered", "d-a", "m1 "+state)
+				if s := c.talk("d-a").Sent[0]; s.Sentence != "why" {
+					t.Errorf("the message has the sentence %q", s.Sentence)
+				}
+				c.run(3 * time.Second)
+				c.wantSent("later", "d-a", "m1 "+state)
+			})
+		}
+	}
+}
+
+// The commit that puts the record's item in takes the message out, also for one
+// bunki couldn't tell about. A prompt from before the send isn't the message,
+// and two messages with one text are two items.
+func TestAMessageGoesWhenTheRecordHoldsIt(t *testing.T) {
+	for _, state := range []string{store.SentTaken, store.SentUnknown} {
+		t.Run(state, func(t *testing.T) {
+			c, text := opened(t, true)
+			text += c.prompts("s-a", "p2", "go on", -time.Second)
+			c.answers(c.keeps("d-a", "m1", "go on\n"), state)
+			c.jump(10 * time.Millisecond)
+			c.answers(c.keeps("d-a", "m2", "go on"), state)
+			c.writes("s-a", text)
+			c.run(2 * time.Second)
+			c.wantTexts("with the earlier prompts", "d-a", "go on", "go on")
+			c.wantSent("with the earlier prompts", "d-a", "m1 "+state, "m2 "+state)
+
+			before := c.seq()
+			text += c.prompts("s-a", "p3", "go on", 0)
+			c.writes("s-a", text)
+			c.run(2 * time.Second)
+			c.wantSent("with the first", "d-a", "m2 "+state, "p3=m1")
+			if n := c.seq() - before; n != 1 {
+				t.Errorf("the first took %d commits, want 1", n)
+			}
+			text += c.prompts("s-a", "p4", "go on", 0)
+			c.writes("s-a", text)
+			c.run(2 * time.Second)
+			c.wantSent("with the second", "d-a", "p3=m1", "p4=m2")
+			c.wantTexts("with the second", "d-a", "go on", "go on", "go on", "go on")
+			c.writes("s-a", text+says("s-a", "a1", "done"))
+			c.run(2 * time.Second)
+			c.wantSent("with an answer", "d-a", "p3=m1", "p4=m2")
+		})
+	}
+}
+
+// The record may have the message in another form than it was typed in.
+func TestAMessageIsFoundAsTheRecordHasIt(t *testing.T) {
+	for _, row := range []struct{ typed, line string }{
+		{"  heron\n", `"heron"`},
+		{"/review  the plan ", `"<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the plan</command-args>"`},
+	} {
+		t.Run(row.typed, func(t *testing.T) {
+			c, text := opened(t, true)
+			c.answers(c.keeps("d-a", "m1", row.typed), store.SentTaken)
+			c.writes("s-a", text+strings.Replace(c.prompts("s-a", "p2", "X", 0), `"X"`, row.line, 1))
+			c.run(2 * time.Second)
+			c.wantSent("with the prompt", "d-a", "p2=m1")
+		})
+	}
+}
+
+// An item the record holds before niwa answered stands for the message, and is
+// another one when niwa then says it didn't take it.
+func TestTheRecordIsBeforeNiwasAnswer(t *testing.T) {
+	for state, want := range map[string][]string{
+		store.SentTaken:   {"p2=m1"},
+		store.SentUnknown: {"p2=m1"},
+		store.SentRefused: {"m1 refused"},
+		"":                nil,
+	} {
+		t.Run("then "+state, func(t *testing.T) {
+			c, text := opened(t, true)
+			m := c.keeps("d-a", "m1", "heron")
+			c.writes("s-a", text+c.prompts("s-a", "p2", "heron", 0))
+			c.run(2 * time.Second)
+			c.wantSent("before the answer", "d-a", "p2=m1")
+			if state == "" {
+				c.MoveHeld("d-a", func() []*Message { return []*Message{m} })
+			} else {
+				c.SettleSend(m, state, "")
+			}
+			c.wantSent("after the answer", "d-a", want...)
+		})
+	}
+}
+
+// A session no window has open is read for a message niwa took, until the record
+// holds it, and has no entry after that.
+func TestAMessageToASessionNobodyHasOpen(t *testing.T) {
+	c, text := opened(t, false)
+	c.run(3 * time.Second)
+	c.wantReads("before the message", "talk d-a", 0)
+	c.answers(c.keeps("d-a", "m1", "heron"), store.SentTaken)
+	c.run(2 * time.Second)
+	c.wantSent("while the record doesn't hold it", "d-a", "m1 taken")
+	c.wantReads("while the record doesn't hold it", "talk d-a", 1)
+	if got := c.talk("d-a"); got.Status != store.TalkReading || len(got.Items) > 0 {
+		t.Errorf("the entry is %+v, want the message alone", got)
+	}
+	text += c.prompts("s-a", "p2", "heron", 0)
+	c.writes("s-a", text)
+	c.run(3 * time.Second)
+	c.wantNoTalk("once the record holds it", "d-a")
+
+	looks := c.looksAt("s-a")
+	c.writes("s-a", text+says("s-a", "a1", "done"))
+	c.run(10 * time.Second)
+	c.wantReads("after that", "talk d-a", 2)
+	if n := c.looksAt("s-a") - looks; n > 1 {
+		t.Errorf("its record was looked at %d more times", n)
+	}
+
+	// A window that opens it finds the item named.
+	c.open("d-a")
+	c.run(2 * time.Second)
+	c.wantSent("opened", "d-a", "p2=m1")
+}
+
+// The message stays while windows come and go, and so does the look for it.
+func TestAMessageOutlivesTheWindow(t *testing.T) {
+	c, text := opened(t, true)
+	c.answers(c.keeps("d-a", "m1", "heron"), store.SentTaken)
+	c.open()
+	c.goes(3 * time.Minute)
+	c.wantSent("with the window closed", "d-a", "m1 taken")
+	if got := c.talk("d-a"); got.Status != store.TalkReading || len(got.Items) > 0 {
+		t.Errorf("with the window closed, the entry is %+v", got)
+	}
+	c.open("d-a")
+	c.run(2 * time.Second)
+	c.wantTexts("opened again", "d-a", "go on")
+	c.wantSent("opened again", "d-a", "m1 taken")
+	c.open()
+	c.goes(3 * time.Minute)
+	c.writes("s-a", text+c.prompts("s-a", "p2", "heron", 0))
+	c.run(3 * time.Second)
+	c.wantNoTalk("once the record holds it", "d-a")
+}
+
+// The one message niwa took and a prompt no message matches are the same after
+// 5 seconds. With two such messages, or one on its way, nobody can tell which.
+func TestAMessageTheHarnessRewrote(t *testing.T) {
+	c, text := opened(t, true)
+	c.answers(c.keeps("d-a", "m1", "heron"), store.SentTaken)
+	text += c.prompts("s-a", "p2", "a heron, please", 0)
+	c.writes("s-a", text)
+	c.run(4 * time.Second)
+	c.wantSent("before 5 seconds", "d-a", "m1 taken")
+	c.run(2 * time.Second)
+	c.wantSent("after 5 seconds", "d-a", "p2=m1")
+
+	c.answers(c.keeps("d-a", "m2", "egret"), store.SentTaken)
+	m3 := c.keeps("d-a", "m3", "plover")
+	text += c.prompts("s-a", "p3", "an egret, please", 0)
+	c.writes("s-a", text)
+	c.run(10 * time.Second)
+	c.wantSent("with one on its way", "d-a", "m2 taken", "m3 on_its_way", "p2=m1")
+	c.answers(m3, store.SentTaken)
+	c.run(10 * time.Second)
+	c.wantSent("with two taken", "d-a", "m2 taken", "m3 taken", "p2=m1")
+	c.writes("s-a", text+c.prompts("s-a", "p4", "plover", 0))
+	c.run(2 * time.Second)
+	c.wantSent("once one is found", "d-a", "m2 taken", "p2=m1", "p4=m3")
+	c.run(5 * time.Second)
+	c.wantSent("5 seconds after", "d-a", "p2=m1", "p3=m2", "p4=m3")
+}
+
+// A read that began before a newer one and ends after it changes nothing: the
+// message the newer one found stays found.
+func TestAnOlderReadDoesNotBringAMessageBack(t *testing.T) {
+	c, text := opened(t, false)
+	c.answers(c.keeps("d-a", "m1", "heron"), store.SentTaken)
+	release := c.holds("talk d-a")
+	c.run(2 * time.Second)
+	c.wantReads("with the older read held up", "talk d-a", 1)
+	c.writes("s-a", text+c.prompts("s-a", "p2", "heron", 0))
+	c.open("d-a")
+	c.run(limit + 2*time.Second) // Until the older one is given up on.
+	c.wantReads("opened", "talk d-a", 2)
+	c.wantSent("after the newer read", "d-a", "p2=m1")
+	seq := c.seq()
+	release()
+	c.run(2 * time.Second)
+	c.wantSent("after the older read", "d-a", "p2=m1")
+	c.wantTexts("after the older read", "d-a", "go on", "heron")
+	if c.seq() != seq {
+		t.Error("the older read changed the store")
+	}
+}
+
+// Of two sends under way at once, each answer changes its own message, whichever
+// comes first.
+func TestTwoSendsAtOnce(t *testing.T) {
+	c, _ := opened(t, false)
+	older, newer := c.keeps("d-a", "m1", "heron"), c.keeps("d-a", "m2", "egret")
+	c.answers(newer, store.SentTaken)
+	c.wantSent("after the newer's answer", "d-a", "m1 on_its_way", "m2 taken")
+	c.answers(older, store.SentRefused)
+	c.wantSent("after the older's", "d-a", "m1 refused", "m2 taken")
+	c.SettleSend(older, store.SentTaken, "")
+	c.wantSent("after a second answer to one", "d-a", "m1 refused", "m2 taken")
+}
+
+// The second request with an id waits for the first's answer and gets it, for an
+// hour after the message is no longer kept.
+func TestAnIDIsSentOnce(t *testing.T) {
+	c, text := opened(t, true)
+	m := c.keeps("d-a", "m1", "heron")
+	again := func(when string) *Message {
+		t.Helper()
+		other, first := c.ClaimSend("d-a", "m1")
+		if first {
+			t.Fatalf("%s, the id is a new one", when)
+		}
+		return other
+	}
+	short, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	if _, ok := again("on its way").Wait(short); ok {
+		t.Error("there was an answer before niwa's")
+	}
+	got := make(chan Reply)
+	go func() { r, _ := again("on its way").Wait(context.Background()); got <- r }()
+	c.answers(m, store.SentTaken)
+	if r := <-got; string(r.Body) != store.SentTaken {
+		t.Errorf("the second got %+v", r)
+	}
+	c.goes(30 * time.Minute)
+	c.writes("s-a", text+c.prompts("s-a", "p2", "heron", 0))
+	c.run(2 * time.Second)
+	c.wantSent("once found", "d-a", "p2=m1")
+	c.goes(59 * time.Minute)
+	if r, ok := again("inside the hour").Wait(context.Background()); !ok || string(r.Body) != store.SentTaken {
+		t.Errorf("inside the hour the second got %+v", r)
+	}
+	if _, first := c.ClaimSend("d-b", "m1"); !first {
+		t.Error("another session's message has the id too")
+	}
+	c.goes(2 * time.Minute)
+	if _, first := c.ClaimSend("d-a", "m1"); !first {
+		t.Error("the id is remembered for over an hour")
+	}
+
+	n, _ := c.ClaimSend("d-a", "m9")
+	c.EndSend(n, Reply{Status: 503}, false)
+	if _, first := c.ClaimSend("d-a", "m9"); !first {
+		t.Error("an id nothing was done with is remembered")
+	}
+}
+
+// Fifty messages on their way or taken, and 1 MiB of text over all that's kept,
+// is what a session has room for.
+func TestASessionKeepsSoManyMessages(t *testing.T) {
+	c, _ := opened(t, false)
+	refused := c.keeps("d-a", "refused", "no")
+	c.answers(refused, store.SentRefused)
+	for i := range maxSent {
+		m := c.keeps("d-a", fmt.Sprint(i), "heron")
+		if i%2 == 0 {
+			c.answers(m, store.SentTaken)
+		}
+	}
+	over, _ := c.ClaimSend("d-a", "over")
+	if err := c.keep(over, "heron"); !errors.Is(err, ErrSentFull) {
+		t.Errorf("one message more got %v", err)
+	}
+	if n := len(c.talk("d-a").Sent); n != maxSent+1 {
+		t.Errorf("%d messages are kept, want %d", n, maxSent+1)
+	}
+
+	c, _ = opened(t, false)
+	c.answers(c.keeps("d-a", "big", strings.Repeat("x", maxSentText-10)), store.SentRefused)
+	over, _ = c.ClaimSend("d-a", "over")
+	if err := c.keep(over, strings.Repeat("x", 11)); !errors.Is(err, ErrSentFull) {
+		t.Errorf("a byte too many got %v", err)
+	}
+	if err := c.keep(over, strings.Repeat("x", 10)); err != nil {
+		t.Errorf("the last bytes got %v", err)
+	}
+}
+
+// A message niwa took goes after an hour. One that's refused, on its way or that
+// bunki can't tell about stays, and the record isn't read for it after the hour.
+func TestATakenMessageGoesAfterAnHour(t *testing.T) {
+	c, _ := opened(t, false)
+	c.keeps("d-a", "m1", "heron")
+	c.answers(c.keeps("d-a", "m2", "egret"), store.SentTaken)
+	c.answers(c.keeps("d-a", "m3", "plover"), store.SentRefused)
+	c.answers(c.keeps("d-a", "m4", "osprey"), store.SentUnknown)
+	c.goes(59 * time.Minute)
+	c.wantSent("before the hour", "d-a", "m1 on_its_way", "m2 taken", "m3 refused", "m4 unknown")
+	c.goes(2 * time.Minute)
+	c.wantSent("after the hour", "d-a", "m1 on_its_way", "m3 refused", "m4 unknown")
+	looks := c.looksAt("s-a")
+	c.goes(time.Minute)
+	if n := c.looksAt("s-a") - looks; n > 0 {
+		t.Errorf("the record was looked at %d times after the hour", n)
+	}
+}
+
+// Setting the clock takes no message away.
+func TestAMessageWhenTheClockIsSet(t *testing.T) {
+	c, text := opened(t, false)
+	c.answers(c.keeps("d-a", "m1", "heron"), store.SentTaken)
+	c.run(time.Second)
+	for _, d := range []time.Duration{3 * time.Hour, -5 * time.Hour} {
+		c.jump(d)
+		c.run(2 * time.Second)
+		c.wantSent(fmt.Sprintf("after %s", d), "d-a", "m1 taken")
+	}
+	c.writes("s-a", text+c.prompts("s-a", "p2", "heron", 0))
+	c.run(3 * time.Second)
+	c.wantNoTalk("once the record holds it", "d-a")
+}
+
+// Only a refused message and one bunki can't tell about can be taken out.
+func TestDismissingAMessage(t *testing.T) {
+	c, _ := opened(t, false)
+	c.keeps("d-a", "m1", "heron")
+	c.answers(c.keeps("d-a", "m2", "egret"), store.SentTaken)
+	c.answers(c.keeps("d-a", "m3", "plover"), store.SentRefused)
+	c.answers(c.keeps("d-a", "m4", "osprey"), store.SentUnknown)
+	for _, row := range []struct {
+		session, id, text string
+		err               error
+	}{
+		{"d-a", "m1", "", ErrOnItsWay}, {"d-a", "m2", "", ErrTaken},
+		{"d-a", "m3", "plover", nil}, {"d-a", "m4", "osprey", nil},
+		{"d-a", "m3", "", ErrNoSent}, {"d-b", "m1", "", ErrNoSent},
+	} {
+		if text, err := c.DismissSend(row.session, row.id); text != row.text || !errors.Is(err, row.err) {
+			t.Errorf("taking out %s of %s got %q, %v, want %q, %v", row.id, row.session, text, err, row.text, row.err)
+		}
+	}
+	c.wantSent("after that", "d-a", "m1 on_its_way", "m2 taken")
+}
+
+// keptAs has what bunki holds for d-a be text, in this state.
+func (c *talking) keptAs(state, text string) {
+	c.set(func() {
+		c.facts.Held = map[string]store.HeldSession{"d-a": {ID: "d-a", Name: "a", Held: &pagedata.Held{ID: "h1", State: state, Text: text, Declined: []pagedata.Declined{}}}}
+	})
+}
+
+// A message becomes a held one, and a held one a sent one, in one commit.
+func TestHeldAndSentChangeTogether(t *testing.T) {
+	c, text := opened(t, false)
+	m := c.keeps("d-a", "m1", "heron")
+	before := c.seq()
+	c.MoveHeld("d-a", func() []*Message { c.keptAs(pagedata.HeldWaiting, "heron"); return []*Message{m} })
+	if n := c.seq() - before; n != 1 {
+		t.Errorf("holding the message took %d commits, want 1", n)
+	}
+	c.wantNoTalk("once held", "d-a")
+	if h := c.entry("d-a").Held; h == nil || h.Text != "heron" {
+		t.Errorf("the session's held message is %+v", h)
+	}
+
+	before = c.seq()
+	c.TakeHeld("d-a", "h1", "heron", c.now(), func() { c.keptAs(pagedata.HeldDelivered, "") })
+	if n := c.seq() - before; n != 1 {
+		t.Errorf("taking the message took %d commits, want 1", n)
+	}
+	c.wantSent("once taken", "d-a", "h1 taken")
+	if h := c.entry("d-a").Held; h == nil || h.State != pagedata.HeldDelivered {
+		t.Errorf("the session's held message is %+v", h)
+	}
+	c.writes("s-a", text+c.prompts("s-a", "p2", "heron", 0))
+	c.run(3 * time.Second)
+	c.wantNoTalk("once the record holds it", "d-a")
+}
+
+// What a look read of the held messages before one changed doesn't undo it when
+// the look comes back later.
+func TestAnOlderLookDoesNotUndoAHeldMessage(t *testing.T) {
+	c, _ := opened(t, false)
+	m := c.keeps("d-a", "m1", "heron")
+	read, entered, release := c.Status.Own, make(chan struct{}), make(chan struct{})
+	var held atomic.Bool
+	c.Status.Own = func(ts []tasks.Task, ms []marks.Mark) Own {
+		own := read(ts, ms)
+		if !held.Swap(true) {
+			close(entered)
+			<-release
+		}
+		return own
+	}
+	var both sync.WaitGroup
+	both.Go(c.Loop.refresh)
+	<-entered
+	both.Go(func() {
+		c.MoveHeld("d-a", func() []*Message { c.keptAs(pagedata.HeldWaiting, "heron"); return []*Message{m} })
+	})
+	time.Sleep(20 * time.Millisecond)
+	c.wantSent("while the look is out", "d-a", "m1 on_its_way")
+	close(release)
+	both.Wait()
+	c.wantNoTalk("after both", "d-a")
+	if h := c.entry("d-a").Held; h == nil || h.Text != "heron" {
+		t.Errorf("after both, the session's held message is %+v", h)
+	}
+}
+
+// A held message niwa took is a sent one also when the session has no more room:
+// the oldest one niwa took goes for it.
+func TestATakenHeldMessageHasRoom(t *testing.T) {
+	c, _ := opened(t, false)
+	for i := range maxSent {
+		c.answers(c.keeps("d-a", fmt.Sprint(i), "heron"), store.SentTaken)
+	}
+	c.TakeHeld("d-a", "h1", "egret", c.now(), func() {})
+	sent := c.talk("d-a").Sent
+	if len(sent) != maxSent || sent[0].ID != "1" || sent[maxSent-1].ID != "h1" {
+		t.Errorf("%d messages are kept, from %s to %s", len(sent), sent[0].ID, sent[len(sent)-1].ID)
+	}
+}

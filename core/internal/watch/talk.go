@@ -76,6 +76,12 @@ type talks struct {
 	// round is the looks of the last tick while they're taken one after
 	// another, nil once they're done.
 	round *talkRound
+
+	// sends are the messages sent under an id, those that are remembered
+	// included, and sending the talks that have any or an item that was one
+	// (sent.go).
+	sends   map[sendKey]*Message
+	sending map[string]*talk
 }
 
 // talkRound is one tick's looks at conversations' records. left are the ones to
@@ -93,9 +99,10 @@ type talk struct {
 
 	// open is set while a window has the conversation open and it has one of
 	// the maxOpen places, kept for lingers after that, and turned while it's
-	// open and turned away for want of a place. It's read while it's open or
-	// kept.
-	open, kept, turned bool
+	// open and turned away for want of a place. seeks is set while a message is
+	// looked for in the record. It's read while it's open or kept, or seeks is
+	// set, and what was read is in the entry while it's open or kept.
+	open, kept, turned, seeks bool
 
 	// opening counts the times reading it began or ended. opened is when it
 	// began last, or when the clock jumped since.
@@ -137,12 +144,26 @@ type talk struct {
 
 	// of is what the last read was of, ended when it ended, and failed set
 	// when it was given up on.
+	// sound is set when it could read the record.
 	of     talkOf
 	ended  time.Time
 	failed bool
+	sound  bool
 
-	// value is the entry, nil while there's none.
+	// value is what the entry says of the record, nil while that's nothing.
 	value *store.Talk
+
+	// prompts are those of the last read that could read the record. sent are
+	// the messages the entry keeps, oldest first, and ties the items that are
+	// messages, by the item's id.
+	prompts []prompt
+	sent    []*Message
+	ties    map[string]tie
+
+	// reworded are a prompt no message matches and the only message niwa took,
+	// both by their ids and empty for none, and rewordedAt is since when.
+	reworded   [2]string
+	rewordedAt time.Time
 
 	// finish is the stop the session is in, nil while it isn't at its turn.
 	finish *finish
@@ -255,14 +276,16 @@ func (l *Loop) openTalks() {
 			t.listed = listed
 			l.commitTalk(t)
 		}
-		if !listed && !t.read() && !t.turned && !t.looking && t.out == 0 {
+		if !listed && !t.read() && !t.turned && !t.looking && t.out == 0 && l.talks.sending[id] == nil {
 			delete(l.talks.by, id)
 		}
 	}
 }
 
-// read says whether the conversation is being read.
-func (t *talk) read() bool { return t.open || t.kept }
+// shown says whether what's read of the conversation is in its entry, and read
+// whether it's being read.
+func (t *talk) shown() bool { return t.open || t.kept }
+func (t *talk) read() bool  { return t.shown() || t.seeks }
 
 // openTalk gives a conversation a window has open one of the places. One that
 // was kept goes on as it was: a new feed names what an ended one had open. The
@@ -272,7 +295,7 @@ func (l *Loop) openTalk(t *talk) {
 		// What a turned away one says stands until it's read.
 		t.opening++
 		t.value = nil
-		t.looked, t.want = false, true
+		t.looked, t.want, t.sound = false, true, false
 		t.opened = l.now()
 		t.lookedAt = t.opened
 	}
@@ -291,16 +314,17 @@ func (l *Loop) turnAway(t *talk) {
 	l.commitTalk(t)
 }
 
-// letGo ends the reading of a conversation and drops its entry, if there's any.
-// The Loop's lock is held.
+// letGo ends the reading of a conversation for the windows and drops its entry,
+// if there's any, but for the messages it keeps. The Loop's lock is held.
 func (l *Loop) letGo(t *talk) {
-	if !t.read() && !t.turned {
+	if !t.shown() && !t.turned {
 		return
 	}
 	t.opening++
 	t.open, t.kept, t.turned = false, false, false
 	t.value, t.start, t.asked, t.refused = nil, nil, nil, nil
-	l.cfg.Store.Commit(nil, []store.Key{store.TalkKey(t.id)})
+	t.want, t.sound = t.seeks, false
+	l.showTalk(t)
 }
 
 // talk is the session's talk, made when there's none. The Loop's lock is held.
@@ -334,19 +358,18 @@ func sameRecord(a, b tasks.Task) bool {
 // commitTalk puts the conversation's entry in the store, when it has one. The
 // Loop's lock is held.
 func (l *Loop) commitTalk(t *talk) {
-	if t.value == nil {
-		return
+	if _, ok := t.entry(); ok {
+		l.showTalk(t)
 	}
-	v := *t.value
-	v.Unlisted = !t.listed
-	l.cfg.Store.Commit(map[store.Key]store.Value{store.TalkKey(t.id): v}, nil)
 }
 
 // lookTalks has the record of every open conversation looked at, and with the
-// slow looks that of every stopped session whose turn may not be written yet.
+// slow looks that of every stopped session whose turn may not be written yet and
+// of every one that a sent message is looked for in.
 // It gives up on reads that are late and starts the ones that are due. The
 // Loop's lock is held.
 func (l *Loop) lookTalks(now time.Time, slow bool) {
+	l.passSends(now)
 	if l.Talks == nil {
 		return
 	}
@@ -366,7 +389,7 @@ func (l *Loop) lookTalks(now time.Time, slow bool) {
 			t.reading, t.of, t.failed, t.ended = nil, r.of, true, now
 			<-l.Talks.Slots
 		}
-		open := t.read()
+		open := t.shown()
 		if open && t.value == nil && now.Sub(t.opened) >= limit {
 			// Its look or its read hangs, or it can't be read yet: as many
 			// reads are out for it as may be, or others have the slots.
@@ -385,6 +408,7 @@ func (l *Loop) lookTalks(now time.Time, slow bool) {
 // talksJumped has the conversation reads go by a clock that was set: what was
 // under way hasn't been for all that time. The Loop's lock is held.
 func (l *Loop) talksJumped(now time.Time) {
+	l.sendsJumped(now)
 	if c := l.talks.closing; c != nil {
 		c.at = now
 	}
@@ -518,6 +542,9 @@ func (l *Loop) rename(t *talk) {
 // asks are the starts windows ask for in t's record that are before the entry's
 // and haven't been refused, the earliest first. The Loop's lock is held.
 func (l *Loop) asks(t *talk) []int64 {
+	if !t.shown() {
+		return nil
+	}
 	var out []int64
 	for _, w := range l.opens.windows {
 		if w.Open != t.id || w.Start == nil || w.Record == "" || w.Record != t.record {
@@ -539,7 +566,7 @@ func (l *Loop) due(t *talk, now time.Time) bool {
 	if t.want || !same(t.of.info, t.found) || t.of.lines != t.lines {
 		return true
 	}
-	if !t.failed && t.value != nil && t.value.Status == pagedata.StatusOK {
+	if !t.failed && t.sound {
 		return len(l.asks(t)) > 0
 	}
 	// A record can come to be readable with no sign of it at its own path. Until
@@ -692,6 +719,14 @@ func (l *Loop) tookTalk(t *talk, r *talkRead, doc pagedata.Conversation, after f
 		return
 	}
 	t.stood, t.of, t.ended, t.failed = r.n, r.of, l.now(), false
+	t.sound = doc.Status == pagedata.StatusOK
+	if t.sound {
+		t.prompts = promptsOf(doc.Items)
+	}
+	if !t.shown() {
+		l.tookSends(t)
+		return
+	}
 	v := store.Talk{Status: doc.Status, Error: doc.Error}
 	if doc.Status == pagedata.StatusOK {
 		for _, at := range r.asks {
@@ -718,7 +753,17 @@ func (l *Loop) tookTalk(t *talk, r *talkRead, doc pagedata.Conversation, after f
 		}
 	}
 	t.value = &v
-	l.commitTalk(t)
+	l.tookSends(t)
+}
+
+// tookSends looks for t's messages in what was just read, and commits the entry:
+// the items and the messages the record doesn't hold go in together. The Loop's
+// lock is held.
+func (l *Loop) tookSends(t *talk) {
+	now := l.now()
+	l.matchSends(t, now)
+	l.seekSends(t, now)
+	l.showTalk(t)
 }
 
 // replaced says whether the file a look found before isn't the one found after,

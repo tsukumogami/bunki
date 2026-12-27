@@ -102,7 +102,7 @@ func init() {
 		"Session.dispatch_role": entry("dispatch_role"),
 		"Session.dialog_needs":  entry("dialog_needs"),
 
-		"Talk.status":  overrides["Conversation.status"],
+		"Talk.status":  {"enum": append(slices.Clone(conversationStatuses), store.TalkReading), "type": "string"},
 		"Sent.state":   {"enum": []string{store.SentOnItsWay, store.SentTaken, store.SentRefused, store.SentUnknown}, "type": "string"},
 		"Sent.sent_at": at,
 

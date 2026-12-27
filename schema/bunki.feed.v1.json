@@ -1318,6 +1318,9 @@
                           "request": {
                             "type": "boolean"
                           },
+                          "sent": {
+                            "type": "string"
+                          },
                           "text": {
                             "type": "string"
                           },
@@ -1392,7 +1395,8 @@
                         "ok",
                         "nothing_recorded",
                         "other_agent",
-                        "unreadable"
+                        "unreadable",
+                        "reading"
                       ],
                       "type": "string"
                     },
@@ -1460,6 +1464,9 @@
                       },
                       "request": {
                         "type": "boolean"
+                      },
+                      "sent": {
+                        "type": "string"
                       },
                       "text": {
                         "type": "string"
