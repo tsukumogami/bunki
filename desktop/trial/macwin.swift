@@ -4,6 +4,8 @@
 //   macwin info                      what this process may do, and the display
 //   macwin windows <pid>             the process's windows, from the window server
 //   macwin buttons <pid>             each window's own buttons, from accessibility
+//   macwin all                       every window on the display, of any process
+//   macwin move <x> <y>              the pointer, with nothing pressed
 //   macwin click <x> <y> <count>     a pointer click, or a double-click
 //   macwin drag <x1> <y1> <x2> <y2>  press, move, let go
 //   macwin command <key code>        a key with Command held
@@ -99,6 +101,20 @@ case "windows":
     found.append(one)
   }
   out(found)
+case "all":
+  let every = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+  out(every.compactMap { w -> [String: Any]? in
+    guard let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b as CFDictionary) else { return nil }
+    var one: [String: Any] = plain(r)
+    one["id"] = w[kCGWindowNumber as String] as? Int ?? 0
+    one["layer"] = w[kCGWindowLayer as String] as? Int ?? 0
+    one["owner"] = w[kCGWindowOwnerName as String] as? String ?? ""
+    return one
+  })
+case "move":
+  post(.mouseMoved, CGPoint(x: number(1), y: number(2)))
+  pause(100)
+  out(["moved": true])
 case "buttons":
   out(windowsOf(pid()).map { w -> [String: Any] in
     var one: [String: Any] = [:]

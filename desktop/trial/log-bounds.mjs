@@ -40,3 +40,26 @@ import { homedir as trialHome } from "node:os";
 import { join as trialJoin } from "node:path";
 `;
 writeFileSync(file, imports + source.replace(before, () => log + before));
+
+// And how far a quit gets: each of the app's own events on the way, and every
+// two seconds after the first that its code still runs.
+const main = join(process.argv[2], "desktop", "src", "main", "main.ts");
+const text = readFileSync(main, "utf8");
+const first = '  app.on("window-all-closed", () => app.quit());';
+if (text.split(first).length !== 2) {
+  throw new Error(`${main} has no single place for the log`);
+}
+const quits = `  {
+    const note = (event: string): void =>
+      trialAppend(trialJoin(trialHome(), "bunki-trial-bounds.jsonl"), JSON.stringify({ at: Date.now(), event: "app: " + event }) + "\\n");
+    let beat: ReturnType<typeof setInterval> | undefined;
+    app.on("before-quit", () => {
+      note("before-quit");
+      beat ??= setInterval(() => note("still running"), 2000);
+    });
+    app.on("window-all-closed", () => note("window-all-closed"));
+    app.on("will-quit", () => note("will-quit"));
+    app.on("quit", () => note("quit"));
+  }
+`;
+writeFileSync(main, imports + text.replace(first, () => quits + first));

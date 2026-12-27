@@ -1,11 +1,9 @@
-# A throwaway: tries, on hosted runners, the checks of the window's place that
-# would otherwise need a person at a screen. Only a push to this one branch
-# starts it, and the branch is never merged.
+# A throwaway: on a hosted macOS runner, tries whether a quit ends the app while
+# the green button's own menu is open. Only a push to this one branch starts it,
+# and the branch is never merged.
 #
-# Each job packages the app twice, from this branch and from the main commit
-# the branch was cut from (the control, where every window opens at 1200 by
-# 800), and runs the same steps on both. The control passes when its checks
-# don't hold.
+# The job packages the app twice, from this branch and from the main commit the
+# branch was cut from, and runs the same steps on both.
 name: Window place checks
 
 on:
@@ -69,21 +67,20 @@ jobs:
       - name: Build the window helper
         run: swiftc -O -o "$RUNNER_TEMP/macwin" desktop/trial/macwin.swift
 
-      - name: The control, main's window code
-        id: control
-        continue-on-error: true
-        env:
-          TRIAL_APP: main
-          BUNKI_APP: ${{ github.workspace }}/control/unpacked/bunki.app
-          TRIAL_OUT: ${{ runner.temp }}/out/control
-        timeout-minutes: 12
-        run: MACWIN="$RUNNER_TEMP/macwin" node desktop/trial/check-mac.mjs
-
       - name: The branch
         env:
           TRIAL_APP: branch
           BUNKI_APP: ${{ github.workspace }}/unpacked/bunki.app
           TRIAL_OUT: ${{ runner.temp }}/out/branch
+        timeout-minutes: 12
+        run: MACWIN="$RUNNER_TEMP/macwin" node desktop/trial/check-mac.mjs
+
+      - name: Main's window code
+        if: always()
+        env:
+          TRIAL_APP: main
+          BUNKI_APP: ${{ github.workspace }}/control/unpacked/bunki.app
+          TRIAL_OUT: ${{ runner.temp }}/out/control
         timeout-minutes: 12
         run: MACWIN="$RUNNER_TEMP/macwin" node desktop/trial/check-mac.mjs
 
@@ -95,90 +92,3 @@ jobs:
             ${{ runner.temp }}/out
             ~/bunki-trial-bounds.jsonl
           retention-days: 7
-
-      - name: The control didn't hold, as it should
-        if: always() && steps.control.outcome != 'success'
-        run: |
-          echo "a check held on main too, or didn't run there"
-          exit 1
-
-  wayland:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.CONTROL }}
-          path: control
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22.20.0"
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-
-      - name: Package both apps
-        run: |
-          mkdir "$RUNNER_TEMP/debs"
-          for app in branch main; do
-            root=$GITHUB_WORKSPACE
-            if [ "$app" = main ]; then root=$GITHUB_WORKSPACE/control; fi
-            (cd "$root/ui" && npm ci --ignore-scripts && npm run build)
-            (cd "$root" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags embedui -o desktop/build/core/linux-x64/bunki-core ./core/cmd/bunki-core)
-            cd "$root/desktop"
-            npm ci --ignore-scripts
-            node node_modules/electron/install.js
-            npm run build
-            BUNKI_VERSION=$(git rev-parse --short=7 HEAD)
-            DEB_VERSION=$(../packaging/deb-version.sh "0.0.0-ci.${BUNKI_VERSION}")
-            export BUNKI_VERSION DEB_VERSION
-            npm run package:linux
-            cp "release/bunki_${DEB_VERSION}_amd64.deb" "$RUNNER_TEMP/debs/$app.deb"
-          done
-
-      - name: Install the compositor
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends sway grim
-
-      - name: Install the control
-        run: sudo apt-get install -y "$RUNNER_TEMP/debs/main.deb"
-
-      - name: The control, main's window code
-        id: control
-        continue-on-error: true
-        env:
-          TRIAL_APP: main
-          BUNKI_APP: /opt/bunki/bunki
-          TRIAL_OUT: ${{ runner.temp }}/out/control
-        run: node desktop/trial/check-wayland.mjs
-
-      - name: Install the branch
-        run: |
-          sudo apt-get remove -y bunki
-          sudo apt-get install -y "$RUNNER_TEMP/debs/branch.deb"
-
-      - name: The branch
-        env:
-          TRIAL_APP: branch
-          BUNKI_APP: /opt/bunki/bunki
-          TRIAL_OUT: ${{ runner.temp }}/out/branch
-        run: node desktop/trial/check-wayland.mjs
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: wayland
-          path: ${{ runner.temp }}/out
-          retention-days: 7
-
-      - name: The control didn't hold, as it should
-        if: always() && steps.control.outcome != 'success'
-        run: |
-          echo "the check held on main too, or didn't run there"
-          exit 1

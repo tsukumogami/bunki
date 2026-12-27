@@ -1,12 +1,13 @@
-// The checks a person would make on a Mac, on a hosted macOS runner, in the
-// packaged app named by BUNKI_APP: a zoomed window, a full-screen one, and a
-// closed one opened again through New window. MACWIN is macwin.swift, built.
+// One question, on a hosted macOS runner, in the packaged app named by
+// BUNKI_APP: does a quit end the app while the green button's own menu is
+// open? And, with the pointer away from it, does a full-screen window come
+// back at its size and place after two quits? MACWIN is macwin.swift, built.
 // Each step is made with the pointer and the keyboard where the runner lets
 // it, and the results say which way worked.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { check, connect, drive, finish, home, near, PORT, readRecord, say, setUp, sleep, waitFor, writeRecord } from "./common.mjs";
+import { check, connect, drive, finish, home, near, NotDriven, PORT, readRecord, say, setUp, sleep, waitFor, writeRecord } from "./common.mjs";
 
 const { BUNKI_APP: app, MACWIN: tool, TRIAL_OUT: dir } = process.env;
 mkdirSync(dir, { recursive: true });
@@ -31,11 +32,12 @@ const facts = mac("info");
 const { display, free } = facts;
 const roots = setUp();
 
+const appLog = join(dir, "app-output.txt");
 let pid = 0;
 let page = null;
 /** Opens the app as Finder does, and waits until each root's window is drawn. */
 async function start(...want) {
-  execFileSync("open", ["-n", app, "--args", `--remote-debugging-port=${PORT}`]);
+  execFileSync("open", ["-n", "--stdout", appLog, "--stderr", appLog, app, "--args", `--remote-debugging-port=${PORT}`]);
   if (!(await waitFor(() => pgrep("bunki").length === 1, 20_000))) {
     throw new Error("the app didn't start");
   }
@@ -192,65 +194,25 @@ async function watched(name, body) {
   appendFileSync(join(dir, "bounds.txt"), text + "\n");
 }
 
-for (const [name, order] of [
-  ["zoomed with a double-click on the top bar, quit and started twice, unzoom", ["bar", "menu"]],
-  ["zoomed with the Window menu, quit and started twice, unzoom", ["menu", "bar"]],
-]) {
-  await watched(`1. ${name}`, async (steps, mark) => {
-    await begin();
-    const zoom = async () => {
-      const on = await page.on(roots.main);
-      const ways = {
-        bar: ["a double-click on the top bar", async () => mac("click", ...(await middle(only(), on.locator(".topbar .topbar-fill"))), 2)],
-        menu: ["the Window menu's Zoom, through accessibility", () => mac("menu", pid, "Window", "Zoom")],
-      };
-      return order.map((k) => ways[k]);
-    };
-    await resize(steps, only, await page.on(roots.main), target);
-    const before = only();
-    mark("about to zoom");
-    await drive(steps, "zoom", await zoom(), () => fills(only()));
-    await sleep(1_500);
-    picture("zoomed");
-    const kept = [];
-    const claims = [];
-    for (let i = 1; i <= 2; i++) {
-      await page.close();
-      mark("about to quit");
-      await quit(steps);
-      kept.push(keptPlace());
-      await start(roots.main);
-      mark("started again");
-      picture("started again");
-      claims.push({ claim: `starts zoomed after quit ${i}`, holds: fills(only()), saw: say(only()) });
-    }
-    const all = `before ${say(before)}, kept ${JSON.stringify(kept)}`;
-    claims.push({ claim: "keeps the size and place from before, as zoomed", holds: kept.every((p) => keeps(p, before) && p.maximized), saw: all });
-    if (claims.some((c) => !c.holds)) {
-      return claims;
-    }
-    mark("about to unzoom");
-    try {
-      await drive(steps, "unzoom", await zoom(), () => only() !== undefined && !fills(only()));
-    } catch (e) {
-      e.message += `; ${all}`;
-      throw e;
-    }
-    await sleep(1_500);
-    mark("unzoomed");
-    picture("unzoomed");
-    const after = only();
-    return [...claims, { claim: "unzooms to the size and place from before", holds: near(after, before), saw: `after ${say(after)}` }];
-  });
-}
-
 // Accessibility says so outright. Without it, a window of the whole display's
 // size is one, since a zoomed window leaves the menu bar.
 const full = () => mac("buttons", pid).some((b) => b.isFullScreen) || mac("windows", pid).some((w) => sameSize(w, display));
+/** The middle of the first window's green button, and whether at lies on it. */
+const green = () => {
+  const b = mac("buttons", pid)[0];
+  const at = b?.fullscreen ?? b?.zoom;
+  return at && { x: Math.round(at.x + at.w / 2), y: Math.round(at.y + at.h / 2) };
+};
+const onGreen = (at) => {
+  const g = green();
+  return g !== undefined && Math.abs(g.x - at.x) <= 5 && Math.abs(g.y - at.y) <= 5;
+};
 async function goFull(steps, mark) {
   await begin();
+  const opened = green();
   await resize(steps, only, await page.on(roots.main), target);
   const before = only();
+  const placed = green();
   mark("about to go full screen");
   await drive(
     steps,
@@ -273,126 +235,167 @@ async function goFull(steps, mark) {
   // Past the change of space.
   await sleep(3_000);
   picture("full screen");
-  return before;
+  return { before, opened, placed };
 }
 
-await watched("2. full screen, quit and started twice", async (steps, mark) => {
-  const before = await goFull(steps, mark);
-  const claims = [];
-  for (let i = 1; i <= 2; i++) {
-    await page.close();
-    mark("about to quit");
-    await quit(steps);
-    const kept = keptPlace();
-    await start(roots.main);
-    mark("started again");
-    picture("started again");
-    const back = only();
-    claims.push(
-      { claim: `starts out of full screen after quit ${i}`, holds: back !== undefined && !full(), saw: say(back) },
-      { claim: `has the size and place from before after quit ${i}`, holds: near(back, before), saw: `before ${say(before)}, after ${say(back)}, kept ${JSON.stringify(kept)}` },
-    );
+const point = (p) => (p === undefined ? "nowhere" : `${p.x},${p.y}`);
+/** The desktop right of every window these checks place, above the Dock. */
+const AWAY = { x: free.x + free.w - 40, y: free.y + 370 };
+const pointTo = (p) => mac("move", p.x, p.y);
+
+/** The app's processes. Only names, states and the start of each command line. */
+const left = () =>
+  execFileSync("ps", ["-axo", "pid=,ppid=,stat=,etime=,command="], { encoding: "utf8" })
+    .split("\n")
+    .filter((l) => l.includes("bunki.app/"))
+    .map((l) => l.trim().slice(0, 220));
+
+let hangs = 0;
+/** What is there when no way of quitting ended the app; then whether moving the pointer away ends it; then its end. */
+async function hang(mark) {
+  const n = ++hangs;
+  mark("the app is still there");
+  picture("still there");
+  const seen = { processes: left(), app: pgrep("bunki"), core: pgrep("bunki-core") };
+  for (const [what, p] of [["app", seen.app[0]], ["core", seen.core[0]]]) {
+    if (p === undefined) {
+      continue;
+    }
+    const file = join(dir, `hang-${n}-${what}.txt`);
+    try {
+      execFileSync("sudo", ["-n", "sample", String(p), "2", "-file", file], { stdio: "ignore", timeout: 40_000 });
+      execFileSync("sudo", ["-n", "chmod", "a+r", file], { stdio: "ignore", timeout: 5_000 });
+    } catch (e) {
+      seen[`${what}Sample`] = String(e.message).split("\n")[0];
+    }
   }
+  try {
+    copyFileSync(appLog, join(dir, `hang-${n}-output.txt`));
+  } catch {
+    // It wrote none.
+  }
+  seen.log = readLog().slice(-8);
+  mark("the pointer goes away");
+  pointTo(AWAY);
+  const from = Date.now();
+  seen.endsWithPointerAway = await waitFor(gone, 15_000);
+  seen.after = `${Date.now() - from} ms`;
+  mark("after the pointer went away");
+  picture("pointer away");
+  for (const p of [...pgrep("bunki"), ...pgrep("bunki-core")]) {
+    try {
+      process.kill(p, "SIGKILL");
+    } catch {
+      // It ended by itself.
+    }
+  }
+  await waitFor(gone, 6_000);
+  return seen;
+}
+
+/** Quits, and says so as a claim. An app that stays is looked at and ended; returns whether it quit. */
+async function quits(steps, mark, claims, which) {
+  await page.close();
+  mark("about to quit");
+  try {
+    await quit(steps);
+    const { by, missed } = steps.at(-1);
+    claims.push({ claim: `${which} ends the app`, holds: true, saw: `by ${by}${missed ? `, after ${missed.join("; ")}` : ""}` });
+    return true;
+  } catch (e) {
+    if (!(e instanceof NotDriven)) {
+      throw e;
+    }
+    claims.push({ claim: `${which} ends the app`, holds: false, saw: JSON.stringify({ why: e.message, ...(await hang(mark)) }) });
+    return false;
+  }
+}
+
+if (process.env.TRIAL_APP === "branch") {
+  await watched("A. full screen, quit and started twice, the pointer away", async (steps, mark) => {
+    const { before } = await goFull(steps, mark);
+    const claims = [];
+    for (let i = 1; i <= 2; i++) {
+      if (!(await quits(steps, mark, claims, `quit ${i}`))) {
+        return claims;
+      }
+      const kept = keptPlace();
+      pointTo(AWAY);
+      await start(roots.main);
+      mark("started again");
+      picture("started again");
+      const back = only();
+      claims.push(
+        { claim: `starts out of full screen after quit ${i}`, holds: back !== undefined && !full(), saw: say(back) },
+        { claim: `has the size and place from before after quit ${i}`, holds: near(back, before), saw: `before ${say(before)}, after ${say(back)}, kept ${JSON.stringify(kept)}` },
+      );
+    }
+    return claims;
+  });
+}
+
+const overlays = () => mac("all");
+/** Waits for the green button's menu below at, which no window in known is. */
+async function menuAt(steps, at, known) {
+  const find = () =>
+    overlays().find((w) => !known.has(w.id) && w.w >= 150 && w.w <= 420 && w.h >= 100 && w.h <= 420 && w.x <= at.x && w.x + w.w >= at.x && Math.abs(w.y - at.y) <= 50);
+  const nudge = (by) => async () => {
+    mac("move", at.x + by, at.y);
+    await sleep(200);
+    pointTo(at);
+  };
+  const ways = [["the pointer resting there", () => {}], ["a nudge", nudge(1)], ["another nudge", nudge(-2)], ["a way off and back", nudge(-60)]];
+  try {
+    await drive(steps, "the green button's menu", ways, () => find() !== undefined, 5_000);
+  } catch (e) {
+    if (!(e instanceof NotDriven)) {
+      throw e;
+    }
+  }
+  const menu = find();
+  const saw = `the pointer at ${point(at)}, the green button at ${point(green())}, ${menu ? `a window of ${menu.owner} on layer ${menu.layer}, ${say(menu)}` : "no menu"}`;
+  return { claim: "the green button's menu is open before the quit", holds: menu !== undefined && onGreen(at), saw };
+}
+
+await watched("B. the window opens with its green button under the pointer, its menu shows, quit", async (steps, mark) => {
+  const { opened, placed } = await goFull(steps, mark);
+  const claims = [];
+  if (!(await quits(steps, mark, claims, "the first quit"))) {
+    return claims;
+  }
+  // main opens every window where it opened the first one.
+  const at = process.env.TRIAL_APP === "main" ? opened : placed;
+  pointTo(at);
+  await sleep(500);
+  const known = new Set(overlays().map((w) => w.id));
+  await start(roots.main);
+  claims.push(await menuAt(steps, at, known));
+  mark("the menu");
+  picture("the menu");
+  await quits(steps, mark, claims, "the quit with the menu open");
   return claims;
 });
 
-await watched("2b. full screen and back, the place kept", async (steps, mark) => {
-  const before = await goFull(steps, mark);
-  const during = keptPlace();
-  mark("about to leave full screen");
-  await drive(steps, "leave full screen", [["accessibility", () => mac("fullscreen", pid, "off")]], () => only() !== undefined && !full(), 8_000);
-  await sleep(3_000);
-  mark("back");
-  picture("back from full screen");
-  const back = only();
-  const kept = keptPlace();
-  return [
-    { claim: "keeps the box from before meanwhile", holds: keeps(during, before), saw: `before ${say(before)}, kept ${JSON.stringify(during)}` },
-    { claim: "keeps the final box afterwards", holds: keeps(kept, back), saw: `back at ${say(back)}, kept ${JSON.stringify(kept)}` },
-  ];
+await watched("C. the window is moved so that its green button lies under the pointer, its menu shows, quit", async (steps, mark) => {
+  const { placed: at } = await goFull(steps, mark);
+  const claims = [];
+  if (!(await quits(steps, mark, claims, "the first quit"))) {
+    return claims;
+  }
+  pointTo(AWAY);
+  await start(roots.main);
+  mac("place", pid, target.x + 40, target.y + 40, target.w, target.h);
+  await sleep(1_000);
+  pointTo(at);
+  await sleep(1_500);
+  const known = new Set(overlays().map((w) => w.id));
+  mac("place", pid, target.x, target.y, target.w, target.h);
+  await sleep(1_000);
+  claims.push(await menuAt(steps, at, known));
+  mark("the menu");
+  picture("the menu");
+  await quits(steps, mark, claims, "the quit with the menu open");
+  return claims;
 });
-
-await watched(
-  "4. a window closed, New window, a double-click on its workspace",
-  async (steps, mark) => {
-    writeRecord([roots.main, roots.other]);
-    await start(roots.main, roots.other);
-    // A page knows where its window is, which tells the two apart.
-    const boxes = new Map();
-    const track = async () => {
-      for (const p of page.pages()) {
-        boxes.set(p, await p.evaluate(() => ({ x: screenX, y: screenY, w: outerWidth, h: outerHeight })));
-      }
-    };
-    const other = await page.on(roots.other);
-    const stays = await page.on(roots.main);
-    await track();
-    const timer = setInterval(() => void track().catch(() => {}), 100);
-    try {
-      await resize(steps, () => boxes.get(other), other, { x: free.x + 40, y: free.y + 50, w: 680, h: 500 });
-      const was = shown().find((w) => near(w, boxes.get(other)));
-      if (was === undefined) {
-        throw new Error("the window server lists no window where the page says it is");
-      }
-      await drive(
-        steps,
-        "close the window",
-        [
-          [
-            "the red button",
-            () => {
-              const b = mac("buttons", pid).find((w) => near(w.window, was))?.close;
-              mac("click", b ? b.x + b.w / 2 : was.x + 22, b ? b.y + b.h / 2 : was.y + 21, 1);
-            },
-          ],
-          ["the page's own close", () => other.close()],
-        ],
-        () => shown().length === 1,
-      );
-      if (!(await waitFor(() => !readRecord().open.includes(roots.other), 5_000))) {
-        throw new Error("the closed window stayed in the record, or another one closed");
-      }
-      const button = stays.locator(".topbar button.new-window");
-      const press = async () => mac("click", ...(await middle(only(), button)), 1);
-      const there = new Set(shown().map((w) => w.id));
-      await drive(steps, "New window", [["the pointer", press], ["the pointer again", press], ["the page", () => button.click()]], () => shown().length === 2);
-      const chooser = await page.on(null);
-      await sleep(1_000);
-      // By its id: both windows can have the same box.
-      const id = shown().find((w) => !there.has(w.id))?.id;
-      const now = () => shown().find((w) => w.id === id);
-      const first = now();
-      if (first === undefined) {
-        throw new Error("the chooser's window wasn't found");
-      }
-      mark("the chooser is there");
-      picture("the chooser");
-      const choice = chooser.locator("button.chooser-choice", { hasText: roots.other });
-      await choice.scrollIntoViewIfNeeded();
-      const picked = () => new URL(chooser.url()).searchParams.get("workspace") === roots.other;
-      await drive(
-        steps,
-        "double-click on the workspace",
-        [
-          ["the pointer", async () => mac("click", ...(await middle(now(), choice)), 2)],
-          ["the page", () => choice.dblclick({ timeout: 3_000 })],
-        ],
-        picked,
-        3_000,
-      );
-      const moved = await waitFor(() => near(now(), was), 5_000);
-      await sleep(1_000);
-      picture("picked");
-      const conversations = await chooser.locator(".main .conversation").count();
-      const quiet = (await chooser.locator(".main .home").isVisible()) && conversations === 0 && shown().length === 2;
-      return [
-        { claim: "the window goes to its old place", holds: moved && !near(first, was), saw: `was ${say(was)}, the chooser ${say(first)}, then ${say(now())}` },
-        { claim: "nothing else opens", holds: quiet, saw: `${shown().length} windows, ${conversations} conversations` },
-      ];
-    } finally {
-      clearInterval(timer);
-    }
-  },
-);
 
 finish(dir, facts);
