@@ -15,7 +15,9 @@ name: Release required checks
 # record a pull request changes isn't checked here. prepare-release.yml checks
 # it when a release is cut. The last two tests are for a pushed tag, which
 # release.yml holds to the same checks: check-ci-green.sh's own, and one that
-# shows a refused tag builds and publishes nothing.
+# shows a refused tag builds and publishes nothing, that a release holds only the
+# files of the commit its tag names, and that no job of release.yml is named like
+# one of ci.yml's, so a job renamed in either file can fail here.
 
 on:
   pull_request:

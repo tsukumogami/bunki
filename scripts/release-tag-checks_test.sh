@@ -236,9 +236,10 @@ drifted "a check beside the commit's" '.jobs.commit.steps += [{"name": "More", "
 drifted "a check in a workflow of its own" '.jobs.audit = {"uses": "./.github/workflows/audit.yml"}' \
   "audit runs a workflow of its own"
 
-# --- nothing else runs when it fails ------------------------------------------
+# --- nothing else runs when it fails, and the release job is as it's tested ----
 # faults <workflow>: one line for each way a job could run, or write, although
-# the version job refused.
+# the version job refused, and for each way the release job could get round its
+# looks at the tag, which are run further down.
 faults() {
   yq -o=json '.' "$1" | jq -r '
     .jobs as $jobs
@@ -263,6 +264,8 @@ faults() {
        | (select(has("continue-on-error") or any(.steps[]; has("if") or has("continue-on-error")))
           | "a step of the release job can be skipped, or its failure ignored"),
          (select(has("defaults") or any(.steps[]; has("shell"))) | "a step of the release job has a shell or defaults of its own"),
+         (select([.steps[].name][-2:] != ["The tag still names this commit, right before publishing", "Publish the release"])
+          | "the release job doesn'"'"'t look at the tag right before it publishes, as its last step"),
          (select(.concurrency != {group: "release-${{ github.ref_name }}", "cancel-in-progress": false})
           | "two runs of one tag can change its draft at the same time"),
          (select(any(.steps[]; .uses // "" | startswith("actions/checkout@"))) | "the release job checks out the repository"),
@@ -276,7 +279,7 @@ faults() {
 }
 
 if found=$(faults "$workflow") && [ -z "$found" ]; then
-  pass "no other job of release.yml runs when the version job fails"
+  pass "no other job of release.yml runs when the version job fails, and the release job can't skip its looks at the tag"
 else
   fail "release.yml: $found"
 fi
@@ -329,6 +332,9 @@ planted "a look at the tag that's only parsed" \
   "a step of the release job has a shell or defaults of its own"
 planted "a release job with a shell of its own" '.jobs.release.defaults.run.shell = "bash -n {0}"' \
   "a step of the release job has a shell or defaults of its own"
+planted "a step between the last look and publishing" \
+  '.jobs.release.steps = .jobs.release.steps[0:-1] + [{"name": "Wait", "run": "sleep 60"}] + .jobs.release.steps[-1:]' \
+  "the release job doesn't look at the tag right before it publishes, as its last step"
 planted "release jobs side by side" 'del(.jobs.release.concurrency)' \
   "two runs of one tag can change its draft at the same time"
 planted "a release job that checks out" '.jobs.release.steps = [.jobs.version.steps[0]] + .jobs.release.steps' \
@@ -368,10 +374,15 @@ args=("$@")
 for ((i = 0; i < $#; i++)); do
   [ "${args[i]}" != --jq ] || filter=${args[i + 1]}
 done
-upload() {
+upload() { # as gh does, it replaces a file only when told to
   mkdir -p "$state/draft"
   for file in "${args[@]}"; do
-    case $file in */assets/*) cp "$file" "$state/draft/" ;; esac
+    case $file in */assets/*) ;; *) continue ;; esac
+    if [ -e "$state/draft/${file##*/}" ] && [[ " ${args[*]} " != *" --clobber "* ]]; then
+      echo "asset under the same name already exists: ${file##*/}" >&2
+      exit 1
+    fi
+    cp "$file" "$state/draft/"
   done
 }
 case "$1 $2" in
@@ -508,14 +519,17 @@ moved_tags() {
     refuses "$1" "a tag with an answer that names no commit" "$when" odd "couldn't read.*re-run this job"
     refuses "$1" "a tag with an answer that isn't JSON" "$when" page "couldn't read.*re-run this job"
   done
-  # With no draft to upload to, the tag is read for its message too.
-  if asked "a tag deleted before its draft is made"; then
-    rm -rf "$github/draft" "$github/published"
-    if release_job "$1" "$older" "tag $older" gone || [ -e "$github/draft" ]; then
-      echo "a tag deleted before its draft is made: the release job goes on"
-    elif ! grep -q "^::error::couldn't read the tag v1.2.3.*published nothing.*Re-run this job" "$work/log"; then
-      echo "a tag deleted before its draft is made: the message doesn't say what to do: $(cat "$work/log")"
-    fi
+  # With no draft to upload to, the tag is read for its message too: first the
+  # tag, then its annotation.
+  if asked "a tag that can't be read for its message"; then
+    for when in gone "lost $older"; do
+      rm -rf "$github/draft" "$github/published"
+      if release_job "$1" "$older" "tag $older" "$when" || [ -e "$github/draft" ]; then
+        echo "a tag that can't be read for its message ($when): the release job goes on"
+      elif ! grep -q "^::error::couldn't read the tag v1.2.3.*published nothing.*Re-run this job" "$work/log"; then
+        echo "a tag that can't be read for its message ($when): the message doesn't say what to do: $(cat "$work/log")"
+      fi
+    done
   fi
   # The older run (always the real workflow, not a planted copy) stopped with its
   # files on the draft. The run of the commit the tag names now puts its own in
@@ -567,6 +581,9 @@ unmoved "no look before publishing" \
   unmoved "an annotated tag taken for its commit" \
     '(.jobs.release.steps[] | select(.name == "The tag still names*")).run |= sub("= tag \]", "= never ]")' \
     "an annotated tag that didn't move: the release job fails"
+  unmoved "an upload that replaces nothing" \
+    '(.jobs.release.steps[] | select(.name == "Upload the assets*")).run |= sub(" --clobber", "")' \
+    "a draft with the older commit's files: the release job fails"
   unmoved "older files left in place" \
     '(.jobs.release.steps[] | select(.name == "Upload the assets*")).run |= sub("--clobber \"\$ASSETS\"/\*", "--clobber \"$ASSETS\"/checksums.txt")' \
     "a draft with the older commit's files: a published file wasn't built from the commit the tag names"

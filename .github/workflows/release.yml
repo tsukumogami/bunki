@@ -538,13 +538,14 @@ jobs:
             echo "No draft release for $TAG; creating one from the tag's message"
             # The tag's message, read through the API: this job checks out
             # nothing. A lightweight tag has no message, and gets empty notes.
-            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG") || {
+            unread() {
               echo "::error::couldn't read the tag $TAG from GitHub, so this run published nothing. Re-run this job: it says what to do if the tag is gone"
               exit 1
             }
+            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG") || unread
             notes=""
             if [ "$(jq -r '.object.type' <<<"$ref")" = tag ]; then
-              notes=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r '.object.sha' <<<"$ref")" --jq '.message')
+              notes=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r '.object.sha' <<<"$ref")" --jq '.message') || unread
             fi
             printf '%s\n' "$notes" > "$RUNNER_TEMP/notes.md"
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "$ASSETS"/*
