@@ -9,9 +9,10 @@ import { MAX_WINDOWS, openFeed, tellInterest, type Shown, type ShownWindow } fro
 // workers the page runs its own.
 
 // ToHub is what a window says. A hello comes first, with the page's
-// credential. Anything it says counts as an answer.
+// credential, and keeps when it already shows entries. Anything it says counts
+// as an answer.
 export type ToHub =
-  | { kind: "hello"; credential: string; shown: Shown }
+  | { kind: "hello"; credential: string; shown: Shown; keeps?: boolean }
   | { kind: "show"; shown: Shown }
   | { kind: "here" }
   | { kind: "bye" };
@@ -63,6 +64,10 @@ export const LOST_SILENT_MS = 15_000;
 // TELL_AGAIN_MS is the wait before an interest that failed is sent again.
 const TELL_AGAIN_MS = 1_000;
 
+// SETTLE_MS is how long the entries of an interest bunki-core took may still
+// come. It sends none when it holds nothing the interest newly covers.
+const SETTLE_MS = 1_000;
+
 // The timer runs at least every TICK_MS. One that's more than JUMP_MS late, or
 // a clock that went back, means that the computer slept, its clock was set, or
 // the browser slows the timers of a hidden page that runs its own hub.
@@ -104,6 +109,10 @@ interface Window {
   // sent is the value of each entry it was last sent; undefined until it's
   // been sent a whole line.
   sent: Map<Key, Entry<Key>> | undefined;
+  // keeps is set while it shows entries it has from another hub, or from
+  // before it was dropped. A whole line would take away those it lacks, so the
+  // window gets its first one when the feed has brought what it shows.
+  keeps: boolean;
 }
 
 // Feed is one try at a feed, from the request on.
@@ -117,11 +126,18 @@ interface Feed {
   // did, or when the feed was asked for.
   spoke: boolean;
   heard: number;
-  // told is the interest it last took, telling is set while one is on its
-  // way, and tellAt is when one that failed may be sent again.
-  told: string;
+  // told is the interest it last took, undefined when one failed, since
+  // bunki-core may have taken that; telling is set while one is on its way,
+  // and tellAt is when one that failed may be sent again.
+  told: string | undefined;
   telling: boolean;
   tellAt: number;
+  // shows are the windows whose entries it has brought, once whole is set.
+  // coming are those of an interest on its way or just taken, whose entries
+  // come in a whole line, and settleAt is when none is waited for any longer.
+  shows: readonly ShownWindow[];
+  coming: readonly ShownWindow[] | undefined;
+  settleAt: number | undefined;
 }
 
 export class Hub {
@@ -161,7 +177,7 @@ export class Hub {
   // join takes in a window, which is sent messages through send, and gives the
   // function that takes what the window says.
   join(send: (message: FromHub) => void): (message: ToHub) => void {
-    const window: Window = { send, shown: undefined, answered: 0, asked: false, silent: false, sent: undefined };
+    const window: Window = { send, shown: undefined, answered: 0, asked: false, silent: false, sent: undefined, keeps: false };
     return (message) => this.said(window, message);
   }
 
@@ -183,9 +199,7 @@ export class Hub {
     }
     if (message.kind === "hello") {
       window.sent = undefined;
-      if (this.windows.size === 0) {
-        this.afresh();
-      }
+      window.keeps = message.keeps === true;
       this.hand(message.credential);
     }
     if (message.kind !== "here") {
@@ -206,20 +220,6 @@ export class Hub {
     }
     this.start();
     this.tell();
-  }
-
-  // afresh has the hub start over for a window that finds it empty. The feed
-  // was told that nothing is shown, so what's held has lost most entries: a
-  // window that comes back from another hub would lose what it shows. It gets
-  // its first line from a feed opened for it.
-  private afresh(): void {
-    this.end();
-    this.entries = undefined;
-    this.retryAt = undefined;
-    this.lostAt = undefined;
-    if (this.state !== "refused") {
-      this.become("connecting");
-    }
   }
 
   // hand takes a window's credential. The one in use stays until it's refused.
@@ -272,6 +272,9 @@ export class Hub {
       told: interest.name,
       telling: false,
       tellAt: 0,
+      shows: interest.windows,
+      coming: undefined,
+      settleAt: undefined,
     };
     this.feed = feed;
     void this.read(feed, interest.windows);
@@ -331,6 +334,9 @@ export class Hub {
       if (next === undefined) {
         return false;
       }
+      if (feed.whole && line.whole === true) {
+        this.settled(feed);
+      }
       feed.whole = true;
       this.entries = next.entries;
       this.seq = line.seq ?? 0;
@@ -346,6 +352,24 @@ export class Hub {
     return true;
   }
 
+  // settled notes that the feed has brought the entries of the interest it was
+  // last told.
+  private settled(feed: Feed): void {
+    feed.shows = feed.coming ?? feed.shows;
+    feed.coming = undefined;
+    feed.settleAt = undefined;
+  }
+
+  // brought says whether the feed has brought what a window shows, or has
+  // nothing more to bring: more windows than bunki-core takes aren't all named.
+  private brought(shown: Shown): boolean {
+    const feed = this.feed;
+    if (feed?.whole !== true) {
+      return false;
+    }
+    return within(shown, feed.shows) || (feed.coming === undefined && feed.told === this.interest().name);
+  }
+
   // update sends a window what its entries have changed by since it was last
   // sent any, whether by a commit or by what it shows. A conversation goes as
   // the feed's own tail when the window holds what that adds to.
@@ -355,6 +379,10 @@ export class Hub {
       return;
     }
     const whole = window.sent === undefined;
+    if (whole && window.keeps && !this.brought(shown)) {
+      return;
+    }
+    window.keeps = false;
     const sent = window.sent ?? new Map<Key, Entry<Key>>();
     window.sent = sent;
     const drop = [...sent.keys()].filter((key) => !this.entries?.has(key) || !this.covers(shown, key));
@@ -452,6 +480,10 @@ export class Hub {
       return;
     }
     feed.telling = true;
+    // What the new interest leaves out is dropped before anyone hears of it.
+    feed.shows = feed.shows.filter((window) => within(window, interest.windows));
+    feed.coming = interest.windows;
+    feed.settleAt = undefined;
     void tellInterest(this.fetchFn, feed.credential, feed.id, interest.windows, feed.controller.signal).then((told) => {
       if (this.feed !== feed) {
         return;
@@ -465,11 +497,15 @@ export class Hub {
           this.refuse(feed);
           return;
         case "failed":
+          feed.told = undefined;
           feed.tellAt = this.clock.now() + TELL_AGAIN_MS;
           return;
         case "taken":
         case "unusable":
           feed.told = interest.name;
+          if (feed.coming !== undefined) {
+            feed.settleAt = this.clock.now() + SETTLE_MS;
+          }
           this.tell();
       }
     });
@@ -518,7 +554,7 @@ export class Hub {
 
   // times are when something may be due.
   private times(): (number | undefined)[] {
-    const times = [this.retryAt, this.lostAt, this.askAt, this.feed && silentAt(this.feed)];
+    const times = [this.retryAt, this.lostAt, this.askAt, this.feed && silentAt(this.feed), this.feed?.settleAt];
     for (const window of this.windows) {
       times.push(window.answered + GONE_MS);
     }
@@ -529,6 +565,12 @@ export class Hub {
   private act(now: number): void {
     if (this.feed !== undefined && silentAt(this.feed) <= now) {
       this.broke();
+    }
+    if (this.feed?.settleAt !== undefined && this.feed.settleAt <= now) {
+      this.settled(this.feed);
+      for (const window of this.windows) {
+        this.update(window);
+      }
     }
     if (this.lostAt !== undefined && this.lostAt <= now) {
       this.lostAt = undefined;
@@ -542,6 +584,7 @@ export class Hub {
         this.windows.delete(window);
         // It's sent nothing more, so it starts over if it's taken back.
         window.sent = undefined;
+        window.keeps = true;
       }
     }
     if (this.askAt !== undefined && this.askAt <= now) {
@@ -575,6 +618,13 @@ export class Hub {
     this.lostAt = undefined;
     this.open();
   }
+}
+
+// within says whether windows show all that one does, as far as bunki-core
+// picks entries by it: its workspace and its open session.
+function within(shown: Shown, windows: readonly Shown[]): boolean {
+  const { workspace, open } = shown;
+  return (workspace === "" || windows.some((w) => w.workspace === workspace)) && (open === undefined || windows.some((w) => w.open === open));
 }
 
 // silence is for how many seconds a window hasn't answered, 0 while it does.

@@ -490,6 +490,34 @@ test("a worker that was only stuck takes its windows back, each once", async (t)
   assert.deepEqual(windows.map(texts), ["i1 i2 i3", "i1 i2 i3"]);
 });
 
+test("windows on two workspaces that change workers keep what they show until the feed has brought it", async (t) => {
+  const { clock, core, runs, open } = browser(t);
+  core.commit({ "session/b": session("b", "/w/b"), "talk/b": talk([item("j0", 0)]) });
+  const first = open();
+  const second = open({ workspace: "/w/b", open: "b" });
+  await clock.pass(6_000);
+  const shows = (): unknown[] => [first.store.get("session/a")?.id, texts(first), second.store.get("session/b")?.id, second.store.get("talk/b")?.items.length];
+  const before = shows();
+  assert.deepEqual(before, ["a", "i0 i1 i2 i3", "b", 1]);
+  const lines = [first.lines.length, second.lines.length];
+
+  // The new worker's feed is opened for one of them, and bunki-core takes the
+  // interest that names the other only later.
+  let take = (): void => {};
+  core.atInterest = () => new Promise((resolve) => (take = resolve));
+  runs[0]?.end();
+  await clock.pass(14_000);
+  assert.equal(core.open, 1);
+  assert.deepEqual(shows(), before, "a window lost what it showed");
+  core.atInterest = undefined;
+  take();
+  await clock.pass(2_000);
+  assert.deepEqual(shows(), before);
+  const wholes = [first, second].map((window, i) => window.lines.slice(lines[i]).filter((line) => line.whole === true).length);
+  assert.ok(wholes.every((n) => n > 0), `whole lines after the change: ${wholes.join(" ")}`);
+  assert.deepEqual([first.said, second.said], [["connecting", "connected"], ["connecting", "connected"]]);
+});
+
 test("a window that comes back to a worker every window had left keeps what it shows until the feed is back", async (t) => {
   const { clock, core, runs, open } = browser(t);
   const window = open();

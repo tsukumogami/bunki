@@ -116,6 +116,9 @@ export class Client {
   private shown: Shown;
   // away is set while the page is gone.
   private away = false;
+  // keeps is set once the window was given entries, which it goes on showing
+  // while it changes hubs.
+  private keeps = false;
 
   // heard is when the hub last spoke, or when the window came to it, and quiet
   // how long it may say nothing. told is the state the window was last told.
@@ -160,7 +163,7 @@ export class Client {
   // hello brings the window to a hub that doesn't know it, or has it start
   // over with one that does. A whole line follows.
   hello(): void {
-    this.link.send({ kind: "hello", credential: this.credential, shown: this.shown });
+    this.link.send({ kind: "hello", credential: this.credential, shown: this.shown, keeps: this.keeps });
   }
 
   // act does what's due.
@@ -291,6 +294,7 @@ export class Client {
         put[key] = view;
       }
     }
+    this.keeps = true;
     this.onLine({ ...line, put, talks: {} });
   }
 

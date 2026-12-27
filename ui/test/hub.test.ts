@@ -387,6 +387,83 @@ test("a window that says goodbye is gone at once, and is there again when its pa
   assert.equal(goes.lines[lines]?.whole, true);
 });
 
+test("a window dropped as silent keeps what it shows when it's taken back, until the feed has brought it", async () => {
+  const { clock, core, open } = start();
+  open(A, "a1");
+  const goes = open(B, "b1");
+  await clock.pass(6_000);
+  const shows = held(goes);
+  goes.crashed = true;
+  await clock.pass(60_000);
+  assert.deepEqual(core.interests.at(-1)?.windows.map((w) => w.open), ["a1"]);
+  const lines = goes.lines.length;
+  goes.crashed = false;
+  core.interestStatus = 500;
+  goes.hears({ kind: "ask" });
+  goes.hears({ kind: "ask" });
+  await clock.pass(10_000);
+  assert.equal(goes.lines.length, lines, "it was given a line without its entries");
+  assert.deepEqual(held(goes), shows);
+  core.interestStatus = undefined;
+  await clock.pass(3_000);
+  assert.equal(goes.lines[lines]?.whole, true);
+  assert.deepEqual(held(goes), shows);
+});
+
+// bunki-core has done what an interest asks before its answer arrives, and the
+// answer can be lost.
+for (const answer of ["late", "lost"]) {
+  test(`a window that leaves and comes back keeps what it shows when the answer to its leaving is ${answer}`, async () => {
+    const { clock, core } = start();
+    let arrive: (() => void) | undefined;
+    let leaves = false;
+    const hub = new Hub(async (path, init) => {
+      const response = await core.fetch(path, init);
+      if (!leaves || init?.method !== "PUT") {
+        return response;
+      }
+      leaves = false;
+      if (answer === "lost") {
+        return Response.json({}, { status: 500 });
+      }
+      await new Promise<void>((resolve) => (arrive = resolve));
+      return response;
+    }, clock);
+    new TestWindow(hub, clock, { workspace: A, open: "a1" });
+    const goes = new TestWindow(hub, clock, { workspace: B, open: "b1" });
+    await clock.pass(6_000);
+    const shows = held(goes);
+    const lines = goes.lines.length;
+    leaves = true;
+    goes.page.dispatchEvent(new Event("pagehide"));
+    await settle();
+    assert.deepEqual(core.interests.at(-1)?.windows.map((w) => w.open), ["a1"]);
+    goes.page.dispatchEvent(new Event("pageshow"));
+    await settle();
+    assert.equal(goes.lines.length, lines, "it was given a line without its entries");
+    arrive?.();
+    await clock.pass(3_000);
+    assert.deepEqual(core.interests.at(-1)?.windows.map((w) => w.open).sort(), ["a1", "b1"]);
+    assert.equal(goes.lines[lines]?.whole, true);
+    assert.deepEqual(held(goes), shows);
+  });
+}
+
+test("a window that shows something nobody knows of gets its line once the interest is taken", async () => {
+  const { clock, core, hub, open } = start();
+  open(A);
+  await settle();
+  const got: FromHub[] = [];
+  const say = hub.join((message) => got.push(message));
+  say({ kind: "hello", credential: "cred", shown: { workspace: "/w/none" }, keeps: true });
+  await settle();
+  const lines = (): number => got.filter((message) => message.kind === "line").length;
+  assert.equal(lines(), 0);
+  await clock.pass(1_500);
+  assert.equal(lines(), 1, "nothing new came, and the window went on waiting");
+  assert.equal(core.open, 1);
+});
+
 test("a refused credential is no lost connection, isn't tried again, and gives way to the next window's", async () => {
   const { clock, core, open } = start();
   const window = open(A);
