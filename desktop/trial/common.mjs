@@ -5,7 +5,7 @@
 // These write to the home folder and start an app, so they run on a hosted
 // runner and nowhere else.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,9 +55,9 @@ export function setUp() {
   const layout = JSON.parse(execFileSync("go", ["run", "./core/tools/fixturedir", join(work, "fixture")], { cwd: repo, encoding: "utf8" }));
   const tools = join(home, ".tsuku", "tools", "current");
   mkdirSync(tools, { recursive: true });
-  // The branch's app runs after the control on the same runner.
-  rmSync(join(tools, "niwa"), { force: true });
-  symlinkSync(join(layout.NiwaDir, "niwa"), join(tools, "niwa"));
+  // The stand-in reads its answers beside its own path, which macOS gives it
+  // as it was called: through a link it would look in this folder instead.
+  writeExec(join(tools, "niwa"), `exec "${join(layout.NiwaDir, "niwa")}" "$@"`);
   writeExec(
     join(tools, "koto"),
     `if [ "$1" = decisions ]; then echo '{"v":1,"items":[],"unread":[],"covered":[]}'; exit 0; fi\necho '{"version":"0.56.0"}'`,
