@@ -586,6 +586,45 @@ for (const { what, path } of [
   });
 }
 
+test("a session opened with the new credential stays open when a read with the old one is refused late", async (t) => {
+  const core = new FakeCore();
+  core.credential = "old";
+  const storage = new SharedStorage("old");
+  let held = 0;
+  let letGo = () => {};
+  const late = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  const slow: Fetch = async (input, init) => {
+    const resp = await core.fetch(input, init);
+    if (resp.status === 403 && new Headers(init?.headers).get("X-Bunki-Credential") === "old" && input === "/api/tasks") {
+      held++;
+      await late;
+    }
+    return resp;
+  };
+  await mounted(
+    t,
+    <Start fetchFn={slow} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} presence={STILL_HERE} />,
+    async (root) => {
+      await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
+      core.credential = "fresh";
+      storage.value = "fresh";
+      await click(button(root, "Refresh"));
+      assert.ok(!openedSession(root), "the page kept the old credential");
+      await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
+      const conversation = elements(root).find((e) => e.localName === "section" && e.hasClass("conversation"));
+      assert.ok(conversation, "no session is open");
+
+      assert.ok(held > 0, "no refusal was held");
+      letGo();
+      await settle();
+      assert.ok(elements(root).includes(conversation), `the open session was closed: ${root.textContent}`);
+      assert.deepEqual(rowNames(root), ["in-ws"]);
+    },
+  );
+});
+
 // The page's look for another window's credential can run once more before React
 // stops it, so a newer one can take the place of the one it just gave the page.
 test("a look that runs late swaps the credential, and a refusal of the one before it doesn't count against the new one", async (t) => {

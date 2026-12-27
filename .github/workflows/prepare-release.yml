@@ -154,7 +154,7 @@ jobs:
       checks: read
       contents: read
       statuses: read
-    uses: tsukumogami/shirabe/.github/workflows/release.yml@60839fa91f4c162ffa4a5e0807bf767744a47f37 # v0.75.0
+    uses: tsukumogami/shirabe/.github/workflows/release.yml@34695d7f10a597cf1ff7aba110147b161ecc81c9 # v0.77.2
     with:
       version: ${{ inputs.version }}
       tag: ${{ inputs.tag }}
@@ -171,6 +171,7 @@ jobs:
       # branches, so one that's broken there holds up a release here.
       required-checks: |
         skeleton
+        page
         ui
         core (ubuntu-latest)
         core (macos-latest)

@@ -561,9 +561,15 @@ func removeRecorded(ctx context.Context, t *testing.T, h *hand) removal {
 	if m == nil {
 		t.Fatal("scripts/check-window-record.sh has no removal_form")
 	}
+	id := regexp.MustCompile(`(?m)^session_form='(.*)'$`).FindSubmatch(script)
+	if id == nil {
+		t.Fatal("scripts/check-window-record.sh has no session_form")
+	}
 	r := h.remove(ctx)
 	if line := r.recorded(h.name); !regexp.MustCompile(string(m[1]) + "$").MatchString(line) {
 		t.Errorf("the release's check doesn't take %q", line)
+	} else if regexp.MustCompile(string(id[1])).MatchString(line) {
+		t.Errorf("the release's check takes %q for one with a session's full id in it", line)
 	}
 	return r
 }

@@ -1,5 +1,5 @@
-// A permission card never takes a click or a key press that was meant for
-// what was there before it. The whole page is rendered into the fake DOM (see
+// A permission card or a question never takes a click or a key press that was
+// meant for what was there before it. The whole page is rendered into the fake DOM (see
 // dom.ts) against a fake core, and Layout below gives its main area a simple
 // block layout, so a click is made at a point, as a person makes it, and
 // lands on whatever the page has there by then.
@@ -14,7 +14,7 @@ import { act, type ComponentProps } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { keepWarnings, type Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
-import type { Card, Item, Need, TaskEntry } from "../src/types";
+import type { Card, Item, Need, Question, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, FakeNode, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -115,7 +115,8 @@ const LEAVES: Record<string, number> = { textarea: 60, button: 30, label: 24 };
 // Layout stacks the main area's blocks, one under the other, in a region
 // scrolled as a browser scrolls it: scrollTop stays between 0 and the end of
 // what the region holds, so a page that gets shorter is scrolled back. A
-// card's two buttons sit side by side. below is the room under a card's buttons,
+// card's two buttons sit side by side, a question's Send answer and Dismiss
+// where Allow once and Deny do. below is the room under a card's buttons,
 // and wrapped how many more lines a card's text takes while the page's fonts
 // aren't there yet, or in a narrower window. noticed is how much taller than
 // one line the "Started" notice is, and aside how far to the right of their
@@ -175,7 +176,7 @@ class Layout {
     if (el.localName === "pre") {
       return 20 * (el.textContent.split("\n").length + this.wrapped);
     }
-    if (el.hasClass("actions")) {
+    if (el.hasClass("actions") || el.hasClass("question-actions")) {
       return 30;
     }
     if (el.parentNode === this.region && el.textContent.startsWith("Started.")) {
@@ -199,7 +200,7 @@ class Layout {
       return outer;
     }
     const siblings = this.blocks(parent);
-    if (parent.hasClass("actions")) {
+    if (parent.hasClass("actions") || parent.hasClass("question-actions")) {
       const left = 108 * siblings.indexOf(el) + this.aside;
       return { top: outer.top, bottom: outer.top + 30, left, right: left + 100 };
     }
@@ -237,7 +238,9 @@ class FakeCore {
   tasks: TaskEntry[] = [];
   items = new Map<string, Item[]>();
   cards = new Map<string, Card>();
-  // answers are the answers the page posted to permission requests.
+  questions = new Map<string, Question>();
+  // answers are the answers the page posted to permission requests and
+  // questions.
   answers: string[] = [];
   workspaces: unknown = {};
   // starts is the session a start gives, listed from then on.
@@ -265,12 +268,14 @@ class FakeCore {
     if (m?.[1] !== undefined) {
       const id = decodeURIComponent(m[1]);
       const card = this.cards.get(id);
+      const question = this.questions.get(id);
       return reply(200, {
         schema: "bunki.conversation/v1",
         task: { id, name: id },
         status: "ok",
         items: this.items.get(id) ?? [],
         ...(card === undefined ? {} : { card }),
+        ...(question === undefined ? {} : { question }),
       });
     }
     return reply(404, {});
@@ -387,6 +392,45 @@ class Page {
   async shifted(by: number): Promise<void> {
     this.layout.region.scrollTop += by;
     await this.send(this.layout.region, ["scroll"], {});
+  }
+
+  // strike presses key with the focus on el, a button, which a browser turns
+  // into a click on it. held is a key held down since before the focus got there.
+  async strike(key: "Enter" | " ", el: FakeElement, held = false): Promise<void> {
+    await act(async () => {
+      for (const type of ["keydown", "click", "keyup"]) {
+        const event = new FakeEvent(type, { timeStamp: this.now, ...(type === "click" ? {} : { key }) });
+        Reflect.set(event, "repeat", held && type === "keydown");
+        el.dispatchEvent(event);
+      }
+    });
+    await settle();
+  }
+
+  // move presses a key that moves the focus from one control to another, or
+  // leaves it where it is, and scrolls by pixels. As in a browser, an arrow key
+  // also clicks the radio it moves to, before the page hears of the scroll. A
+  // key press that's cancelled does none of it. It returns what has the focus.
+  async move(key: string, from: FakeElement, to: FakeElement, by: number, repeat = false): Promise<FakeElement> {
+    const send = async (target: FakeElement, event: FakeEvent) => {
+      await act(async () => {
+        target.dispatchEvent(event);
+      });
+      return !event.defaultPrevented;
+    };
+    const down = new FakeEvent("keydown", { timeStamp: this.now, key });
+    Reflect.set(down, "repeat", repeat);
+    if (!(await send(from, down))) {
+      return from;
+    }
+    this.layout.region.scrollTop += by;
+    if (key.startsWith("Arrow") && to.localName === "input") {
+      Reflect.set(to, "checked", true);
+      await send(to, new FakeEvent("click", { timeStamp: this.now }));
+    }
+    await settle();
+    await this.send(this.layout.region, ["scroll"], {});
+    return to;
   }
 
   // pressThenType presses el and then types " on" in whatever has the focus, as
@@ -1760,6 +1804,517 @@ for (const name of BUTTONS) {
       page.now += AT_ONCE;
       await page.clickAt(page.middle(page.button(name), ACROSS[name]));
       assert.equal(core.answers.length, 1);
+    });
+  });
+}
+
+// question is one with choices options, one line each.
+function question(choices: number): Question {
+  const options = Array.from({ length: choices }, (_, i) => ({ label: `Choice ${i}`, description: "" }));
+  return { id: "q1", raised_at: "2026-11-30T10:05:00Z", questions: [{ header: "", text: "Which one?", multiple: false, options }] };
+}
+
+const ASKS = { mark: "waiting", wait: { kind: "question", card: false } } as const;
+
+// Where the pointer rests across: over Send answer, or over Dismiss. A choice
+// is under both.
+const SIDES = [ACROSS["Allow once"], ACROSS.Deny];
+
+// pickAt clicks at p and, as a browser does for a label whose click nobody
+// cancelled, then clicks the radio in it.
+async function pickAt(page: Page, p: Point): Promise<void> {
+  const label = page.layout.hit(p.x, p.y);
+  // A click the guard drops never gets as far as the document.
+  let cancelled = true;
+  const see = (e: Event) => {
+    cancelled = e.defaultPrevented;
+  };
+  dom.document.addEventListener("click", see as never);
+  await page.clickAt(p);
+  dom.document.removeEventListener("click", see as never);
+  const radio = label.localName === "label" ? elements(label).find((e) => e.localName === "input") : undefined;
+  if (radio !== undefined && !cancelled) {
+    await act(async () => {
+      Reflect.set(radio, "checked", true);
+      radio.dispatchEvent(new FakeEvent("click", { timeStamp: page.now }));
+    });
+  }
+}
+
+// untouched says nothing was sent and nothing is chosen, which would turn Send
+// answer on.
+function untouched(core: FakeCore, page: Page, where: string): void {
+  assert.deepEqual(core.answers.filter((a) => a.startsWith("q1")), [], `${where}: nothing is sent`);
+  assert.equal(page.button("Send answer").hasAttribute("disabled"), true, `${where}: nothing is chosen`);
+}
+
+// A question is taller than a permission card's few lines, so its controls also
+// land where the next messages' links were.
+const MORE_LINKS = range(1, 4, 1).map(
+  (n): Place => ({ name: `the link in message ${n + 1} from the top`, mark: {}, items: 12, scroll: 0, target: (page) => page.find((e) => e.localName === "a")[n] as FakeElement, tries: [] }),
+);
+
+for (const place of [...PLACES, ...MORE_LINKS]) {
+  test(`a question arriving with the pointer on ${place.name}: it ${MEANT}`, async (t) => {
+    for (const x of SIDES) {
+      for (const choices of range(1, 8, 1)) {
+        const core = new FakeCore();
+        core.tasks = [task("alpha", 0, place.mark)];
+        core.items.set("alpha", messages(place.items));
+        await withPage(t, core, async (page) => {
+          await page.select("alpha");
+          await page.scrollTo(place.scroll);
+          const at = page.middle(place.target(page), x);
+          await page.point(at);
+          core.tasks = [task("alpha", 0, ASKS)];
+          core.questions.set("alpha", question(choices));
+          await page.refresh();
+          const where = `a question with ${choices} choices, the pointer at ${x}`;
+          page.now += AT_ONCE;
+          await pickAt(page, at);
+          untouched(core, page, `${where}, clicked at once`);
+          page.now += LATER;
+          await pickAt(page, at);
+          untouched(core, page, `${where}, clicked later without moving the pointer`);
+        });
+      }
+    }
+  });
+}
+
+for (const name of BUTTONS) {
+  test(`a second click on ${name} as the question under the card moves up into its place: the question ${MEANT}`, async (t) => {
+    for (const lines of range(1, 16, 1)) {
+      const core = new FakeCore();
+      core.tasks = [task("alpha", 0, PERMISSION)];
+      core.items.set("alpha", messages(1));
+      core.cards.set("alpha", card("r1", lines));
+      core.questions.set("alpha", question(5));
+      await withPage(t, core, async (page) => {
+        await page.select("alpha");
+        const at = page.middle(page.button(name), ACROSS[name]);
+        core.cards.delete("alpha");
+        await page.clickAt(at);
+        assert.equal(core.answers.length, 1, "the permission request is answered");
+        await page.refresh();
+        assert.equal(page.find((e) => e.hasClass("permission-card")).length, 0, "its card is gone");
+        const where = `the question that was under a card of ${lines} lines`;
+        page.now += AT_ONCE;
+        await pickAt(page, at);
+        untouched(core, page, `${where}, clicked at once`);
+        page.now += LATER;
+        await pickAt(page, at);
+        untouched(core, page, `${where}, clicked later without moving the pointer`);
+      });
+    }
+  });
+}
+
+test("a click or a key press 650 milliseconds after a question arrives or moves does nothing, and a later one answers it", async (t) => {
+  const core = homeCore();
+  await withPage(t, core, async (page) => {
+    await page.select("other");
+    core.questions.set("other", question(2));
+    await page.refresh();
+    const dismiss = () => page.button("Dismiss");
+    const early = async (when: string) => {
+      page.now += 650;
+      await page.clickAt(page.middle(dismiss(), ACROSS.Deny));
+      await page.enter(dismiss());
+      untouched(core, page, when);
+    };
+    await early("just arrived");
+    page.now += LATER;
+    core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
+    core.cards.set("other", card("r1", 3));
+    const before = page.layout.rect(dismiss()).top;
+    await page.refresh();
+    assert.notEqual(page.layout.rect(dismiss()).top, before, "the card above moved it");
+    await early("just moved");
+    page.now += LATER;
+    await pickAt(page, page.middle(page.all((e) => e.localName === "label" && e.textContent === "Choice 1", "Choice 1"), 50));
+    await page.clickAt(page.middle(page.button("Send answer"), ACROSS["Allow once"]));
+    assert.deepEqual(core.answers, ['q1 {"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}']);
+  });
+});
+
+for (const [how, held] of [
+  ["a dropped mouse press", 0],
+  ["a dropped tap that ends once the question has settled", LATER],
+] as const) {
+  for (const name of ["Dismiss", "Choice 0"]) {
+    test(`${how} on a question's ${name} leaves the focus in the message box, so typing on answers nothing`, async (t) => {
+      const core = homeCore();
+      await withPage(t, core, async (page) => {
+        await page.select("other");
+        const box = page.all((e) => e.getAttribute("id") === "message-text", "message text field");
+        Reflect.set(box, "value", "carry");
+        await act(async () => {
+          box.dispatchEvent(new FakeEvent("input"));
+        });
+        core.questions.set("other", question(2));
+        await page.refresh();
+        page.now += AT_ONCE;
+        const pressed = page.all((e) => (e.localName === "button" || e.localName === "label") && e.textContent === name, name);
+        const focused = await page.pressThenType(pressed, box, held, LATER);
+        untouched(core, page, name);
+        assert.ok(focused === box, "the press moved the focus");
+        assert.equal(Reflect.get(page.all((e) => e.getAttribute("id") === "message-text", "message text field"), "value"), "carry on", "a letter was lost");
+      });
+    });
+  }
+}
+
+test("typing in a question's own answer goes on as a permission card arrives above it, and no letter is lost", async (t) => {
+  const core = homeCore();
+  await withPage(t, core, async (page) => {
+    await page.select("other");
+    core.questions.set("other", question(2));
+    await page.refresh();
+    page.now += LATER;
+    const field = page.all((e) => e.localName === "textarea" && e.getAttribute("id") !== "message-text", "own answer");
+    Reflect.set(field, "value", "carry");
+    await act(async () => {
+      field.dispatchEvent(new FakeEvent("input"));
+    });
+    core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
+    core.cards.set("other", card("r1", 3));
+    await page.refresh();
+    page.now += AT_ONCE;
+    const focused = await page.pressThenType(page.button("Dismiss"), field, 0, AT_ONCE);
+    assert.ok(focused === field, "the press moved the focus");
+    assert.deepEqual(core.answers, []);
+    const now = page.all((e) => e.localName === "textarea" && e.getAttribute("id") !== "message-text", "own answer");
+    assert.ok(now === field, "it's still the same field");
+    assert.equal(Reflect.get(now, "value"), "carry on");
+  });
+});
+
+// asked opens a conversation with a question of four choices, long enough to
+// scroll, and gives its radios.
+async function asked(t: TestContext, body: (page: Page, core: FakeCore, radios: FakeElement[]) => Promise<void>): Promise<void> {
+  const core = homeCore();
+  core.items.set("other", messages(40));
+  await withPage(t, core, async (page) => {
+    await page.select("other");
+    core.questions.set("other", question(4));
+    await page.refresh();
+    const radios = elements(page.all((e) => e.hasClass("question-card"), "question"))
+      .filter((e) => e.localName === "input")
+      // The last one is the own answer.
+      .slice(0, 4);
+    assert.equal(radios.length, 4);
+    await body(page, core, radios);
+  });
+}
+
+// sent presses Enter on Send answer and gives the choices that were sent.
+async function sent(page: Page, core: FakeCore): Promise<number[]> {
+  await page.enter(page.button("Send answer"));
+  const answer = core.answers.find((a) => a.startsWith("q1 "));
+  assert.ok(answer !== undefined, "the answer is sent");
+  return (JSON.parse(answer.slice(3)) as { picks: { options: number[] }[] }).picks[0]?.options ?? [];
+}
+
+test("arrow keys that scroll the page keep choosing what they move to, however soon the next one comes", async (t) => {
+  await asked(t, async (page, core, radios) => {
+    page.now += LATER;
+    let at = radios[0] as FakeElement;
+    for (const next of radios.slice(1)) {
+      at = await page.move("ArrowDown", at, next, 40);
+      page.now += 300;
+    }
+    assert.ok(at === radios[3], "three presses move the focus three times");
+    page.now += LATER;
+    assert.deepEqual(await sent(page, core), [3], "what's sent is the choice that has the focus");
+  });
+});
+
+for (const [what, happens] of [
+  ["the question has just come", async () => {}],
+  [
+    "a card above has just moved the question",
+    async (page: Page, core: FakeCore) => {
+      core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
+      core.cards.set("other", card("r1", 3));
+      await page.refresh();
+    },
+  ],
+  ["a scroll that no key in the question made has just moved it", (page: Page) => page.shifted(40)],
+  [
+    "a card above has just moved the question, while the last arrow key's scroll was still fresh",
+    async (page: Page, core: FakeCore, radios: FakeElement[]) => {
+      await page.move("ArrowDown", radios[0] as FakeElement, radios[1] as FakeElement, 40);
+      core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
+      core.cards.set("other", card("r1", 3));
+      await page.refresh(100);
+    },
+  ],
+] as [string, (page: Page, core: FakeCore, radios: FakeElement[]) => Promise<void>][]) {
+  test(`an arrow key pressed as ${what} moves neither the focus nor the choice`, async (t) => {
+    await asked(t, async (page, core, radios) => {
+      const [, second, third] = radios as [FakeElement, FakeElement, FakeElement, FakeElement];
+      const arrives = what === "the question has just come";
+      if (!arrives) {
+        page.now += LATER;
+        await page.move("ArrowDown", radios[0] as FakeElement, second, 0);
+        page.now += LATER;
+      }
+      await happens(page, core, radios);
+      for (const later of [AT_ONCE, 600]) {
+        page.now += later;
+        assert.ok((await page.move("ArrowDown", second, third, 40)) === second, `the focus stays, ${later} milliseconds on`);
+      }
+      if (!arrives) {
+        page.now += LATER;
+        assert.deepEqual(await sent(page, core), [1], "the choice stays");
+        return;
+      }
+      page.now += LATER;
+      assert.ok((await page.move("ArrowDown", second, third, 40)) === third, "a later press moves it");
+      page.now += LATER;
+      assert.deepEqual(await sent(page, core), [2]);
+    });
+  });
+}
+
+test("an arrow key held down moves the focus and the choice once, together", async (t) => {
+  await asked(t, async (page, core, radios) => {
+    page.now += LATER;
+    let at = await page.move("ArrowDown", radios[0] as FakeElement, radios[1] as FakeElement, 0);
+    for (const next of radios.slice(2)) {
+      page.now += 40;
+      at = await page.move("ArrowDown", at, next, 0, true);
+    }
+    assert.ok(at === radios[1], "the focus");
+    page.now += LATER;
+    assert.deepEqual(await sent(page, core), [1], "the choice");
+  });
+});
+
+test("a click after an arrow key's scroll still waits for the question to settle", async (t) => {
+  await asked(t, async (page, core, radios) => {
+    page.now += LATER;
+    await page.move("ArrowDown", radios[0] as FakeElement, radios[1] as FakeElement, 40);
+    page.now += 300;
+    const at = page.middle(page.button("Dismiss"), ACROSS.Deny);
+    await page.clickAt(at);
+    assert.deepEqual(core.answers, [], "300 milliseconds after the scroll");
+    page.now += LATER;
+    await page.clickAt(at);
+    assert.equal(core.answers.length, 1);
+  });
+});
+
+for (const key of ["Enter", " "] as const) {
+  test(`${key === " " ? "Space" : key} on Send answer soon after an arrow key's scroll does nothing, and a later Enter sends`, async (t) => {
+    await asked(t, async (page, core, radios) => {
+      page.now += LATER;
+      await page.move("ArrowDown", radios[0] as FakeElement, radios[1] as FakeElement, 40);
+      page.now += 300;
+      await page.strike(key, page.button("Send answer"));
+      assert.deepEqual(core.answers, [], "300 milliseconds after the scroll");
+      page.now += LATER;
+      assert.deepEqual(await sent(page, core), [1]);
+    });
+  });
+}
+
+for (const [when, wait] of [
+  ["a settled question", LATER],
+  ["a question that has just come", 400],
+] as const) {
+  test(`a click or a key press soon after Tab scrolled ${when} does nothing, though the wheel turned just before the Tab`, async (t) => {
+    for (const press of ["click", "Enter", " "] as const) {
+      await asked(t, async (page, core) => {
+        page.now += wait;
+        await page.scrollTo(20);
+        page.now += 100;
+        const to = page.button("Dismiss");
+        await page.move("Tab", page.button("Send answer"), to, 40);
+        const answer = () => (press === "click" ? page.clickAt(page.middle(to, ACROSS.Deny)) : page.strike(press, to));
+        page.now += 300;
+        await answer();
+        assert.deepEqual(core.answers, [], `${press}, 300 milliseconds after the scroll`);
+        page.now += LATER;
+        await answer();
+        assert.equal(core.answers.length, 1, `${press}, later`);
+      });
+    }
+  });
+}
+
+// A key that scrolls the page makes a permission card settle again, wherever
+// the focus is, so a Space meant to scroll on allows nothing.
+for (const name of BUTTONS) {
+  const other = name === "Deny" ? "Allow once" : "Deny";
+
+  const withSettled = async (t: TestContext, body: (page: Page, core: FakeCore) => Promise<void>) => {
+    const core = homeCore();
+    core.items.set("asks", messages(40));
+    core.cards.set("asks", card("r1", 3));
+    await withPage(t, core, async (page) => {
+      await page.select("asks");
+      page.now += LATER;
+      await body(page, core);
+    });
+  };
+
+  for (const key of ["PageDown", "ArrowDown", "Tab"]) {
+    const scrolls = (page: Page) => page.move(key, page.button(key === "Tab" ? other : name), page.button(name), 40);
+
+    test(`${key} scrolls a settled permission card, then Enter and Space on ${name}: the card ${MEANT}, and answers a later one`, async (t) => {
+      await withSettled(t, async (page, core) => {
+        await scrolls(page);
+        for (const press of ["Enter", " "] as const) {
+          page.now += 300;
+          await page.strike(press, page.button(name));
+          assert.deepEqual(core.answers, [], `"${press}" within 700 milliseconds`);
+        }
+        page.now += LATER;
+        await page.strike("Enter", page.button(name));
+        assert.equal(core.answers.length, 1);
+      });
+    });
+
+    test(`${key} scrolls a permission card as another request or a longer text comes, then Enter and Space on ${name}: the card ${MEANT}`, async (t) => {
+      for (const next of [card("r2", 5), card("r1", 5)]) {
+        await withSettled(t, async (page, core) => {
+          await scrolls(page);
+          core.cards.set("asks", next);
+          await page.refresh(500);
+          // The scroll's own wait is over by the first of these.
+          for (const press of ["Enter", " "] as const) {
+            page.now += 300;
+            await page.strike(press, page.button(name));
+            assert.deepEqual(core.answers, [], `"${press}" within 700 milliseconds of ${next.id}`);
+          }
+        });
+      }
+    });
+  }
+
+  test(`Enter or Space held down since before the focus came to ${name} on a permission card answers nothing`, async (t) => {
+    for (const press of ["Enter", " "] as const) {
+      await withSettled(t, async (page, core) => {
+        for (let i = 0; i < 30; i++) {
+          page.now += 40;
+          await page.strike(press, page.button(name), true);
+        }
+        assert.deepEqual(core.answers, [], `"${press}"`);
+      });
+    }
+  });
+}
+
+test("the room left above a question goes once it's answered and gone", async (t) => {
+  const core = homeCore();
+  await withPage(t, core, async (page) => {
+    await page.select("other");
+    core.questions.set("other", question(2));
+    await page.refresh();
+    page.now += LATER;
+    await page.clickAt(page.middle(page.button("Dismiss"), ACROSS.Deny));
+    assert.equal(core.answers.length, 1);
+    core.questions.delete("other");
+    await page.refresh();
+    const left = page.all((e) => e.hasClass("question-done"), "sentence that's left");
+    assert.ok(left.parentNode instanceof FakeElement && left.parentNode.hasClass("question-over"));
+  });
+});
+
+test("a conversation keeps the item being read, not the message box, until a question or a card shows", async (t) => {
+  const core = homeCore();
+  core.items.set("alpha", messages(12));
+  core.tasks = [task("alpha", 0)];
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    await page.scrollTo(60);
+    const read = () => page.layout.rect(page.all((e) => e.getAttribute("data-item") === "m11", "item")).top;
+    const before = read();
+    core.items.set("alpha", messages(13));
+    await page.refresh();
+    assert.equal(read(), before);
+  });
+});
+
+for (const name of ["Send answer", "Dismiss"] as const) {
+  test(`the wheel, then a key that scrolls, on a question or not, with the wheel coasting on or not: ${name} takes no click, Enter or Space for 700 ms, and then does`, async (t) => {
+    // The first two, since the permission card tries them all on the same guard.
+    for (const [key, by] of SCROLLING_KEYS.slice(0, 2)) {
+      for (const onCard of [true, false]) {
+        for (const coasting of [true, false]) {
+          for (const how of ["click", "Enter", " "]) {
+            await asked(t, async (page, core, radios) => {
+              page.now += LATER;
+              await page.scrollTo(200);
+              page.now += LATER;
+              await pickAt(page, page.middle(radios[1]?.parentNode as FakeElement, 50));
+              const answer = async () => {
+                const el = page.button(name);
+                if (how === "click") {
+                  await page.clickAt(page.middle(el, name === "Dismiss" ? ACROSS.Deny : ACROSS["Allow once"]));
+                } else {
+                  await page.type(el, how);
+                }
+              };
+              const what = `${key} pressed on ${onCard ? "the question" : "the page"}${coasting ? " as the wheel coasts on" : ""}, then ${how === " " ? "Space" : how}`;
+              await page.scrollTo(210);
+              page.now += 150;
+              await page.keydown(onCard ? page.button(name) : dom.document.body, key);
+              page.now += 8;
+              if (coasting) {
+                await page.coast();
+              }
+              page.now += 8;
+              await page.shifted(by);
+              for (const wait of [300, 399]) {
+                page.now += wait;
+                await answer();
+                assert.deepEqual(core.answers, [], what);
+              }
+              page.now += 1;
+              await answer();
+              assert.equal(core.answers.length, 1, `${what}, 700 ms on`);
+            });
+          }
+        }
+      }
+    }
+  });
+}
+
+for (const name of ["Send answer", "Dismiss"] as const) {
+  test(`a question moved with no change to the page's elements, in mid-press or not: ${name} takes neither that press nor one within 700 ms, and then does`, async (t) => {
+    withFocus(t);
+    await asked(t, async (page, core, radios) => {
+      // A window that's resized wraps the text of the permission card above.
+      core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
+      core.cards.set("other", card("r1", 3));
+      await page.refresh();
+      await page.scrollTo(250);
+      page.now += LATER;
+      await pickAt(page, page.middle(radios[1]?.parentNode as FakeElement, 50));
+      const at = () => page.middle(page.button(name), name === "Dismiss" ? ACROSS.Deny : ACROSS["Allow once"]);
+      page.now += LATER;
+      const field = page.all((e) => e.getAttribute("id") === "message-text", "message text field");
+      dom.document.activeElement = field;
+      const before = page.layout.rect(page.button(name)).top;
+      const on = await page.down(at());
+      assert.equal(on, page.button(name));
+      await page.resize(1);
+      assert.notEqual(page.layout.rect(on).top, before, "the resize moved it");
+      page.now += LATER;
+      await page.up(on);
+      assert.ok(dom.document.activeElement === field, "the focus goes back to the message box");
+      assert.deepEqual(core.answers, [], "moved in mid-press");
+      await page.resize(2);
+      page.now += 699;
+      await page.clickAt(at());
+      assert.deepEqual(core.answers, [], "699 ms after the resize");
+      page.now += 1;
+      await page.clickAt(at());
+      assert.equal(core.answers.length, 1, "700 ms after it");
     });
   });
 }
