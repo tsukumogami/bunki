@@ -1,3 +1,4 @@
+import "./planted-page-that-does-not-build";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { storedCredentials, takeCode } from "./api";
