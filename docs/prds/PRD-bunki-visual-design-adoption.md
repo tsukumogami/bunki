@@ -313,11 +313,12 @@ window. Four more terms:
   listed sessions showing the Working mark and M is the band's count;
   under the heading "Waiting on you", the same sessions as the band, each
   with its mark and word, name, workspace name and age, each selecting its
-  session; the line "Nothing is waiting on you." when there are none; and
-  a "New session" button with the line "or pick a session on the left to
-  read its conversation". With no sessions listed at all it says "No
-  sessions yet." in place of the counts. On the home view only the Your
-  turn marks are gold.
+  session; when there are none, the line "Nothing in this workspace is
+  waiting on you on this computer.", or "Nothing on this computer is waiting
+  on you." on a page with no window workspace; and a "New session" button with
+  the line "or pick a session on the left to read its conversation". With no
+  sessions listed at all it says "No sessions yet." in place of the counts.
+  On the home view only the Your turn marks are gold.
 - **R23. Three ways home.** Pressing Esc, clicking the selected session's
   row again, or clicking the wordmark clears the selection and shows the
   home view. While focus is in an `input`, a `textarea` or a `select`, Esc
@@ -520,8 +521,8 @@ Home and the new-session form:
   one entry per band session and the "New session" button with its line.
   Clicking an entry selects the session.
 - [ ] AC34 (R22). With sessions listed and none at its turn, the home view
-  shows "Nothing is waiting on you."; with no sessions listed, it shows
-  "No sessions yet.".
+  shows "Nothing in this workspace is waiting on you on this computer."; with
+  no sessions listed, it shows "No sessions yet.".
 - [ ] AC35 (R23). With a session selected, each of pressing Esc, clicking
   the selected row and clicking the wordmark shows the home view with no
   row selected. Pressing Esc with focus in the message box leaves the

@@ -1,20 +1,25 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
@@ -240,9 +245,12 @@ func TestConversationFixtures(t *testing.T) {
 // which holds only the record's last items, and the whole record from its
 // start, which is the most a read can ask for: a poll reads from the
 // latest window's start, and an Earlier read from its window's start
-// back. The race detector slows reading several times over, so under
-// it the timing is skipped; the CI step that runs this test runs without
-// it.
+// back. Every request runs the same stand-in niwa, started once before the
+// timing: a program's first start took 80 ms on one Mac, which would count
+// as reading time (#340). Each request still gets a handler of its own,
+// since a handler keeps what it has read of a window asked for by its
+// start. The race detector slows reading several times over, so under it
+// the timing is skipped; the CI step that runs this test runs without it.
 func TestConversationSpeed(t *testing.T) {
 	if raceDetector {
 		t.Skip("timed only without the race detector")
@@ -250,12 +258,15 @@ func TestConversationSpeed(t *testing.T) {
 	e := newConvEnv(t)
 	record, turns := bigRecord(t, 20<<20)
 	e.writeRecord(t, record)
-	fake := buildFake(t)
+	niwa := niwaDir(t, buildFake(t), sessionListing(t, e), nil, 0)
+	// Not a spare read: without it the first timed run also pays for the
+	// stand-in's first start.
+	fetchConversationFrom(t, niwa, e, "", time.Minute)
 
 	timed := func(query string, check func(pagedata.Conversation)) time.Duration {
 		var runs []time.Duration
 		for range 5 {
-			doc, _, took := fetchConversationQuery(t, fake, e, query, time.Minute)
+			doc, _, took := fetchConversationFrom(t, niwa, e, query, time.Minute)
 			runs = append(runs, took)
 			check(doc)
 		}
@@ -301,7 +312,8 @@ func conversation(t *testing.T, fake string, e convEnv) pagedata.Conversation {
 
 // fetchConversation serves GET /api/tasks/<id>/conversation with the real
 // sources, a fake niwa listing e's session and e's harness home, and checks
-// the response against the committed schema. The request runs on its own
+// the response against the committed schema and the watch loop's own read of
+// the conversation (sameInStore). The request runs on its own
 // goroutine, so a read that blocks fails the test after limit instead of
 // hanging it. It returns the document, the body and how long the request
 // took.
@@ -314,8 +326,16 @@ func fetchConversation(t *testing.T, fake string, e convEnv, limit time.Duration
 // "from=0", on the request.
 func fetchConversationQuery(t *testing.T, fake string, e convEnv, query string, limit time.Duration) (pagedata.Conversation, []byte, time.Duration) {
 	t.Helper()
+	return fetchConversationFrom(t, niwaDir(t, fake, sessionListing(t, e), nil, 0), e, query, limit)
+}
+
+// fetchConversationFrom is fetchConversationQuery with the stand-in niwa
+// already in the directory niwa, so several requests can run the same one.
+func fetchConversationFrom(t *testing.T, niwa string, e convEnv, query string, limit time.Duration) (pagedata.Conversation, []byte, time.Duration) {
+	t.Helper()
 	t.Setenv("CLAUDE_CONFIG_DIR", e.home)
-	h, cred := testHandler(t, niwaDir(t, fake, sessionListing(t, e), nil, 0), nil)
+	srv, cred := handlerServer(t, niwa, nil)
+	h := srv.Handler()
 	path := "/api/tasks/" + convTaskID + "/conversation"
 	if query != "" {
 		path += "?" + query
@@ -346,7 +366,89 @@ func fetchConversationQuery(t *testing.T, fake string, e convEnv, query string, 
 	if err := json.Unmarshal(body, &doc); err != nil {
 		t.Fatal(err)
 	}
+	stop := runWatch(srv)
+	defer stop()
+	sameInStore(t, srv, h, cred, doc)
 	return doc, body, took
+}
+
+// runWatch runs srv's watch loop until the returned function is called.
+func runWatch(srv *api.Server) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		srv.Watch(ctx)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
+// sameInStore opens the session of doc, which the conversation route answered,
+// in srv's watch loop, and checks that the store's entry has what the route
+// gives. A window asks for doc's start: the entry starts there, or where the
+// latest window does when that's earlier, and the route is asked for the same.
+func sameInStore(t *testing.T, srv *api.Server, h http.Handler, cred string, doc pagedata.Conversation) {
+	t.Helper()
+	var talk store.Talk
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
+			v, there := srv.Store().Get(store.TalkKey(convTaskID))
+			if talk, _ = v.(store.Talk); there && ok() {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("waited a minute for %s", what)
+			}
+		}
+	}
+	window := store.Window{Open: convTaskID}
+	srv.Show(store.Interest{Windows: []store.Window{window}})
+	defer srv.Show(store.Interest{})
+	until("the conversation's entry", func() bool { return true })
+	if talk.Status != doc.Status || talk.Error != doc.Error {
+		t.Fatalf("the store's entry says %q, %q and the route %q, %q", talk.Status, talk.Error, doc.Status, doc.Error)
+	}
+	if doc.Status != pagedata.StatusOK {
+		return
+	}
+	at, err := strconv.ParseInt(doc.Start, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at < *talk.Start {
+		window.Start, window.Record = &at, talk.Record
+		srv.Show(store.Interest{Windows: []store.Window{window}})
+		until("the earlier start", func() bool { return *talk.Start == at })
+	}
+
+	req := httptest.NewRequest("GET", fmt.Sprintf("http://%s/api/tasks/%s/conversation?from=%d", fixtureAddr, convTaskID, *talk.Start), nil)
+	req.Header.Set(guard.CredentialHeader, cred)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var want pagedata.Conversation
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &want) != nil {
+		t.Fatalf("GET conversation = %d: %s", rec.Code, rec.Body.String())
+	}
+	got := make([]pagedata.Item, len(talk.Items))
+	last := *talk.Start
+	for i, it := range talk.Items {
+		got[i] = it.Item
+		switch line := it.Kind == pagedata.KindPermission; {
+		case line != (it.At == nil):
+			t.Fatalf("the store has the item %s of kind %s at %v", it.ID, it.Kind, it.At)
+		case !line && *it.At < last:
+			t.Fatalf("the store has the item %s at %d, after one at %d", it.ID, *it.At, last)
+		case !line:
+			last = *it.At
+		}
+	}
+	if a, b := string(mustJSON(t, got)), string(mustJSON(t, want.Items)); a != b || talk.Earlier != want.Earlier {
+		t.Fatalf("the store has the items\n  %s\nand the route\n  %s", a, b)
+	}
 }
 
 // sessionListing prints what `niwa sessions --json` prints for e's one

@@ -711,6 +711,9 @@ func TestARefusalJoinsTheReturnedMessage(t *testing.T) {
 	}{
 		"after another refusal":   {niwarun.Answer{Outcome: niwarun.Refused, Reason: "unknown-target", Detail: "gone"}, "launch-config", "why"},
 		"after an unreadable one": {niwarun.Answer{Outcome: niwarun.Unreadable}, ReasonUnreadable, ""},
+		"after copy-left":         {niwarun.Answer{Outcome: niwarun.Refused, Reason: "copy-left", Detail: "copy"}, "copy-left", "copy"},
+		"after copy-started":      {niwarun.Answer{Outcome: niwarun.Refused, Reason: "copy-started", Detail: "copy"}, "copy-started", "copy"},
+		"after copy-kept":         {niwarun.Answer{Outcome: niwarun.Refused, Reason: "copy-kept", Detail: "copy"}, "copy-kept", "copy"},
 	} {
 		d, _ := openDir(t)
 		s := newStore(t, d, &clock{})

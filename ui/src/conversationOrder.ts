@@ -97,7 +97,7 @@ function boxTop(scroller: Element): number | null {
 // browser picks its anchor by layout rules the tests can't run without a
 // layout engine, and would move the view a second time after this does.
 //
-// carded says a permission card or a hand-off notice shows. It sits between
+// carded says a permission card, a question or a hand-off notice shows. It sits between
 // the message box and the items, so as one arrives, changes or leaves only
 // one of the two can stay put. That's the message box while it's in view:
 // the person may be typing there, or about to press something in it, and a

@@ -19,10 +19,14 @@ never a permission request, and never shows as a `card`. `permreq.Table`
 that draws questions has the session's conversation open: a `GET
 /api/tasks/{id}/conversation` with `?from=` and `questions=1`
 (`drawsQuestions` in `core/internal/api/api.go`) in the last 15 seconds
-(`ViewedFor`; the home view reads without `from`, and a page with no
-question card leaves `questions=1` out, so neither holds one). It shows as the conversation document's `question`, beside the
-hand-off notice, and a newer question of the session takes an older one's
-place. `POST /api/tasks/{id}/requests/{request}` with
+(`ViewedFor`; the page adds `questions=1` to every read with `from`, and the
+home view reads without `from` and draws no question, so it holds none; the
+page's first read of a conversation has no `from` either, so a question raised
+before the page's next read goes to the session's terminal). It
+shows as the conversation document's `question`, beside the hand-off notice,
+which the page leaves out while it can answer the question itself, and a newer
+question of the session takes an older one's place. The page draws it as the
+[question card](ui-views.md#the-question-card). `POST /api/tasks/{id}/requests/{request}` with
 `{"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}` answers it
 (409 `not_chosen` when the picks aren't an answer, 400 for a typed text past
 2,000 characters or a pick that names no `question`), and the hook then prints an allow whose `updatedInput` is
@@ -129,7 +133,11 @@ digest shows the client held the whole text, which the conversation
 document carries, not that a person read it: it stops a page bug or a
 client that sends the shortened text, not a client written to get past it. The
 `allowed` or `denied` line is recorded only once that write succeeds, so a
-failed one records nothing and leaves the request standing in the session.
+failed one records nothing. bunki-core can't tell then whether the request
+still stands in the session or was answered there first, and a request refused
+as `ended` can become answerable again without the page being told, so neither
+of the page's sentences for them says which (`NOT_DELIVERED` and `ENDED` in
+`ui/src/PermissionCard.tsx`, and the notice's in `ui/src/HandOffNotice.tsx`).
 
 ## How a request ends
 
@@ -249,10 +257,14 @@ it, closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
 `outcome` `allowed`, `denied`, `declined`, `ended_in_session` or, for a question,
 `answered`, and time; three more outcomes, `refused` with a `reason`,
-`withdrawn` and `dismissed`, are for the sessions bunki runs itself, [below](core-own-sessions.md#permission-requests-and-questions)), placed
+`withdrawn` and `dismissed`, are for the sessions bunki runs itself, [below](core-own-sessions.md#permission-requests-and-questions)).
+`permissionLine` in `ui/src/Conversation.tsx` has the words for each outcome and
+reason. One added in `pagedata` needs words there and a row in `LINES` in
+`ui/test/endedlines.test.tsx`, which fails until it has one; an outcome also joins
+`PermissionOutcome` in `ui/src/types.ts`. The line is placed
 right after the call it was for, which splits the call's burst in two there
 when more calls follow
-(`placeLines` in `core/internal/api/requests.go`). The harness gives the hook no
+(`placeLines` in `core/internal/conversation`). The harness gives the hook no
 call id, so the call is the one of the request's tool and whole input
 (`transcript.InputDigest`) that was made and had no result yet when the request
 was raised. When none or several fit, when an open call can't be compared (a

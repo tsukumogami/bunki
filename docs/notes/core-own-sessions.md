@@ -15,9 +15,9 @@ which bunki picks new for each start, in the manager's methods and its log's
 file name (`SessionID.Valid` first). A start checks the tools and niwa's
 admission, then calls Prepare, logs `prepared`, calls Register and
 ComposeLaunch (`manager.register`, the one place that knows that order), and
-logs `registered`. The `prepared` line holds the folder and the first message:
-it comes before Register so that a crash can't leave a session niwa holds and
-bunki doesn't know, and niwa keeps the first message nowhere. Every start, a
+logs `registered`. The `prepared` line holds the workspace, the instance's folder
+and the first message: it comes before Register so that a crash can't leave a session niwa
+holds and bunki doesn't know, and niwa keeps the first message nowhere. Every start, a
 resume's too, then goes through `manager.run`: log `starting`, start the
 process, log `started` (or `resumed`) with its process id and start time, wait
 for the library's `ConfirmHooks` (up to 30 seconds), and only then send the
@@ -45,11 +45,13 @@ holds no later message, environment, argument, error text or anything a request
 asked for. A log has no size limit and is never shortened: an open reads it line
 by line (`Dir.ReadLines`) and keeps the newest 200 `request` lines, so the
 memory it takes doesn't grow with the log, though the file and the time an open
-takes do. A line may be 1 MiB (`maxLine`); a
+takes do ("How long an open takes", below). A line may be 1 MiB (`maxLine`); a
 longer one isn't written, so a start whose first message needs one is refused
-before niwa registers the session. The requests are held by `permreq.Hosted` (`Config.Requests`), under
-the session's dispatch id: the manager gives each process its `Answerer`, hands
-the `request` lines back with `Restore` at open, and calls `Forget` at a dismiss.
+before niwa registers the session. "A damaged log", below, says what an open
+makes of a line it can't read. The requests are held by `permreq.Hosted` (`Config.Requests`), under
+the session's dispatch id: the manager names its workspace with `Restore` as soon as
+niwa has it registered, hands the `request` lines back with it at open, gives
+each process its `Answerer`, and calls `Forget` at a dismiss.
 An interrupt, a stop, an end and a quit call `Refuse` before they touch the
 process, since one that has gone can't be told why; a stop and an end share one
 reason. A quit waits at most 100 milliseconds (`quitRefuses`) for that before it
@@ -66,11 +68,11 @@ log names ended, then reads removed until it's dismissed, which deletes the log
 (a log that stops at `starting` or can't be read names no process, so one may
 still live), but for one whose log stops at `prepared`, which niwa never held
 and which is dropped; a hold with no log reads stopped, and says bunki has no
-log for it; a log that can't be read, or has a line longer than bunki writes,
-reads stopped and says so, and can't be ended; an ended one reads finished. A library that can't list
+log for it; a log that can't be read at all, as when bunki may not open it, reads
+stopped and says so, and can't be ended; an ended one reads finished. A library that can't list
 holds refuses `OwnHolds` as `holds-not-listed`: the logs alone then say what
-there is, nothing new is taken for removed, so only a session whose log already
-says `removed` can be dismissed, and the process a log names is ended before a
+there is, nothing new is taken for removed, so only a session whose log ends with
+`removed` can be dismissed, and the process a log names is ended before a
 resume, which is refused when that can't be confirmed or when the log stops at
 `starting` with no process id. niwa composes a resume while a process lives, so
 this check is all that keeps two off one conversation. Every 4 seconds the
@@ -78,6 +80,110 @@ manager reads the holds again, and a session whose hold is gone has its process
 ended before it reads removed, within ten seconds. Its tests start no process
 (`TestKilledAfterEachStep` ends a manager after each step of a start and opens
 another, with holds listed and not).
+
+## A line after `removed`
+
+niwa can list a hold again after bunki logged its session as `removed`, and the
+session then goes on. Where niwa lists holds, an open goes by them, whatever the
+log says of a removal. Where it lists none, the log decides: a session reads
+removed only when `removed` is the last line of its log. Any line after it takes
+it back, whatever it says, and so does one that can't be read or was cut short.
+The session then reads as the rest of its log has it, and a dismiss is refused.
+
+That rests on `recordLocked`, which writes nothing more to the log of a session
+that reads removed, not even a request that ends late, so a later line can only
+come from a bunki that found the hold again
+(`TestARemovedSessionsLogTakesNoLine`). A session whose hold came back and that
+got no line since still reads removed where niwa lists none, and can be dismissed:
+its log is the same as that of a session that's really gone.
+
+## A damaged log
+
+bunki never repairs or rewrites a log. An open skips a line it can't read and
+keeps the rest: one longer than `maxLine`, which `Dir.ReadLines` reads past
+without holding it, one that isn't JSON, and one of no event bunki writes. An
+older bunki therefore calls a log damaged when a newer one added an event it
+doesn't know, rather than pass over a line that may have moved the session. The
+count is `replayed.skipped`, and for a log with any the manager writes one line to
+bunki-core's own log (`Config.Log`) at each open, with the session and the count.
+Never add any of the line's text to it: a log holds the first message.
+
+Any skipped line may have been the one that moved the session, so from there on
+the log is `damaged`, until a later line settles where the session stands by
+itself: a process starting, a stop that left none, or `ended`. A line skipped
+after `ended` changes nothing. `removed` settles nothing: niwa can list the hold
+again, and the session then goes on from where it stood. A damaged session reads
+stopped, with `WhyDamaged` as its reason, or `WhyUnconfirmed` while a process the
+log or niwa names can't be confirmed gone, and never "app ended" or finished on
+the word of the lines that are left. The open logs no `stopped` line for it, since
+the next open would take that line's word. While the first message may not have
+gone, a skipped line also makes it unsure, so no resume sends it twice.
+
+A damaged session can be ended, and its `ended` line settles the log. It can be
+resumed where niwa lists holds and names no live process. Where niwa lists none, a
+resume is refused, since a process only the lost line named could still be on the
+conversation. An end is allowed there, or such a session would stay for good. When
+the log lost the folder's line and no hold names the folder either, an end goes
+without the instance's lock, damaged or since settled, and a resume is refused. A
+process the log does name must still be gone first. Once its hold is gone the
+session reads removed, and a dismiss deletes the log; an open never deletes a log
+with a skipped line.
+
+A last line with no newline is what a crash leaves, and isn't damage unless it's
+over-long. It's passed over and not counted: niwa, a process and the first message
+each wait for a line of their own (`prepared`, `starting`, `sending`), so the
+lines before it allow for whatever had happened by then. That trusts the cut to be
+a crash's: if something else cuts a `sending` line that had been written whole,
+the next resume sends the first message again. The next line written ends it, and
+later opens then count it as any other line they can't read. That next line is
+mostly a `starting`, or a `stopped` that left no process, which settles the log.
+Since the cut line can no longer be told from other damage, a first message that
+hadn't gone reads unsure from then on, and a session whose process wasn't known to
+be gone at that first open reads damaged. Where niwa lists no holds, that one can
+be ended but not resumed. What an open does when that line is the log's
+only one is next.
+
+A log with no newline at all is read by what it holds, since niwa is asked for a
+session only once its first line and that line's newline are written:
+
+- Nothing, or what can be the start of a first line cut short: an unfinished object
+  with nothing but a time before its event, which is `prepared` as far as it goes
+  (`startsFirstLine`). An open deletes the log.
+- A `prepared` line that lacks only its newline. It's read as if it had one, since
+  it may have lost it after niwa was asked. The next line written starts on a line
+  of its own.
+- Anything else has lost its line breaks. The log is kept and counts as one skipped
+  line, and its session is a damaged one.
+
+Each time an open deletes a log, bunki-core's own log says so with the session's
+name and none of the log's text (`dropLog`). That covers the first of these three,
+and, where niwa lists holds and has none for it, a log that stops at `prepared`.
+
+## How long an open takes
+
+Logs are read one after another, about 4 to 5 ms for each MB. Measured on made-up
+logs, their sizes a guess at real use: the first two sets stand for usual use, the
+others for far more. The files were already in the system's cache, so a first open
+after a reboot takes longer (Apple M6, 3 cores, other work running, the median of
+7 opens):
+
+| Logs | Lines in each | In all | Open |
+|------|---------------|--------|------|
+| 20 | 300 | 0.9 MB | 6 ms |
+| 20, first open after a crash | 300 | 0.9 MB | 266 ms |
+| 200 | 2,000 | 56 MB | 406 ms |
+| 200 | 20,000 | 557 MB | 2.6 s |
+
+Only 5 ms of the open after a crash was reading. The rest is most likely the
+synced `stopped` line each session gets, which was not timed by itself; it's
+written once, grows with the number of sessions and not with their logs. Logs stay small because they get
+lines for starts, stops, what a person does and requests that ended, not for what
+a session prints. So nothing is built to make an open faster. Look again when a
+real set of logs takes more than half a second to open, other than right after a
+crash. The first choice then is to read a few at once: on the 56 MB set, reading
+alone took 230 ms one after another and 94 ms three at a time, and no log is
+rewritten. Shortening logs, or reading them
+on demand, comes after that.
 
 ## Permission requests and questions
 
@@ -90,10 +196,33 @@ by the id niwa dispatched it with), the conversation document's `card`,
 `question` and lines and the answer route go to it and never to `permreq.Table`,
 with no hand-off notice, since the session has no terminal. Its lines say nothing
 of their calls, so they go among the messages by time alone. Every presence word
-that names a session goes to `Hosted.Viewed` before bunki checks its workspace and
-session, so also when no listing is in yet and the word is refused:
-`present` and `away` both mean its conversation is open, and only `left` closes
-it. `Answerer` gives the function a process's
+that names a session, a window and its number goes to `Hosted.Viewed` before
+bunki checks its workspace and session with niwa, so also when no listing is in yet and the word is refused:
+`present`, `away` and `open` all mean its conversation is open, and only `left`
+closes it. The holder checks the word itself. It counts only for a session the
+holder has, named with that session's own workspace character for character, which
+the session manager keeps on the log's first line (`prepared`). When the log was
+lost it's the folder the instance is in. `StartRequest.Workspace` must therefore
+be written as the session list writes it, since the page's words come from there.
+
+Each page load is a window with an id of its own (`window`), and its words are
+numbered (`word`), so a `present` that arrives after the `left` that followed it
+changes nothing. A session is left once no window has it open: two windows on one
+workspace both count. A window behind another repeats `open` every 10 seconds. That
+word goes to the holder alone, never to `presence.Table`, which keeps one state
+for a workspace, so a repeated `away` there would release or renew the lease of the
+window in front. Its answer is 204 whatever it names. It's also the one word that
+doesn't wait for the answer to the last session's `left`, which can take as long as
+niwa does: on a switch the page says it for the new session at once, or a request
+there would be refused after 3 seconds as not open. The `present` or `away` that
+waited has a lower number than a later `open`, so the holder ignores it and
+`presence.Table` still takes it. A window silent for 3
+minutes (`WindowWait`) is dropped the next time anything looks, and its session
+counts as left from that moment, so a page has a minute to speak again after the
+machine slept. A request raised in that minute waits for its end too. At most 100
+windows are remembered (`MaxWindows`).
+
+`Answerer` gives the function a process's
 requests go to. Refused at once, each in words of its own, are a call a card
 couldn't show (no tool name, an input that isn't an object, two keys that differ
 only in case), a question the page couldn't (`readQuestions` in `question.go`) and
@@ -108,7 +237,7 @@ says why. A
 request whose conversation isn't open has no card, and is refused after 3 seconds
 unless it opens. One that has been open stays answerable for 60 seconds after the
 person leaves the conversation, and for 10 minutes in all. `Viewed` keeps the one
-conversation each workspace has open. The limits go by the time of day, which each
+conversation each window has open. The limits go by the time of day, which each
 held request reads again every second, and whatever shows, answers or refuses one
 reads first, so one that passed while the machine slept can't be answered. Whatever ends a request first claims it under the
 holder's lock; its line is written, and the click answered, only once `child`

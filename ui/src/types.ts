@@ -107,13 +107,24 @@ export interface TaskList {
 
 export type ConversationStatus = "ok" | "nothing_recorded" | "other_agent" | "unreadable";
 
-// PermissionOutcome is how a permission request bunki held ended: answered
-// on the page, declined by a message sent with "Decline and send", or
-// answered or ended in the task's own session.
-export type PermissionOutcome = "allowed" | "denied" | "ended_in_session" | "declined";
+// PermissionOutcome is how a permission request or a question bunki held
+// ended: answered on the page (answered is a question's), closed there without
+// an answer (dismissed, a question's too), declined by a message sent with
+// "Decline and send", answered or ended in the task's own session, refused by
+// bunki, or taken back by the session (withdrawn).
+export type PermissionOutcome =
+  | "allowed"
+  | "denied"
+  | "ended_in_session"
+  | "declined"
+  | "refused"
+  | "withdrawn"
+  | "answered"
+  | "dismissed";
 
-// Item is one line of a conversation. A permission item is a request bunki
-// held that has ended: its tool, the card's shortened text and how it ended.
+// Item is one line of a conversation. A permission item is a request or a
+// question bunki held that has ended: its tool, the shortened text, how it
+// ended and, for a refused one, the core's word for why.
 // An unknown_command item is the harness's word that the session's prompt was
 // a slash command it doesn't know: text is the command, slash included. An
 // omitted item stands where one line of the record was too long to read.
@@ -127,6 +138,7 @@ export interface Item {
   tools?: string[];
   tool?: string;
   outcome?: PermissionOutcome;
+  reason?: string;
 }
 
 export interface Conversation {
@@ -147,6 +159,42 @@ export interface Conversation {
   card?: Card;
   // notice is the hand-off notice of a Waiting task with no card.
   notice?: HandOff;
+  // question is what the task's session asked the person and bunki holds,
+  // or shows while it's answered in the session's terminal; absent when
+  // there's none. A card can be there too, each answered by its own id.
+  question?: Question;
+}
+
+// Question is one call's questions, asked together. Its id goes with the
+// answer, which names a question and its options by their places in these
+// lists, from 0. Every text is the session's, whole, with invisible
+// characters escaped. answer_in_session is set for a question the page shows
+// but can't answer, and says why: "for_record", one meant for a record that
+// takes only an answer given in the terminal, or "stood_too_long", one bunki
+// held as long as it holds one.
+export interface Question {
+  id: string;
+  raised_at: string;
+  questions: QuestionPart[];
+  answer_in_session?: string;
+}
+
+// QuestionPart is one question. header is a short label and may be empty.
+// The person picks one option or types a text of their own; with multiple,
+// any number of options and a text.
+export interface QuestionPart {
+  header: string;
+  text: string;
+  multiple: boolean;
+  options: QuestionOption[];
+}
+
+// QuestionOption is one answer the session offers. description says what it
+// means and may be empty; preview is a longer sample of it, such as code.
+export interface QuestionOption {
+  label: string;
+  description: string;
+  preview?: string;
 }
 
 // Card is a permission request the task's session raised: the tool it asks
@@ -233,6 +281,49 @@ export interface NeedRaiser {
   task_id?: string;
 }
 
+// ContentStatus is how the read of what an ask says went: not done yet, done,
+// koto had nothing for it, it couldn't be read, or bunki doesn't know how to
+// show it.
+export type ContentStatus = "reading" | "none" | "read" | "unreadable" | "not_shown";
+
+export const CONTENT_STATUSES: readonly ContentStatus[] = ["reading", "none", "read", "unreadable", "not_shown"];
+
+// ShownText is a text from koto, escaped and cut as a need's text is;
+// full_text is the whole escaped text when shortened is set.
+export interface ShownText {
+  text: string;
+  shortened: boolean;
+  full_text?: string;
+}
+
+// ContentOption is one possible answer: why one would give it, what it means,
+// and the rule it sets when it sets one.
+export interface ContentOption {
+  label: ShownText;
+  reason?: ShownText;
+  description?: ShownText;
+  rule?: ShownText;
+  standing?: boolean;
+}
+
+// NeedContent is what the session that raised a need wrote beside its
+// question; only a read one carries more than its status. command is whole
+// and as written, and command_withheld says there was one bunki-core can't
+// give. waiting is what waits on the answer.
+export interface NeedContent {
+  status: ContentStatus;
+  needed?: ShownText;
+  ask?: ShownText;
+  context?: ShownText;
+  problem?: ShownText;
+  label?: ShownText;
+  command?: string;
+  command_withheld?: boolean;
+  standing?: boolean;
+  options?: ContentOption[];
+  waiting?: ShownText[];
+}
+
 // Need is one open need waiting on the person. text is escaped and cut at
 // 2,000 characters as a permission card's is; full_text is the whole escaped
 // text when shortened is set. notify_text is the text as a desktop
@@ -248,6 +339,12 @@ export interface Need {
   choices: NeedChoice[];
   age_seconds: number;
   raised_by: NeedRaiser;
+  // content is left out by a bunki-core that doesn't read it.
+  content?: NeedContent;
+  // unchecked is the page's own: the need is one an earlier read gave, since
+  // the last one was partial and left it out, or is slow (needsPoll.ts). A
+  // failed read doesn't set it: notChecked reads both.
+  unchecked?: boolean;
 }
 
 // NeedsStatus is how a tree's needs read went: ok, a koto too old to read

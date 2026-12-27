@@ -26,15 +26,15 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 
 | Read | when a change touches |
 |------|-----------------------|
-| [core-sessions.md](docs/notes/core-sessions.md) | how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal, lineage; `core/internal/niwarun`, `tasks`, `held`, `makes`, `skills`, `transcript`, `lineage`, `refusal`, `watch` |
+| [core-sessions.md](docs/notes/core-sessions.md) | how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal, lineage; `core/internal/niwarun`, `tasks`, `held`, `makes`, `skills`, `transcript`, `conversation`, `lineage`, `refusal`, `watch` |
 | [core-marks.md](docs/notes/core-marks.md) | a session's mark, the hand-off notice, sending to a waiting session, signals that leave the window; `core/internal/marks` |
 | [core-koto-reads.md](docs/notes/core-koto-reads.md) | the steps, needs, wait, raiser and mode routes, the schemas; `core/internal/kotorun`, `steps`, `needs`, `waits`, `pagedata` |
 | [core-permission-requests.md](docs/notes/core-permission-requests.md) | the plugin, `bunki-core hook`, the permission card, the change count; `core/internal/permreq`, `hookclient`, `shown` |
 | [core-own-sessions.md](docs/notes/core-own-sessions.md) | `core/internal/sessions`, `core/internal/hostlib`, `permreq.Hosted` |
 | [core-guards.md](docs/notes/core-guards.md) | anything bunki-core writes, dials, imports or runs, an API route, `core/internal/api`, `guard`, `appdata`, `appenv`, `fsread`, `child`, `wstrust`, `presence`, `readonlycheck`, `.golangci.yml` |
-| [core-tests.md](docs/notes/core-tests.md) | a new Go test package, a test that needs a `HOME` or `PATH`, the scripted session, the fake niwa and koto, the sentinel, the strace allow-list, the timed tests |
+| [core-tests.md](docs/notes/core-tests.md) | a new Go test package, a test that needs a `HOME` or `PATH`, the scripted session, the fake niwa and koto, the sentinel, the strace allow-list, the timed tests, the hand run (`core/tools/handrun`) |
 | [ui-look.md](docs/notes/ui-look.md) | the page's styles, tokens, contrast, fonts, Markdown reader and mark drawings |
-| [ui-views.md](docs/notes/ui-views.md) | the rail, the band, the home view, the conversation, the new-session form, which of niwa's start warnings show, how a permission card keeps its place and drops stray clicks |
+| [ui-views.md](docs/notes/ui-views.md) | the rail, the band, the home view, the conversation, the new-session form, which of niwa's start warnings show, the question card, how a card keeps its place and drops stray clicks |
 | [desktop-start.md](docs/notes/desktop-start.md) | the toolkit, setup and GitHub checks, how the app starts bunki-core, the tool-check and core-stopped pages |
 | [desktop-windows.md](docs/notes/desktop-windows.md) | the app's windows, the workspace chooser, navigation, preload, notifications, quitting, fuses, and how bunki-core itself shuts down |
 | [desktop-installed-test.md](docs/notes/desktop-installed-test.md) | `npm run test:installed`, or what it checks |
@@ -58,8 +58,21 @@ bunki-core's source and allows only the wire names it lists, and
 `ui/test/words.test.tsx` renders every view from fixtures and reads every string
 in `ui/src`. A new wire name that holds "task" goes on `wordcheck`'s list.
 
+A change to what a person can do in the window edits its entry in
+[window-list.md](docs/window-list.md) in the same pull request, and a new thing
+they can do gets an entry. An entry is retired by deleting it in the pull request
+that takes the behaviour away, whose description says why.
+
 The CI job `skeleton` lists the required files; add a file to its list when it
 becomes required too.
+
+A prerelease's tag is pushed by hand. `release.yml` holds it to what every
+release passes: the README names that version, every job of `ci.yml` is green on
+the commit, and the hand-run record is current. A tag runs the `release.yml` of
+its own commit, so one on an older commit, or on a branch cut before these checks,
+isn't held to them all: commits up to v0.9.9 check none of the three, and those from
+v0.10.0 to v0.14.0 only the README. Where they are there, a tag on any branch but main
+is refused, a maintenance branch included, since only `ci.yml`'s runs for main count.
 
 ## Conventions
 
@@ -95,6 +108,7 @@ go run ./core/tools/lintfixture golangci-lint
 go run ./core/tools/readonlycheck
 go run ./core/tools/readonlycheck -self-test
 go run ./core/tools/readonlycheck -self-test-deps
+scripts/hand-run_test.sh
 go run "golang.org/x/vuln/cmd/govulncheck@v1.1.4" ./...
 go test -race ./...
 go run ./core/tools/schemagen -check
@@ -105,6 +119,8 @@ go test -run TestLoadWaits -v ./core/cmd/bunki-core
 go test -run TestStraceAllowList -v ./core/cmd/bunki-core
 go test -run 'TestStepsFixtures|TestStepsRoute' -v ./core/cmd/bunki-core
 go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
+go test -count=1 -run '^TestIdleCost$' -v ./core/internal/watch | tee "$RUNNER_TEMP/idle.txt"
+grep -E '[0-9]m?s of processor time$' "$RUNNER_TEMP/idle.txt" || { echo "the processor time of an idle core wasn't measured"; exit 1; }
 CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
 BUNKI_E2E_TASK_LIST="$RUNNER_TEMP/task-list.json" BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
 (cd ui && BUNKI_TASK_LIST_DOC="$RUNNER_TEMP/task-list.json" npm test) | tee "$RUNNER_TEMP/page.txt"
@@ -152,6 +168,7 @@ if grep -q 'bunki-launcher' <<<"$listing"; then echo "the deb holds bunki-launch
 scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.tar.gz" "$(git rev-parse HEAD)"
 (cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh packaging/tsuku/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher)
 (cd .. && packaging/test-deb-version.sh)
+(cd .. && packaging/repeat-on-outage_test.sh)
 (cd .. && BUNKI_TEST_APT=real packaging/apt/test-repo.sh "desktop/release/bunki_${DEB_VERSION}_amd64.deb")
 (cd .. && packaging/homebrew/test-update-cask.sh)
 (cd .. && packaging/homebrew/test-publish-cask.sh)
@@ -190,6 +207,7 @@ scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.zi
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
+(cd .. && packaging/repeat-on-outage_test.sh)
 (cd .. && packaging/tsuku/test-recipe.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 (cd .. && packaging/homebrew/test-cask-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
@@ -200,20 +218,21 @@ with the tools' real installers. Don't run this one on your own machine: the scr
 outside GitHub Actions, since it runs whatever the tools' main branches hold.
 
 ```bash
-(cd .. && BUNKI_TEST_APT=real packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)" --real-installers)
+(cd .. && BUNKI_TEST_APT=real packaging/repeat-on-outage.sh packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)" --real-installers)
 ```
 
 Afterwards `node_modules/electron/dist` is gone; `node node_modules/electron/install.js`
 puts the host's runtime back.
 
-The release configuration, from the repository root with goreleaser v2 (Node 22
-and Go as above). The snapshot build runs the page's install and build itself,
+The window list's check, then the release configuration, from the repository
+root with goreleaser v2 (Node 22 and Go as above). The snapshot build runs the page's install and build itself,
 then builds the four embedded binaries into `dist/`. goreleaser writes no
 checksums file: `packaging/checksums.sh` writes one `checksums.txt` over a
 folder of assets, as the release does over all of them. The checks after it
 use `sha256sum`, as on Linux, and need `RUNNER_TEMP` set as for the core:
 
 ```bash
+go run ./core/tools/windowlist
 goreleaser check
 goreleaser release --snapshot --clean
 test "$(find dist -maxdepth 1 -name 'bunki-core_*.tar.gz' | wc -l)" -eq 4 || { echo "expected 4 archives in dist"; exit 1; }

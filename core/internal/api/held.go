@@ -307,7 +307,7 @@ func heldEntry(m held.Message) pagedata.Held {
 			h.Declined = append(h.Declined, pagedata.Declined{Tool: d.Tool, Label: d.Label})
 		}
 	case pagedata.HeldReturned:
-		h.Reason, h.Detail = m.Reason, m.Detail
+		h.Reason, h.Detail = m.Reason, refusal.Detail(m.Reason, m.Detail)
 		if m.Reason == held.ReasonUnreadable {
 			h.Sentence = HeldReturnedUnreadable
 		} else {

@@ -59,13 +59,14 @@ func TestEndToEndExitWithStdinEndsTheListingNiwa(t *testing.T) {
 
 	var left []int
 	for run := 0; run < listingExitRuns; run++ {
-		// The version probe at start is a listing too; it mustn't hang.
+		// bunki-core lists sessions as it starts, and the first list request
+		// below must be answered; neither may hang.
 		if err := os.Remove(hang); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(bin, "--port", "0", "--data-dir", filepath.Join(l.Root, "data"), "--exit-with-stdin")
 		cmd.Env = []string{"HOME=" + l.Home, "CLAUDE_CONFIG_DIR=" + l.ClaudeHome, "PATH=" + l.NiwaDir, "GOMAXPROCS=1"}
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		ownSession(t, cmd)
 		stdin, err := cmd.StdinPipe()
 		if err != nil {
 			t.Fatal(err)

@@ -290,22 +290,21 @@ func (c *clocked) wantSessions(when string, ids ...string) {
 	}
 }
 
-// Ten idle minutes run ten listings at most and ten lineage reads a
-// workspace.
+// While nothing changes niwa isn't run: an idle hour has the start's listing and
+// lineage read, and no other.
 func TestIdle(t *testing.T) {
 	root := workspace(t)
 	c := newClocked(t, listed(root+":a"))
 	c.SetLineage(c.niwa.lineage)
-	c.step(10*time.Minute, false)
-	lists, trees := c.niwa.counts(root)
-	if lists < 9 || lists > 10 || trees < 9 || trees > 10 {
-		t.Errorf("ten idle minutes ran %d listings and %d lineage reads, want 9 or 10 of each", lists, trees)
+	c.step(time.Hour, false)
+	if lists, trees := c.niwa.counts(root); lists != 1 || trees != 1 {
+		t.Errorf("an idle hour ran %d listings and %d lineage reads, want 1 of each", lists, trees)
 	}
 }
 
 // A clock set, or a machine that slept, has the sessions listed at once.
 func TestClockJump(t *testing.T) {
-	for _, by := range []time.Duration{time.Hour, 20 * time.Second, -time.Hour} {
+	for _, by := range []time.Duration{time.Hour, 6 * time.Second, -6 * time.Second, -time.Hour} {
 		root := workspace(t)
 		c := newClocked(t, listed(root+":a"))
 		c.SetLineage(c.niwa.lineage)

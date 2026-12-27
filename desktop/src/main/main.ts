@@ -3,7 +3,8 @@
 // bunki-core with the environment the finder built and what the check found
 // as its first setup line, shows its
 // page in one window per workspace (the windows open at the last quit, else
-// the default workspace, else a chooser; shared/windows.ts), and quits,
+// the default workspace, else a chooser; shared/windows.ts), each at the size
+// and place its workspace's window had last, and quits,
 // taking bunki-core with it, when the last window closes. When a tool is missing or too old, or
 // the shirabe plugin isn't there, it shows the tool-check page instead and
 // starts nothing until that page's "Check again" finds everything in order;
@@ -22,22 +23,30 @@
 // checked here first (fromPage).
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, type WebContents, type WebFrameMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, session, type WebContents, type WebFrameMain } from "electron";
 import { startCore, CoreStartError, type RunningCore } from "./core.ts";
 import { asksFromPage, checkGithub, checkSetup, type GithubSignIn, Rechecker, type SetupCheck } from "./setup.ts";
 import { originOf, permissionGranted } from "./navigation.ts";
 import { desktopNotifier } from "./notifier.ts";
+import { holdQuits } from "./quit.ts";
 import { ASK_OFF, GITHUB_SIGN_IN, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../shared/channels.ts";
 import { clickWindow, NotifyState, type Shown } from "../shared/notify.ts";
 import {
+  afterPick,
   CLOSE_GRACE_MS,
   EMPTY_RECORD,
+  moveTo,
+  NormalBox,
   onOpenedAgain,
+  openingAt,
   OpenWindows,
   parseRecord,
+  readPlace,
   RECORD_FILE,
   serializeRecord,
   startPlan,
+  systemGivesPlaces,
+  watchPlace,
   windowAddress,
   workspaceOf,
   type WindowRecord,
@@ -53,7 +62,6 @@ import {
   showCoreStopped,
   TOOL_CHECK_ADDRESS,
 } from "./window.ts";
-import type { CoreStoppedReport } from "../shared/corestopped.ts";
 import { needsToolCheck, toSetupLine, type ToolCheckReport } from "../shared/toolcheck.ts";
 
 // The name decides where Electron keeps its files: ~/.config/bunki (or
@@ -111,7 +119,6 @@ function main(): void {
 }
 
 let core: RunningCore | null = null;
-let coreStopped = false;
 
 /** bunki-core ships in the app's resources; an unpackaged run may name another with BUNKI_CORE_BIN. */
 function coreBinary(): string {
@@ -130,43 +137,14 @@ function coreDataDir(): string {
   return join(app.getPath("userData"), "core");
 }
 
-// cleaning is set while a quit waits for niwa to clean up a workspace it was
-// making; closing the window that says so doesn't end the app early.
-let cleaning = false;
-
-// showCleaning opens the window that says so, while the quit waits.
-let showCleaning: (() => void) | null = null;
-
-/** How long niwa may take to clean up before a window says what bunki waits for, so a quick one flashes none. */
-const CLEANING_WINDOW_MS = 500;
+// quit holds every quit back until bunki-core has stopped, and opens the
+// window that says so when that waits for niwa to clean up.
+const quit = holdQuits(openCoreStoppedWindow, () => app.quit());
 
 function onWillQuit(event: Electron.Event): void {
-  if (cleaning && !coreStopped) {
-    event.preventDefault();
-    return;
-  }
-  if (core === null || coreStopped) {
-    return;
-  }
-  event.preventDefault();
   const stopping = core;
   core = null;
-  let opening: ReturnType<typeof setTimeout> | undefined;
-  const onCleaning = (report: CoreStoppedReport): void => {
-    cleaning = true;
-    // The workspace windows have closed by now.
-    showCleaning = () => {
-      clearTimeout(opening);
-      openCoreStoppedWindow(report);
-    };
-    opening = setTimeout(showCleaning, CLEANING_WINDOW_MS);
-  };
-  void stopping.stop(onCleaning).finally(() => {
-    clearTimeout(opening);
-    showCleaning = null;
-    coreStopped = true;
-    app.quit();
-  });
+  quit.willQuit(event, stopping);
 }
 
 // pageOrigin is bunki-core's origin once its page is in the window, the one
@@ -313,7 +291,11 @@ async function openCore(setup: SetupCheck): Promise<void> {
   saveRecord();
   running.onExit((report) => {
     // bunki-core is gone, so there's nothing for will-quit to stop. Every
-    // window stays, now saying why, and closing them quits the app.
+    // window stays, now saying why, and closing them quits the app. Their
+    // places are taken now: one that says why is no workspace's window.
+    for (const win of workspaceWindows()) {
+      takePlace(win);
+    }
     core = null;
     for (const win of BrowserWindow.getAllWindows()) {
       showCoreStopped(win, report);
@@ -361,28 +343,88 @@ function saveRecord(): void {
   }
 }
 
+// On macOS, each workspace window's unmaximized box, which Electron loses there.
+const normalBoxes = new WeakMap<BrowserWindow, NormalBox>();
+
 /**
- * Opens a window on address, bunki-core's page, and keeps the record in
- * step with it: which workspace it shows, a pick in its chooser, and its
- * closing, which leaves the record CLOSE_GRACE_MS later unless the app is
- * ending by then.
+ * Keeps win's place as its workspace's and writes the record; still says that
+ * win has stopped changing. Once bunki-core is gone every window shows the
+ * stopped-core page, whose place isn't kept.
+ */
+function takePlace(win: BrowserWindow, still = false): void {
+  const box = normalBoxes.get(win)?.read(still);
+  if (windows === null || core === null) {
+    return;
+  }
+  windows.placed(win.id, readPlace(win, windows.placeOn(windows.rootOf(win.id) ?? null), givesPlaces(), box));
+  saveRecord();
+}
+
+/** Whether the system says where a window is and lets the app choose it. */
+function givesPlaces(): boolean {
+  return systemGivesPlaces(process.platform, launchEnv, app.commandLine.getSwitchValue("ozone-platform"));
+}
+
+/** What each display has free of docks and menu bars, the main display's first. */
+function displayAreas(): Electron.Rectangle[] {
+  const main = screen.getPrimaryDisplay();
+  return [main, ...screen.getAllDisplays().filter((d) => d.id !== main.id)].map((d) => d.workArea);
+}
+
+/**
+ * Opens a window on address, bunki-core's page, where its workspace's window
+ * was last, and keeps the record in step with it: which workspace it shows,
+ * a pick in its chooser, its size and place, and its closing, which leaves
+ * the record CLOSE_GRACE_MS later unless the app is ending by then.
  */
 function openCoreWindow(address: string, origin: string): number | undefined {
   if (windows === null) {
     return undefined;
   }
   const tracked = windows;
-  // The navigation callback reads id, declared below: it's safe because
-  // did-navigate fires only after loadURL starts, once openWindow returns.
-  const win = openWindow(address, (own) => openOwn(own, origin), (url, inPage) => {
-    const root = workspaceOf(url, origin);
-    if (root !== undefined) {
-      tracked.shows(id, root, inPage);
-      saveRecord();
+  const root = workspaceOf(address, origin) ?? null;
+  // The navigation callback reads win and id, declared below: it's safe
+  // because did-navigate fires only after loadURL starts, once openWindow
+  // returns.
+  const onAddress = (url: string, inPage: boolean): void => {
+    const shown = workspaceOf(url, origin);
+    if (shown === undefined) {
+      return;
     }
-  });
+    // The place is kept for the workspace the window leaves and for the one it
+    // now shows, unless shows() says the window goes to that one's own place.
+    const turns = shown !== tracked.rootOf(id);
+    if (turns) {
+      takePlace(win);
+    }
+    const goes = tracked.shows(id, shown, inPage);
+    if (turns) {
+      takePlace(win);
+    }
+    saveRecord();
+    if (goes) {
+      afterPick(win, () => {
+        const place = tracked.arrives(id);
+        // Without bunki-core the window shows the stopped-core page by now.
+        if (place !== undefined && core !== null) {
+          normalBoxes.get(win)?.set(place);
+          moveTo(win, openingAt(place, displayAreas(), givesPlaces()));
+        }
+      });
+    }
+  };
+  const win = openWindow(
+    address,
+    (own) => openOwn(own, origin),
+    onAddress,
+    openingAt(tracked.placeOn(root), displayAreas(), givesPlaces()),
+  );
   const id = win.id;
-  tracked.opened(id, workspaceOf(address, origin) ?? null);
+  tracked.opened(id, root);
+  if (process.platform === "darwin") {
+    normalBoxes.set(win, new NormalBox(win, tracked.placeOn(root) ?? win.getNormalBounds()));
+  }
+  watchPlace(win, (still) => takePlace(win, still));
   win.on("closed", () => {
     tracked.closed(id, Date.now());
     notify?.closed(id);
@@ -539,8 +581,8 @@ if (!app.requestSingleInstanceLock()) {
   onOpenedAgain(app, {
     openWindow: () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0],
     bringForward,
-    // Set only while a quit waits for niwa.
-    showCleaning: () => showCleaning?.(),
+    // Does nothing unless a quit waits for niwa.
+    showCleaning: () => quit.showCleaning(),
   });
   main();
 }
