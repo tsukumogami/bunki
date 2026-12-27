@@ -436,11 +436,17 @@ fresh() {
   [ -z "${1:-}" ] || echo "$1 left over" >"$github/draft/$1"
 }
 
+# asked <case>: whether that case runs. All do, unless $only names one, as each
+# planted fault does.
+only=""
+asked() { [ -z "$only" ] || [ "$only" = "$1" ]; }
+
 # refuses <workflow> <label> <when: before or after> <the tag at that time> <what
 # the message says>: one line for each thing wrong with how the job of the older
 # commit's run ends when its tag is like that before, or only after, it attests.
 refuses() {
   local message ended
+  asked "$2, $3 the attestation" || return 0
   fresh
   if [ "$3" = before ]; then release_job "$1" "$older" "$4"; ended=$?
   else release_job "$1" "$older" "tag $older" "$4"; ended=$?; fi
@@ -463,6 +469,7 @@ refuses() {
 # publishes <workflow> <label> <the tag>: one line when the run of the commit the
 # tag names doesn't publish that commit's files, whatever was on the draft.
 publishes() {
+  asked "$2" || return 0
   if ! release_job "$1" "$newer" "$3"; then
     echo "$2: the release job fails: $(cat "$work/log")"
   elif [ ! -e "$github/published" ]; then
@@ -487,22 +494,27 @@ moved_tags() {
     refuses "$1" "a tag whose annotation can't be read" "$when" "lost $older" "couldn't read.*re-run this job"
     refuses "$1" "a tag with an answer that names no commit" "$when" odd "couldn't read.*re-run this job"
   done
-  # The older run stopped only after its files were on the draft. The run of the
+  # The older run, the real workflow whatever $1 is, stopped with its files on the
+  # draft. The run of the
   # commit the tag names now puts its own in their place, and it can't publish
   # beside a file it didn't build.
-  fresh
-  if release_job "$1" "$older" "tag $older" "tag $newer"; then
-    echo "a tag that moved while the job ran: the release job publishes the older commit's files under it"
-  elif ! grep -q "built from $older" "$github/draft/bunki.deb"; then
-    echo "a tag that moved while the job ran: nothing was on the draft, so this shows nothing"
-  else
-    publishes "$1" "a draft with the older commit's files" "tag $newer"
+  if asked "a draft with the older commit's files"; then
+    fresh
+    if release_job "$workflow" "$older" "tag $older" "tag $newer"; then
+      echo "a tag that moved while the job ran: the release job publishes the older commit's files under it"
+    elif ! grep -qs "built from $older" "$github/draft/bunki.deb"; then
+      echo "a tag that moved while the job ran: nothing was on the draft, so this shows nothing"
+    else
+      publishes "$1" "a draft with the older commit's files" "tag $newer"
+    fi
   fi
-  fresh old-name.deb
-  if release_job "$1" "$newer" "tag $newer" || [ -e "$github/published" ]; then
-    echo "a draft with a file the run didn't build: the release job publishes it"
-  elif ! grep -q "^::error::.*delete-asset v1.2.3.*re-run this job" "$work/log" || ! grep -q '^> old-name.deb$' "$work/log"; then
-    echo "a draft with a file the run didn't build: the message doesn't say what to do: $(cat "$work/log")"
+  if asked "a draft with a file the run didn't build"; then
+    fresh old-name.deb
+    if release_job "$1" "$newer" "tag $newer" || [ -e "$github/published" ]; then
+      echo "a draft with a file the run didn't build: the release job publishes it"
+    elif ! grep -q "^::error::.*delete-asset v1.2.3.*re-run this job" "$work/log" || ! grep -q '^> old-name.deb$' "$work/log"; then
+      echo "a draft with a file the run didn't build: the message doesn't say what to do: $(cat "$work/log")"
+    fi
   fi
 }
 
@@ -513,25 +525,29 @@ else
 fi
 real=$failures
 
-# unmoved <label> <yq edit> <what moved_tags has to say>
+# unmoved <label> <yq edit> <what moved_tags has to say of the case it names>
 unmoved() {
   local found
   [ "$real" -eq 0 ] || return 0
   yq "$2" "$workflow" >"$work/planted.yml"
-  found=$(moved_tags "$work/planted.yml")
-  if grep -qF -- "$3" <<<"$found"; then pass "planted: $1"
+  found=$(only=${3%%: *}; moved_tags "$work/planted.yml")
+  if [ "${found:0:${#3}}" = "$3" ]; then pass "planted: $1"
   else fail "planted: $1: found '$found', want '$3'"; fi
 }
-looks='(.jobs.release.steps | to_entries | map(select(.value.name == "The tag still names this commit*")) | .[].key)'
-unmoved "no look before the attestation" "del(.jobs.release.steps[$looks | select(. < 4)])" \
+unmoved "no look before the attestation" \
+  'del(.jobs.release.steps[] | select(.name == "The tag still names this commit"))' \
   "a lightweight tag that moved, before the attestation: the release job went on to: attest"
-unmoved "no look before publishing" "del(.jobs.release.steps[$looks | select(. > 4)])" \
+unmoved "no look before publishing" \
+  'del(.jobs.release.steps[] | select(.name == "The tag still names this commit, right before publishing"))' \
   "a deleted tag, after the attestation: the release job publishes the older commit's files under it"
 # shellcheck disable=SC2016 # the step expands it, not this script
 {
   unmoved "an annotated tag taken for its commit" \
     '(.jobs.release.steps[] | select(.name == "The tag still names*")).run |= sub("= tag \]", "= never ]")' \
     "an annotated tag that didn't move: the release job fails"
+  unmoved "older files left in place" \
+    '(.jobs.release.steps[] | select(.name == "Upload the assets*")).run |= sub("--clobber \"\$ASSETS\"/\*", "--clobber \"$ASSETS\"/checksums.txt")' \
+    "a draft with the older commit's files: a published file wasn't built from the commit the tag names"
   unmoved "files left beside the older ones" \
     '(.jobs.release.steps[] | select(.name == "The draft holds*")).run = "true"' \
     "a draft with a file the run didn't build: the release job publishes it"
