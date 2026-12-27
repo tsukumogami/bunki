@@ -60,7 +60,10 @@
 # above their minimums, an older copy found first, a tool the search doesn't
 # cover, the plugin command failing, no claude, and nothing an installer or
 # claude receives holding "bunki". --uninstall after the whole route leaves
-# the tools, the plugin and the startup files as they were.
+# the tools, the plugin and the startup files as they were. Last comes the
+# check --real-installers makes, on stand-ins: a sound route, a failed
+# download, a download that hangs, a fault, and a failed download beside one.
+# It runs the app's own check, so it needs Node 22.18 or later.
 #
 # Before any case, on both, it reads README.md: the command under each
 # system's heading must be the one the cases stand for (install.sh from the
@@ -74,10 +77,16 @@
 # both the table under "What the script changes" in
 # docs/install/install-script.md and the README's table name, that the app's
 # own check passes every tool and the plugin, and that a second run skips them
-# all. It needs Node
-# 22.18 or later, and runs on GitHub Actions only, since it runs whatever the
+# all. It runs on GitHub Actions only, since it runs whatever the
 # tools' main branches hold; GITHUB_TOKEN, when set, is passed on for the
-# installers' release lookups.
+# installers' release lookups. When nothing is wrong but that a tool's
+# installer couldn't be downloaded, its server being out of reach, it exits 75
+# after a "test-install: failed download: " line for each, and
+# packaging/repeat-on-outage.sh runs it again. Each run has a home of its own,
+# and with BUNKI_TEST_APT=real the .deb is off the machine when it ends.
+#
+# Exit status: 0 when every check passed, 1 when one failed, 2 when the test
+# can't run here, and 75 as above.
 #
 # Usage: test-install.sh <folder holding the package for this system> <version> [--real-installers]
 set -euo pipefail
@@ -165,7 +174,10 @@ cp "$packages/$artifact" "$serve/"
 # Stand-ins. $work/log holds a gh that records each call, and a curl that
 # records each call in $STUB_LOG and runs the real one, unless STUB_OFFLINE=1
 # and the address is https://, or STUB_CUT names the tool whose installer it's
-# fetching: that one arrives cut short, with curl's status for it.
+# fetching: that one arrives cut short, with curl's status for it. STUB_DOWN
+# holds <tool>:<status> pairs: that tool's installer fails with that HTTP
+# error, in curl's words. STUB_HANG names the tool whose installer the real
+# curl asks for at STUB_HANG_URL instead.
 # $work/fake-apt holds sudo, apt-get and dpkg-query: sudo records each call,
 # fails when STUB_SUDO_FAIL=1, and otherwise runs the command as the current
 # user; apt-get records each call with the mode of the folder it runs in,
@@ -187,7 +199,23 @@ case "\$url" in
     head -n 8 "\${url#file://}" > "\$out"
     exit 18
     ;;
+  file://*/"\${STUB_HANG:-none}"/main/install.sh)
+    for arg in "\$@"; do
+      shift
+      [ "\$arg" = "\$url" ] && arg=\$STUB_HANG_URL
+      set -- "\$@" "\$arg"
+    done
+    exec "$real_curl" "\$@" --proto =http
+    ;;
 esac
+for down in \${STUB_DOWN:-}; do
+  case "\$url" in
+    file://*/"\${down%%:*}"/main/install.sh)
+      echo "curl: (22) The requested URL returned error: \${down#*:}" >&2
+      exit 22
+      ;;
+  esac
+done
 exec "$real_curl" "\$@"
 EOF
 cat > "$work/log/gh" << 'EOF'
@@ -592,16 +620,92 @@ done << EOF
 $(printf '%s\n' "$login_path:$system_path:/usr/local/bin:/opt/homebrew/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/sbin" | tr ':' '\n' | grep '^/')
 EOF
 
-if [ "$real_installers" = true ]; then
-  echo "== the whole route with the tools' real installers"
-  route_path=$system_path
-  [ "$platform" = linux ] && [ "$real_apt" = false ] && route_path=$fake_path
+# The time one try at a tool's installer may take, and the time after which
+# curl starts no further try at it, in seconds. The scripts are a few KB. The
+# time limit of install-route's step in ci.yml is worked out from these two.
+fetch_limit=30
+retry_limit=60
+
+# limit_curl <folder> <curl> <seconds> <seconds>: a curl in that folder that
+# gives those two limits to the fetches of the three tools' install scripts,
+# which install.sh makes with none, so one that hangs ends as a failed
+# download. Every other call, the installers' own included, goes to the given
+# curl as it came.
+limit_curl() {
+  mkdir -p "$1"
+  cat > "$1/curl" << EOF
+#!/bin/sh
+for url in "\$@"; do :; done
+case "\$url" in
+  */niwa/main/install.sh | */koto/main/install.sh | */shirabe/main/install.sh)
+    exec "$2" --max-time $3 --retry-max-time $4 "\$@"
+    ;;
+esac
+exec "$2" "\$@"
+EOF
+  chmod +x "$1/curl"
+}
+
+# failed_downloads <install.sh's output>: one line for each tool whose
+# installer couldn't be downloaded because its server was out of reach: the
+# tool, install.sh's message, and curl's error, with tabs between. curl's
+# error has to stand on the line right before install.sh's message (which
+# install.sh repeats at the end without it) and be one of these:
+#
+#   5, 6, 7      the server's name wasn't found, or it took no connection
+#   16, 18, 92   the transfer broke off
+#   28           a time limit passed
+#   35           the TLS connection wasn't made
+#   52, 55, 56   the connection was dropped
+#   22           an HTTP error, and that 408, 429 or 5xx
+#
+# Any other HTTP error, 404 and 403 among them, any other curl error, and one
+# that's missing or worded differently is left out, so it counts as a fault
+# like any other.
+failed_downloads() {
+  awk '
+    /^bunki: couldn.t download .*\/(niwa|koto|shirabe)\/main\/install\.sh, so none of it was run\.$/ &&
+    (previous ~ /^curl: \((5|6|7|16|18|28|35|52|55|56|92)\) / ||
+      previous ~ /^curl: \(22\) .* error: (408|429|5[0-9][0-9])$/) {
+      name = $0
+      sub(/\/main\/install\.sh, so none of it was run\.$/, "", name)
+      sub(/.*\//, "", name)
+      print name "\t" substr($0, 8) "\t" previous
+    }
+    { previous = $0 }
+  ' "$1"
+}
+
+# check_route <PATH>: the whole route in a new home, with the installers at
+# TOOLS_BASE, and what it left. Sets route_status: 0 when every check passed, 1
+# when one failed, here or earlier in this script, and 75 when nothing is wrong
+# but the downloads failed_downloads names, each of which it prints. A tool in
+# LEFT_BEHIND is in the home before the route starts, for the case that plants
+# one.
+check_route() {
+  local route_path=$1 ended=0 missing name message reason
   new_case
   make_claude "$h"
+  [ -z "${LEFT_BEHIND:-}" ] || make_tool "$h/.$LEFT_BEHIND/bin" "$LEFT_BEHIND" 99.0.0
   snapshot "$h" > "$work/before"
-  export TOOLS_BASE=real
-  if TEST_PATH=$route_path EXTRA_ENV="${GITHUB_TOKEN:+GITHUB_TOKEN=$GITHUB_TOKEN}" run_installer "$h" "$base" "$work/real1"; then pass "the route exits 0"; else fail "the route failed"; fi
+  TEST_PATH=$route_path EXTRA_ENV="${GITHUB_TOKEN:+GITHUB_TOKEN=$GITHUB_TOKEN}" run_installer "$h" "$base" "$work/real1" || ended=$?
   cat "$work/real1"
+  failed_downloads "$work/real1" > "$work/missing"
+  missing=" $(cut -f 1 "$work/missing" | tr '\n' ' ')"
+  # A failed download explains a route that ran to its end and exited 1. The
+  # closing lines are checked for each tool and the plugin below, so another
+  # one that failed still counts.
+  if [ -s "$work/missing" ]; then
+    if [ "$ended" -eq 1 ] && tail -n 1 "$work/real1" | grep '^bunki: next: ' > /dev/null; then
+      echo "the route exited 1 after a failed download"
+    else
+      fail "the route had a failed download and didn't end as it should then (status $ended)"
+    fi
+  elif [ "$ended" -eq 0 ]; then
+    pass "the route exits 0"
+  else
+    fail "the route failed"
+  fi
   snapshot "$h" > "$work/after"
   # A changed file is reported as the tables name it, by its first folder, or
   # as the app's own path, which the guide's table leaves out.
@@ -612,35 +716,68 @@ if [ "$real_installers" = true ]; then
     grep -qxF "\`~/$path\`" "$work/readme-table" && pass "the README's table names ~/$path" || fail "the route changed ~/$path, which the table in README.md doesn't name"
   done < "$work/changed"
   for name in niwa koto shirabe plugin; do
-    grep -Eq "^bunki: $name +installed" "$work/real1" && pass "$name is reported installed" || fail "$name isn't reported installed"
+    case "$missing" in
+      *" $name "*)
+        grep -Eq "^bunki: $name +failed" "$work/real1" && echo "$name's installer wasn't downloaded, and $name is reported failed" || fail "$name's installer wasn't downloaded, and $name isn't reported failed"
+        ;;
+      *) grep -Eq "^bunki: $name +installed" "$work/real1" && pass "$name is reported installed" || fail "$name isn't reported installed" ;;
+    esac
   done
-  # The app's own check, started as a launcher would start it.
+  # The app's own check, started as a launcher would start it. It may refuse
+  # the tools whose installer wasn't downloaded, and nothing else.
+  # shellcheck disable=SC2086 # $missing is a list of names
   if env -i HOME="$h" PATH=/usr/bin:/bin "$(command -v node)" --input-type=module -e '
     const { findToolkit } = await import(process.argv[1]);
+    const missing = process.argv.slice(2);
     const kit = await findToolkit({ ...process.env });
     let bad = 0;
     for (const t of [...kit.tools, { name: "plugin", ...kit.plugin }]) {
       console.log(t.name, t.problem, t.version ?? "", t.path ?? t.record ?? "");
-      if (t.problem !== "ok") bad++;
+      if (t.problem !== "ok" && !missing.includes(t.name)) bad++;
     }
     process.exit(bad === 0 ? 0 : 1);
-  ' "file://$repo/desktop/src/main/toolkit.ts"; then pass "the app's own check accepts every tool and the plugin"; else fail "the app's own check refuses what the route installed"; fi
-  if TEST_PATH=$route_path EXTRA_ENV="${GITHUB_TOKEN:+GITHUB_TOKEN=$GITHUB_TOKEN}" run_installer "$h" "$base" "$work/real2"; then pass "a second run exits 0"; else fail "the second run failed"; fi
-  cat "$work/real2"
-  for name in niwa koto shirabe plugin; do
-    grep -Eq "^bunki: $name +skipped" "$work/real2" && pass "$name is skipped the second time" || fail "$name isn't skipped the second time"
-  done
-  snapshot "$h" > "$work/again"
-  diff "$work/after" "$work/again" && pass "the second run leaves every file as it was" || fail "the second run changed files"
-  if [ "$real_apt" = true ]; then
+  ' "file://$repo/desktop/src/main/toolkit.ts" $missing; then pass "the app's own check accepts every tool that was downloaded, and the plugin"; else fail "the app's own check refuses what the route installed"; fi
+  if [ -s "$work/missing" ]; then
+    # It would fetch the missing tool, and so say nothing about skipping.
+    echo "no second run, since a tool is missing"
+  else
+    if TEST_PATH=$route_path EXTRA_ENV="${GITHUB_TOKEN:+GITHUB_TOKEN=$GITHUB_TOKEN}" run_installer "$h" "$base" "$work/real2"; then pass "a second run exits 0"; else fail "the second run failed"; fi
+    cat "$work/real2"
+    for name in niwa koto shirabe plugin; do
+      grep -Eq "^bunki: $name +skipped" "$work/real2" && pass "$name is skipped the second time" || fail "$name isn't skipped the second time"
+    done
+    snapshot "$h" > "$work/again"
+    diff "$work/after" "$work/again" && pass "the second run leaves every file as it was" || fail "the second run changed files"
+  fi
+  if [ "$real_installers" = true ] && [ "$real_apt" = true ]; then
     TEST_PATH=$route_path run_installer "$h" "$base" "$work/real3" --uninstall || fail "--uninstall failed"
+    deb_installed real && fail "the bunki package is still installed after --uninstall" || pass "the bunki package is off the machine again"
   fi
+  while IFS=$'\t' read -r name message reason; do
+    echo "test-install: failed download: $message ($reason)"
+  done < "$work/missing"
   if [ "$failures" -ne 0 ]; then
-    echo "test-install: $failures check(s) failed" >&2
-    exit 1
+    route_status=1
+  elif [ -s "$work/missing" ]; then
+    route_status=75
+  else
+    route_status=0
   fi
-  echo "test-install: the real installers' route passed for $artifact"
-  exit 0
+}
+
+if [ "$real_installers" = true ]; then
+  echo "== the whole route with the tools' real installers"
+  route_path=$system_path
+  [ "$platform" = linux ] && [ "$real_apt" = false ] && route_path=$fake_path
+  limit_curl "$work/limit" "$(PATH=$route_path && command -v curl)" "$fetch_limit" "$retry_limit"
+  export TOOLS_BASE=real
+  check_route "$work/limit:$route_path"
+  case "$route_status" in
+    0) echo "test-install: the real installers' route passed for $artifact" ;;
+    75) echo "test-install: only downloads failed" >&2 ;;
+    *) echo "test-install: $failures check(s) failed" >&2 ;;
+  esac
+  exit "$route_status"
 fi
 
 if [ "$real_apt" = true ]; then main_mode=real; else main_mode=fake; fi
@@ -1024,6 +1161,140 @@ make_claude "$h"
 route 0 "$work/t14" --app-only
 expect_installed "$h"
 expect_app_only "$h" "$work/t14"
+
+# The check --real-installers makes, with stand-ins.
+limit_curl "$work/limit" "$work/log/curl" "$fetch_limit" "$retry_limit"
+
+# planted <status> <what>: check_route ends with that status. Its own FAIL
+# lines are what's looked for, so they're printed only when it doesn't.
+# FAILED_ALREADY is a check that fails before the route starts.
+planted() {
+  local want=$1 got
+  shift
+  set +e
+  (
+    set -e
+    unset GITHUB_TOKEN
+    [ -z "${FAILED_ALREADY:-}" ] || fail "$FAILED_ALREADY"
+    check_route "${LIMITED:-$work/limit}:$fake_path"
+    cp "$STUB_LOG" "$work/planted.calls"
+    exit "$route_status"
+  ) > "$work/planted" 2>&1
+  got=$?
+  set -e
+  if [ "$got" -eq "$want" ]; then
+    pass "$* ends with status $want"
+  else
+    fail "$* ends with status $got, not $want:"
+    cat "$work/planted" >&2
+  fi
+}
+
+# says and says_not <text>: whether the last planted route printed it.
+says() {
+  grep -F -- "$1" "$work/planted" > /dev/null && pass "it says: $1" || fail "it doesn't say: $1"
+}
+says_not() {
+  grep -F -- "$1" "$work/planted" > /dev/null && fail "it says: $1" || pass "it doesn't say: $1"
+}
+address() {
+  echo "file://$tools/$1/main/install.sh"
+}
+
+echo "== the route's check: a sound route"
+planted 0 "a sound route"
+says_not "failed download"
+for name in niwa koto shirabe; do
+  grep -E "^curl --max-time 30 --retry-max-time 60 -fsSL .* $(address "$name")\$" "$work/planted.calls" > /dev/null && pass "$name's installer is fetched with the time limits" || fail "$name's installer isn't fetched with the time limits"
+done
+# Any other call, with its address last or not, as the installers make them.
+: > "$work/other-calls"
+STUB_LOG="$work/other-calls" "$work/limit/curl" -o "$work/other" -fsSL "file://$installer"
+STUB_LOG="$work/other-calls" "$work/limit/curl" -fsSL "file://$serve/checksums.txt" -o "$work/other"
+printf '%s\n' "curl -o $work/other -fsSL file://$installer" "curl -fsSL file://$serve/checksums.txt -o $work/other" > "$work/expected"
+diff "$work/expected" "$work/other-calls" && pass "every other download goes to curl as it came, with no limit" || fail "another download was changed"
+
+echo "== the route's check: a failed download, and nothing else"
+STUB_DOWN="koto:503" planted 75 "a route whose koto installer answers 503"
+says "failed download: couldn't download $(address koto), so none of it was run. (curl: (22) The requested URL returned error: 503)"
+says_not "FAIL"
+
+echo "== the route's check: a download that hangs"
+# A server that takes the connection and never answers. The limits are short
+# here; the sound route above shows the ones given otherwise.
+perl -MIO::Socket::INET -e '
+  my $server = IO::Socket::INET->new(Listen => 20, LocalAddr => "127.0.0.1", LocalPort => 0) or die "no server: $!";
+  open(my $out, ">", "$ARGV[0].new") or die; print $out $server->sockport; close $out;
+  rename("$ARGV[0].new", $ARGV[0]) or die;
+  sleep 120;
+' "$work/port" &
+server=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  [ -s "$work/port" ] && break
+  sleep 0.5
+done
+if [ -s "$work/port" ]; then
+  limit_curl "$work/short" "$work/log/curl" 1 2
+  LIMITED="$work/short" STUB_HANG=shirabe STUB_HANG_URL="http://127.0.0.1:$(cat "$work/port")/" planted 75 "a route whose shirabe installer never arrives"
+  says "failed download: couldn't download $(address shirabe), so none of it was run. (curl: (28) "
+  says_not "FAIL"
+else
+  fail "the server that never answers didn't start"
+fi
+kill "$server" 2> /dev/null || true
+wait "$server" 2> /dev/null || true
+
+echo "== the route's check: faults"
+STUB_FAIL=koto planted 1 "a route whose koto installer stops"
+says "FAIL: koto isn't reported installed"
+says_not "failed download"
+STUB_DOWN="koto:404" planted 1 "a route whose koto installer isn't there"
+says "FAIL: koto isn't reported installed"
+says_not "failed download"
+LEFT_BEHIND=koto planted 1 "a route in a home that holds koto already"
+says "FAIL: koto isn't reported installed"
+
+echo "== the route's check: a failed download beside a fault"
+STUB_DOWN="koto:503" STUB_FAIL=shirabe planted 1 "a route with both"
+says "FAIL: shirabe isn't reported installed"
+says "failed download: couldn't download $(address koto)"
+STUB_DOWN="koto:503" STUB_CLAUDE=fail planted 1 "a route with a failed download and a plugin that fails"
+says "FAIL: plugin isn't reported installed"
+
+echo "== the route's check: a fault found before the route"
+FAILED_ALREADY="the README" planted 1 "a sound route after a failed check"
+FAILED_ALREADY="the README" STUB_DOWN="koto:503" planted 1 "a route with a failed download after a failed check"
+says "failed download: couldn't download $(address koto)"
+
+echo "== which errors count as a failed download"
+# counts <yes|no> <curl's line>: whether that line before install.sh's message
+# makes it a failed download. An empty line stands for none.
+counts() {
+  local got=no
+  printf '%s\n' "bunki: installing koto with its own installer." ${2:+"$2"} \
+    "bunki: couldn't download $(address koto), so none of it was run." > "$work/lines"
+  [ -z "$(failed_downloads "$work/lines")" ] || got=yes
+  [ "$got" = "$1" ] && pass "$got: ${2:-no error from curl}" || fail "$got, not $1: ${2:-no error from curl}"
+}
+for code in 408 429 500 502 503 504; do
+  counts yes "curl: (22) The requested URL returned error: $code"
+done
+for code in 400 401 403 404 410 451; do
+  counts no "curl: (22) The requested URL returned error: $code"
+done
+counts yes "curl: (6) Could not resolve host: raw.githubusercontent.com"
+counts yes "curl: (7) Failed to connect to raw.githubusercontent.com port 443 after 3 ms: Couldn't connect to server"
+counts yes "curl: (18) transfer closed with 100 bytes remaining to read"
+counts yes "curl: (28) Operation timed out after 30001 milliseconds with 0 bytes received"
+counts yes "curl: (35) Recv failure: Connection reset by peer"
+counts yes "curl: (56) Recv failure: Connection reset by peer"
+counts no "curl: (1) Protocol \"http\" not supported or disabled in libcurl"
+counts no "curl: (23) Failure writing output to destination"
+counts no "curl: (60) SSL certificate problem: certificate has expired"
+counts no "curl: (22) The requested URL returned error"
+counts no "curl: (22) HTTP 503"
+counts no "curl error 22: The requested URL returned error: 503"
+counts no ""
 
 if [ "$failures" -ne 0 ]; then
   echo "test-install: $failures check(s) failed" >&2
