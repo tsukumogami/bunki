@@ -1120,14 +1120,14 @@ async function startOne(root: FakeElement): Promise<void> {
   await dispatch(formEl, new FakeEvent("submit"));
 }
 
-// UNSURE is each way bunki-core's answer to a start or a make leaves the page:
-// unable to tell whether it happened, or told that it didn't.
-const UNSURE: [string, () => Response, "unreadable" | "not-sent"][] = [
+// OTHER_ANSWERS are two answers to a start or a make, neither of them niwa's: one
+// the page can't read, and one that says bunki turned the request away.
+const OTHER_ANSWERS: [string, () => Response, "unreadable" | "not-sent"][] = [
   ["whose answer couldn't be read", () => new Response("<html>", { status: 502 }), "unreadable"],
   ["bunki turned away before asking niwa", () => reply(400, { reason: "bad-request" }), "not-sent"],
 ];
 
-for (const [what, answer, kind] of UNSURE) {
+for (const [what, answer, kind] of OTHER_ANSWERS) {
   test(`a start ${what} says so in the form and keeps what was typed`, async (t) => {
     const core = new FakeCore();
     core.startReply = answer;

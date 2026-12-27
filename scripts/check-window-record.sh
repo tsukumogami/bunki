@@ -26,7 +26,8 @@
 # The record says whether the run removed its own session. One that stayed stops
 # nothing: the run removes it with niwa directly, so that says nothing about
 # bunki. A pass prints what the line says when it's more than "removed". The
-# line itself has to be there, in its form, with no session's full id in it.
+# line itself has to be there, in its form, with no session's full id in it as
+# niwa writes one.
 #
 # The record also lists the niwa commands the run gave, for a person to read.
 # The record is public, and the run writes a placeholder for each folder and
@@ -79,7 +80,8 @@ command_form='^`niwa( [A-Za-z0-9<>=_.-]+)+`$'
 session_form='[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-'
 # What became of the run's own session: niwa's reason words or a sentence of the
 # run's stand in the brackets, with no slash, and so no folder, in them. Where
-# it's read, session_form keeps a session's full id out of them too.
+# it's read, session_form keeps a session's full id, as niwa writes it, out of
+# them too.
 # removeRecorded in core/tools/handrun reads this line.
 removal_form="^(removed( \([A-Za-z0-9][A-Za-z0-9', -]*\))?|not removed, session bunki-release-check-[0-9a-f]{8} \([A-Za-z0-9][A-Za-z0-9', -]*\))\$"
 

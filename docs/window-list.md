@@ -386,10 +386,10 @@ person, is listed apart and isn't counted.
 
 Read what a session asks of a person: what it needs and its question at a glance. Open it for the
 background, the whole question, however long, the answers it offers and what each one means, a
-command to copy, what waits on the answer, and where to answer, since the window can't yet. When
-the details can't be read or shown, an open one couldn't be checked again, or copying fails, the
-window says so. A press meant for something else, landing just as the question appears or moves,
-does nothing to it.
+command to copy, what waits on the answer, and where to answer, since the window can't yet. When the
+details can't be read or shown, an open one couldn't be checked again, or copying fails, the window
+says so. A press meant for something else, landing just as the question appears or moves, neither
+opens nor closes it and copies nothing.
 
 - test: `ui/test/openask.test.tsx` "a closed ask is two lines, what's needed and the closing question, and nothing else until it's pressed" c6505ff9fb7f
 - test: `ui/test/openask.test.tsx` "the first line is there whatever the read of the details came to, and only its words differ" fddeb71d7b7e
@@ -601,10 +601,11 @@ send it. The session gets exactly that text, and the window says it was sent.
 ### hold-a-message
 
 Leave a message for a session that's working, or waiting on a person, to get when its turn ends, or
-take it back before then, and read when that fails. Another one left meanwhile is added to it, and
-one sent at once to a session that turns out to be busy is held too. An earlier one bunki handed
-back is kept as well, also across a restart, and shows first. A message held for a session no longer
-listed shows under the session list, where it can be cleared once it was sent.
+take it back before then; when bunki fails to take back a message it still holds, the window says
+so. A second message left before the first has gone is added to it, and one sent at once to a
+session that turns out to be busy is held too. An earlier one bunki handed back is kept as well,
+also across a restart, and shows first. A message held for a session no longer listed shows under
+the session list, where it can be cleared once it was sent.
 
 - test: `ui/test/held.test.tsx` "the list says when held messages couldn't be read and shows those of unlisted tasks" b496a776a5c4
 - test: `ui/test/held.test.tsx` "an unlisted task's delivered message shows as sent with its declined calls, and its notice is cleared" 20a9c2771b99
@@ -690,10 +691,10 @@ then, and while a message is on its way its text can't be sent a second time.
 
 Remove a session from the window after confirming it, or change your mind and keep it; a double
 click on either choice does no more than one click. When the removal is refused, the window says why
-and the session stays; when bunki can't tell whether it went, the window says that. Known fault:
-niwa 0.59.1 and later refuse a removal that comes from the opened app, and nothing is deleted
-(tsukumogami/niwa#1947). No test here shows the real niwa removing a session; the `removal` line of
-`docs/window-hand-run.md` says how that went at the last hand run.
+and the session stays; when bunki can't tell whether it went, the session's own view says that.
+Known fault: niwa 0.59.1 and later refuse a removal that comes from the opened app, and nothing is
+deleted (tsukumogami/niwa#1947). No test here shows the real niwa removing a session; the `removal`
+line of `docs/window-hand-run.md` says how that went at the last hand run.
 
 - test: `core/internal/api/remove_test.go` "TestRemoveAnswers" 7a41b81ce075
 - test: `ui/test/remove.test.tsx` "a listed ${mark} session's header offers Remove session, and the confirmation names it" c90bdb96b735
@@ -843,8 +844,8 @@ no session can be started there, and the form says why.
 
 Start a session as a plain request or, in a workspace set up for shirabe, as one of its skills. For
 a skill that ends in a pull request, learn before starting if `gh` is missing or isn't signed in, or
-if bunki can't tell, with what to do about it, and start it anyway if wanted. When it's pressing
-Start that finds this out, that press starts nothing and the next one does.
+if bunki can't tell, with what to do about it, and start it anyway if wanted. If pressing Start is
+what finds this, press it again to start.
 
 - test: `core/internal/api/start_test.go` "TestRunAsSaysWhichKindsOpenAPullRequest" 5eb71f13ef2e
 - test: `ui/test/runas.test.tsx` "Run as offers skills only in a workspace whose sessions load shirabe" e282aa00535d
@@ -860,9 +861,9 @@ Start that finds this out, that press starts nothing and the next one does.
 
 ### keep-a-draft
 
-Look at another session, or have a start fail, without losing what was typed and chosen for the
-new one. The window says why a start was refused, that it was never sent, or that bunki couldn't
-read the answer, so the session may be there all the same.
+Look at another session, or be refused a start, without losing what was typed and chosen for the new
+one. A refusal says why. The same holds when the start was never sent, or when its answer couldn't
+be read and the session may be there all the same, and the window says which.
 
 - test: `ui/test/home.test.tsx` "what was typed and chosen in the form is still there after going home or selecting a session" 2638d037a6d0
 - test: `ui/test/newtask.test.tsx` "a start clears the request and name; a refusal or unreadable answer keeps them" 489e9c13badf
@@ -896,10 +897,11 @@ window.
 
 Make a workspace to start sessions in from a name, a folder and the repositories to clone, seeing
 how far it has got or, when it can't be made, why, with what was typed kept; or go back without
-making one. When bunki couldn't read the answer, the window says that. While one is being made, the
-new-session view shows only how far it has got. Choose whether bunki has Claude Code trust the
-folders niwa makes there, so sessions can start, and, with shirabe installed, whether it turns on
-shirabe's skills there.
+making one. The window also says when the request never reached niwa, and when an answer couldn't be
+read, so that the workspace may be there, or partly made. In the window that started it, or one
+opened meanwhile, the new-session view shows nothing but how far it has got until it ends. Choose
+whether bunki has Claude Code trust the folders niwa makes there, so sessions can start, and, with
+shirabe installed, whether it turns on shirabe's skills there.
 
 - test: `ui/test/make.test.tsx` "page: Make a workspace shows the form, Make posts once, and a refusal comes back to the form with the fields kept" 47974b8a37b3
 - test: `ui/test/makeform.test.tsx` "page: Make with fields at fault shows each sentence by its field and sends nothing" 5a582140e4bc
@@ -926,8 +928,9 @@ shirabe's skills there.
 
 When a repository doesn't clone into a new workspace, read why, then retry it where bunki still can,
 or read why it can't; leave it and come back to it later; or dismiss what's left to do and start
-sessions without it, reading why when a retry or a dismissal is refused. The same goes for a
-workspace whose making was cut off, and a workspace record bunki can't read can be dismissed too.
+sessions without it, reading why when a retry or a dismissal is refused. When the making itself was
+cut off, read what bunki knows of it, and retry what it can or dismiss it. A workspace record bunki
+can't read can be dismissed too.
 
 - test: `ui/test/retry.test.tsx` "page: Go on without them returns to the box with the workspace chosen, marked, and a Retry that opens the same view" 0d730345c47d
 - test: `core/cmd/bunki-core/make_test.go` "TestRetryRepository" 4bdd6ad17722
