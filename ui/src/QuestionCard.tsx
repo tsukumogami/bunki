@@ -29,6 +29,8 @@ export const NOT_CHOSEN = "Nothing was sent: bunki found no answer in that. The 
 export const ENDED = "Nothing was sent this time: the question couldn't be answered just then.";
 export const TRY_AGAIN = "If the question is still shown, you can try again.";
 export const NOT_DELIVERED = "Nothing was sent: bunki couldn't reach the session.";
+// TAKEN_BACK is for a reply dropped because the session had withdrawn its question.
+export const TAKEN_BACK = "Nothing was sent: the session took its question back first.";
 // NOT_KNOWN is for a reply bunki-core has without knowing yet whether it went.
 // The reply counts, so nothing offers another. The question's line in the
 // conversation says how it ended, and then replaces this on the card.
@@ -217,7 +219,7 @@ function QuestionCard({ question, here, latest, outcome, onAnswer, onClose }: Pr
       // The reply was dropped, so what was typed is unsent after all.
       setSettled(false);
       setFailed(true);
-      setNote(NOT_DELIVERED);
+      setNote(outcome === "withdrawn" ? TAKEN_BACK : NOT_DELIVERED);
     }
   }
   // sending stops a second click made before the first one is drawn.
@@ -264,6 +266,8 @@ function QuestionCard({ question, here, latest, outcome, onAnswer, onClose }: Pr
       setClosed(true);
       setSettled(true);
       setNotKnown(true);
+      // It still waited until this reply, so no earlier try had reached it.
+      setUnsure(false);
       setNote(NOT_KNOWN);
     } else {
       setFailed(r.reason !== "not_chosen" && r.reason !== "credential");

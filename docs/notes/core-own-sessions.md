@@ -253,9 +253,10 @@ After that the answer is 202 with `{"reason":"not_known"}` and no `applied`: bun
 has the answer and can't tell yet whether it went. The answer counts all the same.
 It goes once, when it can, and the request takes no other: the card or question is
 gone for every window, and a second press is `ended`. The page reads the conversation
-every 5 seconds too, so its card has mostly gone before the 202 comes, and the card's
-sentence for it shows only when that read is slow or fails. The conversation gets the
-line however it ends, and the change count moves with it. It has the line even when
+every 5 seconds too, so a permission card has mostly gone before the 202 comes, and its
+sentence for it shows only when that read is slow or fails. The question card stays, so
+it shows its sentence on every 202 unless a newer question has come. The conversation gets
+the line however it ends, and the change count moves with it. It has the line even when
 the log can't be written, but only until bunki-core starts again, since the lines are
 then read from the log. bunki-core's own log says when a line failed to be written, or
 isn't there after 5 seconds, with the session and nothing of the request. A restart

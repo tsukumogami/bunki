@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { answerQuestion, type Fetch, type QuestionReply } from "../src/api";
 import { App, POLL_MS } from "../src/App";
-import { DISMISSED, NOT_DELIVERED, NOT_KNOWN, SENT, TRY_AGAIN, UNSURE } from "../src/QuestionCard";
+import { DISMISSED, NOT_DELIVERED, NOT_KNOWN, SENT, TAKEN_BACK, TRY_AGAIN, UNSURE } from "../src/QuestionCard";
 import type { Item, PermissionOutcome, Question, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -47,6 +47,8 @@ class Page {
   readonly posts: string[] = [];
   question: Question | undefined = asks("q1", "Which database?");
   items: Item[] = [];
+  // down makes the next reply fail with no answer from bunki-core.
+  down = false;
   readonly container = dom.document.createElement("div");
   private readonly root;
 
@@ -62,6 +64,10 @@ class Page {
     }
     if (input.startsWith("/api/tasks/t-a/requests/")) {
       this.posts.push(`${input} ${String(init?.body)}`);
+      if (this.down) {
+        this.down = false;
+        throw new TypeError("no answer");
+      }
       // bunki-core has taken the reply, so it shows the question no more.
       this.question = undefined;
       return reply(202, { reason: "not_known" });
@@ -150,6 +156,11 @@ test("answerQuestion reads a 202 as not known, and one with no such reason as fa
   }
 });
 
+const DROPPED = [
+  { why: "the process had exited", item: line("refused", "exited"), words: NOT_DELIVERED, not: TAKEN_BACK },
+  { why: "the session took its question back", item: line("withdrawn"), words: TAKEN_BACK, not: NOT_DELIVERED },
+] as const;
+
 for (const { control, body, went, words } of REPLIES) {
   test(`${control}: a reply bunki can't tell the end of counts, and its line then replaces the sentence`, async (t) => {
     await withPage(t, async (page) => {
@@ -176,23 +187,41 @@ for (const { control, body, went, words } of REPLIES) {
     });
   });
 
-  test(`${control}: a reply that turns out not to have gone says so and gives back what was typed`, async (t) => {
-    await withPage(t, async (page) => {
-      await page.type("MariaDB");
-      await page.press(page.find("button", (e) => e.textContent === control));
-      page.items = [line("refused", "exited")];
-      await page.poll();
-      const [card] = page.cards();
-      assert.ok(card?.includes(NOT_DELIVERED) && card.includes("What you typed, not sent:") && card.includes("MariaDB"), card);
-      assert.ok(!card.includes(NOT_KNOWN), card);
-      assert.deepEqual(page.controls(), ["Close"]);
+  for (const dropped of DROPPED) {
+    test(`${control}: a reply dropped because ${dropped.why} says so and gives back what was typed`, async (t) => {
+      await withPage(t, async (page) => {
+        await page.type("MariaDB");
+        await page.press(page.find("button", (e) => e.textContent === control));
+        page.items = [dropped.item];
+        await page.poll();
+        const [card] = page.cards();
+        assert.ok(card?.includes(dropped.words) && card.includes("What you typed, not sent:") && card.includes("MariaDB"), card);
+        assert.ok(!card.includes(NOT_KNOWN) && !card.includes(dropped.not), card);
+        assert.deepEqual(page.controls(), ["Close"]);
 
-      page.items = [];
-      await page.poll();
-      assert.ok(page.cards()[0]?.includes(NOT_DELIVERED), "it stays when the line has scrolled out of the conversation");
+        page.items = [];
+        await page.poll();
+        assert.ok(page.cards()[0]?.includes(dropped.words), "it stays when the line has scrolled out of the conversation");
+      });
     });
-  });
+  }
 }
+
+test("a dropped reply after a try nobody could tell the end of leaves no doubt about what was typed", async (t) => {
+  await withPage(t, async (page) => {
+    await page.type("MariaDB");
+    page.down = true;
+    await page.press(page.find("button", (e) => e.textContent === "Send answer"));
+    assert.ok(page.cards()[0]?.includes(UNSURE), page.cards()[0]);
+    await page.press(page.find("button", (e) => e.textContent === "Send answer"));
+    assert.deepEqual(page.cards(), [NOT_KNOWN]);
+    page.items = [line("refused", "exited")];
+    await page.poll();
+    const [card] = page.cards();
+    assert.ok(card?.includes("What you typed, not sent:") && !card.includes("maybe not sent"), card);
+    assert.equal(page.posts.length, 2);
+  });
+});
 
 test("a new question takes the place of a reply nobody can tell the end of", async (t) => {
   await withPage(t, async (page) => {
@@ -202,5 +231,12 @@ test("a new question takes the place of a reply nobody can tell the end of", asy
     await page.poll();
     assert.equal(page.cards().length, 1);
     assert.ok(page.cards()[0]?.includes("Which region?") && !page.cards()[0]?.includes(NOT_KNOWN), page.cards()[0]);
+
+    page.items = [line("refused", "exited")];
+    await page.poll();
+    const cards = page.cards();
+    assert.equal(cards.length, 2, "the dropped reply's card comes back beside the new question");
+    assert.ok(cards.some((c) => c.includes(NOT_DELIVERED) && c.includes("MariaDB")), cards.join(" | "));
+    assert.ok(cards.some((c) => c.includes("Which region?")), cards.join(" | "));
   });
 });
