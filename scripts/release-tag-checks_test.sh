@@ -630,7 +630,11 @@ same_names() {
 }
 
 ci="$root/.github/workflows/ci.yml"
-unlisted="$root/.github/workflows/release-unlisted-jobs.txt"
+unlisted="$work/unlisted-now.txt"
+: >"$unlisted"
+if [ -e "$root/.github/workflows/release-unlisted-jobs.txt" ]; then
+  cat "$root/.github/workflows/release-unlisted-jobs.txt" >"$unlisted"
+fi
 if found=$(same_names "$workflow" "$ci" "$unlisted") && [ -z "$found" ]; then
   pass "no check of release.yml has the name of one of ci.yml's"
 else
@@ -638,13 +642,13 @@ else
 fi
 real=$failures
 
-# same <label> <yq edit of release.yml> <yq edit of ci.yml> <what same_names has to say> [<line leaving a job out>]
+# same <label> <yq edit of release.yml> <yq edit of ci.yml> <what same_names has to say> [<line leaving one more job out>]
 same() {
   local found
   [ "$real" -eq 0 ] || return 0
   yq "$2" "$workflow" >"$work/planted.yml"
   yq "$3" "$ci" >"$work/planted-ci.yml"
-  printf '%s\n' "${5:-}" >"$work/planted-unlisted.txt"
+  { cat "$unlisted"; printf '\n%s\n' "${5:-}"; } >"$work/planted-unlisted.txt"
   found=$(same_names "$work/planted.yml" "$work/planted-ci.yml" "$work/planted-unlisted.txt")
   if [ "$found" = "$4" ]; then pass "planted: $1"
   else fail "planted: $1: found '$found', want '$4'"; fi

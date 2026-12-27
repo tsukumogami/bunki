@@ -152,7 +152,11 @@ done
 # refuse every release. check-release-required-checks.sh knows the rule. It's
 # given a folder with ci.yml as the only workflow, since the check here reads no
 # other one's jobs.
-unlisted="$root/.github/workflows/release-unlisted-jobs.txt"
+unlisted="$work/unlisted-now.txt"
+: >"$unlisted"
+if [ -e "$root/.github/workflows/release-unlisted-jobs.txt" ]; then
+  cat "$root/.github/workflows/release-unlisted-jobs.txt" >"$unlisted"
+fi
 listed() {
   local only
   only=$(mktemp -d "$work/only.XXXXXX")
@@ -168,7 +172,8 @@ fi
 yq '.jobs.added = {"runs-on": "ubuntu-latest"}' "$root/.github/workflows/ci.yml" >"$work/ci.yml"
 if listed "$work/ci.yml" "$list" >/dev/null; then fail "planted: a job of ci.yml that isn't listed"
 else pass "planted: a job of ci.yml that isn't listed"; fi
-echo 'added: runs only on pull requests' >"$work/unlisted.txt"
+# Added to the jobs left out today, which the copy of ci.yml still has.
+{ cat "$unlisted"; printf '\nadded: runs only on pull requests\n'; } >"$work/unlisted.txt"
 if found=$(listed "$work/ci.yml" "$list" "$work/unlisted.txt"); then pass "a job of ci.yml left out with a reason"
 else fail "a job of ci.yml left out with a reason: $found"; fi
 yq '.jobs.added.strategy.matrix.os = ["a", "b"]' "$work/ci.yml" >"$work/matrix.yml"
