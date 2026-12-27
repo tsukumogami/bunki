@@ -130,7 +130,7 @@ expect "an unfiltered push (on: [push]) counts" 0 - "$d"
 d=$(fixture shared 'Tests\nlint')
 printf '%s\n' "$always_push" >"$d/ci.yml"
 printf '%s\n' 'on: {push: {branches: [main]}}' 'jobs: {other: {name: Tests, runs-on: ubuntu-latest, steps: [{run: "true"}]}}' >"$d/other.yml"
-expect "a name two always-run jobs share is ambiguous" 1 "^ambiguous: 'Tests' is the name of 2" "$d"
+expect "a name two always-run jobs share is ambiguous" 1 "^ambiguous: 'Tests' is the name of 2 .*, in ci.yml and other.yml;" "$d"
 
 d=$(fixture empty '')
 printf '%s\n' "$always_push" >"$d/ci.yml"
@@ -324,12 +324,7 @@ expect "a ci.yml: line holds its own job and no other" 1 "^missing: 'extra' " "$
 d=$(fixture elsewhere 'Tests\nlint')
 printf '%s\n' "$always_push" >"$d/other.yml"
 printf '%s\n' 'on: {push: {branches: [main], paths: ["docs/**"]}}' 'jobs: {lint: {runs-on: x, steps: [{run: "true"}]}}' >"$d/ci.yml"
-expect "a bare line another workflow answers doesn't hold a path-filtered ci.yml's job" 1 "^(not-every-push: 'lint' .*let ci.yml run on every push|shared: 'lint' is also the check name of job 'lint' of ci.yml)" "$d"
-if bash "$check" "$d/prepare-release.yml" "$d" 2>&1 | grep -q "^not-every-push: 'lint' .*let ci.yml run on every push"; then
-  pass "and the path filter of ci.yml is what the message about its job names"
-else
-  fail "a path-filtered ci.yml's job isn't refused for the path filter"
-fi
+expect "a bare line another workflow answers doesn't hold a path-filtered ci.yml's job" 1 "^not-every-push: 'lint' .*let ci.yml run on every push" "$d"
 
 d=$(fixture noci 'Tests\nlint')
 printf '%s\n' "$always_push" >"$d/build.yml"
@@ -516,6 +511,9 @@ expect "the listed job and one with another name pass" 0 - "$d"
 d=$(fixture besidedecimal 'Tests\nlint\nUnit (1.1)\nUnit (1.10)')
 printf '%s\n' "$always_push" "  a: {name: Unit (1.1), $steps}" "  x: {name: Unit, strategy: {matrix: {part: [1.10]}}, $steps}" >"$d/ci.yml"
 expect "a job of ci.yml whose decimal value could be written as another entry's is refused" 1 "^may-share: 'Unit \\(1.1\\)' could be a check name of job 'x' of ci.yml" "$d"
+d=$(fixture oncetold 'Tests\nlint\nUnit (a)')
+printf '%s\n' "$always_push" "  a: {name: Unit (a), $steps}" "  x: {name: \"Unit \${{ github.ref_name }}\", $steps}" >"$d/ci.yml"
+expect "a job of ci.yml that can't be known is refused once, for that" 1 "^unknowable: job 'x' of ci.yml " "$d"
 d=$(fixture leftcall 'Tests\nlint')
 printf '%s\n' "$always_push" "  x: {name: Tests, $called}" >"$d/ci.yml"
 echo 'x: runs on pull requests only' >"$d/release-unlisted-jobs.txt"

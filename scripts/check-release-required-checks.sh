@@ -56,8 +56,9 @@
 # workflow gets another one. Compared are the names above and a matrix job's name
 # without its values, which GitHub reports when it skips the job. Two kinds of job
 # have checks whose names can't all be known here:
-#   - a job whose name or matrix holds an expression that can't be worked out
-#     fails when the parts that can be known fit a name on the list;
+#   - a job whose name or matrix can't be worked out (an expression, an include
+#     or exclude beside other keys, a value such as 1.10, null or a map) fails
+#     when the parts that can be known fit a name on the list;
 #   - a job that calls a reusable workflow reports "<its name> / <inner job>", or
 #     its name alone when it's skipped, and fails when a name on the list is one
 #     of those.
@@ -257,15 +258,16 @@ for l in "${lines[@]}"; do
   wf=$(printf '%s\n' "$l" | sed -n 's/^\([A-Za-z0-9._-]*\.ya*ml\):[[:space:]][[:space:]]*.*$/\1/p')
   if [ -z "$wf" ]; then
     count=$(printf '%s' "$always" | grep -cxF -- "$l" || true)
+    homes=$(printf '%s' "$always_in" | awk -F '\t' -v n="$l" '$2 == n { print $1 }' | sort -u)
     if [ "$count" -eq 0 ]; then
       echo "unknown: '$l' is not a job of any workflow that runs on every push to main"
       fail=1
     elif [ "$count" -gt 1 ]; then
-      echo "ambiguous: '$l' is the name of $count always-run push jobs; the gate would read only the newest"
+      echo "ambiguous: '$l' is the name of $count always-run push jobs, in ${homes//$'\n'/ and }; the gate would read only the newest"
       fail=1
     fi
     if [ "$count" -gt 0 ]; then
-      means "$l" "$l" "$(printf '%s' "$always_in" | awk -F '\t' -v n="$l" '$2 == n { print $1 }')"
+      means "$l" "$l" "$homes"
     fi
     continue
   fi
@@ -359,6 +361,7 @@ if [ -e "$unlisted" ]; then
   done <"$unlisted"
 fi
 
+told="" # the jobs of ci.yml whose refusal below says all there is to do, one id per line
 while IFS=$'\t' read -r id kind name; do
   [ -n "$id" ] || continue
   if grep -qxF -- "$id" <<<"$left_out"; then
@@ -373,6 +376,7 @@ while IFS=$'\t' read -r id kind name; do
       in_list "$name" && continue
       if [ "$ci_always" != 1 ] && printf '%s\n' "${lines[@]}" | grep -xF -- "$name" >/dev/null; then
         echo "not-every-push: '$name' (job '$id' of ci.yml) is in the list, but ci.yml doesn't run on every push to main, so a release commit can lack it; let ci.yml run on every push to main again"
+        told+="$id"$'\n'
         fail=1
         continue
       fi
@@ -380,9 +384,11 @@ while IFS=$'\t' read -r id kind name; do
       ;;
     calls)
       echo "unknowable: job '$id' of ci.yml calls a reusable workflow, whose jobs name its checks, so it can't be held to the list; leave it out with a line '$id: <reason>' in $unlisted"
+      told+="$id"$'\n'
       ;;
     *)
       echo "unknowable: job '$id' of ci.yml has a check name that can't be worked out, so it can't be held to the list; give it names that can be known, or leave it out with a line '$id: <reason>' in $unlisted"
+      told+="$id"$'\n'
       ;;
   esac
   fail=1
@@ -401,15 +407,9 @@ for path in "$dir"/*.yml "$dir"/*.yaml; do
   while IFS=$'\t' read -r kind id l; do
     if [ "$wf" = ci.yml ]; then
       # No note on a job of ci.yml: it's in the list, or left out with a reason.
-      # One refused above as unknowable isn't named twice.
-      case $kind in
-        note-*) continue ;;
-        may-*)
-          if grep -qxF -e "$id"$'\tunknown' -e "$id"$'\tcalls' <<<"$cover" && ! grep -qxF -- "$id" <<<"$left_out"; then
-            continue
-          fi
-          ;;
-      esac
+      # A second line on a job already told what to do could say the opposite.
+      case $kind in note-*) continue ;; esac
+      if grep -qxF -- "$id" <<<"$told"; then continue; fi
     fi
     case $kind in
       '') continue ;;
@@ -428,7 +428,7 @@ for path in "$dir"/*.yml "$dir"/*.yaml; do
         echo "may-share: '$l' could be a check name of job '$id' of $wf, which calls a reusable workflow: its checks are its own name, alone or before ' / <inner job>'; give the job a name: that no name on the list is or starts with"
         ;;
       *)
-        echo "may-share: '$l' could be a check name of job '$id' of $wf, whose name or matrix holds an expression that can't be worked out; give the job a fixed name: that isn't on the list, or one whose fixed part no name on the list has"
+        echo "may-share: '$l' could be a check name of job '$id' of $wf, whose name or matrix can't be worked out (an expression, an include or exclude, or a value such as 1.10, null or a map); give the job a fixed name: that no name on the list is or starts with"
         ;;
     esac
     fail=1
