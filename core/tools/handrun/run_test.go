@@ -50,9 +50,10 @@ func TestRun(t *testing.T) {
 		b.onlyOurs()
 		b.quietOnceStopped()
 		// quietOnceStopped knows a start by this call, so one has to be there.
+		// The run itself asks for niwa's version too, but not from /.
 		probed := false
 		for _, c := range b.calls() {
-			probed = probed || c.Kind == fixture.RunProbe
+			probed = probed || c.Kind == fixture.RunProbe && c.Dir == "/"
 		}
 		if !probed {
 			t.Error("no start of bunki-core shows in niwa's calls")
@@ -850,7 +851,7 @@ func acceptedByTheCheck(t *testing.T, b *bench) {
 	b.write(filepath.Join(bin, "gh"), `#!/bin/sh
 [ "$#" -eq 4 ] && [ "$1 $3" = "api --jq" ] || exit 64
 case $2 in
-  "repos/tsukumogami/niwa/releases?per_page=100") tag=v0.49.0 ;;
+  "repos/tsukumogami/niwa/releases?per_page=100") tag=v`+strings.TrimPrefix(fixture.NiwaVersion, "niwa version ")+` ;;
   "repos/tsukumogami/koto/releases?per_page=100") tag=v0.61.1 ;;
   "repos/tsukumogami/shirabe/releases?per_page=100") tag=v`+fixture.ShirabeVersion+` ;;
   "repos/anthropics/claude-code/releases?per_page=100") tag=v`+claudeRan+` ;;

@@ -115,15 +115,9 @@ func TestVersionsHaveToBeReleased(t *testing.T) {
 		says string
 	}{
 		{"a development niwa", func(b *bench) {
-			// The fixture's answers its version itself, so another stands in
-			// for it, ahead on the search path.
-			bin := b.t.TempDir()
-			path := filepath.Join(bin, "niwa")
-			b.write(path, "#!/bin/sh\n[ \"$1\" = --version ] && { echo 'niwa dev'; exit; }\nexec '"+filepath.Join(b.l.NiwaDir, "niwa")+"' \"$@\"\n")
-			if err := os.Chmod(path, 0o700); err != nil {
+			if err := b.l.SetNiwaVersion(fixture.DevNiwaVersion); err != nil {
 				b.t.Fatal(err)
 			}
-			b.setenv("PATH", bin+string(os.PathListSeparator)+strings.TrimPrefix(b.environ[0], "PATH="))
 		}, "niwa --version doesn't name a released version"},
 		{"a development koto", func(b *bench) {
 			b.write(filepath.Join(b.l.KotoDir, "version.stdout.txt"), "koto 0.61.1-dev (5e9474c6)\n")

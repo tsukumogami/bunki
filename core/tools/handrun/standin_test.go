@@ -258,9 +258,9 @@ func (b *bench) onlyOurs() {
 }
 
 // quietOnceStopped fails when, after niwa was asked to stop the session, a
-// message went out or a bunki-core started. Asking niwa which form its list has
-// is the first thing a bunki-core does, and nothing this run asks of one that's
-// running has it ask again so late.
+// message went out or a bunki-core started. Asking niwa for its version is the
+// first thing a bunki-core does, and nothing this run asks of one that's
+// running has it ask again so late. The run itself asks only before the stop.
 func (b *bench) quietOnceStopped() {
 	b.t.Helper()
 	stopped := false
