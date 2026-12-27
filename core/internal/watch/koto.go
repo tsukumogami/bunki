@@ -742,6 +742,10 @@ func (l *Loop) readMode(s *stop) {
 		}
 		return func() bool {
 			if ok {
+				// The clock may have been set back since the prompt.
+				if now := l.now(); prompted.After(now) {
+					prompted = now
+				}
 				s.known, s.value, s.prompted = true, value, prompted
 				l.koto.modes[id.Arg()] = value
 				l.koto.leaseEnds(id.Arg(), value)

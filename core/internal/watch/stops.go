@@ -319,10 +319,22 @@ func (l *Loop) showLate(now time.Time) {
 	}
 }
 
-// holdsJumped has the holds go by a clock that was set. The Loop's lock is held.
+// holdsJumped has the holds go by a clock that was set, and what a listing has to be
+// newer than: with a time that's yet to come no listing would do, and one would run
+// after another until then. The Loop's lock is held.
 func (l *Loop) holdsJumped(now time.Time) {
 	for _, h := range l.holds {
 		h.opened = now
+	}
+	for session, left := range l.left {
+		if left.After(now) {
+			l.left[session] = now
+		}
+	}
+	for _, s := range l.koto.stops {
+		if s.prompted.After(now) {
+			s.prompted = now
+		}
 	}
 }
 

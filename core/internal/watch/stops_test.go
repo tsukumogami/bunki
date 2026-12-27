@@ -518,6 +518,62 @@ func TestAStopGoesByARecentListing(t *testing.T) {
 	})
 }
 
+// A clock set back an hour leaves what a listing has to be newer than an hour
+// ahead. The stop still shows its mark and its mode, and niwa isn't run again and
+// again until the clock is there.
+func TestAStopAfterTheClockWasSetBack(t *testing.T) {
+	stops := func(c *heldStops) {
+		c.stop(0)
+		c.marks().writes("s-a", promptAt(c.base.Add(-time.Minute))+turnEnd("s-a"))
+	}
+	for name, row := range map[string]func(c *heldStops, back func()){
+		"since it left a question": func(c *heldStops, back func()) {
+			c.marks().says(1, "s-a", questionRecord)
+			c.goes(5 * time.Second)
+			c.marks().says(1, "s-a", busyRecord)
+			c.goes(5 * time.Second)
+			back()
+			stops(c)
+		},
+		"since a prompt read later": func(c *heldStops, back func()) {
+			prompt := promptAt(c.marks().now())
+			c.marks().writes("s-a", prompt)
+			c.goes(time.Second)
+			back()
+			c.stop(0)
+			c.marks().writes("s-a", prompt+turnEnd("s-a"))
+		},
+		"since a prompt read already": func(c *heldStops, back func()) {
+			prompt := promptAt(c.marks().now())
+			c.stop(0)
+			c.marks().writes("s-a", prompt+turnEnd("s-a"))
+			c.goes(5 * time.Second)
+			back()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newHeldStops(t)
+			delete(c.koto.wait, "s-a")
+			c.goes(3 * time.Second)
+			c.auto()
+			c.goes(5 * time.Second)
+			row(c, func() {
+				c.marks().jump(-time.Hour)
+				c.goes(Tick)
+			})
+			c.goes(10 * time.Second)
+			if e := c.a(); e.Mark != pagedata.MarkYourTurn || e.ModeAnswer == nil || e.ModeAnswer.Status != pagedata.ModeNotInteractive {
+				t.Errorf("the entry has the mark %q and the mode %+v", e.Mark, e.ModeAnswer)
+			}
+			lists, _ := c.marks().niwa.counts("/ws")
+			c.goes(20 * time.Second)
+			if n, _ := c.marks().niwa.counts("/ws"); n != lists {
+				t.Errorf("niwa ran %d times in 20 seconds in which nothing changed", n-lists)
+			}
+		})
+	}
+}
+
 // A question, a dialog and a permission request show with the look that finds
 // them, in one commit.
 func TestWhatAPersonIsAskedShowsAtOnce(t *testing.T) {
