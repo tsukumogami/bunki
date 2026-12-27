@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/appenv"
@@ -780,8 +781,9 @@ func checkSchema(t *testing.T, body []byte) {
 
 // validateSchema checks v against the parts of JSON Schema the committed
 // schemas use: type (integer meaning a number with no fractional part),
-// const, enum, pattern, format date-time, properties, patternProperties,
-// required, additionalProperties false, items, minItems, maxItems and oneOf.
+// const, enum, pattern, minLength, minimum, format date-time, properties,
+// patternProperties, required, additionalProperties false, items, minItems,
+// maxItems and oneOf.
 func validateSchema(s map[string]any, v any, at string) error {
 	if kinds, ok := s["oneOf"].([]any); ok {
 		var errs []error
@@ -829,6 +831,16 @@ func validateSchema(s map[string]any, v any, at string) error {
 		}
 		if !matched {
 			return fmt.Errorf("%s: a %s, want %v", at, jsonType(v), typ)
+		}
+	}
+	if n, ok := s["minLength"].(float64); ok {
+		if str, ok := v.(string); ok && float64(utf8.RuneCountInString(str)) < n {
+			return fmt.Errorf("%s: %q is shorter than %v", at, str, n)
+		}
+	}
+	if n, ok := s["minimum"].(float64); ok {
+		if num, ok := v.(float64); ok && num < n {
+			return fmt.Errorf("%s: %v is less than %v", at, num, n)
 		}
 	}
 	if s["format"] == "date-time" {
