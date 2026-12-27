@@ -385,7 +385,8 @@ twenty niwa sessions.
 
 - Which sessions exist, their names and who started them are still learned by
   asking niwa. bunki-core asks as soon as it sees a sign that the answer
-  changed, and a change that leaves no sign can take up to a minute to show.
+  changed. The few changes that leave no sign show with the next listing that
+  something else sets off, or when the person presses Refresh.
 - Needs and workflow steps are still asked of koto on an interval inside
   bunki-core, so they keep today's promptness and part of today's cost.
 - A wait that changes while its session stays stopped, with nothing else about
@@ -413,9 +414,10 @@ twenty niwa sessions.
 - **Drafts are kept.** The window drops a half-typed message on every switch
   today, by choice. Moving between sessions is one of the journeys this feature
   is for, and losing text is the worst thing that can happen on it.
-- **Listing once a minute at rest.** Asking niwa which sessions exist is
-  neither state nor turns. A slow check catches what nothing else shows, and
-  bunki-core asks at once when it sees a sign that the answer changed.
+- **No listing at rest.** Asking niwa which sessions exist is neither state nor
+  turns, so R17 allows it once a minute. bunki-core needs less: it asks when it
+  sees a sign that the answer changed, and once a minute only while something
+  couldn't be read.
 - **Six windows.** A browser engine opens at most six connections to one
   address, shared by every window, so six is where a window that kept one to
   itself would leave none for anything else. The timings are held to that

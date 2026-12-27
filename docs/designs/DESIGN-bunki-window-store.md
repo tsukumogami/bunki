@@ -214,7 +214,7 @@ and a process is run when something it could answer differently has moved.
 | Open conversations | the conversation record | every tick | reads on from where the last read stopped |
 | A conversation whose session went idle | the conversation record | every tick until the turn-end line or the 3-second rule; after that rule, every fourth tick until the line comes or the session leaves idle | reads back from its end |
 | Permission requests, questions, held messages, the session manager | counters and lists in memory | every tick | commits the change |
-| Which sessions exist | each workspace's `.niwa/sessions`, `.niwa-launch` and `.niwa-launch/session-state`; status records naming a session bunki doesn't know; a listed session's job state file gone, or the name in it changed | every fourth tick | runs the listing |
+| Which sessions exist | each workspace's `.niwa/sessions`, `.niwa/watch`, `.niwa-launch`, `.niwa-launch/session-state` and `.niwa/workspace.toml`; niwa's own `config.toml`; status records naming a session bunki doesn't know; a listed session's job state file gone, or the name in it changed | every fourth tick | runs the listing |
 | Who started whom | each workspace's `.niwa-lineage` | every fourth tick | runs the lineage read |
 | Waits of stopped sessions | the wait pointer on the session's first koto anchor (`koto/wait/pointer` in the context of `anchor-<id>`), and the log of the koto session the last answer named | every fourth tick | runs the wait read |
 | Modes of sessions with nothing armed | the mode (`koto/anchor/mode`) on the newest anchor of the session's family, `anchor-<id>` or the last `anchor-<id>-s<n>` counting up from 2 without a gap, and whether the next one has appeared | every fourth tick | runs the mode read |
@@ -246,10 +246,16 @@ it comes back. The answers they had are kept, and stand again then.
 The listing also runs when the person presses Refresh, right after bunki
 starts, removes or makes something, right after a message reaches niwa, and
 when a send, a held message or a permission request names a session the record
-doesn't hold. With no sign it runs once a minute, and so does each workspace's
-lineage read. Those two are the only niwa runs of an idle bunki. Listings run
-one at a time, and one no person asked for starts at least 2 seconds after the
-end of the one before. A loop
+doesn't hold. With no sign neither it nor a lineage read runs, so an idle
+bunki runs no niwa. The clock starts a listing only to try again what couldn't be
+read: a minute after the last one while a workspace is marked out of date, the
+look at niwa's configuration hangs, niwa's last answer was no listing, or a
+workspace named with `--workspace-root` isn't there. A lineage read that failed
+is tried again after a minute. Listings run one at a time, and one no person
+asked for starts at least 2 seconds after the end of the one before. Whatever a
+later step takes from niwa's answers needs a sign of its own.
+`docs/notes/core-sessions.md` lists the signs, and the few changes that have none
+(bunki#410). A loop
 that looks up a session missing from the record, as the held messages' loop
 does every second, sets off one listing when it first misses it and then waits
 for the ones that run anyway. A status record naming a session niwa's next
@@ -1509,9 +1515,8 @@ here changes that.
 
 - A stop, a need, a reply and a sent message each reach the window as one
   change, within seconds, in every window.
-- An idle bunki runs one niwa listing a minute, one lineage read a minute per
-  workspace, and koto only for needs and steps. Windows after the first cost no
-  process.
+- An idle bunki runs no niwa while everything can be read, and koto only for
+  needs and steps. Windows after the first cost no process.
 - A send no longer depends on a listing, from the second step on.
 - What each source failed to answer is said where it matters.
 - When niwa or koto learn to say that something changed, one row of the loop's
@@ -1520,8 +1525,8 @@ here changes that.
 ### Negative
 
 - bunki-core now holds state that can be wrong for as long as a sign is missed.
-  Up to a minute for the list; for a wait line, until the next sign, the person
-  opening the session, or Refresh.
+  For the list, until the next listing that something else runs, or Refresh; for
+  a wait line, until the next sign, the person opening the session, or Refresh.
 - Signs rest on where niwa, koto and the harness keep their files. A release
   that moves one makes bunki slow to notice, without an error.
 - For a while both ways exist: the feed is served and the page still asks.
@@ -1536,9 +1541,11 @@ here changes that.
 
 ### Mitigations
 
-- The listing and lineage run once a minute whatever the signs say, opening a
-  session reads its wait again when the answer is old, and the end-to-end tests
-  use the real tools' recorded layouts for each sign.
+- What bunki takes from niwa's answers has a sign, but for the few changes the
+  note names, and a test changes each while the clock runs nothing. A listing runs
+  each minute while something can't be read, opening a session reads its wait again
+  when the answer is old, and the end-to-end tests use the real tools' recorded
+  layouts for each sign.
 - A sign that a watched folder is missing where a workspace has sessions is
   logged once on standard error, so a moved layout is noticed.
 - Phases are ordered so that the time both ways exist starts only with the
