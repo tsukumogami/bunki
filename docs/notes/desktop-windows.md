@@ -47,7 +47,11 @@ the file without the places.
 (`PLACE_SETTLE_MS`) and on its `close` event, since a closed window's bounds
 can't be read. A quit closes every window before `will-quit`, so the places are
 on disk before the wait for niwa starts. When a window showing a workspace
-loads another it stays where it is, and that place is kept for both. A
+loads another it stays where it is, and that place is kept for both. So a
+window saved under a symbolic link to its workspace, which bunki-core sends on
+to the folder's address, opens at the link's place and has it kept for the
+folder. With no window open under the link, its place isn't found when the
+workspace is picked in a chooser. A
 minimized or full-screen window doesn't say whether it's maximized underneath,
 so the kept value stands. On macOS `getNormalBounds` gives the box a window
 opened with once the person has zoomed it or made it full screen, so `NormalBox`

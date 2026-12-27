@@ -145,7 +145,7 @@ leads to, and a window saved under the link opens on it.
 
 - test: `desktop/test/installed.test.mjs` "the first start asks which workspace the window shows, and the next start opens on it without asking" 1d801c4414bb
 - test: `desktop/test/installed.test.mjs` "a window whose workspace niwa no longer lists opens on the chooser, saying so, and the record waits for a pick" 8c6bb3fc6dd4
-- test: `desktop/test/installed.test.mjs` "a window saved under a link to its workspace signs in, and opens on the folder with its sessions" d0b4c9da8ffe
+- test: `desktop/test/installed.test.mjs` "a window saved under a link to its workspace signs in, and opens on the folder with its sessions" 5bc9340f5ffc
 - test: `ui/test/window.test.tsx` "a window with no workspace shows the chooser, and a pick shows that workspace" ab466f561bec
 - test: `desktop/test/windows.test.mjs` "a start opens the open windows, else the default, else a chooser" bf5f2072d0da
 - test: `desktop/test/windows.test.mjs` "a pick in a chooser sets the default; a load doesn't" 58d1b9d4fa6c
@@ -175,12 +175,14 @@ maximized if it was. That holds too when it's opened again with New window and p
 moves a moment after the pick, and a double click on the workspace opens nothing. With two windows
 on one workspace, the first one's place is the one that comes back. A place that's no longer on a
 display comes back on one that is. Where the system doesn't tell an app its window's place, as
-under Wayland, only the size comes back.
+under Wayland, only the size comes back. A window saved under a symbolic link to its workspace
+opens at its place too, and the place is the folder's from then on.
 
 - test: `desktop/test/installed.test.mjs` "windows come back at their own size and place, on the screen, and maximized when they were" 05a0b9513475
 - test: `desktop/test/windows.test.mjs` "a workspace's place outlives its window, and a chooser's becomes that of the workspace picked in it" 4ab79ce431da
 - test: `desktop/test/windows.test.mjs` "a place is taken half a second after the last change, and at once on close" 0ea57452f0b2
 - test: `desktop/test/installed.test.mjs` "a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing" 89f17985a70a
+- test: `desktop/test/installed.test.mjs` "a window saved under a link opens at its size and place, and the record keeps them for the folder from then on" f2ce157bed4e
 - test: `desktop/test/windows.test.mjs` "a chooser goes to the place kept for the workspace picked, and its own place isn't kept meanwhile" 51c790927937
 - test: `desktop/test/windows.test.mjs` "a pick in the chooser of a window whose workspace niwa no longer lists goes to the place kept for the one picked" f2e2e447e7e2
 - test: `desktop/test/windows.test.mjs` "a second window on a workspace stays put and never writes its place while the first is open" 3fc63d7ae121

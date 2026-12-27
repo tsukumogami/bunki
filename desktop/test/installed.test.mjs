@@ -3003,10 +3003,12 @@ function readWindowRecord(home) {
   return JSON.parse(readFileSync(join(home, ".config", "bunki", "windows.json"), "utf8"));
 }
 
-test("a window saved under a link to its workspace signs in, and opens on the folder with its sessions", async (t) => {
-  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", windowRecord: null });
-  // niwa lists the workspace by the link it was registered through, and its
-  // session by the folder the link leads to.
+/**
+ * Makes niwa list the workspace by a link it was registered through, and its
+ * session by the folder the link leads to, and saves a window under the link,
+ * at place when there is one.
+ */
+function saveWindowUnderLink(work, home, layout, place) {
   const link = join(work, "link");
   symlinkSync(layout.Workspace, link);
   const workspaces = join(layout.NiwaDir, "workspace.stdout.txt");
@@ -3014,8 +3016,14 @@ test("a window saved under a link to its workspace signs in, and opens on the fo
   assert.deepEqual(list.workspaces.map((w) => w.root), [layout.Workspace], "the fixture's workspaces changed");
   list.workspaces[0].root = link;
   writeFileSync(workspaces, JSON.stringify(list));
+  const places = place === undefined ? {} : { places: [{ root: link, ...place }] };
   mkdirSync(join(home, ".config", "bunki"), { recursive: true, mode: 0o700 });
-  writeFileSync(join(home, ".config", "bunki", "windows.json"), JSON.stringify({ version: 1, default: link, open: [link] }), { mode: 0o600 });
+  writeFileSync(join(home, ".config", "bunki", "windows.json"), JSON.stringify({ version: 1, default: link, open: [link], ...places }), { mode: 0o600 });
+}
+
+test("a window saved under a link to its workspace signs in, and opens on the folder with its sessions", async (t) => {
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", windowRecord: null });
+  saveWindowUnderLink(work, home, layout);
 
   // The home is fresh, so the window lists sessions only if the start code
   // came through the redirect.
@@ -3366,6 +3374,40 @@ test("windows come back at their own size and place, on the screen, and maximize
   const [kept] = readWindowRecord(home).places;
   assert.equal(kept.maximized, false, "the record still says maximized");
   assert.ok(sameBox({ x: kept.x, y: kept.y, w: kept.width, h: kept.height }, { x: 300, y: 200, w: 900, h: 640 }), `the record after unmaximizing: ${JSON.stringify(kept)}`);
+});
+
+test("a window saved under a link opens at its size and place, and the record keeps them for the folder from then on", async (t) => {
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", windowRecord: null });
+  saveWindowUnderLink(work, home, layout, { x: 300, y: 200, width: 900, height: 640, maximized: false });
+  const kept = () => {
+    const place = readWindowRecord(home).places.find((p) => p.root === layout.Workspace);
+    return place && { x: place.x, y: place.y, w: place.width, h: place.height };
+  };
+  const keeps = (box) => waitFor(() => kept() !== undefined && sameBox(kept(), box), 5_000);
+  const opensAt = async (run, box) => {
+    await (await pageOn(run.app, layout.Workspace)).locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+    const [id] = await shownWindows(run.proc.pid, 1);
+    assert.ok(await waitFor(() => sameBox(contentBox(id), box), 5_000), `the window opened at ${JSON.stringify(contentBox(id))}, not ${JSON.stringify(box)}`);
+    return id;
+  };
+
+  const saved = { x: 300, y: 200, w: 900, h: 640 };
+  const first = await launch(t, env);
+  const id = await opensAt(first, saved);
+  assert.ok(await keeps(saved), `the record has ${JSON.stringify(kept())} for the folder`);
+
+  xdo("windowsize", id, 1000, 700);
+  xdo("windowmove", id, 120, 90);
+  await sleep(1_000);
+  const moved = contentBox(id);
+  assert.ok(!sameBox(moved, saved), "the window didn't move");
+  assert.ok(await keeps(moved), `the window is at ${JSON.stringify(moved)} and the record has ${JSON.stringify(kept())} for the folder`);
+  await closeAndCheckGone(t, first.app, first.exited);
+  assert.deepEqual(readWindowRecord(home).open, [layout.Workspace], "the record keeps the window under the link");
+
+  const second = await launch(t, env);
+  await opensAt(second, moved);
+  await closeAndCheckGone(t, second.app, second.exited);
 });
 
 test("a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing", async (t) => {
