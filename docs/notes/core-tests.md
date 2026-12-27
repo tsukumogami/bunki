@@ -458,8 +458,8 @@ second. The command the session asks for next says which option it went on with.
 When something is wrong, the step says which: the first turn never showed, which
 is also what a folder Claude Code doesn't trust looks like; the turn ended with
 no question, or none came in time; bunki left the question to the terminal, or
-closed it before the answer; bunki refused the answer; or the session went on
-with something else, or not at all. `TestChoose` takes each of these.
+closed it before the answer; bunki refused the answer, or didn't say that it took
+it; or the session went on with something else, or not at all. `TestChoose` takes each of these.
 
 `question` looks for the second. It first waits until bunki no longer counts the
 conversation as open, and only then lets go of the command ahead of the question.

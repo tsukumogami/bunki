@@ -608,7 +608,7 @@ bunki itself allows one five minutes, and here it can have little more than one 
 last try of a wait. The limit stays, because a
 run nobody watches has to end; niwa may still have removed the session, so the tool says that
 the removal wasn't confirmed and prints the plain cleanup to run again. bunki allows a dispatch ten minutes, and source
-readings put a whole run at five to seven, with no wait in it. On a busy machine niwa's commands
+readings put a whole run at five to seven, with no wait for the removal in it. On a busy machine niwa's commands
 can take two to three times as long, which is why the steps have ten. One real dispatch and removal, timed
 before the tool was built, took 58 and 18 seconds. The page tells the agent to run the command in the background, since a tool's own
 time limit would kill it before it cleans up.

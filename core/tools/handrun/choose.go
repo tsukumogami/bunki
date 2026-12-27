@@ -29,11 +29,12 @@ const (
 	leftThere     fault = "bunki left the question to the session's terminal, though the conversation was open"
 	otherQuestion fault = "the question on bunki's card wasn't the one the session was told to ask"
 	goneEarly     fault = "the question went from bunki's card before the run answered it"
-	unanswered    fault = "the run ended before it answered the question"
+	endedFirst    fault = "the run ended before it answered the question"
 
 	answerEnded   fault = "bunki refused the answer: it had the question as ended"
 	answerLost    fault = "bunki took the answer and couldn't hand it to the session"
 	answerRefused fault = "bunki refused the answer to the question"
+	answerUnsaid  fault = "bunki didn't say that it took the answer, so whether the session got it isn't known"
 
 	wentElse  fault = "after the answer, the session went on with something other than the picked option"
 	stopped   fault = "after the answer, the session ended its turn without going on with the picked option"
@@ -206,7 +207,7 @@ func (h *hand) standing(ctx context.Context, from, id string) fault {
 			return ""
 		}
 		if h.clock.Sleep(ctx, h.lim.refresh) != nil {
-			return unanswered
+			return endedFirst
 		}
 	}
 }
@@ -227,8 +228,10 @@ func (h *hand) pick(ctx context.Context, id string, option int) fault {
 		return answerEnded
 	case errors.As(err, &status) && status.reason == permreq.AnswerNotDelivered:
 		return answerLost
+	case status != nil:
+		return answerRefused
 	}
-	return answerRefused
+	return answerUnsaid
 }
 
 // wentOn waits for the command that goes with the picked option, and has it

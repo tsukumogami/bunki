@@ -45,6 +45,7 @@ type asking struct {
 	shape   func(*pagedata.Question) // changes the question
 	ends    time.Duration            // how long the question stays on the card, if not until it's answered
 	refuse  string                   // the reason for refusing the answer
+	unsaid  bool                     // bunki answers without saying that it took the answer
 	fails   func(time.Duration) bool // whether a read fails, so long after the question came
 	keeps   bool                     // bunki goes on counting the conversation as open
 	went    func(s *asking)          // in place of going on with the picked option
@@ -174,6 +175,10 @@ func (s *asking) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			answer = map[string]string{"reason": s.refuse}
 			break
 		}
+		if s.unsaid {
+			answer = map[string]bool{"applied": false}
+			break
+		}
 		s.picks, s.question = string(body), nil
 		if s.went != nil {
 			s.went(s)
@@ -255,6 +260,7 @@ func TestChoose(t *testing.T) {
 		{"an answer bunki has as late", &asking{refuse: permreq.AnswerEnded}, answerEnded, true},
 		{"an answer that doesn't reach the session", &asking{refuse: permreq.AnswerNotDelivered}, answerLost, true},
 		{"an answer bunki refuses", &asking{refuse: permreq.AnswerNotChosen}, answerRefused, true},
+		{"an answer bunki doesn't say it took", &asking{unsaid: true}, answerUnsaid, true},
 		{"the other option's command", &asking{went: func(s *asking) { s.request(notPicked) }}, wentElse, true},
 		{"something that goes with no option", &asking{went: func(s *asking) {
 			s.request(picked)
@@ -354,8 +360,8 @@ func TestRunEndsBeforeTheAnswer(t *testing.T) {
 		}
 		return false
 	}}
-	if f := newAsking(t, s).choose(ctx); f != unanswered || s.picks != "" {
-		t.Errorf("got %q and the answer %s, want %q and none", f, s.picks, unanswered)
+	if f := newAsking(t, s).choose(ctx); f != endedFirst || s.picks != "" {
+		t.Errorf("got %q and the answer %s, want %q and none", f, s.picks, endedFirst)
 	}
 }
 

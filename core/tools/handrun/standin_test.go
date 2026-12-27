@@ -126,7 +126,7 @@ func newBench(t *testing.T) *bench {
 	}
 	b.lim.poll = 50 * time.Millisecond
 	b.lim.reply = 20 * time.Second
-	// One run in TestRun takes these as they are.
+	// One run in TestRun has the real lapse, and a short stand that isn't 0.
 	b.lim.stand, b.lim.refresh, b.lim.lapse = 0, 50*time.Millisecond, 0
 	return b
 }

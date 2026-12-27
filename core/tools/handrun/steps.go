@@ -589,9 +589,11 @@ func (h *hand) turn(ctx context.Context, text string, before int, late fault, lo
 // leaves to the session's terminal when no page that draws questions is open.
 // choose reads as such a page does, so this first waits until bunki no longer
 // counts the conversation as open, and only then lets go of the command ahead
-// of the question. It's asked for in the first prompt and nowhere
-// else, since a hook on the machine can refuse the question tool in a turn that
-// a delivered message starts. So nothing is sent here, and it's tried once. A
+// of the question. When choose failed with the first question still open, that
+// one goes to the terminal by then and is the one found here, which shows the
+// same thing. The question is asked for in the first prompt and nowhere else,
+// since a hook on the machine can refuse the question tool in a turn that a
+// delivered message starts. So nothing is sent here, and it's tried once. A
 // question that opens later is declined by the next step that calls ready. How
 // often the message that declines one arrived is part of this step's result:
 // countNext adds it once the steps are over.

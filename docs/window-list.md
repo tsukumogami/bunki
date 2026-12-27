@@ -878,9 +878,9 @@ so and the command is there to select by hand.
 - test: `ui/test/page.test.tsx` "a core that can't receive permission requests says they stay in each terminal" 705655903ba8
 - test: `core/cmd/bunki-core/start_test.go` "TestHookUnavailableDispatchesWithoutPlugin" f9d6dc668a9a
 - test: `ui/test/waiting.test.tsx` "a clipboard that refuses leaves the command to select by hand" 2f7f38c118c4
-- hand: Have the session put one question to the person. Passes when bunki shows it waiting on
-  a question, with the notice and the command that attaches to it, and a message that later
-  declines the question reaches the session exactly once. Hosted tests can't show it: they write
+- hand: Have the session put a question to the person while no window has its conversation
+  open. Passes when bunki shows it waiting on a question, with the notice and the command that
+  attaches to it, and a message that later declines the question reaches the session exactly once. Hosted tests can't show it: they write
   the record that says a session waits on a question, and Claude Code may change it.
 
 ### keep-sessions-after-quitting
