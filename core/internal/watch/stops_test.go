@@ -663,11 +663,17 @@ func TestAStopRightAfterAWait(t *testing.T) {
 	for _, line := range []bool{true, false} {
 		t.Run(fmt.Sprintf("with a turn-end line %v", line), func(t *testing.T) {
 			eachPhase(t, func(t *testing.T, c *heldStops) {
-				c.marks().says(1, "s-a", questionRecord)
-				c.goes(5 * time.Second)
-				if e := c.a(); e.Mark != pagedata.MarkWaiting || e.Wait == nil {
-					t.Fatalf("at the question it's marked %q", e.Mark)
+				m := c.marks()
+				notice := func(n *pagedata.Notice) {
+					m.set(func() { m.facts.Sessions = map[string]Fact{"d-a": {Notice: n}} })
 				}
+				notice(&pagedata.Notice{Kind: pagedata.WaitQuestion})
+				m.says(1, "s-a", questionRecord)
+				c.goes(5 * time.Second)
+				if e := c.a(); e.Mark != pagedata.MarkWaiting || e.Wait == nil || e.WaitAnswer == nil || e.Notice == nil {
+					t.Fatalf("at the question the entry is %+v", e)
+				}
+				notice(nil) // It goes with the wait.
 				waits, _ := c.koto.counts("s-a")
 				c.takes[waitRead] = time.Second
 				c.stop(0)
@@ -678,16 +684,10 @@ func TestAStopRightAfterAWait(t *testing.T) {
 					c.idle(c.marks().now()) // Another stop, while the first is held.
 				}
 				c.goes(8 * time.Second)
-				last := len(c.seen) - 1
-				if last < 0 {
-					t.Fatal("the stop never showed")
+				if len(c.seen) != 1 {
+					t.Fatalf("the entry changed %d times, want once, as the stop shows: %+v", len(c.seen), c.seen)
 				}
-				for _, s := range c.seen[:last] {
-					if e := s.entry; e.Mark != pagedata.MarkWaiting || e.Wait == nil || e.Wait.Kind != pagedata.WaitQuestion {
-						t.Errorf("%v after the stop the entry has the mark %q and the wait %+v", s.at, e.Mark, e.Wait)
-					}
-				}
-				if e := c.seen[last].entry; e.Mark != pagedata.MarkYourTurn || e.Wait != nil || e.WaitAnswer == nil {
+				if e := c.seen[0].entry; e.Mark != pagedata.MarkYourTurn || e.Wait != nil || e.Notice != nil || e.WaitAnswer == nil {
 					t.Errorf("the stop came with the mark %q, the wait %+v and koto's answer %+v", e.Mark, e.Wait, e.WaitAnswer)
 				}
 				if n, _ := c.koto.counts("s-a"); n == waits {
