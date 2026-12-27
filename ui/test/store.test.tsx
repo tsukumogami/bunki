@@ -104,11 +104,10 @@ test("the feed's lines and entries have the names bunki-core gives them", () => 
   for (const inside of ["Window", "Reader", "coverage"]) {
     assert.ok(store.delete(inside), inside);
   }
-  // The item's place is beside the fields of the page's Item, which has all
-  // but a refused question's reason.
+  // The item's place is beside the fields of the page's Item.
   assert.deepEqual(store.get("TalkItem"), ["...Item", "at?"]);
-  store.set("TalkItem", ["outcome?", "reason?", "at?"]);
-  assert.deepEqual([...(pageTypes("types.ts").get("Item") ?? []), "reason?"].sort(), pagedata.get("Item")?.sort());
+  store.set("TalkItem", ["at?"]);
+  assert.deepEqual(pageTypes("types.ts").get("Item")?.sort(), pagedata.get("Item")?.sort());
   // A Talk's items come in its tail, and the store always has the list.
   store.set("Talk", (store.get("Talk") ?? []).map((n) => (n === "items?" ? "items" : n)));
   for (const type of ["Question", "QuestionPart", "QuestionOption"]) {
