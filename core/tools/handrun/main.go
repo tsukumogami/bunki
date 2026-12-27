@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/appenv"
+	"github.com/tsukumogami/bunki/core/internal/permreq"
 )
 
 // limits are how long each thing may take. Tests shorten them.
@@ -41,6 +42,8 @@ type limits struct {
 	steps, total          time.Duration // from bunki-core's first start: the steps' end, and the run's
 	reply                 time.Duration // a card, a reply, a change of mark
 	poll                  time.Duration // between two looks at bunki
+	stand, refresh        time.Duration // a question stays on bunki's card before it's answered, read this often
+	lapse                 time.Duration // after the page's last read, until bunki no longer counts the conversation as open
 	coreStart, coreStop   time.Duration
 	repeat                bool          // cleanup is run again while what is in the way can pass by itself
 	retryEvery, retryFor  time.Duration // how often then, and for how long at most
@@ -64,15 +67,25 @@ const repeatCleanup = true
 // after steps that took all their time the wait is whole when the session is
 // stopped within 40 seconds, and is cut short by what that takes beyond them.
 const (
-	stepsTime   = 10 * time.Minute // often four or five, and more on a busy machine
+	stepsTime   = 10 * time.Minute // often five or six, and more on a busy machine
 	removalWait = 13 * time.Minute
 	totalTime   = stepsTime + removalWait + 2*time.Minute
 )
+
+// standOnCard is how long a question stays on bunki's card before this run
+// answers it. Don't shorten it to save time. bunki closes a question once two
+// readings of the session's status, a second or more apart, don't say that it's
+// waiting, and stops holding one when it no longer counts the conversation as
+// open, ViewedFor after a read. An answer given at once would come before
+// either, and the step would pass on a card that is gone before a person has
+// read it. So it's longer than ViewedFor, and well within QuestionTime.
+const standOnCard = permreq.ViewedFor + 5*time.Second
 
 var defaults = limits{
 	repeat:  repeatCleanup,
 	prepare: 5 * time.Minute, steps: stepsTime, total: totalTime,
 	reply: time.Minute, poll: 500 * time.Millisecond,
+	stand: standOnCard, refresh: 5 * time.Second, lapse: permreq.ViewedFor + 2*time.Second,
 	coreStart: 40 * time.Second, coreStop: 20 * time.Second,
 	retryEvery: 10 * time.Second, retryFor: removalWait, afterRetries: time.Minute,
 	lookupEvery: 2 * time.Second, lookupIn: 10 * time.Second,
