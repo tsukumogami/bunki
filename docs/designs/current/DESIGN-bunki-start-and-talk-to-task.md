@@ -93,11 +93,12 @@ consults to refuse busy sessions.
 
 **Holding a message.** "Send when the turn ends" has no niwa support, so
 bunki holds the message, survives its own restart with it, retries no more
-than every 5 seconds and at least every 10 per task, treats `busy` as "not
-yet", and on any other refusal hands the text back to the person. This is
-the first time bunki writes files: the PRD requires one owner-only per-user
-directory and nothing written anywhere else. Where that directory sits is
-settled by the unsigned desktop package feature's design, not here.
+than every 5 seconds and at least every 10 per task, treats `busy` and
+`concurrency` as "not yet", and on any other refusal hands the text back to
+the person. This is the first time bunki writes files: the PRD requires one
+owner-only per-user directory and nothing written anywhere else. Where that
+directory sits is settled by the unsigned desktop package feature's design,
+not here.
 
 **Keeping "looking changes nothing".** Opening, reading and refreshing must
 still change nothing. bunki may run only `niwa sessions --json`, `niwa
@@ -250,8 +251,9 @@ core ticks every second. For each held task it computes the mark through
 running and at least 5 seconds have passed since its last attempt, and
 otherwise once 10 seconds have passed. Before each attempt it writes the
 file's state as `sending`. A `busy` refusal sets it back to `waiting`, and so
-does a `concurrency` one, until niwa has gone on refusing for too long
-(`held.BusyTurnEnded` and `held.LockedLimit`). A delivered answer sets it to
+does a `concurrency` one, until niwa has gone on refusing for too long: as
+`busy` once the turn reads as ended (`held.BusyTurnEnded`), or with
+`concurrency` (`held.LockedLimit`). A delivered answer sets it to
 `delivered` with niwa's declined calls, so the page shows the delivery and
 any declined permission request or question even if it was closed at the
 time; the page clears that notice once it has shown it. Any other refusal

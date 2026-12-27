@@ -488,10 +488,10 @@ record lists them too, each once, with a placeholder for a folder, a session's i
 
 **The first refusal ends the run.** When niwa refuses the dispatch, a message or a list of
 sessions, no other form is tried and no later step runs, and the tool says what niwa's reason
-was. That holds for the held message too: bunki hands it back when niwa refuses it, and the run
-ends there with bunki's reason. Any other failure of the held-message step ends the run too,
-because the message may still be waiting: bunki gives one up only a minute or more after niwa's
-first busy answer, when the step's own minute for a reply is over. The ordinary removal is still made, unless
+was. That holds for the held message too: once bunki hands it back because niwa refused it, the
+run ends there with bunki's reason. Any other failure of the held-message step ends the run too,
+because the message may still be waiting: bunki goes on trying one that niwa refuses as busy or
+with concurrency, for longer than the step's own minute for a reply. The ordinary removal is still made, unless
 what niwa refused was the removal's own command. One refusal is met by the same command again, below, and one constant turns that off.
 
 It never calls `/api/presence`, whose lease would carry the installed app's label, and never
