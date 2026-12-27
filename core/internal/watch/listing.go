@@ -557,9 +557,9 @@ func (l *Loop) RemovalEnded(id string, how niwarun.Outcome) {
 // was. The Loop's lock is held.
 func (l *Loop) publish() { l.publishWith(nil) }
 
-// publishWith is publish with the entry of the conversation t, if any, in the
-// same commit. The Loop's lock is held.
-func (l *Loop) publishWith(t *talk) {
+// publishWith is publish with the entry of a conversation, if any, in the same
+// commit. The Loop's lock is held.
+func (l *Loop) publishWith(with *talk) {
 	l.follow()
 	k := &l.known
 	list := store.List{
@@ -576,24 +576,24 @@ func (l *Loop) publishWith(t *talk) {
 	parents := map[string]string{}
 	for root := range k.roots {
 		status := store.LineageNotRead
-		if tree := l.trees[root]; tree != nil {
-			status = tree.status()
-			for _, link := range lineage.Join(tree.entries, k.tasks, root) {
+		if t := l.trees[root]; t != nil {
+			status = t.status()
+			for _, link := range lineage.Join(t.entries, k.tasks, root) {
 				parents[link.ID] = link.Parent
 			}
 		}
 		put[store.LineageKey(root)] = store.Lineage{Status: status}
 	}
-	for _, task := range k.tasks {
-		e := task.Entry
+	for _, t := range k.tasks {
+		e := t.Entry
 		list.Sessions = append(list.Sessions, e.ID)
 		entry := store.Session{
 			ID: e.ID, Name: e.Name, Created: e.Created, Agent: e.Agent, WorkspaceRoot: e.WorkspaceRoot,
 			CurrentName: e.CurrentName, DispatchRole: e.DispatchRole, Mark: e.Mark, CanMessage: e.CanMessage,
 			Parent: parents[e.ID],
 		}
-		l.describe(&entry, task)
-		l.describeKoto(&entry, task)
+		l.describe(&entry, t)
+		l.describeKoto(&entry, t)
 		put[store.SessionKey(e.ID)] = entry
 	}
 	l.placeHeld(put, &list)
@@ -616,11 +616,11 @@ func (l *Loop) publishWith(t *talk) {
 	for key := range put {
 		l.put[key] = true
 	}
-	if t != nil {
-		if v, ok := t.entry(); ok {
-			put[store.TalkKey(t.id)] = v
+	if with != nil {
+		if v, ok := with.entry(); ok {
+			put[store.TalkKey(with.id)] = v
 		} else {
-			drop = append(drop, store.TalkKey(t.id))
+			drop = append(drop, store.TalkKey(with.id))
 		}
 	}
 	l.cfg.Store.Commit(put, drop)
