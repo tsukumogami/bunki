@@ -91,6 +91,14 @@ type Answer struct {
 	Reason   string
 	Detail   string
 	Declined []Declined
+
+	// Blockers are the reason words of everything that keeps a refused removal
+	// from going ahead, Reason first.
+	Blockers []string
+
+	// GateTimedOut says that the workspace's own check, removal-gate among
+	// Blockers, ran out of time and found nothing.
+	GateTimedOut bool
 }
 
 // reasonRe is the shape of a niwa reason word.

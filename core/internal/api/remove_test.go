@@ -137,9 +137,9 @@ func TestRemoveAnswers(t *testing.T) {
 		want   ActResult
 	}{
 		{"removed", niwarun.Answer{Outcome: niwarun.Removed}, ActResult{Result: "removed"}},
-		{"refused", niwarun.Answer{Outcome: niwarun.Refused, Reason: "session-running", Detail: "session s1 is running"},
+		{"refused", niwarun.Answer{Outcome: niwarun.Refused, Reason: "session-running", Detail: "session s1 is running", Blockers: []string{"session-running"}},
 			ActResult{Result: "refused", Reason: "session-running", Sentence: "This session is still running, so niwa won't remove it. Stop it first.", Detail: "session s1 is running"}},
-		{"refused with an unknown word", niwarun.Answer{Outcome: niwarun.Refused, Reason: "made-up", Detail: "d"},
+		{"refused with an unknown word", niwarun.Answer{Outcome: niwarun.Refused, Reason: "made-up", Detail: "d", Blockers: []string{"made-up"}},
 			ActResult{Result: "refused", Reason: "made-up", Sentence: "niwa refused to remove the session.", Detail: "d"}},
 		{"unreadable or timed out", niwarun.Answer{Outcome: niwarun.Unreadable}, ActResult{Result: "unreadable", Sentence: UnreadableSentence}},
 	}

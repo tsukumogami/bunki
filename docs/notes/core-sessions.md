@@ -230,7 +230,14 @@ validate answers `unreadable` without running niwa). It runs `niwa cleanup
 the same runs as a send, so shutdown cuts it off inside `ShutdownLimit`, and
 niwarun stops it after `RemoveTimeout` (five minutes); both answer
 `unreadable`. It answers `removed`, `refused` with niwa's reason, the
-sentence from `refusal.RemoveSentence` and niwa's detail, or `unreadable`.
+sentence from `refusal.RemoveBlockedSentence` and niwa's detail, or `unreadable`.
+That sentence goes by everything niwa lists in the refusal's `blockers`. Two of
+those can pass by themselves, `instance-in-use` and a `removal-gate` whose check ran
+out of time, and only for them does the window say to try again in a few minutes.
+niwa has no word for a check that ran out of time, so `gateTimedOutRe` in
+`core/internal/niwarun/remove.go` knows it by niwa's text; when niwa words it
+another way, the window only says that a check stopped the removal. niwa's detail
+is where ending a program is spoken of, never bunki's sentence.
 Before each removal `cannotRemove` takes a version probe that began after the
 request (`Versions.ReadFresh`, which no rest between probes holds back), and only
 `ready` goes on. A `ready` about a niwa whose file changed while that probe ran is probed again.

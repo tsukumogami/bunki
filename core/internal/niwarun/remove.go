@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 )
 
 // subCleanup is niwa's command that removes one session: its instance folder,
@@ -84,8 +86,43 @@ func readCleanup(res Result) Answer {
 		}
 		return Answer{Outcome: Removed}
 	case refusalSchema:
-		return readRefusal(res.Stdout)
+		return readBlockers(res.Stdout, readRefusal(res.Stdout))
 	default:
 		return Answer{Outcome: Unreadable}
 	}
+}
+
+// gateTimedOutRe is how niwa 0.72.1 words a removal-gate refusal of a check
+// that ran out of time. niwa has no word for that: its could-not-check also
+// covers a check that couldn't start, which trying again doesn't mend. The words
+// aren't part of niwa's contract: with others, the refusal reads as any other
+// the check gave, and nobody is told to try again. What the check itself said is
+// quoted after "reason from before_remove:", so it's never taken for these.
+var gateTimedOutRe = regexp.MustCompile(`^the workspace's before-removal gate kept instance [^:]*: ` +
+	`(before_remove timed out after |this step's (\S+ )?before_remove time ran out |the pass's time ran out before before_remove )`)
+
+// readBlockers adds to a refused removal what niwa's document lists as keeping
+// it from going ahead, or the refusal's own reason when it lists nothing.
+func readBlockers(out []byte, a Answer) Answer {
+	var doc struct {
+		Blockers []struct {
+			Reason string `json:"reason"`
+			Detail string `json:"detail"`
+		} `json:"blockers"`
+	}
+	if a.Outcome != Refused {
+		return a
+	}
+	note := func(reason, detail string) {
+		a.Blockers = append(a.Blockers, reason)
+		a.GateTimedOut = a.GateTimedOut || reason == refusal.RemovalGate && gateTimedOutRe.MatchString(detail)
+	}
+	if json.Unmarshal(out, &doc) != nil || len(doc.Blockers) == 0 {
+		note(a.Reason, a.Detail)
+		return a
+	}
+	for _, b := range doc.Blockers {
+		note(b.Reason, b.Detail)
+	}
+	return a
 }

@@ -691,12 +691,14 @@ then, and while a message is on its way its text can't be sent a second time.
 
 Remove a session from the window after confirming it, or change your mind and keep it; a double
 click on either choice does no more than one click. When the removal is refused, the window says why
-and the session stays; when bunki can't tell whether it went, the session's view, if still open,
+and the session stays, and says to try again in a few minutes when a program still uses its folder or
+a check before the removal ran out of time; when bunki can't tell whether it went, the session's view, if still open,
 says so. Known fault: niwa 0.59.1 and later refuse a removal that comes from the opened app, and
 nothing is deleted (tsukumogami/niwa#1947). No test here shows the real niwa removing a session; the
 `removal` line of `docs/window-hand-run.md` says how that went at the last hand run.
 
-- test: `core/internal/api/remove_test.go` "TestRemoveAnswers" 7a41b81ce075
+- test: `core/internal/api/remove_test.go` "TestRemoveAnswers" 49614d9000da
+- test: `core/internal/api/removeagain_test.go` "TestARefusedRemovalSaysWhenToTryAgain" bd22c46384e4
 - test: `ui/test/remove.test.tsx` "a listed ${mark} session's header offers Remove session, and the confirmation names it" c90bdb96b735
 - test: `ui/test/remove.test.tsx` "Cancel closes the confirmation and sends nothing" 3936fbbb3d6b
 - test: `ui/test/removeclicks.test.tsx` "${width} px: the second click of a double click on Cancel reaches nothing" 97b28b74c423

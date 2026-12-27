@@ -220,6 +220,16 @@ func CloneSentence(reason string) string {
 // already removing: the second request is turned away and niwa isn't run.
 const RemovalRunning = "removal-running"
 
+// The two reason words of a refused removal that can pass by themselves:
+// something still uses the session's folder, and the workspace's own check
+// before a removal stopped it.
+const (
+	InstanceInUse = "instance-in-use"
+	RemovalGate   = "removal-gate"
+)
+
+const tryAgainSoon = "You can try again in a few minutes."
+
 // removeSentences maps each reason word a `niwa cleanup` refusal can carry,
 // and bunki's own removal-running, to its sentence. The removal has its own
 // table because several of its words (unknown-target, concurrency,
@@ -229,8 +239,8 @@ var removeSentences = map[string]string{
 	"session-running":          "This session is still running, so niwa won't remove it. Stop it first.",
 	"unpushed-work":            "This session's instance holds work that isn't pushed, so niwa didn't remove the session.",
 	"instance-shared":          "Another session shares this session's instance, so niwa won't remove it.",
-	"instance-in-use":          "Something is using this session's instance folder, so niwa didn't remove the session.",
-	"removal-gate":             "niwa's removal checks stopped it, so the session wasn't removed.",
+	InstanceInUse:              "Something still uses this session's folder, so niwa didn't remove the session. " + tryAgainSoon,
+	RemovalGate:                "A check stopped the removal, so niwa didn't remove the session.",
 	"cleanup-incomplete":       "niwa removed only part of this session. Try removing the session again.",
 	"removal-record-unwritten": "niwa couldn't record this session's removal, so nothing was removed.",
 	"short-id-shared":          "niwa can't tell this session from another, so it didn't remove the session.",
@@ -257,4 +267,44 @@ func RemoveSentence(reason string) string {
 		return s
 	}
 	return RemoveGeneral
+}
+
+// RemoveBlockedSentence returns the sentence for a refused removal by all that
+// keeps it from going ahead, the refusal's reason first. Where the reason is
+// one that can pass by itself, it says to try again only as far as that helps.
+// The check passes by itself only when its time ran out, gateTimedOut; else it
+// found something, or couldn't start.
+func RemoveBlockedSentence(blockers []string, gateTimedOut bool) string {
+	if len(blockers) == 0 {
+		return RemoveGeneral
+	}
+	reason, used, gate, more := blockers[0], false, false, false
+	for _, b := range blockers {
+		switch b {
+		case InstanceInUse:
+			used = true
+		case RemovalGate:
+			gate = true
+		default:
+			more = true
+		}
+	}
+	if reason != InstanceInUse && reason != RemovalGate {
+		return RemoveSentence(reason)
+	}
+	const (
+		inUse = "Something still uses this session's folder"
+		kept  = ", so niwa didn't remove the session. "
+	)
+	switch {
+	case used && gate && !gateTimedOut:
+		return inUse + " and a check stopped the removal" + kept + "Trying again in a few minutes helps only once the check allows it."
+	case used && more:
+		return inUse + kept + "Trying again in a few minutes helps only once the rest of what niwa names is settled."
+	case used && gate:
+		return inUse + " and a check before the removal ran out of time" + kept + tryAgainSoon
+	case gate && gateTimedOut && !more:
+		return "A check before the removal ran out of time" + kept + tryAgainSoon
+	}
+	return RemoveSentence(reason)
 }
