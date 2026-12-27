@@ -429,3 +429,30 @@ func (c *oneWrite) Write(b []byte) (int, error) {
 	}
 	return c.Conn.Write(b)
 }
+
+// Asking whether a question is shown doesn't count as handing it out, so no
+// reading of the session's record counts for it yet.
+func TestPendingQuestionIsNoShowing(t *testing.T) {
+	tb, path := table(t)
+	if got := tb.PendingQuestion("d1"); got != "" {
+		t.Fatalf("with none asked it's %q", got)
+	}
+	tb.Viewed("d1", "s1")
+	raise(t, path, "s1", hookclient.QuestionTool, twoAsked)
+	id := ""
+	for end := time.Now().Add(5 * time.Second); id == "" && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		id = tb.PendingQuestion("d1")
+	}
+	if id == "" || tb.PendingQuestion("d2") != "" {
+		t.Fatalf("d1's question is %q and d2's %q, want one and none", id, tb.PendingQuestion("d2"))
+	}
+	if tb.Pending("d1") != "" {
+		t.Error("the question counts as a permission request")
+	}
+	for k := range 4 {
+		tb.Observe("s1", time.Now().Add(time.Duration(k+1)*2*ReadingGap), false, true)
+	}
+	if got := tb.PendingQuestion("d1"); got != id {
+		t.Errorf("four readings later it's %q, want %q still", got, id)
+	}
+}

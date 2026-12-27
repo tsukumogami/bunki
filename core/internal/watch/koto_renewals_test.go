@@ -123,7 +123,7 @@ func TestRenewalsLeaveAFailedReadAlone(t *testing.T) {
 					// The end that koto gave last passes, which starts them over once.
 					want = "5s 10s 30s 1m0s 14.75s 5s 10s 30s 1m0s 5m0s"
 					if before {
-						want = "5s 10s 30s 1m0s 6.5s 5s 10s 30s 1m0s 5m0s"
+						want = "5s 10s 30s 1m0s 10s 5s 10s 30s 1m0s 5m0s"
 					}
 				}
 				if _, rest, _ := strings.Cut(strings.Join(gaps, " "), " "); rest != want {
@@ -251,6 +251,34 @@ func TestAChangeAroundARenewal(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A read of a mode that's known is under way as bunki's lease is renewed, and
+// something else changes the mode right after koto wrote the lease. koto's answer
+// to the renewal and the read's own are both from before that, so the read is run
+// again.
+func TestARenewalDuringARead(t *testing.T) {
+	c := newRenewing(t, false, false)
+	c.says(1, "s-a", idleRecord)
+	c.step(10*time.Second, false)
+	c.renew()
+	c.step(10*time.Second, false)
+	c.want("with the lease", pagedata.ModeInteractive)
+
+	release := c.koto.hold(modeRead)
+	n := c.reads(modeRead, "s-a")
+	c.file(modeOfA, c.leasing.answer())
+	c.stepWith("koto", 2*time.Second)
+	if got := c.reads(modeRead, "s-a") - n; got != 1 {
+		t.Fatalf("%d reads began, want 1", got)
+	}
+	c.leasing.then = func() { c.byHand(c.now()) }
+	c.renew()
+	c.leasing.then = nil
+	release()
+	c.settle()
+	c.step(5*time.Second, false)
+	c.want("after the change", pagedata.ModeNotInteractive)
 }
 
 // A try that began before a change, and ends well after a renewal that counted

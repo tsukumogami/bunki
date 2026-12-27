@@ -525,6 +525,7 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		Mark:       marker.MarkRecords,
 		LastLine:   conv.LastTurnLine,
 		DialogTags: conv.DialogTags,
+		LastPrompt: conv.LastPrompt,
 	})
 	// The marker asks the server, not the request table, for a held request:
 	// the table is only made after this, and the server knows it by then.
@@ -549,10 +550,12 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		Store: store,
 		Niwa:  niwa,
 		Tasks: srv.Tasks,
+		Lacks: srv.Lacks,
 		Mark:  func(t tasks.Task) string { return marker.Marks([]tasks.Task{t})[0] },
 		// The session may start waiting on a person while its mark is
-		// worked out, so this is asked again right before a send.
-		Waiting: marker.IsWaiting,
+		// worked out, or its record stop being readable, so this is asked
+		// again right before a send.
+		Waiting: marker.MustHold,
 		// A delivery refused because the task can't take messages any more
 		// takes the message box away, as a refused send does.
 		Refused: srv.NoteRefusal,

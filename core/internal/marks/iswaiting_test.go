@@ -101,6 +101,46 @@ func TestIsWaiting(t *testing.T) {
 	})
 }
 
+// TestMustHold: a message stays held while the session waits on a person, and
+// while nothing tells whether it does.
+func TestMustHold(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		want  bool
+	}{
+		{"waiting", map[string]string{"1.json": `{"sessionId":"s1","status":"waiting"}`}, true},
+		{"busy", map[string]string{"1.json": `{"sessionId":"s1","status":"busy"}`}, false},
+		{"idle", map[string]string{"1.json": `{"sessionId":"s1","status":"idle"}`}, false},
+		{"no record", nil, false},
+		{"a record that isn't whole", map[string]string{"1.json": `{"sessionId":"s1","status":"wai`}, true},
+		{"a status of no known word", map[string]string{"1.json": `{"sessionId":"s1","status":"thinking"}`}, true},
+		{"two records", map[string]string{"1.json": `{"sessionId":"s1","status":"busy"}`, "2.json": `{"sessionId":"s1","status":"idle"}`}, true},
+		{"another session's record not whole", map[string]string{"1.json": `{"sessionId":"s1","status":"busy"}`, "2.json": `{"sessionId":"s2","sta`}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t)
+			for name, body := range c.files {
+				h.write(t, name, body)
+			}
+			m := lookless(t, h.home, nil)
+			if got := m.MustHold(listed("d1", "s1")); got != c.want {
+				t.Errorf("MustHold = %v, want %v", got, c.want)
+			}
+			m.SetPending(func(string) string { return "r1" })
+			if !m.MustHold(listed("d1", "s1")) {
+				t.Error("with a request held: false, want true")
+			}
+			if len(m.idleSince) != 1 {
+				t.Errorf("the table of idle processes is %v, want it as it was", m.idleSince)
+			}
+		})
+	}
+	if !lookless(t, "", os.ErrPermission).MustHold(listed("d1", "s1")) {
+		t.Error("with a home that can't be read: false, want true")
+	}
+}
+
 // lookless is a marker that fails the test when it reads a transcript, asks
 // for a card or hands over a Reading. Its table holds one idle process of
 // another session, which a look of any other kind would forget.
@@ -115,7 +155,7 @@ func lookless(t *testing.T, home string, homeErr error) *Marker {
 		return nil
 	})
 	m.SetObserve(func(rd Reading) { t.Errorf("a reading was handed over: %+v", rd) })
-	m.idleSince[process{session: "s9", file: "9.json"}] = time.Unix(1_800_000_000, 0)
+	m.idleSince[process{session: "s9", file: "9.json"}] = idleEntry{since: time.Unix(1_800_000_000, 0)}
 	return m
 }
 

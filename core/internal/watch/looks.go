@@ -44,6 +44,10 @@ type place struct {
 	out  time.Time
 	late bool
 
+	// skipped is set when the harness's folder was due a look and one was out. When
+	// that was only a look for stops, it's made as soon as that one comes back.
+	skipped bool
+
 	// looked is set once a look has come back. seen, config and jobs are what
 	// the last one found, config the workspace's configuration or niwa's own.
 	looked bool
@@ -119,7 +123,7 @@ func (l *Loop) lookAll(now time.Time) {
 	if l.NiwaConfig != "" {
 		want[niwaPlace] = true
 	}
-	if len(l.koto.stops) > 0 {
+	if len(l.koto.stops)+len(l.koto.raisers) > 0 {
 		want[kotoPlace] = true
 	}
 	for root, p := range l.places {
@@ -140,18 +144,19 @@ func (l *Loop) lookAll(now time.Time) {
 				p.late, late = true, true
 			}
 			if root == harness && l.Status != nil {
+				p.skipped = true
 				go l.refresh()
 			}
 			continue
 		}
-		p.busy, p.out = true, now
+		p.busy, p.out, p.skipped = true, now, false
 		switch root {
 		case harness:
 			go l.lookHarness(p, l.known.tasks, l.jobLooks())
 		case niwaPlace:
 			go l.lookNiwa(p, l.NiwaConfig)
 		case kotoPlace:
-			go l.lookKoto(p, l.kotoLooks(), l.koto.Koto, l.koto.tooOld)
+			go l.lookKoto(p, l.kotoLooks(), l.raiserLooks(), l.koto.Koto, l.wantsProgram())
 		default:
 			go l.lookWorkspace(p, root)
 		}
@@ -337,8 +342,11 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 	was := p.jobs
 	p.jobs = jobs
 	l.lastLook, l.statuses, l.own = k, statuses, own
-	l.signStops()
+	l.followStops()
 	l.koto.said = says
+	if l.Talks != nil {
+		l.talks.changed = statusChanges(k.recs.Status)
+	}
 	failed := p.failed
 	p.failed = since{}
 	if err := k.recs.Err; err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -350,6 +358,7 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 	if _, late := l.back(p); late || l.Status != nil {
 		l.publish()
 	}
+	l.startHeld()
 	for _, look := range looks {
 		now := jobs[look.session]
 		before, looked := was[look.session]

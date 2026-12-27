@@ -6,7 +6,8 @@ import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sendMessage, withdrawHeld, type Fetch } from "../src/api";
-import { afterSend, HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, withText } from "../src/MessageBox";
+import { Drafts } from "../src/drafts";
+import { afterSend, HELD_BUSY, HELD_BUSY_UNKNOWN, HELD_CHOSEN, HELD_CHOSEN_UNKNOWN, HELD_ELSEWHERE, HELD_UNKNOWN, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, withText } from "../src/MessageBox";
 import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
 import type { Held, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
@@ -123,6 +124,10 @@ test("the list says when held messages couldn't be read and shows those of unlis
   assert.equal(HELD_UNREADABLE, "bunki couldn't read its held messages.");
   assert.ok(html.includes("old task"), html);
   assert.ok(html.includes("please continue"), html);
+  // bunki may know what an unlisted session is doing and send the message, or not.
+  // The row promises neither, and speaks of no sending where only Withdraw is.
+  assert.ok(html.includes(HELD_ELSEWHERE), html);
+  assert.ok(!/can&#x27;t tell|turn ends|[Ss]ending/.test(html), html);
 });
 
 // render mounts a message box and lets its effects and fetches settle.
@@ -200,6 +205,41 @@ test("withdrawing puts the held text back in the box", async () => {
   assert.deepEqual(asked, ["DELETE /api/tasks/d1/held?message=m1"]);
   assert.equal(Reflect.get(textarea(container), "value"), waiting.text);
   await act(() => root.unmount());
+});
+
+// While bunki can't tell what the session is doing it sends no held message
+// itself. The strip says so, and Send anyway takes the message out and sends it,
+// and leaves what's typed in the box.
+test("a message held because the session's status can't be read says so and can be sent anyway", async () => {
+  for (const [name, answer, left] of [
+    ["delivered", reply(200, { result: "delivered", declined: [] }), "kestrel"],
+    ["not sent", reply(502, {}), `${waiting.text}\n\nkestrel`],
+  ] as const) {
+    const asked: string[] = [];
+    const fetchFn: Fetch = async (input, init) => {
+      asked.push(`${init?.method} ${input} ${init?.body ?? ""}`.trim());
+      return init?.method === "DELETE" ? reply(200, { text: waiting.text }) : answer;
+    };
+    const drafts = new Drafts();
+    drafts.change("d1", () => ({ text: "kestrel" }));
+    const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="unknown" held={waiting} drafts={drafts} />);
+    assert.ok(container.textContent.includes(HELD_UNKNOWN), container.textContent);
+    assert.ok(!container.textContent.includes("Waiting to be sent when the turn ends"), container.textContent);
+    const button = elements(container).find((e) => e.tagName.toLowerCase() === "button" && e.textContent === "Send anyway");
+    assert.ok(button);
+    await act(async () => {
+      button.dispatchEvent(new FakeEvent("click"));
+    });
+    await settle();
+    assert.deepEqual(asked, ["DELETE /api/tasks/d1/held?message=m1", `POST /api/tasks/d1/messages ${JSON.stringify({ text: waiting.text, mode: "now" })}`], name);
+    assert.equal(Reflect.get(textarea(container), "value"), left, name);
+    await act(() => root.unmount());
+  }
+  for (const props of [{ mark: "working" }, { mark: "unknown", lost: true }, { mark: "unknown", blocked: "No." }] as const) {
+    const html = renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} held={waiting} {...props} />);
+    assert.ok(!html.includes("Send anyway") && !html.includes("can&#x27;t tell"), html);
+    assert.equal(html.includes("Waiting to be sent when the turn ends"), props.mark === "working", html);
+  }
 });
 
 // sendFrom types text into the box and submits its form, the way a person
@@ -359,6 +399,149 @@ async function clickButton(container: FakeElement, label: string) {
   });
   await settle();
 }
+
+// NoStatusCore holds d1's message as bunki-core does for a session whose status never
+// comes: a send is held while busy is set, and the list then shows it as waiting.
+class NoStatusCore {
+  held: Held | undefined;
+  busy = true;
+  sent: string[] = [];
+  private count = 0;
+
+  readonly fetchFn: Fetch = async (_input, init) => {
+    if (init?.method === "DELETE") {
+      const taken = this.held;
+      this.held = undefined;
+      return taken === undefined ? reply(404, {}) : reply(200, { text: taken.text });
+    }
+    const { text, mode } = JSON.parse(String(init?.body)) as { text: string; mode: string };
+    if (this.busy || mode === "hold") {
+      this.held = { ...waiting, id: `n${++this.count}`, text };
+      return reply(200, { result: "held", declined: [] });
+    }
+    this.sent.push(text);
+    return reply(200, { result: "delivered", declined: [] });
+  };
+}
+
+function button(container: FakeElement, label: string): FakeElement | undefined {
+  return elements(container).find((e) => e.tagName.toLowerCase() === "button" && e.textContent === label);
+}
+
+// noPromise checks that nothing on show says the message goes by itself.
+function noPromise(container: FakeElement, when: string) {
+  for (const promise of ["turn ends", "sends", HELD_BUSY, HELD_CHOSEN]) {
+    assert.ok(!container.textContent.includes(promise), `${when}: ${container.textContent}`);
+  }
+}
+
+test("for a session with no status, Send anyway is there as soon as a message is held, and nothing promises to send it", async () => {
+  const core = new NoStatusCore();
+  const box = () => <MessageBox taskId="d1" fetchFn={core.fetchFn} mark="unknown" held={core.held} />;
+  const { container, root } = await render(box());
+  const listRead = async () => {
+    await act(async () => {
+      root.render(box());
+    });
+    await settle();
+  };
+  await sendFrom(container, "heron");
+  assert.ok(container.textContent.includes(HELD_BUSY_UNKNOWN), container.textContent);
+  noPromise(container, "before the list is read");
+  await listRead();
+  assert.ok(container.textContent.includes(HELD_UNKNOWN), container.textContent);
+  assert.ok(button(container, "Send anyway"), "no Send anyway in the first list that has the message");
+  noPromise(container, "in the first list");
+
+  await clickButton(container, "Send anyway");
+  await listRead();
+  assert.deepEqual(core.sent, []);
+  assert.ok(container.textContent.includes(HELD_BUSY_UNKNOWN), container.textContent);
+  assert.ok(button(container, "Send anyway"), "no Send anyway once niwa was busy again");
+  noPromise(container, "once niwa was busy again");
+
+  core.busy = false;
+  await clickButton(container, "Send anyway");
+  await listRead();
+  assert.deepEqual(core.sent, ["heron"]);
+  assert.ok(!container.textContent.includes(HELD_UNKNOWN), container.textContent);
+  await act(() => root.unmount());
+});
+
+// The notice goes by what the session's mark is now, whichever way the message came
+// to be held.
+for (const [name, choice, known, unknown] of [
+  ["niwa was busy", "Interrupt and send", HELD_BUSY, HELD_BUSY_UNKNOWN],
+  ["the person chose to wait", "Send when the turn ends", HELD_CHOSEN, HELD_CHOSEN_UNKNOWN],
+] as const) {
+  test(`the notice of a message held since ${name} stays true as the mark changes`, async () => {
+    const core = new NoStatusCore();
+    const box = (mark: "working" | "unknown" | "your_turn") => <MessageBox taskId="d1" fetchFn={core.fetchFn} mark={mark} />;
+    const { container, root } = await render(box("working"));
+    await pickMode(container, choice);
+    await sendFrom(container, "heron");
+    for (const [mark, want] of [
+      ["working", known],
+      ["unknown", unknown],
+      ["working", known],
+    ] as const) {
+      await act(async () => {
+        root.render(box(mark));
+      });
+      assert.ok(container.textContent.includes(want), `${mark}: ${container.textContent}`);
+      if (mark === "unknown") {
+        noPromise(container, mark);
+      }
+    }
+    await act(() => root.unmount());
+  });
+}
+
+test("Send does nothing while Send anyway takes the message out, also in a box opened again, and each text goes once", async () => {
+  const sent: string[] = [];
+  let taken = () => {};
+  const taking = new Promise<void>((resolve) => {
+    taken = resolve;
+  });
+  const fetchFn: Fetch = async (_input, init) => {
+    if (init?.method === "DELETE") {
+      await taking;
+      return reply(200, { text: "heron" });
+    }
+    sent.push((JSON.parse(String(init?.body)) as { text: string }).text);
+    return reply(200, { result: "delivered", declined: [] });
+  };
+  const drafts = new Drafts();
+  drafts.change("d1", () => ({ text: "kestrel" }));
+  const box = <MessageBox taskId="d1" fetchFn={fetchFn} mark="unknown" held={{ ...waiting, text: "heron" }} drafts={drafts} />;
+  const first = await render(box);
+  await clickButton(first.container, "Send anyway");
+  const again = await render(box);
+  for (const { container } of [first, again]) {
+    assert.equal(button(container, "Sending...")?.hasAttribute("disabled"), true, container.textContent);
+    await sendFrom(container, "kestrel");
+    await clickButton(container, "Send anyway");
+  }
+  assert.deepEqual(sent, []);
+  taken();
+  await settle();
+  assert.deepEqual(sent, ["heron"]);
+  assert.equal(drafts.get("d1").text, "kestrel");
+  assert.equal(drafts.get("d1").sending, false);
+  await sendFrom(again.container, "kestrel");
+  assert.deepEqual(sent, ["heron", "kestrel"]);
+  await act(() => first.root.unmount());
+  await act(() => again.root.unmount());
+});
+
+test("when Send anyway can't take the message out, Send is there again", async () => {
+  for (const status of [404, 500]) {
+    const { container, root } = await render(<MessageBox taskId="d1" fetchFn={async () => reply(status, {})} mark="unknown" held={waiting} />);
+    await clickButton(container, "Send anyway");
+    assert.ok(button(container, "Send"), container.textContent);
+    await act(() => root.unmount());
+  }
+});
 
 test("an unlisted task's returned message shows its sentence and text, and is cleared", async () => {
   const asked: string[] = [];

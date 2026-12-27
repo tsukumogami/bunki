@@ -287,7 +287,7 @@ func (l *Loop) withUnread(got Listing) (tasks.SourceResult, map[string]bool) {
 			note(w.Root, "niwa couldn't read this workspace: "+w.State)
 		}
 	}
-	k.unread = unread
+	defer func() { k.unread = unread }()
 	if len(unread) == 0 {
 		return result, nil
 	}
@@ -299,6 +299,8 @@ func (l *Loop) withUnread(got Listing) (tasks.SourceResult, map[string]bool) {
 		if _, ok := unread[s.WorkspaceRoot]; (ok || got.unread(s.WorkspaceRoot)) && !listed[s.ID()] {
 			result.Sessions = append(result.Sessions, s)
 			kept[s.ID()] = true
+			// It goes by its own spelling, so that one is out of date too.
+			note(s.WorkspaceRoot, "niwa couldn't read this workspace, or another it may be")
 		}
 	}
 	return result, kept
@@ -463,17 +465,39 @@ func (l *Loop) FirstEnded(ctx context.Context) bool {
 func (l *Loop) Want(ids []string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	missed := map[string]bool{}
+	missed := map[string]int{}
 	for _, id := range ids {
 		if _, ok := l.known.byID[id]; ok {
 			continue
 		}
-		if !l.missed[id] {
-			l.list.signed = true
+		count, before := l.missed[id]
+		if !before {
+			count, l.list.signed = l.list.count, true
 		}
-		missed[id] = true
+		missed[id] = count
 	}
 	l.missed = missed
+}
+
+// Lacks says whether niwa has told that the session the page knows by id, of the
+// workspace at home, isn't there any more. Only the last listing can tell, and only
+// if it worked, read that workspace, knows all bunki did, and began after Want was
+// first told of the id, so after its message was held. It goes by how many listings
+// have begun and not by the clock, which can be set while a message is held.
+func (l *Loop) Lacks(id, home string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	count, missed := l.missed[id]
+	last := l.list.last
+	if !missed || last == nil || last.reason != "" || last.n <= count || last.began < l.list.acts {
+		return false
+	}
+	// One of a workspace bunki isn't held to is in niwa's answer and not among
+	// what's known.
+	got := last.answer.Result
+	return got.Mode == tasks.ModeListing &&
+		slices.Contains(got.Workspaces, tasks.Workspace{Root: home, State: tasks.WorkspaceOK}) &&
+		!slices.ContainsFunc(got.Sessions, func(s tasks.Session) bool { return s.ID() == id })
 }
 
 // Workspaces are the roots of the workspaces in the last listing that worked,
@@ -555,6 +579,8 @@ func (l *Loop) RemovalEnded(id string, how niwarun.Outcome) {
 // was. The Loop's lock is held.
 func (l *Loop) publish() {
 	l.follow()
+	l.letStops()
+	l.tellStops()
 	k := &l.known
 	list := store.List{
 		Sessions:        []string{},
@@ -588,10 +614,18 @@ func (l *Loop) publish() {
 		}
 		l.describe(&entry, t)
 		l.describeKoto(&entry, t)
+		l.describeHeld(&entry)
 		put[store.SessionKey(e.ID)] = entry
 	}
 	l.placeHeld(put, &list)
+	l.placeClosings(put)
 	put[store.ListKey] = list
+	l.followNeeds(parents)
+	l.followRaisers()
+	l.followSteps()
+	l.putNeeds(put)
+	l.putRaisers(put)
+	l.putSteps(put)
 
 	var drop []store.Key
 	for key := range l.put {

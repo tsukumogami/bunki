@@ -434,6 +434,20 @@ The message box, and that row, take a held
 message out by the `id` of the one they show (`withdrawHeld`). A list can be
 older than what bunki-core holds, and another window can have taken that
 message already: the answer is then "gone", and whatever else is held stays.
+While the mark is `unknown` and the connection isn't lost, a waiting message says
+that bunki can't tell what the session is doing (`HELD_UNKNOWN`), and Send anyway
+takes it out and sends it at once, ahead of what's typed in the box, which stays.
+When that send fails, both texts are in the box.
+From the press on it counts as a send of the box's own (`sending` in the draft),
+so neither Send nor Send anyway works until it's answered, also in a box opened
+again.
+A session whose agent keeps no status records is `unknown` for good, so while the
+mark is `unknown` nothing promises that bunki sends the message: the notice after a
+send that was held (`HELD_BUSY`, `HELD_CHOSEN`) goes by the mark as it is now and has
+a second form for that, and the strip says only that the message waits while there's
+no Send anyway. The rail's row for a message whose session isn't listed, or is gone,
+says only that bunki is holding it (`HELD_ELSEWHERE`): bunki may know what that
+session is doing and send the message, or not, and the row has only Withdraw.
 The box knows a delivered or handed-back message it has dealt with by that id
 too (`heldKey`), since one that other text joined keeps its time.
 `ui/test/held.test.tsx` covers it with a fake that keeps messages by id.

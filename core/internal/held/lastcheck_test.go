@@ -19,49 +19,47 @@ import (
 // session has started waiting. Nothing is sent and no try is counted, for as
 // long as it waits, and the message goes out on the first pass after.
 func TestRetryDueWhileTheSessionWaits(t *testing.T) {
-	for _, mark := range []string{pagedata.MarkWorking, pagedata.MarkUnknown} {
-		for _, tried := range []bool{false, true} {
-			name := mark + "/never tried"
-			if tried {
-				name = mark + "/tried before"
-			}
-			t.Run(name, func(t *testing.T) {
-				dl, s, c, r, m := busyLoop(t)
-				*m = mark
-				waiting := false
-				dl.Waiting = func(tasks.Task) bool { return waiting }
-				if tried {
-					// Refused as busy ten seconds in.
-					run(dl, c, Retry+time.Second)
-					if r.count() != 1 {
-						t.Fatalf("%d tries in the first 11 seconds, want 1", r.count())
-					}
-				}
-				before, sent := s.All()["d1"], r.count()
-
-				waiting = true
-				run(dl, c, 3*Retry)
-				if n := r.count() - sent; n != 0 {
-					t.Errorf("%d sends while the session waits on a person, want none", n)
-				}
-				got := s.All()["d1"]
-				if got.State != pagedata.HeldWaiting || got.Text != "heron" {
-					t.Errorf("the message is %+v, want it still held", got)
-				}
-				if got.LastAttempt != before.LastAttempt || got.BusySince != before.BusySince {
-					t.Errorf("the check counted as a try: last attempt %q and busy since %q, want %q and %q",
-						got.LastAttempt, got.BusySince, before.LastAttempt, before.BusySince)
-				}
-
-				waiting = false
-				sent = r.count()
-				dl.tick(context.Background())
-				dl.wg.Wait()
-				if n := r.count() - sent; n != 1 {
-					t.Errorf("%d sends on the first pass after the wait, want 1", n)
-				}
-			})
+	for _, tried := range []bool{false, true} {
+		name := "never tried"
+		if tried {
+			name = "tried before"
 		}
+		t.Run(name, func(t *testing.T) {
+			dl, s, c, r, m := busyLoop(t)
+			*m = pagedata.MarkWorking
+			waiting := false
+			dl.Waiting = func(tasks.Task) bool { return waiting }
+			if tried {
+				// Refused as busy ten seconds in.
+				run(dl, c, Retry+time.Second)
+				if r.count() != 1 {
+					t.Fatalf("%d tries in the first 11 seconds, want 1", r.count())
+				}
+			}
+			before, sent := s.All()["d1"], r.count()
+
+			waiting = true
+			run(dl, c, 3*Retry)
+			if n := r.count() - sent; n != 0 {
+				t.Errorf("%d sends while the session waits on a person, want none", n)
+			}
+			got := s.All()["d1"]
+			if got.State != pagedata.HeldWaiting || got.Text != "heron" {
+				t.Errorf("the message is %+v, want it still held", got)
+			}
+			if got.LastAttempt != before.LastAttempt || got.BusySince != before.BusySince {
+				t.Errorf("the check counted as a try: last attempt %q and busy since %q, want %q and %q",
+					got.LastAttempt, got.BusySince, before.LastAttempt, before.BusySince)
+			}
+
+			waiting = false
+			sent = r.count()
+			dl.tick(context.Background())
+			dl.wg.Wait()
+			if n := r.count() - sent; n != 1 {
+				t.Errorf("%d sends on the first pass after the wait, want 1", n)
+			}
+		})
 	}
 }
 
@@ -77,7 +75,7 @@ func TestNotWaitingGoesOutAsBefore(t *testing.T) {
 		{pagedata.MarkYourTurn, []int{0, 5, 10, 15, 20, 25}},
 		{pagedata.MarkNotRunning, []int{0, 5, 10, 15, 20, 25}},
 		{pagedata.MarkWorking, []int{10, 20}},
-		{pagedata.MarkUnknown, []int{10, 20}},
+		{pagedata.MarkUnknown, nil},
 	} {
 		for _, checked := range []bool{false, true} {
 			name := c.mark + "/without the check"
@@ -106,6 +104,34 @@ func TestNotWaitingGoesOutAsBefore(t *testing.T) {
 	}
 }
 
+// While a session's status can't be read its message stays held, with no try
+// counted. Once it can be, the message goes by the usual rules.
+func TestNothingGoesOutWhileTheStatusCantBeRead(t *testing.T) {
+	for _, c := range []struct {
+		mark string
+		want int // sends in the second after
+	}{
+		{pagedata.MarkYourTurn, 1},
+		{pagedata.MarkNotRunning, 1},
+		{pagedata.MarkWorking, 1}, // Its 10 seconds have long passed.
+		{pagedata.MarkWaiting, 0},
+	} {
+		t.Run("then "+c.mark, func(t *testing.T) {
+			dl, s, ck, r, m := busyLoop(t)
+			*m = pagedata.MarkUnknown
+			run(dl, ck, time.Hour)
+			if got := s.All()["d1"]; r.count() != 0 || got.State != pagedata.HeldWaiting || got.LastAttempt != "" {
+				t.Fatalf("after an hour: %d sends, and the message is %+v, want none and it untried", r.count(), got)
+			}
+			*m = c.mark
+			run(dl, ck, time.Second)
+			if r.count() != c.want {
+				t.Errorf("%d sends once the mark is %s, want %d", r.count(), c.mark, c.want)
+			}
+		})
+	}
+}
+
 // The last check is asked only for a message about to be sent.
 func TestLastCheckOnlyWhenDue(t *testing.T) {
 	for _, c := range []struct {
@@ -114,7 +140,7 @@ func TestLastCheckOnlyWhenDue(t *testing.T) {
 		want int
 	}{
 		{pagedata.MarkWorking, Retry - time.Second, 0},
-		{pagedata.MarkUnknown, Retry - time.Second, 0},
+		{pagedata.MarkUnknown, 3 * Retry, 0},
 		{pagedata.MarkWaiting, 3 * Retry, 0},
 		{pagedata.MarkGone, 3 * Retry, 0},
 		{pagedata.MarkYourTurn, time.Second, 1},

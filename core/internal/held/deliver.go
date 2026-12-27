@@ -18,8 +18,8 @@ const (
 	// Settle is the least time between two attempts on one task, and how
 	// long after the last attempt a task whose turn has ended is tried.
 	Settle = 5 * time.Second
-	// Retry is how long after the last attempt a message is tried whatever
-	// the task's mark.
+	// Retry is how long after the last attempt a message is tried for a task
+	// marked Working.
 	Retry = 10 * time.Second
 	// BusyTurnEnded is how long niwa may go on refusing a message as busy
 	// while bunki reads the task's turn as ended before the message is
@@ -42,12 +42,17 @@ type Deliverer struct {
 	// false when it never has. Each task's mark is read afresh, through
 	// Mark.
 	Tasks func(ctx context.Context) ([]tasks.Task, bool)
+	// Lacks, when set, says whether niwa has told, since the message was held,
+	// that the workspace holds no session with that id. It's asked for one that
+	// isn't among Tasks, whose message is handed back when no process of it runs.
+	Lacks func(id, workspace string) bool
 	// Mark marks one task, through the Marker the task list uses.
 	Mark func(t tasks.Task) string
 	// Waiting, when set, says whether a task's session is waiting on a
-	// person now. It's asked once a message is due, right before it's sent:
-	// working out the mark can take a while, and the session may have
-	// stopped on a request or a question since.
+	// person now, or may be, its status not being readable. It's asked once
+	// a message is due, right before it's sent: working out the mark can take
+	// a while, and the session may have stopped on a request or a question
+	// since.
 	Waiting func(t tasks.Task) bool
 	// Refused, when set, is told each refusal niwa gives a delivery, by
 	// task id and reason word, so the task list can stop offering to send
@@ -112,7 +117,7 @@ func (d *Deliverer) tick(ctx context.Context) {
 	now := d.clock()
 	for _, id := range waiting {
 		m := all[id]
-		t := task(id, m, listed)
+		t := d.task(id, m, listed)
 		mark := pagedata.MarkUnknown
 		if d.Mark != nil {
 			mark = d.Mark(t)
@@ -135,17 +140,22 @@ func (d *Deliverer) tick(ctx context.Context) {
 }
 
 // task is the listed task with id, or one made from the held file when the
-// task isn't listed: then niwa hasn't said whether it exists.
-func task(id string, m Message, listed []tasks.Task) tasks.Task {
+// task isn't listed. That one has gone when Lacks says so. Otherwise nothing
+// says whether it exists.
+func (d *Deliverer) task(id string, m Message, listed []tasks.Task) tasks.Task {
 	for _, t := range listed {
 		if t.Entry.ID == id {
 			return t
 		}
 	}
-	return tasks.Task{
+	t := tasks.Task{
 		Entry:   pagedata.TaskEntry{ID: id, Name: m.Name, WorkspaceRoot: m.Workspace},
 		Session: tasks.Session{SessionID: m.SessionID, WorkspaceRoot: m.Workspace},
 	}
+	if d.Lacks != nil && d.Lacks(id, m.Workspace) {
+		t.Session.Exists = "no"
+	}
+	return t
 }
 
 // giveBack hands task id's waiting message back, as returned with reason
@@ -165,9 +175,10 @@ func (d *Deliverer) giveBack(id string, read Message) {
 // it was held if there's been none. A message for a task marked Waiting is
 // never due, however long it has waited: delivering it would decline the
 // request or question the session is stopped on. Nor is one for a task
-// marked gone: tick hands that back instead.
+// marked Unknown, which may be stopped on one: the person can still send it
+// from the page. Nor is one for a task marked gone: tick hands that back instead.
 func due(m Message, mark string, now time.Time) bool {
-	if mark == pagedata.MarkWaiting || mark == pagedata.MarkGone {
+	if mark == pagedata.MarkWaiting || mark == pagedata.MarkUnknown || mark == pagedata.MarkGone {
 		return false
 	}
 	last, tried := parse(m.LastAttempt)

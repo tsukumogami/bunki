@@ -295,6 +295,79 @@ until every listed root's lineage has answered once (`settled` in
 `arrange`) and every top session has had a needs answer, so the first
 count drawn is the one those reads leave.
 
+## Conversations in the store
+
+The watch loop keeps each open conversation in the store under `talk/<id>`, and
+a stopped session's closing message in its session's entry
+(`core/internal/watch/talk.go`). What's open comes from the feeds, for the koto
+reads too (`core/internal/watch/open.go`); with none no record is looked at.
+
+- A window counts until 30 seconds after its last answer (`silentFor`). The page
+  says how long one has been silent, and the loop counts on from there.
+- What an ended feed's windows had open counts for 15 seconds more (`endedFor`), so
+  a broken connection isn't taken for a person leaving. The workspaces they showed
+  stop counting at once.
+- What was read for a window is kept 30 seconds after it went (`lingers`), and a
+  conversation is read on meanwhile. A feed that comes inside them gets it in its
+  first commit, and nothing is run or read for that. A person who opens a closed
+  conversation again in the same page gets it read anew instead: what's kept can be
+  older than the record by a look and a read.
+- At most 32 conversations are open (`maxOpen`), first come first served. One
+  beyond them has an entry that says it's read when another is closed, and gets the
+  first place that's free. One that's only kept takes no place, and is kept only
+  while there's one left beside those that are open: with all 32 taken it goes at
+  once.
+- A closing message is read while a window shows the session's workspace or has the
+  session open, since a window may name an open session with another workspace, or
+  with none.
+
+`core/internal/conversation` puts a window's items and its permission lines
+together, for the route and the loop alike, so the two can't differ. The route
+keeps what only it does: saying that a conversation is on screen (`Viewed`), the
+card, the question and the notice. The loop must never call `Viewed`: no window
+has asked it for the card. `sameInStore` in `core/cmd/bunki-core` compares the
+two in every case the route's tests read.
+
+- An open conversation's record is looked at each tick. It's read when the look
+  differs from the one before the last read, in size, time or file, when the
+  session's permission lines did, when it's opened, or when a window asks for an
+  earlier start. One that's missing, can't be read or was given up on is also read
+  once a minute, and a start that's asked for doesn't hurry that. Don't compare the
+  record's time with when a read began: a line written just after can carry a time
+  from just before.
+- One goroutine takes a tick's looks at records in turn (`takeRound`). With one for
+  each, waking threads for 32 of them cost a third of what an idle bunki-core
+  takes. A round that isn't done by the next tick has a look that hangs or is slow.
+  That tick then gives each of its looks a goroutine of its own, those the round
+  didn't get to included, so looks that hang, however many, hold the others up for
+  a tick (250 milliseconds) at most. While a look is out, no other is sent to that
+  record, and from the tick after that one goroutine takes the rest again.
+- The loop and the route share two places for reads (`ConversationSlots`), which the
+  route gives back before it writes its answer. The
+  route answers 503 when both are taken. The loop waits, closing messages behind
+  open conversations, and one closing message at a time. A route's read has no
+  time limit, so two that hang keep both places and the loop reads nothing.
+- A read that takes 10 seconds loses its place and counts for nothing once a
+  newer one has stood. Four can be out for one session, and then no more start.
+  Shutdown doesn't wait for them, since they run no program.
+- A conversation that has been open for 10 seconds with nothing read of it gets
+  an entry that says so, whatever it waits for: a look, a read, a place, or one
+  of its four reads to end.
+- `Talk.record` is another name when the file is another one, got shorter, or
+  nothing starts where the entry did. Starts in the old one then count for
+  nothing. A file written over in place that's no shorter and has a line at the
+  same place isn't noticed, nor is it by the polls (`pollCache`).
+- `TalkItem.at` is `pagedata.Item.Offset`, where the item's line starts, which the
+  page isn't sent. A `no_closing` item has the place of its turn's last line that
+  made anything, so a window that starts in that turn keeps it.
+- A closing message is read once per stop: while the mark is `your_turn` and the
+  record's `statusUpdatedAt` is the same, since a whole turn can pass between two
+  looks. While the stop is held ([core-marks.md](core-marks.md#a-stop-is-shown-whole))
+  its record is looked at each tick, and read once more when the turn-end line is seen.
+  When the record had no turn-end line, it's looked at once a second and
+  read again when it moved. The message is the last turn's own; a turn that ended
+  without one has none.
+
 ## How often niwa lists sessions
 
 Every listing and lineage read is run by `core/internal/watch`: one `Loop`,
@@ -316,14 +389,23 @@ a second the loop looks at:
   and niwa's own `config.toml`, which names the workspaces (`niwarun.ConfigFile`:
   under `XDG_CONFIG_HOME`, else `~/.config`). Whether they changed is all that's
   looked at, never what's in them. On the first look one that's missing has no time,
-  so the time of the folder it was in stands for it.
+  so the time of the folder it was in stands for it. A workspace niwa's answer calls
+  missing that's there at the first look at it has the sessions listed once more: a
+  disk put in between the two gives its files no new time.
 - The harness's status records and the listed sessions' job state files. A record
   of a session niwa hasn't listed has one listing run, and so does a job state that
   came, went or names the session differently: niwa goes by a session's job when it
   says whether the session is there. A session whose last status record goes has one
   run too, whatever its mark was, as an extra look at the point where most sessions
-  change. So does one that stops after working when niwa holds its mode: when a person
-  last used it, which its mode goes by, has no file of its own bunki looks at.
+  change.
+- The turns of a session a window shows, when niwa holds its mode as `auto` and koto's
+  last answer left the mode to niwa's facts, or koto hasn't been asked. When a person
+  last used it, which its mode then goes by, has no file of its own bunki looks at.
+  So the start of a turn, and leaving a permission request, a question or a dialog,
+  have the sessions listed (`signTurn` in `core/internal/watch/stops.go`). A stop
+  whose mode rests on niwa's facts goes by the last listing when that began after
+  both the newest prompt in the conversation record and the last time the session
+  left one of those, and has one run when none did.
 - Whether niwa's answer goes with those files, for a session with no process. One
   niwa counted as there with no job state left ended before the first look at it.
   One niwa couldn't tell of has a job state that can be read by now, or none any
@@ -331,16 +413,19 @@ a second the loop looks at:
   sessions listed once for each answer niwa gives (`signEnds` in
   `core/internal/watch/status.go`).
 
-Five things have no sign. niwa counts another agent's session as ended once it has
+Seven things have no sign. niwa counts another agent's session as ended once it has
 been idle for a day, but bunki shows those as Unknown whatever niwa says. A
 folder niwa may no longer read, though its time can still be read, shows as out of
 date only after the next listing that something else runs. A person's use of a
 session that no look saw working, as when a second question follows the first
-within a second, counts from the next stop on. And a session
+within a second, counts from its next turn on. And a session
 niwa couldn't tell of twice, since its job's folder was still there at the second
 listing, stays Unknown until the next one that something else runs: bunki looks at
 the job's state file, not at the folder. The same holds when niwa couldn't tell
-because it doesn't trust the folder all jobs are in, and that's then put right. The
+because it doesn't trust the folder all jobs are in, and that's then put right. A
+workspace that goes and comes back between two looks, with the old times on its files,
+was never seen to be away. A `.niwa/sessions`, or another folder of a workspace the
+loop looks at, that's a link counts as missing, so nothing in it signs. The
 last is one session's own file, niwa's record of it or its state, that can't be read
 while its folder can: niwa's answer then lacks the session, or its mode, until the
 next listing after the permission is given back.
@@ -396,9 +481,14 @@ one, and a session removed meanwhile stays out of it. A start does the same to
 the lineage reads. A session niwa says it removed is out of every lookup before
 the removal is answered. One niwa gave no readable answer about takes nothing
 from the page, a message or a permission answer say, until a listing has told of
-it, and a listing that can't read its workspace hasn't. A message already held for it is still tried when it's
-due, as one for a session that isn't listed is, and niwa refuses it when the
-session is gone.
+it, and a listing that can't read its workspace hasn't. A message already held
+for a session that isn't listed is handed back with the reason `session-gone` once
+a listing says the session is gone (`Loop.Lacks`) and no process of it has a
+record. That listing worked, says `ok` of the session's workspace, and began after
+the held messages' loop first missed the session, so also after a restart. Until
+then the mark is Unknown and the message stays held. So it does while the
+workspace isn't in niwa's list, or its folder isn't there, as when its disk is out:
+the person can withdraw it from the rail.
 
 Who looks a session up decides how long it may wait:
 

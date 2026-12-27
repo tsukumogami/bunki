@@ -74,6 +74,46 @@ func TestListingFails(t *testing.T) {
 	c.wantSessions("once niwa answered again", "d-b")
 }
 
+// Only a listing that began after a message was found held for a session, and after
+// all bunki did, tells that the session is gone, whichever way the clock is set.
+func TestLacksGoesByANewerListing(t *testing.T) {
+	c := newClocked(t, listed("/ws:a"))
+	c.niwa.set(func() { c.niwa.result.Workspaces = []tasks.Workspace{{Root: "/ws", State: tasks.WorkspaceOK}} })
+	c.step(3*time.Second, false)
+	want := func(when string, want bool) {
+		t.Helper()
+		if got := c.Lacks("d-gone", "/ws"); got != want {
+			t.Errorf("%s, the session is said to be gone: %v", when, got)
+		}
+	}
+	want("before anyone looked for it", false)
+	release := c.niwa.hold()
+	defer release()
+	c.Sent()
+	c.tick()
+	<-c.niwa.entered
+	c.Want([]string{"d-a", "d-gone"})
+	want("with a listing under way", false)
+	release()
+	c.settle()
+	want("after the listing that was under way", false)
+	c.jump(-time.Hour)
+	c.step(3*time.Second, false)
+	c.Want([]string{"d-a", "d-gone"})
+	want("after the next one", true)
+	if c.Lacks("d-a", "/ws") {
+		t.Error("a session that's listed is said to be gone")
+	}
+	c.Sent()
+	want("once bunki sent something", false)
+	c.step(3*time.Second, false)
+	want("after a listing that knows of it", true)
+	c.niwa.set(func() { c.niwa.result = failing("the registry is locked") })
+	c.Sent()
+	c.step(Tick, false)
+	want("once a listing failed", false)
+}
+
 // A listing that runs 10 seconds has failed, though it hasn't come back: the
 // next one starts 5 seconds later, and what the old one says counts for
 // nothing.
@@ -297,10 +337,20 @@ func TestASessionWhoseWorkspaceIsNamedAnotherWay(t *testing.T) {
 	c.RemovalEnded("d-b", niwarun.Removed)
 	unread := listed("/two:c")
 	unread.Workspaces = append(unread.Workspaces, tasks.Workspace{Root: "/link", State: tasks.WorkspaceRootUnreadable})
+	since := stamped(c.now())
 	c.niwa.set(func() { c.niwa.result = unread })
 	for range 2 {
 		c.List(ctx)
 		c.wantSessions("with its workspace named another way", "d-a", "d-c")
+		// The page finds a session's workspace by the session's own spelling of it.
+		var stale []string
+		for _, w := range c.listEntry().StaleWorkspaces {
+			stale = append(stale, w.Root+" since "+w.Since)
+		}
+		if want := []string{"/link since " + since, "/real since " + since}; !slices.Equal(stale, want) {
+			t.Errorf("with it named another way, the workspaces out of date are %q, want %q", stale, want)
+		}
+		c.jump(3 * time.Second)
 		if _, found := c.ForAct(ctx, "d-a"); found != Listed {
 			t.Errorf("an act on a session listed before finds it %v, want still listed", found)
 		}

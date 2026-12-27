@@ -13,8 +13,21 @@ export type Notice =
   | { kind: "withdraw-failed" };
 
 // The sentences about holding a message.
-export const HELD_BUSY = "The session is still working, so bunki is holding this message and sends it when the turn ends.";
+export const HELD_BUSY = "The session was still working, so bunki is holding this message and sends it when the turn ends.";
 export const HELD_CHOSEN = "bunki sends this message when the session's turn ends.";
+// The same two while the session's status can't be read. bunki then doesn't send
+// the message by itself, and for a session that keeps no status it never will, so
+// neither promises anything.
+export const HELD_BUSY_UNKNOWN = "The session was still working, so bunki is holding this message.";
+export const HELD_CHOSEN_UNKNOWN = "bunki is holding this message.";
+// HELD_UNKNOWN is why a held message waits while the session's status can't be
+// read, and what sending it all the same may do.
+export const HELD_UNKNOWN =
+  "bunki can't tell what the session is doing, so it's holding this message. Sending it now declines anything the session is waiting on.";
+// HELD_ELSEWHERE is what the rail says of a message held for a session it has no
+// row for, or whose row says it's gone. bunki may know what that session does and
+// send the message, or not, so it says neither.
+export const HELD_ELSEWHERE = "bunki is holding this message for this session.";
 export const WITHDRAW_FAILED = "bunki couldn't withdraw the held message.";
 
 // REQUEST_DECLINED is the sent notice's sentence when the message declined
@@ -133,6 +146,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   const drafts = kept ?? own;
   const draft = () => drafts.get(taskId);
   const { text, sending, warnings } = useSyncExternalStore(drafts.subscribe, draft, draft);
+  // withdrawing is set while a held message is taken out. One that's to be sent
+  // counts as sending from the start, in the draft, so that a box opened again
+  // meanwhile doesn't send its text beside it.
   const [withdrawing, setWithdrawing] = useState(false);
   // notice is about something that left the box or couldn't be withdrawn. It
   // goes when the person leaves; what's about the text is in the draft's warnings.
@@ -189,10 +205,13 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
-    if (!canSend(text, sending, lost, isBlocked)) {
-      return;
+    if (canSend(text, sending, lost, isBlocked)) {
+      await deliver(text, mode);
     }
-    const sent = text;
+  };
+
+  // deliver sends sent, which the box's text is or begins with.
+  const deliver = async (sent: string, mode: SendMode) => {
     drafts.change(taskId, () => ({ sending: true, warnings: [] }));
     setNotice(null);
     const r = await sendMessage(fetchFn, taskId, sent, mode);
@@ -221,13 +240,26 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
   };
 
-  const withdraw = async (message: string) => {
+  const withdraw = async (message: string, thenSend: boolean) => {
+    if (thenSend) {
+      if (draft().sending) {
+        return;
+      }
+      drafts.change(taskId, () => ({ sending: true }));
+    }
     setWithdrawing(true);
     const r = await withdrawHeld(fetchFn, taskId, message);
     setWithdrawing(false);
+    if (thenSend && !r.ok) {
+      drafts.change(taskId, () => ({ sending: false }));
+    }
     if (r.ok) {
-      drafts.change(taskId, (d) => ({ text: withText(d.text, r.text) }));
+      // One to be sent goes ahead of what the box holds, which stays there.
+      drafts.change(taskId, (d) => ({ text: thenSend ? withText(r.text, d.text.trim() === "" ? "" : d.text) : withText(d.text, r.text) }));
       setNotice(null);
+      if (thenSend) {
+        await deliver(r.text, "now");
+      }
       onChanged?.();
     } else if (r.reason === "credential") {
       onRefused?.();
@@ -238,7 +270,16 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
 
   return (
     <>
-      {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw(held.id)} />}
+      {held !== undefined && (
+        <HeldView
+          held={held}
+          withdrawing={withdrawing}
+          sending={sending}
+          unknown={mark === "unknown"}
+          onWithdraw={() => void withdraw(held.id, false)}
+          onSend={mark === "unknown" && !lost && !isBlocked ? () => void withdraw(held.id, true) : undefined}
+        />
+      )}
       <form className="message-box" onSubmit={(e) => void send(e)}>
         <label className="label" htmlFor="message-text">
           Message
@@ -317,7 +358,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
         {warnings.map((w, i) => (
           <NoticeView key={i} notice={w} shown={isBlocked ? blocked : null} />
         ))}
-        {notice !== null && <NoticeView notice={notice} shown={isBlocked ? blocked : null} />}
+        {notice !== null && <NoticeView notice={notice} shown={isBlocked ? blocked : null} unknown={mark === "unknown"} />}
       </form>
     </>
   );
@@ -325,22 +366,44 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
 
 // HeldView shows a held message waiting or being sent, under the
 // conversation's last item. Its text is a text child, which React escapes.
+// unknown says bunki can't tell what the session is doing, so the message doesn't
+// go at the turn's end. onSend is given while the person can send it all the same,
+// and sending while another message of the box's is on its way.
 export function HeldView({
   held,
   withdrawing,
+  sending = false,
+  unknown = false,
   onWithdraw,
+  onSend,
 }: {
   held: Held;
   withdrawing: boolean;
+  sending?: boolean;
+  unknown?: boolean;
   onWithdraw: () => void;
+  onSend?: (() => void) | undefined;
 }) {
   if (held.state !== "waiting" && held.state !== "sending") {
     return null;
   }
   return (
     <div className="held" role="status">
-      <p className="label">{held.state === "sending" ? "Sending now" : "Waiting to be sent when the turn ends"}</p>
+      <p className="label">
+        {held.state === "sending"
+          ? "Sending now"
+          : onSend !== undefined
+            ? HELD_UNKNOWN
+            : unknown
+              ? "Waiting to be sent"
+              : "Waiting to be sent when the turn ends"}
+      </p>
       <p className="text">{held.text}</p>
+      {held.state === "waiting" && onSend !== undefined && (
+        <button type="button" disabled={withdrawing || sending} onClick={onSend}>
+          Send anyway
+        </button>
+      )}
       {held.state === "waiting" && (
         <button type="button" disabled={withdrawing} onClick={onWithdraw}>
           Withdraw
@@ -354,8 +417,10 @@ export function HeldView({
 // children, which React escapes. shown is a sentence the box already shows
 // in place of Send: a refusal that names the session gone is followed by a
 // list read that marks it so, with the same sentence, and the notice then
-// keeps only niwa's detail, so the sentence shows once.
-export function NoticeView({ notice, shown = null }: { notice: Notice; shown?: string | null }) {
+// keeps only niwa's detail, so the sentence shows once. unknown says the
+// session's status can't be read now, which a held notice goes by for as long as
+// it stands, and not by the status at the send.
+export function NoticeView({ notice, shown = null, unknown = false }: { notice: Notice; shown?: string | null; unknown?: boolean }) {
   switch (notice.kind) {
     case "sent":
       return (
@@ -377,7 +442,7 @@ export function NoticeView({ notice, shown = null }: { notice: Notice; shown?: s
     case "held":
       return (
         <p className="notice held-notice" role="status">
-          {notice.busy ? HELD_BUSY : HELD_CHOSEN}
+          {unknown ? (notice.busy ? HELD_BUSY_UNKNOWN : HELD_CHOSEN_UNKNOWN) : notice.busy ? HELD_BUSY : HELD_CHOSEN}
         </p>
       );
     case "refused":

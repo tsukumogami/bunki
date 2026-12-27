@@ -80,6 +80,65 @@ func TestOverlapIdleTable(t *testing.T) {
 		o.run(t, atClock, overlapPatience, func() { o.record(t, "idle", T.Add(10*s)); o.set(T.Add(10 * s)) })
 		settled(t, o)
 	})
+	t.Run("clock/A busy, B idle, record without a time", func(t *testing.T) {
+		o := newOverlap(t, T)
+		o.record(t, "busy", time.Time{})
+		o.run(t, atClock, overlapPatience, func() { o.record(t, "idle", time.Time{}); o.set(T.Add(10 * s)) })
+		settled(t, o)
+	})
+	t.Run("clock/idle before, A busy, B idle at a later time", func(t *testing.T) {
+		o := newOverlap(t, T)
+		o.record(t, "idle", T.Add(-s))
+		o.read()
+		o.record(t, "busy", T)
+		b, _ := o.run(t, atClock, overlapPatience, func() { o.record(t, "idle", T.Add(10*s)); o.set(T.Add(11 * s)) })
+		if b != pagedata.MarkWorking {
+			t.Errorf("B says %s a second after it went idle again, want Working", b)
+		}
+		settled(t, o)
+	})
+}
+
+// A session that worked between two looks, and is idle again, has been idle since
+// the later time in its record. An older record read late leaves that as it is,
+// and so does a clock that catches up with a time that was ahead of it.
+func TestIdleAgainBetweenTwoLooks(t *testing.T) {
+	const s = time.Second
+	T := time.Unix(1_800_000_000, 0)
+	t.Run("a later time", func(t *testing.T) {
+		o := newOverlap(t, T)
+		o.record(t, "idle", T.Add(-s))
+		o.read()
+		o.record(t, "idle", T.Add(s))
+		if got := o.settles(T.Add(s)); got != IdleSettle {
+			t.Errorf("settles %v after the second idle began, want %v", got, IdleSettle)
+		}
+	})
+	t.Run("then an earlier one", func(t *testing.T) {
+		o := newOverlap(t, T)
+		o.record(t, "idle", T.Add(-s))
+		o.read()
+		o.record(t, "idle", T.Add(s))
+		o.set(T.Add(2 * s))
+		o.read()
+		o.record(t, "idle", T.Add(-s))
+		if got := o.settles(T.Add(s)); got != IdleSettle {
+			t.Errorf("settles %v after the second idle began, want %v", got, IdleSettle)
+		}
+	})
+	t.Run("a time ahead of the clock", func(t *testing.T) {
+		o := newOverlap(t, T)
+		o.record(t, "idle", T.Add(20*s))
+		o.read()
+		o.set(T.Add(5 * s))
+		if got := o.read(); got != pagedata.MarkYourTurn {
+			t.Fatalf("5 seconds on, the mark is %s", got)
+		}
+		o.set(T.Add(20*s + 100*time.Millisecond))
+		if got := o.read(); got != pagedata.MarkYourTurn {
+			t.Errorf("as the clock catches up, the mark is %s, want Your turn", got)
+		}
+	})
 }
 
 // TestOverlapWithRecords has A be a look that hands its records over: it has
