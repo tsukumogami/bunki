@@ -127,7 +127,7 @@ func standInCore(t *testing.T, b *bench, h *hand, base string) string {
 	t.Helper()
 	ended := filepath.Join(b.l.Root, "calls-when-core-ended")
 	h.coreBin = filepath.Join(b.l.Root, "stand-in-core")
-	b.write(h.coreBin, "#!/bin/sh\n'"+filepath.Join(b.l.NiwaDir, "niwa")+"' sessions --json bunki-version-probe >/dev/null 2>&1\n"+
+	b.write(h.coreBin, "#!/bin/sh\n'"+filepath.Join(b.l.NiwaDir, "niwa")+"' --version >/dev/null 2>&1\n"+
 		"echo '"+base+"#code'\ncat >/dev/null\n"+
 		"[ -e '"+ended+"' ] || cat '"+b.l.CallsLog()+"' >'"+ended+"'\nexit 0\n")
 	if err := os.Chmod(h.coreBin, 0o700); err != nil {

@@ -378,7 +378,7 @@ document or in that folder.
 
 The bunki-core it starts, on a free port and never 7471, runs:
 
-- `niwa sessions --json bunki-version-probe`, from `/`, and `niwa sessions --json`,
+- `niwa --version`, from `/`, and `niwa sessions --json`,
   by itself, whenever it needs them
 - `niwa lineage list --json`, from the workspace's folder, by itself too: once its
   list holds a session there, when that workspace's record of who started whom
