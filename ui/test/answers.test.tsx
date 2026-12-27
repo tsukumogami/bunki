@@ -22,9 +22,9 @@ import { test } from "node:test";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
-import { readTokens, resolveColours, type ContrastConfig } from "../scripts/css.mjs";
+import { MACHINE, readTokens, resolveColours, type ContrastConfig } from "../scripts/css.mjs";
 import { AgentText } from "../src/markdown";
-import { all, isOff, readMarkup, readSheet, type El, type Sheet, type State } from "./cascade";
+import { all, isOff, readMarkup, readSheet, selects, type El, type Sheet, type State } from "./cascade";
 import { views, type Place } from "./views";
 
 const STYLES = "src/styles.css";
@@ -159,6 +159,10 @@ function problems(on: Sheet, e: El): string[] {
   for (const [when, state] of looks) {
     for (const part of parts) {
       const bg = fill(on, part, state);
+      // Knocked-out parts take the fill, or a square of another colour shows.
+      if (part.classes.has("mark-knock") && token(on, part, on.style(part, state).get("fill") ?? "", state) !== bg) {
+        out.push(`${when}, a mark's knocked-out part isn't the fill under it`);
+      }
       const colour = on.inherited(part, "color", state);
       if (colour === undefined || on.style(part, state).get("fill") !== undefined) {
         continue;
@@ -167,10 +171,6 @@ function problems(on: Sheet, e: El): string[] {
       const kind = part.text ? "text" : part.classes.has("mark-shape") ? "mark" : null;
       if (kind !== null && !hasPair(fg, bg, kind)) {
         out.push(`${when}, ${fg} on ${bg} (${kind}) isn't a pair of contrast.json`);
-      }
-      // Knocked-out parts take the fill, or a square of another colour shows.
-      if (part.classes.has("mark-knock") && token(on, part, on.style(part, state).get("fill") ?? "", state) !== bg) {
-        out.push(`${when}, a mark's knocked-out part isn't the fill under it`);
       }
     }
   }
@@ -324,6 +324,17 @@ test("a control with a look missing, one that never answers, and a look that cha
     assert.match(row(`.task:hover {\n ${property}: ${value};\n}`), new RegExp(`under the pointer, its ${property} goes from`), property);
     assert.match(row(`.task:active {\n ${property}: ${value};\n}`), new RegExp(`pressed, its ${property} goes from`), property);
   }
+  // The part cut out of a mark follows the fill, or it shows as a square.
+  const cut = (
+    <button className="task">
+      <svg className="mark-shape">
+        <rect className="mark-knock" />
+      </svg>
+    </button>
+  );
+  assert.equal(row("", cut), "");
+  assert.match(row(":root .tasks button:enabled:hover .mark-knock {\n fill: var(--rail);\n}", cut), /^under the pointer, a mark's knocked-out part isn't the fill under it\npressed, a mark's knocked-out part isn't the fill under it$/);
+  assert.match(row(":root .tasks button:enabled:active .mark-knock {\n fill: var(--rail);\n}", cut), /^pressed, a mark's knocked-out part isn't the fill under it$/);
   // A part inside the control counts too.
   const named = (
     <button className="task">
@@ -467,11 +478,13 @@ test("conversation text of another size is found wherever it's set, on a paragra
   const talk = "One *a* **b** ~~c~~ [d](https://example.com)\n\n- two\n\n  more\n  - inner\n- three\n\n1. first\n2. second\n\n> four\n\n| a | b |\n|---|---|\n| **c** | `d` |\n\n## five";
   for (const kind of ["message", "closing"]) {
     const page = drawn(
-      <ol className="items">
-        <li className={kind}>
-          <AgentText text={talk} />
-        </li>
-      </ol>,
+      <section className="conversation">
+        <ol className="items">
+          <li className={kind}>
+            <AgentText text={talk} />
+          </li>
+        </ol>
+      </section>,
     );
     const right = talkSizes(page, sheet);
     assert.deepEqual(right.wrong, []);
@@ -480,7 +493,7 @@ test("conversation text of another size is found wherever it's set, on a paragra
       assert.ok(tags.has(tag), `the ${kind} draws no ${tag}`);
     }
     for (const inner of ["p", "li p", "li li", "ol li", "td", "th", "blockquote", "blockquote p", "strong", "em", "del", "a", ".md-item", ".text"]) {
-      for (const selector of [`.${kind} ${inner}`, ...(inner === ".text" ? [] : [`.markdown ${inner}`])]) {
+      for (const selector of [`.${kind} ${inner}`, ...(inner === ".text" ? [] : [`.markdown ${inner}`, `.conversation .items ${inner}`])]) {
         const planted = readSheet(`${css}\n${selector} {\n  font-size: var(--t-word);\n  line-height: var(--lh-word);\n}`, STYLES);
         assert.notDeepEqual(talkSizes(page, planted).wrong, [], selector);
       }
@@ -490,7 +503,6 @@ test("conversation text of another size is found wherever it's set, on a paragra
 
 test("as rendered, a session's name in the list is 14 pixels, conversation text 15, and only machine values and the wordmark have a face of their own", () => {
   const seen = { names: 0, talk: 0, plain: 0 };
-  const MACHINE = /\b(code|time|burst|make-folder|make-repo-name|task-folded|tree-unarmed|age|band-figure|home-age|home-figure|detail|text)\b/;
   for (const [name, page] of pages) {
     const talk = talkSizes(page, sheet);
     seen.talk += talk.parts;
@@ -510,10 +522,10 @@ test("as rendered, a session's name in the list is 14 pixels, conversation text 
       if (family === "var(--f-display)") {
         assert.ok(inside("wordmark"), `${name}: ${describe(e)} is in the display face`);
       } else if (family === "var(--f-mono)") {
-        assert.ok(chain.some((p) => MACHINE.test(`${p.tag} ${[...p.classes].join(" ")}`)), `${name}: ${describe(e)} is in the code face`);
+        assert.ok(chain.some((p) => [...MACHINE].some((s) => selects(s, p))), `${name}: ${describe(e)} is in the code face, and no selector of MACHINE in scripts/css.mjs draws it`);
       } else {
         seen.plain++;
-        assert.ok(family === "var(--f-ui)" || !all(page).includes(e) || e.tag === "body", `${name}: ${describe(e)} is in ${family}`);
+        assert.equal(family, "var(--f-ui)", `${name}: ${describe(e)}`);
       }
     }
   }

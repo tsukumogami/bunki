@@ -786,7 +786,7 @@ const BAR_WORDS = [];
 // folders, repositories, counts, tool lines and a command's text) in the
 // code face, and the wordmark in the display face. All other text is the
 // system's typeface.
-const MACHINE = new Set([
+export const MACHINE = new Set([
   "code",
   "time",
   ".burst",
@@ -817,8 +817,9 @@ const FIXED = [
     size: 15,
     must: [".prompt .text", ".message .text", ".closing .text", ".held .text"],
     // Anything inside a message, however it's reached, but for code and
-    // headings, which have sizes of their own, and the line above the text.
-    about: /^(?!\.permission-card ).*\.(text|markdown|md-list|md-item|prompt|message|closing|held)(?![\w-])(?!.*[\s>](code|pre|h[3-6]|time|\.label)$)/,
+    // headings, which have sizes of their own, buttons and the line above
+    // the text.
+    about: /^(?!\.permission-card ).*\.(text|markdown|md-list|md-item|prompt|message|closing|held)(?![\w-])(?!.*[\s>](code|pre|h[3-6]|time|button|\.label)(?![\w-]))/,
   },
 ];
 
@@ -863,10 +864,13 @@ export function lintType(sheets, tokensSource, tokensFile) {
         if (d.property === "font" && d.value !== "inherit") {
           problems.push(`${at} sets font: ${d.value}; set the size, line height and typeface by their tokens`);
         }
+        if (/^--(t|lh|f)-/.test(d.property)) {
+          problems.push(`${at} gives ${d.property} another value; type tokens are set in ${tokensFile} alone`);
+        }
         if (d.property === "font-family" && d.value !== "inherit" && d.value !== "var(--f-ui)") {
           const allowed = d.value === "var(--f-mono)" ? MACHINE : d.value === "var(--f-display)" ? DISPLAY : new Set();
           for (const s of node.selectors.filter((s) => !allowed.has(s))) {
-            problems.push(`${at} draws ${s} in ${d.value}; only machine values and the wordmark have a typeface other than the system's`);
+            problems.push(`${at} draws ${s} in ${d.value}; only machine values (MACHINE in scripts/css.mjs) and the wordmark have a typeface other than the system's`);
           }
         }
         if (d.property !== "font-size" || d.value === "inherit") {
@@ -881,7 +885,7 @@ export function lintType(sheets, tokensSource, tokensFile) {
           problems.push(`${at} is ${px}px, which only the bar's words and badges are`);
         }
         if (name === undefined || px === null) {
-          problems.push(`${at} sets font-size: ${d.value}, which isn't a size token`);
+          problems.push(`${at} sets font-size: ${d.value}, which isn't a size token (--t- and one word in letters)`);
         } else if (value("line-height") !== `var(--lh-${name})`) {
           problems.push(`${at} sets --t-${name} without its line height, --lh-${name}`);
         }

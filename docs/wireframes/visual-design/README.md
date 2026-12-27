@@ -56,8 +56,8 @@ A red square is kept for refusals and errors, never for a session's mark.
 **Type.** The computer's own typeface for every word a person reads, Shippori
 Mincho B1 for the wordmark alone, and M PLUS 1 Code for machine values. The
 two bundled faces are open-licensed. The scale is on the page, as are spacing
-(4, 8, 12, 16, 24, 32, 48) and radius (4, 8, 12). No text is smaller than 12
-pixels.
+(4, 8, 12, 16, 24, 32, 48) and radius (4, 8, 12). No text in the window is
+smaller than 12 pixels.
 
 **Answers.** Every button and row changes its fill under the pointer and again
 while it's pressed, and nothing else about it changes. Each surface has its own

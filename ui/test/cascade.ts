@@ -209,6 +209,12 @@ function matches(e: El, parts: Selector["parts"], state: State | null, at = part
   return false;
 }
 
+// selects says whether a selector picks e, at rest.
+export function selects(selector: string, e: El): boolean {
+  const read = readSelector(selector);
+  return read !== null && matches(e, read.parts, null);
+}
+
 export type Style = Map<string, string>;
 
 export interface Sheet {
@@ -229,8 +235,15 @@ const SAME: Record<string, RegExp> = {
 
 export function readSheet(css: string, file: string): Sheet {
   const rules = (readStylesheet(css, file) as CssNode[]).flatMap((node, order) => {
-    // The page's only conditions are for motion, which this doesn't ask about.
-    if (node.type !== "rule" || node.media !== null) {
+    if (node.type !== "rule") {
+      return [];
+    }
+    // Nothing here asks about motion. Any other condition could change what
+    // an element looks like, so it's added here before the page uses it.
+    if (node.media !== null) {
+      if (node.media !== "(prefers-reduced-motion: reduce)") {
+        throw new Error(`${file}: @media ${node.media} is outside what this reads`);
+      }
       return [];
     }
     return node.selectors.flatMap((text) => {
