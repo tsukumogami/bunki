@@ -491,7 +491,8 @@ page doesn't know counts as a failed read.
 shows a flat run and keeps what Tree, folded branches and scroll were, for when
 the field is cleared. Escape closes one thing at a time: the list laid over the
 conversation, and a row's card with it; then a card that's open; then it clears a
-search; then it does what it does today. Ctrl or Command with K goes to the
+search; then it does what it does today. A held Escape repeats, and a repeat is
+ignored, so one press never closes two. Ctrl or Command with K goes to the
 search field from
 anywhere, through Find when the list is folded. Ctrl or Command with B folds and
 unfolds. Down from the field goes to the first match. Both keys are named in
@@ -516,6 +517,7 @@ or a place. The shared rule reaches the cards' buttons without an edit to them.
 | `--panel-line` | `#27335A` | `#C5CEDF` |
 | `--panel-hover` / `--panel-press` | `#182242` / `#121B38` | `#DAE0EE` / `#CCD5E7` |
 | `--panel-selected` | `#2B3A6E` | `#FFFFFF`, edged `#B4BFD6` |
+| `--rail-selected-hover` / `--rail-selected-press` | `#30498C` / `#1E3474` | `#2E4A9A` / `#1E3884` |
 | `--sheet` | `#19233F` | `#FFFFFF` |
 | `--sheet-line` | `#2C3961` | `#BFC9DB` |
 | `--sheet-hover` / `--sheet-press` | `#222E52` / `#141D37` | `#EFF2F9` / `#E0E6F2` |
@@ -523,6 +525,10 @@ or a place. The shared rule reaches the cards' buttons without an edit to them.
 | `--ink` / `--ink-2` / `--ink-3` | `#E8ECF5` / `#B9C4DD` / `#A0ACC8` | `#131F3A` / `#404C66` / `#55617A` |
 | `--waiting` / `--waiting-mark` | `#F6C453` / `#F6C453` | `#704700` / `#A56C00` |
 | `--idle` / `--off` | `#C6CFEA` / `#A3AEC8` | `#4B5A86` / `#5A667E` |
+
+The `--rail-selected-` pair is for the selected row on today's rail, so it still
+reads as selected under the pointer and while pressed. When the panel takes the
+rail's place, `--panel-selected` gets such a pair too.
 
 Accent, danger and filled-gold colours stay as they are. State words use
 `--ink-2`, since the light `--ink-3` and `--off` fall under 4.5 to 1 on a pressed
@@ -626,7 +632,9 @@ inside those limits.
   it, asking for an answer. `fitPlace` brings it onto a display.
 
 What's left: within the 700 milliseconds after an entry moves away from the
-pointer, a person may press again and find the first press did nothing. That's
+pointer, a person may press again and find the first press did nothing. The
+same goes for a row's card that opened because the pointer rested there: once it
+closes, a deliberate press where it lay does nothing for 700 milliseconds. That's
 the safe way round.
 
 ## Consequences

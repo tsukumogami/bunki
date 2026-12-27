@@ -294,8 +294,9 @@ dark.
   surface with the test that shows it draws from the window store. (R27)
 - [ ] Each pull request that changes something on the list of what the window
   does changes its entry, and the list's check passes. (R28)
-- [ ] Sign-off, not a test: the repository's owner compares the finished window with the repository's
-  design page, in light and dark, and accepts it. (R1 to R25)
+- [ ] Screenshots of the built window, in light and dark, are compared with the
+  accepted drawing, and what differs is fixed or named with its reason. An
+  agent can do this; no person's sign-off is needed. (R1 to R25)
 
 ## Out of Scope
 

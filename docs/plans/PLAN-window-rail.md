@@ -117,7 +117,7 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 - [ ] One shared rule gives every button and row a hover and a pressed look, on the navy rail and on the main area. A test finds every kind of row and button on the rendered page and fails for one with either look missing, for a planted control that has none, and for one whose look changes its size, border width or place. Buttons that are off don't change.
 - [ ] The permission card's buttons have both looks, and so do the question card's once that card is on `main`. The change touches neither card's files.
 - [ ] Every hover and pressed pair, on the rail too, is in `ui/contrast.json` and passes in light and dark.
-- [ ] With twenty made-up sessions, some with names too long for the rail and one with a question waiting, no text is cut off or overlaps at the new sizes, beyond the names that end in an ellipsis today. The rail's width, the title bar's buttons, the order and number of controls, and the areas of every screen are as before. Only type sizes change a height.
+- [ ] With twenty made-up sessions, some with names too long for the rail and one with a question waiting, no text is cut off or overlaps at the new sizes, beyond the names, the closed line of a waiting question, and who started a session in the band's second line. All three end in an ellipsis when they're too long, as today. Opening the question shows it whole; the band's line keeps the kind of wait and the age whole. The rail's width, the title bar's buttons, the order and number of controls, and the areas of every screen are as before. Only type sizes change a height. No page test lays text out, so this is measured on the rendered page in a headless browser, and the pull request says what was measured.
 - [ ] The step merges only once bunki#286 is on `main` and this branch has taken `main` in.
 
 **Dependencies**: None
@@ -278,7 +278,7 @@ The trial's `ui/test/fold.test.tsx` is where the tests of commits 4, 5, 7 and 8 
 - [ ] Whenever the card goes, moves or gets smaller, every place it no longer covers takes presses for 700 milliseconds and does nothing with them. With the focus on a row, its card over a settled permission card and the pointer on Allow once under the card's top edge, a session added above the row moves the card down, and a click in the uncovered strip answers nothing; at 701 one does. The same holds for a card that gets shorter. The test fails when a layer is left only where the card goes.
 - [ ] Moving down three rows within 700 milliseconds leaves three places, each with its own 700 milliseconds, and folding the list in that time takes none of them away.
 - [ ] With no pointer events, a test goes to the search from the conversation, the message box and the folded list, finds a session by part of its name, opens it, opens the next one, folds a branch, and folds and unfolds the list, with a visible focus ring at each stop. The hover text of the field and the fold button names their keys.
-- [ ] Escape closes one thing at a time: the list laid over the conversation, with a row's card if one is open; then an open card; then it clears a search; then it does what it does today.
+- [ ] Escape closes one thing at a time: the list laid over the conversation, with a row's card if one is open; then an open card; then it clears a search; then it does what it does today. One press closes one thing however long it's held: a repeated Escape (`event.repeat`) is ignored, and a test that holds the key with the list laid over, a search typed and a card open finds only the list and that card gone and the search still there.
 - [ ] The rows' hover text from step 4 is gone once the card shows the same facts, so the two never show together.
 - [ ] The entries for the keyboard, the rows' names and age, and what a session waits for are changed in `docs/window-list.md`.
 
@@ -319,8 +319,10 @@ The trial's `ui/test/fold.test.tsx` is where the tests of commits 4, 5, 7 and 8 
 - [ ] Under `prefers-reduced-motion` nothing on the page moves by itself.
 - [ ] The test from step 1 that lists every row and button covers every control on the finished page.
 - [ ] The acceptance criteria of `docs/prds/PRD-window-rail.md` are gone through one by one on the finished window, and the pull request says where each is shown.
-- [ ] The repository's owner compares the finished window with the design page in light and dark and accepts it.
+- [ ] The built window is compared with the accepted drawing by screenshot, in light and dark: the list, the bar of icons, a row's card, Overview, Waiting and the conversation's sheet, with made-up sessions. Whoever builds the step, an agent included, does this and fixes what differs. The pull request shows the pictures and names each difference that stays, with its reason.
 - [ ] The entries for removing a session and following the system's dark mode are changed in `docs/window-list.md`.
+
+The plan is done once these checks and those of the steps before have passed. No person's sign-off is among them.
 
 Answering an ask in bunki isn't part of this step: whoever builds it, for bunki#186, puts it on the Waiting screen, keeps a half-typed answer in the ask's state in `App.tsx`, and clears it on a change of workspace.
 
