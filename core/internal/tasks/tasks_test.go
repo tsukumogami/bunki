@@ -542,4 +542,8 @@ func TestResolveRootsGoesOnByWhereALinkLed(t *testing.T) {
 	if rs = rs.Counting([]Workspace{{Root: folder, State: WorkspaceMidRefresh}}); !rs.Includes(folder) || len(rs.Problems) != 0 {
 		t.Errorf("with the folder set aside in a refresh the roots are %+v, want it among them", rs)
 	}
+	rs = ResolveRoots([]string{link, folder}, f).Counting([]Workspace{{Root: folder, State: WorkspaceMidRefresh}})
+	if len(rs.Usable) != 1 || len(rs.Problems) != 0 {
+		t.Errorf("named by both spellings in a refresh the roots are %+v, want the folder once", rs)
+	}
 }

@@ -300,9 +300,10 @@ count drawn is the one those reads leave.
 niwa names a workspace's folder in two ways: `workspace list` gives it as it was
 registered, with any symbolic link in it, and `sessions` gives it with links
 resolved. The page compares folders as plain text, so bunki-core names every
-workspace by its resolved folder before it reaches the page. Only the problem of a
-root that never resolved still names it as it was given. The page has
-no rule for this and shouldn't get one.
+workspace by its resolved folder before it reaches the page. The problem of a
+`--workspace-root` bunki can't use names it as it was given, and a path bunki has never
+been able to resolve goes on as it is. The page has no rule for this and shouldn't get
+one.
 
 `core/internal/spelling` does it. One `Settler` is made in `main.go` and shared by
 everything that reads a folder from niwa or the command line:
@@ -330,9 +331,10 @@ too.
   answers 307 to the same address with the folder in its place
   (`core-guards.md`). bunki-core reads niwa's workspace list once at its start for
   this, since a window's address is loaded before anything asks for that list. The
-  page waits 2 seconds at most for it. When niwa is slower or gives no list, the window
-  stays on its old spelling and says that niwa doesn't list its workspace, until it's
-  loaded again or the workspace is picked again.
+  page waits 5 seconds at most for it (`firstListWait` in `api.go`). When niwa is slower, or
+  that first read fails, the window stays on its old spelling. Once niwa does give a list,
+  the window says that niwa doesn't list its workspace, until it's loaded again or the
+  workspace is picked again.
 - The app's record keeps the last pick (`default`) under the old spelling until the
   next pick, and is sent on each time.
 - niwa runs in the resolved folder for a start, and in it for `lineage`. It finds

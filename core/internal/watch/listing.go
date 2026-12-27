@@ -287,8 +287,8 @@ func (l *Loop) withUnread(got Listing) (tasks.SourceResult, map[string]bool) {
 			note(w.Root, "niwa couldn't read this workspace: "+w.State)
 		}
 	}
-	// Where bunki can't follow a named root but niwa read its workspace all the
-	// same, niwa's answer says which sessions are there.
+	// Where bunki can't follow a named root but niwa's own state for its
+	// workspace isn't an unread one, niwa's answer says which sessions are there.
 	read := map[string]bool{}
 	for _, r := range got.Roots.Usable {
 		if r.Unread != "" {

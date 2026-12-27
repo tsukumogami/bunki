@@ -353,7 +353,8 @@ too.
 When niwa can't read the window's workspace for a while, the window stays on it and says why its
 sessions aren't listed. An open conversation and unsent text stay, and the sessions come back
 without a restart. When bunki was started on a folder named through a symbolic link that can't be
-followed for a while, the sessions it knew stay in the list, marked out of date.
+followed for a while, the sessions it knew stay in the list, marked out of date. When the folder is
+gone, they leave the list.
 
 - test: `ui/test/unread.test.tsx` "a window on a workspace in ${state} says so, ${first ? "from the first list" : "after a good list"}, and is right again without a restart" 70db24e3cec2
 - test: `ui/test/unread.test.tsx` "an open session keeps its conversation and unsent text while its workspace is in ${state}" 0815743edd8b
