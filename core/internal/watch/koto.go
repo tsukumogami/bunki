@@ -62,6 +62,13 @@ type Koto struct {
 	// read.
 	Needs func(life context.Context, anchor kotorun.Anchor, after int, told func(Read[needs.Answer])) (back func() bool)
 
+	// Content is what's held now of what the raiser of the need with this
+	// identity wrote about it, and whether anything is held for it. It runs no
+	// koto: whoever holds the contents reads them as the needs answers come, and
+	// calls ContentChanged when one has been read. It's called with the Loop's
+	// lock. Without it every content is unreadable.
+	Content func(identity string) (content pagedata.NeedContent, held bool)
+
 	// Steps does the same for the workflow steps in a folder. It's false when no
 	// slot is free, and told isn't called then. It's called without the Loop's
 	// lock. Without it, no steps are read.

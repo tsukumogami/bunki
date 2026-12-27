@@ -43,6 +43,10 @@ type needsState struct {
 	// trees are the ones needs are read for, by the page's id of the top.
 	trees map[string]*needTree
 
+	// contents are the contents of the needs in the trees' entries, by the
+	// needs' identities, as last put there.
+	contents map[string]pagedata.NeedContent
+
 	// began is when the cycle did, zero before the first. ran is how long
 	// reads ran in it so far, and since when some have been, if out isn't 0.
 	began, since time.Time
@@ -514,22 +518,52 @@ func (l *Loop) changedNeeds(t *needTree, changed []pagedata.Need) {
 // has itself and those it took over, until a read from after that has answered. The
 // Loop's lock is held.
 func (l *Loop) putNeeds(put map[store.Key]store.Value) {
-	for top, t := range l.koto.needs.trees {
+	n := &l.koto.needs
+	contents := map[string]pagedata.NeedContent{}
+	for top, t := range n.trees {
 		shows := t.shows()
 		e := store.Needs{Status: t.status, Unread: shows.Unread, FamilyUnread: shows.FamilyUnread, ReadFailed: t.failed, Slow: t.slow, Needs: []store.Need{}}
 		if !t.joined.IsZero() && !t.fixed {
 			e.Status = store.NeedsReading
 		}
 		for _, need := range shows.Needs {
+			contents[need.Identity] = l.contentOf(need.Identity)
 			e.Needs = append(e.Needs, store.Need{
 				Identity: need.Identity, NeedKind: need.NeedKind,
 				Text: need.Text, Shortened: need.Shortened, FullText: need.FullText, NotifyText: need.NotifyText,
 				Choices:  need.Choices,
 				RaisedBy: store.NeedRaiser{Name: need.RaisedBy.Name, ID: needs.RaiserTask(need.RaisedBy.Name, l.known.tasks)},
 				RaisedAt: t.raised[need.Identity],
+				Content:  contents[need.Identity],
 			})
 		}
 		put[store.NeedsKey(top)] = e
+	}
+	n.contents = contents
+}
+
+// contentOf is what a need's entry says of its content. A content that's no
+// longer held stays as it was put last: a request's needs answer without the need
+// may have had it let go of before the Loop's own takes the need out of the entry.
+// The Loop's lock is held.
+func (l *Loop) contentOf(identity string) pagedata.NeedContent {
+	content, held := pagedata.NeedContent{Status: pagedata.ContentUnreadable}, false
+	if l.koto.Content != nil {
+		content, held = l.koto.Content(identity)
+	}
+	if last, there := l.koto.needs.contents[identity]; there && !held {
+		return last
+	}
+	return content
+}
+
+// ContentChanged is told that the content of the need with this identity has been
+// read, and puts it in the entries that hold the need. It takes the Loop's lock.
+func (l *Loop) ContentChanged(identity string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, there := l.koto.needs.contents[identity]; there {
+		l.publish()
 	}
 }
 

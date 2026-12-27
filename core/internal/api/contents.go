@@ -32,8 +32,8 @@ const (
 // content koto gave is read once for as long as its ask is listed, and no
 // page load or refresh reads it again.
 //
-// The needs route's koto read hands each answer to heard, once per koto
-// read, however many requests share it. An identity it doesn't hold is put in
+// The needs route's koto read, which the watch loop's is too, hands each
+// answer to heard, once per koto read, however many share it. An identity it doesn't hold is put in
 // line, and one at a time each is read in the background, so no answer waits
 // for a content and many asks never start many kotos. After that:
 //
@@ -55,6 +55,10 @@ type needContents struct {
 	now           func() time.Time
 	second, retry time.Duration
 	kept          int
+	// changed is told the identity of each ask whose read ended, unless it's
+	// nil. It takes the watch loop's lock, and the loop calls of while it holds
+	// that, so changed is called without mu. stop waits for it.
+	changed func(identity string)
 
 	// mu guards everything below. reading is set while the one goroutine that
 	// reads runs, cancel ends its read, and running counts it for stop.
@@ -199,6 +203,11 @@ func (c *needContents) readLine(life, ctx context.Context, cancel context.Cancel
 		// A read ended by the server stopping says nothing about the ask.
 		if ctx.Err() == nil && c.asks[e.id.Arg()] == e {
 			c.took(life, e, content)
+			if c.changed != nil {
+				c.mu.Unlock()
+				c.changed(e.id.Arg())
+				c.mu.Lock()
+			}
 		}
 	}
 	c.reading = false
@@ -236,22 +245,26 @@ func (c *needContents) took(life context.Context, e *askContent, content pagedat
 	e.content, e.failed = content, now
 }
 
-// fill gives each need of a document its content as it stands. A need whose
-// content isn't held yet reads as reading, unless there's no koto to read it
-// or no room to keep it.
+// fill gives each need of a document its content as it stands.
 func (c *needContents) fill(list []pagedata.Need) {
+	for i := range list {
+		list[i].Content, _ = c.of(list[i].Identity)
+	}
+}
+
+// of is the content of the ask with this identity as it stands, and whether one
+// is held. One that isn't held yet reads as reading, unless there's no koto to
+// read it or no room to keep it.
+func (c *needContents) of(identity string) (content pagedata.NeedContent, held bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for i := range list {
-		switch e := c.asks[list[i].Identity]; {
-		case e != nil:
-			list[i].Content = e.content
-		case c.koto == nil || len(c.asks) >= c.kept:
-			list[i].Content = pagedata.NeedContent{Status: pagedata.ContentUnreadable}
-		default:
-			list[i].Content = pagedata.NeedContent{Status: pagedata.ContentReading}
-		}
+	switch e := c.asks[identity]; {
+	case e != nil:
+		return e.content, true
+	case c.koto == nil || len(c.asks) >= c.kept:
+		return pagedata.NeedContent{Status: pagedata.ContentUnreadable}, false
 	}
+	return pagedata.NeedContent{Status: pagedata.ContentReading}, false
 }
 
 // stop refuses new reads, ends the one in flight, which kills its koto, and
