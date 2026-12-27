@@ -97,7 +97,8 @@ npm run build
 ```
 
 `npm test -- --test-concurrency=4` runs at most 4 of the page's test files at
-once. Any whole number above zero works; without it, node picks the number.
+once; without the setting, node picks the number. Keep the `--` before it: npm
+otherwise takes the setting for its own and drops it without a word.
 
 The core, from the repository root (Go version from `go.mod`). The `embedui`
 build and `readonlycheck` need `ui/dist`, so build the page first:

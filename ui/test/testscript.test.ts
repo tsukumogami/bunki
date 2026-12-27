@@ -119,13 +119,14 @@ for (const [what, args] of refused) {
 
 for (const args of [[], ["--test-concurrency=2"]]) {
   const how = args.length === 0 ? "with nothing set" : "with the number set";
+  // The runner's summary lines start with # or, from node 23 on, with ℹ.
   test(`npm test ${how} passes on whether the tests passed`, (t) => {
     const failing = copyWith(t, { "a.test.ts": PASSES, "b.test.ts": FAILS }).run(args);
     assert.equal(failing.status, 1, failing.stderr);
-    assert.match(failing.stdout, /^# fail 1$/m);
+    assert.match(failing.stdout, /^(#|ℹ) fail 1$/m);
     const passing = copyWith(t, { "a.test.ts": PASSES, "b.test.ts": PASSES }).run(args);
     assert.equal(passing.status, 0, passing.stderr);
-    assert.match(passing.stdout, /^# pass 2$/m);
+    assert.match(passing.stdout, /^(#|ℹ) pass 2$/m);
   });
 }
 

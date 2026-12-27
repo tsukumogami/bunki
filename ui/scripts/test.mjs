@@ -1,8 +1,9 @@
-// Runs the page's unit tests: bundles each test/*.test.tsx with esbuild into
-// .test-build/ and runs the bundles with node's built-in test runner. Its one
-// argument, --test-concurrency=<n>, is how many test files run at once; without
-// it node picks the number. Anything else is refused before a test runs, so a
-// mistyped setting can't run at node's own number unnoticed.
+// Runs the page's unit tests: bundles each test/*.test.ts and .test.tsx with
+// esbuild into .test-build/ and runs the bundles with node's built-in test
+// runner. Its one argument, --test-concurrency=<n>, is how many test files run
+// at once; without it node picks the number. Any other argument is refused
+// before a test runs, so a mistyped one can't run at node's own number
+// unnoticed.
 import { spawnSync } from "node:child_process";
 import { readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
