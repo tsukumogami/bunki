@@ -14,6 +14,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/store"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
 // countedAsks is an askList that counts koto's runs. With once set, every run but
@@ -224,6 +225,37 @@ func TestTheLoopKeepsTheContentRules(t *testing.T) {
 			t.Errorf("koto ran %d times in all, want twice", n)
 		}
 	})
+}
+
+// Once the last window has left, the contents in line and the second look still owed
+// are read, and nothing beyond them: no needs answer comes any more, so a content
+// that can't be read isn't tried again.
+func TestContentsOwedAsTheLastWindowLeaves(t *testing.T) {
+	const second, third = "anchor-s1/000000000002", "anchor-s1/000000000003"
+	koto := &contentKoto{answers: []any{saysNothing, saysSomething, errors.New("cut"), saysSomething}, hold: make(chan struct{})}
+	w := newSaidByLoop(t, koto, 50*time.Millisecond, func(w *saidByLoop) { w.needs.ids = []string{loopsAsk, second, third} })
+	w.until("the first content read", func() bool { return koto.ran(loopsAsk) == 1 })
+	w.srv.watch.SetFeed("f", store.Interest{})
+	needs := w.needs.runs.Load()
+	close(koto.hold)
+	c := w.srv.contents
+	for id, want := range map[string]string{loopsAsk: pagedata.ContentRead, second: pagedata.ContentRead, third: pagedata.ContentUnreadable} {
+		w.until("the content of "+id+" to be "+want, func() bool {
+			content, _ := c.of(id)
+			return content.Status == want
+		})
+	}
+	w.content.Add(int64(ContentRetry))
+	w.set.Add(int64(time.Hour)) // A clock that's set has a cycle begin.
+	time.Sleep(4 * watch.Tick)  // With a window, it would have read the needs by now.
+	if n := w.needs.runs.Load(); n != needs {
+		t.Errorf("koto read the needs %d times after the last window left, want none", n-needs)
+	}
+	for id, want := range map[string]int{loopsAsk: 2, second: 1, third: 1} {
+		if n := koto.ran(id); n != want {
+			t.Errorf("koto ran %d times for the content of %s, want %d", n, id, want)
+		}
+	}
 }
 
 // The end of bunki-core waits until the loop has been told of a content just read,
