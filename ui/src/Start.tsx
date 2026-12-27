@@ -62,9 +62,9 @@ export function Start({ fetchFn, store, code, viewStore, workspace, bridge, pres
   // Left there it opens nothing, and the next start's link writes over it.
   //
   // A refusal can come after the page took a newer credential, and then it
-  // changes nothing. Each credential has its own refused, and the app leaves
-  // the page between two of them, so even a caller that looks up its latest
-  // onRefused calls the one of the credential it asked with.
+  // changes nothing. Each credential has its own refused and, by its key, its
+  // own App, so even a caller that looks up its latest onRefused calls the one
+  // of the credential it asked with.
   const refused = useCallback(() => {
     if (credential === null) {
       return;
@@ -100,6 +100,7 @@ export function Start({ fetchFn, store, code, viewStore, workspace, bridge, pres
     // them all from one check, its own when that finished moments ago.
     return (
       <App
+        key={credential}
         fetchFn={authed}
         onRefused={refused}
         viewStore={viewStore}

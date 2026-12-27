@@ -586,6 +586,65 @@ for (const { what, path } of [
   });
 }
 
+// The page's look for another window's credential can run once more before React
+// stops it, so a newer one can take the place of the one it just gave the page.
+test("a look that runs late swaps the credential, and a refusal of the one before it doesn't count against the new one", async (t) => {
+  const core = new FakeCore();
+  core.credential = "first";
+  const storage = new SharedStorage(null);
+  let held = 0;
+  let letGo = () => {};
+  const late = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  let asked = 0;
+  const slow: Fetch = async (input, init) => {
+    asked++;
+    if (asked > MANY) {
+      return new Promise<Response>(() => {});
+    }
+    const resp = await core.fetch(input, init);
+    if (resp.status === 403 && new Headers(init?.headers).get("X-Bunki-Credential") === "first") {
+      held++;
+      await late;
+    }
+    return resp;
+  };
+  await mounted(
+    t,
+    <Start fetchFn={slow} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} presence={STILL_HERE} />,
+    async (root) => {
+      // A credential the core refuses has the page start its look again, which
+      // this keeps.
+      let look: (() => void) | undefined;
+      const every = globalThis.setInterval;
+      Reflect.set(globalThis, "setInterval", (fn: () => void, ms: number) => {
+        if (ms === CREDENTIAL_WAIT_MS) {
+          look = fn;
+        }
+        return every(fn, ms);
+      });
+      storage.value = "stale";
+      await waitLooks(t, 1);
+      Reflect.set(globalThis, "setInterval", every);
+      assert.ok(look, "the page doesn't look again");
+      storage.value = "first";
+      await waitLooks(t, 1);
+      assert.deepEqual(rowNames(root), ["in-ws"], root.textContent);
+
+      core.credential = "second";
+      await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
+      assert.ok(held > 0, "no refusal was held");
+      storage.value = "second";
+      await act(async () => look?.());
+      await settle();
+      letGo();
+      await settle();
+      assert.deepEqual(rowNames(root), ["in-ws"], `what the window showed in it is lost: ${root.textContent}`);
+    },
+  );
+});
+
 // FakeBrowser stands for the app's windows: they share one origin's
 // storage, a write in one window fires the storage event in every other
 // window, as a browser does, and window.open is recorded.
