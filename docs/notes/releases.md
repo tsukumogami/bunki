@@ -137,7 +137,8 @@ doesn't know: a check added there belongs in the `version` job and in this test 
 
 A tag runs the `release.yml` of its own commit, so a tag on an older commit, or
 on a branch cut before these checks, isn't held to them all. The commits up to
-v0.9.9 check none of the three, and those from v0.10.0 to v0.13.0 only the README.
+v0.9.9 check none of the three, and those from v0.10.0 until the other two came,
+after v0.13.0, only the README.
 None of those looks again at which commit the tag names before it publishes, as
 described below. Where the three checks are there, a tag on any branch but main is
 refused, a maintenance branch included, since only `ci.yml`'s runs for main count.
@@ -149,8 +150,8 @@ No job of `release.yml` may make a check with the name of one of `ci.yml`'s. A
 release takes the newest check of each name on its commit, whichever workflow made
 it, so a job skipped behind a refused tag would stop the next release of that
 commit. `release-tag-checks_test.sh` compares the names as GitHub shows them, a
-matrix job's included. Up to v0.13.0 the job `release-page` was named `ui`, so a
-refused tag on such a commit leaves `ui` skipped there. Running `ci.yml`'s `ui` job
+matrix job's included. Until after v0.13.0 the job `release-page` was named `ui`, so
+a refused tag on such a commit leaves `ui` skipped there. Running `ci.yml`'s `ui` job
 again on the commit frees it.
 
 Its `linux` and `macos` jobs build, check and
@@ -171,13 +172,17 @@ publishes it. Nothing is code-signed beyond the macOS
 apps' ad-hoc signature.
 
 The `release` job publishes only the files of the commit its tag names. A refused
-tag can be deleted and pushed again on another commit, and the first run re-run
-later. So the job asks GitHub which commit the tag names, before the attestation
+tag can be deleted and pushed again on another commit while the first run goes on,
+or before that run's `release` job alone is re-run. (A job that checks out the tag
+stops by itself then.) So the job asks GitHub which commit the tag names, before the attestation
 and again right before it publishes, and stops when that isn't the commit it
 built, when the tag is gone and when GitHub gives no answer. Stopped at the second
 look, it leaves its files on the draft, which stays unpublished. The next run for
 the tag replaces every file with the same name and refuses to publish beside any
-other. Keep the draft: it can hold the release's notes. A tag that moves in the
+other, and one `release` job runs at a time for a tag, so the first run can't
+upload over it. Keep the draft: it can hold the release's notes. A draft the first
+run made itself has the message of the first tag as its notes, so read the notes
+over once the release is out. A tag that moves in the
 seconds between the second look and the publishing isn't noticed.
 `release-tag-checks_test.sh` runs the whole job with a stand-in for `gh`.
 

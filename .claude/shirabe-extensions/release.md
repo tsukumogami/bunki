@@ -55,13 +55,14 @@ git push origin --delete v0.11.0-rc.1
 git tag -d v0.11.0-rc.1
 ```
 
-Don't re-run the refused run after that: its files are the first commit's, and
-its `release` job stops because the tag names another one. If the version has a
-draft release, keep it, since it can hold the notes.
+Don't re-run the refused run after that: it's for the first commit, and it stops
+because the tag now names another. If the version has a draft release, keep it,
+since it can hold the notes.
 
 A tag runs the `release.yml` of its own commit, so one on an older commit, or on a
 branch cut before these checks, isn't held to them all: commits up to v0.9.9 check
-none of the three, and those from v0.10.0 to v0.13.0 only the README. Tag a
+none of the three, and those from v0.10.0 until the other two came, after v0.13.0,
+only the README. Tag a
 current commit of main. Where the checks are there, a tag on any other branch is
 refused, a maintenance branch for an older version included, since only
 `ci.yml`'s runs for main count.

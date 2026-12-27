@@ -14,7 +14,7 @@
 #
 # The jobs are read from ci.yml's own run and never looked up by name among all
 # of the commit's checks: another workflow's job can have the same name, as
-# release.yml's ui had up to v0.13.0, and the newest would be taken for ci.yml's.
+# release.yml's ui had until after v0.13.0, and the newest would be taken for it.
 #
 # It only reads. It doesn't wait for a job, and it starts none again.
 #
