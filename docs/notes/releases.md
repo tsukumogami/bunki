@@ -47,9 +47,11 @@ the release when:
   newest can't be read.
 
 A session the run couldn't remove stops nothing. The run removes it with niwa
-directly, so a refusal says nothing about bunki's own removal. The record and the
-check's output name the session, for a person to remove by hand. The check also prints
-what the record adds about a session that was removed, such as that bunki's list still held it.
+directly, so a refusal says nothing about bunki's own removal. The record and
+the check's output name the session, for a person to remove by hand. niwa's list
+shows that name with underscores for its hyphens and an ending of its own. The
+check also prints what the record adds about a session that was removed, such as
+that bunki's list still held it.
 
 A newer minor version of niwa, koto or shirabe than the record names, or one
 that can't be read, is a warning and holds nothing up. Patch versions never
@@ -61,6 +63,11 @@ old a record may be. The five minutes stand just below, as `max_ahead_seconds`.
 When the `release` job fails, start a new dispatch. GitHub's "Re-run failed jobs"
 keeps the `window-record` result from before, so a record that has gone out of
 date since would still pass.
+
+When `window-record` itself refuses, merge a new record, or the owner's waiver for
+a failed step, and start a new dispatch. Re-running the job reads the same
+commit again, so it only helps when Claude Code's newest version couldn't be
+read.
 
 The preflight asks the same question first, on the releaser's machine and
 before a draft exists, about the commit being released, so a record nobody has

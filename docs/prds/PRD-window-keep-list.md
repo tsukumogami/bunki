@@ -151,11 +151,11 @@ started the session.
 - **R15.** The command never talks to the installed bunki, uses its port or data folder,
   or sends anything to a session it didn't start. It prints each niwa command before it
   first runs, and the first one niwa refuses ends its steps.
-- **R16.** The command writes the record's content itself: the UTC time its steps were
-  over, to the second, the versions of niwa, koto, shirabe, Claude Code and bunki, the bunki
-  commit, the niwa commands it ran, with nothing in them that names a folder or a session,
-  a result for each hand step, and, apart from those, whether its session was removed. For
-  one that wasn't, that line has the session's name and niwa's reason words, or a fixed
+- **R16.** The command writes the record's content itself: the UTC time it wrote
+  it, to the second, once its session's removal was tried, the versions of niwa, koto,
+  shirabe, Claude Code and bunki, the bunki commit, the niwa commands it ran, with
+  nothing in them that names a folder or a session, a result for each hand step, and,
+  apart from those, whether its session was removed. For one that wasn't, that line has the session's name and niwa's reason words, or a fixed
   sentence of the command's own, and never niwa's text. bunki's version exists only in the release's
   tag, so whoever runs the command gives it the version being prepared, and the record says
   the hand part was done for that one.

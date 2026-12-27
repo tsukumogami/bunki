@@ -59,10 +59,13 @@ in niwa's list.
 
 The record has to be merged and the release cut within 7 days of the run. When
 `prepare-release.yml`'s `release` job fails, start a new dispatch rather than
-re-running the failed job, which would keep the record check's earlier result. A
-failed step blocks the release unless the owner waives it, for that one version
-of bunki. The waiver is five lines under the step's result in the record, and
-the next version needs a new one:
+re-running the failed job, which would keep the record check's earlier result.
+When its `window-record` job refuses, merge a new record, or the waiver below,
+and start a new dispatch too: a re-run reads the same commit again, so it only
+helps when Claude Code's newest version couldn't be read. A failed step blocks
+the release unless the owner waives it, for that one version of bunki. The
+waiver is five lines under the step's result in the record, and the next version
+needs a new one:
 
 ```markdown
 - interrupt-a-session: fail (no reply to PING3 within 60 seconds)

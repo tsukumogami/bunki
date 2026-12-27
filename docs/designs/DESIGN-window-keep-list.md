@@ -410,14 +410,15 @@ are vouching for.
 
 ### The hand run: `scripts/hand-run.sh` and `core/tools/handrun`
 
-`scripts/hand-run.sh <version> [--instance <folder>]` takes the bunki version being
-prepared, builds the command into a new private folder and replaces itself with it, so
-signals and the exit status reach the caller. Exit 0 is every step passed; 1 a step failed;
-2 there's no new record. It writes `docs/window-hand-run.md` once the steps are over,
-whether they passed or failed. When its session can't be removed, the record and the output
-say so and name it, and the exit status is still the one the steps give. The run removes its
-session with niwa directly, so a refusal says nothing about bunki's own removal, and nobody
-should have to keep a list of niwa's texts to tell a harmless refusal from another.
+`scripts/hand-run.sh <version> [--instance <folder>]` takes the bunki version being prepared,
+builds the command into a new private folder and replaces itself with it, so signals and the
+exit status reach the caller. Exit 0 is every step passed; 1 a step failed; 2 there's no new
+record. It writes `docs/window-hand-run.md` once the steps are over and it has tried to remove
+its session, whether the steps passed or failed. When its session can't be removed, the record
+and the output say so and name it, and the exit status is still the one the steps give. The
+run removes its session with niwa directly, so a refusal says nothing about bunki's own
+removal, and nobody should have to keep a list of niwa's texts to tell a harmless refusal from
+another.
 
 Exit 2 has four cases, and the earlier record stays as it was: when the tool couldn't
 run the steps, after a signal, when the record couldn't be written, and when it can't read
@@ -737,11 +738,12 @@ Each niwa command the run gave, or asked its bunki-core to run, once. What names
   - waived on: 2027-01-13
 ```
 
-`date` is the UTC time the steps were over, to the second. The release check counts the
-record's age from it, so it reads no other form there. `waived on` is a day. The commands are
-there for a person to read; the check only refuses a record without any, or with a line that
-isn't one or has a path or a session's id in it. It can't tell a session's name, or a folder
-written without a slash, from other words.
+`date` is the UTC time the record was written, to the second: after the steps and the removal,
+so up to about 15 minutes after the last step. The release check counts the record's age from
+it, so it reads no other form there. `waived on` is a day. The commands are there for a person
+to read; the check only refuses a record without any, or with a line that isn't one or has a
+path or a session's id in it. It can't tell a session's name, or a folder written without a
+slash, from other words.
 
 `removal` stands apart from the results and has one of three forms:
 
