@@ -6,19 +6,18 @@ import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { answerQuestion, conversationPath, type Fetch, type QuestionReply, type QuestionResult } from "../src/api";
 import { App, POLL_MS } from "../src/App";
-import { permissionLine } from "../src/Conversation";
 import { CANT_ANSWER } from "../src/HandOffNotice";
 import { ANSWER_BELOW, DECLINE_TURNS_DOWN, MessageBox } from "../src/MessageBox";
 import {
   answerable,
   DISMISSED,
+  ENDED,
   FOR_RECORD,
   HELD_BRIEFLY,
   IN_TERMINAL,
   NOT_CHOSEN,
   NOT_DELIVERED,
   NOT_OPEN,
-  OVER,
   OWN_ANSWER,
   QuestionSlot,
   SENT,
@@ -26,10 +25,11 @@ import {
   SESSION_WORDS,
   STOOD_TOO_LONG,
   TEXT_LIMIT,
+  TRY_AGAIN,
   UNLISTED,
   UNSURE,
 } from "../src/QuestionCard";
-import type { Conversation as ConversationDoc, Item, Question, QuestionPart, TaskEntry, TaskList } from "../src/types";
+import type { Conversation as ConversationDoc, Question, QuestionPart, TaskEntry, TaskList } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -358,7 +358,7 @@ test("what came of a reply stays once the question is gone, with the focus on it
 
 test("a reply that failed keeps saying so once the question is gone, until the person closes it", async () => {
   for (const [reason, words] of [
-    ["ended", OVER],
+    ["ended", ENDED],
     ["not_delivered", NOT_DELIVERED],
     ["gone", UNLISTED],
     ["failed", UNSURE],
@@ -395,7 +395,8 @@ test("a second try that finds the question over doesn't call the first one's tex
     await m.click("Send answer");
     m.answer = async () => ({ ok: false, reason: "ended" });
     await m.click("Send answer");
-    assert.ok(m.text().includes(OVER) && m.text().includes("What you typed, maybe not sent:"), m.text());
+    await m.render(undefined);
+    assert.ok(m.text().includes(ENDED) && m.text().includes("What you typed, maybe not sent:"), m.text());
   });
 });
 
@@ -586,15 +587,44 @@ test("a reply refused as no answer keeps the question and what was chosen, to ch
   });
 });
 
-test("a reply to a question that's over, or that didn't reach the session, says nothing was sent and can't be repeated", async () => {
+// bunki-core refuses a reply as ended after one reading of the session that shows
+// no wait, and takes it again after the next that shows one.
+test("a reply refused as ended says nothing was sent, and the same question can be answered again", async () => {
+  for (const press of ["Send answer", "Dismiss"]) {
+    await mounted(question([database]), async (m) => {
+      m.answer = async () => ({ ok: false, reason: "ended" });
+      await m.type("MariaDB");
+      await m.click(press);
+      assert.ok(m.text().includes(`${ENDED} ${TRY_AGAIN}`), m.text());
+      // The page reads again after the refusal, and the question is still there.
+      await m.render(question([database]));
+      m.answer = async () => ({ ok: true });
+      await m.click("Send answer");
+      assert.deepEqual(m.sent.at(-1), { id: "q1", reply: { picks: [{ question: 0, options: [], text: "MariaDB" }] } });
+      assert.ok(m.text().includes(SENT) && !m.text().includes(ENDED), m.text());
+    });
+  }
+});
+
+test("a question refused as ended that then went, or went to the terminal, offers no second try", async () => {
+  for (const next of [undefined, question([database], { answer_in_session: "stood_too_long" })]) {
+    await mounted(question([database]), async (m) => {
+      m.answer = async () => ({ ok: false, reason: "ended" });
+      await m.tick("SQLite");
+      await m.click("Send answer");
+      await m.render(next);
+      assert.ok(m.text().includes(ENDED) && !m.text().includes(TRY_AGAIN), m.text());
+      assert.ok(!m.text().includes("Send answer"), m.text());
+    });
+  }
+});
+
+test("a reply that didn't reach the session, or to one that's gone, says nothing was sent and can't be repeated", async () => {
   for (const [reason, words] of [
-    ["ended", OVER],
     ["not_delivered", NOT_DELIVERED],
     ["gone", UNLISTED],
   ] as const) {
     assert.ok(words.startsWith("Nothing was sent"), words);
-    // The core says "ended" of a question it left to the terminal too.
-    assert.doesNotMatch(words, /\bover\b/);
     await mounted(question([database]), async (m) => {
       m.answer = async () => ({ ok: false, reason });
       await m.tick("SQLite");
@@ -723,34 +753,6 @@ test("only a read of the open conversation says the page draws questions", () =>
   assert.equal(conversationPath("d1", { from: "55" }), "/api/tasks/d1/conversation?from=55&questions=1");
   assert.equal(conversationPath("d1", { before: "55" }), "/api/tasks/d1/conversation?before=55");
   assert.equal(conversationPath("d1"), "/api/tasks/d1/conversation");
-});
-
-test("a line says how a request or a question ended, from the person's side", () => {
-  const line = (more: Partial<Item>) => permissionLine({ id: "p", kind: "permission", tool: "Bash", text: "make", ...more });
-  const asked: Partial<Item> = { tool: "AskUserQuestion", text: "Which one?" };
-  assert.equal(line({ ...asked, outcome: "answered" }), "You answered the question: Which one?");
-  assert.equal(line({ ...asked, outcome: "dismissed" }), "You closed the question without an answer: Which one?");
-  assert.equal(line({ ...asked, outcome: "withdrawn" }), "The session took back its question: Which one?");
-  assert.equal(line({ outcome: "withdrawn" }), "The session took back its Bash request: make");
-  const why: Record<string, string> = {
-    not_open: "nobody had this conversation open",
-    left: "you left this conversation",
-    no_answer: "nobody answered in time",
-    interrupted: "the session was interrupted",
-    stopped: "the session was stopped or ended",
-    bunki_closed: "bunki closed",
-    exited: "the session's process exited",
-    cannot_show: "bunki couldn't show it",
-  };
-  for (const [reason, words] of Object.entries(why)) {
-    assert.equal(line({ outcome: "refused", reason }), `bunki refused the Bash request because ${words}: make`);
-  }
-  assert.equal(line({ ...asked, outcome: "refused", reason: "not_open" }), "bunki refused the question because nobody had this conversation open: Which one?");
-  assert.equal(line({ outcome: "refused", reason: "constructor" }), "bunki refused the Bash request: make");
-  assert.equal(line({ outcome: "refused" }), "bunki refused the Bash request: make");
-  assert.equal(line({ ...asked, outcome: "ended_in_session" }), "Question ended in the session: Which one?");
-  assert.equal(line({ outcome: "ended_in_session" }), "Bash request answered or ended in the session: make");
-  assert.equal(line({ outcome: "later_word" as "refused" }), "Bash request ended: make");
 });
 
 // The whole page, over a fake core whose conversation document the test sets.

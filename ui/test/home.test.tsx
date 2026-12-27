@@ -564,8 +564,8 @@ test("with nothing waiting the home view says so, and with no sessions it says t
   quiet.tasks = [task("busy"), task("stopped", { mark: "not_running" })];
   await withPage(t, quiet, async (root) => {
     assert.equal(part(home(root), "home-counts"), "1 working · 0 waiting on you");
-    assert.equal(part(home(root), "home-empty"), "Nothing is waiting on you.");
-    assert.equal(BAND_EMPTY, "Nothing is waiting on you.");
+    assert.equal(part(home(root), "home-empty"), "Nothing on this computer is waiting on you.");
+    assert.equal(BAND_EMPTY, "Nothing on this computer is waiting on you.");
     assert.equal(part(home(root), "home-heading"), BAND_HEADING);
     assert.deepEqual(homeEntries(root), []);
     assert.ok(button(home(root), NEW_SESSION));
@@ -2040,7 +2040,7 @@ test("the home view draws each need as a labelled group Tab reaches, with its st
           .split(" ")
           .map((id) => one(elements(root).filter((x) => x.getAttribute("id") === id), id).textContent)
           .join(" ");
-      assert.deepEqual(items.map(name), ["Review Holding up Text held", "Review Not holding up Text free", "Review Text blind"]);
+      assert.deepEqual(items.map(name), ["Review Session is stopped on this Text held", "Review Session isn't stopped on this Text free", "Review Text blind"]);
       for (const item of items) {
         assert.equal(item.getAttribute("role"), "group");
         assert.equal(item.getAttribute("tabindex"), "0");

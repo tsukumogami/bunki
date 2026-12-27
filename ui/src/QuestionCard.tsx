@@ -21,8 +21,13 @@ export const IN_TERMINAL = "This question can't be answered here. Answer it in t
 export const SENT = "Your answer was sent.";
 export const DISMISSED = "Question closed here with no answer sent. If the session has a terminal, the question still waits there.";
 export const NOT_CHOSEN = "Nothing was sent: bunki found no answer in that. The question still waits, so choose again.";
-// OVER is for a question that ended, or that bunki has left to the session.
-export const OVER = "Nothing was sent this time: this question can't be answered here any more.";
+// ENDED is for a reply bunki-core refused as ended. The question may be over or
+// left to the session, but one reading of the session that shows no wait is
+// enough for the refusal, and the next that shows one makes the same question
+// answerable again. The page isn't told which, so this doesn't say it's over, and
+// TRY_AGAIN follows it while the card can still be used.
+export const ENDED = "Nothing was sent this time: the question couldn't be answered just then.";
+export const TRY_AGAIN = "If it's still shown, you can try again.";
 export const NOT_DELIVERED = "Nothing was sent: bunki couldn't reach the session.";
 export const UNLISTED = "Nothing was sent: this session is no longer listed.";
 export const UNSURE = "bunki isn't responding, so this page can't tell whether that was sent. Try again if the question still shows.";
@@ -166,7 +171,8 @@ interface Props {
 // QuestionCard shows what a session asked the person: each question with its
 // options, one choice or several, and a text of the person's own. Send answer
 // sends the choices by their places and Dismiss closes the question with no
-// answer; once either went, nothing on the card can be used again. A question
+// answer; once either went, nothing on the card can be used again. A reply
+// refused as ended leaves the card usable for as long as it shows. A question
 // that's answered in the session's terminal shows the same words with nothing
 // to click. One that's over shows only what came of the reply, until the next
 // question, or, until the person closes it, that the reply failed and what they
@@ -243,8 +249,7 @@ function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
           setNote(UNSURE);
           break;
         case "ended":
-          setClosed(true);
-          setNote(OVER);
+          setNote(ENDED);
           break;
         case "not_delivered":
           setClosed(true);
@@ -289,6 +294,7 @@ function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
   const said = (
     <p key="status" className="question-status" role="status" tabIndex={-1} ref={status}>
       {note}
+      {note === ENDED && open && ` ${TRY_AGAIN}`}
     </p>
   );
   if (over && settled) {

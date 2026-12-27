@@ -241,7 +241,7 @@ export const stopMarks: Record<StopValue, Row> = {
   // is stopped on this need, and the need is holding it up. The knocked-out
   // bars take the surface under the mark, as the Waiting on you mark's do.
   holding: {
-    word: "Holding up",
+    word: "Session is stopped on this",
     className: "mark-holding",
     shape: (
       <>
@@ -255,7 +255,7 @@ export const stopMarks: Record<StopValue, Row> = {
   // has moved past this need. Its outline is wider and thinner than the
   // design's reserved idle diamond (m-idle), so the two never read alike.
   not_holding: {
-    word: "Not holding up",
+    word: "Session isn't stopped on this",
     className: "mark-not-holding",
     shape: (
       <>

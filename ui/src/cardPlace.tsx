@@ -81,7 +81,11 @@ interface Spot {
 
 // permissionButtons are a permission card's answer buttons, Allow once and Deny.
 function permissionButtons(place: HTMLElement): HTMLElement[] {
-  return Array.from(place.querySelectorAll("button")).filter((b) => b.className.startsWith("permission-"));
+  return allButtons(place).filter((b) => b.className.startsWith("permission-"));
+}
+
+function allButtons(place: HTMLElement): HTMLElement[] {
+  return Array.from(place.querySelectorAll("button"));
 }
 
 // spots measures the card's controls; none under a DOM that lays nothing out.
@@ -158,14 +162,26 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 // gets is that presses are dropped for SETTLE_MS after it appears. It must hold
 // no button whose class starts with "permission-", or that button would be
 // measured and given room like a card's.
-export function CardPlace({ className, controls = permissionButtons, arrows = false, children }: { className?: string; controls?: (place: HTMLElement) => HTMLElement[]; arrows?: boolean; children: ReactNode }) {
+//
+// With everyButton, as an ask has it, every button inside is measured in place of
+// controls and a press soon after one moved is dropped, but no room is left: an
+// ask is one of a list, and a gap in it would move all the others.
+interface PlaceProps {
+  className?: string;
+  controls?: (place: HTMLElement) => HTMLElement[];
+  arrows?: boolean;
+  everyButton?: boolean;
+  children: ReactNode;
+}
+
+export function CardPlace({ className, controls = permissionButtons, arrows = false, everyButton = false, children }: PlaceProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const roomRef = useRef<HTMLDivElement | null>(null);
   const cardMoved = useContext(CardMoved);
   const told = useRef(cardMoved);
   told.current = cardMoved;
   const find = useRef(controls);
-  find.current = controls;
+  find.current = everyButton ? allButtons : controls;
 
   useLayoutEffect(() => {
     const place = ref.current;
@@ -253,7 +269,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
         return;
       }
       settle();
-      if (strays(now, last)) {
+      if (!everyButton && strays(now, last)) {
         const p = pointer;
         const top = (now[0]?.top ?? 0) - room;
         // Without any room the buttons may be clear of it.
@@ -393,7 +409,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       place.removeEventListener("mousedown", hold, true);
       place.removeEventListener("click", click, true);
     };
-  }, [arrows]);
+  }, [arrows, everyButton]);
 
   return (
     <div className={className} ref={ref}>

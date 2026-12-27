@@ -382,17 +382,31 @@ func (c Client) readSteps(id string) error {
 
 // readNeeds reads task id's needs and fails unless they're the one open
 // need waiting on the person the fake koto lists, raised by the task's own
-// anchor.
+// anchor. The need's content may still be being read by then, so it's read
+// again until it's there and must be WantContent.
 func (c Client) readNeeds(id string) error {
-	var doc pagedata.Needs
-	if err := c.Do("GET", "api/tasks/"+id+"/needs", "", &doc); err != nil {
-		return err
+	for end := time.Now().Add(contentLimit); ; time.Sleep(100 * time.Millisecond) {
+		var doc pagedata.Needs
+		if err := c.Do("GET", "api/tasks/"+id+"/needs", "", &doc); err != nil {
+			return err
+		}
+		if got, want := WithoutContents(doc), WantNeeds(id); !reflect.DeepEqual(got, want) {
+			return fmt.Errorf("the task's needs read %+v, want %+v", got, want)
+		}
+		got := doc.Needs[0].Content
+		if got.Status == pagedata.ContentReading && time.Now().Before(end) {
+			continue
+		}
+		if want := WantContent(); !reflect.DeepEqual(got, want) {
+			return fmt.Errorf("the need's content read %+v, want %+v", got, want)
+		}
+		return nil
 	}
-	if want := WantNeeds(id); !reflect.DeepEqual(doc, want) {
-		return fmt.Errorf("the task's needs read %+v, want %+v", doc, want)
-	}
-	return nil
 }
+
+// contentLimit is far longer than the fake koto takes to answer a content
+// read that nothing holds up.
+const contentLimit = 20 * time.Second
 
 // LeaseLimit is how long the script waits for bunki-core's presence loop
 // to take a lease after the page says the owner is there, and to release
@@ -519,7 +533,7 @@ func (c Client) readNeedsAnswers(l Layout, id string, logf func(format string, a
 		if err := c.Do("GET", "api/tasks/"+id+"/needs", "", &got); err != nil {
 			return err
 		}
-		if !reflect.DeepEqual(got, r.want) {
+		if got = WithoutContents(got); !reflect.DeepEqual(got, r.want) {
 			return fmt.Errorf("with %s the task's needs read %+v, want %+v", r.what, got, r.want)
 		}
 		logf("read the task's needs with %s: %s, %d needs, family_unread %t", r.what, got.Status, len(got.Needs), got.FamilyUnread)
@@ -754,7 +768,8 @@ func ScriptWaits(l Layout, c Client, id string, logf func(format string, args ..
 }
 
 // WantNeeds is the needs document of the fixture task id, listed under
-// that id, made from NeedsAnswer.
+// that id, made from NeedsAnswer, as WithoutContents gives it: a content is
+// read apart from its need, so a document has it from some later read on.
 func WantNeeds(id string) pagedata.Needs {
 	return pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: id, Status: pagedata.NeedsOK, Needs: []pagedata.Need{{
 		Identity: NeedIdentity, NeedKind: pagedata.NeedAsk, Text: NeedQuestion, NotifyText: NeedQuestion,
@@ -762,6 +777,31 @@ func WantNeeds(id string) pagedata.Needs {
 		RaisedBy:   pagedata.NeedRaiser{Name: "anchor-" + SessionID, TaskID: id},
 		AgeSeconds: NeedAge,
 	}}}
+}
+
+// WithoutContents is doc with each need's content left out.
+func WithoutContents(doc pagedata.Needs) pagedata.Needs {
+	doc.Needs = slices.Clone(doc.Needs)
+	for i := range doc.Needs {
+		doc.Needs[i].Content = pagedata.NeedContent{}
+	}
+	return doc
+}
+
+// WantContent is the open need's content once it's read, made from
+// NeedContent.
+func WantContent() pagedata.NeedContent {
+	text := func(s string) *pagedata.ShownText { return &pagedata.ShownText{Text: s} }
+	return pagedata.NeedContent{
+		Status: pagedata.ContentRead, Needed: text("Approve the report before it ships"), Label: text("Report approval"),
+		Ask: text(NeedQuestion), Context: text("The report is ready."), Problem: text("Nobody has read the last page."),
+		Command: "open report.pdf",
+		Options: []pagedata.ContentOption{
+			{Label: *text("Ship"), Reason: text("It's due today.")},
+			{Label: *text("Hold"), Description: text("Send it tomorrow.")},
+		},
+		Waiting: []pagedata.ShownText{*text("The release")},
+	}
 }
 
 // checkKotoCalls reads the fake koto's log and checks it with
@@ -777,7 +817,9 @@ func checkKotoCalls(l Layout) error {
 
 // kotoCallsProblem fails unless calls hold at least the script's reads: a
 // steps listing and the plain one after it, ScriptNeedsReads needs reads,
-// and ScriptWaits' wait, raiser and mode reads. Every call
+// ScriptWaits' wait, raiser and mode reads, and a content read of the open
+// need. Every call is a content read of that need or ScriptWaits' own, run
+// from /, wherever it lands among the others; or it
 // is `session list --steps --execution-dir <instance>` or `session list
 // --execution-dir <instance>`, run from the instance, each plain one coming
 // right after a steps one from the same folder, as the read lists without
@@ -794,6 +836,26 @@ func kotoCallsProblem(calls []Call, instance, workspace string) error {
 	wait, raiser, mode := WaitArgs(SessionID), RaiserWaitArgs("anchor-"+SessionID), ModeArgs(SessionID)
 	plains, reads, leases, releases := 0, 0, 0, 0
 	waitReads := map[string]int{}
+	contents := 0
+	for _, c := range calls {
+		if !isContentRead(c) {
+			continue
+		}
+		if c.Dir != "/" {
+			return fmt.Errorf("koto ran %q from %s, want it run from /", c.Args, c.Dir)
+		}
+		switch c.Args[4] {
+		case NeedIdentity:
+			contents++
+		case ScriptNeedIdentity:
+		default:
+			return fmt.Errorf("koto ran %q, want only the contents of %s and %s read", c.Args, NeedIdentity, ScriptNeedIdentity)
+		}
+	}
+	if contents == 0 {
+		return fmt.Errorf("koto ran %d times with no %q", len(calls), ContentArgs(NeedIdentity))
+	}
+	calls = WithoutContentReads(calls)
 	for i, c := range calls {
 		switch {
 		case slices.Equal(c.Args, needs), slices.Equal(c.Args, lease), slices.Equal(c.Args, release):

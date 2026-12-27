@@ -111,7 +111,7 @@ export type ConversationStatus = "ok" | "nothing_recorded" | "other_agent" | "un
 // ended: answered on the page (answered is a question's), closed there without
 // an answer (dismissed, a question's too), declined by a message sent with
 // "Decline and send", answered or ended in the task's own session, refused by
-// bunki because nobody answered it, or taken back by the session (withdrawn).
+// bunki, or taken back by the session (withdrawn).
 export type PermissionOutcome =
   | "allowed"
   | "denied"
@@ -281,6 +281,49 @@ export interface NeedRaiser {
   task_id?: string;
 }
 
+// ContentStatus is how the read of what an ask says went: not done yet, done,
+// koto had nothing for it, it couldn't be read, or bunki doesn't know how to
+// show it.
+export type ContentStatus = "reading" | "none" | "read" | "unreadable" | "not_shown";
+
+export const CONTENT_STATUSES: readonly ContentStatus[] = ["reading", "none", "read", "unreadable", "not_shown"];
+
+// ShownText is a text from koto, escaped and cut as a need's text is;
+// full_text is the whole escaped text when shortened is set.
+export interface ShownText {
+  text: string;
+  shortened: boolean;
+  full_text?: string;
+}
+
+// ContentOption is one possible answer: why one would give it, what it means,
+// and the rule it sets when it sets one.
+export interface ContentOption {
+  label: ShownText;
+  reason?: ShownText;
+  description?: ShownText;
+  rule?: ShownText;
+  standing?: boolean;
+}
+
+// NeedContent is what the session that raised a need wrote beside its
+// question; only a read one carries more than its status. command is whole
+// and as written, and command_withheld says there was one bunki-core can't
+// give. waiting is what waits on the answer.
+export interface NeedContent {
+  status: ContentStatus;
+  needed?: ShownText;
+  ask?: ShownText;
+  context?: ShownText;
+  problem?: ShownText;
+  label?: ShownText;
+  command?: string;
+  command_withheld?: boolean;
+  standing?: boolean;
+  options?: ContentOption[];
+  waiting?: ShownText[];
+}
+
 // Need is one open need waiting on the person. text is escaped and cut at
 // 2,000 characters as a permission card's is; full_text is the whole escaped
 // text when shortened is set. notify_text is the text as a desktop
@@ -296,6 +339,12 @@ export interface Need {
   choices: NeedChoice[];
   age_seconds: number;
   raised_by: NeedRaiser;
+  // content is left out by a bunki-core that doesn't read it.
+  content?: NeedContent;
+  // unchecked is the page's own: the need is one an earlier read gave, since
+  // the last one was partial and left it out, or is slow (needsPoll.ts). A
+  // failed read doesn't set it: notChecked reads both.
+  unchecked?: boolean;
 }
 
 // NeedsStatus is how a tree's needs read went: ok, a koto too old to read

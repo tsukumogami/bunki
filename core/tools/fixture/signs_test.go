@@ -740,6 +740,7 @@ func fakes(l Layout) map[string]struct {
 		"koto": {filepath.Join(l.KotoDir, "koto"), l.KotoLog(), l.TroubleKoto, []aRun{
 			{RunSteps, []string{"session", "list", "--execution-dir", l.Instance}},
 			{RunNeeds, NeedsArgs()},
+			{RunContent, ContentArgs(NeedIdentity)},
 			{RunWait, WaitArgs(SessionID)},
 			{RunMode, ModeArgs(SessionID)},
 			{RunLease, LeaseArgs(l.Workspace)},

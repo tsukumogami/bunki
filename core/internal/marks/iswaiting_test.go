@@ -50,6 +50,11 @@ func TestIsWaiting(t *testing.T) {
 			}
 			ts := listed("d1", "s1")
 			ts.Session.Agent = c.agent
+			// The mark says waiting in the same cases.
+			marker := newMarker(h.home, nil, nil, time.Now)
+			if got := marker.Marks([]tasks.Task{ts})[0]; (got == pagedata.MarkWaiting) != c.want {
+				t.Errorf("the mark is %s, and a wait is %v", got, c.want)
+			}
 			m := lookless(t, h.home, nil)
 			if got := m.IsWaiting(ts); got != c.want {
 				t.Errorf("with no request table: %v, want %v", got, c.want)

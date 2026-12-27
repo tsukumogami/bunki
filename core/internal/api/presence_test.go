@@ -182,6 +182,34 @@ func TestPresenceAnswersUnreadableListings(t *testing.T) {
 	}
 }
 
+// While niwa can't read a workspace, a word for a session bunki doesn't know
+// is refused as unreadable, not as naming a workspace or a session that isn't
+// there. A folder niwa couldn't open isn't among the workspaces bunki knows, so
+// there it's the workspace nobody can speak for. Once every workspace is read,
+// the word is refused as before.
+func TestPresenceWithAWorkspaceUnread(t *testing.T) {
+	for state, reason := range map[string]string{
+		tasks.WorkspaceRootUnreadable:     reasonWorkspacesUnread,
+		tasks.WorkspaceMidRefresh:         reasonWorkspacesUnread,
+		tasks.WorkspaceSessionsUnreadable: reasonTasksUnread,
+	} {
+		t.Run(state, func(t *testing.T) {
+			src := &listing{sessions: []tasks.Session{session("/ws", "d1", "s1")}}
+			ws := tasks.Workspace{Root: "/ws", State: tasks.WorkspaceOK}
+			src.name(ws, tasks.Workspace{Root: "/unread", State: state})
+			srv, p := presenceOver(src)
+			srv.Tasks(context.Background())
+			wantPresence(t, srv, "a word for a session in the workspace", presentIn("/unread", "d9"), 503, reason)
+			if got := p.recorded(); len(got) != 0 {
+				t.Errorf("a refused word was recorded: %q", got)
+			}
+			wantPresence(t, srv, "a word for a known session elsewhere", presentIn("/ws", "d1"), 200, "held")
+			src.name(ws, tasks.Workspace{Root: "/unread", State: tasks.WorkspaceOK})
+			wantPresence(t, srv, "once it's read, the first word", presentIn("/unread", "d9"), 404, reasonNoTask)
+		})
+	}
+}
+
 // Only a workspace niwa vouches for takes a word, and only for a session of its
 // own. One whose sessions niwa can't read is still a workspace, so a lease held
 // there can be let go.

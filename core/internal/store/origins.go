@@ -34,7 +34,10 @@ type origin struct {
 // on a field that's missing, listed twice or gone.
 var origins = []origin{
 	{"List", fromNiwa, []string{"sessions", "problems"}},
-	{"List", fromBunki, []string{"mode", "waiting", "out_of_date", "stale_workspaces"}},
+	{"List", fromBunki, []string{"mode", "waiting", "out_of_date", "stale_workspaces", "held_elsewhere", "held_unreadable", "requests_in_terminal"}},
+	{"HeldSession", fromBunki, []string{"id", "name", "held", "held_beside"}},
+	{"Held", fromBunki, []string{"id", "state", "text", "reason", "sentence", "detail", "declined", "created", "last_attempt"}},
+	{"Declined", fromBunki, []string{"tool", "label"}},
 	{"Problem", fromNiwa, []string{"subject", "error"}},
 	{"OutOfDate", fromBunki, []string{"since", "reason"}},
 	{"StaleWorkspace", fromBunki, []string{"root", "since", "reason"}},
@@ -46,7 +49,7 @@ var origins = []origin{
 	{"Session", fromHarness, []string{"mark", "wait", "dialog_needs", "closing"}},
 	// koto has no mode for some sessions, and then the answer follows niwa's.
 	{"Session", fromKoto, []string{"wait_answer", "mode_answer"}},
-	{"Session", fromBunki, []string{"can_message", "message_reason", "message_sentence", "card", "question", "notice"}},
+	{"Session", fromBunki, []string{"can_message", "message_reason", "message_sentence", "held", "held_beside", "card", "question", "notice"}},
 	{"Wait", fromHarness, []string{"kind"}},
 	{"Wait", fromBunki, []string{"card"}},
 	{"Closing", fromHarness, []string{"time", "text"}},

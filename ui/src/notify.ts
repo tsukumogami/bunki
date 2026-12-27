@@ -28,8 +28,8 @@ export const BRIDGE_NAME = "bunki";
 export const NOTIFICATIONS_OFF = "Notifications are off";
 
 // Observation is one need the band drew with a stop mark that could tell:
-// koto's identity for it, stopped_on (Holding up) or moved_past (Not
-// holding up), when the raiser answer the mark came from arrived, the
+// koto's identity for it, stopped_on (holding) or moved_past
+// (not_holding), when the raiser answer the mark came from arrived, the
 // raiser's koto name and listed task id ("" when it isn't listed), the
 // need's age in seconds, the title and body a notification would carry, and
 // the task a click selects.
