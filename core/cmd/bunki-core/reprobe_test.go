@@ -12,7 +12,7 @@ import (
 )
 
 // probeArgs is the version probe's command line.
-var probeArgs = []string{"sessions", "--json", "bunki-version-probe"}
+var probeArgs = []string{"--version"}
 
 // waitState asks bunki-core for the workspaces until the document's state is
 // want. The time allowed is far more than the change needs, for a loaded
@@ -53,7 +53,7 @@ func replaceNiwa(t *testing.T, l fixture.Layout, answer string) {
 
 func setProbeAnswer(t *testing.T, l fixture.Layout, answer string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(l.NiwaDir, "sessions.bunki-version-probe.stdout.txt"), []byte(answer+"\n"), 0o600); err != nil {
+	if err := l.SetNiwaVersion(answer); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -82,12 +82,12 @@ func TestNiwaChangesWhileRunning(t *testing.T) {
 		to     string
 	}{
 		{"installed", hideNiwa, api.StateMissing, showNiwa, api.StateReady},
-		{"upgraded", func(t *testing.T, l fixture.Layout) { setProbeAnswer(t, l, fixture.ProbeUsage) }, api.StateTooOld,
-			func(t *testing.T, l fixture.Layout) { replaceNiwa(t, l, fixture.ProbeRefusal) }, api.StateReady},
+		{"upgraded", func(t *testing.T, l fixture.Layout) { setProbeAnswer(t, l, fixture.OldNiwaVersion) }, api.StateTooOld,
+			func(t *testing.T, l fixture.Layout) { replaceNiwa(t, l, fixture.NiwaVersion) }, api.StateReady},
 		// An old niwa still answers `niwa workspace list --json`, so nothing
 		// but its version tells.
 		{"downgraded", nil, api.StateReady,
-			func(t *testing.T, l fixture.Layout) { replaceNiwa(t, l, fixture.ProbeUsage) }, api.StateTooOld},
+			func(t *testing.T, l fixture.Layout) { replaceNiwa(t, l, fixture.OldNiwaVersion) }, api.StateTooOld},
 		{"removed", nil, api.StateReady, hideNiwa, api.StateMissing},
 	} {
 		t.Run(c.what, func(t *testing.T) {
