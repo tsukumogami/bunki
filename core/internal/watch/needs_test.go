@@ -377,9 +377,10 @@ func TestNeedsOfTwentyTreesShowInTime(t *testing.T) {
 	}
 }
 
-// The entry has every field of koto's need, but for its age.
+// The entry has every field of koto's need, but for its age, and the need's content.
 func TestNeedsEntry(t *testing.T) {
-	c := newNeeding(t, "/ws:a", "/ws:b")
+	c := newSaying(t, "/ws:a", "/ws:b")
+	c.hold("anchor-s-b/000000000001", contentWith("Merge it"))
 	long := strings.Repeat("a long text ", 400)
 	c.tell("s-a", fmt.Sprintf(`{"v":1,"unread":["x"],"items":[{"identity":"anchor-s-b/000000000001","question":%q,"need_kind":"review",`+
 		`"options":[{"label":%q,"meaning":%q}],"raised_by":"anchor-s-b","waiting_on":"person:owner","kind":"open","age_seconds":90}]}`, long, long, long))
@@ -396,6 +397,7 @@ func TestNeedsEntry(t *testing.T) {
 	want := store.Needs{Status: pagedata.NeedsOK, Unread: true, FamilyUnread: true, Needs: []store.Need{{
 		Identity: of.Identity, NeedKind: pagedata.NeedReview, Text: of.Text, Shortened: true, FullText: of.FullText, NotifyText: of.NotifyText,
 		Choices: of.Choices, RaisedBy: store.NeedRaiser{Name: "anchor-s-b", ID: "d-b"}, RaisedAt: raised[of.Identity],
+		Content: contentWith("Merge it"),
 	}}}
 	got, _ := c.needsOf("d-a")
 	if !reflect.DeepEqual(got, want) {

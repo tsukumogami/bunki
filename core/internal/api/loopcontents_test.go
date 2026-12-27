@@ -16,14 +16,19 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/store"
 )
 
-// countedAsks is an askList that counts koto's runs.
+// countedAsks is an askList that counts koto's runs. With once set, every run but
+// the first lasts until it's cancelled.
 type countedAsks struct {
 	askList
 	runs atomic.Int32
+	once bool
 }
 
 func (k *countedAsks) Needs(ctx context.Context, a kotorun.Anchor) (kotorun.Result, error) {
-	k.runs.Add(1)
+	if k.runs.Add(1) > 1 && k.once {
+		<-ctx.Done()
+		return kotorun.Result{}, ctx.Err()
+	}
 	return k.askList.Needs(ctx, a)
 }
 
@@ -39,10 +44,14 @@ type saidByLoop struct {
 
 const loopsAsk = "anchor-s1/000000000001"
 
-func newSaidByLoop(t *testing.T, koto *contentKoto, second time.Duration) *saidByLoop {
+// newSaidByLoop has koto answer the content reads. second is how long after one
+// that found nothing the second look comes. before is called ahead of the loop's
+// first read.
+func newSaidByLoop(t *testing.T, koto *contentKoto, second time.Duration, before ...func(*saidByLoop)) *saidByLoop {
 	t.Helper()
 	w := &saidByLoop{koto: koto, needs: &countedAsks{askList: askList{ids: []string{loopsAsk}, age: time.Hour}}}
 	w.watched = newWatched(t, func(o *watched) {
+		w.watched = o
 		o.lists(listedAs("d1", "s1"))
 		o.srv.now = func() time.Time { return time.Now().Round(0).Add(time.Duration(w.set.Load())) }
 		shortNeeds(o.srv, never, never, never, never)
@@ -52,6 +61,9 @@ func newSaidByLoop(t *testing.T, koto *contentKoto, second time.Duration) *saidB
 		o.srv.SetNeeds(w.needs)
 		o.srv.SetContents(koto)
 		o.srv.WatchKoto(t.TempDir(), nil)
+		for _, do := range before {
+			do(w)
+		}
 	})
 	t.Cleanup(func() { w.srv.StopRuns(0) })
 	w.srv.watch.Show(store.Interest{Windows: []store.Window{{Workspace: "/ws"}}})
@@ -139,6 +151,20 @@ func TestTheLoopsContentIsTheRoutes(t *testing.T) {
 	}
 }
 
+// A content is in the entry as soon as it's read, also when no needs answer comes
+// after the one that listed the ask.
+func TestAContentWaitsForNoNeedsAnswer(t *testing.T) {
+	koto := &contentKoto{answers: []any{saysSomething}, hold: make(chan struct{})}
+	w := newSaidByLoop(t, koto, never, func(w *saidByLoop) { w.needs.once = true })
+	w.saysOf(pagedata.ContentReading)
+	close(koto.hold)
+	w.saysOf(pagedata.ContentRead)
+	// An answer that has got old changes the entry too, 20 seconds on.
+	if e, _ := w.needsEntry("d1"); e.Slow {
+		t.Error("the content came only as the needs were marked as old")
+	}
+}
+
 // Under the loop, too, a content that isn't there is looked for once more, and one
 // that can't be read again only by a needs answer 5 minutes after it failed. What
 // either finds is put in the entry.
@@ -181,36 +207,39 @@ func TestTheLoopKeepsTheContentRules(t *testing.T) {
 	})
 }
 
-// The end of bunki-core waits until the loop has been told of a content, which it
-// is with no lock held that the loop could want, and no content is read after.
+// The end of bunki-core waits until the loop has been told of a content just read,
+// so nothing is put after it, and what tells the loop holds no lock the loop wants.
 func TestStopWaitsForTheLoopToBeToldOfAContent(t *testing.T) {
-	r := newContentsRig(t, &contentKoto{answers: []any{saysSomething}})
 	entered, release := make(chan struct{}), make(chan struct{})
-	var told atomic.Bool
-	r.changed = func(identity string) {
-		close(entered)
-		<-release
-		if content, held := r.of(identity); !held || content.Status != pagedata.ContentRead {
-			t.Errorf("the loop is told of a content that's %s", content.Status)
+	koto := &contentKoto{answers: []any{saysSomething}, hold: make(chan struct{})}
+	w := newSaidByLoop(t, koto, never, func(w *saidByLoop) {
+		c := w.srv.contents
+		tell := c.changed
+		c.changed = func(identity string) {
+			close(entered)
+			<-release
+			tell(identity)
 		}
-		told.Store(true)
-	}
-	r.hears(treeA, askList{ids: []string{askOne, askTwo}, age: time.Hour})
+	})
+	w.saysOf(pagedata.ContentReading)
+	close(koto.hold)
 	<-entered
+	c := w.srv.contents
 	go func() {
-		eventually(t, "the stop to begin", func() bool {
-			r.mu.Lock()
-			defer r.mu.Unlock()
-			return r.stopping
-		})
-		close(release)
+		defer close(release)
+		for end := time.Now().Add(tooLong); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			c.mu.Lock()
+			stopping := c.stopping
+			c.mu.Unlock()
+			if stopping {
+				return
+			}
+		}
+		t.Error("the stop never began")
 	}()
-	r.stop()
-	if !told.Load() {
-		t.Error("the stop didn't wait for the loop to be told")
-	}
-	if n := r.koto.ran(askTwo); n != 0 {
-		t.Errorf("the ask in line was read %d times after the stop", n)
+	w.srv.StopRuns(0)
+	if e, _ := w.needsEntry("d1"); len(e.Needs) != 1 || e.Needs[0].Content.Status != pagedata.ContentRead {
+		t.Errorf("as the stop returns the entry is %+v, want the content in it", e)
 	}
 }
 
