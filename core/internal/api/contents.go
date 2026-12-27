@@ -33,9 +33,10 @@ const (
 // page load or refresh reads it again.
 //
 // The needs route's koto read, which the watch loop's is too, hands each
-// answer to heard, once per koto read, however many share it. An identity it doesn't hold is put in
-// line, and one at a time each is read in the background, so no answer waits
-// for a content and many asks never start many kotos. After that:
+// answer to heard, once per koto read, however many share it. An identity it
+// doesn't hold is put in line, and one at a time each is read in the background,
+// so no answer waits for a content and many asks never start many kotos. After
+// that:
 //
 //   - read and not_shown are final;
 //   - none is read once more ContentSecondLook later, on this type's own
