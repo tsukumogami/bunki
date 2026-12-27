@@ -204,7 +204,7 @@ func (c *stopping) shows(these ...string) {
 			in.Windows = append(in.Windows, store.Window{Open: s})
 		}
 	}
-	c.Show(in)
+	c.SetFeed("f", in)
 }
 
 func (c *stopping) file(path string, text string) {

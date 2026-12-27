@@ -5,6 +5,10 @@
 // nothing changes it runs no niwa. It runs koto for what the stopped sessions some
 // window shows wait for, and for their modes: on a sign, and by the clock to try a
 // failed read again and to read a mode once as a lease of bunki's ends (koto.go).
+// While a window shows a workspace it asks for the needs of the trees there every
+// five to seven seconds (needs.go), and has koto read what those who raised one
+// wait for as it does for a stopped session (raisers.go). While one has a session
+// open it asks for that session's workflow steps every five seconds (steps.go).
 // It reads the conversations some window has open and the closing messages of the
 // stopped sessions one shows (talk.go). What windows show it's told feed by feed
 // (open.go).
@@ -114,7 +118,7 @@ type Loop struct {
 	Status *Status
 
 	// Talks is how the Loop reads conversations, nil for one that doesn't.
-	// It's set before Run and Show.
+	// It's set before Run and SetFeed.
 	Talks *Talks
 
 	// Only tests set these, before a read they bear on. LineageLimit is how
@@ -133,7 +137,9 @@ type Loop struct {
 	look func(path string) (fs.FileInfo, error)
 
 	// life is what niwa and koto run under, and conversations are read under.
-	// reads counts the runs of niwa and koto under way.
+	// reads counts the runs of niwa, and koto's for waits and modes, under way.
+	// The reads of needs and steps aren't counted: the page's routes share them,
+	// and whoever made them waits for them (Koto.Needs).
 	life  context.Context
 	reads counter
 
@@ -226,12 +232,13 @@ func (l *Loop) SetLife(ctx context.Context) {
 	l.life = ctx
 }
 
-// WaitReads waits until no niwa or koto read is under way, true, or ctx ends,
-// false.
+// WaitReads waits until no niwa read, and no koto read of a wait or a mode, is
+// under way, true, or ctx ends, false. It doesn't wait for the reads of needs and
+// steps, which are for whoever made them to end (Koto.Needs).
 func (l *Loop) WaitReads(ctx context.Context) bool { return l.reads.wait(ctx) }
 
 // Run ticks until ctx ends. A look that hangs doesn't hold up its return; the
-// niwa and koto reads it leaves are WaitReads's to wait for.
+// niwa reads it leaves, and koto's of waits and modes, are WaitReads's to wait for.
 func (l *Loop) Run(ctx context.Context) {
 	t := time.NewTicker(Tick)
 	defer t.Stop()
@@ -623,12 +630,13 @@ func (r *runner[T]) get(ctx context.Context, miss bool) *run[T] {
 	}
 }
 
-// counter counts the niwa and koto reads under way. Each runs under the Loop's own
-// context, apart from whoever asked for it, so the server ending cancels it and
-// its program's process group is killed. That kill is sent from os/exec's own
-// goroutine, though, and with no request open to hold the shutdown, bunki-core
-// could exit before it went out and leave niwa running (bunki#59). WaitReads
-// lets the shutdown wait for each read to end, its program killed and reaped.
+// counter counts the niwa reads, and koto's of waits and modes, under way. Each
+// runs under the Loop's own context, apart from whoever asked for it, so the
+// server ending cancels it and its program's process group is killed. That kill
+// is sent from os/exec's own goroutine, though, and with no request open to hold
+// the shutdown, bunki-core could exit before it went out and leave niwa running
+// (bunki#59). WaitReads lets the shutdown wait for each read to end, its program
+// killed and reaped.
 //
 // Unlike a sync.WaitGroup it may be added to while a wait is under way: a read
 // started after the context ended runs no program and ends at once.

@@ -93,9 +93,10 @@ type Server struct {
 	// cancelled, but for the niwa runs that start a task or send a message,
 	// which runs tracks and StopRuns ends. nil means the server never stops
 	// the reads. The task-list and lineage reads and the watch loop's koto
-	// reads are waited for through WaitReads, and the routes' koto reads by
-	// their sharedReads, or needContents for what an ask says, through
-	// StopRuns.
+	// reads of waits and modes are waited for through WaitReads. The routes'
+	// koto reads, and the loop's of needs and steps, which are the same ones,
+	// are waited for by their sharedReads, or needContents for what an ask
+	// says, through StopRuns.
 	life context.Context
 
 	// runs tracks the niwa runs that start a task or send a message.
@@ -291,11 +292,12 @@ func (s *Server) SetStatus(st watch.Status) {
 
 // HTTPServer wraps the handler with the timeouts the core runs with. Every
 // request, every task-list and lineage read with the niwa run it holds, and
-// every koto read of the watch loop's is cancelled when ctx ends; WaitReads then
-// waits for those reads to end, so a server told to stop leaves no niwa or koto
-// of theirs running. A start's dispatch and a send's retask run apart from the
-// request's cancellation, so a page that goes away doesn't cut them short;
-// StopRuns gives them a grace period when the server stops and then ends them.
+// every koto read of the watch loop's is cancelled when ctx ends. WaitReads then
+// waits for those reads to end, but for the loop's of needs and steps, which
+// StopRuns waits for, so a server told to stop leaves no niwa or koto of theirs
+// running. A start's dispatch and a send's retask run apart from the request's
+// cancellation, so a page that goes away doesn't cut them short; StopRuns gives
+// them a grace period when the server stops and then ends them.
 // A feed (feed.go) lasts past the limits on reading and writing, until ctx ends.
 // Shutdown closes at once every connection that hasn't sent a request, which it
 // would otherwise wait on past ShutdownLimit (see unusedConns).
@@ -865,13 +867,6 @@ func (s *Server) Watch(ctx context.Context) {
 	}
 	s.watch.Run(ctx)
 }
-
-// Store is where the watch loop puts what it finds.
-func (s *Server) Store() *store.Store { return s.store }
-
-// Show tells the watch loop what windows show, for a caller in bunki-core that
-// reads the store itself. A page tells it through its feed (feed.go).
-func (s *Server) Show(in store.Interest) { s.watch.Show(in) }
 
 // readTalk reads a session's conversation for the watch loop, as the
 // conversation route does, without what the entry of the session itself has:

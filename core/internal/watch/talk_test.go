@@ -221,7 +221,7 @@ func (c *talking) open(ids ...string) {
 	for _, id := range ids {
 		in.Windows = append(in.Windows, store.Window{Open: id})
 	}
-	c.Show(in)
+	c.SetFeed("f", in)
 }
 
 func (c *talking) talk(id string) store.Talk {
@@ -438,7 +438,7 @@ func TestAClosingMessageIsReadOncePerStop(t *testing.T) {
 	first := asked("s-a", "p1", "Tidy up.") + says("s-a", "m1", "All tidy.") + turnEnd("s-a")
 	c.writes("s-a", first)
 	c.says(1, "s-a", idleRecord+`,"statusUpdatedAt":1000`)
-	c.Show(store.Interest{Windows: []store.Window{{Workspace: "/ws"}, {Workspace: "/ws"}}})
+	c.SetFeed("f", store.Interest{Windows: []store.Window{{Workspace: "/ws"}, {Workspace: "/ws"}}})
 	c.run(90 * time.Second)
 	c.wantClosing("after the first turn", "d-a", "All tidy.")
 	c.wantReads("stopped for a while", "closing d-a", 1)
@@ -526,7 +526,7 @@ func TestAConversationThatLeftTheList(t *testing.T) {
 
 // asks has one window open id from the place at in the record named record.
 func (c *talking) asks(id, record string, at int64) {
-	c.Show(store.Interest{Windows: []store.Window{{Workspace: "/ws", Open: id, Record: record, Start: &at}}})
+	c.SetFeed("f", store.Interest{Windows: []store.Window{{Workspace: "/ws", Open: id, Record: record, Start: &at}}})
 }
 
 // A window can have the entry start earlier, at a place the record can be read

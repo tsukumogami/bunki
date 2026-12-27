@@ -79,7 +79,9 @@ type feed struct {
 
 	// mu is held while the store's reader and the watch loop are told what the
 	// windows show, so both end up with the same, and with nothing once ended
-	// is set. No line is written with it held.
+	// is set. openFeed tells the loop the first time without it: until the hello
+	// is sent the page has no id to change what they show by, and the feed ends
+	// only as openFeed returns. No line is written with it held.
 	mu    sync.Mutex
 	ended bool
 }

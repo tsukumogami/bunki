@@ -39,8 +39,10 @@ type opens struct {
 	// their ids.
 	feeds map[string]*feedShows
 
-	// windows are the ones that count, over all feeds. An ended feed's name no
-	// workspace.
+	// windows are the ones that count, over all feeds: those that answer, those
+	// that have been silent for less than silentFor, and those of a feed that
+	// ended less than endedFor ago, which name no workspace. Nothing here tells
+	// them apart, so whoever needs only the ones that answer goes by feeds.
 	windows []store.Window
 
 	// spaces are the workspaces they show, and open the sessions whose
@@ -80,12 +82,10 @@ type showing struct {
 	went time.Time
 }
 
-// Show is SetFeed for a caller that has all there is to show in one place.
-func (l *Loop) Show(in store.Interest) { l.SetFeed("", in) }
-
 // SetFeed is told what the windows of a feed show, in place of what it was told
 // of that feed before. Together with the other feeds' it says which
-// conversations and closing messages the Loop reads, and whose waits and modes.
+// conversations and closing messages the Loop reads, whose waits and modes, which
+// trees' needs with the waits of who raised them, and which sessions' steps.
 // Whoever calls it calls EndFeed when the feed ends, and not SetFeed after that.
 func (l *Loop) SetFeed(id string, in store.Interest) {
 	l.mu.Lock()

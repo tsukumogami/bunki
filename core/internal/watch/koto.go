@@ -118,7 +118,8 @@ type kotoState struct {
 	steps  map[string]*stepsOf
 	folder stepsFolder
 
-	// out is how many reads haven't come back.
+	// out is how many reads haven't come back, those of needs and steps
+	// included. Only tests read it.
 	out int
 
 	// glances holds one element for each look at a mode file that a lease
