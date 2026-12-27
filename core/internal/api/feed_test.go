@@ -997,15 +997,13 @@ func (f *feeding) steady(conn net.Conn, n, stalls int) (time.Duration, bool) {
 	return time.Since(began), f.open() == 1
 }
 
-// A reader that takes 512 KiB in the time it's given keeps its feed, and one that
-// takes 8 KiB, half a piece, loses it. The time is 2 seconds here and not 5: what's
-// held back is a number of bytes, whatever the time.
+// On Linux a reader that takes 512 KiB in the time it's given keeps its feed, also
+// after a long answer read fast over the same connection. A reader that takes 8 KiB,
+// half a piece, loses it on every system. The time is 2 seconds here and not 5:
+// what's held back is a number of bytes, whatever the time.
 //
-// A long answer read fast over the same connection must not change that: it can
-// leave the reader with a receive buffer of megabytes, which lets nothing through
-// until much of it is free. On macOS that's what fails with sendBuffer set only as
-// the feed opens, after 10 seconds, so a reader has 16. Without it both systems lose
-// the feed, on a fresh connection too.
+// Nothing is promised to the first reader on macOS: once its receive buffer has
+// grown to a megabyte, as a window's does, the small send buffer doesn't keep its feed.
 func TestSteadyReader(t *testing.T) {
 	if keepsUp != 512<<10 || feedPiece != 16<<10 {
 		t.Errorf("a feed asks for %d bytes and writes %d at a time, which isn't what's tested here", keepsUp, feedPiece)
@@ -1016,6 +1014,9 @@ func TestSteadyReader(t *testing.T) {
 		takes         int
 		answer, keeps bool
 	}{{512 << 10, false, true}, {512 << 10, true, true}, {8 << 10, false, false}} {
+		if c.keeps && !smallSends {
+			continue
+		}
 		f := newFeeding(t, testServer(nil, &source{}, &longTalk{}, nil), nil)
 		f.commits(nil, store.ListKey)
 		f.srv.feeds.stall = 2 * time.Second
@@ -1053,28 +1054,26 @@ func TestUnreadAnswersHoldNoSlot(t *testing.T) {
 	f.readLong(f.dial(0))
 }
 
-// sized is a connection that counts how often its send buffer is set.
+// sized is a connection that knows whether its send buffer was set.
 type sized struct {
 	net.Conn
-	set int
+	set bool
 }
 
 func (c *sized) SetWriteBuffer(int) error {
-	c.set++
+	c.set = true
 	return nil
 }
 
 // On Linux a long answer is about ten times slower with a feed's send buffer, so a
-// connection has it from its start on macOS alone, and none carries another answer
-// after a feed.
-func TestSmallSendsAreForFeeds(t *testing.T) {
+// connection doesn't have it before a feed opens, and carries no answer after one.
+func TestNoAnswerFollowsAFeed(t *testing.T) {
 	c := &sized{}
-	ctx := withConn(t.Context(), c)
-	if fromStart := runtime.GOOS == "darwin"; (c.set == 1) != fromStart {
-		t.Errorf("a new connection's send buffer was set %d times on %s", c.set, runtime.GOOS)
-	}
-	if ctx.Value(connKey{}) != any(c) {
+	if ctx := withConn(t.Context(), c); ctx.Value(connKey{}) != any(c) {
 		t.Error("a feed can't find its connection")
+	}
+	if c.set {
+		t.Error("a connection's send buffer was set before a feed opened on it")
 	}
 
 	f := newFeeding(t, testServer(nil, &source{}, &conversations{}, nil), nil)
@@ -1087,8 +1086,8 @@ func TestSmallSendsAreForFeeds(t *testing.T) {
 	// The body's Close reads to its end, which a feed has only once this is gone.
 	_ = conn.Close()
 	_ = resp.Body.Close()
-	if !resp.Close {
-		t.Error("a feed leaves its connection open for the next answer")
+	if linux := runtime.GOOS == "linux"; resp.Close != linux {
+		t.Errorf("that a feed's connection closes after it is %v on %s", resp.Close, runtime.GOOS)
 	}
 }
 

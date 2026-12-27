@@ -33,10 +33,10 @@ const (
 const (
 	beatEvery = 5 * time.Second
 
-	// A reader that takes keepsUp in every stallLimit gets a line of any length.
-	// One that takes clearly less than a feedPiece in it has its feed ended, and
-	// one in between may have: that's up to the reader's system. With sendBuffer
-	// set, macOS was seen to let nothing through until 256 KiB had been taken.
+	// On Linux, a reader that takes keepsUp in every stallLimit, a little at a
+	// time, gets a line of any length. One that takes clearly less than a feedPiece
+	// in it has its feed ended, and one in between may have: that's up to the
+	// reader's system.
 	stallLimit = 5 * time.Second
 	keepsUp    = 512 << 10
 
@@ -47,33 +47,20 @@ const (
 	feedPiece  = 16 << 10
 	sendBuffer = 32 << 10
 
-	// smallFromStart says that a connection has sendBuffer from its start,
-	// whatever it's used for, and not only once a feed opens on it. The two
-	// systems need it at different times: on macOS a long answer sent before then
-	// makes the reader's own buffer grow to megabytes, and a feed opened next is
-	// lost the same way, while on Linux a long answer sent with sendBuffer takes
-	// about ten times as long.
-	smallFromStart = runtime.GOOS == "darwin"
+	// smallSends says that a feed's connection gets sendBuffer. On macOS it doesn't:
+	// a reader whose own buffer has grown to a megabyte loses its feed with it too,
+	// and an Electron window's grows to that.
+	smallSends = runtime.GOOS == "linux"
 )
 
 // connKey is where a request's context has its connection.
 type connKey struct{}
 
-// withConn keeps a new connection for the feed that may open on it, and gives it
-// its send buffer when it needs that from the start.
+// withConn keeps a new connection for the feed that may open on it. It has the
+// system's send buffer until then, since a long answer on Linux takes about ten
+// times as long with sendBuffer.
 func withConn(ctx context.Context, c net.Conn) context.Context {
-	if smallFromStart {
-		smallSends(c)
-	}
 	return context.WithValue(ctx, connKey{}, c)
-}
-
-// smallSends gives c a send buffer of sendBuffer.
-func smallSends(c any) {
-	if c, ok := c.(interface{ SetWriteBuffer(int) error }); ok {
-		// It fails only on a connection that's gone, which the next write finds.
-		_ = c.SetWriteBuffer(sendBuffer)
-	}
 }
 
 // Refusals of an interest or a refresh.
@@ -240,10 +227,15 @@ func (s *Server) openFeed(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	// No answer comes after a feed on its connection, since a long one would be
-	// slow on Linux with this buffer.
-	smallSends(ctx.Value(connKey{}))
-	w.Header().Set("Connection", "close")
+	if smallSends {
+		if c, ok := ctx.Value(connKey{}).(interface{ SetWriteBuffer(int) error }); ok {
+			// It fails only on a connection that's gone, which the next write finds.
+			_ = c.SetWriteBuffer(sendBuffer)
+		}
+		// No answer comes after a feed on its connection, since a long one would be
+		// slow with this buffer.
+		w.Header().Set("Connection", "close")
+	}
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 	send := func(l store.Line) bool { return s.sendLine(ctx, w, out, l) }
 	if !send(store.Line{Kind: store.LineHello, Feed: id}) {
