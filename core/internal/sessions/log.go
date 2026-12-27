@@ -62,6 +62,8 @@ const actMessage = "message"
 // an error's text or what a permission request asked for, so none of those can
 // reach the file.
 type entry struct {
+	// Time and Event stay first: startsFirstLine knows a first line that was cut
+	// short by them.
 	Time  time.Time `json:"time"`
 	Event string    `json:"event"`
 	// SessionID, Workspace, Instance and Message are on the prepared line, written
@@ -236,8 +238,9 @@ func (r *replayed) skip() {
 // An only line with no newline is a crash's cut when it can be the start of a
 // first line. A first line that lacks just its newline counts as written: a crash
 // may have cut it there, before niwa was asked for the session, but it may also
-// have lost the newline later, and nothing tells the two apart. Anything else is a
-// log that lost its line breaks, and is damaged.
+// have lost the newline later, and nothing in the log tells the two apart.
+// Anything else is a log that lost its line breaks. It's damaged, but one that can
+// be read still counts for what it names, a process say.
 func (r *replayed) add(line []byte) {
 	whole := bytes.HasSuffix(line, []byte("\n"))
 	var e entry

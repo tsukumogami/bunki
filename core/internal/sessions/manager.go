@@ -208,8 +208,9 @@ func (m *manager) load(ctx context.Context) error {
 		s := &session{id: id}
 		if r, err := readLog(m.Dir, id); err == nil {
 			if !r.begun {
-				// bunki was killed as it wrote the first line, so niwa was
-				// never asked for this session.
+				// The log is empty, or holds the start of a first line, as when
+				// bunki was killed writing it: niwa was never asked for this
+				// session.
 				m.dropLog(id)
 				continue
 			}
