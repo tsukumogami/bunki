@@ -307,7 +307,7 @@ func TestAMessageToASessionNobodyHasOpen(t *testing.T) {
 	}
 	text += c.prompts("s-a", "p2", "heron", 0)
 	c.writes("s-a", text)
-	c.run(3 * time.Second)
+	c.run(5 * time.Second)
 	c.wantNoTalk("once the record holds it", "d-a")
 
 	looks := c.looksAt("s-a")
@@ -322,6 +322,127 @@ func TestAMessageToASessionNobodyHasOpen(t *testing.T) {
 	c.open("d-a")
 	c.run(2 * time.Second)
 	c.wantSent("opened", "d-a", "p2=m1")
+}
+
+// readsAt has the clock's time at each read of a conversation from now on noted, and
+// gives how long each came after since.
+func (c *talking) readsAt() func(since time.Time) []time.Duration {
+	var at []time.Time
+	read := c.Talks.Read
+	c.Talks.Read = func(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) pagedata.Conversation {
+		now := c.now()
+		c.set(func() { at = append(at, now) })
+		return read(ctx, t, w)
+	}
+	return func(since time.Time) []time.Duration {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		var out []time.Duration
+		for _, a := range at {
+			if !a.Before(since) {
+				out = append(out, a.Sub(since))
+			}
+		}
+		return out
+	}
+}
+
+// A record that grows each second is read every 5 seconds for a message while no
+// window has the session open, counted from the end of the last read, and at each
+// change once one has.
+func TestHowOftenARecordIsReadForAMessage(t *testing.T) {
+	c, text := opened(t, false)
+	reads := c.readsAt()
+	grows := func(seconds int) {
+		for range seconds {
+			text += says("s-a", fmt.Sprint("a", len(text)), "more")
+			c.writes("s-a", text)
+			c.run(time.Second)
+		}
+	}
+	c.answers(c.keeps("d-a", "m1", "heron"), store.SentTaken)
+	c.run(2 * time.Second)
+	first := c.now().Add(-2 * time.Second)
+	if got := reads(first); len(got) != 1 {
+		t.Fatalf("the first reads came after %v, want one", got)
+	}
+	began := first.Add(reads(first)[0])
+	grows(21)
+	got := reads(began)
+	if len(got) != 5 {
+		t.Errorf("in 21 seconds the reads came after %v, want one every 5 seconds", got)
+	}
+	for i := 1; i < len(got); i++ {
+		if gap := got[i] - got[i-1]; gap < seekGap || gap > seekGap+Tick {
+			t.Errorf("a read came %s after the last, want 5 seconds", gap)
+		}
+	}
+
+	// A read that takes 3 seconds has the next one wait 5 more.
+	release := c.holds("talk d-a")
+	held := c.now()
+	for len(reads(held)) == 0 {
+		grows(1)
+	}
+	grows(3)
+	release()
+	ended := c.now()
+	grows(8)
+	if got := reads(ended); len(got) != 1 || got[0] < seekGap || got[0] > seekGap+2*Tick {
+		t.Errorf("after a slow read ended, the reads came after %v, want one after 5 seconds", got)
+	}
+
+	c.open("d-a")
+	c.run(time.Second)
+	opened := c.now()
+	grows(10)
+	if got := reads(opened); len(got) != 10 {
+		t.Errorf("open in a window, 10 changes were read after %v, want each", got)
+	}
+	c.wantSent("at the end", "d-a", "m1 taken")
+}
+
+// A change in the 5 seconds after a read is read once they're over, though the
+// record doesn't change again.
+func TestAChangeBetweenTwoReadsIsReadLater(t *testing.T) {
+	c, text := opened(t, false)
+	c.answers(c.keeps("d-a", "m1", "heron"), store.SentTaken)
+	c.run(2 * time.Second)
+	c.wantReads("at first", "talk d-a", 1)
+	c.writes("s-a", text+c.prompts("s-a", "p2", "heron", 0))
+	c.run(2 * time.Second)
+	c.wantReads("inside 5 seconds", "talk d-a", 1)
+	c.wantSent("inside 5 seconds", "d-a", "m1 taken")
+	c.run(3 * time.Second)
+	c.wantReads("after 5 seconds", "talk d-a", 2)
+	c.wantNoTalk("after 5 seconds", "d-a")
+}
+
+// A window that opens the session in the 5 seconds after a read has it read at
+// once, with what changed since.
+func TestOpeningASessionDoesNotWaitForTheNextRead(t *testing.T) {
+	for _, changes := range []bool{true, false} {
+		t.Run(fmt.Sprintf("changed %v", changes), func(t *testing.T) {
+			c, text := opened(t, false)
+			c.answers(c.keeps("d-a", "m1", "heron"), store.SentTaken)
+			c.run(time.Second)
+			c.wantReads("at first", "talk d-a", 1)
+			want, sent := []string{"go on"}, "m1 taken"
+			if changes {
+				c.writes("s-a", text+c.prompts("s-a", "p2", "heron", 0))
+				c.run(time.Second) // The look finds it, and the read is put off.
+				c.wantReads("before the window", "talk d-a", 1)
+				want, sent = []string{"go on", "heron"}, "p2=m1"
+			}
+			c.open("d-a")
+			c.run(2 * Tick)
+			c.wantReads("opened", "talk d-a", 2)
+			c.wantTexts("opened", "d-a", want...)
+			c.wantSent("opened", "d-a", sent)
+			c.run(10 * time.Second)
+			c.wantReads("later", "talk d-a", 2)
+		})
+	}
 }
 
 // The message stays while windows come and go, and so does the look for it.

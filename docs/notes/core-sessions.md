@@ -404,7 +404,10 @@ an id is answered the same and isn't kept.
   that no message matches are taken for one after 5 seconds, unless another
   message is on its way, since the prompt may be that one.
 - A session no window has open is looked at once a second while niwa has a message
-  the record doesn't hold, or may have, for an hour at most. Its entry has the
+  the record doesn't hold, or may have, for an hour at most. Its record is read at
+  most once every 5 seconds then, from the end of the last read (`seekGap`), since a
+  long one that grows costs much to read. A change in between is read once they're
+  over. A window that opens the session has it read at once. Its entry has the
   status `reading` and the messages alone. Nothing is looked at with no message
   under way.
 - A message niwa took goes after an hour. A refused one and one bunki can't tell

@@ -152,7 +152,8 @@ looks at each one's record four times a second and reads it when it changed, and
 reads the last message of each session that's done. It follows 32 conversations
 at most, over all windows; one opened beyond those is read once another is closed.
 Without a window, it looks once a second at the record of a session that was sent a
-message under an id, until the record holds it.
+message under an id, until the record holds it, and reads one that changed every 5
+seconds at most. Once a window opens the session, its record is read at once.
 
 A page asks for both by opening a feed, one answer that goes on for as long as the
 page is open and tells it of each change. bunki-core stops following what a window

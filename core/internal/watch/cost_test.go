@@ -244,8 +244,12 @@ func BenchmarkIdleTick(b *testing.B) {
 //	go test -run '^$' -bench '^BenchmarkSends$' -benchtime 1x ./core/internal/watch
 func BenchmarkSends(b *testing.B) {
 	const span = 5 * time.Minute
-	for _, sends := range []bool{false, true} {
-		b.Run(fmt.Sprintf("messages=%v", sends), func(b *testing.B) {
+	for _, row := range []struct {
+		name  string
+		lines int // of about 1 KB, in each record before the ticks
+		sends bool
+	}{{"no message, long records", 1000, false}, {"a message, long records", 1000, true}, {"a message, short records", 50, true}} {
+		b.Run(row.name, func(b *testing.B) {
 			var spent time.Duration
 			var reads atomic.Int64
 			for range b.N {
@@ -262,20 +266,18 @@ func BenchmarkSends(b *testing.B) {
 				for range settled {
 					tick()
 				}
-				// Each record is about 1 MB long, as one of a session that has
-				// worked for some hours.
 				line := strings.Repeat("All of it is tidy now. ", 40)
 				var records []string
 				listed, _ := l.Tasks(b.Context())
 				for _, t := range listed {
 					path := transcript.RecordPath(l.HarnessHome, t.Session.InstancePath, t.Session.SessionID)
 					var text strings.Builder
-					for i := range 1000 {
+					for i := range row.lines {
 						text.WriteString(says(t.Session.SessionID, fmt.Sprintf("a%d", i), line))
 					}
 					adds(b, path, text.String())
 					records = append(records, path)
-					if !sends {
+					if !row.sends {
 						continue
 					}
 					m, _ := l.ClaimSend(t.Entry.ID, "m1")
@@ -298,7 +300,7 @@ func BenchmarkSends(b *testing.B) {
 				}
 				for _, t := range listed {
 					v, ok := l.cfg.Store.Get(store.TalkKey(t.Entry.ID))
-					if ok != sends || ok && len(v.(store.Talk).Sent) != 1 {
+					if ok != row.sends || ok && len(v.(store.Talk).Sent) != 1 {
 						b.Fatalf("%s keeps %+v at the end", t.Entry.ID, v)
 					}
 				}

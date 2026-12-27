@@ -154,6 +154,10 @@ type talk struct {
 	failed bool
 	sound  bool
 
+	// readAt is when the last read came back or was given up on, whether or not
+	// it stands.
+	readAt time.Time
+
 	// value is what the entry says of the record, nil while that's nothing.
 	value *store.Talk
 
@@ -390,7 +394,7 @@ func (l *Loop) lookTalks(now time.Time, slow bool) {
 	}
 	for _, t := range l.talks.by {
 		if r := t.reading; r != nil && now.Sub(r.at) >= limit {
-			t.reading, t.of, t.failed, t.ended = nil, r.of, true, now
+			t.reading, t.of, t.failed, t.ended, t.readAt = nil, r.of, true, now, now
 			<-l.Talks.Slots
 		}
 		open := t.shown()
@@ -562,9 +566,14 @@ func (l *Loop) asks(t *talk) []int64 {
 	return slices.Compact(out)
 }
 
-// due says whether an open conversation should be read. The Loop's lock is held.
+// due says whether a conversation should be read. One no window shows, which is
+// read for its messages alone, waits seekGap after its last read, and is due for the
+// same reason then. The Loop's lock is held.
 func (l *Loop) due(t *talk, now time.Time) bool {
 	if !t.read() || !t.looked || t.reading != nil || t.out >= maxStuck {
+		return false
+	}
+	if rested := now.Sub(t.readAt); !t.shown() && rested < seekGap && rested >= -jump {
 		return false
 	}
 	if t.want || !same(t.of.info, t.found) || t.of.lines != t.lines {
@@ -698,7 +707,7 @@ func (l *Loop) readTalk(ctx context.Context, t *talk, r *talkRead) {
 	defer l.mu.Unlock()
 	t.out--
 	if t.reading == r {
-		t.reading = nil
+		t.reading, t.readAt = nil, l.now()
 		<-l.Talks.Slots
 	}
 	l.tookTalk(t, r, doc, after)

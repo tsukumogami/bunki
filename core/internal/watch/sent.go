@@ -29,6 +29,11 @@ const (
 	// rewordedAfter is how long a prompt no message matches stands beside the
 	// only message niwa took before the two are taken for one.
 	rewordedAfter = 5 * time.Second
+
+	// seekGap is the least time between two reads of a record that's read for its
+	// messages alone, from the end of one to the start of the next. A long record
+	// that grows all the time costs too much to read at each look.
+	seekGap = 5 * time.Second
 )
 
 // ErrSentFull is why a message can't be kept.
