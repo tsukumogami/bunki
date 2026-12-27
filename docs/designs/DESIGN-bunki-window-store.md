@@ -699,9 +699,11 @@ its 5 seconds too, so that windows don't race through the names when every load
 fails at once. A window that leaves a worker says goodbye to it and takes
 nothing more from it, also when it speaks later. After the third name the window
 begins with the first again, for as long as it's open. A window that opens looks
-the same way. So all windows arrive at the first name that answers, with nothing
+the same way. So each window takes the first name that answers it, with nothing
 kept anywhere to agree on, and a worker that hangs is passed by about 17 seconds
-after its last word.
+after its last word. A worker can answer one window and not another, so the
+windows can end up on two workers, and stay so for as long as both have windows.
+There are never more than three feeds.
 
 A worker that hangs may keep its connection, and one that was only slow goes on
 beside the next. Three names mean at most three connections for feeds, so three
