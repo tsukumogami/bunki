@@ -67,9 +67,9 @@ type Koto struct {
 	// lock. Without it every content is unreadable.
 	Content func(identity string) (content pagedata.NeedContent, held bool)
 
-	// Steps does the same for the workflow steps in a folder. It's false when no
-	// slot is free, and told isn't called then. It's called without the Loop's
-	// lock. Without it, no steps are read.
+	// Steps does what Needs does, for the workflow steps in a folder. It's false
+	// when no slot is free, and told isn't called then. It's called without the
+	// Loop's lock. Without it, no steps are read.
 	Steps func(life context.Context, dir kotorun.Dir, told func(Read[steps.Answer])) bool
 }
 
