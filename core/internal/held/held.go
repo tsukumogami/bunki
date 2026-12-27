@@ -720,6 +720,10 @@ func (s *Store) finish(id string, a niwarun.Answer) error {
 // answer clears LockedSince, and so does a spell without attempts longer than
 // LockedGap, as when the session waits on a person: niwa refused nothing then,
 // and the lock met after it can be another command's.
+//
+// Each of the two clears the other's time on purpose, so answers that take turns
+// between busy and concurrency have no limit together: the message waits, shown
+// as held, and can be taken back.
 func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 	unlock := s.lock(id)
 	defer unlock()

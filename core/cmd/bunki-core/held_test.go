@@ -450,7 +450,7 @@ func TestHeldMessageAfterAnInterrupt(t *testing.T) {
 	s, _ := startIn(t, l, l.NiwaDir, data)
 	cred := s.exchange(t)
 	id := s.taskID(t, cred)
-	// tries are the retasks that carried text, in the order they ran.
+	// tries counts the retasks that have carried text so far.
 	tries := func(text string) (n int) {
 		for _, c := range retasks(t, l) {
 			if c.Args[len(c.Args)-1] == text {

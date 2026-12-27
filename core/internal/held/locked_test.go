@@ -108,7 +108,7 @@ func TestNeitherClockRunsOnFromTheOther(t *testing.T) {
 		run(dl, c, 50*time.Second)
 		r.answer = lockedAnswer
 		run(dl, c, LockedLimit-10*time.Second)
-		waits(t, s, "a whole busy minute and most of the other limit later")
+		waits(t, s, "50 seconds of busy and most of the other limit later")
 		run(dl, c, 20*time.Second)
 		returned(t, s, "past concurrency's own limit", "concurrency", lockedDetail)
 	})
@@ -137,7 +137,13 @@ func TestNeitherClockRunsOnFromTheOther(t *testing.T) {
 		r.answer = lockedAnswer
 		run(dl, c, LockedLimit-10*time.Second)
 		r.answer, *mark = busyAnswer, pagedata.MarkWorking
-		run(dl, c, 15*time.Second)
+		// Long enough for one busy attempt, and too short for LockedGap to
+		// start the time again by itself.
+		n := r.count()
+		run(dl, c, Retry+time.Second)
+		if r.count() == n {
+			t.Fatal("niwa never answered busy in between")
+		}
 		r.answer, *mark = lockedAnswer, pagedata.MarkYourTurn
 		run(dl, c, LockedLimit-10*time.Second)
 		waits(t, s, "short of a second limit")
@@ -207,9 +213,8 @@ func TestSlowConcurrencyRefusalsStillReachTheLimit(t *testing.T) {
 	returned(t, s, "past the limit", "concurrency", lockedDetail)
 }
 
-// A restart of bunki-core doesn't start the time again.
-// That holds for a short stop: over a longer one niwa refused nothing, and the
-// time starts again.
+// A restart of bunki-core doesn't start the time again when the stop is short.
+// Over a longer one niwa refused nothing, and the time starts again.
 func TestTheConcurrencyLimitSurvivesARestart(t *testing.T) {
 	d, _ := openDir(t)
 	c := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
@@ -268,7 +273,7 @@ func TestAMessageWaitingOnALockIsAddedToAndTakenBack(t *testing.T) {
 // An answer that comes late changes nothing once the message it's for is no
 // longer the one being sent.
 func TestALateConcurrencyAnswerPutsNothingBack(t *testing.T) {
-	dl, s, c, r, _ := busyLoop(t)
+	dl, s, _, r, _ := busyLoop(t)
 	r.answer, r.release = lockedAnswer, make(chan struct{})
 	dl.tick(context.Background())
 	if got := s.All()["d1"]; got.State != pagedata.HeldSending {
@@ -280,7 +285,6 @@ func TestALateConcurrencyAnswerPutsNothingBack(t *testing.T) {
 	}
 	close(r.release)
 	dl.wg.Wait()
-	c.add(time.Second)
 	if got := s.All()["d1"]; got.State != pagedata.HeldDelivered || got.LockedSince != "" {
 		t.Fatalf("after the late answer the message is %+v, want it delivered still", got)
 	}

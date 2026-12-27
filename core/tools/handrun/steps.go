@@ -685,8 +685,8 @@ func (h *hand) letRun(ctx context.Context, card *pagedata.Card, n int) fault {
 
 // hold leaves a message for the end of the turn that runs the first command,
 // and restarts bunki-core while it's held. Any failure of it ends the run: the
-// message may still be waiting, since bunki gives one up only after a minute of
-// busy answers, and nothing more may be sent while it is.
+// message may still be waiting, since bunki goes on trying one that niwa refuses
+// as busy or with concurrency, and nothing more may be sent while it does.
 func (h *hand) hold(ctx context.Context) (failed fault) {
 	defer func() {
 		// Steps cut short have ended the run already, in words of their own.
@@ -702,7 +702,7 @@ func (h *hand) hold(ctx context.Context) (failed fault) {
 		return f
 	}
 	// bunki-core tries a held message now and then, and shows it as being sent
-	// until niwa answers that the session is busy.
+	// until niwa refuses it for now, as it does while the session is busy.
 	if f := h.until(ctx, h.lim.reply/4, "the message wasn't still held after the restart", func() (bool, fault) {
 		e, err := h.entry(ctx)
 		if err == nil && e != nil && e.Held != nil && e.Held.State == pagedata.HeldWaiting && e.Held.Text == text && !h.has("ended", 1) {
