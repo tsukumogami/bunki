@@ -44,7 +44,7 @@ func newMarking(t *testing.T, sessions ...string) *marking {
 	folder(t, filepath.Join(c.HarnessHome, "sessions"))
 	src := transcript.Source{Home: c.HarnessHome}
 	c.Status = &Status{
-		Mark: marks.New(src).MarkRecords, LastLine: src.LastTurnLine, DialogTags: src.DialogTags,
+		Mark: marks.New(src).MarkRecords, LastLine: src.LastTurnLine, DialogTags: src.DialogTags, LastPrompt: src.LastPrompt,
 		Own: func([]tasks.Task, []marks.Mark) Own {
 			c.mu.Lock()
 			defer c.mu.Unlock()
