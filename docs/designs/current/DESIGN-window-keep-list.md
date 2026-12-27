@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Planned
+status: Current
 problem: |
   What a person can do in bunki's window is spread over page code, bunki-core
   and some 780 page and app tests, and nothing ties a test to what a person
@@ -33,7 +33,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Planned
+Current
 
 ## Context and Problem Statement
 
