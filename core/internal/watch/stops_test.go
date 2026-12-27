@@ -623,6 +623,42 @@ func TestAStopGoesByARecentListing(t *testing.T) {
 		})
 	}
 
+	t.Run("a session niwa gives no mode for", func(t *testing.T) {
+		// Its mode doesn't turn on niwa's facts, so neither the turn's start, nor the
+		// question's end, nor the stop needs a newer listing.
+		c := newHeldStops(t)
+		m := c.marks()
+		delete(c.koto.wait, "s-a")
+		c.goes(3 * time.Second)
+		c.stop(0)
+		c.ended()
+		c.goes(5 * time.Second)
+		lists, _ := m.niwa.counts("/ws")
+		want := func(when string) {
+			t.Helper()
+			if n, _ := m.niwa.counts("/ws"); n != lists {
+				t.Errorf("%s, %d listings ran, want none", when, n-lists)
+			}
+		}
+		prompt := promptAt(m.now())
+		m.writes("s-a", prompt)
+		m.says(1, "s-a", busyRecord)
+		c.goes(5 * time.Second)
+		want("after the turn began")
+		m.says(1, "s-a", questionRecord)
+		c.goes(5 * time.Second)
+		m.says(1, "s-a", busyRecord)
+		c.goes(5 * time.Second)
+		want("after the question")
+		c.stop(0)
+		m.writes("s-a", prompt+turnEnd("s-a"))
+		c.goes(10 * time.Second)
+		want("after the stop")
+		if len(c.seen) != 1 || c.a().Mark != pagedata.MarkYourTurn || c.a().ModeAnswer == nil {
+			t.Errorf("the stop came as %+v", c.seen)
+		}
+	})
+
 	t.Run("begun before it left a question", func(t *testing.T) {
 		// Its window comes only after the question, so that nothing set one off.
 		c := newHeldStops(t)
