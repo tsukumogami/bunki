@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -8,7 +9,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -33,9 +33,6 @@ func TestTrialSlowPage(t *testing.T) {
 	}
 	limit, watched, tries := time.Duration(number("TRIAL_LIMIT"))*time.Second, number("TRIAL_SECONDS"), number("TRIAL_TRIES")
 
-	var all sync.WaitGroup
-	defer all.Wait()
-	slots := make(chan struct{}, 2)
 	look := func(how string, long, try int) {
 		f := newFeeding(t, testServer(nil, &source{}, &longTalk{}, nil), func(f *feeding) {
 			f.srv.feeds.stall = limit
@@ -55,13 +52,16 @@ func TestTrialSlowPage(t *testing.T) {
 		})
 		f.commits(nil, store.ListKey)
 		f.commits(map[store.Key]store.Value{"talk/x": big("a")})
-		dir := t.TempDir()
-		all.Go(func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
+		dir, home := t.TempDir(), t.TempDir()
+		func() {
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
 			said := make(chan string, 1)
 			go func() {
-				out, err := exec.Command(electron, script, dir, f.origin, fmt.Sprint(long), how, fmt.Sprint(watched)).CombinedOutput()
+				cmd := exec.CommandContext(ctx, electron, script, dir, f.origin, fmt.Sprint(long), how, fmt.Sprint(watched))
+				cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+home, "XDG_CACHE_HOME="+home, "XDG_RUNTIME_DIR="+home, "ELECTRON_ENABLE_LOGGING=1")
+				cmd.WaitDelay = 5 * time.Second
+				out, err := cmd.CombinedOutput()
 				if page := regexp.MustCompile("PAGE.*").Find(out); page != nil {
 					said <- string(page)
 				} else {
@@ -70,8 +70,8 @@ func TestTrialSlowPage(t *testing.T) {
 			}()
 			for end := time.Now().Add(60 * time.Second); f.open() == 0; time.Sleep(10 * time.Millisecond) {
 				if time.Now().After(end) {
-					t.Errorf("%s, %d long answers, try %d: no feed opened", how, long, try)
-					return
+					stop()
+					t.Fatalf("%s, %d long answers, try %d: no feed opened; %s", how, long, try, <-said)
 				}
 			}
 			began, buffers := time.Now(), ""
@@ -88,14 +88,14 @@ func TestTrialSlowPage(t *testing.T) {
 			if how == "fast" && !kept || how == "stops" && kept {
 				t.Errorf("the control %q, with %d long answers: kept %v", how, long, kept)
 			}
-		})
+		}()
 	}
 	for _, long := range []int{0, 3} {
+		look("fast", long, 0)
+		look("stops", long, 0)
 		for try := range tries {
 			look("busy", long, try)
 			look("waits", long, try)
 		}
-		look("fast", long, 0)
-		look("stops", long, 0)
 	}
 }
