@@ -34,7 +34,7 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 | [core-guards.md](docs/notes/core-guards.md) | anything bunki-core writes, dials, imports or runs, an API route, `core/internal/api`, `guard`, `appdata`, `appenv`, `fsread`, `child`, `wstrust`, `presence`, `readonlycheck`, `.golangci.yml` |
 | [core-tests.md](docs/notes/core-tests.md) | a new Go test package, a test that needs a `HOME` or `PATH`, the scripted session, the fake niwa and koto, the sentinel, the strace allow-list, the timed tests, the hand run (`core/tools/handrun`) |
 | [ui-look.md](docs/notes/ui-look.md) | the page's styles, tokens, contrast, fonts, Markdown reader and mark drawings |
-| [ui-views.md](docs/notes/ui-views.md) | the rail, the band, the home view, the conversation, the new-session form, which of niwa's start warnings show, how a permission card keeps its place and drops stray clicks |
+| [ui-views.md](docs/notes/ui-views.md) | the rail, the band, the home view, the conversation, the new-session form, which of niwa's start warnings show, the question card, how a card keeps its place and drops stray clicks |
 | [desktop-start.md](docs/notes/desktop-start.md) | the toolkit, setup and GitHub checks, how the app starts bunki-core, the tool-check and core-stopped pages |
 | [desktop-windows.md](docs/notes/desktop-windows.md) | the app's windows, the workspace chooser, navigation, preload, notifications, quitting, fuses, and how bunki-core itself shuts down |
 | [desktop-installed-test.md](docs/notes/desktop-installed-test.md) | `npm run test:installed`, or what it checks |
@@ -65,6 +65,14 @@ that takes the behaviour away, whose description says why.
 
 The CI job `skeleton` lists the required files; add a file to its list when it
 becomes required too.
+
+A prerelease's tag is pushed by hand. `release.yml` holds it to what every
+release passes: the README names that version, every job of `ci.yml` is green on
+the commit, and the hand-run record is current. A tag runs the `release.yml` of
+its own commit, so one on an older commit, or on a branch cut before these checks,
+isn't held to them all: commits up to v0.9.9 check none of the three, and those from
+v0.10.0 to v0.14.0 only the README. Where they are there, a tag on any branch but main
+is refused, a maintenance branch included, since only `ci.yml`'s runs for main count.
 
 ## Conventions
 
@@ -160,6 +168,7 @@ if grep -q 'bunki-launcher' <<<"$listing"; then echo "the deb holds bunki-launch
 scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.tar.gz" "$(git rev-parse HEAD)"
 (cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh packaging/tsuku/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher)
 (cd .. && packaging/test-deb-version.sh)
+(cd .. && packaging/repeat-on-outage_test.sh)
 (cd .. && BUNKI_TEST_APT=real packaging/apt/test-repo.sh "desktop/release/bunki_${DEB_VERSION}_amd64.deb")
 (cd .. && packaging/homebrew/test-update-cask.sh)
 (cd .. && packaging/homebrew/test-publish-cask.sh)
@@ -198,6 +207,7 @@ scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.zi
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
+(cd .. && packaging/repeat-on-outage_test.sh)
 (cd .. && packaging/tsuku/test-recipe.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 (cd .. && packaging/homebrew/test-cask-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
@@ -208,7 +218,7 @@ with the tools' real installers. Don't run this one on your own machine: the scr
 outside GitHub Actions, since it runs whatever the tools' main branches hold.
 
 ```bash
-(cd .. && BUNKI_TEST_APT=real packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)" --real-installers)
+(cd .. && BUNKI_TEST_APT=real packaging/repeat-on-outage.sh packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)" --real-installers)
 ```
 
 Afterwards `node_modules/electron/dist` is gone; `node node_modules/electron/install.js`
