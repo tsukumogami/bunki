@@ -850,7 +850,8 @@ jobs:
           # under pipefail, an early grep exit could turn a match into a
           # SIGPIPE status and read as "not attached". Every hdiutil call
           # goes through hdiutil-retry.sh, which tries again while the image
-          # is busy and says which command failed for good and why.
+          # is busy and says which command failed for good and why. -ov lets
+          # a second try of the conversion replace what a busy one left.
           scripts/hdiutil-retry.sh convert "release/${{ steps.build.outputs.arm64_dmg }}" -format UDRW -ov -o "$work/broken.dmg" > /dev/null
           scripts/hdiutil-retry.sh attach -readwrite -nobrowse -noautoopen -mountpoint "$work/mnt" "$work/broken.dmg" > /dev/null
           info=$(scripts/hdiutil-retry.sh info)
@@ -862,7 +863,8 @@ jobs:
           # The image has only a few MB free and the Intel bunki-core is the
           # larger one. Dropping Chromium's software graphics library, which
           # none of the three faults depends on, keeps room for it when the
-          # sizes change.
+          # sizes change. If the library moves, -f lets the step go on, and
+          # the copy says so if it then finds no room.
           resources="$work/mnt/bunki.app/Contents/Resources"
           rm -f "$work/mnt/bunki.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libvk_swiftshader.dylib"
           if ! cp build/core/darwin-x64/bunki-core "$resources/bunki-core" ||
@@ -871,6 +873,8 @@ jobs:
             df -h "$work/mnt"
             exit 1
           fi
+          # As in check-dmg.sh, a detach that fails for good is forced, so
+          # the log can show a failed detach in a step that passes.
           scripts/hdiutil-retry.sh detach "$work/mnt" > /dev/null || scripts/hdiutil-retry.sh detach -force "$work/mnt" > /dev/null
           info=$(scripts/hdiutil-retry.sh info)
           if grep -qF /broken.dmg <<<"$info"; then

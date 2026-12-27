@@ -4,8 +4,7 @@
 # on Linux with no disk image. Each stand-in logs its call and exits with the
 # next code queued for it (one code per line in <state>/<subcommand>.codes,
 # or df.codes), or 0 once the queue is empty. Exit 16 is what hdiutil returns
-# for a busy image. A failing stand-in hdiutil says why on stderr. With
-# -quiet among its arguments it prints nothing, as the real one does.
+# for a busy image. A failing stand-in says why on stderr.
 #
 # Usage: check-dmg_test.sh
 set -euo pipefail
@@ -26,9 +25,6 @@ if [ -s "$queue" ]; then
   tail -n +2 "$queue" > "$queue.next"
   mv "$queue.next" "$queue"
 fi
-case " $* " in
-  *" -quiet "*) exit "$code" ;;
-esac
 if [ "$code" -ne 0 ]; then
   echo "hdiutil: $sub failed - stand-in reason" >&2
 elif [ "$sub" = info ]; then
@@ -42,11 +38,19 @@ cat > "$work/bin/df" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 echo "df $*" >> "$FAKE_HDIUTIL_STATE/calls"
-if [ -s "$FAKE_HDIUTIL_STATE/df.codes" ]; then
-  echo "df: stand-in reason" >&2
-  exit "$(head -n 1 "$FAKE_HDIUTIL_STATE/df.codes")"
+queue="$FAKE_HDIUTIL_STATE/df.codes"
+code=0
+if [ -s "$queue" ]; then
+  code=$(head -n 1 "$queue")
+  tail -n +2 "$queue" > "$queue.next"
+  mv "$queue.next" "$queue"
 fi
-echo "stand-in df"
+if [ "$code" -ne 0 ]; then
+  echo "df: stand-in reason" >&2
+else
+  echo "stand-in df"
+fi
+exit "$code"
 EOF
 chmod +x "$work/bin/hdiutil" "$work/bin/df"
 export PATH="$work/bin:$PATH"
@@ -251,10 +255,21 @@ if [ "$code" -ne 2 ] || [ "$(calls)" -ne 0 ]; then
   cat "$work/err" >&2
 fi
 
-# So no script and no workflow may pass it: on a Mac the refusal would only
-# show there.
+# A caller that passes -quiet would only fail in the macOS job, so this looks
+# for one here, line by line, in check-dmg.sh and the workflows, the only
+# places that call hdiutil-retry.sh.
 if grep -nE 'hdiutil(-retry\.sh"?)? [a-z]+ .*-quiet' "$scripts"/check-dmg.sh "$scripts"/../../.github/workflows/*.yml >&2; then
   fail "a command above passes hdiutil -quiet, which leaves hdiutil's own message out of the log"
+fi
+
+# With no bound set, a busy image gets five tries.
+reset default-bound
+queue detach 16 16 16 16 16 16
+code=0
+"$scripts/hdiutil-retry.sh" detach /some/mount 2> "$work/err" || code=$?
+if [ "$code" -ne 16 ] || [ "$(calls detach)" -ne 5 ]; then
+  fail "a detach that stayed busy exited $code after $(calls detach) tries, not 16 after 5"
+  cat "$work/err" >&2
 fi
 
 # A malformed bound is refused rather than read as no tries.

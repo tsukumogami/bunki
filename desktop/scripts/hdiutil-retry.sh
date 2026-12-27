@@ -15,7 +15,8 @@
 #
 # -quiet is refused: it closes hdiutil's stderr, and with it the only place
 # hdiutil says why it failed. To drop its normal output, send stdout to
-# /dev/null.
+# /dev/null. That refusal, a missing argument and a malformed bound exit 2
+# before hdiutil runs.
 #
 # Usage: hdiutil-retry.sh <hdiutil arguments>
 set -euo pipefail
