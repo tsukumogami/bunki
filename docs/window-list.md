@@ -602,7 +602,7 @@ send it. The session gets exactly that text, and the window says it was sent.
 
 Leave a message for a session that's working, or waiting on a person, to get when its turn ends, or
 take it back before then; when bunki fails to take back a message it still holds, the window says
-so. A second message left before the first has gone is added to it, and one sent at once to a
+so. A second message left while the first still waits is added to it, and one sent at once to a
 session that turns out to be busy is held too. An earlier one bunki handed back is kept as well,
 also across a restart, and shows first. A message held for a session no longer listed shows under
 the session list, where it can be cleared once it was sent.
@@ -691,10 +691,10 @@ then, and while a message is on its way its text can't be sent a second time.
 
 Remove a session from the window after confirming it, or change your mind and keep it; a double
 click on either choice does no more than one click. When the removal is refused, the window says why
-and the session stays; when bunki can't tell whether it went, the session's own view says that.
-Known fault: niwa 0.59.1 and later refuse a removal that comes from the opened app, and nothing is
-deleted (tsukumogami/niwa#1947). No test here shows the real niwa removing a session; the `removal`
-line of `docs/window-hand-run.md` says how that went at the last hand run.
+and the session stays; when bunki can't tell whether it went, the session's view says that if it's
+still open. Known fault: niwa 0.59.1 and later refuse a removal that comes from the opened app, and
+nothing is deleted (tsukumogami/niwa#1947). No test here shows the real niwa removing a session; the
+`removal` line of `docs/window-hand-run.md` says how that went at the last hand run.
 
 - test: `core/internal/api/remove_test.go` "TestRemoveAnswers" 7a41b81ce075
 - test: `ui/test/remove.test.tsx` "a listed ${mark} session's header offers Remove session, and the confirmation names it" c90bdb96b735
@@ -898,10 +898,10 @@ window.
 Make a workspace to start sessions in from a name, a folder and the repositories to clone, seeing
 how far it has got or, when it can't be made, why, with what was typed kept; or go back without
 making one. The window also says when the request never reached niwa, and when an answer couldn't be
-read, so that the workspace may be there, or partly made. In the window that started it, or one
-opened meanwhile, the new-session view shows nothing but how far it has got until it ends. Choose
-whether bunki has Claude Code trust the folders niwa makes there, so sessions can start, and, with
-shirabe installed, whether it turns on shirabe's skills there.
+read, so that the workspace may be there, or partly made. In the window whose start of it went
+through, or one opened meanwhile, the new-session view shows nothing but how far it has got until it
+ends. Choose whether bunki has Claude Code trust the folders niwa makes there, so sessions can
+start, and, with shirabe installed, whether it turns on shirabe's skills there.
 
 - test: `ui/test/make.test.tsx` "page: Make a workspace shows the form, Make posts once, and a refusal comes back to the form with the fields kept" 47974b8a37b3
 - test: `ui/test/makeform.test.tsx` "page: Make with fields at fault shows each sentence by its field and sends nothing" 5a582140e4bc
