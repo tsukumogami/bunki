@@ -114,7 +114,10 @@ Code's status records. With no change it doesn't ask by itself, but while a page
 is open it asks each time the page refreshes its list, every 5 seconds. When niwa
 fails to list the sessions, it's asked again 5 seconds later, and while a
 workspace can't be read, a workspace you named isn't there, the look at niwa's own
-configuration doesn't come back, or niwa's answer isn't a list, once a minute.
+configuration doesn't come back, or niwa's answer isn't a list, once a minute. When
+niwa fails to say which session started which, it's asked again after a minute, or
+sooner when that changes. It's asked for both again when your computer's clock jumps,
+as after a sleep.
 
 The same look tells it which sessions are working, waiting on you or done, also
 with no page open. A permission request you answered in the session's own terminal
@@ -123,11 +126,24 @@ is let go about 6 to 9 seconds after that, or a little sooner with a page open.
 bunki-core can also ask koto about a stopped session only when something says the
 answer may have changed: koto wrote one of its files on it, the session or one it
 waits for did something, a time it waits for came, a window came to show its
-workspace, you opened it, or bunki's own mark that you're there ran out. A question
+workspace, you opened it with an answer over a minute old, or bunki's own mark that
+you're there ran out. A question
 koto couldn't answer is asked again after 5, 10, 30 and 60 seconds, then every 5
 minutes until koto answers. For koto's files it looks at when they were last
-written, and opens none of them.
-Nothing turns this on yet: koto is asked when the page asks.
+written, and opens none of them. While a window shows a workspace it also asks koto
+about every 5 seconds for the questions that wait on you there, and for the
+workflow step of the session that's open.
+
+bunki-core can also follow the conversations that are open in a window. It then
+looks at each one's record four times a second and reads it when it changed, and
+reads the last message of each session that's done. It follows 32 conversations
+at most, over all windows; one opened beyond those is read once another is closed.
+
+A page asks for both by opening a feed, one answer that goes on for as long as the
+page is open and tells it of each change. bunki-core stops following what a window
+showed about 30 seconds after the window went. bunki's own page opens no feed yet:
+it still asks for each thing by the clock, so for now koto is asked when the page
+asks, and none of those records is looked at or read for a window.
 
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block

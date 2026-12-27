@@ -1,10 +1,17 @@
 // Package watch notices what changes about the sessions niwa lists and puts it
-// in the store. One Loop looks at files once a second and runs niwa when it's
-// asked to, on a sign that it could answer differently, or to try again what
-// couldn't be read. While nothing changes it runs none. It runs koto for what
-// the stopped sessions some window shows wait for, and for their modes: on a
-// sign, and by the clock to try a failed read again and to read a mode once as a
-// lease of bunki's ends (koto.go).
+// in the store. One Loop looks at files once a second, the records of open
+// conversations four times a second, and runs niwa when it's asked to, on a sign
+// that it could answer differently, or to try again what couldn't be read. While
+// nothing changes it runs no niwa. It runs koto for what the stopped sessions some
+// window shows wait for, and for their modes: on a sign, and by the clock to try a
+// failed read again and to read a mode once as a lease of bunki's ends (koto.go).
+// While a window shows a workspace it asks for the needs of the trees there every
+// five to seven seconds (needs.go), and has koto read what those who raised one
+// wait for as it does for a stopped session (raisers.go). While one has a session
+// open it asks for that session's workflow steps every five seconds (steps.go).
+// It reads the conversations some window has open and the closing messages of the
+// stopped sessions one shows (talk.go). What windows show it's told feed by feed
+// (open.go).
 //
 // The Loop also answers bunki-core's own lookups of a session. ForAct and
 // BySession find one the last listing had at once, so a niwa that hangs doesn't
@@ -14,8 +21,10 @@
 // The Loop's lock is held for as long as it takes to compare and commit what's
 // in memory, never while a file is looked at, niwa or koto runs or a session is
 // marked.
-// Only the store's lock and the run counter's are taken under it, and neither
-// takes another.
+// Only three locks are taken under it, and none of them takes another: the
+// store's, the run counter's and that of the reads shared with the page's routes,
+// which is taken to ask for a read of needs or steps and to take an ask back.
+// Those reads tell the Loop of an answer with their own lock free.
 package watch
 
 import (
@@ -27,6 +36,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
+	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -35,7 +45,8 @@ import (
 // The Loop's times.
 const (
 	// Tick is how often the Loop compares what it knows, the last make
-	// included. It looks at files every lookEvery ticks.
+	// included, and looks at the records of open conversations. It looks at
+	// all other files every lookEvery ticks.
 	Tick      = 250 * time.Millisecond
 	lookEvery = 4
 
@@ -68,10 +79,10 @@ const (
 // run follows. koto's reads go by it too, for a log that moves all the time.
 const maxThrown = 2
 
-// maxStuck is how many listings, or lineage reads of one workspace, may be under
-// way with the Loop no longer waiting for them. Past it no other of that kind is
-// run, so a volume that doesn't answer for a night can't use up the machine's
-// processes, a retry at a time.
+// maxStuck is how many listings, lineage reads of one workspace, or reads of one
+// session's record may be under way with the Loop no longer waiting for them.
+// Past it no other of that kind is run, so a volume that doesn't answer for a
+// night can't use up the machine's processes and threads, a retry at a time.
 const maxStuck = 4
 
 // Config is what a Loop is made from.
@@ -106,20 +117,29 @@ type Loop struct {
 	// set before Run.
 	Status *Status
 
+	// Talks is how the Loop reads conversations, nil for one that doesn't.
+	// It's set before Run and SetFeed.
+	Talks *Talks
+
 	// Only tests set these, before a read they bear on. LineageLimit is how
 	// long a lineage read may take, the constant of that name unless a test
 	// shortens it, and GlanceWait how long a lease renewal waits for a look,
-	// glanceWait unless a test sets it. Joined and LineageJoined are called each
+	// glanceWait unless a test sets it. kotoTimeout is how long a koto run may take,
+	// kotorun.Timeout unless a test sets it. Joined and LineageJoined are called each
 	// time someone joins a read under way.
 	LineageLimit  time.Duration
 	GlanceWait    time.Duration
+	kotoTimeout   time.Duration
 	Joined        func()
 	LineageJoined func()
 
 	cfg  Config
 	look func(path string) (fs.FileInfo, error)
 
-	// life is what niwa and koto run under. reads counts the runs under way.
+	// life is what niwa and koto run under, and conversations are read under.
+	// reads counts the runs of niwa, and koto's for waits and modes, under way.
+	// The reads of needs and steps aren't counted: the page's routes share them,
+	// and whoever made them waits for them (Koto.Needs).
 	life  context.Context
 	reads counter
 
@@ -168,7 +188,9 @@ type Loop struct {
 	ran     map[string]bool
 	doubted map[string]string
 
-	koto kotoState
+	opens opens
+	koto  kotoState
+	talks talks
 
 	// put are the keys the Loop has in the store.
 	put map[store.Key]bool
@@ -179,6 +201,7 @@ func New(cfg Config) *Loop {
 	l := &Loop{
 		LineageLimit: LineageLimit,
 		GlanceWait:   glanceWait,
+		kotoTimeout:  kotorun.Timeout,
 		cfg:          cfg,
 		look:         fsread.Lstat,
 		life:         context.Background(),
@@ -201,19 +224,21 @@ func New(cfg Config) *Loop {
 	return l
 }
 
-// SetLife has every niwa and koto read end when ctx does.
+// SetLife has every niwa and koto read end when ctx does, and tells the reads of
+// conversations to.
 func (l *Loop) SetLife(ctx context.Context) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.life = ctx
 }
 
-// WaitReads waits until no niwa or koto read is under way, true, or ctx ends,
-// false.
+// WaitReads waits until no niwa read, and no koto read of a wait or a mode, is
+// under way, true, or ctx ends, false. It doesn't wait for the reads of needs and
+// steps, which are for whoever made them to end (Koto.Needs).
 func (l *Loop) WaitReads(ctx context.Context) bool { return l.reads.wait(ctx) }
 
 // Run ticks until ctx ends. A look that hangs doesn't hold up its return; the
-// niwa and koto reads it leaves are WaitReads's to wait for.
+// niwa reads it leaves, and koto's of waits and modes, are WaitReads's to wait for.
 func (l *Loop) Run(ctx context.Context) {
 	t := time.NewTicker(Tick)
 	defer t.Stop()
@@ -258,7 +283,9 @@ func (l *Loop) tick() {
 			for _, p := range l.places {
 				p.out = now
 			}
+			l.opensJumped(now)
 			l.kotoJumped(now)
+			l.talksJumped(now)
 		}
 		if made != "" && made != l.made {
 			l.list.overtake()
@@ -283,7 +310,9 @@ func (l *Loop) tick() {
 	if looks {
 		l.lookAll(now)
 	}
+	l.expireOpens(now)
 	l.askKoto(now)
+	l.lookTalks(now, looks)
 }
 
 // runner runs one kind of niwa read, at most one at a time, for whoever asks.
@@ -601,12 +630,13 @@ func (r *runner[T]) get(ctx context.Context, miss bool) *run[T] {
 	}
 }
 
-// counter counts the niwa and koto reads under way. Each runs under the Loop's own
-// context, apart from whoever asked for it, so the server ending cancels it and
-// its program's process group is killed. That kill is sent from os/exec's own
-// goroutine, though, and with no request open to hold the shutdown, bunki-core
-// could exit before it went out and leave niwa running (bunki#59). WaitReads
-// lets the shutdown wait for each read to end, its program killed and reaped.
+// counter counts the niwa reads, and koto's of waits and modes, under way. Each
+// runs under the Loop's own context, apart from whoever asked for it, so the
+// server ending cancels it and its program's process group is killed. That kill
+// is sent from os/exec's own goroutine, though, and with no request open to hold
+// the shutdown, bunki-core could exit before it went out and leave niwa running
+// (bunki#59). WaitReads lets the shutdown wait for each read to end, its program
+// killed and reaped.
 //
 // Unlike a sync.WaitGroup it may be added to while a wait is under way: a read
 // started after the context ended runs no program and ends at once.

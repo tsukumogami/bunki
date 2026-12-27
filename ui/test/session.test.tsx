@@ -217,6 +217,7 @@ test("sendMessage reads refusals, unreadable answers and a refused credential", 
     result: "unreadable",
     sentence: UNREADABLE,
   });
+  assert.equal(UNREADABLE, "bunki couldn't read niwa's answer. Check the session list before trying again.");
   const network: Fetch = async () => {
     throw new TypeError("fetch failed");
   };
