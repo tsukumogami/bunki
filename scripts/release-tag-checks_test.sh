@@ -178,7 +178,8 @@ skipping "a check that lets prereleases by" '.run = "[[ $GITHUB_REF_NAME != *-* 
 unshared() {
   yq -o=json '.' "$1" | checks=$checks jq -r '
     (env.checks | split(" ")) as $checks
-    | (.jobs.release.with | keys - ["version", "tag", "ref", "commit", "dry-run", "required-checks"] | .[]
+    | (select(.env or any(.jobs[]; .env)) | "a variable is set for more than one step"),
+      (.jobs.release.with // {"none, since no job is named release": ""} | keys - ["version", "tag", "ref", "commit", "dry-run", "required-checks"] | .[]
        | "the release job has an input this doesn'"'"'t know: \(.)"),
       (.jobs | to_entries[] | select(.key != "release") | .key as $job
     | (select(.value | has("steps") | not) | "\($job) runs a workflow of its own"),
@@ -218,6 +219,8 @@ drifted() {
 }
 drifted "a check made stricter there alone" '.jobs."window-record".steps[1].env.MAX_DAYS = "3"' \
   "window-record makes a check release.yml isn't shown to make: The window's hand part is current"
+drifted "a check made stricter for its whole job" '.jobs."window-record".env.MAX_DAYS = "3"' \
+  "a variable is set for more than one step"
 drifted "a check asked of the release job" '.jobs.release.with.preflight = "scripts/release-preflight.sh"' \
   "the release job has an input this doesn't know: preflight"
 drifted "a check beside the commit's" '.jobs.commit.steps += [{"name": "More", "run": "test -s NOTICE"}]' \
@@ -242,13 +245,13 @@ faults() {
           | "the version job doesn'"'"'t start from the tagged commit"),
          (.steps[1:][] | select(has("uses")) | "a later step of the version job runs an action, which this can'"'"'t follow"),
          (select((.outputs != {version: "${{ steps.version.outputs.version }}", deb_version: "${{ steps.version.outputs.deb_version }}"})
-                 or ([.steps[] | select(.id == "version" and (.run // "" | contains("version=${TAG#v}")))] | length != 1))
-          | "no one step, with the id version, holds version=${TAG#v}, or the job gives out something else"),
-         (select(has("defaults") or any(.steps[]; has("shell"))) | "a step of the version job runs in a shell of its own"),
+                 or ([.steps[] | select(.id == "version" and (.run // "" | [scan("(?m)^ *version=.*$")] == ["version=${TAG#v}"]))] | length != 1))
+          | "the step with the id version doesn'"'"'t just set version=${TAG#v}, or the job gives out something else"),
+         (select(has("defaults") or any(.steps[]; has("shell"))) | "a step of the version job has a shell or defaults of its own"),
          (.steps[] | select(.run // "" | test("scripts/check-"))
           | select(.run | test("^bash scripts/[a-z-]+\\.sh( \"\\$VERSION\")? \\|\\| \\{\n  echo \"::error::[^\n]*\"\n  exit 1\n\\}\n?$") | not)
           | "a check does more than run its script and refuse: \(.name)")),
-      (select(has("defaults")) | "every step runs in a shell of its own"),
+      (select(has("defaults")) | "every step has a shell or defaults of its own"),
       (select(.permissions != {}) | "a job with no permissions of its own gets some"),
       ($jobs | keys[] | select(. != "version")
        | (select(reaches(.) | not) | "\(.) doesn'"'"'t wait for the version job"),
@@ -295,12 +298,15 @@ planted "a version job with no checkout" 'del(.jobs.version.steps[0])' \
 planted "a check left out for one person" \
   '(.jobs.version.steps[] | select(.name == "CI is green*")).run |= "[ \"$GITHUB_ACTOR\" != me ] || exit 0\n" + .' \
   "a check does more than run its script and refuse: CI is green on this commit"
-gives="no one step, with the id version, holds version=\${TAG#v}, or the job gives out something else"
+gives="the step with the id version doesn't just set version=\${TAG#v}, or the job gives out something else"
 planted "a version read from a step that isn't there" '.jobs.version.steps[1].id = "tag"' "$gives"
+# shellcheck disable=SC2016 # the step expands it, not this script
+planted "a version changed for one kind of tag" \
+  '.jobs.version.steps[1].run |= sub("deb_version=", "version=${version%-beta*}\ndeb_version=")' "$gives"
 planted "a version given out from somewhere else" '.jobs.version.outputs.version = "1.2.3"' "$gives"
 planted "a check that's only parsed" '.jobs.version.steps[-1].shell = "bash -n {0}"' \
-  "a step of the version job runs in a shell of its own"
-planted "a shell for every step" '.defaults.run.shell = "bash -n {0}"' "every step runs in a shell of its own"
+  "a step of the version job has a shell or defaults of its own"
+planted "a shell for every step" '.defaults.run.shell = "bash -n {0}"' "every step has a shell or defaults of its own"
 planted "permissions for every job" 'del(.permissions)' "a job with no permissions of its own gets some"
 
 [ "$real" -eq 0 ] || echo "release-tag-checks_test: planted cases left out until the workflows themselves pass"

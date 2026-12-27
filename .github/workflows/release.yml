@@ -103,7 +103,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/check-ci-green.sh || {
-            echo "::error::this run built and published nothing. If this version is already released, leave its tag as it is. If ci.yml is still running on this commit for its push to main, or a job there failed by chance, wait for it or re-run its failed jobs, then re-run this job once every job there is green. If the commit needs a change, or is on another branch, where no run counts, delete this tag and tag a commit of main that is green, a normal release through prepare-release.yml"
+            echo "::error::this run built and published nothing. If this version is already released, leave its tag as it is. Otherwise, if ci.yml is still running on this commit for its push to main, or a job there failed by chance, wait for it or re-run its failed jobs, then re-run this job once every job there is green. If the commit needs a change, or is on another branch, where no run counts, delete this tag and tag a commit of main that is green, a normal release through prepare-release.yml"
             exit 1
           }
 
