@@ -224,6 +224,60 @@ func TestLateTurnEndLineShowsMarkAndWaitTogether(t *testing.T) {
 	}
 }
 
+// The status record and the job state go on being written for a moment as a turn
+// ends. koto reads neither, so the stop's wait is still read once. A change that
+// comes later is a sign again.
+func TestAStopIsReadOnceAsItsFilesAreWritten(t *testing.T) {
+	for _, row := range []struct {
+		name     string
+		line     bool
+		takes    time.Duration
+		from, by time.Duration
+	}{
+		{"with the turn-end line", true, 0, 250 * time.Millisecond, 2 * time.Second},
+		{"with it, and a slow koto", true, time.Second, time.Second, 2 * time.Second},
+		{"with no line", false, 0, 3 * time.Second, 5 * time.Second},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			eachPhase(t, func(t *testing.T, c *heldStops) {
+				m := c.marks()
+				job := func(state string) {
+					file(t, filepath.Join(m.HarnessHome, "jobs", "short-a", "state.json"), `{"sessionId":"s-a","name":"a","state":"`+state+`"}`, m.now())
+				}
+				again := func(more int) {
+					m.says(1, "s-a", fmt.Sprintf(`"status":"idle","statusUpdatedAt":%d,"updatedAt":%d`, c.base.UnixMilli(), more))
+				}
+				job("working")
+				c.goes(lookEvery * Tick)
+				c.takes[waitRead] = row.takes
+				c.stop(0)
+				c.goes(Tick)
+				if row.line {
+					c.ended()
+				}
+				again(1)
+				c.goes(2 * Tick)
+				job("blocked")
+				c.goes(3 * Tick)
+				again(2)
+				job("done")
+				if !row.line {
+					// The look that finds the stop settled finds this too.
+					c.goes(6 * Tick)
+					again(3)
+				}
+				c.goes(8 * time.Second)
+				c.wantWhole(row.from, row.by)
+				job("stopped")
+				c.goes(5 * time.Second)
+				if n, _ := c.koto.counts("s-a"); n != 2 {
+					t.Errorf("after a change long after the stop, the wait was read %d times in all, want 2", n)
+				}
+			})
+		})
+	}
+}
+
 // The closing message a stop shows with is the turn's last, though the record had
 // an earlier one when it was first read.
 func TestAStopShowsWithTheTurnsLastMessage(t *testing.T) {

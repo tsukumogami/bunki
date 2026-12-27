@@ -289,6 +289,10 @@ of a path only in koto's own form (`waits.Answer.Session`).
   ([core-marks.md](core-marks.md#a-stop-is-shown-whole)). A session the wait names
   counts as stopped from the look that finds it, held or not, so its stop has no wait
   read twice.
+- While a new stop is held, and for 3 seconds after it was found (`stopping`), a
+  change to its status record or job state is no sign: the harness goes on writing
+  both as a turn ends, and koto reads neither. The stop sets off one read of its wait.
+  A change that also gives the session another mark is a sign even then.
 - A read that a sign finds under way is let go of and run again, and its answer
   never counts, however late it comes. After two in a row the next one stands
   and another follows it, or a log that moves each second would keep a slow koto
