@@ -40,7 +40,7 @@ func wantMessages(t *testing.T, p *fakeProcess, want ...string) {
 func (w *world) nextIsOpen(s Session) {
 	w.t.Helper()
 	a, id := w.request(s, ls)
-	if got := w.requests.ApplyAnswer(string(s.DispatchID), id, true, ""); got != "" {
+	if got := w.requests.ApplyAnswer(w.t.Context(), string(s.DispatchID), id, true, ""); got != "" {
 		w.t.Errorf("the click gave %q", got)
 	}
 	if got := a.get(w.t); !got.Allow || !got.ByPerson {
@@ -385,7 +385,7 @@ func TestDeclineAndSendToTheScriptedChild(t *testing.T) {
 	if len(lines) == 0 {
 		t.Error("no request was declined")
 	}
-	if got := requests.ApplyAnswer(task, requests.Card(task).ID, true, ""); got != "" {
+	if got := requests.ApplyAnswer(t.Context(), task, requests.Card(task).ID, true, ""); got != "" {
 		t.Errorf("the click gave %q", got)
 	}
 	eventually(t, "the turn's end", func() bool { return !only(t, m).Working })

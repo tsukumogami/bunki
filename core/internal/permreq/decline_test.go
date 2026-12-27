@@ -78,7 +78,7 @@ func TestHostedDecline(t *testing.T) {
 	<-over
 	done(0)
 	next := ask(t, h, "d1", answer, "Bash", ls)
-	if got := h.ApplyAnswer("d1", h.Card("d1").ID, true, ""); got != "" {
+	if got := h.ApplyAnswer(t.Context(), "d1", h.Card("d1").ID, true, ""); got != "" {
 		t.Errorf("the click gave %q", got)
 	}
 	if a := next.get(t); !a.Allow || !a.ByPerson {
@@ -101,7 +101,7 @@ func TestHostedDeclineAfterAnAnswer(t *testing.T) {
 	first := make(chan child.Answer, 1)
 	go func() { first <- answer(context.Background(), child.Request{Tool: "Bash", Input: json.RawMessage(ls)}) }()
 	until(t, "the request", func() bool { return h.Card("d1") != nil })
-	go h.ApplyAnswer("d1", h.Card("d1").ID, true, "") // returns once the answer has gone
+	go h.ApplyAnswer(t.Context(), "d1", h.Card("d1").ID, true, "") // returns once the answer has gone
 	a := <-first
 	other := ask(t, h, "d1", answer, "Bash", ls)
 
@@ -127,6 +127,56 @@ func TestHostedDeclineAfterAnAnswer(t *testing.T) {
 	wantOutcomes(t, h, "declined", "allowed")
 }
 
+// A log that can't be written holds up no message either, whether the line that's
+// stuck is a declined request's or that of one just answered.
+func TestHostedDeclineWhileTheLogIsStuck(t *testing.T) {
+	t.Parallel()
+	h, _ := hosted()
+	stuck, logged := make(chan struct{}), make(chan Line, 2)
+	answer := h.Answerer("d1", func(l Line) { <-stuck; logged <- l })
+	raise := func() chan child.Answer {
+		got := make(chan child.Answer, 1)
+		go func() {
+			a := answer(context.Background(), child.Request{Tool: "Bash", Input: json.RawMessage(ls)})
+			go a.Handed(true) // returns only when its line is logged
+			got <- a
+		}()
+		return got
+	}
+	says(h, "w", "d1", true)
+	first := raise()
+	until(t, "the request", func() bool { return h.Card("d1") != nil })
+	if got := h.ApplyAnswer(t.Context(), "d1", h.Card("d1").ID, true, ""); got != "" {
+		t.Fatalf("the click gave %q", got)
+	}
+	if a := <-first; !a.Allow || !a.ByPerson {
+		t.Errorf("answered %+v, want the person's allow", a)
+	}
+	second := raise()
+	until(t, "the second request", func() bool { return h.Card("d1") != nil })
+
+	over := make(chan bool, 1)
+	go func() {
+		declined, done := h.Decline("d1")
+		done(2)
+		over <- declined
+	}()
+	select {
+	case declined := <-over:
+		if !declined {
+			t.Error("Decline says it ended nothing")
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("Decline waits for the log")
+	}
+	wantDeclined(t, <-second)
+	wantOutcomes(t, h, "allowed", "declined")
+	close(stuck)
+	if a, b := (<-logged).Outcome, (<-logged).Outcome; a == b {
+		t.Errorf("the log says %q twice", a)
+	}
+}
+
 // Nothing is declined, and nothing later is, when no request is open or none can
 // be told: one the person answered, one that ran out, one whose process is gone.
 func TestHostedDeclineOfNothing(t *testing.T) {
@@ -137,7 +187,7 @@ func TestHostedDeclineOfNothing(t *testing.T) {
 		want string
 	}{
 		{"answered", func(t *testing.T, h *Hosted, _ *testClock, a asking) {
-			h.ApplyAnswer("d1", h.Card("d1").ID, false, "")
+			h.ApplyAnswer(t.Context(), "d1", h.Card("d1").ID, false, "")
 			a.get(t)
 		}, "denied"},
 		{"ran out", func(_ *testing.T, _ *Hosted, c *testClock, _ asking) {

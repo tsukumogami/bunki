@@ -198,10 +198,10 @@ func (f *fakeHosted) Question(string) *pagedata.Question { return nil }
 func (f *fakeHosted) Lines(string) []pagedata.Item       { return nil }
 func (f *fakeHosted) Changes() uint64                    { return 0 }
 func (f *fakeHosted) Viewed(permreq.View)                {}
-func (f *fakeHosted) AnswerQuestion(task, id string, _ []permreq.Pick) string {
-	return f.ApplyAnswer(task, id, true, "")
+func (f *fakeHosted) AnswerQuestion(ctx context.Context, task, id string, _ []permreq.Pick) string {
+	return f.ApplyAnswer(ctx, task, id, true, "")
 }
-func (f *fakeHosted) ApplyAnswer(task, id string, _ bool, _ string) string {
+func (f *fakeHosted) ApplyAnswer(_ context.Context, task, id string, _ bool, _ string) string {
 	if !f.open[task] || id != "r1" {
 		return permreq.AnswerEnded
 	}
@@ -229,6 +229,12 @@ func (n niwaHeld) Decline(task, id string) bool {
 	}
 	n.open[task] = false
 	return true
+}
+func (n niwaHeld) ApplyAnswer(task, id string, allow bool, digest string) string {
+	return n.fakeHosted.ApplyAnswer(context.Background(), task, id, allow, digest)
+}
+func (n niwaHeld) AnswerQuestion(task, id string, picks []permreq.Pick) string {
+	return n.fakeHosted.AnswerQuestion(context.Background(), task, id, picks)
 }
 
 // An answer reaches the request of the session it names and no other, though a

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
+	"io"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -60,6 +62,8 @@ const actMessage = "message"
 // an error's text or what a permission request asked for, so none of those can
 // reach the file.
 type entry struct {
+	// Time and Event stay first: startsFirstLine knows a first line that was cut
+	// short by them.
 	Time  time.Time `json:"time"`
 	Event string    `json:"event"`
 	// SessionID, Workspace, Instance and Message are on the prepared line, written
@@ -114,7 +118,11 @@ type history struct {
 	message  string
 	unsure   bool
 	finished bool
-	removed  bool
+	// removed is whether the last line of a log read back says so, for an open;
+	// after that the session's own removed is what counts. bunki writes nothing
+	// more to a removed session's log (recordLocked), so a line after that one,
+	// whatever it holds, was written once niwa listed the hold again.
+	removed bool
 	// left is the process the log has as running, along with one niwa named at
 	// open when they couldn't all be ended. unknown is whether one may be
 	// running that the log can't name.
@@ -209,16 +217,18 @@ func (h *history) apply(e entry) bool {
 type replayed struct {
 	history  history
 	requests []permreq.Line // those that have ended, oldest first
-	// begun is whether the log has a whole line. One without was cut short as
-	// its first was written.
+	// begun is whether the log holds more than the start of its first line. One
+	// that doesn't was cut short as that line was written.
 	begun bool
 	// skipped is how many lines couldn't be read: too long, not JSON, or of no
-	// kind bunki writes. A last line cut short isn't one.
+	// kind bunki writes. A last line cut short isn't one, unless it's the only
+	// one and can't be the start of a first line.
 	skipped int
 }
 
 // skip takes the place of a line that can't be read.
 func (r *replayed) skip() {
+	r.history.removed = false
 	r.begun = true
 	r.skipped++
 	r.history.skip()
@@ -228,16 +238,26 @@ func (r *replayed) skip() {
 // niwa, a process and the first message each wait for a line of their own
 // (prepared, starting, sending), so the ones before it allow for whatever had
 // happened by then. The next line written ends it, and from then on it counts as
-// any other that can't be read.
+// any other that can't be read. Even cut short, it takes back a removal before it.
+//
+// An only line with no newline is a crash's cut when it can be the start of a
+// first line. A first line that lacks just its newline counts as written: a crash
+// may have cut it there, before niwa was asked for the session, but it may also
+// have lost the newline later, and nothing in the log tells the two apart.
+// Anything else is a log that lost its line breaks. It's damaged, but a line that
+// can be read still counts for what it names, a process say.
 func (r *replayed) add(line []byte) {
+	r.history.removed = false // unless this one says it again
 	whole := bytes.HasSuffix(line, []byte("\n"))
-	r.begun = r.begun || whole
 	var e entry
 	known := json.Unmarshal(line, &e) == nil
 	if known && e.Event != eventRequest {
 		known = r.history.apply(e)
 	}
-	if !known && whole {
+	switch {
+	case whole && known, known && e.Event == eventPrepared:
+		r.begun = true
+	case whole, !r.begun && !startsFirstLine(line):
 		r.skip()
 	}
 	if !known || e.Event != eventRequest {
@@ -249,6 +269,32 @@ func (r *replayed) add(line []byte) {
 		r.requests = slices.Delete(r.requests, 0, maxRequests)
 	}
 	r.requests = append(r.requests, permreq.Line{ID: e.Request, Tool: e.Tool, Outcome: e.Outcome, Reason: e.Reason, At: e.Time})
+}
+
+// startsFirstLine reports whether line can be the start of a log's first line,
+// cut short: an unfinished object with nothing but a time before its event,
+// which is prepared as far as it goes. Lines that run together give a finished
+// object with more after it, or hold a second event. A quote in the first message
+// is escaped, so none of its text reads as a field.
+func startsFirstLine(line []byte) bool {
+	var object json.RawMessage
+	if err := json.NewDecoder(bytes.NewReader(line)).Decode(&object); !errors.Is(err, io.ErrUnexpectedEOF) {
+		return false
+	}
+	rest, ok := strings.CutPrefix(string(line), "{")
+	if !ok {
+		return false
+	}
+	const start, field = `"time":"`, `"event":`
+	if strings.HasPrefix(start, rest) {
+		return true // cut before the time
+	}
+	if time, ok := strings.CutPrefix(rest, start); ok {
+		_, rest, _ = strings.Cut(time, `",`) // nothing is left when it's cut in the time
+	}
+	const event = field + `"` + eventPrepared + `"`
+	n := min(len(rest), len(event))
+	return rest[:n] == event[:n] && strings.Count(rest, field) <= 1
 }
 
 // readLog reads what it can of a session's log back, in the memory of its
