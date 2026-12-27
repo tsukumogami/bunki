@@ -251,7 +251,7 @@ func TestChoose(t *testing.T) {
 		{"a read that fails once the time is over", &asking{fails: func(d time.Duration) bool {
 			return d >= defaults.stand-defaults.refresh && d <= defaults.stand+defaults.refresh
 		}}, "", true},
-		{"reads that go on failing", &asking{fails: func(d time.Duration) bool { return d > 0 }}, talkUnread, false},
+		{"reads that go on failing", &asking{fails: func(d time.Duration) bool { return d > 0 }}, talkUnread, true},
 		{"an answer bunki has as late", &asking{refuse: permreq.AnswerEnded}, answerEnded, true},
 		{"an answer that doesn't reach the session", &asking{refuse: permreq.AnswerNotDelivered}, answerLost, true},
 		{"an answer bunki refuses", &asking{refuse: permreq.AnswerNotChosen}, answerRefused, true},
