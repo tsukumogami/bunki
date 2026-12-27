@@ -287,7 +287,7 @@ func (l *Loop) withUnread(got Listing) (tasks.SourceResult, map[string]bool) {
 			note(w.Root, "niwa couldn't read this workspace: "+w.State)
 		}
 	}
-	k.unread = unread
+	defer func() { k.unread = unread }()
 	if len(unread) == 0 {
 		return result, nil
 	}
@@ -299,6 +299,8 @@ func (l *Loop) withUnread(got Listing) (tasks.SourceResult, map[string]bool) {
 		if _, ok := unread[s.WorkspaceRoot]; (ok || got.unread(s.WorkspaceRoot)) && !listed[s.ID()] {
 			result.Sessions = append(result.Sessions, s)
 			kept[s.ID()] = true
+			// It goes by its own spelling, so that one is out of date too.
+			note(s.WorkspaceRoot, "niwa couldn't read this workspace, or another it may be")
 		}
 	}
 	return result, kept
