@@ -80,7 +80,10 @@ jobs:
         run: bash scripts/check-readme-version.sh "$VERSION"
 
   # The page, built once and embedded in every bunki-core the packages carry.
+  # Its check has a name of its own: a release reads the newest result named ui
+  # on its commit, and means the one from ci.yml.
   ui:
+    name: release-ui
     needs: version
     runs-on: ubuntu-latest
     permissions:

@@ -109,7 +109,20 @@ release commit, one that runs only on pull requests say, is left out with a line
 `<job id>: <reason>` in `.github/workflows/release-unlisted-jobs.txt`; none is
 today. A job whose check names can't be worked out fails until it gets names that
 can be, or is left out, and one that calls a reusable workflow until it's left
-out. The tests of the record's check write records of their own:
+out.
+
+Each name on the list also stands for one check only. The release reads the
+newest result of a name on the commit, whichever workflow it came from, and
+`release.yml` runs on the very commit a release checked. So the check fails when a
+job of another workflow has a name on the list, whatever starts that workflow, and
+names the job and its file. That's why the job `ui` of `release.yml` reports as
+`release-ui`. A matrix job counts under each of its names and under its name
+without the values, which GitHub reports when it skips the job. A job whose name
+holds an expression, or that calls a reusable workflow, fails when one of its
+checks could have a name on the list; otherwise a run that passes prints a note
+about it.
+
+The tests of the record's check write records of their own:
 a record a pull request changes isn't checked there. The dispatch takes `dry-run: true` to check everything, the README's
 version and the hand-run record included, and tag nothing.
 

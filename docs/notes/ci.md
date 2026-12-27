@@ -15,7 +15,8 @@ all three ran and passed at the final head.
 A release waits for every one of these jobs, so a new job goes into the
 `required-checks` list of `prepare-release.yml` in the same pull request, or into
 `.github/workflows/release-unlisted-jobs.txt` with the reason a release doesn't
-wait for it. `release-required-checks.yml` fails until it's in one of them
+wait for it. `release-required-checks.yml` fails until it's in one of them, and
+also when a job of another workflow takes a name on the list
 ([releases](releases.md)).
 
 - `skeleton` checks that the required files exist and aren't empty, that

@@ -457,6 +457,8 @@ d=$(other dots "$tag" "x: {name: \"T.sts\${{ github.ref_name }}\", $steps}")
 noted "the known part is compared as text, not as a pattern" "^note: job 'x' of other.yml" "$d"
 d=$(other anymatrix "$tag" "x: {name: Unit, strategy: {matrix: \"\${{ fromJSON(needs.p.outputs.m) }}\"}, $steps}")
 expect "a matrix that can't be known could append an entry's value" 1 "^may-share: 'Unit \\(a\\)' could be a check name of job 'x' $way_out" "$d"
+d=$(other mapmatrix "$tag" "x: {name: Unit, strategy: {matrix: {part: [{of: a}]}}, $steps}")
+expect "a matrix value that's a map could be written out as an entry's" 1 "^may-share: 'Unit \\(a\\)' could be a check name of job 'x' $way_out" "$d"
 d=$(other othermatrix "$tag" "x: {name: Build, strategy: {matrix: \"\${{ fromJSON(needs.p.outputs.m) }}\"}, $steps}")
 noted "a matrix that can't be known under another name passes with a note" "^note: job 'x' of other.yml" "$d"
 

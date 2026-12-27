@@ -46,12 +46,29 @@
 # doesn't wait for a job it waits for. Empty lines and lines that start with #
 # are skipped, and no file means no job is left out.
 #
+# Each name on the list also has to stand for one check only. The release reads
+# the newest result of a name on the commit, whichever workflow it came from, so
+# a job of another workflow with that name could hide the one the list means, or
+# stop a release that one would let through. Any other workflow counts, whatever
+# starts it: a tag, a push with a path filter, a schedule, a dispatch, a pull
+# request. Compared are the names above and a matrix job's name without its
+# values, which GitHub reports when it skips the job. Two kinds of job have checks
+# whose names can't all be known here:
+#   - a job whose name or matrix holds an expression that can't be worked out
+#     fails when the parts that can be known fit a name on the list;
+#   - a job that calls a reusable workflow reports "<its name> / <inner job>", or
+#     its name alone when it's skipped, and fails when a name on the list is one
+#     of those.
+# When neither fits, a run that passes prints a note about the job. A job left
+# out in release-unlisted-jobs.txt has no name on the list, so nothing is compared
+# with it: no release reads its check.
+#
 # Usage: scripts/check-release-required-checks.sh [caller] [workflows-dir]
 #   caller defaults to .github/workflows/prepare-release.yml,
 #   workflows-dir to the caller's directory.
-# Exit: 0 every line matches exactly one job and no job of ci.yml is missing;
-# 1 a line or a job fails (each printed); 2 usage, or a file that can't be
-# read. Needs yq (mikefarah v4) and jq.
+# Exit: 0 every line matches exactly one job, no other workflow has its name and
+# no job of ci.yml is missing; 1 a line or a job fails (each printed); 2 usage,
+# or a file that can't be read. Needs yq (mikefarah v4) and jq.
 # The jq program and the workflow text hold literal ${{ }} on purpose.
 # shellcheck disable=SC2016
 set -euo pipefail
@@ -156,12 +173,46 @@ JQ_COVER=$JQ_DEFS'
       ($all[] | select(knowable) | "\($id)\tname\t\(.)")
   end'
 
+# Each job of a workflow against $entries, the lines of the list that mean a job
+# of another workflow: "shared\t<job id>\t<line>" when the job has that check
+# name, and for a job whose names can't all be known "may-<why>\t<job id>\t<line>"
+# when it could have it, or "note-<why>\t<job id>" when it can't have any. <why>
+# is name or calls.
+JQ_SHARED=$JQ_DEFS'
+def literal: gsub("(?<c>[\\[\\](){}.*+?^$|\\\\])"; "\\\(.c)");
+def pattern: [splits("\\$\\{\\{.*?\\}\\}")] | map(literal) | join(".*");
+[$entries[] | select(.home | index($file) | not)] as $others
+| select($others | length > 0)
+| .jobs | to_entries[] | .key as $id
+| (.value.name // .key | tostring) as $n
+| .value.strategy.matrix as $m
+| ($n | pattern) as $known
+| (if $m != null and ($n | knowable) then "( \\(.*\\))?" else "" end) as $values
+| (if .value.uses != null then
+     {exact: [], why: "calls", re: "^\($known)\($values)( / .*)?$"}
+   else
+     [names] as $all
+     # GitHub writes out a matrix value that is a list or a map in its own way.
+     | ([combos($m)[] | objects | .[] | (objects, arrays)] | length == 0) as $plain
+     | {exact: ([$all[] | select(knowable)] + (if $m != null then [$n | select(knowable)] else [] end)),
+        why: "name",
+        re: (if ($all | length) > 0 and ($all | all(knowable)) and $plain then null else "^\($known)\($values)$" end)}
+   end) as $job
+| [$others[] | .name as $name | .line as $line
+   | if $job.exact | index($name) != null then "shared\t\($id)\t\($line)"
+     elif $job.re != null and ($name | test($job.re)) then "may-\($job.why)\t\($id)\t\($line)"
+     else empty end] as $found
+| if ($found | length) > 0 then $found[]
+  elif $job.re != null then "note-\($job.why)\t\($id)"
+  else empty end'
+
 # jobs_of <file>: the job lines of one workflow file.
 jobs_of() {
   yq -o=json '.' "$1" | jq -r "$JQ_JOBS"
 }
 
 always=""
+always_in="" # the same names, each after its workflow's file and a tab
 for wf in "$dir"/*.yml "$dir"/*.yaml; do
   [ -f "$wf" ] || continue
   if ! out=$(jobs_of "$wf"); then
@@ -170,7 +221,17 @@ for wf in "$dir"/*.yml "$dir"/*.yaml; do
   fi
   [ -n "$out" ] || continue
   always+=$(printf '%s\n' "$out" | awk -F '\t' '$1 == 1 { print $4 }')$'\n'
+  always_in+=$(printf '%s\n' "$out" | awk -F '\t' -v f="$(basename "$wf")" '$1 == 1 { print f "\t" $4 }')$'\n'
 done
+
+# The lines that mean a real job, one JSON object each: the line, the check name
+# in it, and the files that hold the job it means.
+entries=""
+# means <line> <check name> <files, one per line>
+means() {
+  entries+=$(jq -nc --arg line "$1" --arg name "$2" --arg home "$3" \
+    '{line: $line, name: $name, home: ($home | split("\n"))}')$'\n'
+}
 
 fail=0
 for l in "${lines[@]}"; do
@@ -185,6 +246,9 @@ for l in "${lines[@]}"; do
     elif [ "$count" -gt 1 ]; then
       echo "ambiguous: '$l' is the name of $count always-run push jobs; the gate would read only the newest"
       fail=1
+    fi
+    if [ "$count" -gt 0 ]; then
+      means "$l" "$l" "$(printf '%s' "$always_in" | awk -F '\t' -v n="$l" '$2 == n { print $1 }')"
     fi
     continue
   fi
@@ -212,6 +276,7 @@ for l in "${lines[@]}"; do
     echo "ambiguous: '$l' is the name of $count jobs of $wf; the gate would read only the newest"
     fail=1
   else
+    means "$l" "$name" "$wf"
     # A job with an if: must let a dispatch through on its own, with an
     # == comparison of github.event_name to workflow_dispatch. A condition on
     # anything else, another job's paths-filter output say, can be false on
@@ -305,4 +370,41 @@ while IFS=$'\t' read -r id kind name; do
   esac
   fail=1
 done <<<"$cover"
+
+# One check per name: no job of another workflow has, or could have, a name on
+# the list.
+entries=$(printf '%s' "$entries" | jq -sc .)
+notes=""
+for path in "$dir"/*.yml "$dir"/*.yaml; do
+  [ -f "$path" ] || continue
+  wf=$(basename "$path")
+  if ! out=$(yq -o=json '.' "$path" | jq -r --arg file "$wf" --argjson entries "$entries" "$JQ_SHARED"); then
+    echo "check-release-required-checks: cannot read $path" >&2
+    exit 2
+  fi
+  while IFS=$'\t' read -r kind id l; do
+    case $kind in
+      '') continue ;;
+      note-name)
+        notes+="note: job '$id' of $wf has a check name that can't be worked out, but the part that's known fits no name on the list"$'\n'
+        continue
+        ;;
+      note-calls)
+        notes+="note: job '$id' of $wf calls a reusable workflow; its checks are named '<job>' or '<job> / <inner job>', and none of those is on the list"$'\n'
+        continue
+        ;;
+      shared)
+        echo "shared: '$l' is also the check name of job '$id' of $wf, so a release could read that job's result instead of the one the list means; give job '$id' of $wf a name of its own with name:"
+        ;;
+      may-calls)
+        echo "may-share: '$l' could be a check name of job '$id' of $wf, which calls a reusable workflow: its checks are its own name, alone or before ' / <inner job>'; give the job a name: that no name on the list is or starts with"
+        ;;
+      *)
+        echo "may-share: '$l' could be a check name of job '$id' of $wf, whose name or matrix holds an expression that can't be worked out; give the job a fixed name: that isn't on the list, or one whose fixed part no name on the list has"
+        ;;
+    esac
+    fail=1
+  done <<<"$out"
+done
+[ "$fail" -ne 0 ] || printf '%s' "$notes"
 exit "$fail"
