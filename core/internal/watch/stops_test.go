@@ -278,6 +278,80 @@ func TestAStopIsReadOnceAsItsFilesAreWritten(t *testing.T) {
 	}
 }
 
+// koto can record a question while the stop is held or just after. Its own files tell
+// of that, whatever the harness still writes, so the wait is read a second time. When
+// that's the first read to name koto's session, the log gets its first look after it.
+// A log written at most writeLag before the read began may be newer than its answer,
+// and has it read a third time.
+func TestAQuestionRecordedAsAStopIsHeld(t *testing.T) {
+	const (
+		unarmed = `{"v":1,"session":"report-check","armed":false,"reason":"none-declared","wait":null,"needs":[]}`
+		wait    = `{"kind":"person","note":"which one","met":false}`
+	)
+	for _, row := range []struct {
+		name  string
+		first string // koto's answer to the first read
+		line  bool
+		takes time.Duration
+		after time.Duration // when the question is recorded
+		shown bool          // whether the stop shows by then
+		names bool          // whether the second read is the first to name koto's session
+	}{
+		{"while it's held", unarmed, false, 0, time.Second, false, false},
+		{"just after", unarmed, true, 0, 1500 * time.Millisecond, true, false},
+		{"while the first read runs", unarmed, false, 1500 * time.Millisecond, 500 * time.Millisecond, false, true},
+		{"in a session koto didn't know", noWait, false, 0, time.Second, false, true},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			eachPhase(t, func(t *testing.T, c *heldStops) {
+				m := c.marks()
+				var second time.Time
+				c.koto.wait["s-a"] = func(n int) string {
+					switch n {
+					case 1:
+						return row.first
+					case 2:
+						second = m.now()
+					}
+					return waiting("report-check", wait)(n)
+				}
+				if row.first != noWait {
+					c.file(pointerOfA, "one")
+					c.file(logOfA, "one")
+				}
+				c.goes(lookEvery * Tick)
+				c.takes[waitRead] = row.takes
+				c.stop(0)
+				if row.line {
+					c.ended()
+				}
+				c.goes(row.after)
+				if e := c.a(); (e.Mark == pagedata.MarkYourTurn) != row.shown {
+					t.Fatalf("as the question is recorded, the entry has the mark %q", e.Mark)
+				}
+				if n, _ := c.koto.counts("s-a"); n != 1 {
+					t.Fatalf("by then the wait was read %d times, want once", n)
+				}
+				recorded := m.now()
+				c.file(logOfA, "another")
+				c.file(pointerOfA, "another")
+				m.says(1, "s-a", fmt.Sprintf(`"status":"idle","statusUpdatedAt":%d,"updatedAt":1`, c.base.UnixMilli()))
+				c.goes(8 * time.Second)
+				if e := c.a(); e.Mark != pagedata.MarkYourTurn || e.WaitAnswer == nil || e.WaitAnswer.Wait == nil || len(e.WaitAnswer.Wait.Items) != 1 {
+					t.Errorf("the entry has the mark %q and the wait %+v, want the question", e.Mark, e.WaitAnswer)
+				}
+				want := 2
+				if row.names && second.Sub(recorded) <= writeLag {
+					want = 3
+				}
+				if n, _ := c.koto.counts("s-a"); n != want {
+					t.Errorf("the wait was read %d times, want %d", n, want)
+				}
+			})
+		})
+	}
+}
+
 // The closing message a stop shows with is the turn's last, though the record had
 // an earlier one when it was first read.
 func TestAStopShowsWithTheTurnsLastMessage(t *testing.T) {
