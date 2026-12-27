@@ -1,8 +1,8 @@
 // Makes the app in the checkout named first write down what Electron says of
 // each window, for the trial checks beside this file: looked at every 50 ms and
-// written when it differs from the line before, and at each event of a zoom or
-// full screen. Run on a checkout that is packaged for the trial and thrown
-// away. It only reads the windows, so the app behaves as it did.
+// written when it differs from the line before, and at each size event and each
+// event of a zoom or full screen. Run on a checkout that is packaged for the
+// trial and thrown away. It only reads the windows, so the app behaves as it did.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -27,6 +27,7 @@ const log = `  {
     };
     const timer = setInterval(() => note(""), 50);
     win.on("closed", () => clearInterval(timer));
+    win.on("resize", () => note("resize"));
     win.on("maximize", () => note("maximize"));
     win.on("unmaximize", () => note("unmaximize"));
     win.on("enter-full-screen", () => note("enter-full-screen"));

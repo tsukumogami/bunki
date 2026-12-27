@@ -136,28 +136,65 @@ const readLog = () =>
         .filter((l) => l.endsWith("}"))
         .map((l) => JSON.parse(l))
     : [];
+const CHANGE_EVENTS = ["maximize", "unmaximize", "enter-full-screen", "leave-full-screen"];
+/** How long each change a mark announces took, from its first size event to the event at its end. */
+function took(log) {
+  return log.flatMap((mark, i) => {
+    const change = /^-- about to (zoom|unzoom|go full screen|leave full screen)/.exec(mark.event)?.[1];
+    if (change === undefined) {
+      return [];
+    }
+    const after = log.slice(i + 1);
+    const end = after.findIndex((l) => CHANGE_EVENTS.includes(l.event));
+    if (end < 0) {
+      return [`TOOK ${change}: no event at its end`];
+    }
+    const sizes = after.slice(0, end + 1).filter((l) => l.event === "resize");
+    if (sizes.length === 0) {
+      return [`TOOK ${change}: no size event before ${after[end].event}`];
+    }
+    const later = after.slice(end + 1).findIndex((l) => l.event?.startsWith("-- "));
+    const trailing = after.slice(end + 1, later < 0 ? undefined : end + 1 + later).filter((l) => l.event === "resize").length;
+    const gaps = [...sizes, after[end]].map((l, k, all) => (k === 0 ? 0 : l.at - all[k - 1].at));
+    return [`TOOK ${change}: ${after[end].at - sizes[0].at} ms from the first of ${sizes.length} size events to ${after[end].event}, the longest pause ${Math.max(...gaps)} ms, ${trailing} size events after it`];
+  });
+}
 /** A check whose marks, and the app's own readings of its windows, are printed and saved beside the results. */
 async function watched(name, body) {
   const from = Date.now();
   const marks = [];
-  await check(name, (steps) => body(steps, (event) => marks.push({ at: Date.now(), event: `-- ${event}` })), clear);
+  // Each mark says where the window server has the windows, so a check that
+  // breaks off has printed what it measured until then.
+  const mark = (event) => {
+    let boxes = "no windows read";
+    try {
+      boxes = shown().map(say).join(" and ") || "no window shown";
+    } catch {
+      // The app is gone, or the helper failed.
+    }
+    marks.push({ at: Date.now(), event: `-- ${event}: ${boxes}` });
+    console.log(`${name}: ${event}: ${boxes}`);
+  };
+  await check(name, (steps) => body(steps, mark), async () => {
+    mark("at the end");
+    await clear();
+  });
   const box = (b) => `${b.width} by ${b.height} at ${b.x},${b.y}`;
-  const lines = [...readLog().filter((l) => l.at >= from), ...marks]
-    .sort((a, b) => a.at - b.at)
-    .map(({ at, event, window, normal, bounds, zoomed, minimized, full: whole }) => {
+  const log = [...readLog().filter((l) => l.at >= from), ...marks].sort((a, b) => a.at - b.at);
+  const lines = log.map(({ at, event, window, normal, bounds, zoomed, minimized, full: whole }) => {
       const time = String(at - from).padStart(7);
       return normal === undefined
         ? `${time} ${event}`
         : `${time} window ${window} normal ${box(normal)} | is ${box(bounds)}${zoomed ? " zoomed" : ""}${minimized ? " minimized" : ""}${whole ? " full" : ""} ${event}`;
     });
-  const text = [`getNormalBounds during "${name}"`, ...lines, ""].join("\n");
+  const text = [`getNormalBounds during "${name}"`, ...lines, ...took(log), ""].join("\n");
   console.log(text);
   appendFileSync(join(dir, "bounds.txt"), text + "\n");
 }
 
-for (const [name, order, quits] of [
-  ["zoomed with a double-click on the top bar, quit, start, unzoom", ["bar", "menu"], 1],
-  ["zoomed with the Window menu, quit and started twice, unzoom", ["menu", "bar"], 2],
+for (const [name, order] of [
+  ["zoomed with a double-click on the top bar, quit and started twice, unzoom", ["bar", "menu"]],
+  ["zoomed with the Window menu, quit and started twice, unzoom", ["menu", "bar"]],
 ]) {
   await watched(`1. ${name}`, async (steps, mark) => {
     await begin();
@@ -171,13 +208,13 @@ for (const [name, order, quits] of [
     };
     await resize(steps, only, await page.on(roots.main), target);
     const before = only();
-    mark("resized, about to zoom");
+    mark("about to zoom");
     await drive(steps, "zoom", await zoom(), () => fills(only()));
     await sleep(1_500);
     picture("zoomed");
     const kept = [];
     const claims = [];
-    for (let i = 1; i <= quits; i++) {
+    for (let i = 1; i <= 2; i++) {
       await page.close();
       mark("about to quit");
       await quit(steps);
@@ -192,6 +229,7 @@ for (const [name, order, quits] of [
     if (claims.some((c) => !c.holds)) {
       return claims;
     }
+    mark("about to unzoom");
     try {
       await drive(steps, "unzoom", await zoom(), () => only() !== undefined && !fills(only()));
     } catch (e) {
@@ -213,7 +251,7 @@ async function goFull(steps, mark) {
   await begin();
   await resize(steps, only, await page.on(roots.main), target);
   const before = only();
-  mark("resized, about to go full screen");
+  mark("about to go full screen");
   await drive(
     steps,
     "full screen",
@@ -238,20 +276,24 @@ async function goFull(steps, mark) {
   return before;
 }
 
-await watched("2. full screen, quit, start", async (steps, mark) => {
+await watched("2. full screen, quit and started twice", async (steps, mark) => {
   const before = await goFull(steps, mark);
-  await page.close();
-  mark("about to quit");
-  await quit(steps);
-  const kept = keptPlace();
-  await start(roots.main);
-  mark("started again");
-  picture("started again");
-  const back = only();
-  return [
-    { claim: "starts out of full screen", holds: back !== undefined && !full(), saw: say(back) },
-    { claim: "has the size and place from before", holds: near(back, before), saw: `before ${say(before)}, after ${say(back)}, kept ${JSON.stringify(kept)}` },
-  ];
+  const claims = [];
+  for (let i = 1; i <= 2; i++) {
+    await page.close();
+    mark("about to quit");
+    await quit(steps);
+    const kept = keptPlace();
+    await start(roots.main);
+    mark("started again");
+    picture("started again");
+    const back = only();
+    claims.push(
+      { claim: `starts out of full screen after quit ${i}`, holds: back !== undefined && !full(), saw: say(back) },
+      { claim: `has the size and place from before after quit ${i}`, holds: near(back, before), saw: `before ${say(before)}, after ${say(back)}, kept ${JSON.stringify(kept)}` },
+    );
+  }
+  return claims;
 });
 
 await watched("2b. full screen and back, the place kept", async (steps, mark) => {
@@ -270,9 +312,9 @@ await watched("2b. full screen and back, the place kept", async (steps, mark) =>
   ];
 });
 
-await check(
+await watched(
   "4. a window closed, New window, a double-click on its workspace",
-  async (steps) => {
+  async (steps, mark) => {
     writeRecord([roots.main, roots.other]);
     await start(roots.main, roots.other);
     // A page knows where its window is, which tells the two apart.
@@ -323,6 +365,7 @@ await check(
       if (first === undefined) {
         throw new Error("the chooser's window wasn't found");
       }
+      mark("the chooser is there");
       picture("the chooser");
       const choice = chooser.locator("button.chooser-choice", { hasText: roots.other });
       await choice.scrollIntoViewIfNeeded();
@@ -350,7 +393,6 @@ await check(
       clearInterval(timer);
     }
   },
-  clear,
 );
 
 finish(dir, facts);

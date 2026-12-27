@@ -208,6 +208,7 @@ export async function check(name, body, after) {
     });
   }
   results.push(result);
+  writeFileSync(join(process.env.TRIAL_OUT, "results.json"), JSON.stringify({ results }, null, 2));
   console.log(JSON.stringify(result, null, 2));
 }
 

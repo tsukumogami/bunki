@@ -76,6 +76,7 @@ jobs:
           TRIAL_APP: main
           BUNKI_APP: ${{ github.workspace }}/control/unpacked/bunki.app
           TRIAL_OUT: ${{ runner.temp }}/out/control
+        timeout-minutes: 12
         run: MACWIN="$RUNNER_TEMP/macwin" node desktop/trial/check-mac.mjs
 
       - name: The branch
@@ -83,13 +84,16 @@ jobs:
           TRIAL_APP: branch
           BUNKI_APP: ${{ github.workspace }}/unpacked/bunki.app
           TRIAL_OUT: ${{ runner.temp }}/out/branch
+        timeout-minutes: 12
         run: MACWIN="$RUNNER_TEMP/macwin" node desktop/trial/check-mac.mjs
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: macos
-          path: ${{ runner.temp }}/out
+          path: |
+            ${{ runner.temp }}/out
+            ~/bunki-trial-bounds.jsonl
           retention-days: 7
 
       - name: The control didn't hold, as it should
