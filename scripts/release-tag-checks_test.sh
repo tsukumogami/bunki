@@ -18,7 +18,8 @@
 #   release, and what shirabe's release workflow checks by itself;
 # - the release job is run too, with a stand-in for gh: it publishes only when
 #   the tag names the commit the run built, however the tag changed since, and
-#   says what to do when it doesn't;
+#   says what to do when it doesn't. That job can publish, so it's also held to
+#   the permissions it has and to running no code from the repository;
 # - no check of release.yml has the name of one of ci.yml's.
 # The same reading is then tried on copies of the workflows with a fault planted
 # in each, so a rule that stopped working fails here.
@@ -261,6 +262,9 @@ faults() {
       ($jobs.release
        | (select(has("continue-on-error") or any(.steps[]; has("if") or has("continue-on-error")))
           | "a step of the release job can be skipped, or its failure ignored"),
+         (select(has("defaults") or any(.steps[]; has("shell"))) | "a step of the release job has a shell or defaults of its own"),
+         (select(.concurrency != {group: "release-${{ github.ref_name }}", "cancel-in-progress": false})
+          | "two runs of one tag can change its draft at the same time"),
          (select(any(.steps[]; .uses // "" | startswith("actions/checkout@"))) | "the release job checks out the repository"),
          (select(.permissions != {contents: "write", "id-token": "write", attestations: "write"})
           | "the release job may do more or less than publish and attest")),
@@ -320,6 +324,13 @@ planted "a version given out from somewhere else" '.jobs.version.outputs.version
 planted "a check that's only parsed" '.jobs.version.steps[-1].shell = "bash -n {0}"' \
   "a step of the version job has a shell or defaults of its own"
 planted "a shell for every step" '.defaults.run.shell = "bash -n {0}"' "every step has a shell or defaults of its own"
+planted "a look at the tag that's only parsed" \
+  '(.jobs.release.steps[] | select(.name == "The tag still names*")).shell = "bash -n {0}"' \
+  "a step of the release job has a shell or defaults of its own"
+planted "a release job with a shell of its own" '.jobs.release.defaults.run.shell = "bash -n {0}"' \
+  "a step of the release job has a shell or defaults of its own"
+planted "release jobs side by side" 'del(.jobs.release.concurrency)' \
+  "two runs of one tag can change its draft at the same time"
 planted "a release job that checks out" '.jobs.release.steps = [.jobs.version.steps[0]] + .jobs.release.steps' \
   "the release job checks out the repository"
 planted "a release job that may do more" '.jobs.release.permissions.actions = "write"' \
@@ -343,7 +354,8 @@ cat >"$work/bin/gh" <<'EOF_GH'
 #!/usr/bin/env bash
 # $GITHUB_STATE/tag is "commit <sha>" for a lightweight tag, "tag <sha>" for an
 # annotated one, "lost <sha>" for one whose annotation can't be read, "gone",
-# "down" when GitHub doesn't answer, or "odd" when the answer makes no sense.
+# "down" when GitHub doesn't answer, "odd" when the answer names nothing, or
+# "page" when it isn't JSON.
 state=$GITHUB_STATE
 [ -n "${GH_TOKEN:-}" ] || exit 4
 read -r kind sha <"$state/tag"
@@ -370,6 +382,7 @@ case "$1 $2" in
       gone) echo '{"message": "Not Found", "status": "404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
       down) echo "error connecting to api.github.com" >&2; exit 1 ;;
       odd) answer '{}' ;;
+      page) echo '<html>' ;;
       commit) answer "{\"object\": {\"type\": \"commit\", \"sha\": \"$sha\"}}" ;;
       *) answer "{\"object\": {\"type\": \"tag\", \"sha\": \"$object\"}}" ;;
     esac ;;
@@ -493,11 +506,20 @@ moved_tags() {
     refuses "$1" "a tag GitHub gives no answer about" "$when" down "couldn't read.*re-run this job"
     refuses "$1" "a tag whose annotation can't be read" "$when" "lost $older" "couldn't read.*re-run this job"
     refuses "$1" "a tag with an answer that names no commit" "$when" odd "couldn't read.*re-run this job"
+    refuses "$1" "a tag with an answer that isn't JSON" "$when" page "couldn't read.*re-run this job"
   done
-  # The older run, the real workflow whatever $1 is, stopped with its files on the
-  # draft. The run of the
-  # commit the tag names now puts its own in their place, and it can't publish
-  # beside a file it didn't build.
+  # With no draft to upload to, the tag is read for its message too.
+  if asked "a tag deleted before its draft is made"; then
+    rm -rf "$github/draft" "$github/published"
+    if release_job "$1" "$older" "tag $older" gone || [ -e "$github/draft" ]; then
+      echo "a tag deleted before its draft is made: the release job goes on"
+    elif ! grep -q "^::error::couldn't read the tag v1.2.3.*published nothing.*Re-run this job" "$work/log"; then
+      echo "a tag deleted before its draft is made: the message doesn't say what to do: $(cat "$work/log")"
+    fi
+  fi
+  # The older run (always the real workflow, not a planted copy) stopped with its
+  # files on the draft. The run of the commit the tag names now puts its own in
+  # their place, and it can't publish beside a file it didn't build.
   if asked "a draft with the older commit's files"; then
     fresh
     if release_job "$workflow" "$older" "tag $older" "tag $newer"; then
