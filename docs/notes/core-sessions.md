@@ -444,7 +444,14 @@ an id is answered the same and isn't kept.
   the conversation's entry has what's held with it (`showTalk`).
 - A known limit of that: when niwa took a held message and the record never gets it,
   its text is in neither place, once bunki-core has started again or an hour has
-  gone by. The notice still says that niwa took a message.
+  gone by. The notice still says that niwa took a message. Two more cases of the
+  same kind end when the record has it: bunki-core started again between niwa's
+  answer and the prompt, and a text was added while the message was being sent, which
+  takes the delivered one's place (`finishAt`). The second only matters for a session
+  that isn't listed or has no room for the message as a sent one.
+- After a restart, a session that goes from the list while a window has it open can
+  show a delivered text twice, as the record's item and as the held message, until
+  the notice is cleared: which item is the message was only in memory.
 - When the held file can't be written, it says the message is being sent. So it isn't
   sent again, and the next start hands it back as one bunki can't tell about.
 - A message, held ones included, has a stopped session's wait read again once.
