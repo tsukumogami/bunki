@@ -235,3 +235,29 @@ func TestALogThatCantBeDeleted(t *testing.T) {
 		t.Errorf("logged %q, want %q", got, want)
 	}
 }
+
+// A log that names a removal and then a line cut short is kept by an open that
+// can't list holds, and so is one whose only line is a removal without its newline.
+// Neither session reads removed, so neither log can be dismissed.
+func TestARemovalInALogWithACutLine(t *testing.T) {
+	const at = `{"time":"2026-01-02T03:04:05Z",`
+	const removed = at + `"event":"removed"}`
+	for _, c := range []struct{ name, log, why string }{
+		{"a line cut short after it", preparedLine(t) + at + `"event":"registered"}` + "\n" + removed + "\n" + at + `"event":"sta`, WhyAppEnded},
+		{"no newline, and nothing else", removed, WhyDamaged},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.unlisted()
+			w.open()
+			w.kill()
+			path := w.put(c.log)
+			m := w.open()
+			wantState(t, only(t, m), Stopped, c.why)
+			wantRefusal(t, m.Dismiss(t.Context(), lostID), ReasonNotRemoved)
+			if after, err := os.ReadFile(path); err != nil || !strings.HasPrefix(string(after), c.log) {
+				t.Errorf("the log no longer starts with what it held: %q (%v)", after, err)
+			}
+		})
+	}
+}
