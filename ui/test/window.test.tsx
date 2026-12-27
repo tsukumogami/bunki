@@ -6,12 +6,13 @@
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
-import type { CredentialStore, Fetch } from "../src/api";
+import { storedCredentials, type CredentialStore, type Fetch } from "../src/api";
 import { App, NEW_WINDOW } from "../src/App";
+import { BAND_CHOOSE, BAND_EMPTY, BAND_EMPTY_HERE, LIST_SHORT } from "../src/Band";
 import { withNeeds } from "./needsfake";
 import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
-import type { TaskEntry, Workspaces } from "../src/types";
+import type { Problem, TaskEntry, Workspaces } from "../src/types";
 import { addressWorkspace, handedTo, handOff, rootFrom, STARTED_FOR_MS, STARTED_KEY, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
 
@@ -42,6 +43,7 @@ const READY: Workspaces = {
 
 class FakeCore {
   tasks: TaskEntry[] = [task("in-ws", WS), task("in-other", OTHER)];
+  problems: Problem[] = [];
   workspaces: Workspaces = READY;
   starts: string[] = [];
   // credential is the one credential the core takes; null takes any.
@@ -57,7 +59,7 @@ class FakeCore {
       return reply(200, { result: "started", id: "started-1" });
     }
     if (input === "/api/tasks") {
-      return reply(200, { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks });
+      return reply(200, { schema: "bunki.task-list/v1", mode: "listing", problems: this.problems, tasks: this.tasks });
     }
     if (input === "/api/workspaces") {
       return reply(200, this.workspaces);
@@ -147,6 +149,102 @@ test("a window lists only its own workspace's sessions and names the workspace",
     assert.equal(byClass(root, "chooser").length, 0);
   });
 });
+
+for (const { what, workspace, subject, short } of [
+  { what: "another workspace's folder leaves a window's count whole", workspace: new FakeWorkspace(WS), subject: OTHER, short: false },
+  { what: "a folder whose path starts with the window's leaves its count whole", workspace: new FakeWorkspace(WS), subject: `${WS}-old`, short: false },
+  { what: "the window's own workspace ends its count in incomplete", workspace: new FakeWorkspace(WS), subject: WS, short: true },
+  { what: "niwa ends a window's count in incomplete", workspace: new FakeWorkspace(WS), subject: "niwa", short: true },
+  { what: "one session ends a window's count in incomplete", workspace: new FakeWorkspace(WS), subject: "session 1b2c", short: true },
+  { what: "any workspace's folder ends the count in incomplete on a page with no window workspace", workspace: undefined, subject: OTHER, short: true },
+]) {
+  test(`a problem with ${what}`, async (t) => {
+    const core = new FakeCore();
+    core.problems = [{ subject, error: "it can't be read" }];
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={workspace} />, async (root) => {
+      const working = workspace === undefined ? 2 : 1;
+      const said = ["band-heading", "band-empty", "home-counts", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+      assert.deepEqual(
+        said,
+        short
+          ? ["Waiting on you · incomplete", LIST_SHORT.why, `${working} working · incomplete`, LIST_SHORT.why]
+          : ["Waiting on you", BAND_EMPTY_HERE, `${working} working · 0 waiting on you`, BAND_EMPTY_HERE],
+      );
+      assert.equal(root.textContent.includes(`${subject}: it can't be read`), short, "the list names the problems its count goes by, and no other");
+    });
+  });
+}
+
+for (const { what, workspace, heading, empty } of [
+  { what: "a window on one workspace says nothing waits in it", workspace: new FakeWorkspace(WS), heading: "Waiting on you", empty: "Nothing in this workspace is waiting on you on this computer." },
+  { what: "a page with no window workspace counts it", workspace: undefined, heading: "Waiting on you 1", empty: undefined },
+]) {
+  test(`while another workspace's session waits, ${what}`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = [task("in-ws", WS), { ...task("in-other", OTHER), mark: "waiting", wait: { kind: "question", card: false } }];
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={workspace} />, async (root) => {
+      const said = ["band-heading", "band-empty", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+      assert.deepEqual(said, [heading, empty, empty]);
+    });
+  });
+}
+
+test("a page with no window workspace says nothing waits on the whole computer", async (t) => {
+  const core = new FakeCore();
+  await mounted(t, <App fetchFn={withNeeds(core.fetch)} />, async (root) => {
+    const said = ["band-empty", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+    assert.deepEqual(said, [BAND_EMPTY, BAND_EMPTY]);
+  });
+});
+
+for (const { what, opened, listed, problems } of [
+  { what: "a window that has yet to choose a workspace", opened: null, listed: [WS, OTHER], problems: [] },
+  { what: "a window that has yet to choose one, with a list that came with a problem,", opened: null, listed: [WS, OTHER], problems: [{ subject: "niwa", error: "it can't be read" }] },
+  { what: "a window whose workspace niwa no longer lists", opened: WS, listed: [OTHER], problems: [] },
+]) {
+  test(`${what} asks for a choice and says nothing of what waits`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = [task("in-ws", WS), task("in-other", OTHER)].map((s) => ({ ...s, mark: "waiting", wait: { kind: "question", card: false } }));
+    core.problems = problems;
+    core.workspaces = { ...READY, workspaces: READY.workspaces.filter((w) => listed.includes(w.root)) };
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(opened)} />, async (root) => {
+      assert.equal(byClass(root, "chooser").length, 1);
+      assert.equal(byClass(root, "home").length, 0);
+      assert.equal(byClass(root, "band")[0]?.textContent, `Waiting on you${BAND_CHOOSE}`);
+      for (const wrong of [BAND_EMPTY, BAND_EMPTY_HERE, "No sessions yet."]) {
+        assert.ok(!root.textContent.includes(wrong), root.textContent);
+      }
+      await click(byClass(root, "chooser-choice").find((b) => b.textContent.includes(OTHER)));
+      assert.ok(byClass(root, "band-heading")[0]?.textContent.startsWith("Waiting on you 1"), root.textContent);
+    });
+  });
+}
+
+test("another workspace's problem before the window's own doesn't hide it: the count still ends in incomplete", async (t) => {
+  const core = new FakeCore();
+  core.problems = [OTHER, WS].map((subject) => ({ subject, error: "it can't be read" }));
+  await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(WS)} />, async (root) => {
+    assert.equal(byClass(root, "band-heading")[0]?.textContent, "Waiting on you · incomplete");
+    assert.equal(byClass(root, "home-counts")[0]?.textContent, "1 working · incomplete");
+  });
+});
+
+for (const { opened, subject, heading } of [
+  { opened: WS, subject: OTHER, heading: "Waiting on you · incomplete" },
+  { opened: null, subject: WS, heading: "Waiting on you" },
+]) {
+  test(`a window opened on ${opened ?? "no workspace"} that picks ${OTHER} reads "${heading}" with a problem in ${subject}`, async (t) => {
+    const core = new FakeCore();
+    core.problems = [{ subject, error: "it can't be read" }];
+    // niwa no longer lists the first workspace, so a window on it asks again.
+    core.workspaces = { ...READY, workspaces: READY.workspaces.filter((w) => w.root !== WS) };
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(opened)} />, async (root) => {
+      await click(byClass(root, "chooser-choice").find((b) => b.textContent.includes(OTHER)));
+      assert.deepEqual(rowNames(root), ["in-other"]);
+      assert.equal(byClass(root, "band-heading")[0]?.textContent, heading);
+    });
+  });
+}
 
 test("a window with no workspace shows the chooser, and a pick shows that workspace", async (t) => {
   const core = new FakeCore();
@@ -264,9 +362,6 @@ function memoryStore(initial: string | null): CredentialStore & { value: string 
     set(c) {
       this.value = c;
     },
-    clear() {
-      this.value = null;
-    },
   };
 }
 
@@ -285,7 +380,7 @@ test("a window with no link takes the credential another window stores", async (
   });
 });
 
-test("a refused credential is cleared only while it's still the stored one", async (t) => {
+test("a credential another window stores before the old one is refused is taken", async (t) => {
   const core = new FakeCore();
   core.credential = "fresh";
   // The page starts on the last run's credential; another window stores
@@ -304,6 +399,110 @@ test("a refused credential is cleared only while it's still the stored one", asy
     });
     await settle();
     assert.equal(store.value, "fresh", "the newer credential stays");
+    assert.deepEqual(rowNames(root), ["in-ws"]);
+  });
+});
+
+// SharedStorage is the localStorage the app's windows share. afterRead runs
+// once a read has its answer and before the reader can act on it, which is
+// where another window's write can land. It has the removal too, though the
+// page has no use for one, so a page that removes something is seen to.
+class SharedStorage {
+  afterRead: (() => void) | null = null;
+  constructor(public value: string | null) {}
+  getItem(): string | null {
+    const seen = this.value;
+    this.afterRead?.();
+    return seen;
+  }
+  setItem(_key: string, value: string): void {
+    this.value = value;
+  }
+  removeItem(): void {
+    this.value = null;
+  }
+}
+
+// waitLooks lets the page look for another window's credential n times.
+async function waitLooks(t: TestContext, n: number): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    await act(async () => {
+      t.mock.timers.tick(CREDENTIAL_WAIT_MS);
+    });
+    await settle();
+  }
+}
+
+test("a credential another window stores just as the old one is refused isn't lost", async (t) => {
+  const core = new FakeCore();
+  core.credential = "fresh";
+  const storage = new SharedStorage("stale");
+  // From the first refusal on, the other window's write lands right after
+  // this page's next read of the storage, which still saw the old one.
+  const racing: Fetch = async (input, init) => {
+    const resp = await core.fetch(input, init);
+    if (resp.status === 403 && storage.value === "stale") {
+      storage.afterRead = () => {
+        storage.afterRead = null;
+        storage.value = "fresh";
+      };
+    }
+    return resp;
+  };
+  await mounted(t, <Start fetchFn={racing} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} />, async (root) => {
+    await waitLooks(t, 2);
+    assert.equal(storage.value, "fresh", "the other window's credential is gone from the storage");
+    assert.deepEqual(rowNames(root), ["in-ws"], root.textContent);
+  });
+});
+
+// MANY is more requests than a page needs that asks once for each credential.
+// A page that asks again and again gets no answer past it, so its test fails
+// instead of never ending.
+const MANY = 200;
+
+test("a reload with only an old credential stored asks for the link, and asks bunki-core no more", async (t) => {
+  const core = new FakeCore();
+  core.credential = "fresh";
+  let asked = 0;
+  const counting: Fetch = async (input, init) => {
+    asked++;
+    return asked > MANY ? new Promise<Response>(() => {}) : core.fetch(input, init);
+  };
+  const storage = new SharedStorage("stale");
+  await mounted(t, <Start fetchFn={counting} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} />, async (root) => {
+    assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
+    const before = asked;
+    assert.ok(before > 0, "the stored credential wasn't tried");
+    await waitLooks(t, 10);
+    assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
+    assert.equal(asked, before, "the page asked again with a credential already refused");
+  });
+});
+
+test("two refused credentials the storage shows in turn aren't tried again, and a new one still is", async (t) => {
+  const core = new FakeCore();
+  core.credential = "fresh";
+  let asked = 0;
+  const counting: Fetch = async (input, init) => {
+    asked++;
+    return asked > MANY ? new Promise<Response>(() => {}) : core.fetch(input, init);
+  };
+  const storage = new SharedStorage("old");
+  await mounted(t, <Start fetchFn={counting} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} />, async (root) => {
+    storage.value = "newer";
+    const once = asked;
+    await waitLooks(t, 1);
+    assert.ok(asked > once, "the newer credential wasn't tried");
+    const both = asked;
+    for (const shown of ["old", "newer", "old", "newer"]) {
+      storage.value = shown;
+      await waitLooks(t, 1);
+    }
+    assert.equal(asked, both, "a credential already refused was tried again");
+    assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
+    storage.value = "fresh";
+    await waitLooks(t, 1);
     assert.deepEqual(rowNames(root), ["in-ws"]);
   });
 });

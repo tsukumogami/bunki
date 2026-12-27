@@ -34,15 +34,17 @@ interface Props {
   presence?: PresenceHost | undefined;
 }
 
-// A refusal keeps the credential that was refused, so a wait for another
-// window's credential doesn't take the same one again.
-type State = { kind: "starting" } | StartResult | { ok: false; reason: "refused"; tried: string };
+type State = { kind: "starting" } | StartResult | { ok: false; reason: "refused" };
 
 // Start gets the page its credential, then shows the page. It exchanges the
 // start code once per load, however often React runs its effects.
 export function Start({ fetchFn, store, code, viewStore, workspace, bridge, presence }: Props) {
   const [state, setState] = useState<State>({ kind: "starting" });
   const started = useRef(false);
+  // Every credential the core refused this page. bunki-core makes a new one
+  // at each start, so none of these is ever taken again, and the wait for
+  // another window's skips them all, whichever the storage shows.
+  const turnedDown = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (started.current) {
@@ -54,38 +56,36 @@ export function Start({ fetchFn, store, code, viewStore, workspace, bridge, pres
 
   const credential = "ok" in state && state.ok ? state.credential : null;
 
-  // A refused credential is cleared only while it's still the stored one:
-  // another window of the app may have stored a newer one meanwhile, from
-  // this start's link.
+  // A refused credential stays in the storage. Another window of the app may
+  // be storing this start's at that very moment, and nothing makes a look and
+  // a removal one step, so removing the old one could take the new one along.
+  // Left there it opens nothing, and the next start's link writes over it.
   const refused = useCallback(() => {
     if (credential === null) {
       return;
     }
-    if (store.get() === credential) {
-      store.clear();
-    }
-    setState({ ok: false, reason: "refused", tried: credential });
-  }, [store, credential]);
+    turnedDown.current.add(credential);
+    setState({ ok: false, reason: "refused" });
+  }, [credential]);
 
   // With no link and no working credential, the page takes the first
-  // credential another window stores. The app opens several windows at a
-  // start, and only one gets the link.
+  // credential another window stores that it wasn't refused with. The app
+  // opens several windows at a start, and only one gets the link.
   const waiting = !("kind" in state) && !state.ok && (state.reason === "no-link" || state.reason === "refused");
-  const tried = !("kind" in state) && !state.ok && state.reason === "refused" ? state.tried : null;
   useEffect(() => {
     if (!waiting) {
       return;
     }
     const look = () => {
       const stored = store.get();
-      if (stored !== null && stored !== tried) {
+      if (stored !== null && !turnedDown.current.has(stored)) {
         setState({ ok: true, credential: stored });
       }
     };
     look();
     const timer = setInterval(look, CREDENTIAL_WAIT_MS);
     return () => clearInterval(timer);
-  }, [waiting, tried, store]);
+  }, [waiting, store]);
   const authed = useMemo(() => (credential === null ? null : withCredential(fetchFn, credential)), [fetchFn, credential]);
 
   if (authed !== null) {

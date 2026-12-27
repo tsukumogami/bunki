@@ -1043,6 +1043,97 @@ func TestStopsWithKotosFolderHanging(t *testing.T) {
 	}
 }
 
+// obedient is a fakeKoto whose reads of one kind end only when they're told to,
+// a moment after that.
+type obedient struct {
+	*fakeKoto
+	kind  int
+	ended []error // why each read ended
+}
+
+func (k *obedient) obey(ctx context.Context) (kotorun.Result, error) {
+	k.set(func() { k.held++ })
+	<-ctx.Done()
+	time.Sleep(50 * time.Millisecond)
+	k.set(func() {
+		k.held--
+		k.ended = append(k.ended, ctx.Err())
+	})
+	return kotorun.Result{}, ctx.Err()
+}
+
+func (k *obedient) WaitByHarness(ctx context.Context, h kotorun.HarnessID) (kotorun.Result, error) {
+	if k.kind == waitRead {
+		return k.obey(ctx)
+	}
+	return k.fakeKoto.WaitByHarness(ctx, h)
+}
+
+func (k *obedient) Mode(ctx context.Context, h kotorun.HarnessID) (kotorun.Result, error) {
+	if k.kind == modeRead {
+		return k.obey(ctx)
+	}
+	return k.fakeKoto.Mode(ctx, h)
+}
+
+// A read of koto's is told to end when a sign lets go of it and when the Loop's
+// life ends, and WaitReads waits for it, so that no koto outlives bunki-core.
+func TestKotoReadsAreToldToEnd(t *testing.T) {
+	for _, row := range []struct {
+		name string
+		kind int
+		read func(s *stop) *reading
+	}{
+		{"a wait", waitRead, func(s *stop) *reading { return &s.wait }},
+		{"a mode", modeRead, func(s *stop) *reading { return &s.mode }},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			c := newStopping(t, "/ws:a")
+			k := &obedient{fakeKoto: c.koto, kind: row.kind}
+			c.SetKoto(Koto{Home: filepath.Dir(filepath.Dir(c.dir)), Waits: k, Modes: k, WaitSlots: make(chan struct{}, 4), ModeSlots: make(chan struct{}, 2)})
+			life, end := context.WithCancel(context.Background())
+			defer end()
+			c.SetLife(life)
+			ends := func() (why []error) {
+				k.set(func() { why = slices.Clone(k.ended) })
+				return why
+			}
+			out := func(when string) {
+				t.Helper()
+				if n := c.kotoHeld(); n != 1 {
+					t.Fatalf("%s, %d reads are out, want 1", when, n)
+				}
+			}
+			c.says(1, "s-a", idleRecord)
+			c.shows("/ws")
+			c.stepWith("koto", 5*time.Second)
+			out("at first")
+
+			func() {
+				c.Loop.mu.Lock()
+				defer c.Loop.mu.Unlock()
+				for _, s := range c.Loop.koto.stops {
+					row.read(s).sign()
+				}
+			}()
+			c.until("the read let go of to end", func() bool { return len(ends()) == 1 })
+			c.stepWith("koto", 2*time.Second)
+			out("after the sign")
+
+			end()
+			ctx, cancel := context.WithTimeout(context.Background(), patience)
+			defer cancel()
+			if !c.WaitReads(ctx) {
+				t.Fatal("WaitReads gave up")
+			}
+			// A read that ran into its own time limit wasn't told to end.
+			if got, want := ends(), []error{context.Canceled, context.Canceled}; !slices.Equal(got, want) {
+				t.Errorf("once WaitReads returned the reads had ended with %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 // A koto that never answers fails its read after the limit, and keeps its slot
 // until it does. Retries take two of the four slots at most.
 func TestKotoHangs(t *testing.T) {

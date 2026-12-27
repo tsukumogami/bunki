@@ -65,7 +65,7 @@ func TestEndToEndExitWithStdinEndsTheListingNiwa(t *testing.T) {
 		}
 		cmd := exec.Command(bin, "--port", "0", "--data-dir", filepath.Join(l.Root, "data"), "--exit-with-stdin")
 		cmd.Env = []string{"HOME=" + l.Home, "CLAUDE_CONFIG_DIR=" + l.ClaudeHome, "PATH=" + l.NiwaDir, "GOMAXPROCS=1"}
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		ownSession(t, cmd)
 		stdin, err := cmd.StdinPipe()
 		if err != nil {
 			t.Fatal(err)

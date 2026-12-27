@@ -88,7 +88,36 @@ func TestNoRunStartsOnceBunkiIsQuitting(t *testing.T) {
 	m := New(ctx, d, stuck, testGrace)
 	cancel()
 	t.Cleanup(m.Wait)
+	if _, err := m.Start(limitedRequest(t)); !errors.Is(err, ErrStopping) {
+		t.Errorf("a make while bunki quits = %v, want ErrStopping", err)
+	}
+}
+
+// TestQuittingIsSaidBeforeBusy: while bunki quits and a make is still cleaning
+// up, another make or a retry is refused because bunki is quitting, not
+// because a workspace is being made: waiting for that one wouldn't help.
+func TestQuittingIsSaidBeforeBusy(t *testing.T) {
+	stuck, _ := stuckNiwa(t)
+	niwa := holdNiwa(stuck)
+	d, _ := openDir(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	m := New(ctx, d, niwa, testGrace)
+	t.Cleanup(func() { cancel(); niwa.release(); m.Wait() })
+	id, err := m.Start(limitedRequest(t))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := m.Start(limitedRequest(t)); !errors.Is(err, ErrBusy) {
-		t.Errorf("a make while bunki quits = %v, want ErrBusy", err)
+		t.Errorf("a second make = %v, want ErrBusy", err)
+	}
+	cancel()
+	if _, err := m.Start(limitedRequest(t)); !errors.Is(err, ErrStopping) {
+		t.Errorf("a make while bunki quits = %v, want ErrStopping", err)
+	}
+	if err := m.Retry(id, "api"); !errors.Is(err, ErrStopping) {
+		t.Errorf("a retry while bunki quits = %v, want ErrStopping", err)
+	}
+	if m.State().Current == nil {
+		t.Error("the first make had ended, so nothing held the slot")
 	}
 }

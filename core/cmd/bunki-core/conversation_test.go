@@ -240,9 +240,12 @@ func TestConversationFixtures(t *testing.T) {
 // which holds only the record's last items, and the whole record from its
 // start, which is the most a read can ask for: a poll reads from the
 // latest window's start, and an Earlier read from its window's start
-// back. The race detector slows reading several times over, so under
-// it the timing is skipped; the CI step that runs this test runs without
-// it.
+// back. Every request runs the same stand-in niwa, started once before the
+// timing: a program's first start took 80 ms on one Mac, which would count
+// as reading time (#340). Each request still gets a handler of its own,
+// since a handler keeps what it has read of a window asked for by its
+// start. The race detector slows reading several times over, so under it
+// the timing is skipped; the CI step that runs this test runs without it.
 func TestConversationSpeed(t *testing.T) {
 	if raceDetector {
 		t.Skip("timed only without the race detector")
@@ -250,12 +253,15 @@ func TestConversationSpeed(t *testing.T) {
 	e := newConvEnv(t)
 	record, turns := bigRecord(t, 20<<20)
 	e.writeRecord(t, record)
-	fake := buildFake(t)
+	niwa := niwaDir(t, buildFake(t), sessionListing(t, e), nil, 0)
+	// Not a spare read: without it the first timed run also pays for the
+	// stand-in's first start.
+	fetchConversationFrom(t, niwa, e, "", time.Minute)
 
 	timed := func(query string, check func(pagedata.Conversation)) time.Duration {
 		var runs []time.Duration
 		for range 5 {
-			doc, _, took := fetchConversationQuery(t, fake, e, query, time.Minute)
+			doc, _, took := fetchConversationFrom(t, niwa, e, query, time.Minute)
 			runs = append(runs, took)
 			check(doc)
 		}
@@ -314,8 +320,15 @@ func fetchConversation(t *testing.T, fake string, e convEnv, limit time.Duration
 // "from=0", on the request.
 func fetchConversationQuery(t *testing.T, fake string, e convEnv, query string, limit time.Duration) (pagedata.Conversation, []byte, time.Duration) {
 	t.Helper()
+	return fetchConversationFrom(t, niwaDir(t, fake, sessionListing(t, e), nil, 0), e, query, limit)
+}
+
+// fetchConversationFrom is fetchConversationQuery with the stand-in niwa
+// already in the directory niwa, so several requests can run the same one.
+func fetchConversationFrom(t *testing.T, niwa string, e convEnv, query string, limit time.Duration) (pagedata.Conversation, []byte, time.Duration) {
+	t.Helper()
 	t.Setenv("CLAUDE_CONFIG_DIR", e.home)
-	h, cred := testHandler(t, niwaDir(t, fake, sessionListing(t, e), nil, 0), nil)
+	h, cred := testHandler(t, niwa, nil)
 	path := "/api/tasks/" + convTaskID + "/conversation"
 	if query != "" {
 		path += "?" + query

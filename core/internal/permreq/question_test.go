@@ -81,7 +81,7 @@ func TestHostedQuestionEndings(t *testing.T) {
 			}
 		}, nil, "dismissed", "", "user_reject", DismissMessage},
 		{"not open", "question", func(t *testing.T, s *stage) {
-			s.h.Viewed("w", "d1", false)
+			says(s.h, "w", "d1", false)
 			until(t, "the question", func() bool { return len(openIDs(s.h, "d1")) == 1 })
 			if s.h.Question("d1") != nil {
 				t.Error("a question nobody could see is shown")
@@ -90,7 +90,7 @@ func TestHostedQuestionEndings(t *testing.T) {
 		}, nil, "refused", "not_open", "config", "Nobody had"},
 		{"left", "question", func(t *testing.T, s *stage) {
 			s.question(t)
-			s.h.Viewed("w", "d1", false)
+			says(s.h, "w", "d1", false)
 			s.clock.advance(LeftWait)
 		}, nil, "refused", "left", "config", "The person left"},
 		{"nobody answers", "question", func(t *testing.T, s *stage) {
@@ -114,7 +114,7 @@ func TestHostedQuestionEndings(t *testing.T) {
 			t.Parallel()
 			s := newStage(t)
 			if tc.name != "not open" {
-				s.h.Viewed("w", "d1", true)
+				says(s.h, "w", "d1", true)
 			}
 			s.send(t, tc.message)
 			tc.act(t, s)
@@ -173,7 +173,7 @@ func askQuestion(t *testing.T, h *Hosted, answer child.Answerer, input string) a
 func TestHostedQuestionBesideCard(t *testing.T) {
 	t.Parallel()
 	h, clock := hosted()
-	h.Viewed("w", "d1", true)
+	says(h, "w", "d1", true)
 	answer := h.Answerer("d1", nil)
 	q := askQuestion(t, h, answer, twoQuestions)
 	c := ask(t, h, "d1", answer, "Bash", ls)
@@ -230,7 +230,7 @@ func TestHostedQuestionBesideCard(t *testing.T) {
 func TestQuestionShown(t *testing.T) {
 	t.Parallel()
 	h, _ := hosted()
-	h.Viewed("w", "d1", true)
+	says(h, "w", "d1", true)
 	long := strings.Repeat("z", 3000)
 	a := askQuestion(t, h, h.Answerer("d1", nil),
 		`{"questions":[{"question":"Which\u202e?","header":"H\u200b","multiSelect":true,"options":[{"label":"a\u00a0b","description":"`+long+`","preview":"p\u202e"}]}],"metadata":{"source":"x"}}`)

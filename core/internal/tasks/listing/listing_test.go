@@ -53,6 +53,33 @@ func TestListingDocument(t *testing.T) {
 	}
 }
 
+// A workspace niwa couldn't read is a problem that names it, says what's wrong
+// and, where niwa only couldn't get to its sessions, says they're still there.
+// One it read, and one that's gone, are none.
+func TestListingNamesEachWorkspaceItCouldntRead(t *testing.T) {
+	for state, want := range map[string]string{
+		"ok":                  "",
+		"root-missing":        "",
+		"not-a-workspace":     "",
+		"root-unreadable":     "niwa can't open this workspace's folder, so its sessions aren't listed. They're still there.",
+		"mid-refresh":         "niwa's refresh of this workspace stopped partway, so its sessions aren't listed. They're still there.",
+		"sessions-unreadable": "this workspace's sessions are unreadable: niwa couldn't read its session records",
+	} {
+		out := strings.Replace(oneSession, `"state":"sessions-unreadable"`, `"state":"`+state+`"`, 1)
+		r := printing(out, 0).Sessions(context.Background(), tasks.Roots{})
+		var problems []tasks.Problem
+		if want != "" {
+			problems = []tasks.Problem{{Subject: "/broken", Error: want, Workspace: true}}
+		}
+		if !slices.Equal(r.Problems, problems) {
+			t.Errorf("%s: problems = %+v, want %+v", state, r.Problems, problems)
+		}
+		if len(r.Sessions) != 1 || r.Unread {
+			t.Errorf("%s: %d sessions and unread %v, want the other workspace's one session", state, len(r.Sessions), r.Unread)
+		}
+	}
+}
+
 // TestListingWithCurrentName parses what niwa v0.59.1 printed for a workspace
 // holding a session renamed after dispatch, one never renamed, one whose job
 // entry is gone and one whose new name niwa left out (testdata/niwa's

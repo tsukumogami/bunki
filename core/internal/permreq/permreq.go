@@ -41,9 +41,10 @@
 // only, per task, and go when bunki-core stops.
 //
 // An answer is recorded, as its line, only once its write to the hook has
-// succeeded. A write that fails leaves the request standing in the session:
-// the request stops being held, no line is kept, and the table remembers
-// that the answer didn't reach the session.
+// succeeded. When a write fails, the request stops being held, no line is
+// kept, and the table remembers that the answer didn't reach the session. It
+// can't tell whether the request still stands there or was answered there
+// before the write.
 //
 // A request held for the standing time is dropped unanswered, so it stands
 // in the session, and the table remembers that session too. HandOff gives
@@ -141,8 +142,8 @@ const (
 	// AnswerEnded: the request isn't the task's current one any more, or
 	// it's marked ended in the session.
 	AnswerEnded = "ended"
-	// AnswerNotDelivered: the write to the hook failed, so the request
-	// stands in the session.
+	// AnswerNotDelivered: the write to the hook failed. The request may
+	// still stand in the session, or have been answered there already.
 	AnswerNotDelivered = "not_delivered"
 	// AnswerNotShown: an allow for a shortened request that doesn't carry
 	// the digest of its whole text, so nothing shows the person read it all;
@@ -735,7 +736,7 @@ func (t *Table) Decline(taskID, id string) bool {
 // no line. A deny needs no digest. The request stops being held before the
 // write, so no second answer races it, and its allowed or denied line is
 // recorded only once the write has succeeded; a failed write records no
-// line, leaves the request standing in the session and remembers that the
+// line, leaves whatever stands in the session as it is and remembers that the
 // answer didn't reach it. readonlycheck lets only the answer endpoint's
 // handler in core/internal/api call it, so no request is answered without
 // a person's click. For a question, a deny closes it, which leaves it in the
