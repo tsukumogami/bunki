@@ -150,7 +150,7 @@ type reason struct {
 // bunki left behind before it returns: their pipes died with that bunki, so
 // nothing could talk to them, and a resume is refused while one lives. With a
 // library that can't list holds, the logs alone say what there is, and only a
-// session whose log already says removed reads so. It resumes nothing. A hold
+// session whose log ends with its removal reads so. It resumes nothing. A hold
 // whose session id isn't one bunki could have made is left out, since the id
 // names a file.
 func Open(ctx context.Context, c Config) (Manager, error) {
@@ -396,7 +396,8 @@ func (m *manager) settle(s *session, unended string) {
 // record logs e and applies it. When the log can't be written, a stop and a
 // sent message are applied all the same, since they happened whatever the disk
 // says; nothing else is. A removed session's log takes no more lines, so none
-// brings back one that was dismissed.
+// brings back one that was dismissed, and a line after a removed one says that
+// the session went on (history.removed).
 func (m *manager) record(s *session, e entry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -118,7 +118,11 @@ type history struct {
 	message  string
 	unsure   bool
 	finished bool
-	removed  bool
+	// removed is whether the last line of a log read back says so, for an open;
+	// after that the session's own removed is what counts. bunki writes nothing
+	// more to a removed session's log (recordLocked), so a line after that one,
+	// whatever it holds, was written once niwa listed the hold again.
+	removed bool
 	// left is the process the log has as running, along with one niwa named at
 	// open when they couldn't all be ended. unknown is whether one may be
 	// running that the log can't name.
@@ -224,6 +228,7 @@ type replayed struct {
 
 // skip takes the place of a line that can't be read.
 func (r *replayed) skip() {
+	r.history.removed = false
 	r.begun = true
 	r.skipped++
 	r.history.skip()
@@ -233,15 +238,16 @@ func (r *replayed) skip() {
 // niwa, a process and the first message each wait for a line of their own
 // (prepared, starting, sending), so the ones before it allow for whatever had
 // happened by then. The next line written ends it, and from then on it counts as
-// any other that can't be read.
+// any other that can't be read. Even cut short, it takes back a removal before it.
 //
 // An only line with no newline is a crash's cut when it can be the start of a
 // first line. A first line that lacks just its newline counts as written: a crash
 // may have cut it there, before niwa was asked for the session, but it may also
 // have lost the newline later, and nothing in the log tells the two apart.
-// Anything else is a log that lost its line breaks. It's damaged, but one that can
-// be read still counts for what it names, a process say.
+// Anything else is a log that lost its line breaks. It's damaged, but a line that
+// can be read still counts for what it names, a process say.
 func (r *replayed) add(line []byte) {
+	r.history.removed = false // unless this one says it again
 	whole := bytes.HasSuffix(line, []byte("\n"))
 	var e entry
 	known := json.Unmarshal(line, &e) == nil
