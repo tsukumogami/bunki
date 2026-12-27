@@ -607,7 +607,8 @@ func TestModeTurns(t *testing.T) {
 		c.wantMode("at first", pagedata.ModeInteractive)
 		moved := used.Add(2*time.Minute + 10*time.Second)
 		active(moved)
-		c.step(70*time.Second, false) // A listing a minute.
+		c.Sent() // Has the sessions listed again.
+		c.step(70*time.Second, false)
 		turnsAt(c, moved.Add(15*time.Minute), 1)
 	})
 }
@@ -854,7 +855,8 @@ func TestNamesOffForm(t *testing.T) {
 			mu.Lock()
 			defer mu.Unlock()
 			for path := range looked {
-				if strings.HasPrefix(path, c.HarnessHome) || strings.HasPrefix(path, "/ws") || strings.HasPrefix(path, filepath.Join(c.dir, "anchor-s-a")) {
+				// The root is looked at because there's no /ws in it.
+				if path == "/" || strings.HasPrefix(path, c.HarnessHome) || strings.HasPrefix(path, "/ws") || strings.HasPrefix(path, filepath.Join(c.dir, "anchor-s-a")) {
 					delete(looked, path)
 				}
 			}
