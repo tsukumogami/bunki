@@ -7,11 +7,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
 // This file is here for one run on the hosted machines. It passes only when
-// TestSteadyReader fails every time without the small send buffer.
+// TestSteadyReader passes every time as it is, and fails every time without the
+// small send buffer.
 func TestTemporaryWithoutSendBuffer(t *testing.T) {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -38,8 +40,23 @@ func TestTemporaryWithoutSendBuffer(t *testing.T) {
 	if err := os.WriteFile(overlay, doc, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, _ := exec.CommandContext(t.Context(), "go", "test", "-overlay", overlay, "-count=10", "-v", "-run", "^TestSteadyReader$", ".").CombinedOutput()
-	if n := strings.Count(string(out), "--- FAIL: TestSteadyReader"); n != 10 {
-		t.Errorf("without the buffer the test failed %d times of 10:\n%s", n, out)
+	var both sync.WaitGroup
+	defer both.Wait()
+	for _, c := range []struct {
+		name, line string
+		args       []string
+	}{
+		{"with", "--- PASS: TestSteadyReader", nil},
+		{"without", "--- FAIL: TestSteadyReader", []string{"-overlay", overlay}},
+	} {
+		both.Go(func() {
+			args := append([]string{"test"}, c.args...)
+			out, _ := exec.CommandContext(t.Context(), "go", append(args, "-count=10", "-v", "-run", "^TestSteadyReader$", ".")...).CombinedOutput()
+			n := strings.Count(string(out), c.line)
+			t.Logf("COUNTED %s the buffer: %q %d times of 10", c.name, c.line, n)
+			if n != 10 {
+				t.Errorf("%s the buffer:\n%s", c.name, out)
+			}
+		})
 	}
 }
