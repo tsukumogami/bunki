@@ -316,6 +316,8 @@ for bad in \
   "removed ()" \
   "removed (from /home/someone/work)" \
   "removed, session bunki-release-check-0123abcd" \
+  "removed (session 01234567-89ab-cdef-0123-456789abcdef)" \
+  "$left (session 01234567-89AB-CDEF-0123-456789ABCDEF)" \
   "Removed"; do
   d=$(removal "$bad")
   expect "the removal $bad" 1 "\"removal\" isn't in its form: .*Run scripts/hand-run\.sh 0\.12\.0 again" "$d" 0.12.0
