@@ -698,8 +698,8 @@ blocking. Besides the two sentences above, it has these:
 | a program and anything else, the check or not | Something still uses this session's folder, so niwa didn't remove the session. Trying again in a few minutes helps only once the rest of what niwa names is settled. |
 | the check and anything else, no program | the `removal-gate` sentence above |
 
-With a third thing in the way, neither row speaks of the check's time: trying
-again wouldn't be enough, and niwa's detail names everything there is to settle.
+The last two rows leave out whether the check ran out of time: trying again
+wouldn't be enough, and niwa's detail names everything there is to settle.
 
 niwa's `detail` follows each sentence on the page, verbatim and as text.
 
