@@ -14,7 +14,11 @@ only to its first user or assistant line); any read it can't trust gives
 transcript's last turn-bearing line ends the turn or the process has been idle
 3 seconds, counted from the record's `statusUpdatedAt` (or from when
 bunki-core first saw it idle, when that time is missing or later than now), so
-the first list read after a cold start marks it as later reads do. When a
+the first list read after a cold start marks it as later reads do. A later time in
+the record starts the 3 seconds again, since the session worked in between though
+no look saw it, and an earlier one never moves them back (`idleEntry`). How soon
+the harness writes the turn-end line after the idle record, and how many turns
+get one, isn't established. When a
 line too long to read (over 16 MiB) comes after that last turn-bearing line,
 `transcript.LastTurnLine` gives an error, not the earlier line, so the mark
 waits for the 3 seconds. An `idle`
@@ -67,7 +71,7 @@ permission request bunki holds is `waiting` with kind `permission` and
 `Read`, `ReadWithTags` and `Marks` read the harness's files themselves.
 `MarkRecords` takes records its caller has read, which must be the whole
 sessions folder, opens nothing, and also says what an idle session's mark rests
-on. Both share the table of when each process went idle. `IsWaiting`, the held
+on. Both share the table of when each process went idle. `MustHold`, the held
 loop's last check before a send, gives no mark and leaves that table alone. The
 marker's lock guards that table alone and is never held during a read, so looks
 overlap, and one that started earlier can finish later.
@@ -109,7 +113,37 @@ request, so the list's marks are no older than before.
   sessions marked with the loop's lock released. While a look is out, what bunki
   itself knows still changes, beside the marks of the last look that came back.
 - **An older mark** can stand in the store for up to a second when a route's read
-  is newer than the look the loop marks from.
+  is newer than the look the loop marks from. A turn's end can stand back longer
+  there, while its stop is held.
+
+## A stop is shown whole
+
+When a session's turn ends, the loop holds the stop (`hold` in
+`core/internal/watch/stops.go`). The session's entry goes on saying Working until the
+marker says it's the person's turn, koto has answered or failed, and the closing
+message is read. Then the mark, the wait, the mode and the closing message go into
+one commit.
+
+- **A limit.** 1.5 seconds (`answerWait`) after a look found the stop, the mark
+  no longer waits for the answers: it's committed as soon as the marker has settled
+  the stop, and the answers follow in one commit once they're all back.
+- **What isn't held.** A permission request, a question and a dialog are committed
+  at the look that finds them, and koto is asked afterwards. So is the mark of a
+  session that was already stopped at bunki-core's first look.
+- **What ends a hold.** A session that works again first never shows the stop. One
+  that goes idle at a later time starts another. A stop no window shows asks koto
+  nothing and waits only to be settled.
+- **Late lines.** A turn-end line that comes after 1.5 seconds shows the stop at the
+  look that sees it, and with none the 3 seconds do. A reply written later still
+  changes the closing message alone, in a commit of its own.
+- **Noticing it.** Between the slow looks, each tick stats the status records of the
+  shown sessions that work, and the job states of those idle with work running
+  (`lookStops`). While a shown stop waits to be settled, each tick takes a whole look.
+- **Who doesn't wait.** The routes, a send and the held-message loop work the mark
+  out afresh and never see a hold.
+
+This makes no claim on how soon an ordinary turn's end shows with a real harness,
+since that rests on the turn-end line's timing.
 
 Which of its readings reach the request table is under
 [How a request ends](core-permission-requests.md#how-a-request-ends).
@@ -150,14 +184,22 @@ and the mark leaves Waiting, then goes under the usual rules.
 
 A mark can be out of date by the time a message goes out: a session may stop
 on a person while its transcript is read. So once a message is due, by the mark
-or by the 10-second retry, the held loop asks `marks.Marker.IsWaiting` last,
+or by the 10-second retry, the held loop asks `marks.Marker.MustHold` last,
 right before the send. It reads the status records, then asks for a held
-request, and opens nothing after that. When either shows a wait the message
+request or a question bunki shows, and opens nothing after that. When any shows a
+wait the message
 stays held and no try is counted, so once the wait ends it goes under the usual
-rules, with no delay added. A record bunki can't read or trust doesn't show a wait: the message goes
-by its mark, as it would without the check, since holding it could hold it for
-as long as such a record stays. The check asks `permreq.Table.Pending`, never
-`Card`, and hands nothing to `Observe`: the table counts looks from when a card
+rules, with no delay added.
+
+A message isn't sent on bunki's own account while the session's status can't be
+read, by its mark (`unknown` is never due) or by that last check: the session may
+be stopped on a prompt that stands only in its terminal, which the message would
+decline (bunki#369). It stays held for as long as that lasts. That includes every
+session of an agent that keeps no status records, whose mark is always `unknown`.
+The page says why the message waits, and Send anyway takes it out and sends it.
+
+The check asks `permreq.Table.Pending` and `PendingQuestion`, never
+`Card` or `Question`, and hands nothing to `Observe`: the table counts looks from when a card
 is first handed out and closes it after two that show no wait, and this isn't
 one of them. A short gap stays between this check and niwa's own read.
 

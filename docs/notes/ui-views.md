@@ -434,6 +434,10 @@ The message box, and that row, take a held
 message out by the `id` of the one they show (`withdrawHeld`). A list can be
 older than what bunki-core holds, and another window can have taken that
 message already: the answer is then "gone", and whatever else is held stays.
+While the mark is `unknown` and the connection isn't lost, a waiting message says
+that bunki can't tell what the session is doing (`HELD_UNKNOWN`), and Send anyway
+takes it out and sends it at once, ahead of what's typed in the box, which stays.
+When that send fails, both texts are in the box.
 The box knows a delivered or handed-back message it has dealt with by that id
 too (`heldKey`), since one that other text joined keeps its time.
 `ui/test/held.test.tsx` covers it with a fake that keeps messages by id.

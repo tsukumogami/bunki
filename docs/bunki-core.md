@@ -58,7 +58,9 @@ A message goes to a session through `niwa retask`. While a session is Working
 you choose between interrupting it and holding the message until its turn
 ends, the default. A send that finds the session still working is held too.
 bunki keeps one held message per session, survives its own restart with it,
-delivers it once the turn ends, and gives the text back whenever niwa refuses
+delivers it once the turn ends, and keeps it while the session waits on you or
+bunki can't tell what the session is doing. The page says so when it can't tell, and
+offers to send it anyway. bunki gives the text back whenever niwa refuses
 it or bunki can't tell whether niwa got it. A message it gave back stays, beside
 one you hold after it, until its session is open in the page, which puts it in
 the message box; for a session that was removed or is no longer listed, the
