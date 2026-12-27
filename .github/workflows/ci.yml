@@ -45,7 +45,7 @@ jobs:
           for f in LICENSE README.md CLAUDE.md .gitignore .github/dependabot.yml .goreleaser.yaml .github/workflows/release.yml \
             .github/workflows/prepare-release.yml .claude/shirabe-extensions/release.md scripts/release-preflight.sh \
             scripts/check-readme-version.sh scripts/check-readme-version_test.sh docs/bunki-core.md ui/test/readme.test.ts ui/test/readmesteps.test.ts \
-            install.sh packaging/checksums.sh packaging/test-install.sh \
+            install.sh packaging/checksums.sh packaging/test-install.sh packaging/repeat-on-outage.sh packaging/repeat-on-outage_test.sh \
             .github/workflows/published-install.yml packaging/test-published-install.sh packaging/ask-installed-app.mjs \
             packaging/readme-command.sh packaging/test-readme-command.sh \
             packaging/read-github.sh packaging/read-published-release.sh packaging/read-published-release_test.sh packaging/install-run-issue.sh packaging/install-run-issue_test.sh \
@@ -457,6 +457,12 @@ jobs:
       - name: The deb's version sorts a prerelease below its release
         working-directory: .
         run: packaging/test-deb-version.sh
+
+      # The script install-route's last step runs under, with a stand-in
+      # command and no real pauses.
+      - name: repeat-on-outage.sh repeats a failed download and nothing else
+        working-directory: .
+        run: packaging/repeat-on-outage_test.sh
 
       - name: Package the deb and the tarball
         run: npm run package:linux
@@ -886,6 +892,11 @@ jobs:
         working-directory: .
         run: packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}"
 
+      # Here too, for macOS's sed, awk and mktemp.
+      - name: repeat-on-outage.sh repeats a failed download and nothing else
+        working-directory: .
+        run: packaging/repeat-on-outage_test.sh
+
       # No install here: Go on macOS trusts only the system's certificates,
       # and this runner refuses to let a job trust the fake GitHub's
       # authority ("NO (-60005)"), so the install from a real release is
@@ -1045,12 +1056,23 @@ jobs:
       # release lookups: a runner's shared address runs into GitHub's limit
       # for calls without one. The installers aren't pinned, so they get no
       # token that can write. BUNKI_TEST_APT is read on Linux only.
+      #
+      # When nothing is wrong but that a tool's installer couldn't be
+      # downloaded, all of it runs again from a new home: at most 2 repeats,
+      # after pauses of 30 and 60 seconds, so 90 seconds of waiting in total.
+      # Each repeat is a warning on the run's page. Any other failure is red
+      # at once. A try at an installer that hangs is ended after 30 seconds,
+      # and curl starts no more of them after 60. With every installer hanging
+      # in all three tries that comes to about 18 minutes; the step's own limit
+      # leaves room for that, and ends whatever else hangs. A good run takes
+      # less than a minute.
       - name: install.sh installs bunki, the real tools and the plugin, and skips them the second time
+        timeout-minutes: 30
         working-directory: .
         env:
           BUNKI_TEST_APT: real
           GITHUB_TOKEN: ${{ github.token }}
-        run: packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}" --real-installers
+        run: packaging/repeat-on-outage.sh packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}" --real-installers
 
   # install-route's steps on macOS. A draft skips it, as core-macos says.
   install-route-macos:
