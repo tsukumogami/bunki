@@ -82,8 +82,8 @@ test("the report says what the window showed, what it last read and what bunki-c
   assert.equal(line(lines, `the window shows "${OPEN_THE_LINK}"`), "yes");
   assert.equal(line(lines, "a credential is stored"), "no");
   assert.equal(line(lines, "the window's last read of /api/tasks"), "ended 8000 ms ago with no status, so it failed or was cut off, after 800 ms");
-  assert.match(line(lines, "reads of /api/tasks still open"), /^started \d+ ms ago$/);
-  assert.match(line(lines, "the last read of /api/tasks seen to fail"), /^\d+ ms ago, net::ERR_ABORTED$/);
+  assert.match(line(lines, "reads of /api/tasks begun since the window was found and still open"), /^started \d+ ms ago$/);
+  assert.match(line(lines, "the last read of /api/tasks begun since the window was found that failed"), /^\d+ ms ago, net::ERR_ABORTED$/);
   assert.equal(line(lines, "/api/tasks answers this window now"), '403 {"reason":"credential-refused"}');
   assert.equal(line(lines, "/api/tasks answers the other window now"), '200 {"tasks":["other-session"]}');
   assert.deepEqual(other.asked, [{ path: "/api/tasks", credential: CREDENTIAL }], "the other window didn't ask with its credential");
@@ -95,8 +95,8 @@ test("a window that shows no such sentence, has read nothing and holds a credent
   assert.equal(line(lines, `the window shows "${OPEN_THE_LINK}"`), "no");
   assert.equal(line(lines, "a credential is stored"), "yes");
   assert.equal(line(lines, "the window's last read of /api/tasks"), "none has ended");
-  assert.equal(line(lines, "reads of /api/tasks still open"), "none seen");
-  assert.equal(line(lines, "the last read of /api/tasks seen to fail"), "none");
+  assert.equal(line(lines, "reads of /api/tasks begun since the window was found and still open"), "none seen");
+  assert.equal(line(lines, "the last read of /api/tasks begun since the window was found that failed"), "none");
 });
 
 test("neither the credential nor the start code is ever printed, whole or cut", async () => {
@@ -118,7 +118,7 @@ test("neither the credential nor the start code is ever printed, whole or cut", 
   page.emit("request", failed);
   page.emit("requestfailed", failed);
   const lines = await windowReport(page, { other, reads });
-  assert.match(line(lines, "the last read of /api/tasks seen to fail"), /net::ERR_FAILED at \[removed\]/);
+  assert.match(line(lines, "the last read of /api/tasks begun since the window was found that failed"), /net::ERR_FAILED at \[removed\]/);
   const all = lines.join("\n");
   assert.ok(!all.includes(CREDENTIAL.slice(0, 12)), "part of the credential is printed");
   assert.ok(!all.includes(CODE.slice(0, 7)), "part of the start code is printed");

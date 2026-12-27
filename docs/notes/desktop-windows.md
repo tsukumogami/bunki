@@ -23,7 +23,9 @@ another window's credential in `localStorage`, which the windows share, checking
 every one it was refused with. A refused credential stays in the storage: taking
 it out needs a look and a removal, and another window's new one can land between
 the two and go with it (bunki#404). It opens nothing, since bunki-core makes a
-new one at each start and keeps it in memory only. Main keeps
+new one at each start and keeps it in memory only. A refusal of it that arrives
+once the page holds a newer one changes nothing: `refused` in
+`ui/src/Start.tsx` counts only for the credential it was made for. Main keeps
 `windows.json` in the app's own folder, owner-only and written through a
 temporary file: `{version: 1, default, open}`, the workspace the person last
 picked and the windows open (at most 20). Only a pick in a chooser sets
