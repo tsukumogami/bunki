@@ -142,7 +142,7 @@ Pick which workspace a window shows. The next start opens on the workspaces whos
 when bunki quit, or on the last one picked when none was, and asks again when niwa no longer has
 one.
 
-- test: `desktop/test/installed.test.mjs` "the first start asks which workspace the window shows, and the next start opens on it without asking" d9c80f04a078
+- test: `desktop/test/installed.test.mjs` "the first start asks which workspace the window shows, and the next start opens on it without asking" b221f5b5f1db
 - test: `desktop/test/installed.test.mjs` "a window whose workspace niwa no longer lists opens on the chooser, saying so, and the record waits for a pick" 8c6bb3fc6dd4
 - test: `ui/test/window.test.tsx` "a window with no workspace shows the chooser, and a pick shows that workspace" ab466f561bec
 - test: `desktop/test/windows.test.mjs` "a start opens the open windows, else the default, else a chooser" c2f0d08099be
