@@ -86,8 +86,8 @@ broken.
   changed, so that my pull request isn't stuck.
 - As a releaser, when the hand part is more than 7 days old or wasn't done on the latest
   minor version of Claude Code, which the release is held to, I want to be told so before a
-  draft exists, and what to run, so that an agent session can run it within half an
-  hour and the release can go ahead.
+  draft exists, and what to run, so that an agent session can run it in a few minutes,
+  half an hour at most, and the release can go ahead.
 - As bunki's owner, on the day of an urgent fix, I want to let one release out with a
   hand check known to fail, writing what fails and what it means for a person, so that
   the next release stops again until it's fixed or decided on afresh.
