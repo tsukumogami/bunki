@@ -559,6 +559,9 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		// One niwa took has the sessions listed again, as a message sent
 		// from the page does.
 		Sent: srv.NoteSent,
+		// It's shown in the conversation from then on, until the record holds
+		// it.
+		Taken: srv.TakeHeld,
 		// Each retask is counted in with the page's sends, so shutdown
 		// gives it RunGrace before killing it, whether the window closed
 		// or the app sent SIGTERM (bunki#22).

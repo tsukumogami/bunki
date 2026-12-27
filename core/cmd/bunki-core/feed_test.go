@@ -274,6 +274,99 @@ func TestFeedReply(t *testing.T) {
 	measure("six windows", last, all, "to the last window")
 }
 
+// keeps is for until: a line on which the conversation keeps the message with
+// this id in this state, and no item is it.
+func keeps(session, id, state string) func(feedLineOf) bool {
+	return func(l feedLineOf) bool {
+		talk := l.Talks["talk/"+session]
+		return slices.ContainsFunc(talk.Head.Sent, func(m store.Sent) bool { return m.ID == id && m.State == state }) &&
+			!slices.ContainsFunc(talk.Items, func(it store.TalkItem) bool { return it.Sent == id })
+	}
+}
+
+// is is for until: a line that adds the item that is the message with this id,
+// which the conversation no longer keeps.
+func is(session, id string) func(feedLineOf) bool {
+	return func(l feedLineOf) bool {
+		talk := l.Talks["talk/"+session]
+		return slices.ContainsFunc(talk.Items, func(it store.TalkItem) bool { return it.Sent == id }) && len(talk.Head.Sent) == 0
+	}
+}
+
+// A sent message is on the feed within a second, with one reader and with six on
+// six workspaces, however long niwa takes. It's sent once for two requests, and
+// is the record's item as soon as that's there.
+func TestFeedSentMessage(t *testing.T) {
+	e := newSix(t)
+	page := map[string]string{"Origin": e.s.origin, guard.CredentialHeader: e.cred}
+	sent := 0
+	measure := func(what string, w worker, r *feedReader, slow int) {
+		t.Helper()
+		if err := e.l.HangOn("retask", slow); err != nil {
+			t.Fatal(err)
+		}
+		sent++
+		id, text := fmt.Sprintf("%032x", sent), fmt.Sprintf("heron %d", sent)
+		body := `{"id":"` + id + `","text":"` + text + `","mode":"now"}`
+		answers := make(chan string, 2)
+		request := func() {
+			code, answer := do(t, "POST", e.s.base+"api/tasks/"+w.task+"/messages", body, page)
+			answers <- fmt.Sprintf("%d %s", code, answer)
+		}
+		began := time.Now()
+		go request()
+		took := r.until("the message on its way", keeps(w.task, id, store.SentOnItsWay)).at.Sub(began)
+		t.Logf("%s: the message arrived after %s", what, took.Round(time.Millisecond))
+		if took > actLimit {
+			t.Errorf("%s: the message took %s, want at most %s", what, took, actLimit)
+		}
+		go request()
+		if at := r.until("niwa's answer", keeps(w.task, id, store.SentTaken)).at; at.Sub(began) < time.Duration(slow)*time.Second {
+			t.Errorf("%s: niwa answered after %s, want %d seconds or more", what, at.Sub(began), slow)
+		}
+		if a, b := <-answers, <-answers; a != b || !strings.Contains(a, `"delivered"`) {
+			t.Errorf("%s: the two requests got %s and %s", what, a, b)
+		}
+		if n := len(retaskCalls(t, e.l)); n != sent {
+			t.Errorf("%s: niwa was asked %d times, want %d", what, n, sent)
+		}
+		in := e.l
+		in.Workspace, in.Instance = w.root, filepath.Join(w.root, w.name)
+		if err := (fixture.Signed{Layout: in, ID: w.id, PID: w.pid}).StartTurn(text); err != nil {
+			t.Fatal(err)
+		}
+		r.until("the record's item", is(w.task, id))
+	}
+	first := e.s.feed(t, e.cred, window(e.works[0].root, e.works[0].task))
+	first.until("the conversation", says(e.works[0].task, "done"))
+	measure("one reader", e.works[0], first, 5)
+	readers := e.feeds(t)
+	for i, w := range e.works {
+		measure("six readers", w, readers[i], 1)
+	}
+}
+
+// A held message niwa takes is a sent one on the feed.
+func TestFeedHeldMessageTaken(t *testing.T) {
+	e := newSix(t)
+	w := e.works[0]
+	r := e.s.feed(t, e.cred, window(w.root, w.task))
+	r.until("the conversation", says(w.task, "done"))
+	e.s.message(t, e.cred, w.task, "heron", "hold")
+	r.until("the held message", func(feedLineOf) bool { h := r.session(w.task).Held; return h != nil && h.Text == "heron" })
+	in := e.l
+	in.Workspace, in.Instance = w.root, filepath.Join(w.root, w.name)
+	if err := (fixture.Signed{Layout: in, ID: w.id, PID: w.pid}).SetStatus("idle", nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	r.until("the sent message", func(l feedLineOf) bool {
+		return slices.ContainsFunc(l.Talks["talk/"+w.task].Head.Sent, func(m store.Sent) bool { return m.Text == "heron" && m.State == store.SentTaken })
+	})
+	if h := r.session(w.task).Held; h == nil || h.State != pagedata.HeldDelivered || h.Text != "" {
+		t.Errorf("the held message is %+v, want a delivered one without its text", h)
+	}
+}
+
 // While six feeds are told of one change after another, a send, a selection
 // and an answer to a request each reach bunki-core within a second.
 func TestActsBesideFeeds(t *testing.T) {
@@ -441,6 +534,30 @@ func TestFeedKotoWiring(t *testing.T) {
 			return slices.Equal(c.Args, fixture.ModeArgs(fixture.SessionID)) && c.At.After(end)
 		})
 	})
+
+	// A message sent to the stopped session has its wait read once.
+	waits := func() int {
+		calls, err := fixture.ReadCalls(l.KotoLog())
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, c := range calls {
+			if slices.Equal(c.Args, fixture.WaitArgs(fixture.SessionID)) {
+				n++
+			}
+		}
+		return n
+	}
+	before := waits()
+	if got := s.message(t, cred, id, "heron", "now"); got["result"] != "delivered" {
+		t.Fatalf("the send answered %v", got)
+	}
+	waitFor(t, "the wait read for the message", time.Now(), 5*time.Second, func() bool { return waits() > before })
+	time.Sleep(2 * time.Second)
+	if n := waits() - before; before == 0 || n != 1 {
+		t.Errorf("the message had the wait read %d times after %d before, want once", n, before)
+	}
 }
 
 // Every kind of line matches the schema, with every kind of entry and each
@@ -481,7 +598,7 @@ func TestFeedSchema(t *testing.T) {
 			Notice: &pagedata.Notice{Kind: pagedata.WaitPermission, Reason: pagedata.NoticeNotHeld, Attach: "a"}, Closing: &store.Closing{Time: at, Text: text}},
 		store.TalkKey("x"): store.Talk{Status: pagedata.StatusOK, Error: "e", Record: "r", Start: &start, Asked: &start, Earlier: true, Unlisted: true,
 			Sent: []store.Sent{{ID: "s", Text: text, State: store.SentTaken, Sentence: "s", SentAt: at}},
-			Items: []store.TalkItem{{At: &start, Item: pagedata.Item{ID: "i", Kind: pagedata.KindBurst, Time: at, Text: text, Request: &armed, Calls: 2,
+			Items: []store.TalkItem{{At: &start, Sent: "s", Item: pagedata.Item{ID: "i", Kind: pagedata.KindBurst, Time: at, Text: text, Request: &armed, Calls: 2,
 				Tools: []string{"Bash"}, Tool: "Bash", Outcome: pagedata.Outcomes[0], Reason: pagedata.RefusalReasons[0]}}}},
 		store.NeedsKey("x"): store.Needs{Status: pagedata.NeedsOK, Unread: true, FamilyUnread: true, ReadFailed: true, Slow: true, Needs: []store.Need{
 			{Identity: need, NeedKind: "ask", Text: text, Shortened: true, FullText: "xx", NotifyText: text, RaisedAt: at, RaisedBy: store.NeedRaiser{Name: "x", ID: "x"},
@@ -495,7 +612,7 @@ func TestFeedSchema(t *testing.T) {
 	bare := map[store.Key]store.Value{
 		store.ListKey:         store.List{Sessions: []string{}, Mode: "listing", Problems: []pagedata.Problem{}, StaleWorkspaces: []store.StaleWorkspace{}},
 		store.SessionKey("x"): store.Session{ID: "x", Mark: pagedata.MarkUnknown, WorkspaceRoot: "/ws"},
-		store.TalkKey("x"):    store.Talk{Status: pagedata.StatusNothingRecorded},
+		store.TalkKey("x"):    store.Talk{Status: store.TalkReading},
 		store.NeedsKey("x"):   store.Needs{Status: store.NeedsReading, Needs: []store.Need{}},
 		store.RaiserKey("x", "some/raiser"): store.Raiser{
 			Wait: pagedata.WaitDoc{Status: pagedata.WaitUpdateKoto}},

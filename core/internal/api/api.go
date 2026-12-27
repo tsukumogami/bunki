@@ -176,6 +176,11 @@ type Server struct {
 	// task's answer is a refusal and nothing can be held.
 	held *held.Store
 
+	// cut are the sends a stop cut short that aren't in held yet, by the
+	// page's id of the session (sent.go).
+	cutMu sync.Mutex
+	cut   map[string][]cutSend
+
 	// starting is how the server starts tasks; dispatching is held while
 	// one start runs, so a second is refused rather than queued.
 	starting    Starting
@@ -339,6 +344,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
 	mux.HandleFunc("POST /api/tasks/{id}/remove", s.remove)
 	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)
+	mux.HandleFunc("DELETE /api/tasks/{id}/sent/{message}", s.dismiss)
 	mux.HandleFunc("POST /api/tasks/{id}/requests/{request}", s.answerRequest)
 	mux.HandleFunc("GET /api/workspaces", s.workspaces)
 	mux.HandleFunc("GET /api/run-as", s.runAs)
@@ -451,10 +457,15 @@ const (
 // without. A delivered message ends the session's prompt, so the request
 // bunki held for the task when the send began is ended as declined; a
 // refused or unreadable send leaves it held.
+//
+// A message with an id is kept in the session's conversation from before niwa is
+// asked until the record holds it, and another request with the id sends nothing
+// and gets this one's answer (sent.go).
 func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Text string `json:"text"`
-		Mode string `json:"mode"`
+		ID   *string `json:"id"`
+		Text string  `json:"text"`
+		Mode string  `json:"mode"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMessageBody)).Decode(&body)
 	if err != nil || (body.Mode != modeNow && body.Mode != modeInterrupt && body.Mode != modeDecline && body.Mode != modeHold) ||
@@ -466,6 +477,14 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request", "detail": err.Error()})
 		return
+	}
+	var send *sending
+	if body.ID != nil {
+		if send = s.claimSend(w, r, *body.ID); send == nil {
+			return
+		}
+		defer send.end()
+		w = send
 	}
 
 	task, ok := s.findToAct(w, r)
@@ -486,6 +505,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if body.Mode == modeHold {
+		send.try()
 		s.hold(w, task, body.Text, nil)
 		return
 	}
@@ -496,6 +516,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		// bunki-core is stopping, so niwa isn't asked. The message waits
 		// for the next start instead, when there's somewhere to keep it.
 		if s.held != nil {
+			send.try()
 			s.hold(w, task, body.Text, nil)
 			return
 		}
@@ -508,6 +529,10 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+	if !send.keep(w, task, body.Text) {
+		done()
+		return
+	}
 	pending := ""
 	if s.requests != nil {
 		pending = s.requests.Pending(task.Entry.ID)
@@ -523,17 +548,32 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		// not have the message. The page may be gone too, so the text is
 		// handed back as a held message the page shows after the next
 		// start, as a held delivery cut short is.
-		s.handBack(task, body.Text)
+		s.handBack(task, send, body.Text)
+	}
+	busy := answer.Outcome == niwarun.Refused && answer.Reason == reasonBusy && s.held != nil
+	if !busy {
+		send.settle(answer)
 	}
 	done()
 	if answer.Outcome != niwarun.Refused {
 		s.watch.Sent()
 	}
+	if answer.Outcome != niwarun.Refused || refusal.Unsure(answer.Reason) {
+		s.watch.Messaged(task.Entry.ID)
+	}
 	if answer.Outcome == niwarun.Refused {
 		s.noteRefusal(task.Entry.ID, task.Session.SessionID, answer.Reason)
 	}
-	if answer.Outcome == niwarun.Refused && answer.Reason == reasonBusy && s.held != nil {
-		s.hold(w, task, body.Text, &answer)
+	if busy {
+		var err error
+		s.watch.MoveHeld(task.Entry.ID, func() []*watch.Message {
+			if err = s.keepHeld(task, body.Text); err != nil {
+				return nil
+			}
+			return send.moved()
+		})
+		send.settle(answer)
+		answerHeld(w, err, &answer)
 		return
 	}
 	res := actResult(answer)
