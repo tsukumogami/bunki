@@ -114,9 +114,10 @@ type history struct {
 	message  string
 	unsure   bool
 	finished bool
-	// removed is whether the last line of a log read back says so. bunki writes
-	// nothing more to a removed session's log (recordLocked), so a line after that
-	// one, whatever it holds, was written once niwa listed the hold again.
+	// removed is whether the last line of a log read back says so, for an open;
+	// after that the session's own removed is what counts. bunki writes nothing
+	// more to a removed session's log (recordLocked), so a line after that one,
+	// whatever it holds, was written once niwa listed the hold again.
 	removed bool
 	// left is the process the log has as running, along with one niwa named at
 	// open when they couldn't all be ended. unknown is whether one may be
@@ -232,7 +233,7 @@ func (r *replayed) skip() {
 // niwa, a process and the first message each wait for a line of their own
 // (prepared, starting, sending), so the ones before it allow for whatever had
 // happened by then. The next line written ends it, and from then on it counts as
-// any other that can't be read.
+// any other that can't be read. Even cut short, it takes back a removal before it.
 func (r *replayed) add(line []byte) {
 	r.history.removed = false // unless this one says it again
 	whole := bytes.HasSuffix(line, []byte("\n"))
