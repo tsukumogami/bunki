@@ -213,6 +213,63 @@ func TestIdleCost(t *testing.T) {
 	}
 }
 
+// working is idle with all 50 sessions at work. It ticks until all that's shown was
+// read, and counts the looks at the sessions' status records.
+func working(t *testing.T) (l *Loop, tick func(), looks *atomic.Int64) {
+	t.Helper()
+	l, tick = idle(t)
+	records := filepath.Join(l.HarnessHome, "sessions")
+	for i := range 50 {
+		text := fmt.Sprintf(`{"sessionId":"s-%d-%d","status":"busy"}`, i/10, i%10)
+		file(t, filepath.Join(records, fmt.Sprintf("%d.json", 100+i)), text, time.Now().Add(-time.Hour))
+	}
+	looks = new(atomic.Int64)
+	look := l.look
+	l.look = func(path string) (fs.FileInfo, error) {
+		if filepath.Dir(path) == records {
+			looks.Add(1)
+		}
+		return look(path)
+	}
+	for range settled {
+		tick()
+	}
+	busy := 0
+	for _, s := range l.statuses {
+		if s.mark.Mark == pagedata.MarkWorking {
+			busy++
+		}
+	}
+	if busy != 50 || len(l.koto.stops) != 0 {
+		t.Fatalf("%d sessions work and %d have stopped, want 50 and none", busy, len(l.koto.stops))
+	}
+	return l, tick, looks
+}
+
+// Looking for stops at each tick, among 50 sessions that work, stays under the same
+// limit: five minutes of ticks in under 3 seconds of processor time. As for
+// TestIdleCost, only a run without the race detector measures it.
+func TestWorkingCost(t *testing.T) {
+	_, tick, looks := working(t)
+	if raceDetector {
+		t.Skip("the sessions work; what the looks take is measured without the race detector")
+	}
+	const span = 5 * time.Minute
+	before, looked := used(t), looks.Load()
+	for range int(span / Tick) {
+		tick()
+	}
+	spent := used(t) - before
+	if n, want := looks.Load()-looked, 50*int64(span/Tick); n < want {
+		t.Errorf("%s of ticks took %d looks at the status records, want %d", span, n, want)
+	}
+	if spent > span/100 {
+		t.Errorf("%s of ticks took %s of processor time, want under %s", span, spent, span/100)
+	} else {
+		t.Logf("%s of ticks took %s of processor time", span, spent)
+	}
+}
+
 // used is the processor time this process has taken.
 func used(t *testing.T) time.Duration {
 	t.Helper()
