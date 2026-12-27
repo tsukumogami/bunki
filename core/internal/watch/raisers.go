@@ -165,23 +165,24 @@ func (l *Loop) askRaisers(now time.Time) (changed bool) {
 	return changed
 }
 
-// startRaisers starts the reads that are owed to raisers of trees a window shows,
-// in the slots the stopped sessions left, and never more at a time than may fill
-// in. The one read longest ago goes first. The Loop's lock is held.
-func (l *Loop) startRaisers(now time.Time) {
+// owedRaisers are the reads owed to raisers of needs some window shows, those that
+// were read longest ago first. The Loop's lock is held.
+func (l *Loop) owedRaisers(now time.Time) []owed {
 	k := &l.koto
 	var order []*raiser
 	for _, r := range k.raisers {
-		if k.needs.trees[r.top].shown && !r.tooOld && !r.unknown && r.wait.owed(now) {
+		if r.wait.waits(now, k.needs.trees[r.top].shown && !r.tooOld && !r.unknown) {
 			order = append(order, r)
 		}
 	}
 	slices.SortFunc(order, func(a, b *raiser) int {
 		return cmp.Or(a.wait.ended.Compare(b.wait.ended), strings.Compare(a.name.Arg(), b.name.Arg()), strings.Compare(a.top, b.top))
 	})
-	for _, r := range order {
-		l.readRaiser(r)
+	out := make([]owed, len(order))
+	for i, r := range order {
+		out[i] = owed{&r.wait, func() { l.readRaiser(r) }}
 	}
+	return out
 }
 
 func (l *Loop) readRaiser(r *raiser) {

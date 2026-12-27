@@ -25,6 +25,10 @@ import (
 // session to have it read again.
 const openAge = time.Minute
 
+// turnAfter is how long an owed read waits behind others before it goes ahead of
+// them.
+const turnAfter = 10 * time.Second
+
 // retries is how long after each failure in a row a read is tried again. The
 // last of them goes for every failure after it too, until the read succeeds.
 var retries = [...]time.Duration{5 * time.Second, 10 * time.Second, 30 * time.Second, time.Minute, 5 * time.Minute}
@@ -185,6 +189,10 @@ type reading struct {
 	// due is set when a read is owed, and first when it goes before those that
 	// only fill in.
 	due, first bool
+
+	// since is when it was first found owed and hadn't started, zero when it's not
+	// waiting. Another sign meanwhile doesn't change it.
+	since time.Time
 
 	// run is the read whose answer counts, nil when none is under way. thrown
 	// is how many before it, in a row, were let go of for a sign.
@@ -489,6 +497,9 @@ func (r *reading) jumped(now time.Time) {
 	if !r.next.IsZero() {
 		r.next = now
 	}
+	if r.since.After(now) {
+		r.since = now
+	}
 	if r.began.After(now) {
 		r.began = now
 	}
@@ -527,7 +538,6 @@ func (l *Loop) askKoto(now time.Time) {
 	}
 	if !l.kotoLate() {
 		l.startReads(now)
-		l.startRaisers(now)
 	}
 	l.askNeeds(now)
 }
@@ -547,31 +557,72 @@ func (r *reading) moved(answer waits.Answer, k *kotoState, now time.Time) bool {
 	})
 }
 
-// startReads starts the reads that are owed to sessions a window shows, as far
-// as there are slots: first what a sign or a person who opened the session asks
-// for, then what a window newly shows, each with the newest stops first, and last
-// the failed reads to try again. Those go in the order they fell due, or with
-// very many of them the same few would have every turn. The Loop's lock is held.
+// owed is a read that's owed, and what starts it.
+type owed struct {
+	*reading
+	start func()
+}
+
+// startReads starts the reads that are owed for what a window shows, as far as
+// there are slots: the stopped sessions' and then the raisers', each in its own
+// order. One that has waited for turnAfter goes before all of them, the longest
+// wait first, or sessions whose logs keep moving would have every slot of a slow
+// koto. The Loop's lock is held.
 func (l *Loop) startReads(now time.Time) {
+	order := append(l.owedStops(now), l.owedRaisers(now)...)
+	late := func(r owed) bool { return now.Sub(r.since) >= turnAfter }
+	slices.SortStableFunc(order, func(a, b owed) int {
+		switch {
+		case late(a) && late(b):
+			return a.since.Compare(b.since)
+		case late(a):
+			return -1
+		case late(b):
+			return 1
+		}
+		return 0
+	})
+	for _, o := range order {
+		o.start()
+	}
+}
+
+// waits says whether the read is owed, given that it's wanted at all, and keeps
+// since when.
+func (r *reading) waits(now time.Time, wanted bool) bool {
+	if !wanted || !r.owed(now) {
+		r.since = time.Time{}
+		return false
+	}
+	if r.since.IsZero() {
+		r.since = now
+	}
+	return true
+}
+
+// owedStops are the reads owed to stopped sessions: first what a sign or a
+// person who opened the session asks for, then what a window newly shows, each
+// with the newest stops first, and last the failed reads to try again. Those go
+// in the order they fell due, or with very many of them the same few would have
+// every turn. The Loop's lock is held.
+func (l *Loop) owedStops(now time.Time) []owed {
 	k := &l.koto
-	type owed struct {
-		*reading
-		stop  *stop
-		start func(*stop)
+	type of struct {
+		owed
+		stop *stop
 	}
-	var order []owed
+	var order []of
 	for _, s := range k.stops {
-		if shown, _ := l.shows(s.task.Entry.WorkspaceRoot, s.task.Entry.ID); !shown || !s.named {
-			continue
+		shown, _ := l.shows(s.task.Entry.WorkspaceRoot, s.task.Entry.ID)
+		shown = shown && s.named
+		if s.wait.waits(now, shown && !k.tooOld) {
+			order = append(order, of{owed{&s.wait, func() { l.readWait(s) }}, s})
 		}
-		if s.wait.owed(now) && !k.tooOld {
-			order = append(order, owed{&s.wait, s, l.readWait})
-		}
-		if s.mode.owed(now) && s.moded && (s.mode.due || !k.tooOld) {
-			order = append(order, owed{&s.mode, s, l.readMode})
+		if s.mode.waits(now, shown && s.moded && (s.mode.due || !k.tooOld)) {
+			order = append(order, of{owed{&s.mode, func() { l.readMode(s) }}, s})
 		}
 	}
-	slices.SortFunc(order, func(a, b owed) int {
+	slices.SortFunc(order, func(a, b of) int {
 		if c := cmp.Compare(a.rank(), b.rank()); c != 0 {
 			return c
 		}
@@ -585,9 +636,11 @@ func (l *Loop) startReads(now time.Time) {
 		}
 		return strings.Compare(a.stop.task.Entry.ID, b.stop.task.Entry.ID)
 	})
-	for _, o := range order {
-		o.start(o.stop)
+	out := make([]owed, len(order))
+	for i, o := range order {
+		out[i] = o.owed
 	}
+	return out
 }
 
 // The ranks of the reads that are owed: the lowest go first.
@@ -662,7 +715,7 @@ func (l *Loop) startRead(r *reading, kind int, slots chan struct{}, read func(ct
 	ctx, cancel := context.WithTimeout(l.life, kotorun.Timeout)
 	run := &kotoRun{at: l.now(), cancel: cancel}
 	r.run, r.began, r.moves = run, run.at, k.moves
-	r.due, r.first, r.next = false, false, time.Time{}
+	r.due, r.first, r.next, r.since = false, false, time.Time{}, time.Time{}
 	if filling {
 		k.filling[kind]++
 	}
