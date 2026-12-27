@@ -647,7 +647,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   }, [refresh]);
 
   // replyTo posts the person's reply to a session's question, and reads the
-  // conversation again when the question is over, so its card goes.
+  // conversation again when the question is or may be over, so its card goes.
   const replyTo = useCallback(
     async (id: string, questionId: string, reply: QuestionReply) => {
       const r = await answerQuestion(fetchFn, id, questionId, reply);

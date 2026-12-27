@@ -11,6 +11,7 @@ import { ANSWER_BELOW, DECLINE_TURNS_DOWN, MessageBox } from "../src/MessageBox"
 import {
   answerable,
   DISMISSED,
+  EARLIER,
   ENDED,
   FOR_RECORD,
   HELD_BRIEFLY,
@@ -398,6 +399,25 @@ test("a second try that finds the question over doesn't call the first one's tex
     await m.render(undefined);
     assert.ok(m.text().includes(ENDED) && m.text().includes("What you typed, maybe not sent:"), m.text());
   });
+});
+
+test("a refusal after a try nobody can tell about says that one may have arrived", async () => {
+  for (const [reason, words] of [
+    ["ended", ENDED],
+    ["gone", UNLISTED],
+  ] as const) {
+    await mounted(question([database]), async (m) => {
+      m.answer = async () => ({ ok: false, reason: "failed" });
+      await m.tick("SQLite");
+      await m.click("Send answer");
+      m.answer = async () => ({ ok: false, reason });
+      await m.click("Send answer");
+      assert.deepEqual(m.sent[1], m.sent[0], "the option chosen is still chosen");
+      assert.ok(m.text().includes(`${words} ${EARLIER}`), m.text());
+      await m.render(undefined);
+      assert.ok(m.text().includes(`${words} ${EARLIER}`), m.text());
+    });
+  }
 });
 
 test("closing a newer card doesn't bring back what came of an older question", async () => {
@@ -909,6 +929,30 @@ test("page: an answer that didn't reach the session says so after the conversati
     await page.press(elements(page.container).find((e) => e.localName === "button" && e.textContent === "Send answer")!);
     assert.ok(page.calls.filter((c) => c.startsWith(`GET ${PATH}`)).length > reads, "read again");
     assert.ok(page.container.textContent.includes(NOT_DELIVERED), page.container.textContent);
+  });
+});
+
+test("page: an answer refused as ended reads the conversation again, and the question still shown takes a second one", async (t) => {
+  await withPage(t, { question: question([database]), notice }, async (page) => {
+    await page.select();
+    const label = elements(page.container).find((e) => e.localName === "label" && e.textContent.includes("Postgres"));
+    const radio = elements(label!).find((e) => e.localName === "input");
+    await act(async () => {
+      Reflect.set(radio!, "checked", true);
+      radio!.dispatchEvent(new FakeEvent("click"));
+    });
+    const send = () => page.press(elements(page.container).find((e) => e.localName === "button" && e.textContent === "Send answer")!);
+    page.answer = [409, { applied: false, reason: "ended" }];
+    const reads = page.calls.filter((c) => c.startsWith(`GET ${PATH}`)).length;
+    await send();
+    assert.ok(page.calls.filter((c) => c.startsWith(`GET ${PATH}`)).length > reads, "read again");
+    assert.ok(page.container.textContent.includes(`${ENDED} ${TRY_AGAIN}`), page.container.textContent);
+    page.answer = [200, { applied: true }];
+    await send();
+    const posts = page.calls.filter((c) => c.startsWith("POST /api/tasks/"));
+    assert.equal(posts.length, 2);
+    assert.equal(posts[1], posts[0], "the same choice, to the same question");
+    assert.ok(page.container.textContent.includes(SENT), page.container.textContent);
   });
 });
 

@@ -30,6 +30,8 @@ export const ENDED = "Nothing was sent this time: the question couldn't be answe
 export const TRY_AGAIN = "If it's still shown, you can try again.";
 export const NOT_DELIVERED = "Nothing was sent: bunki couldn't reach the session.";
 export const UNLISTED = "Nothing was sent: this session is no longer listed.";
+// EARLIER follows a refusal when nobody can tell what became of a try before it.
+export const EARLIER = "An answer you sent before may have reached the session.";
 export const UNSURE = "bunki isn't responding, so this page can't tell whether that was sent. Try again if the question still shows.";
 
 // NOT_OPEN is for a question that went away while the person was typing. The
@@ -294,6 +296,7 @@ function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
   const said = (
     <p key="status" className="question-status" role="status" tabIndex={-1} ref={status}>
       {note}
+      {(note === ENDED || note === UNLISTED) && unsure && ` ${EARLIER}`}
       {note === ENDED && open && ` ${TRY_AGAIN}`}
     </p>
   );
