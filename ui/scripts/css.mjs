@@ -816,7 +816,9 @@ const FIXED = [
     what: "conversation text",
     size: 15,
     must: [".prompt .text", ".message .text", ".closing .text", ".held .text"],
-    about: /^(?!\.permission-card ).*(\.text|\.markdown( (p|li|ul|ol|table|th|td|blockquote|strong|em|a|\.md-(list|item)))?)$/,
+    // Anything inside a message, however it's reached, but for code and
+    // headings, which have sizes of their own, and the line above the text.
+    about: /^(?!\.permission-card ).*\.(text|markdown|md-list|md-item|prompt|message|closing|held)(?![\w-])(?!.*[\s>](code|pre|h[3-6]|time|\.label)$)/,
   },
 ];
 

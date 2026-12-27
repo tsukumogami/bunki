@@ -60,6 +60,13 @@ function typePlants() {
     { name: "session names moved by their token", sheets, tokens: swap(tokens, "--t-row: 14px;", "--t-row: 13px;"), expect: /makes \.task 13px; a session's name/ },
     { name: "conversation text that isn't 15", sheets: size(".message .text", "row"), tokens, expect: /makes \.message \.text 14px; conversation text is 15px$/ },
     { name: "a paragraph of the agent's that isn't 15", sheets: size(".markdown p", "row"), tokens, expect: /makes \.markdown p 14px; conversation text/ },
+    ...[".closing li p", ".markdown li li", ".markdown ol li", ".message blockquote p", ".closing td", ".held p", ".md-item > *"].map((selector) => ({
+      name: `conversation text that isn't 15, at ${selector}`,
+      sheets: size(selector, "word"),
+      tokens,
+      expect: /13px; conversation text is 15px$/,
+    })),
+    { name: "a heading in a message, which has a size of its own", sheets: size(".closing h4", "name"), tokens, expect: null },
     { name: "conversation text moved by its token", sheets, tokens: swap(tokens, "--t-talk: 15px;", "--t-talk: 16px;"), expect: /makes \.prompt \.text 16px; conversation text/ },
     { name: "the code face on a session's name", sheets: face(".task-name", "var(--f-mono)"), tokens, expect: /draws \.task-name in var\(--f-mono\)/ },
     { name: "the display face on a title", sheets: face(".conversation h2", "var(--f-display)"), tokens, expect: /draws \.conversation h2 in var\(--f-display\)/ },

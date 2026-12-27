@@ -463,20 +463,28 @@ function talkSizes(page: El, using: Sheet): { parts: number; wrong: string[] } {
 }
 
 test("conversation text of another size is found wherever it's set, on a paragraph, a list, a table or a quote", () => {
-  const talk = "One\n\n- two\n\n  more\n- three\n\n> four\n\n| a | b |\n|---|---|\n| **c** | `d` |\n\n## five";
-  const page = drawn(
-    <ol className="items">
-      <li className="message">
-        <AgentText text={talk} />
-      </li>
-    </ol>,
-  );
-  const right = talkSizes(page, sheet);
-  assert.deepEqual(right.wrong, []);
-  assert.ok(right.parts > 10, `only ${right.parts} parts were read`);
-  for (const selector of [".markdown p", ".markdown > p", ".markdown li p", ".message p", ".md-item", ".markdown td", ".markdown blockquote", ".message strong", ".message .text"]) {
-    const planted = readSheet(`${css}\n${selector} {\n  font-size: var(--t-word);\n  line-height: var(--lh-word);\n}`, STYLES);
-    assert.notDeepEqual(talkSizes(page, planted).wrong, [], selector);
+  // Everything the reader draws, in each kind of item that draws it.
+  const talk = "One *a* **b** ~~c~~ [d](https://example.com)\n\n- two\n\n  more\n  - inner\n- three\n\n1. first\n2. second\n\n> four\n\n| a | b |\n|---|---|\n| **c** | `d` |\n\n## five";
+  for (const kind of ["message", "closing"]) {
+    const page = drawn(
+      <ol className="items">
+        <li className={kind}>
+          <AgentText text={talk} />
+        </li>
+      </ol>,
+    );
+    const right = talkSizes(page, sheet);
+    assert.deepEqual(right.wrong, []);
+    const tags = new Set(all(page).map((e) => e.tag));
+    for (const tag of ["p", "em", "strong", "del", "a", "ul", "ol", "li", "blockquote", "table", "th", "td", "code", "h4"]) {
+      assert.ok(tags.has(tag), `the ${kind} draws no ${tag}`);
+    }
+    for (const inner of ["p", "li p", "li li", "ol li", "td", "th", "blockquote", "blockquote p", "strong", "em", "del", "a", ".md-item", ".text"]) {
+      for (const selector of [`.${kind} ${inner}`, ...(inner === ".text" ? [] : [`.markdown ${inner}`])]) {
+        const planted = readSheet(`${css}\n${selector} {\n  font-size: var(--t-word);\n  line-height: var(--lh-word);\n}`, STYLES);
+        assert.notDeepEqual(talkSizes(page, planted).wrong, [], selector);
+      }
+    }
   }
 });
 
