@@ -288,15 +288,22 @@ func testRequestLeftWhileHung(t *testing.T) {
 	c.wantMark("while it works", "d-a", pagedata.MarkWorking)
 	lists, trees := c.niwa.counts(c.root)
 
+	// Each tick works the marks out again in a goroutine no step waits for, and does
+	// nothing while the one before is still at it. So what's asked changes between two
+	// of them: one that read it as it was would leave the only tick here without effect.
+	says := func(is bool) {
+		c.gathering.Lock()
+		defer c.gathering.Unlock()
+		c.set(func() { asks = is })
+	}
 	release := hangAt(c.clocked, c.HarnessHome)
 	c.stepWith("the harness", 2*time.Second)
-	c.set(func() { asks = true })
-	// Each tick works the marks out again in a goroutine no step waits for.
+	says(true)
 	c.tick()
 	c.until("the request", func() bool { return c.entry("d-a").Mark == pagedata.MarkWaiting })
 	c.stepWith("the harness", 2*time.Second-Tick) // The next tick is one that works them out.
 	c.wantRuns("while it asks", lists, trees)
-	c.set(func() { asks = false })
+	says(false)
 	c.tick()
 	c.until("the request to go", func() bool { return c.entry("d-a").Mark == pagedata.MarkWorking })
 	c.stepWith("the harness", 3*time.Second)
