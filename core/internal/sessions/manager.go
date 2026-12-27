@@ -157,7 +157,7 @@ type reason struct {
 // bunki left behind before it returns: their pipes died with that bunki, so
 // nothing could talk to them, and a resume is refused while one lives. With a
 // library that can't list holds, the logs alone say what there is, and only a
-// session whose log already says removed reads so. It resumes nothing. A hold
+// session whose log ends with its removal reads so. It resumes nothing. A hold
 // whose session id isn't one bunki could have made is left out, since the id
 // names a file.
 func Open(ctx context.Context, c Config) (Manager, error) {
@@ -215,9 +215,10 @@ func (m *manager) load(ctx context.Context) error {
 		s := &session{id: id}
 		if r, err := readLog(m.Dir, id); err == nil {
 			if !r.begun {
-				// bunki was killed as it wrote the first line, so niwa was
-				// never asked for this session.
-				_ = m.Dir.Remove(logPath(id))
+				// The log is empty, or holds the start of a first line, as when
+				// bunki was killed writing it: niwa was never asked for this
+				// session.
+				m.dropLog(id)
 				continue
 			}
 			s.history, requests[id] = r.history, r.requests
@@ -284,13 +285,24 @@ func (m *manager) load(ctx context.Context) error {
 	// with a line skipped may have lost the one that says there was.
 	for id, s := range m.sessions {
 		if listed && s.removed && s.history.last == eventPrepared && !skipped[id] {
-			_ = m.Dir.Remove(logPath(id))
+			m.dropLog(id)
 			delete(m.sessions, id)
 			continue
 		}
 		m.own(s, requests[id])
 	}
 	return nil
+}
+
+// dropLog deletes a log that doesn't say its session was made, at open, and says
+// so in bunki-core's own log. One that's still there is found again at the next
+// open.
+func (m *manager) dropLog(id hostlib.SessionID) {
+	did := "is deleted"
+	if m.Dir.Remove(logPath(id)) != nil {
+		did = "couldn't be deleted for certain"
+	}
+	fmt.Fprintf(m.Log, "bunki-core: session %s: its log %s; it doesn't say that the session was made\n", id, did)
 }
 
 // own tells the holder of requests that the session is one of the manager's,
@@ -391,7 +403,8 @@ func (m *manager) settle(s *session, unended string) {
 // record logs e and applies it. When the log can't be written, a stop and a
 // sent message are applied all the same, since they happened whatever the disk
 // says; nothing else is. A removed session's log takes no more lines, so none
-// brings back one that was dismissed.
+// brings back one that was dismissed, and a line after a removed one says that
+// the session went on (history.removed).
 func (m *manager) record(s *session, e entry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -345,8 +345,8 @@ The rule and the bounds:
   the check name it, and a person removes it.
 - While it runs, its session shows in the installed bunki's list, since both read niwa's.
 - The whole-app tests run on Linux only.
-- A prerelease tag is pushed by hand, past the release workflow, so nothing checks the
-  record for it.
+- A version tag runs the release workflow of its own commit, so one on a commit from
+  before that workflow read the record isn't checked for it.
 - Nothing here checks who wrote a waiver. Review of the pull request does.
 - A hand step reworded after the record was made keeps its old result until the next run.
 
