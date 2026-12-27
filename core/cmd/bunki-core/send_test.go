@@ -118,6 +118,11 @@ func (s started) taskID(t *testing.T, cred string) string {
 // listing, the version probe and the workspace list.
 func retaskCalls(t *testing.T, l fixture.Layout) []fixture.Call {
 	t.Helper()
+	// ReadCalls takes a missing log for no calls. Here bunki-core has run niwa
+	// before, so a missing one means the test is looking in the wrong place.
+	if _, err := os.Stat(l.CallsLog()); err != nil {
+		t.Fatal(err)
+	}
 	all, err := fixture.ReadCalls(l.CallsLog())
 	if err != nil {
 		t.Fatal(err)
