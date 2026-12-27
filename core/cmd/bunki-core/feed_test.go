@@ -30,6 +30,12 @@ const (
 	// actLimit is how soon what a person does reaches bunki-core while six
 	// feeds are told of changes.
 	actLimit = time.Second
+
+	// stopLimit is how soon a stop is on the feed, once the record says the turn
+	// has ended or the session waits on a person, and cutLimit how soon a stop
+	// whose turn-end line never comes is.
+	stopLimit = 2 * time.Second
+	cutLimit  = 5 * time.Second
 )
 
 // feedLineOf is one line of a feed.
@@ -222,9 +228,7 @@ func newSix(t *testing.T) six {
 
 // reply writes an answer of the session to its record.
 func (e six) reply(w worker, text string) error {
-	in := e.l
-	in.Workspace, in.Instance = w.root, filepath.Join(w.root, w.name)
-	return fixture.Signed{Layout: in, ID: w.id, PID: w.pid}.Say(text)
+	return e.signed(w).Say(text)
 }
 
 // feeds opens a feed for each of the six and waits for its conversation.
@@ -273,6 +277,133 @@ func TestFeedReply(t *testing.T) {
 	all, last := e.s.feed(t, e.cred, windows...), e.works[5]
 	all.until("the last window's conversation", says(last.task, "round 1"))
 	measure("six windows", last, all, "to the last window")
+}
+
+// signed is the session, for writing its signs.
+func (e six) signed(w worker) fixture.Signed {
+	in := e.l
+	in.Workspace, in.Instance = w.root, filepath.Join(w.root, w.name)
+	return fixture.Signed{Layout: in, ID: w.id, PID: w.pid}
+}
+
+// stopKind is one way a session stops, and what its entry then says.
+type stopKind struct {
+	what  string
+	mark  string
+	asks  bool // whether koto holds a question of the session
+	limit time.Duration
+	stop  func(fixture.Signed) (*fixture.Stop, error)
+}
+
+func stopKinds() []stopKind {
+	late := fixture.TurnEndLine{After: 1200 * time.Millisecond}
+	return []stopKind{
+		{"a question", pagedata.MarkWaiting, false, stopLimit, func(s fixture.Signed) (*fixture.Stop, error) { return s.StopAtQuestion() }},
+		{"a permission request", pagedata.MarkWaiting, false, stopLimit, func(s fixture.Signed) (*fixture.Stop, error) {
+			return s.StopAtPermission("make lint")
+		}},
+		{"a turn's end", pagedata.MarkYourTurn, false, stopLimit, func(s fixture.Signed) (*fixture.Stop, error) {
+			return s.StopAtTurnEnd(fixture.TurnEndLine{})
+		}},
+		{"a turn's end with a late line", pagedata.MarkYourTurn, false, stopLimit, func(s fixture.Signed) (*fixture.Stop, error) {
+			return s.StopAtTurnEnd(late)
+		}},
+		{"an interrupted turn", pagedata.MarkYourTurn, false, cutLimit, func(s fixture.Signed) (*fixture.Stop, error) {
+			return s.StopAtTurnEnd(fixture.TurnEndLine{Never: true})
+		}},
+		// koto goes on answering with the question's wait, so it's the last.
+		{"a koto question", pagedata.MarkYourTurn, true, stopLimit, func(s fixture.Signed) (*fixture.Stop, error) {
+			return s.StopAtKotoQuestion(fixture.TurnEndLine{})
+		}},
+	}
+}
+
+// stops has w stop as k says, and returns the check that the stop comes to r
+// in time and in one line, with its mark, what it waits on and no other
+// session's entry.
+func (e six) stops(t *testing.T, k stopKind, w worker, r *feedReader) func() {
+	t.Helper()
+	r.until("the session at work", func(feedLineOf) bool { return r.session(w.task).Mark == pagedata.MarkWorking })
+	st, err := k.stop(e.signed(w))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Cancel)
+	return func() {
+		t.Helper()
+		key := "session/" + w.task
+		line := r.until(k.what, func(l feedLineOf) bool {
+			_, put := l.Put[key]
+			return put && r.session(w.task).Mark != pagedata.MarkWorking
+		})
+		took, got := line.at.Sub(st.At), r.session(w.task)
+		t.Logf("%s arrived after %s", k.what, took.Round(time.Millisecond))
+		if took > k.limit {
+			t.Errorf("%s took %s, want at most %s", k.what, took, k.limit)
+		}
+		if got.Mark != k.mark {
+			t.Errorf("%s has the mark %q, want %q", k.what, got.Mark, k.mark)
+		}
+		switch {
+		case k.mark == pagedata.MarkWaiting:
+			if got.Wait == nil {
+				t.Errorf("%s came without what it waits on: %s", k.what, r.put[key])
+			}
+		case got.WaitAnswer == nil || got.WaitAnswer.Status != pagedata.WaitOK || got.Closing == nil:
+			t.Errorf("%s came without koto's answers or its closing message: %s", k.what, r.put[key])
+		case k.asks && len(got.WaitAnswer.Needs) != 1:
+			t.Errorf("%s came without its need: %s", k.what, r.put[key])
+		case !k.asks && len(got.WaitAnswer.Needs) == 0 && got.ModeAnswer == nil: // The mode is read when koto knows of no wait.
+			t.Errorf("%s came without its mode: %s", k.what, r.put[key])
+		}
+		for other := range line.Put {
+			if strings.HasPrefix(other, "session/") && other != key {
+				t.Errorf("%s came in one line with %s", k.what, other)
+			}
+		}
+	}
+}
+
+// A stop arrives with its mark and its wait line in one line of the feed, within 2
+// seconds of the status record's change, or 5 for a turn whose end is never
+// written. It does with one reader, whose session stops in each way in turn, and
+// with six on six workspaces, each stopping in its own way at once.
+func TestFeedStops(t *testing.T) {
+	e := newSix(t)
+	for _, w := range e.works {
+		if err := e.l.OpenAnchor(w.id, 1); err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.SetWaitAt(e.l.KotoDir, w.id, fixture.NeedsReply{Stdout: fixture.NoWait(fixture.AnchorName(w.id, 1))}); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.l.SetKotoMode(w.id, 1, fixture.KotoMode{Record: fixture.LaunchedAuto(time.Now())}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, w := e.s.feed(t, e.cred, window(e.works[0].root, e.works[0].task)), e.works[0]
+	for _, k := range stopKinds() {
+		if err := e.signed(w).StartTurn("go on"); err != nil {
+			t.Fatal(err)
+		}
+		e.stops(t, k, w, first)()
+	}
+	if err := e.signed(w).StartTurn("go on"); err != nil {
+		t.Fatal(err)
+	}
+	readers := e.feeds(t)
+	for round := range 2 {
+		var checks []func()
+		for i, w := range e.works {
+			checks = append(checks, e.stops(t, stopKinds()[(i+round)%6], w, readers[i]))
+		}
+		for i, check := range checks {
+			check()
+			if err := e.signed(e.works[i]).StartTurn("go on"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }
 
 // While six feeds are told of one change after another, a send, a selection
