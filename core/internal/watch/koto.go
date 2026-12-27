@@ -3,6 +3,7 @@ package watch
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
@@ -877,6 +878,9 @@ func (l *Loop) lookKoto(p *place, looks []kotoLook, raisers []raiserLook, koto K
 		if look.logOf != "" {
 			look.log = l.regular(koto.logFile(look.logOf))
 		}
+		for look.anchor > 1 && l.gone(koto.anchored(look.id, look.anchor)) {
+			look.anchor--
+		}
 		for l.isFolder(koto.anchored(look.id, look.anchor+1)) {
 			look.anchor++
 		}
@@ -908,6 +912,12 @@ func (l *Loop) regular(path string) fs.FileInfo {
 		return info
 	}
 	return nil
+}
+
+// gone says whether a look found nothing at path. A look that failed says nothing.
+func (l *Loop) gone(path string) bool {
+	_, err := l.look(path)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 func (l *Loop) isFolder(path string) bool {

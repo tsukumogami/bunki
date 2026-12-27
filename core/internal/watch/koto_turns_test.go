@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -146,4 +147,32 @@ func TestOrderOfReads(t *testing.T) {
 		})
 		c.Loop.mu.Lock()
 	}
+}
+
+// The newest of koto's folders for a session can go away while it stays stopped.
+// The mode is read again, and from then on a change to the one that's newest now
+// is seen.
+func TestADeletedAnchor(t *testing.T) {
+	const second, third = "anchor-s-a-s2/ctx/koto/anchor/mode", "anchor-s-a-s3/ctx/koto/anchor/mode"
+	c := newStopping(t, "/ws:a")
+	for _, path := range []string{modeOfA, second, third} {
+		c.file(path, "one")
+	}
+	c.says(1, "s-a", idleRecord)
+	c.jump(time.Minute)
+	c.shows("/ws")
+	c.step(10*time.Second, false)
+	c.wantReads("at first", 1, 1)
+	remove(t, filepath.Join(c.dir, "anchor-s-a-s2"))
+	c.step(5*time.Second, false)
+	c.wantReads("with the second gone and the third there", 1, 1)
+	c.file(third, "another")
+	c.step(5*time.Second, false)
+	c.wantReads("after a move of the third's", 1, 2)
+	remove(t, filepath.Join(c.dir, "anchor-s-a-s3"))
+	c.step(5*time.Second, false)
+	c.wantReads("with the third gone too", 1, 3)
+	c.file(modeOfA, "another")
+	c.step(5*time.Second, false)
+	c.wantReads("after a move of the first's", 1, 4)
 }
