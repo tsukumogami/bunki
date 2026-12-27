@@ -833,38 +833,44 @@ jobs:
       - name: Check the Intel image
         run: scripts/check-dmg.sh "release/${{ steps.build.outputs.x64_dmg }}" x64 "${{ steps.build.outputs.commit }}"
 
-      # A broken image made from the Apple Silicon one: its app copied out,
-      # the Intel bunki-core swapped in and a script that turns the sandbox
-      # off added, then put in a new image with no Applications link.
+      # A broken image made from the Apple Silicon one: a writable copy,
+      # attached at a path of its own, loses its Applications link and gets
+      # the Intel bunki-core and a script that turns the sandbox off.
       # check-dmg.sh must fail it on all three and leave nothing attached.
       # The grep that shows nothing is attached is first shown to see the
       # image while it is attached.
       - name: check-dmg.sh fails an image with no Applications link, the other architecture's bunki-core and a file that turns the sandbox off
         run: |
           work=$(mktemp -d)
-          mkdir "$work/mnt" "$work/src"
-          scripts/hdiutil-retry.sh attach -readonly -nobrowse -noautoopen -mountpoint "$work/mnt" "release/${{ steps.build.outputs.arm64_dmg }}" > /dev/null
-          ditto "$work/mnt/bunki.app" "$work/src/bunki.app"
-          scripts/hdiutil-retry.sh detach -quiet "$work/mnt"
-          cp build/core/darwin-x64/bunki-core "$work/src/bunki.app/Contents/Resources/bunki-core"
-          printf '#!/bin/sh\nexec /Applications/bunki.app/Contents/MacOS/bunki --no-sandbox\n' > "$work/src/bunki.app/Contents/Resources/start.sh"
-          scripts/hdiutil-retry.sh create -quiet -ov -volname bunki -srcfolder "$work/src" -format UDZO "$work/broken.dmg"
+          mkdir "$work/mnt"
           # hdiutil info names an image by its resolved path (/private/var
           # for a mktemp folder), so the grep matches on the file name alone.
           # Its output is read into a variable first: piped into grep -q
           # under pipefail, an early grep exit could turn a match into a
           # SIGPIPE status and read as "not attached". Every hdiutil call
           # goes through hdiutil-retry.sh, which tries again while the image
-          # is busy and names the command and its exit code when it fails for
-          # good, so the step never ends without saying what failed.
-          mkdir "$work/probe"
-          scripts/hdiutil-retry.sh attach -readonly -nobrowse -noautoopen -mountpoint "$work/probe" "$work/broken.dmg" > /dev/null
+          # is busy and says which command failed for good and why, so the
+          # step never ends without a reason.
+          scripts/hdiutil-retry.sh convert "release/${{ steps.build.outputs.arm64_dmg }}" -format UDRW -o "$work/broken.dmg" > /dev/null
+          scripts/hdiutil-retry.sh attach -readwrite -nobrowse -noautoopen -mountpoint "$work/mnt" "$work/broken.dmg" > /dev/null
           info=$(scripts/hdiutil-retry.sh info)
           if ! grep -qF /broken.dmg <<<"$info"; then
             echo "::error::hdiutil info doesn't name the attached broken image, so the detach check below can't see one"
             exit 1
           fi
-          scripts/hdiutil-retry.sh detach -quiet "$work/probe"
+          rm "$work/mnt/Applications"
+          # The image has only a few MB free and the Intel bunki-core is the
+          # larger one. Chromium's software graphics library, which no check
+          # reads, makes room for it.
+          resources="$work/mnt/bunki.app/Contents/Resources"
+          rm -f "$work/mnt/bunki.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libvk_swiftshader.dylib"
+          if ! cp build/core/darwin-x64/bunki-core "$resources/bunki-core" ||
+            ! printf '#!/bin/sh\nexec /Applications/bunki.app/Contents/MacOS/bunki --no-sandbox\n' > "$resources/start.sh"; then
+            echo "::error::the broken image can't take the Intel bunki-core and start.sh; if df shows no room below, the image is full and something else in it has to go first"
+            df -h "$work/mnt"
+            exit 1
+          fi
+          scripts/hdiutil-retry.sh detach "$work/mnt" > /dev/null
           info=$(scripts/hdiutil-retry.sh info)
           if grep -qF /broken.dmg <<<"$info"; then
             echo "::error::the broken image is still attached before check-dmg.sh runs"
