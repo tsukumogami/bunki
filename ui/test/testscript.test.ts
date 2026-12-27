@@ -13,10 +13,11 @@ import { pathToFileURL } from "node:url";
 const PASSES = `import { test } from "node:test"; test("passes", () => {});`;
 const FAILS = `import { test } from "node:test"; test("fails", () => { throw new Error("on purpose"); });`;
 
-// Writes down when its file started and ended, half a second apart.
+// Writes down when its file started and ended, half a second apart. Its test
+// shares a line with the import: a line that starts with test( is read as one of
+// this file's own tests by the check on docs/window-list.md.
 const TIMED = `import { appendFileSync } from "node:fs";
-import { test } from "node:test";
-test("takes a while", async () => {
+import { test } from "node:test"; test("takes a while", async () => {
   appendFileSync("times.txt", "start\\n");
   await new Promise((done) => setTimeout(done, 500));
   appendFileSync("times.txt", "end\\n");
