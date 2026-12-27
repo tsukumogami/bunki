@@ -1,7 +1,8 @@
 // A session read as gone can't be messaged: its conversation shows the
 // cannot-message paragraph where the message box would be, with no
 // textarea, send buttons or held message. A stopped or working session
-// still shows the box. The page is rendered into the fake DOM (see dom.ts)
+// still shows the box, and a stopped one, or one whose state bunki can't tell,
+// takes a message at once. The page is rendered into the fake DOM (see dom.ts)
 // against a fake core.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
@@ -14,6 +15,9 @@ import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
+// React handles typing through input events only when the document has
+// oninput; one test here types into the message box.
+Reflect.set(dom.document, "oninput", null);
 // Imported only now: react-dom decides at load time whether there's a DOM.
 const { createRoot } = await import("react-dom/client");
 
@@ -54,12 +58,12 @@ async function settle(): Promise<void> {
 }
 
 // opened renders the page listing t, selects it and returns the container.
-async function opened(t: TaskEntry, run: (container: FakeElement) => void): Promise<void> {
+async function opened(t: TaskEntry, run: (container: FakeElement) => void | Promise<void>, fetchFn: Fetch = fakeCore([t])): Promise<void> {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
   await act(async () => {
-    root.render(<App fetchFn={withNeeds(fakeCore([t]))} />);
+    root.render(<App fetchFn={withNeeds(fetchFn)} />);
   });
   await settle();
   try {
@@ -69,7 +73,7 @@ async function opened(t: TaskEntry, run: (container: FakeElement) => void): Prom
       row.dispatchEvent(new FakeEvent("click"));
     });
     await settle();
-    run(container);
+    await run(container);
   } finally {
     await act(async () => {
       root.unmount();
@@ -98,5 +102,42 @@ for (const mark of ["not_running", "working"] as const) {
       assert.equal(elements(container).filter((e) => e.localName === "textarea").length, 1, container.textContent);
       assert.ok(!elements(container).some((e) => e.hasClass("cannot-message")));
     });
+  });
+}
+
+for (const mark of ["not_running", "unknown"] as const) {
+  test(`a message to a session marked ${mark} goes out at once, with no choice to make, and shows as sent`, async () => {
+    const t = task("t-" + mark, mark);
+    const core = fakeCore([t]);
+    const posts: string[] = [];
+    const fetchFn: Fetch = async (input, init) => {
+      if (init?.method === "POST" && input === `/api/tasks/${t.id}/messages`) {
+        posts.push(String(init.body));
+        return json({ result: "delivered", declined: [] });
+      }
+      return core(input, init);
+    };
+    await opened(
+      t,
+      async (container) => {
+        const box = elements(container).find((e) => e.localName === "textarea");
+        assert.ok(box, container.textContent);
+        assert.ok(!elements(container).some((e) => e.hasClass("send-mode")), "no choice of when to send");
+        Reflect.set(box, "value", "heron");
+        await act(async () => {
+          box.dispatchEvent(new FakeEvent("input"));
+        });
+        const form = elements(container).find((e) => e.hasClass("message-box"));
+        assert.ok(form);
+        await act(async () => {
+          form.dispatchEvent(new FakeEvent("submit"));
+        });
+        await settle();
+        assert.deepEqual(posts, ['{"text":"heron","mode":"now"}']);
+        const sent = elements(container).find((e) => e.hasClass("sent"));
+        assert.equal(sent?.textContent, "Sent: heron");
+      },
+      fetchFn,
+    );
   });
 }

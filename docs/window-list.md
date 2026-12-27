@@ -229,11 +229,12 @@ rest, a session with no role among these whatever it started.
 
 ### switch-to-flat-list
 
-Show the sessions as one list, newest first, in place of the tree, and go back. The choice is
-kept the next time the window opens.
+Show the sessions as one list, newest first with gone sessions last, in place of the tree, and go
+back. The choice is kept the next time the window opens.
 
 - test: `ui/test/rail.test.tsx` "the control switches between the tree and one flat run, and says which is chosen" 4a0e8d2e1c14
 - test: `desktop/test/installed.test.mjs` "the rail opens as a tree, keeps Flat across a reload, and reads any other stored value as Tree" 7347137a2260
+- test: `ui/test/rail.test.tsx` "a gone session sorts after every live sibling, newest first within each, in the tree and the flat run" 95d312534864
 
 ### fold-a-branch
 
@@ -386,7 +387,9 @@ person, is listed apart and isn't counted.
 Read what a session asks of a person: what it needs and its question at a glance. Open it for the
 background, the whole question, however long, the answers it offers and what each one means, a
 command to copy, what waits on the answer, and where to answer, since the window can't yet. When
-the details can't be read or shown, or an open one couldn't be checked again, the window says so.
+the details can't be read or shown, an open one couldn't be checked again, or copying fails, the
+window says so. A press meant for something else, landing just as the question appears or moves,
+does nothing to it.
 
 - test: `ui/test/openask.test.tsx` "a closed ask is two lines, what's needed and the closing question, and nothing else until it's pressed" c6505ff9fb7f
 - test: `ui/test/openask.test.tsx` "the first line is there whatever the read of the details came to, and only its words differ" fddeb71d7b7e
@@ -399,6 +402,7 @@ the details can't be read or shown, or an open one couldn't be checked again, th
 - test: `ui/test/band.test.tsx` "three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers" cf8da5d64765
 - test: `ui/test/band.test.tsx` "a long text shows its first part with (shortened) and Show all; escapes, Markdown and HTML show as text; no control inside the choices" ba2e131b8be3
 - test: `core/internal/needs/needs_test.go` "TestReadShowsTextAndChoicesThroughShown" ac3a7bd61bbd
+- test: `ui/test/openask.test.tsx` "a press within 700 ms of an ask's buttons moving does nothing, and one after that works" adcfeafeef5b
 
 ### see-which-need-blocks
 
@@ -416,7 +420,8 @@ it's stopped on first. When bunki can't tell which it is, it says so.
 While another app has the focus, get a desktop notification when a session raises a question through
 its workflow and stops on it, unless bunki found the question already there: the first one it sees
 from a session that was already listed when bunki started, or one raised before then by a session
-bunki doesn't list. When the system refuses notifications, the window says they're off.
+bunki doesn't list. Questions that arrive close together make one notification, and at most one
+shows every 30 seconds. When the system refuses notifications, the window says they're off.
 
 - test: `ui/test/notifybatch.test.ts` "notifyBatch gives the contract's batches, which the desktop app's rule takes" 918e028a0662
 - test: `desktop/test/notify.test.mjs` "the contract's batches, taken in order, show the one notification it names" 53e32e5d8c2a
@@ -429,6 +434,8 @@ bunki doesn't list. When the system refuses notifications, the window says they'
 - test: `desktop/test/bridge.test.mjs` "the page's batches and listings go on their channels as they are" 0c6d778d2abb
 - test: `desktop/test/notify.test.mjs` "a refusal turns notifications off once, until the app restarts" c7cbfcd95d63
 - test: `desktop/test/installed.test.mjs` "Check again on the band says when it found the same answer, and clears the band once Claude Code is signed in, with no restart" ac5d732de044
+- test: `desktop/test/notify.test.mjs` "transitions within a second make one notification naming the oldest, ending \" and 1 more\"" 06279fba95e3
+- test: `desktop/test/notify.test.mjs` "at most one notification every 30 seconds: a group closing sooner waits it out, taking in what arrives" dcd7ff4e9d1f
 - eye: Only a person sees the desktop show the notification. No test checks the app's own part,
   from what the page sends it to the notification, so look for all of it: with another app in
   front, a session stops on a new question, and one notification naming it shows. The hand run
@@ -484,10 +491,12 @@ since.
 ### read-back-to-the-start
 
 However long a conversation is, go back through it to the first message, with nothing missing or
-shown twice.
+shown twice. When earlier messages can't be read, the window says so and they can be asked for
+again.
 
 - test: `ui/test/earlier.test.tsx` "a long conversation opens on its latest window, and Earlier messages walks back to its start with no gap or repeat" e259b370ec23
 - test: `desktop/test/installed.test.mjs` "a 500-item conversation scrolls from its first item to its last with every item drawn" 9dd3e1e15163
+- test: `ui/test/earlier.test.tsx` "Earlier messages says it's loading while the read runs, and says so when the read fails" 9f2a384cb08f
 
 ### read-formatted-messages
 
@@ -546,13 +555,16 @@ at that place that something is left out.
 ### stay-up-to-date
 
 Leave the window open and new sessions, messages and states show by themselves within seconds,
-without moving what's being read. Refresh reads them at once.
+without moving what's being read. Refresh reads them at once. After the window has taken a new
+sign-in, a late refusal of the old one closes no session and loses no half-written request.
 
 - test: `ui/test/refresh.test.tsx` "every 5 seconds, with no action, new tasks and new conversation items appear" c4283edc9c4b
 - test: `ui/test/refresh.test.tsx` "the Refresh control fetches the list and the selected conversation at once" 7388036e2ada
 - test: `ui/test/refresh.test.tsx` "scrolled down into older items, the view stays put as new items arrive above" 336357d1a880
 - test: `ui/test/changes.test.tsx` "a session that isn't open reads Waiting on you in its row and the band soon after it asks" 613d96c40417
 - test: `core/cmd/bunki-core/promptness_test.go` "TestPromptness" 2d277dcb0d9b
+- test: `ui/test/window.test.tsx` "a session opened with the new credential stays open when a read with the old one is refused late" 4b86ea351991
+- test: `ui/test/window.test.tsx` "a ${what} refused with the old credential after the page took the new one changes nothing" f7b70db3b1b9
 
 ### told-when-out-of-date
 
@@ -571,8 +583,8 @@ and it sends no message and starts no session until the list is back.
 
 ### send-a-message
 
-Write a message to a session that has finished its turn and send it. The session gets exactly
-that text, and the window says it was sent.
+Write a message to a session that has finished its turn, isn't running or is marked Unknown, and
+send it. The session gets exactly that text, and the window says it was sent.
 
 - test: `core/cmd/bunki-core/send_test.go` "TestSendMessage" 5fe13c88cfde
 - test: `ui/test/session.test.tsx` "sendMessage posts the text now to the task's own path" 19ee0200515e
@@ -580,16 +592,19 @@ that text, and the window says it was sent.
 - test: `ui/test/session.test.tsx` "notices show the sentence and niwa's detail as text" 394e4665f010
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers" 934d0cfaa91a
 - test: `ui/test/held.test.tsx` "Decline and send on a Waiting task sends without interrupting and says the request was declined" 349ea3f1b62f
+- test: `core/cmd/bunki-core/send_test.go` "TestSendToASessionNotRunningOrUnknown" 6290e0c16119
+- test: `ui/test/cannotmessage.test.tsx` "a message to a session marked ${mark} goes out at once, with no choice to make, and shows as sent" 23b9730f98e5
 - hand: Send a message once the session's turn has ended. Passes when the send answers
   delivered and the session replies to that text. Hosted tests can't show it: their niwa is a
   stand-in, and no session answers.
 
 ### hold-a-message
 
-Leave a message for a session that's working, or waiting on a person, to get when its turn ends,
-or take it back before then; an earlier one bunki handed back is kept as well, also across a
-restart, and shows first. A message held for a session no longer listed shows under the session
-list, where it can be cleared once it was sent.
+Leave a message for a session that's working, or waiting on a person, to get when its turn ends, or
+take it back before then, and read when that fails. Another one left meanwhile is added to it, and
+one sent at once to a session that turns out to be busy is held too. An earlier one bunki handed
+back is kept as well, also across a restart, and shows first. A message held for a session no longer
+listed shows under the session list, where it can be cleared once it was sent.
 
 - test: `ui/test/held.test.tsx` "the list says when held messages couldn't be read and shows those of unlisted tasks" b496a776a5c4
 - test: `ui/test/held.test.tsx` "an unlisted task's delivered message shows as sent with its declined calls, and its notice is cleared" 20a9c2771b99
@@ -606,6 +621,8 @@ list, where it can be cleared once it was sent.
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/internal/api/held_test.go` "TestHeldElsewhereCarriesTheState" f3fb220a11c0
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
+- test: `ui/test/held.test.tsx` "a message sent at once to a session that turns out to be busy leaves the box, and the window says it's held" 8954acac0ce6
+- test: `ui/test/held.test.tsx` "a withdrawal that fails says so and leaves the held message where it is" f5925ad58c7d
 - hand: Hold a message while the session works, restart bunki-core, let the turn end. Passes
   when the message is still held after the restart and the session then answers it. Hosted
   tests can't show it: their niwa is a stand-in that decides itself when a session is busy.
@@ -673,9 +690,10 @@ then, and while a message is on its way its text can't be sent a second time.
 
 Remove a session from the window after confirming it, or change your mind and keep it; a double
 click on either choice does no more than one click. When the removal is refused, the window says why
-and the session stays. Known fault: niwa 0.59.1 and later refuse a removal that comes from the
-opened app, and nothing is deleted (tsukumogami/niwa#1947). No test here shows the real niwa removing
-a session; the `removal` line of `docs/window-hand-run.md` says how that went at the last hand run.
+and the session stays; when bunki can't tell whether it went, the window says that. Known fault:
+niwa 0.59.1 and later refuse a removal that comes from the opened app, and nothing is deleted
+(tsukumogami/niwa#1947). No test here shows the real niwa removing a session; the `removal` line of
+`docs/window-hand-run.md` says how that went at the last hand run.
 
 - test: `core/internal/api/remove_test.go` "TestRemoveAnswers" 7a41b81ce075
 - test: `ui/test/remove.test.tsx` "a listed ${mark} session's header offers Remove session, and the confirmation names it" c90bdb96b735
@@ -687,6 +705,8 @@ a session; the `removal` line of `docs/window-hand-run.md` says how that went at
 - test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" b8206c547530
 - test: `core/internal/api/listoverlap_test.go` "TestASessionRemovedElsewhere" 23e93f6f4c9f
 - test: `core/internal/api/listoverlap_test.go` "TestAnOlderListingNeverWins" c571944f72b3
+- test: `ui/test/remove.test.tsx` "${name} says bunki can't tell, reads the list and offers the button again" 7af5df7960cd
+- test: `core/internal/api/oldniwa_test.go` "TestTheRemoveRouteNeverRunsAnOldNiwa" 420ec5b78b16
 
 ### answer-a-permission-request
 
@@ -771,7 +791,8 @@ says what to do instead.
 
 When the window can't answer what a session waits on, read what kind of wait it is and copy the
 command that opens the session in a terminal, to answer it there or, after an answer from the window
-that didn't get through, to see whether a request is still open.
+that didn't get through, to see whether a request is still open. When copying fails, the window says
+so and the command is there to select by hand.
 
 - test: `core/internal/api/requests_test.go` "TestConversationNoticeReason" 9074c723361d
 - test: `ui/test/waiting.test.tsx` "the notice after an answer that didn't get through doesn't say a request is still open" 0569bbb54a16
@@ -781,6 +802,7 @@ that didn't get through, to see whether a request is still open.
 - test: `ui/test/waiting.test.tsx` "Copy puts exactly the command on the clipboard and says so" ec268d779f93
 - test: `ui/test/page.test.tsx` "a core that can't receive permission requests says they stay in each terminal" 705655903ba8
 - test: `core/cmd/bunki-core/start_test.go` "TestHookUnavailableDispatchesWithoutPlugin" f9d6dc668a9a
+- test: `ui/test/waiting.test.tsx` "a clipboard that refuses leaves the command to select by hand" 2f7f38c118c4
 - hand: Have the session put one question to the person. Passes when bunki shows it waiting on
   a question, with the notice and the command that attaches to it, and a message that later
   declines the question reaches the session exactly once. Hosted tests can't show it: they write
@@ -819,9 +841,10 @@ no session can be started there, and the form says why.
 
 ### choose-how-it-runs
 
-Start a session as a plain request or, in a workspace set up for shirabe, as one of its skills.
-For a skill that ends in a pull request, learn before starting if GitHub isn't signed in, with the
-command that signs in, and start it anyway if wanted.
+Start a session as a plain request or, in a workspace set up for shirabe, as one of its skills. For
+a skill that ends in a pull request, learn before starting if `gh` is missing or isn't signed in, or
+if bunki can't tell, with what to do about it, and start it anyway if wanted. When it's pressing
+Start that finds this out, that press starts nothing and the next one does.
 
 - test: `core/internal/api/start_test.go` "TestRunAsSaysWhichKindsOpenAPullRequest" 5eb71f13ef2e
 - test: `ui/test/runas.test.tsx` "Run as offers skills only in a workspace whose sessions load shirabe" e282aa00535d
@@ -829,14 +852,17 @@ command that signs in, and start it anyway if wanted.
 - test: `ui/test/home.test.tsx` "starting a session closes the form and shows the new session's conversation with its row selected" 2126efdcc7d7
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskShapes" a7dc890e46e7
 - test: `core/internal/api/runas_test.go` "TestWorkspacesSayWhichRunSkills" c995c7a02cb8
+- test: `ui/test/github.test.tsx` "picking a kind that opens a pull request asks once and shows the notice for ${problem}" 0ddd3e392a9f
+- test: `ui/test/github.test.tsx` "a first press that finds a new case only shows its notice, keeping the request, and the next press starts" 5cc801970c46
 - hand: Ask bunki-core how a session can run. Passes when it offers a plain request and the
   skills of the shirabe installed on the machine. Hosted tests can't show it: they write the
   record of installed plugins that bunki reads, and Claude Code may change it.
 
 ### keep-a-draft
 
-Look at another session, or be refused a start, without losing what was typed and chosen for the
-new one. A refusal says why.
+Look at another session, or have a start fail, without losing what was typed and chosen for the
+new one. The window says why a start was refused, that it was never sent, or that bunki couldn't
+read the answer, so the session may be there all the same.
 
 - test: `ui/test/home.test.tsx` "what was typed and chosen in the form is still there after going home or selecting a session" 2638d037a6d0
 - test: `ui/test/newtask.test.tsx` "a start clears the request and name; a refusal or unreadable answer keeps them" 489e9c13badf
@@ -844,6 +870,7 @@ new one. A refusal says why.
 - test: `ui/test/setup.test.tsx` "signed out, the window still offers New session and Make a workspace, and a start that fails shows its own error" 38f374974377
 - test: `ui/test/setup.test.tsx` "Check again on the band reads the workspaces again: the band goes, and the form comes back with what was typed" 196b06886c01
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskShapes" a7dc890e46e7
+- test: `ui/test/home.test.tsx` "a start ${what} says so in the form and keeps what was typed" 3c274d8c49f2
 
 ### read-start-warnings
 
@@ -869,8 +896,10 @@ window.
 
 Make a workspace to start sessions in from a name, a folder and the repositories to clone, seeing
 how far it has got or, when it can't be made, why, with what was typed kept; or go back without
-making one. Choose whether bunki has Claude Code trust the folders niwa makes there, so sessions can
-start, and, with shirabe installed, whether it turns on shirabe's skills there.
+making one. When bunki couldn't read the answer, the window says that. While one is being made, the
+new-session view shows only how far it has got. Choose whether bunki has Claude Code trust the
+folders niwa makes there, so sessions can start, and, with shirabe installed, whether it turns on
+shirabe's skills there.
 
 - test: `ui/test/make.test.tsx` "page: Make a workspace shows the form, Make posts once, and a refusal comes back to the form with the fields kept" 47974b8a37b3
 - test: `ui/test/makeform.test.tsx` "page: Make with fields at fault shows each sentence by its field and sends nothing" 5a582140e4bc
@@ -889,13 +918,16 @@ start, and, with shirabe installed, whether it turns on shirabe's skills there.
 - test: `ui/test/readmesteps.test.ts` "the README's steps, followed in order, make the workspace and start the request" 859e13f53b48
 - test: `ui/test/make.test.tsx` "page: opened mid-make, the box follows it every second and comes back with the new workspace chosen" f094f7b93b4b
 - test: `core/cmd/bunki-core/make_test.go` "TestMakeRefusals" 3a306f6e711e
+- test: `ui/test/home.test.tsx` "a make ${what} says so in its form and keeps what was typed" fcda84a9c59b
+- test: `ui/test/home.test.tsx` "a make whose end bunki couldn't read brings the form back, saying the workspace may be partly made" 1beac834e1a9
+- test: `ui/test/home.test.tsx` "while a workspace is being made the new-session view shows its progress and no form, and a session still opens" 6f15019f4792
 
 ### settle-an-unfinished-workspace
 
 When a repository doesn't clone into a new workspace, read why, then retry it where bunki still can,
 or read why it can't; leave it and come back to it later; or dismiss what's left to do and start
-sessions without it, reading why when a retry or a dismissal is refused. A workspace record bunki
-can't read can be dismissed too.
+sessions without it, reading why when a retry or a dismissal is refused. The same goes for a
+workspace whose making was cut off, and a workspace record bunki can't read can be dismissed too.
 
 - test: `ui/test/retry.test.tsx` "page: Go on without them returns to the box with the workspace chosen, marked, and a Retry that opens the same view" 0d730345c47d
 - test: `core/cmd/bunki-core/make_test.go` "TestRetryRepository" 4bdd6ad17722
@@ -907,3 +939,4 @@ can't read can be dismissed too.
 - test: `ui/test/retry.test.tsx` "page: a retry niwa refuses comes back to the record view with the refusal under web" 5011261afae1
 - test: `core/internal/api/retry_test.go` "TestDismissMake" d4d0e9c93670
 - test: `core/cmd/bunki-core/make_test.go` "TestMakeAfterRestart" cc68059ce182
+- test: `ui/test/recovered.test.tsx` "page: a make cut off ${what} opens from the box and says what bunki knows of it" a2086ee9d83d
