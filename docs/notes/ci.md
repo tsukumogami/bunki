@@ -21,7 +21,9 @@ all three ran and passed at the final head.
   one, so a page that doesn't build skips them all.
 - `ui` runs the page's commands above. No job waits for it, so the long jobs
   don't wait for the page's tests. When one of its checks fails, the run is red
-  and the long jobs still run.
+  and the long jobs still run. A failing page test turns `core` on Linux red
+  too, about a quarter of an hour in: its step that draws the served task list
+  runs all the page's tests, and the steps after that one don't run.
 - `core` downloads `ui-dist` and runs the core's commands above on Linux, and
   `core-macos` runs the same steps on macOS through a YAML alias, so a step is
   written once. The two checks are named `core (ubuntu-latest)` and
