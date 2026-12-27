@@ -68,6 +68,23 @@ func TestReach(t *testing.T) {
 		if _, err := os.ReadDir(home); err != nil {
 			t.Fatal(err)
 		}
+	case "settings":
+		// Names only: a value could be a real one.
+		for _, name := range slices.Concat(clearedSettings, keptSettings) {
+			if _, set := os.LookupEnv(name); set {
+				t.Logf("a test sees %s", name)
+			}
+		}
+	case "settings in a copy":
+		// What TestParentDeath and TestEndingNiwaLate do: start this binary
+		// again with a marker the test sets itself.
+		cmd := exec.Command(os.Args[0], "-test.run=^TestReach$", "-test.v")
+		cmd.Env = append(os.Environ(), reachEnv+"=settings")
+		for _, name := range clearedSettings {
+			cmd.Env = append(cmd.Env, name+"=set by the test")
+		}
+		out, err := cmd.CombinedOutput()
+		t.Logf("%v: %s", err, out)
 	default:
 		t.Fatalf("unknown %s=%q", reachEnv, what)
 	}
@@ -111,6 +128,55 @@ func (m machine) reach(t *testing.T, what string) (string, bool) {
 	out, err := cmd.CombinedOutput()
 	t.Logf("%s: %v\n%s", what, err, out)
 	return string(out), err == nil
+}
+
+// clearedSettings has at least one variable of each kind Run clears, and
+// keptSettings ones it leaves: the two that decide whether appdata's test may
+// use sudo, and names that only resemble the cleared ones.
+var (
+	clearedSettings = []string{"KOTO_SESSION_BACKEND", "NIWA_CALLER_KEY", "AWS_PROFILE", "BUNKI_PARENT_DEATH_NIWA", "BUNKI_LATE_KILL_NIWA"}
+	keptSettings    = []string{"GITHUB_ACTIONS", "BUNKI_TEST_SUDO", "KOTOS", "OTHER_NIWA_BIN"}
+)
+
+// reachFromAShell is reach from a shell that has every one of clearedSettings
+// and keptSettings set.
+func (m machine) reachFromAShell(t *testing.T, what string) string {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestReach$", "-test.v")
+	cmd.Env = []string{reachEnv + "=" + what, "HOME=" + m.home, "PATH=" + m.bin, "TMPDIR=" + os.TempDir()}
+	for _, name := range slices.Concat(clearedSettings, keptSettings) {
+		cmd.Env = append(cmd.Env, name+"=planted")
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", what, err, out)
+	}
+	return string(out)
+}
+
+func TestInheritedSettingsAreCleared(t *testing.T) {
+	out := newMachine(t).reachFromAShell(t, "settings")
+	for _, name := range clearedSettings {
+		if strings.Contains(out, "a test sees "+name+"\n") {
+			t.Errorf("a test sees the %s of the shell it was started from", name)
+		}
+	}
+	for _, name := range keptSettings {
+		if !strings.Contains(out, "a test sees "+name+"\n") {
+			t.Errorf("a test doesn't see %s, which has to stay", name)
+		}
+	}
+}
+
+// What a test sets itself reaches the copy of the binary it starts: only the
+// first process clears what it inherited.
+func TestACopyKeepsWhatItsTestSet(t *testing.T) {
+	out := newMachine(t).reachFromAShell(t, "settings in a copy")
+	for _, name := range slices.Concat(clearedSettings, keptSettings) {
+		if !strings.Contains(out, "a test sees "+name+"\n") {
+			t.Errorf("the copy doesn't see %s", name)
+		}
+	}
 }
 
 func TestReachingForARealProgramFails(t *testing.T) {

@@ -71,8 +71,8 @@ and which is dropped; a hold with no log reads stopped, and says bunki has no
 log for it; a log that can't be read at all, as when bunki may not open it, reads
 stopped and says so, and can't be ended; an ended one reads finished. A library that can't list
 holds refuses `OwnHolds` as `holds-not-listed`: the logs alone then say what
-there is, nothing new is taken for removed, so only a session whose log already
-says `removed` can be dismissed, and the process a log names is ended before a
+there is, nothing new is taken for removed, so only a session whose log ends with
+`removed` can be dismissed, and the process a log names is ended before a
 resume, which is refused when that can't be confirmed or when the log stops at
 `starting` with no process id. niwa composes a resume while a process lives, so
 this check is all that keeps two off one conversation. Every 4 seconds the
@@ -80,6 +80,22 @@ manager reads the holds again, and a session whose hold is gone has its process
 ended before it reads removed, within ten seconds. Its tests start no process
 (`TestKilledAfterEachStep` ends a manager after each step of a start and opens
 another, with holds listed and not).
+
+## A line after `removed`
+
+niwa can list a hold again after bunki logged its session as `removed`, and the
+session then goes on. Where niwa lists holds, an open goes by them, whatever the
+log says of a removal. Where it lists none, the log decides: a session reads
+removed only when `removed` is the last line of its log. Any line after it takes
+it back, whatever it says, and so does one that can't be read or was cut short.
+The session then reads as the rest of its log has it, and a dismiss is refused.
+
+That rests on `recordLocked`, which writes nothing more to the log of a session
+that reads removed, not even a request that ends late, so a later line can only
+come from a bunki that found the hold again
+(`TestARemovedSessionsLogTakesNoLine`). A session whose hold came back and that
+got no line since still reads removed where niwa lists none, and can be dismissed:
+its log is the same as that of a session that's really gone.
 
 ## A damaged log
 
@@ -124,9 +140,24 @@ mostly a `starting`, or a `stopped` that left no process, which settles the log.
 Since the cut line can no longer be told from other damage, a first message that
 hadn't gone reads unsure from then on, and a session whose process wasn't known to
 be gone at that first open reads damaged. Where niwa lists no holds, that one can
-be ended but not resumed. A log under 1 MiB with no newline at all is deleted at
-open, whatever it holds, since niwa is asked for a session only once its first
-line is written whole.
+be ended but not resumed. What an open does when that line is the log's
+only one is next.
+
+A log with no newline at all is read by what it holds, since niwa is asked for a
+session only once its first line and that line's newline are written:
+
+- Nothing, or what can be the start of a first line cut short: an unfinished object
+  with nothing but a time before its event, which is `prepared` as far as it goes
+  (`startsFirstLine`). An open deletes the log.
+- A `prepared` line that lacks only its newline. It's read as if it had one, since
+  it may have lost it after niwa was asked. The next line written starts on a line
+  of its own.
+- Anything else has lost its line breaks. The log is kept and counts as one skipped
+  line, and its session is a damaged one.
+
+Each time an open deletes a log, bunki-core's own log says so with the session's
+name and none of the log's text (`dropLog`). That covers the first of these three,
+and, where niwa lists holds and has none for it, a log that stops at `prepared`.
 
 ## How long an open takes
 

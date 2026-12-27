@@ -212,6 +212,43 @@ func TestSendMessage(t *testing.T) {
 	wantReason(t, "an unknown code", status, body, guard.ReasonLinkUsed)
 }
 
+// A session needn't have finished a turn to take a message: one with no live
+// process, and one whose state bunki can't read, get it from niwa at once.
+func TestSendToASessionNotRunningOrUnknown(t *testing.T) {
+	for _, c := range []struct {
+		mark string
+		set  func(l fixture.Layout) error
+	}{
+		{pagedata.MarkNotRunning, func(l fixture.Layout) error { return os.RemoveAll(filepath.Join(l.ClaudeHome, "sessions")) }},
+		{pagedata.MarkUnknown, func(l fixture.Layout) error {
+			return fixture.ProcessRecord(l.ClaudeHome, fixture.FixturePID, fixture.SessionID, "a-word-bunki-does-not-know", nil)
+		}},
+	} {
+		t.Run(c.mark, func(t *testing.T) {
+			l, err := fixture.Create(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.set(l); err != nil {
+				t.Fatal(err)
+			}
+			s := start(t, l, l.NiwaDir)
+			cred := s.exchange(t)
+			id := s.taskID(t, cred)
+			if got := s.marksByName(t, cred)[fixture.TaskName]; got != c.mark {
+				t.Fatalf("the session is marked %q, want %q", got, c.mark)
+			}
+			if got := s.message(t, cred, id, "heron", "now"); got["result"] != "delivered" {
+				t.Fatalf("the send answered %v, want delivered", got)
+			}
+			want := []string{"retask", "--json", "--", fixture.SessionID, "heron"}
+			if calls := retaskCalls(t, l); len(calls) != 1 || !slices.Equal(calls[0].Args, want) {
+				t.Fatalf("niwa calls %+v, want exactly %q", calls, want)
+			}
+		})
+	}
+}
+
 // A refusal comes back as the sentence for its reason word, with niwa's
 // detail as it was; a word the table doesn't know gets the fallback.
 func TestSendMessageRefused(t *testing.T) {
