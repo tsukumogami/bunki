@@ -207,20 +207,21 @@ type Needs struct {
 // needs it had. The page's own document says so with the response's status code instead.
 const NeedsReading = "reading"
 
-// Need is one open need, as in pagedata.Need but for its content, which the
-// server's needContents holds, and its age: RaisedAt is the
+// Need is one open need, as in pagedata.Need but for its age: RaisedAt is the
 // time it was raised, worked out once from the age koto first gave and then
-// kept, so a later answer that differs only in the age is no change.
+// kept, so a later answer that differs only in the age is no change. Content is
+// read apart from the needs, so it can change while nothing else here does.
 type Need struct {
-	Identity   string            `json:"identity"`
-	NeedKind   string            `json:"need_kind"`
-	Text       string            `json:"text"`
-	Shortened  bool              `json:"shortened"`
-	FullText   string            `json:"full_text,omitempty"`
-	NotifyText string            `json:"notify_text"`
-	Choices    []pagedata.Choice `json:"choices"`
-	RaisedBy   NeedRaiser        `json:"raised_by"`
-	RaisedAt   string            `json:"raised_at"`
+	Identity   string               `json:"identity"`
+	NeedKind   string               `json:"need_kind"`
+	Text       string               `json:"text"`
+	Shortened  bool                 `json:"shortened"`
+	FullText   string               `json:"full_text,omitempty"`
+	NotifyText string               `json:"notify_text"`
+	Choices    []pagedata.Choice    `json:"choices"`
+	RaisedBy   NeedRaiser           `json:"raised_by"`
+	RaisedAt   string               `json:"raised_at"`
+	Content    pagedata.NeedContent `json:"content"`
 }
 
 // NeedRaiser is the session that raised a need: its name as the page may show

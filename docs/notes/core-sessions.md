@@ -326,7 +326,7 @@ together, for the route and the loop alike, so the two can't differ. The route
 keeps what only it does: saying that a conversation is on screen (`Viewed`), the
 card, the question and the notice. The loop must never call `Viewed`: no window
 has asked it for the card. `sameInStore` in `core/cmd/bunki-core` compares the
-two in every case the route's tests read.
+two in every case the tests of the route's items and permission lines read.
 
 - An open conversation's record is looked at each tick. It's read when the look
   differs from the one before the last read, in size, time or file, when the

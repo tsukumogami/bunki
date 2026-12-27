@@ -1,6 +1,6 @@
 // Package watch notices what changes about the sessions niwa lists and puts it
-// in the store. One Loop looks at files once a second, the records of open
-// conversations four times a second, and runs niwa when it's asked to, on a sign
+// in the store. One Loop looks at files once a second and at the records of open
+// conversations four times a second. It runs niwa when it's asked to, on a sign
 // that it could answer differently, or to try again what couldn't be read. While
 // nothing changes it runs no niwa. It runs koto for what the stopped sessions some
 // window shows wait for, and for their modes: on a sign, and by the clock to try a
@@ -21,10 +21,12 @@
 // The Loop's lock is held for as long as it takes to compare and commit what's
 // in memory, never while a file is looked at, niwa or koto runs or a session is
 // marked.
-// Only three locks are taken under it, and none of them takes another: the
-// store's, the run counter's and that of the reads shared with the page's routes,
-// which is taken to ask for a read of needs or steps and to take an ask back.
-// Those reads tell the Loop of an answer with their own lock free.
+// Only four locks are taken under it, and none of them takes another: the
+// store's, the run counter's, that of the reads shared with the page's routes,
+// which is taken to ask for a read of needs or steps and to take an ask back, and
+// that of the reader of what asks say, which is taken to put a need's content in
+// its entry. The shared reads and that reader tell the Loop of an answer with
+// their own lock free.
 package watch
 
 import (
@@ -58,14 +60,16 @@ const (
 	retryGap = 5 * time.Second
 
 	// idleGap is how long after a listing ended it's run again with no sign
-	// while a change could go unseen (unsighted), and how long after a lineage
-	// read failed it's tried again.
+	// while a change could go unseen (unsighted). It's also how long after a
+	// lineage read, a conversation's or a closing message's failed it's tried
+	// again.
 	idleGap = time.Minute
 
 	// limit is how long a listing or a look may take before what it was for
 	// is said to be out of date. The reason tick gives names it in words. A
 	// koto read still out after it has failed: koto has a shorter time limit of
-	// its own, so that's one that outlived it.
+	// its own, so that's one that outlived it. A conversation's read still out
+	// after it gives its slot back.
 	limit = 10 * time.Second
 
 	// jump is the least difference between two ticks that means the clock was
@@ -136,7 +140,8 @@ type Loop struct {
 	cfg  Config
 	look func(path string) (fs.FileInfo, error)
 
-	// life is what niwa and koto run under, and conversations are read under.
+	// life is what niwa and koto run under, and open conversations are read
+	// under. A closing message's read isn't told when it ends.
 	// reads counts the runs of niwa, and koto's for waits and modes, under way.
 	// The reads of needs and steps aren't counted: the page's routes share them,
 	// and whoever made them waits for them (Koto.Needs).
@@ -225,7 +230,8 @@ func New(cfg Config) *Loop {
 }
 
 // SetLife has every niwa and koto read end when ctx does, and tells the reads of
-// conversations to.
+// open conversations to. A closing message's read isn't told, and WaitReads
+// waits for neither.
 func (l *Loop) SetLife(ctx context.Context) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

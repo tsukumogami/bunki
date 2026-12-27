@@ -60,7 +60,7 @@ niwa runs, see
 - A permission request's allow never changes its input.
 - The agent receives an option's label exactly as it wrote it.
 - The person sees everything the agent asked, with invisible characters shown.
-- Code that already calls `permreq.Hosted` keeps compiling.
+- Adding questions leaves the code that already calls `permreq.Hosted` compiling.
 
 ## Considered Options
 
@@ -204,7 +204,7 @@ type Pick struct {
 	Text     string // what the person typed instead of, or beside, the options
 }
 
-func (h *Hosted) AnswerQuestion(taskID, id string, picks []Pick) string
+func (h *Hosted) AnswerQuestion(ctx context.Context, taskID, id string, picks []Pick) string
 ```
 
 A question that takes one answer needs one option or a text. One with
@@ -221,8 +221,9 @@ also the result when the id is a permission request's. After `not_chosen` the qu
 stays open. `AnswerQuestion` doesn't limit how long a text is; the API route
 that takes one has to.
 
-`ApplyAnswer` keeps its signature. For a question, its deny closes the question
-and its allow gives `not_chosen`.
+`ApplyAnswer` closes a question with its deny, and its allow gives `not_chosen`.
+Both methods take the HTTP request's context, and give `not_known` when it ends, or
+5 seconds pass, before the reply is on its way or dropped.
 
 ## Implementation Approach
 

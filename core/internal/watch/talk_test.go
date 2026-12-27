@@ -500,6 +500,21 @@ func TestAClosingMessageWrittenLate(t *testing.T) {
 	}
 }
 
+// The looks go on for a conversation that's open. Its record moving after the
+// turn's last line, at the same stop, has the closing message read no second time.
+func TestAClosingMessageIsReadOnceWithItOpen(t *testing.T) {
+	c := newTalking(t, "/ws:a")
+	text := asked("s-a", "p1", "Tidy up.") + says("s-a", "m1", "All tidy.") + turnEnd("s-a")
+	c.writes("s-a", text)
+	c.says(1, "s-a", idleRecord)
+	c.open("d-a")
+	c.run(5 * time.Second)
+	c.wantReads("stopped", "closing d-a", 1)
+	c.writes("s-a", text+"{}\n")
+	c.run(5 * time.Second)
+	c.wantReads("after a line that isn't the turn's", "closing d-a", 1)
+}
+
 // A session that left the list keeps its conversation while it's open.
 func TestAConversationThatLeftTheList(t *testing.T) {
 	c := newTalking(t, "/ws:a", "/ws:b")
@@ -1312,6 +1327,7 @@ func TestNothingIsReadWithoutAWindow(t *testing.T) {
 	c.writes("s-a", asked("s-a", "p1", "Tidy up.")+says("s-a", "m1", "All tidy."))
 	c.says(1, "s-a", idleRecord)
 	c.run(5 * time.Second)
+	c.Sent() // Has the sessions listed again.
 	c.run(70 * time.Second)
 	c.wantMark("a minute later", "d-a", pagedata.MarkYourTurn)
 	looked := c.looksAt("s-a")

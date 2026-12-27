@@ -966,10 +966,12 @@ export type Answer = "allow" | "deny";
 // "not_delivered" means the answer didn't reach the session, where the
 // request may or may not still be open; "not_shown" means bunki-core refused
 // an allow for a shortened request because the text the page showed wasn't the
-// whole of it, and the request still waits.
+// whole of it, and the request still waits; "not_known" means bunki-core has
+// the answer and can't tell yet whether it went to the session, so the request
+// takes no other, and its line in the conversation says what came of it.
 export type AnswerResult =
   | { ok: true }
-  | { ok: false; reason: "ended" | "not_delivered" | "not_shown" | "gone" | "credential" | "failed" };
+  | { ok: false; reason: "ended" | "not_delivered" | "not_shown" | "not_known" | "gone" | "credential" | "failed" };
 
 // sha256Hex is the SHA-256 of text's UTF-8 bytes, in lowercase hex.
 export async function sha256Hex(text: string): Promise<string> {
@@ -1006,7 +1008,7 @@ async function postAnswer(
   taskId: string,
   requestId: string,
   body: object,
-): Promise<"applied" | "ended" | "not_delivered" | "not_shown" | "not_chosen" | "gone" | "credential" | "failed"> {
+): Promise<"applied" | "ended" | "not_delivered" | "not_shown" | "not_chosen" | "not_known" | "gone" | "credential" | "failed"> {
   const resp = await fetchFn(`/api/tasks/${encodeURIComponent(taskId)}/requests/${encodeURIComponent(requestId)}`, {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
@@ -1022,6 +1024,9 @@ async function postAnswer(
   if (resp.status === 409) {
     const why = await refusalReason(resp);
     return why === "not_delivered" || why === "not_shown" || why === "not_chosen" ? why : "ended";
+  }
+  if (resp.status === 202) {
+    return (await refusalReason(resp)) === "not_known" ? "not_known" : "failed";
   }
   const doc: unknown = resp.ok ? await resp.json() : null;
   const applied = typeof doc === "object" && doc !== null ? (doc as { applied?: unknown }).applied : undefined;
@@ -1046,7 +1051,7 @@ export type QuestionReply = { picks: QuestionPick[] } | "dismiss";
 // still waits.
 export type QuestionResult =
   | { ok: true }
-  | { ok: false; reason: "ended" | "not_delivered" | "not_chosen" | "gone" | "credential" | "failed" };
+  | { ok: false; reason: "ended" | "not_delivered" | "not_chosen" | "not_known" | "gone" | "credential" | "failed" };
 
 // answerQuestion posts the person's reply to the question questionId of the
 // task's session. Dismissing posts a deny, which closes the question and

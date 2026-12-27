@@ -103,11 +103,12 @@ type talk struct {
 	opened  time.Time
 
 	// looking is set while a look at the record is out. lookedAt is when the
-	// last look began. Opening the conversation and a jump of the clock set it
-	// too, since startTalks holds closing messages back for the first look at
-	// an opened one, for limit at most from then. looked is set once one has come back since the conversation
-	// was opened. found is what the last one found, nil for no record, and
-	// lines the permission lines there were then.
+	// last look began, or when the conversation was opened or the clock jumped,
+	// if that was later: startTalks holds closing messages back for the first
+	// look at an opened one, for limit at most from then. looked is set once a
+	// look has come back since the conversation was opened. found is what the
+	// last one found, nil for no record, and lines the permission lines there
+	// were then.
 	looking  bool
 	lookedAt time.Time
 	looked   bool

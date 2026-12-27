@@ -156,6 +156,14 @@ reads `unreadable`, with no koto run, until there's room. Nothing is written dow
 restarted bunki-core reads each ask once again. `contents_test.go` beside it
 counts the reads.
 
+The watch loop starts no content read of its own. Its needs reads are the route's,
+so their answers come to `needContents` as a request's do, and it's told when a
+content has been read (`Loop.ContentChanged`). It then puts that content in the
+entry of each tree that holds the need, in a commit that changes nothing else, and
+without waiting for the next needs answer. A content that's let go of stays in the
+entry as it was until the need goes from it. `loopcontents_test.go` counts koto's
+runs with the loop's cycles, a second window and requests at once.
+
 Every text goes through `shown.Show`, as a question does, with `shortened` and
 `full_text`. The command doesn't: it's sent whole, for copying, or not at all.
 One that isn't a single line of printable ASCII of at most 1,024 bytes is left
@@ -417,8 +425,9 @@ trees there are.
   beside its own through a failed or a partial answer, and the first whole answer
   that began since the join decides alone. That they come is no change that has a
   wait read again, but one that then goes or says something else is. A tree koto
-  isn't run for takes none over, since no answer would ever end them. A session that moves between two trees that both stand takes
-  nothing along: its need stays with the first until that's read again.
+  isn't run for takes none over, since no answer would ever end them. A session that
+  moves between two trees that both stand takes nothing along: its need stays with
+  the first until that's read again.
 - Whether a read began since a stop or a join goes by two clocks: the time of day it
   began at, and how long ago that is by a clock nobody sets (`Read.Ago`). Both have
   to say so, as a clock that's set in between can make either look later than it
@@ -437,6 +446,9 @@ trees there are.
 - The entry holds when a need was raised, not its age: the read's end less koto's
   age, worked out as the need is first seen, so an answer in which only ages moved
   changes nothing.
+- Each need in the entry has its content beside it, by the rules under "What an ask
+  says". One that couldn't be read says `unreadable` there, and the question stands.
+  A content is no part of the needs answer, so a change in it has no wait read again.
 - When an answer changes the needs a tree shows, ages aside, the wait of each
   stopped session in the tree is read once more, and that of each raiser a changed
   need names. Needs taken over count like the tree's own. A tree's first good answer
@@ -458,10 +470,11 @@ trees there are.
   folder is apart from the loop, and one that hangs for 10 seconds is
   `unreadable`; no other is sent for that session until it's back. With both slots
   taken the read waits for the next tick.
-- As the last window leaves, asks still in line are taken back and nothing more is
-  read, but for the steps of what an ended feed had open: those are read for the 15
-  seconds in which it still counts as open (`endedFor`). The entries go 30 seconds
-  later, as the waits' do.
+- As the last window leaves, needs reads still in line are taken back and nothing
+  more is read, but for two things. The steps of what an ended feed had open are read
+  for the 15 seconds in which it still counts as open (`endedFor`). And the contents
+  of asks an answer has listed already are read: those in line and a second look still
+  owed. The entries go 30 seconds later, as the waits' do.
 - A new feed that finds those entries has nothing read by coming: the needs wait for
   the next cycle (`passNeeds`) and the steps for their next turn (`passSteps`). A
   session of the tree that stopped in between still brings a read of its needs. A
@@ -472,8 +485,10 @@ trees there are.
 A slow needs read holds up no tick, no wait, no mode and no steps, and one alone no
 other tree. Two at once have both of the needs reads' slots, for up to 30 seconds,
 and the other trees' needs wait for one of them to end. The end of bunki-core waits
-for the loop to be told of the reads it cancels, which takes the loop's lock, so
-nothing may call `sharedReads.stop` while holding that (`TestStopEndsTheLoopsRead`).
+for the loop to be told of the reads it cancels, and of a content just read. Being
+told takes the loop's lock, so nothing may call `sharedReads.stop` or
+`needContents.stop` while holding that (`TestStopEndsTheLoopsRead`,
+`TestStopWaitsForTheLoopToBeToldOfAContent`).
 
 ## The documents' schemas
 

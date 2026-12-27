@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -381,6 +382,9 @@ func TestFeedKotoWiring(t *testing.T) {
 	if err := fixture.SetNeeds(l.KotoDir, fixture.NeedsReply{Stdout: fixture.NeedsRaisedBy("anchor-"+fixture.SessionID, "report-check")}); err != nil {
 		t.Fatal(err)
 	}
+	if err := fixture.SetContentAt(l.KotoDir, "anchor-"+fixture.SessionID+"/202612140001", fixture.NeedsReply{Stdout: fixture.NeedContent}); err != nil {
+		t.Fatal(err)
+	}
 	launched := fixture.LaunchedAuto(time.Now())
 	if err := l.SetKotoMode(fixture.SessionID, 1, fixture.KotoMode{Record: launched}); err != nil {
 		t.Fatal(err)
@@ -399,7 +403,7 @@ func TestFeedKotoWiring(t *testing.T) {
 	var needs store.Needs
 	var steps store.Steps
 	var raised store.Raiser
-	r.until("the needs, who raised them and the step", func(feedLineOf) bool {
+	r.until("the needs, what they say, who raised them and the step", func(feedLineOf) bool {
 		for key, into := range map[string]any{"needs/" + id: &needs, "steps/" + id: &steps, "raiser/" + id + "/report-check": &raised} {
 			b, ok := r.put[key]
 			if !ok {
@@ -409,12 +413,15 @@ func TestFeedKotoWiring(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		return needs.Status == pagedata.NeedsOK
+		return needs.Status == pagedata.NeedsOK && len(needs.Needs) > 0 && needs.Needs[0].Content.Status != pagedata.ContentReading
 	})
 	if len(needs.Needs) != 1 || needs.Needs[0].RaisedAt == "" || needs.Needs[0].RaisedBy.Name != "report-check" {
 		t.Errorf("the feed has the needs %+v, want the one report-check raised, with its time", needs)
 	}
-	if strings.Contains(string(r.put["needs/"+id]), "age") {
+	if got, want := needs.Needs[0].Content, fixture.WantContent(); !reflect.DeepEqual(got, want) {
+		t.Errorf("the feed has the need's content %+v, want %+v", got, want)
+	}
+	if strings.Contains(string(r.put["needs/"+id]), "\"age") {
 		t.Errorf("the feed's needs hold an age: %s", r.put["needs/"+id])
 	}
 	if steps.Status != pagedata.StepsRunning || raised.Wait.Status == "" {
@@ -457,6 +464,10 @@ func TestFeedSchema(t *testing.T) {
 	at, text, armed, start := "2026-12-20T09:00:00Z", "x", true, int64(0)
 	created := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
 	need := "anchor-x/202612200001"
+	shown := pagedata.ShownText{Text: text, Shortened: true, FullText: "xx"}
+	content := pagedata.NeedContent{Status: pagedata.ContentRead, Needed: &shown, Ask: &shown, Context: &shown, Problem: &shown, Label: &shown,
+		Command: "c", CommandWithheld: true, Standing: true, Waiting: []pagedata.ShownText{shown, {Text: text}},
+		Options: []pagedata.ContentOption{{Label: shown, Reason: &shown, Description: &shown, Rule: &shown, Standing: true}, {Label: shown}}}
 	held := &pagedata.Held{ID: "h", State: pagedata.HeldWaiting, Text: text, Reason: "r", Sentence: "s", Detail: "d",
 		Declined: []pagedata.Declined{{Tool: "Bash", Label: "l"}}, Created: at, LastAttempt: at}
 	wait := pagedata.WaitDoc{Status: pagedata.WaitOK, Armed: &armed, Reason: "koto", Session: &text,
@@ -484,7 +495,7 @@ func TestFeedSchema(t *testing.T) {
 			Items: []store.TalkItem{{At: &start, Item: pagedata.Item{ID: "i", Kind: pagedata.KindBurst, Time: at, Text: text, Request: &armed, Calls: 2,
 				Tools: []string{"Bash"}, Tool: "Bash", Outcome: pagedata.Outcomes[0], Reason: pagedata.RefusalReasons[0]}}}},
 		store.NeedsKey("x"): store.Needs{Status: pagedata.NeedsOK, Unread: true, FamilyUnread: true, ReadFailed: true, Slow: true, Needs: []store.Need{
-			{Identity: need, NeedKind: "ask", Text: text, Shortened: true, FullText: "xx", NotifyText: text, RaisedAt: at, RaisedBy: store.NeedRaiser{Name: "x", ID: "x"},
+			{Identity: need, NeedKind: "ask", Text: text, Shortened: true, FullText: "xx", NotifyText: text, RaisedAt: at, RaisedBy: store.NeedRaiser{Name: "x", ID: "x"}, Content: content,
 				Choices: []pagedata.Choice{{Label: "l", LabelShortened: true, LabelFullText: "ll", Meaning: "m", MeaningShortened: true, MeaningFullText: "mm"}}}}},
 		store.RaiserKey("x", "some/raiser"): store.Raiser{Wait: wait},
 		store.StepsKey("x"): store.Steps{Status: pagedata.StepsRunning, Runs: []pagedata.StepRun{
@@ -602,5 +613,20 @@ func TestFeedSchema(t *testing.T) {
 	}
 	if needs(func(need doc) { need["raised_at"] = "yesterday" }) == nil {
 		t.Error("the schema takes a need raised yesterday")
+	}
+	for _, status := range pagedata.ContentStatuses {
+		if err := needs(func(need doc) { need["content"] = doc{"status": status} }); err != nil {
+			t.Errorf("the schema doesn't take a need whose content is %s: %v", status, err)
+		}
+	}
+	for name, content := range map[string]any{
+		"no status": doc{}, "an unknown status": doc{"status": "late"}, "another field": doc{"status": "read", "age": 3}, "text alone": "x",
+	} {
+		if needs(func(need doc) { need["content"] = content }) == nil {
+			t.Errorf("the schema takes a need whose content has %s", name)
+		}
+	}
+	if needs(func(need doc) { delete(need, "content") }) == nil {
+		t.Error("the schema takes a need without its content")
 	}
 }
