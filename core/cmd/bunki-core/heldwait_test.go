@@ -19,6 +19,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
@@ -340,6 +341,159 @@ func TestHeldMessageKeepsARequestItsRecordCantShow(t *testing.T) {
 	if len(niwa.texts) != 1 || niwa.texts[0] != "heron" {
 		t.Errorf("once the record can be read niwa got %q, want the message", niwa.texts)
 	}
+}
+
+// TestHeldMessageOfASessionNoLongerListed has the watch loop and the delivery loop
+// bunki-core wires, with the real marker, go over a message whose session niwa
+// doesn't list. The message is handed back once a listing that read the session's
+// workspace tells that the session is gone, also after a restart, and niwa isn't
+// asked to deliver it. A listing that failed, or couldn't read that workspace, or
+// was running before the message was seen hands nothing back.
+func TestHeldMessageOfASessionNoLongerListed(t *testing.T) {
+	fake := buildFake(t)
+	for _, c := range []struct {
+		name string
+		// before is a session niwa lists until its message is held, and the
+		// restart a bunki-core that finds the message in its data folder.
+		before, restart bool
+		// without is what niwa answers once the session isn't listed.
+		without func(e convEnv) string
+		late    string // how many seconds each listing after the first takes
+		runs    bool   // a process of the session is at work
+		back    bool
+	}{
+		{name: "it goes while bunki-core runs", before: true, back: true},
+		{name: "it went before a restart", restart: true, back: true},
+		{name: "a process of it runs", restart: true, runs: true},
+		{name: "every listing fails", restart: true, without: func(convEnv) string {
+			return `{"schema":"niwa.refusal/v1","reason":"registry-locked","detail":"the registry is locked"}`
+		}},
+		{name: "its workspace can't be read", restart: true, without: func(e convEnv) string {
+			return listingWithout(e, tasks.WorkspaceSessionsUnreadable)
+		}},
+		{name: "its workspace's folder is missing", restart: true, without: func(e convEnv) string { return listingWithout(e, "root-missing") }},
+		{name: "its workspace isn't listed", restart: true, without: func(e convEnv) string {
+			e.workspace = "/elsewhere"
+			return listingWithout(e, tasks.WorkspaceOK)
+		}},
+		{name: "the listing is older than the message", restart: true, late: "60"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newConvEnv(t)
+			t.Setenv("CLAUDE_CONFIG_DIR", e.home)
+			if err := os.MkdirAll(filepath.Join(e.home, "sessions"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if c.runs {
+				if err := fixture.ProcessRecord(e.home, 4100, e.sessionID, "busy", ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			without := listingWithout(e, tasks.WorkspaceOK)
+			if c.without != nil {
+				without = c.without(e)
+			}
+			first := []byte(without)
+			if c.before {
+				first = sessionListing(t, e)
+			}
+			path := niwaDir(t, fake, first, nil, 0)
+			answers := func(file, text string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(path, file), []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			dir, err := appdata.Open(filepath.Join(t.TempDir(), "data"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = dir.Close() })
+			load := func() *held.Store {
+				t.Helper()
+				store, err := held.Load(dir, func() ([]string, error) { return []string{e.workspace}, nil })
+				if err != nil {
+					t.Fatal(err)
+				}
+				return store
+			}
+			store := load()
+			hold := func() {
+				t.Helper()
+				if _, err := store.Hold(held.Task{ID: convTaskID, SessionID: e.sessionID, Target: e.sessionID, Workspace: e.workspace, Name: fixture.TaskName}, "heron"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.restart {
+				hold()
+				store = load()
+			}
+
+			g, err := guard.New(fixtureAddr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv, loop, _ := newServer(g, nil, niwarun.Runner{SearchPath: []string{path}}, niwarun.VersionReady, store)
+			niwa := &deliveredTexts{}
+			loop.Niwa = niwa
+			// What stays held has time for two listings, the second one after a failure.
+			long := 8 * time.Second
+			if c.back || c.runs {
+				long = 25 * time.Second // It ends once the message is no longer held.
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), long)
+			defer cancel()
+			watching := make(chan struct{})
+			go func() { defer close(watching); srv.Watch(ctx) }()
+			listed, ok := loop.Tasks(ctx)
+			if c.before != (len(listed) == 1) || c.without == nil && !ok {
+				t.Fatalf("niwa's first listing gave %+v (%v)", listed, ok)
+			}
+			if c.before {
+				hold()
+				answers("stdout.txt", without)
+				srv.NoteSent() // So that the sessions are listed again.
+			}
+			if c.late != "" {
+				answers("sleep.txt", c.late)
+			}
+			go func() {
+				for ctx.Err() == nil {
+					if store.All()[convTaskID].State != pagedata.HeldWaiting {
+						cancel()
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}()
+			loop.Run(ctx)
+			<-watching
+
+			got := store.All()[convTaskID]
+			switch {
+			case c.runs:
+				// The usual rules hold for it, and niwa says what's to be said.
+				if len(niwa.texts) != 1 || got.State != pagedata.HeldDelivered {
+					t.Errorf("niwa got %q and the message is %+v, want it sent", niwa.texts, got)
+				}
+				return
+			case len(niwa.texts) != 0:
+				t.Errorf("niwa was asked to deliver %q", niwa.texts)
+			}
+			if c.back && (got.State != pagedata.HeldReturned || got.Reason != refusal.SessionGone || got.Text != "heron") {
+				t.Errorf("the message is %+v, want it handed back since its session is gone", got)
+			}
+			if !c.back && (got.State != pagedata.HeldWaiting || got.Text != "heron" || got.LastAttempt != "") {
+				t.Errorf("the message is %+v, want it still held", got)
+			}
+		})
+	}
+}
+
+// listingWithout is a niwa listing with no sessions, whose one workspace is e's, in
+// the given state.
+func listingWithout(e convEnv, state string) string {
+	return fmt.Sprintf(`{"schema":"niwa.session.list/v1","workspaces":[{"root":%q,"names":["workspace"],"state":%q}],"sessions":[]}`, e.workspace, state)
 }
 
 // hookedTable is a real request table on a hook socket of its own, which

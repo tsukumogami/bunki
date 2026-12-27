@@ -159,10 +159,10 @@ type Loop struct {
 	// records are the harness sessions its status records name, with when the
 	// record was written that first did, and foreign the ones of them that
 	// have had their listing and aren't niwa's. missed are the ids a loop
-	// looked for and missed.
+	// looked for and missed, each with how many listings had begun by then.
 	records map[string]time.Time
 	foreign map[string]bool
-	missed  map[string]bool
+	missed  map[string]int
 
 	// lastLook is the last look at the harness's records that came back, and
 	// statuses, by the page's id, and own are what was last worked out from
@@ -208,7 +208,7 @@ func New(cfg Config) *Loop {
 		trees:        map[string]*tree{},
 		places:       map[string]*place{},
 		foreign:      map[string]bool{},
-		missed:       map[string]bool{},
+		missed:       map[string]int{},
 		put:          map[store.Key]bool{},
 		left:         map[string]time.Time{},
 		holds:        map[string]*hold{},

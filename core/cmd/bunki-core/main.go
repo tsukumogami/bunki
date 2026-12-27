@@ -550,6 +550,7 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		Store: store,
 		Niwa:  niwa,
 		Tasks: srv.Tasks,
+		Lacks: srv.Lacks,
 		Mark:  func(t tasks.Task) string { return marker.Marks([]tasks.Task{t})[0] },
 		// The session may start waiting on a person while its mark is
 		// worked out, or its record stop being readable, so this is asked

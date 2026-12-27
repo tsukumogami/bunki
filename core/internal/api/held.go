@@ -67,6 +67,10 @@ func (s *Server) Tasks(ctx context.Context) ([]tasks.Task, bool) {
 	return found, ok
 }
 
+// Lacks says whether niwa has told, since a message was held for the session
+// with id, that its workspace holds no such session.
+func (s *Server) Lacks(id, workspace string) bool { return s.watch.Lacks(id, workspace) }
+
 // PendingRequest is the id of the permission request held for the task with
 // id taskID, or else of the question shown for it, "" when there's neither or
 // the server holds no requests. Asking doesn't count as showing the card or the

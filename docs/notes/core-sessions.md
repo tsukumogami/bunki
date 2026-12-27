@@ -481,9 +481,14 @@ one, and a session removed meanwhile stays out of it. A start does the same to
 the lineage reads. A session niwa says it removed is out of every lookup before
 the removal is answered. One niwa gave no readable answer about takes nothing
 from the page, a message or a permission answer say, until a listing has told of
-it, and a listing that can't read its workspace hasn't. A message already held for it is still tried when it's
-due, as one for a session that isn't listed is, and niwa refuses it when the
-session is gone.
+it, and a listing that can't read its workspace hasn't. A message already held
+for a session that isn't listed is handed back with the reason `session-gone` once
+a listing says the session is gone (`Loop.Lacks`) and no process of it has a
+record. That listing worked, says `ok` of the session's workspace, and began after
+the held messages' loop first missed the session, so also after a restart. Until
+then the mark is Unknown and the message stays held. So it does while the
+workspace isn't in niwa's list, or its folder isn't there, as when its disk is out:
+the person can withdraw it from the rail.
 
 Who looks a session up decides how long it may wait:
 

@@ -1024,7 +1024,7 @@ func TestDelivererNeverHoldsTheTaskMutexAcrossNiwa(t *testing.T) {
 
 func TestUnlistedTaskIsMarkedFromItsFile(t *testing.T) {
 	m := Message{SessionID: "s1", Workspace: ws, Name: "old name"}
-	got := task("d9", m, nil)
+	got := (&Deliverer{}).task("d9", m, nil)
 	if got.Entry.ID != "d9" || got.Session.SessionID != "s1" || got.Session.Answered() {
 		t.Fatalf("task = %+v", got)
 	}
