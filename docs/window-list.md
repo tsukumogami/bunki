@@ -78,7 +78,7 @@ bunki started.
 
 - test: `ui/test/setup.test.tsx` "with a failing item, the new-task control and the new-task form aren't in the document, in the rail, the home view or the chooser" fa9b6dd6d511
 - test: `ui/test/setup.test.tsx` "Check again on the band reads the workspaces again: the band goes, and the form comes back with what was typed" 196b06886c01
-- test: `desktop/test/installed.test.mjs` "with niwa missing and koto too old, the installed app shows the tool check and starts nothing" 6577f941ce4f
+- test: `desktop/test/installed.test.mjs` "with niwa missing and koto too old, the installed app shows the tool check and starts nothing" 88b5756e4a8c
 - test: `desktop/test/installed.test.mjs` "with every tool fine but no shirabe plugin, the installed app names the plugin and starts nothing" 7b77a22b135e
 - test: `desktop/test/installed.test.mjs` "Check again on the tool-check page finds niwa put in ~/.niwa/bin and opens the session list with one bunki-core" e6529b17fc78
 - test: `ui/test/setup.test.tsx` "with a failing item, the setup band shows its sentence and its fix as selectable text, under the top bar" 8f1df57fd47e
@@ -255,7 +255,7 @@ or gone, and whether bunki can't tell.
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 - test: `ui/test/mark.test.tsx` "each state shows its shape followed by its word, in the rail's rows and in the conversation's header" cf2d24047ec1
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 0a7e01ab3fcc
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" ac993f4d3f9e
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers" 934d0cfaa91a
 - test: `ui/test/lost.test.tsx` "a task whose instance is gone reads Instance gone in the list and the header, never Your turn" abc47c634e0f
 - hand: Ask the session for a command that needs permission, then allow it. Passes when bunki
@@ -344,6 +344,15 @@ too.
 - test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" b6843e39534b
 - test: `core/cmd/bunki-core/needs_test.go` "TestNeedsFixtures" 522166579b87
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldMessages" b94d7570a2c3
+
+### stay-on-an-unread-workspace
+
+When niwa can't read the window's workspace for a while, the window stays on it and says why its
+sessions aren't listed. An open conversation and unsent text stay, and the sessions come back
+without a restart.
+
+- test: `ui/test/unread.test.tsx` "a window on a workspace in ${state} says so, ${first ? "from the first list" : "after a good list"}, and is right again without a restart" 70db24e3cec2
+- test: `ui/test/unread.test.tsx` "an open session keeps its conversation and unsent text while its workspace is in ${state}" 0815743edd8b
 
 ## What waits on the person
 
@@ -639,7 +648,7 @@ that couldn't go to it shows under the session list, with why and its text, unti
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the Interrupt choice with the text, for a retry" 493e791a4a61
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/cmd/bunki-core/refusal_test.go` "TestRefusalsAndDeclined" 1afb5161b860
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 0a7e01ab3fcc
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" ac993f4d3f9e
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 
 ### keep-unsent-text
@@ -794,12 +803,15 @@ what it did meanwhile shows when bunki is opened again.
 
 Choose a workspace, say what is wanted, optionally give a name, and start a session. It opens once
 niwa has started it, unless the person has moved to another view by then, and shows in the list.
+While niwa can't read the chosen workspace or doesn't list it, the workspace stays chosen, no
+session can be started there, and the form says why.
 
-- test: `core/cmd/bunki-core/start_test.go` "TestStartTask" 868672b205ea
+- test: `core/cmd/bunki-core/start_test.go` "TestStartTask" c9c9ae42c472
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskShapes" a7dc890e46e7
 - test: `ui/test/home.test.tsx` "starting a session closes the form and shows the new session's conversation with its row selected" 2126efdcc7d7
 - test: `ui/test/home.test.tsx` "a session picked while a start waits for its answer stays open, and the start's warnings show once the new session is opened" 2779b3f8bc25
 - test: `ui/test/home.test.tsx` "the home view, gone to while a start waits for its answer, stays" bc9a5a9fed83
+- test: `ui/test/unread.test.tsx` "with the picked workspace in ${state}, Start waits and says why, and the skill is there again with it" a12f3a9241f8
 - hand: Start a session with niwa, passing what bunki passes and a model as well. Passes when niwa
   answers with the session's id and bunki lists that session. niwa is called directly here, as
   the calling session, so this shows that niwa's command still starts a session, not that niwa

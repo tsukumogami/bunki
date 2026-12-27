@@ -328,13 +328,13 @@ The entries are the groups and ids below. **Bold** ones carry a hand step.
 |---|---|
 | Opening the app | open-to-sessions, told-what-to-install, told-to-sign-in, told-why-it-stopped, told-what-quitting-waits-for, reopen-running-app |
 | Windows and moving around | choose-workspace, several-windows, move-and-size-window, follow-system-dark-mode, get-around-by-keyboard, use-the-macos-menu, open-links-in-browser |
-| The session list | **see-workspace-sessions**, see-who-started-whom, switch-to-flat-list, fold-a-branch, **tell-session-state**, see-what-it-waits-for, spot-a-stuck-session, recognise-by-name-and-age, see-home-summary, told-what-cannot-be-read |
+| The session list | **see-workspace-sessions**, see-who-started-whom, switch-to-flat-list, fold-a-branch, **tell-session-state**, see-what-it-waits-for, spot-a-stuck-session, recognise-by-name-and-age, see-home-summary, told-what-cannot-be-read, stay-on-an-unread-workspace |
 | What waits on the person | see-what-waits-on-me, read-a-need-in-full, see-which-need-blocks, get-notified, open-from-notification, sessions-know-i-am-here |
 | Reading a conversation | **read-a-conversation**, read-back-to-the-start, read-formatted-messages, show-tool-calls, **follow-workflow-steps**, told-why-nothing-shows, stay-up-to-date, told-when-out-of-date |
 | Acting on a session | **send-a-message**, **hold-a-message**, **interrupt-a-session**, told-why-not-sent, keep-unsent-text, remove-a-session, **answer-a-permission-request**, read-what-is-asked, answer-only-on-purpose, **decline-with-a-message**, **answer-in-the-terminal**, **keep-sessions-after-quitting** |
 | Starting work | **start-a-session**, **choose-how-it-runs**, keep-a-draft, read-start-warnings, start-in-another-workspace, make-a-workspace, settle-an-unfinished-workspace |
 
-That's 56 entries, 13 of them with a hand step. Walking the window while writing the list
+That's 57 entries, 13 of them with a hand step. Walking the window while writing the list
 added `use-the-macos-menu` and `settle-an-unfinished-workspace`. An entry is left out only when the
 window doesn't do it.
 
