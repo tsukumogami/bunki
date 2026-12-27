@@ -50,8 +50,8 @@ names its own pair near the top of the file; a control with a fill of its own
 names one too. Each text or mark colour drawn on those fills needs a pair in
 `ui/contrast.json`. The light `--waiting-mark` is as dark as it is for that
 reason: the gold before it fell under 3 to 1 on `--main-press`. The other inks
-follow the colour table in `docs/designs/DESIGN-window-rail.md`, not a failed
-pair. `ui/test/answers.test.tsx` finds every control on the
+were chosen for the look, not because a pair failed.
+`ui/test/answers.test.tsx` finds every control on the
 views in `ui/test/views.tsx` and reads `ui/src` for one that no view draws, so
 a new control needs a view there. It works the stylesheet out with
 `ui/test/cascade.ts`, which throws on a selector it can't read, so a new kind
