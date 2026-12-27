@@ -54,7 +54,7 @@ Whoever writes or reviews a change has to watch for these:
 - Digits refreshed without rewording an entry that needed it.
 - An entry deleted together with its test.
 - One change to `ci.yml` that takes this check's own step out and also skips the `core` job,
-  itself or through the `ui` job it waits for. The test that would notice the missing step is in
+  itself or through the `page` job it waits for. The test that would notice the missing step is in
   `core`, so on that pull request it goes unnoticed.
 
 ## Opening the app
