@@ -835,7 +835,8 @@ jobs:
 
       # A broken image made from the Apple Silicon one: a writable copy,
       # attached at a path of its own, loses its Applications link and gets
-      # the Intel bunki-core and a script that turns the sandbox off.
+      # the Intel bunki-core and a script that turns the sandbox off. A copy
+      # needs no hdiutil create, which has failed here for no known reason.
       # check-dmg.sh must fail it on all three and leave nothing attached.
       # The grep that shows nothing is attached is first shown to see the
       # image while it is attached.
@@ -849,9 +850,8 @@ jobs:
           # under pipefail, an early grep exit could turn a match into a
           # SIGPIPE status and read as "not attached". Every hdiutil call
           # goes through hdiutil-retry.sh, which tries again while the image
-          # is busy and says which command failed for good and why, so the
-          # step never ends without a reason.
-          scripts/hdiutil-retry.sh convert "release/${{ steps.build.outputs.arm64_dmg }}" -format UDRW -o "$work/broken.dmg" > /dev/null
+          # is busy and says which command failed for good and why.
+          scripts/hdiutil-retry.sh convert "release/${{ steps.build.outputs.arm64_dmg }}" -format UDRW -ov -o "$work/broken.dmg" > /dev/null
           scripts/hdiutil-retry.sh attach -readwrite -nobrowse -noautoopen -mountpoint "$work/mnt" "$work/broken.dmg" > /dev/null
           info=$(scripts/hdiutil-retry.sh info)
           if ! grep -qF /broken.dmg <<<"$info"; then
@@ -860,8 +860,9 @@ jobs:
           fi
           rm "$work/mnt/Applications"
           # The image has only a few MB free and the Intel bunki-core is the
-          # larger one. Chromium's software graphics library, which no check
-          # reads, makes room for it.
+          # larger one. Dropping Chromium's software graphics library, which
+          # none of the three faults depends on, keeps room for it when the
+          # sizes change.
           resources="$work/mnt/bunki.app/Contents/Resources"
           rm -f "$work/mnt/bunki.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libvk_swiftshader.dylib"
           if ! cp build/core/darwin-x64/bunki-core "$resources/bunki-core" ||
@@ -870,7 +871,7 @@ jobs:
             df -h "$work/mnt"
             exit 1
           fi
-          scripts/hdiutil-retry.sh detach "$work/mnt" > /dev/null
+          scripts/hdiutil-retry.sh detach "$work/mnt" > /dev/null || scripts/hdiutil-retry.sh detach -force "$work/mnt" > /dev/null
           info=$(scripts/hdiutil-retry.sh info)
           if grep -qF /broken.dmg <<<"$info"; then
             echo "::error::the broken image is still attached before check-dmg.sh runs"
