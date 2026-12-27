@@ -134,7 +134,8 @@ because it was still running passes when the job is re-run after it.
 stand-ins for the checks, and fails when another job could run after one refused.
 
 A tag runs the `release.yml` of its own commit, so a tag on a commit older than
-these checks still skips the last two.
+these checks still skips the last two. A tag on any branch but main is refused, a
+maintenance branch included, since only `ci.yml`'s runs for main count.
 
 Its `linux` and `macos` jobs build, check and
 install-test the deb, the Linux tarball and the two macOS zips, and build

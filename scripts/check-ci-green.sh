@@ -46,7 +46,7 @@ unread() {
 run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$commit&event=push&per_page=100" \
   --jq '[.workflow_runs[].id] | max // empty') || unread runs
 if [ -z "$run" ]; then
-  echo "check-ci-green: ci.yml never ran on $commit for a push to main; tag a commit of main" >&2
+  echo "check-ci-green: ci.yml never ran on $commit for a push to main, and no other run counts, so a commit of another branch is always refused, a maintenance branch's too; tag a commit of main" >&2
   exit 1
 fi
 # One line per job of the run's latest attempt: how it ended, or its state

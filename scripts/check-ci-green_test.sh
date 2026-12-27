@@ -114,7 +114,7 @@ jobs 11 ui=success 'core (ubuntu-latest)=success'
 expect "the newest run counts, green after red" 0 "is green on $head$"
 
 echo '{"workflow_runs": []}' >"$work/data/runs.json"
-expect "a commit ci.yml never ran on" 1 "ci\.yml never ran on $head"
+expect "a commit ci.yml never ran on for main" 1 "ci\.yml never ran on $head for a push to main.*another branch is always refused"
 rm "$work/data/runs.json"
 expect "runs that can't be read" 1 "couldn't read ci\.yml's runs"
 runs 12

@@ -103,7 +103,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/check-ci-green.sh || {
-            echo "::error::nothing was built or published. Once every job of ci.yml is green on this commit, re-run this job. If that takes a change, merge it, then delete this tag and push it on the new commit"
+            echo "::error::nothing was built or published. If ci.yml is still running on this commit for its push to main, re-run this job once every job there is green. If the commit needs a change, or is on another branch, where no run counts, delete this tag and push it on a commit of main that is green"
             exit 1
           }
 

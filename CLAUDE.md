@@ -69,7 +69,9 @@ becomes required too.
 A prerelease's tag is pushed by hand. `release.yml` holds it to what every
 release passes: the README names that version, every job of `ci.yml` is green on
 the commit, and the hand-run record is current. A tag runs the `release.yml` of
-its own commit, so one on a commit older than these checks still skips them.
+its own commit, so one on a commit older than these checks still skips them. A
+tag on any branch but main is refused, a maintenance branch included, since only
+`ci.yml`'s runs for main count.
 
 ## Conventions
 
