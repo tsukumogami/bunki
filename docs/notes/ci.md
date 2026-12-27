@@ -76,9 +76,9 @@ all three ran and passed at the final head.
   still show an outage. Every other failure is red at once, and so is one beside
   a failed download, a 404, and an installer that arrives and then fails.
   `failed_downloads` in `packaging/test-install.sh` lists curl's errors that
-  count. They have the
-  read-only token and upload nothing. Only they and `published-install.yml`
-  run those installers. `prepare-release.yml`'s `required-checks` names both runs.
+  count. Both jobs have the read-only token and upload nothing. Only they and
+  `published-install.yml` run those installers. `prepare-release.yml`'s
+  `required-checks` names both runs.
 - `snapshot` runs the release configuration's commands above on Linux, with the
   workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
   is pushed.

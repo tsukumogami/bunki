@@ -3,9 +3,9 @@
 # Runs a command, and runs it again after a pause when all that went wrong is
 # a download whose server was out of reach. The command says so with exit
 # status 75 and a line holding "failed download: <message>" for each such
-# download, as packaging/test-install.sh --real-installers does. Every other
-# ending is passed on at once: a status other than 75, and 75 with no such
-# line.
+# download, as packaging/test-install.sh --real-installers does. Any other
+# status is passed on at once, and 75 with no such line is an error with exit
+# status 1, at once too.
 #
 # The command runs three times at most, with a pause of 30 seconds after the
 # first try and 60 after the second, so it gets past an outage of about a

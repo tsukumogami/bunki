@@ -621,7 +621,8 @@ $(printf '%s\n' "$login_path:$system_path:/usr/local/bin:/opt/homebrew/bin:/home
 EOF
 
 # The time one try at a tool's installer may take, and the time after which
-# curl starts no further try at it, in seconds. The scripts are a few KB.
+# curl starts no further try at it, in seconds. The scripts are a few KB. The
+# time limit of install-route's step in ci.yml is worked out from these two.
 fetch_limit=30
 retry_limit=60
 
