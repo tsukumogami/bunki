@@ -83,12 +83,13 @@ func TestAReadGetsItsTurn(t *testing.T) {
 }
 
 // An older session whose log moves every second too has its reads let go of like
-// the others'. It gets answers all the same, each within turnAfter and the time of
-// the three reads that maxThrown allows for one: a read let go of doesn't send it to
-// the back again.
+// the others'. It gets answers all the same, each within turnAfter, the time until a
+// slot is free and that of the three reads that maxThrown allows for one: a read let
+// go of doesn't send it to the back again. The same holds from the moment the clock is
+// set back while a read runs that's let go of next.
 func TestABusySessionGetsItsTurn(t *testing.T) {
 	const takes = 3 * time.Second
-	const within = turnAfter + (maxThrown+1)*takes + time.Second
+	const within = turnAfter + takes + (maxThrown+1)*takes + time.Second
 	c := newStopping(t, "/ws:a", "/ws:b", "/ws:c", "/ws:d", "/ws:e")
 	all := []string{"a", "b", "c", "d", "e"}
 	logOf := func(s string) string { return "run-" + s + "/koto-run-" + s + ".state.jsonl" }
@@ -102,8 +103,16 @@ func TestABusySessionGetsItsTurn(t *testing.T) {
 	step, end := c.slowly(waitRead, takes)
 	defer end()
 	// An answer tells how many reads there were before it, so each is another.
-	last, at, answers := "", c.now(), 0
+	last, at, answers, back := "", c.now(), 0, false
 	for i := range int(3 * time.Minute / Tick) {
+		c.Loop.mu.Lock()
+		a := c.Loop.koto.stops["d-a"]
+		first := a != nil && a.wait.run != nil && a.wait.thrown == 0 // The next sign lets go of it.
+		c.Loop.mu.Unlock()
+		if !back && i > int(time.Minute/Tick) && first {
+			c.jump(-time.Hour)
+			at, back = c.now(), true
+		}
 		if i%lookEvery == 0 {
 			for _, s := range all {
 				c.file(logOf(s), c.now().String())
@@ -116,6 +125,9 @@ func TestABusySessionGetsItsTurn(t *testing.T) {
 		if w := c.now().Sub(at); w > within {
 			t.Fatalf("after %d answers it had no other for %v, want one within %v", answers, w, within)
 		}
+	}
+	if !back {
+		t.Error("the clock was never set back")
 	}
 }
 

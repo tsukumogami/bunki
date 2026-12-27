@@ -500,6 +500,9 @@ func (l *Loop) kotoJumped(now time.Time) {
 func (r *reading) jumped(now time.Time) {
 	if r.run != nil {
 		r.run.at = now
+		if r.run.since.After(now) {
+			r.run.since = now
+		}
 	}
 	if !r.next.IsZero() {
 		r.next = now
