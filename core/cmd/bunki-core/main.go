@@ -552,8 +552,9 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		Tasks: srv.Tasks,
 		Mark:  func(t tasks.Task) string { return marker.Marks([]tasks.Task{t})[0] },
 		// The session may start waiting on a person while its mark is
-		// worked out, so this is asked again right before a send.
-		Waiting: marker.IsWaiting,
+		// worked out, or its record stop being readable, so this is asked
+		// again right before a send.
+		Waiting: marker.MustHold,
 		// A delivery refused because the task can't take messages any more
 		// takes the message box away, as a refused send does.
 		Refused: srv.NoteRefusal,

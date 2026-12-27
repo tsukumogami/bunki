@@ -6,7 +6,8 @@ import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sendMessage, withdrawHeld, type Fetch } from "../src/api";
-import { afterSend, HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, withText } from "../src/MessageBox";
+import { Drafts } from "../src/drafts";
+import { afterSend, HELD_BUSY, HELD_CHOSEN, HELD_UNKNOWN, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, withText } from "../src/MessageBox";
 import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
 import type { Held, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
@@ -200,6 +201,40 @@ test("withdrawing puts the held text back in the box", async () => {
   assert.deepEqual(asked, ["DELETE /api/tasks/d1/held?message=m1"]);
   assert.equal(Reflect.get(textarea(container), "value"), waiting.text);
   await act(() => root.unmount());
+});
+
+// While bunki can't tell what the session is doing it sends no held message
+// itself. The strip says so, and Send anyway takes the message out and sends it,
+// and leaves what's typed in the box.
+test("a message held because the session's status can't be read says so and can be sent anyway", async () => {
+  for (const [name, answer, left] of [
+    ["delivered", reply(200, { result: "delivered", declined: [] }), "kestrel"],
+    ["not sent", reply(502, {}), `${waiting.text}\n\nkestrel`],
+  ] as const) {
+    const asked: string[] = [];
+    const fetchFn: Fetch = async (input, init) => {
+      asked.push(`${init?.method} ${input} ${init?.body ?? ""}`.trim());
+      return init?.method === "DELETE" ? reply(200, { text: waiting.text }) : answer;
+    };
+    const drafts = new Drafts();
+    drafts.change("d1", () => ({ text: "kestrel" }));
+    const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="unknown" held={waiting} drafts={drafts} />);
+    assert.ok(container.textContent.includes(HELD_UNKNOWN), container.textContent);
+    assert.ok(!container.textContent.includes("Waiting to be sent when the turn ends"), container.textContent);
+    const button = elements(container).find((e) => e.tagName.toLowerCase() === "button" && e.textContent === "Send anyway");
+    assert.ok(button);
+    await act(async () => {
+      button.dispatchEvent(new FakeEvent("click"));
+    });
+    await settle();
+    assert.deepEqual(asked, ["DELETE /api/tasks/d1/held?message=m1", `POST /api/tasks/d1/messages ${JSON.stringify({ text: waiting.text, mode: "now" })}`], name);
+    assert.equal(Reflect.get(textarea(container), "value"), left, name);
+    await act(() => root.unmount());
+  }
+  for (const props of [{ mark: "working" }, { mark: "unknown", lost: true }, { mark: "unknown", blocked: "No." }] as const) {
+    const html = renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} held={waiting} {...props} />);
+    assert.ok(!html.includes("Send anyway") && !html.includes("can&#x27;t tell"), html);
+  }
 });
 
 // sendFrom types text into the box and submits its form, the way a person

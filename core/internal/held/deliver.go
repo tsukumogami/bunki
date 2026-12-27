@@ -18,8 +18,8 @@ const (
 	// Settle is the least time between two attempts on one task, and how
 	// long after the last attempt a task whose turn has ended is tried.
 	Settle = 5 * time.Second
-	// Retry is how long after the last attempt a message is tried whatever
-	// the task's mark.
+	// Retry is how long after the last attempt a message is tried for a task
+	// marked Working.
 	Retry = 10 * time.Second
 	// BusyTurnEnded is how long niwa may go on refusing a message as busy
 	// while bunki reads the task's turn as ended before the message is
@@ -45,7 +45,7 @@ type Deliverer struct {
 	// Mark marks one task, through the Marker the task list uses.
 	Mark func(t tasks.Task) string
 	// Waiting, when set, says whether a task's session is waiting on a
-	// person now. It's asked once a message is due, right before it's sent:
+	// person now, or may be, its status not being readable. It's asked once a message is due, right before it's sent:
 	// working out the mark can take a while, and the session may have
 	// stopped on a request or a question since.
 	Waiting func(t tasks.Task) bool
@@ -165,9 +165,10 @@ func (d *Deliverer) giveBack(id string, read Message) {
 // it was held if there's been none. A message for a task marked Waiting is
 // never due, however long it has waited: delivering it would decline the
 // request or question the session is stopped on. Nor is one for a task
-// marked gone: tick hands that back instead.
+// marked Unknown, which may be stopped on one: the person can still send it
+// from the page. Nor is one for a task marked gone: tick hands that back instead.
 func due(m Message, mark string, now time.Time) bool {
-	if mark == pagedata.MarkWaiting || mark == pagedata.MarkGone {
+	if mark == pagedata.MarkWaiting || mark == pagedata.MarkUnknown || mark == pagedata.MarkGone {
 		return false
 	}
 	last, tried := parse(m.LastAttempt)

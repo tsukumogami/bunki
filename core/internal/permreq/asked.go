@@ -266,6 +266,19 @@ func (t *Table) Question(taskID string) *pagedata.Question {
 	return nil
 }
 
+// PendingQuestion is the id of the question shown for task taskID, "" when
+// there's none. Unlike Question, it doesn't count as handing it out.
+func (t *Table) PendingQuestion(taskID string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, a := range t.asked {
+		if a.task == taskID {
+			return a.id
+		}
+	}
+	return ""
+}
+
 // askedAs is question id of task taskID, or nil. Call it with t.mu held.
 func (t *Table) askedAs(taskID, id string) *asked {
 	for _, a := range t.asked {

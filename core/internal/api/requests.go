@@ -55,6 +55,9 @@ type Requests interface {
 	Asked(taskID string) map[string]permreq.Asked
 	// Pending is the id of the request held for task taskID, or "".
 	Pending(taskID string) string
+	// PendingQuestion is the id of the question shown for task taskID, or "".
+	// Asking doesn't count as showing it.
+	PendingQuestion(taskID string) string
 	// Decline ends request id of task taskID as declined by a message
 	// niwa delivered, closing its hook's connection unanswered, and
 	// reports whether it changed anything.

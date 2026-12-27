@@ -59,6 +59,13 @@ func (r *requests) Pending(taskID string) string {
 	return r.card.ID
 }
 
+func (r *requests) PendingQuestion(taskID string) string {
+	if q := r.Question(taskID); q != nil {
+		return q.ID
+	}
+	return ""
+}
+
 func (r *requests) Decline(taskID, id string) bool {
 	if r.card == nil || taskID != "d1" || id != r.card.ID {
 		return false

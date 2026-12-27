@@ -156,9 +156,9 @@ var attachID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`)
 type HeldCard func(taskID string) *pagedata.Card
 
 // PendingRequest returns the id of the permission request bunki-core holds
-// for the task with id, "" when it holds none. Unlike a HeldCard, asking
-// doesn't count as showing the request's card. permreq.Table.Pending is
-// behind the real one.
+// for the task with id, or of the question it shows for it, "" when there's
+// neither. Unlike a HeldCard, asking doesn't count as showing the request's
+// card. permreq.Table's Pending and PendingQuestion are behind the real one.
 type PendingRequest func(taskID string) string
 
 // HandOff is why bunki left the session's last permission request to the
@@ -384,22 +384,35 @@ func (m *Marker) Read(ts []tasks.Task) []Mark {
 
 // IsWaiting reports whether t's session is waiting on a person now: its
 // status record reads waiting, or bunki-core holds a permission request for
-// it. It's the held loop's last look before it sends, so it reads the status
-// records, asks for a held request, and opens nothing after that: no job
-// state and no transcript. It isn't a look the request table or the table of
+// it or shows a question of its. It reads the status records, asks for a held
+// request, and opens nothing after that: no job state and no transcript. It isn't a look the request table or the table of
 // idle processes goes by: it hands Observe nothing, hands no card out and
 // leaves idleSince alone.
 //
 // A record that can't be read or trusted doesn't show a wait, so it reports
-// false, and the caller goes by the mark it has. Reporting true would hold a
-// message for as long as such a record stays.
+// false. MustHold tells that case too.
 func (m *Marker) IsWaiting(t tasks.Task) bool {
-	if KeepsRecords(t) {
-		if _, waits := m.read().waitOf(t); waits {
-			return true
-		}
+	return m.waits(t, m.read())
+}
+
+func (m *Marker) waits(t tasks.Task, r reading) bool {
+	if _, waits := r.waitOf(t); waits {
+		return true
 	}
 	return m.pending != nil && m.pending(t.Entry.ID) != ""
+}
+
+// MustHold reports whether a message for t can't go out on bunki's own account
+// now: the session is waiting on a person, as IsWaiting says, or its status
+// can't be told, when it may be. It's the held loop's last look before it
+// sends, and no more of a look than IsWaiting is.
+func (m *Marker) MustHold(t tasks.Task) bool {
+	r := m.read()
+	m.mu.Lock()
+	// A late look puts nothing in the table of idle processes.
+	mark, _ := m.status(t, r, m.now(), true)
+	m.mu.Unlock()
+	return mark.Mark == pagedata.MarkUnknown || m.waits(t, r)
 }
 
 // KeepsRecords reports whether t's agent is one whose processes keep status

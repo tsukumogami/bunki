@@ -15,6 +15,10 @@ export type Notice =
 // The sentences about holding a message.
 export const HELD_BUSY = "The session is still working, so bunki is holding this message and sends it when the turn ends.";
 export const HELD_CHOSEN = "bunki sends this message when the session's turn ends.";
+// HELD_UNKNOWN is why a held message waits while the session's status can't be
+// read, and what sending it all the same may do.
+export const HELD_UNKNOWN =
+  "bunki can't tell what the session is doing, so it's holding this message. Sending it now declines anything the session is waiting on.";
 export const WITHDRAW_FAILED = "bunki couldn't withdraw the held message.";
 
 // REQUEST_DECLINED is the sent notice's sentence when the message declined
@@ -189,10 +193,13 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
-    if (!canSend(text, sending, lost, isBlocked)) {
-      return;
+    if (canSend(text, sending, lost, isBlocked)) {
+      await deliver(text, mode);
     }
-    const sent = text;
+  };
+
+  // deliver sends sent, which the box's text is or begins with.
+  const deliver = async (sent: string, mode: SendMode) => {
     drafts.change(taskId, () => ({ sending: true, warnings: [] }));
     setNotice(null);
     const r = await sendMessage(fetchFn, taskId, sent, mode);
@@ -221,13 +228,17 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
   };
 
-  const withdraw = async (message: string) => {
+  const withdraw = async (message: string, thenSend: boolean) => {
     setWithdrawing(true);
     const r = await withdrawHeld(fetchFn, taskId, message);
     setWithdrawing(false);
     if (r.ok) {
-      drafts.change(taskId, (d) => ({ text: withText(d.text, r.text) }));
+      // One to be sent goes ahead of what the box holds, which stays there.
+      drafts.change(taskId, (d) => ({ text: thenSend ? withText(r.text, d.text.trim() === "" ? "" : d.text) : withText(d.text, r.text) }));
       setNotice(null);
+      if (thenSend) {
+        await deliver(r.text, "now");
+      }
       onChanged?.();
     } else if (r.reason === "credential") {
       onRefused?.();
@@ -238,7 +249,14 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
 
   return (
     <>
-      {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw(held.id)} />}
+      {held !== undefined && (
+        <HeldView
+          held={held}
+          withdrawing={withdrawing}
+          onWithdraw={() => void withdraw(held.id, false)}
+          onSend={mark === "unknown" && !lost && !isBlocked && !sending ? () => void withdraw(held.id, true) : undefined}
+        />
+      )}
       <form className="message-box" onSubmit={(e) => void send(e)}>
         <label className="label" htmlFor="message-text">
           Message
@@ -325,22 +343,33 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
 
 // HeldView shows a held message waiting or being sent, under the
 // conversation's last item. Its text is a text child, which React escapes.
+// onSend is given while bunki can't tell what the session is doing: the message
+// then waits for that and not for the turn's end, and the person can send it.
 export function HeldView({
   held,
   withdrawing,
   onWithdraw,
+  onSend,
 }: {
   held: Held;
   withdrawing: boolean;
   onWithdraw: () => void;
+  onSend?: (() => void) | undefined;
 }) {
   if (held.state !== "waiting" && held.state !== "sending") {
     return null;
   }
   return (
     <div className="held" role="status">
-      <p className="label">{held.state === "sending" ? "Sending now" : "Waiting to be sent when the turn ends"}</p>
+      <p className="label">
+        {held.state === "sending" ? "Sending now" : onSend !== undefined ? HELD_UNKNOWN : "Waiting to be sent when the turn ends"}
+      </p>
       <p className="text">{held.text}</p>
+      {held.state === "waiting" && onSend !== undefined && (
+        <button type="button" disabled={withdrawing} onClick={onSend}>
+          Send anyway
+        </button>
+      )}
       {held.state === "waiting" && (
         <button type="button" disabled={withdrawing} onClick={onWithdraw}>
           Withdraw
