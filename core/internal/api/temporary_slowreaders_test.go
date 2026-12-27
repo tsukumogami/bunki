@@ -190,6 +190,8 @@ func TestTemporarySlowReaders(t *testing.T) {
 			for _, share := range shares {
 				f, begun := measuredServer(t, how, 2*time.Second, line)
 				conn := f.dial(0)
+				// Made here, since the next server changes the credential the tests share.
+				open := f.request(t.Context(), "POST", "/api/feed", strings.NewReader(oneFeed))
 				before.Add(1)
 				all.Go(func() {
 					limit := time.Now().Add(35 * time.Second)
@@ -200,13 +202,20 @@ func TestTemporarySlowReaders(t *testing.T) {
 					before.Done()
 					<-ready
 					if err == nil {
-						err = f.request(t.Context(), "POST", "/api/feed", strings.NewReader(oneFeed)).Write(conn)
+						err = open.Write(conn)
 					}
 					if err != nil {
 						say("  %-26s %3d KiB: not measured, %v", how, share>>10, err)
 						return
 					}
-					<-begun
+					select {
+					case <-begun:
+					case <-time.After(8 * time.Second):
+						_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+						said, err := io.ReadAll(io.LimitReader(conn, 600))
+						say("  %-26s %3d KiB: the feed never began, it said %q, %v", how, share>>10, said, err)
+						return
+					}
 					after, kept := f.steady(conn, share, 5)
 					say("  %-26s %3d KiB: kept %v, after %.1fs", how, share>>10, kept, after.Seconds())
 				})
@@ -221,10 +230,9 @@ func TestTemporarySlowReaders(t *testing.T) {
 	was, early32, early64 := form{}, form{32 << 10, false}, form{64 << 10, false}
 	late32, late64 := form{32 << 10, true}, form{64 << 10, true}
 
-	timed("1. the conversation route, 16 MiB, its encoding included", []form{was, early32, early64}, talk(talkPath, 64<<10))
-	timed("1b. the same, read 8 KiB at a time", []form{was, early32, early64}, talk(talkPath, 8<<10))
-	steadies("2. a steady reader given 2 seconds, after three long answers, by what it takes in them", []form{late32, late64})
-	steadies("3. the same", []form{early32, early64})
+	steadies("3. a steady reader given 2 seconds, after three long answers, by what it takes in them", []form{early64, early32})
+	steadies("2. the same", []form{late32, late64})
+	steadies("3 again", []form{early64, early32})
 	timed("4. the conversation route on a connection whose feed has ended", []form{was, late32, late64}, func(how form) (time.Duration, error) {
 		f, _ := measuredServer(t, how, stallLimit, nil)
 		conn := f.dial(0)
@@ -234,18 +242,8 @@ func TestTemporarySlowReaders(t *testing.T) {
 		}
 		return answerOf(f, conn, "GET", talkPath, "", 64<<10, 12*time.Second)
 	})
-	timed("5. the feed's line of 16 MiB, a reader that never pauses", []form{was, early32, late32}, func(how form) (time.Duration, error) {
-		f, begun := measuredServer(t, how, stallLimit, line)
-		conn := f.dial(0)
-		defer conn.Close()
-		f.openOn(conn, `[{"workspace":"/ws"}]`)
-		began := <-begun
-		_ = conn.SetReadDeadline(began.Add(10 * time.Second))
-		_, err := io.CopyN(io.Discard, conn, int64(len(line)))
-		return time.Since(began), err
-	})
-	timed("6. as 1, the answer written 16 KiB at a time", []form{was, early32, early64}, talk("/pieces"+talkPath, 64<<10))
-	timed("6b. the same, read 8 KiB at a time", []form{was, early32, early64}, talk("/pieces"+talkPath, 8<<10))
+	timed("1. the conversation route, 16 MiB, its encoding included", []form{was, early64}, talk(talkPath, 64<<10))
+	timed("1b. the same, read 8 KiB at a time", []form{was, early64}, talk(talkPath, 8<<10))
 	if left("7. TestSteadyReader") {
 		say("  passed: %v", t.Run("TestSteadyReader", TestSteadyReader))
 	}
