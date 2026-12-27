@@ -54,9 +54,9 @@ opened with once the person has zoomed it or made it full screen, so `NormalBox`
 remembers the box from while the window is neither. macOS animates both changes,
 and the window says it's normal meanwhile, so a box read in the 1.5 seconds
 before a window turns out changed (`ZOOM_CHANGE_MS`) is dropped for the one
-before it. Two things are lost to that: a resize followed by a zoom within about
-two seconds, where the size before the resize is kept, and a quit during the
-change itself, which keeps the box it was at. On the way back nothing is read until the window is still and, from full
+before it. So a resize followed by a zoom within about two seconds is lost, and
+the size before it kept. A quit during the change itself, or a turn to another
+workspace then, keeps the box the window was at. On the way back nothing is read until the window is still and, from full
 screen, `leave-full-screen` has come. Only a window whose address names a workspace is
 remembered, which includes one showing the chooser because niwa no longer lists
 that workspace. A plain chooser, the tool-check page and the stopped-core page

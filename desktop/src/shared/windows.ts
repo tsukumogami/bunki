@@ -349,6 +349,8 @@ export class NormalBox {
       this.read(false);
     });
     win.on("leave-full-screen", () => (this.fullScreen = false));
+    // A window that opens zoomed was zoomed before anyone listened.
+    this.read(false);
   }
 
   /** The app puts the window at box itself. */

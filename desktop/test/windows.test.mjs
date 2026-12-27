@@ -648,6 +648,16 @@ test("on macOS a window minimized on its way back from a zoom keeps the box it g
   assert.deepEqual(kept.at(-1), { ...RESIZED, maximized: false });
 });
 
+test("on macOS a window zoomed before it's watched keeps the saved box at a quit during its first way back", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const win = new MacWindow(OPENED);
+  win.zoomed = true;
+  const box = new NormalBox(win, RESIZED);
+  win.zoomed = false;
+  win.to(BETWEEN);
+  assert.deepEqual(box.read(false), RESIZED);
+});
+
 test("on macOS a window the app puts at a zoomed place keeps that place's box", (t) => {
   const { win, box, kept, wait } = macRun(t);
   wait(5_000);
