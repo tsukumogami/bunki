@@ -17,12 +17,14 @@ the request stands in the task's own terminal. A toolkit question
 never a permission request, and never shows as a `card`. `permreq.Table`
 (`core/internal/permreq/asked.go`) holds one per session, only while a page
 that draws questions has the session's conversation open: a `GET
-/api/tasks/{id}/conversation` with `?from=` and `questions=1`
-(`drawsQuestions` in `core/internal/api/api.go`) in the last 15 seconds
-(`ViewedFor`; the page adds `questions=1` to every read with `from`, and the
-home view reads without `from` and draws no question, so it holds none; the
-page's first read of a conversation has no `from` either, so a question raised
-before the page's next read goes to the session's terminal). It
+/api/tasks/{id}/conversation` with `questions=1` (`drawsQuestions` in
+`core/internal/api/api.go`) in the last 15 seconds (`ViewedFor`), with or
+without `?from=`, but never one with `?before=`. The page adds `questions=1`
+to every read of the open conversation, the first one and those of a session
+with no record yet included, neither of which has a window to name in `from`
+(bunki#476). The home view and Earlier messages leave it out, so they hold
+none. A question raised before bunki-core has taken in the page's first read
+still goes to the session's terminal. A held one
 shows as the conversation document's `question`, beside the hand-off notice,
 which the page leaves out while it can answer the question itself, and a newer
 question of the session takes an older one's place. The page draws it as the

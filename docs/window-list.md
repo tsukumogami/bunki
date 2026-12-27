@@ -338,7 +338,7 @@ finished its turn, with nothing else to wait for and nothing under it waiting on
 last line it wrote, or none when a later part of its record is too long to read.
 
 - test: `ui/test/home.test.tsx` "a session list with a problem and ${what} says on the list and the home view that it may be short, until the problem goes" 0993e74a2f5e
-- test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" cb03781289da
+- test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" 7543e35b1656
 - test: `ui/test/home.test.tsx` "closingLine is the last line with words of the last closing message" 904a988cec2a
 - test: `ui/test/home.test.tsx` "the home view shows each session at its turn with its closing message's last line, read again on each tick" b5a7e907e70c
 - test: `ui/test/home.test.tsx` "the home view lists under Turn ended only a top whose wait is the person's turn or can't be told yet" 14372d872ddb
@@ -406,8 +406,8 @@ person, is listed apart and isn't counted.
 - test: `ui/test/band.test.tsx` "a tree whose needs can't be read says so under its items, and the count and the home view's line end with incomplete" 968c537f8b96
 - test: `ui/test/band.test.tsx` "the count's ending comes and goes in the heading alone: the rows are the same, in the same order, and the sentence is its hover text and name" 344de967065f
 - test: `ui/test/bridge.test.tsx` "a need koto was slow to list shows and goes out in the snapshot once its read has ended, and stays through the next slow one" a04ef2450346
-- test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" cb03781289da
-- test: `ui/test/home.test.tsx` "a second click on the selected session, on its band entry or its row, goes home; another row still selects" b2844624ea05
+- test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" 7543e35b1656
+- test: `ui/test/home.test.tsx` "a second click on the selected session, on its band entry or its row, goes home; another row still selects" 71bb6544472a
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/waits_test.go` "TestWaitRouteOK" f9bcfb988399
 - test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" b6843e39534b
@@ -525,7 +525,7 @@ However long a conversation is, go back through it to the first message, with no
 shown twice. When earlier messages can't be read, the window says so and they can be asked for
 again.
 
-- test: `ui/test/earlier.test.tsx` "a long conversation opens on its latest window, and Earlier messages walks back to its start with no gap or repeat" e259b370ec23
+- test: `ui/test/earlier.test.tsx` "a long conversation opens on its latest window, and Earlier messages walks back to its start with no gap or repeat" 2ba75881ddc5
 - test: `desktop/test/installed.test.mjs` "a 500-item conversation scrolls from its first item to its last with every item drawn" 9dd3e1e15163
 - test: `ui/test/earlier.test.tsx` "Earlier messages says it's loading while the read runs, and says so when the read fails" 9f2a384cb08f
 
@@ -820,6 +820,7 @@ for something else, landing just as the question appears or moves, answers nothi
 
 - test: `ui/test/question.test.tsx` "page: the home view shows that a question waits and draws no card, and the conversation draws it" 2f97cb7d267e
 - test: `ui/test/question.test.tsx` "page: an answer posts once with the question's id, then the conversation is read again and the line takes the card's place" 4824e352bf4d
+- test: `ui/test/question.test.tsx` "page: a session with no record yet says from its first read that the page draws questions, and one asked after that read shows its card" 274219c53611
 - test: `ui/test/question.test.tsx` "page: every poll of the open conversation says the page draws questions, once per refresh" ff5ac7890afe
 - test: `ui/test/question.test.tsx` "a question shows its header, text and every option with its description and preview" a548f3b6f6d1
 - test: `ui/test/question.test.tsx` "one choice replaces the last, and several add up in the order offered" 9578cfd6f4c5
@@ -841,6 +842,7 @@ for something else, landing just as the question appears or moves, answers nothi
 - test: `core/internal/permreq/asked_test.go` "TestQuestionAnswered" 854893d5fa34
 - test: `core/internal/permreq/asked_test.go` "TestQuestionLeftToTheTerminal" 4c3914caae88
 - test: `core/cmd/bunki-core/question_test.go` "TestEndToEndQuestion" b6d2a2627870
+- test: `core/cmd/bunki-core/question_test.go` "TestEndToEndQuestionWithoutARecord" 02b27dd3cbf2
 
 ### decline-with-a-message
 
@@ -899,7 +901,7 @@ no session can be started there, and the form says why.
 
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTask" c9c9ae42c472
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskShapes" a7dc890e46e7
-- test: `ui/test/home.test.tsx` "starting a session closes the form and shows the new session's conversation with its row selected" 2126efdcc7d7
+- test: `ui/test/home.test.tsx` "starting a session closes the form and shows the new session's conversation with its row selected" 6d6782c5cd79
 - test: `ui/test/home.test.tsx` "a session picked while a start waits for its answer stays open, and the start's warnings show once the new session is opened" 2779b3f8bc25
 - test: `ui/test/home.test.tsx` "the home view, gone to while a start waits for its answer, stays" bc9a5a9fed83
 - test: `ui/test/unread.test.tsx` "with the picked workspace in ${state}, Start waits and says why, and the skill is there again with it" a12f3a9241f8
@@ -918,7 +920,7 @@ what finds this, press it again to start.
 - test: `core/internal/api/start_test.go` "TestRunAsSaysWhichKindsOpenAPullRequest" 5eb71f13ef2e
 - test: `ui/test/runas.test.tsx` "Run as offers skills only in a workspace whose sessions load shirabe" e282aa00535d
 - test: `desktop/test/installed.test.mjs` "picking a kind that opens a pull request shows the GitHub notice while gh is signed out, and holds back no start" 407b3be04157
-- test: `ui/test/home.test.tsx` "starting a session closes the form and shows the new session's conversation with its row selected" 2126efdcc7d7
+- test: `ui/test/home.test.tsx` "starting a session closes the form and shows the new session's conversation with its row selected" 6d6782c5cd79
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskShapes" a7dc890e46e7
 - test: `core/internal/api/runas_test.go` "TestWorkspacesSayWhichRunSkills" c995c7a02cb8
 - test: `ui/test/github.test.tsx` "picking a kind that opens a pull request asks once and shows the notice for ${problem}" 0ddd3e392a9f

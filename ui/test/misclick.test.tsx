@@ -264,7 +264,7 @@ class FakeCore {
     if (input.startsWith("/api/lineage?root=")) {
       return reply(200, { schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links: [] });
     }
-    const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
+    const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?questions=1)?$/.exec(input);
     if (m?.[1] !== undefined) {
       const id = decodeURIComponent(m[1]);
       const card = this.cards.get(id);
