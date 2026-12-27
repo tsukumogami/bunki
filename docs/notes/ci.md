@@ -74,9 +74,17 @@ wait for it. `release-required-checks.yml` fails until it's in one of them
   with `--real-installers`: `install.sh` with the real install scripts of
   niwa, koto and shirabe and a stand-in `claude`, in a fresh home. They fail on
   a changed file the guide or the README doesn't name, on a tool or plugin the app's own
-  check refuses, and on a second run that doesn't skip them all. They have the
-  read-only token and upload nothing. Only they and `published-install.yml`
-  run those installers. `prepare-release.yml`'s `required-checks` names both runs.
+  check refuses, and on a second run that doesn't skip them all. When the only
+  thing wrong is a tool's installer that couldn't be downloaded, because its
+  server was out of reach, `packaging/repeat-on-outage.sh` runs the whole check
+  again from a new home, twice at most, after 30 and then 60 seconds. Each
+  repeat is a warning on the run's page that names the file, so a green run can
+  still show an outage. Every other failure is red at once, and so is one beside
+  a failed download, a 404, and an installer that arrives and then fails.
+  `failed_downloads` in `packaging/test-install.sh` lists curl's errors that
+  count. Both jobs have the read-only token and upload nothing. Only they and
+  `published-install.yml` run those installers. `prepare-release.yml`'s
+  `required-checks` names both runs.
 - `snapshot` runs the release configuration's commands above on Linux, with the
   workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
   is pushed.
