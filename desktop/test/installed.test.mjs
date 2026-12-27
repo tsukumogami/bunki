@@ -3366,8 +3366,8 @@ test("two windows whose shared worker ends meet in a new one by themselves", asy
 
 /**
  * Has fetch note each feed that's opened where this runs, a page or a shared
- * worker: the bytes read of it, and how it ended. That's "cut" when bunki-core
- * broke it off, and "given up" when its reader did.
+ * worker: the bytes read of it, when each piece of them was, and how it ended.
+ * That's "cut" when bunki-core broke it off, and "given up" when its reader did.
  */
 function watchFeeds() {
   const feeds = (globalThis.bunkiTestFeeds = []);
@@ -3375,7 +3375,7 @@ function watchFeeds() {
   globalThis.fetch = async (input, init) => {
     const resp = await real(input, init);
     if (init?.method === "POST" && String(input).endsWith("/api/feed") && resp.ok) {
-      const feed = { bytes: 0, end: "open" };
+      const feed = { bytes: 0, end: "open", pieces: [] };
       feeds.push(feed);
       const body = resp.body;
       const getReader = body.getReader.bind(body);
@@ -3389,6 +3389,7 @@ function watchFeeds() {
               feed.end = "ended";
             } else {
               feed.bytes += piece.value.length;
+              feed.pieces.push([Date.now(), piece.value.length]);
             }
             return piece;
           } catch (error) {
@@ -3411,25 +3412,40 @@ const BUSY_MS = 9_000;
 /**
  * Opens session in the page's feed client and keeps the page busy, twice, with
  * a second between. Then the page is free, and this waits until it holds a
- * conversation of at least length characters.
+ * conversation of at least length characters. It returns when the page was busy,
+ * as the start and the end of each time.
  */
 async function openWhileBusy(page, session, length) {
-  await page.evaluate(
+  const busy = await page.evaluate(
     async ([open, ms]) => {
       const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       window.bunkiTestClient.show({ workspace: "", open });
       // A hub in the page sends this on from its microtasks, so it's on its way
       // before the page is busy.
       await pause(0);
+      const busy = [];
       for (const free of [1_000, 0]) {
+        const from = Date.now();
         for (const until = performance.now() + ms; performance.now() < until; );
+        busy.push([from, Date.now()]);
         await pause(free);
       }
+      return busy;
     },
     [session, BUSY_MS],
   );
   await page.waitForFunction((n) => window.bunkiTestSeen.text >= n, length, { timeout: 30_000 });
+  return busy;
 }
+
+/** The bytes of a feed that were read while the page was busy. */
+function readWhileBusy(feed, busy) {
+  const during = (feed?.pieces ?? []).filter(([at]) => busy.some(([from, to]) => at >= from && at < to));
+  return during.reduce((sum, [, bytes]) => sum + bytes, 0);
+}
+
+/** A feed as a line of the log shows it, without its hundreds of pieces. */
+const inShort = ({ bytes, end }) => ({ bytes, end });
 
 // The feed's worker reads on while a page has no time to, so bunki-core never
 // finds its connection full for long. The second half shows that this can fail:
@@ -3482,12 +3498,17 @@ test("a busy page keeps its feed through a long conversation, and one that reads
   await app.inSharedWorker(worker.targetId, `(${watchFeeds})()`);
   await runFeedClient(win, { own: true });
   await connected();
-  await openWhileBusy(win, listed.id, 2 * long);
+  const busy = await openWhileBusy(win, listed.id, 2 * long);
   const feeds = await app.inSharedWorker(worker.targetId, "globalThis.bunkiTestFeeds");
-  t.diagnostic(`the worker's feeds: ${JSON.stringify(feeds)}`);
+  const during = readWhileBusy(feeds[0], busy);
+  t.diagnostic(`the worker's feeds: ${JSON.stringify(feeds.map(inShort))}, ${during} bytes of the first read while the page was busy`);
   assert.equal(feeds.length, 1, "the worker had to open its feed again");
   assert.equal(feeds[0].end, "open");
   assert.ok(feeds[0].bytes >= 2 * long, "the conversation didn't come over the feed");
+  // The worker notes the times itself, by the clock the page goes by too. 12 MB
+  // is more than the connection's buffers take with nobody reading, which the
+  // second half checks, so the worker read on while the page couldn't.
+  assert.ok(during >= long, `the worker read only ${during} bytes while the page was busy, so this shows nothing`);
   const seen = await win.evaluate(() => window.bunkiTestSeen);
   assert.equal(seen.swaps, 0, "the window went over to another worker");
   assert.deepEqual(seen.states, ["connecting", "connected"]);
@@ -3501,10 +3522,11 @@ test("a busy page keeps its feed through a long conversation, and one that reads
   await win.evaluate(watchFeeds);
   await runFeedClient(win, { own: true });
   await connected();
-  await openWhileBusy(win, listed.id, 2 * long);
+  const aloneBusy = await openWhileBusy(win, listed.id, 2 * long);
   const alone = await win.evaluate(() => ({ feeds: window.bunkiTestFeeds, states: window.bunkiTestSeen.states }));
-  t.diagnostic(`the page's own feeds: ${JSON.stringify(alone)}`);
+  t.diagnostic(`the page's own feeds: ${JSON.stringify({ ...alone, feeds: alone.feeds.map(inShort) })}, ${readWhileBusy(alone.feeds[0], aloneBusy)} bytes of the first read while the page was busy`);
   assert.equal(alone.feeds[0].end, "cut", "a page that reads for itself kept its feed, so this test can't tell a lost one");
+  assert.ok(alone.feeds[0].bytes < long, `the feed the page lost brought ${alone.feeds[0].bytes} bytes, so ${long} doesn't show that somebody read`);
   assert.equal(alone.feeds.at(-1).end, "open", "the page didn't get its feed back");
   assert.equal(alone.states.at(-1), "connected");
   await closeAndCheckGone(t, app, exited);

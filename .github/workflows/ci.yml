@@ -783,8 +783,9 @@ jobs:
       # second shared worker from the same address under another name is up to
       # the runtime, and how much of a feed waits unread for a busy page is up to
       # the system. A name that matches no test would pass, so the count is
-      # checked.
+      # checked, and shell: bash keeps tee from hiding a failed run.
       - name: In the packaged app the feed's worker under another name is another worker, and it keeps its feed while the page is busy
+        shell: bash
         run: |
           work=$(mktemp -d)
           ditto -x -k "release/${{ steps.build.outputs.arm64 }}" "$work"

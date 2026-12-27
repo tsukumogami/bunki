@@ -162,7 +162,8 @@ export interface Sent {
 }
 
 // Needs are the needs of a session's tree. The status is reading until the
-// first read of them has answered, and slow says that these are some time old
+// first read of them has answered. A tree that another's session joined is
+// reading too, beside the needs it had. Slow says that these are some time old
 // and that the read after them hasn't answered yet.
 export interface Needs {
   status: NeedsStatus | "reading";
