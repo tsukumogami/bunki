@@ -2,10 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -427,4 +430,98 @@ func TestHeldMessageReturned(t *testing.T) {
 	if err := json.Unmarshal(body, &doc); status != 200 || err != nil || doc.Text != "heron" {
 		t.Fatalf("take back = %d %s", status, body)
 	}
+}
+
+// A message held while the session works, and another sent with an interrupt
+// whose retask still holds niwa's lock when the turn ends: niwa refuses the
+// held one with concurrency until the interrupt is through, and it's then
+// delivered, once. A message sent at once meanwhile shows the refusal.
+func TestHeldMessageAfterAnInterrupt(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.ProcessRecord(l.ClaudeHome, fixture.FixturePID, fixture.SessionID, "busy", nil); err != nil {
+		t.Fatal(err)
+	}
+	answerRetask(t, l, fixture.RetaskBusy, 1)
+	data := filepath.Join(t.TempDir(), "data")
+	s, _ := startIn(t, l, l.NiwaDir, data)
+	cred := s.exchange(t)
+	id := s.taskID(t, cred)
+	// tries are the retasks that carried text, in the order they ran.
+	tries := func(text string) (n int) {
+		for _, c := range retasks(t, l) {
+			if c.Args[len(c.Args)-1] == text {
+				n++
+			}
+		}
+		return n
+	}
+
+	const heldText = "then update the changelog"
+	if got := s.message(t, cred, id, heldText, "hold"); got["result"] != "held" {
+		t.Fatalf("hold answered %v, want held", got)
+	}
+
+	// The interrupt's retask answers from files of its own, picked by its
+	// text, eight seconds after it began.
+	for name, body := range map[string]string{"stdout.txt": fixture.RetaskDelivered + "\n", "exit.txt": "0\n", "sleep.txt": "8\n"} {
+		if err := os.WriteFile(filepath.Join(l.NiwaDir, "retask.kestrel."+name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req, err := http.NewRequest("POST", s.base+"api/tasks/"+id+"/messages", strings.NewReader(`{"text":"kestrel","mode":"interrupt"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", s.origin)
+	req.Header.Set(guard.CredentialHeader, cred)
+	interrupted := make(chan string, 1)
+	go func() {
+		resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+		if err != nil {
+			interrupted <- err.Error()
+			return
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		interrupted <- string(body)
+	}()
+	for deadline := time.Now().Add(10 * time.Second); tries("kestrel") == 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the interrupt ran no retask")
+		}
+	}
+
+	// The interrupt has the lock now, and the turn it stopped has ended.
+	answerRetask(t, l, `{"schema":"niwa.refusal/v1","command":"retask","reason":"concurrency","detail":"niwa retask holds the instance lock"}`, 1)
+	before := tries(heldText)
+	if err := fixture.EndTurn(l); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.message(t, cred, id, "and this one now", "now"); got["result"] != "refused" || got["reason"] != "concurrency" {
+		t.Fatalf("a message sent at once while the interrupt runs answered %v, want niwa's refusal", got)
+	}
+	if got := <-interrupted; !strings.Contains(got, `"delivered"`) {
+		t.Fatalf("the interrupt answered %s, want delivered", got)
+	}
+	refused := tries(heldText) - before
+	if refused == 0 {
+		t.Fatal("the held message wasn't tried while the interrupt had the lock")
+	}
+	h := s.held(t, cred)
+	if h == nil || h.State != pagedata.HeldWaiting || h.Text != heldText {
+		t.Fatalf("after niwa refused the held message with concurrency it's %+v, want it waiting", h)
+	}
+
+	answerRetask(t, l, fixture.RetaskDelivered, 0)
+	before = tries(heldText)
+	s.waitHeld(t, cred, pagedata.HeldDelivered, 15*time.Second)
+	// A second attempt would come at least 5 seconds after the first.
+	time.Sleep(held.Settle + time.Second)
+	if n := tries(heldText) - before; n != 1 {
+		t.Fatalf("once the interrupt was through the held message was sent %d times, want once", n)
+	}
+	t.Logf("refused %d times with concurrency, then delivered once", refused)
 }
