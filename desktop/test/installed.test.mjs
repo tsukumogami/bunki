@@ -2091,8 +2091,10 @@ test("the process checks leave out a bunki-core hook and still see any other bun
 // The page's look, in the window itself: the design's colours in light and
 // in dark, following the system's setting with no control of its own; the
 // system's own typeface for the interface and the two the page brings, loaded
-// from bunki-core and drawn, the wordmark's two characters included; the type scale's sizes; and no request to any other
-// origin while the home view, the new-session form and a conversation show.
+// from bunki-core and drawn, the wordmark's two characters included; the
+// type scale's sizes; a button's fill under the pointer and pressed; and no
+// request to any other origin while the home view, the new-session form and a
+// conversation show.
 // The app runs with every host name mapped to nothing, so a fetch of a font
 // from anywhere else would fail and be recorded.
 test("the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything", async (t) => {
@@ -2242,6 +2244,27 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
     assert.match(mark.family, /^"?Shippori Mincho B1"?,/, "the wordmark isn't set in Shippori Mincho B1");
   }
   await win.emulateMedia({ colorScheme: "light" });
+
+  // A button answers the pointer and a press with its fill, and keeps its
+  // place and size. The pointer leaves before it's let go, so nothing opens.
+  const start = win.locator(".tasks button.rail-new");
+  const look = () =>
+    start.evaluate((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return { fill: getComputedStyle(el).backgroundColor, box: [x, y, width, height] };
+    });
+  await win.mouse.move(0, 0);
+  const atRest = await look();
+  await start.hover();
+  const under = await look();
+  await win.mouse.down();
+  const pressed = await look();
+  await win.mouse.move(0, 0);
+  await win.mouse.up();
+  assert.notEqual(atRest.fill, rgb("#2F4174"), "New session has the pointer's fill with no pointer on it");
+  assert.deepEqual([under.fill, pressed.fill], [rgb("#2F4174"), rgb("#1E305C")], "New session's fill under the pointer, then pressed");
+  assert.deepEqual([under.box, pressed.box], [atRest.box, atRest.box], "New session moved or resized under the pointer");
+  assert.deepEqual(await look(), atRest, "New session doesn't go back once the pointer leaves");
 
   // What the window really drew each with, from Chromium itself. The
   // wordmark's two characters and its letters are all the display face.
