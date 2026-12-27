@@ -779,7 +779,7 @@ func (m *manager) startProcess(ctx context.Context, s *session, l hostlib.Launch
 	s.mu.Lock()
 	s.proc, s.confirm, s.ending, s.working = p, cancel, reason{}, true
 	s.warnings = append(s.warnings, l.Warnings...)
-	err = m.recordLocked(s, entry{Event: event, PID: live.PID, Began: live.Started})
+	err = m.recordLocked(s, entry{Event: event, PID: live.PID, Began: live.Started, Program: live.Program})
 	s.mu.Unlock()
 	m.add(s)
 	go m.follow(s, p)

@@ -29,8 +29,16 @@ type Child interface {
 	// that finds it again after bunki-core has died. A start time of 0 is one
 	// the system wouldn't give, and EndOrphan then ends nothing.
 	Process() (pid int, started int64)
-	// Send passes on a person's message. While a turn runs it waits its turn,
-	// in order.
+	// Send passes on a person's message. With no turn running it returns once
+	// the whole message is written to the process, which doesn't say that
+	// Claude Code has read it. While a turn runs the message is queued and
+	// Send returns at once: each queued message is written, in order, when the
+	// turn before it has ended. One still queued at the exit is in the Exited
+	// event's Unsent.
+	//
+	// Send returns ErrEnded as soon as the process ends or is being ended. One
+	// that was already waiting for its message to be written then can't say
+	// whether the message arrived.
 	Send(msg string) error
 	// Interrupt stops the turn in flight and leaves the process running. It
 	// returns once Claude Code has taken the interrupt; the turn's end comes
@@ -220,7 +228,8 @@ type demand struct {
 type turn struct {
 	uuid       string
 	message    string
-	interrupts int // sent and not refused; guarded by process.mu
+	interrupts int           // sent and not refused; guarded by process.mu
+	written    chan struct{} // closed once the message is written
 	ended      chan struct{}
 }
 
@@ -239,9 +248,10 @@ type process struct {
 	events  *mailbox[Event] // to hand to the caller
 	answer  Answerer
 
-	asks chan demand   // steps someone wants the ladder to be at
-	done chan struct{} // closed once the process and its group are gone
-	left error         // set before done closes, when some of it isn't
+	asks     chan demand   // steps someone wants the ladder to be at
+	stopping chan struct{} // closed when ending is set
+	done     chan struct{} // closed once the process and its group are gone
+	left     error         // set before done closes, when some of it isn't
 
 	mu         sync.Mutex
 	ending     bool // no more messages or answers are taken
@@ -288,6 +298,7 @@ func start(l Launch, id niwarun.SessionID, answer Answerer) (*process, error) {
 		events:     newMailbox[Event](),
 		answer:     answer,
 		asks:       make(chan demand),
+		stopping:   make(chan struct{}),
 		done:       make(chan struct{}),
 		requests:   map[string]context.CancelCauseFunc{},
 		interrupts: map[string]interrupt{},
@@ -325,6 +336,9 @@ func start(l Launch, id niwarun.SessionID, answer Answerer) (*process, error) {
 // line before it is written.
 type closeInput struct{}
 
+// messageLine, among the lines to write, is the message that starts a turn.
+type messageLine struct{ turn *turn }
+
 // write writes the lines to the process, one at a time. A process that has
 // stopped reading holds up only this.
 func (p *process) write() {
@@ -333,6 +347,10 @@ func (p *process) write() {
 			_ = p.stdin.Close()
 			continue
 		}
+		message, isMessage := line.(messageLine)
+		if isMessage {
+			line = userLine(message.turn.uuid, message.turn.message)
+		}
 		b, err := json.Marshal(line)
 		if err == nil {
 			_, err = p.stdin.Write(append(b, '\n'))
@@ -340,6 +358,8 @@ func (p *process) write() {
 		if err != nil {
 			// A session that can't be spoken to is no use to anyone.
 			p.ask(demand{to: closing})
+		} else if isMessage {
+			close(message.turn.written)
 		}
 	}
 }
@@ -349,13 +369,31 @@ func (p *process) Send(msg string) error {
 		return errors.New("the message is empty")
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if p.ending {
+		p.mu.Unlock()
 		return ErrEnded
 	}
+	behind := p.open != nil
 	p.waiting = append(p.waiting, msg)
 	p.next()
-	return nil
+	t := p.open
+	p.mu.Unlock()
+	if behind {
+		return nil
+	}
+
+	select {
+	case <-t.written:
+		return nil
+	case <-p.stopping:
+	}
+	// Both may have come at once, and a written message is a sent one.
+	select {
+	case <-t.written:
+		return nil
+	default:
+		return ErrEnded
+	}
 }
 
 // next starts the next waiting message's turn when none is running. The caller
@@ -366,8 +404,8 @@ func (p *process) next() {
 	}
 	msg := p.waiting[0]
 	p.waiting = p.waiting[1:]
-	p.open = &turn{uuid: newUUID(), message: msg, ended: make(chan struct{})}
-	p.lines.put(userLine(p.open.uuid, msg))
+	p.open = &turn{uuid: newUUID(), message: msg, written: make(chan struct{}), ended: make(chan struct{})}
+	p.lines.put(messageLine{p.open})
 	p.events.put(Event{Kind: TurnStarted, Message: msg, Dropped: p.dropped})
 }
 
@@ -541,6 +579,7 @@ func (p *process) stop() {
 		return
 	}
 	p.ending = true
+	close(p.stopping)
 	for id, end := range p.requests {
 		delete(p.requests, id)
 		end(ErrExited)

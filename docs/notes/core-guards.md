@@ -39,15 +39,18 @@ dispatch`, which nothing calls yet, each run from `/`, with
 niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
 `KOTO_SESSION_` variable. One more package may start a program:
 `core/internal/child`, which starts, feeds, interrupts and ends one Claude
-Code process for a session. Nothing calls it yet, so bunki-core runs no
-claude. It runs the `claude` its launch names (`child.Program`), never one
+Code process for a session. Only `core/internal/hostproc` calls it, which
+nothing in the program uses yet, so bunki-core runs no claude. It runs the `claude` its launch names (`child.Program`), never one
 from bunki-core's own PATH, in one shape, `claude -p --input-format
 stream-json --output-format stream-json --verbose --permission-prompt-tool
 stdio` and then the launch's own arguments (`child.Args`), which must name the
 session id once and carry no flag the package sets itself. `Start` refuses a
-launch holding this start's API credential or naming a plugin folder that is,
-or is inside, bunki's own, and it sends no message: the caller checks the
-session and then calls `Send`. An exit's reason is a failed turn's error only
+launch holding this start's API credential, `CLAUDECODE` or
+`CLAUDE_CODE_ENTRYPOINT`, or naming a plugin folder that is, or is inside,
+bunki's own, and it sends no message: the caller checks the
+session and then calls `Send`. With no turn running, `Send` returns once the
+message is written to the process, and during a turn once it's queued; it returns
+`ErrEnded` as soon as the process ends or is being ended. An exit's reason is a failed turn's error only
 when the process exits by itself within 2 seconds of it (`failureLasts`) with
 nothing said in between. Everything that decides which program runs, and with
 which arguments, is in `core/internal/child/command.go`, whose exact source

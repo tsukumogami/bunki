@@ -76,6 +76,9 @@ type entry struct {
 	// and a resumed line.
 	PID   int   `json:"pid,omitempty"`
 	Began int64 `json:"began,omitempty"`
+	// Program is the path of the program the process runs, on the same lines.
+	// A log from before bunki wrote it has none.
+	Program string `json:"program,omitempty"`
 	// Why is on a stopped line, and Unended with it when the process may
 	// still be alive.
 	Why     string `json:"why,omitempty"`
@@ -136,6 +139,7 @@ func withLive(left []hostlib.LiveProcess, live *hostlib.LiveProcess) []hostlib.L
 	for i, p := range all {
 		if p.PID == live.PID && (p.Started == live.Started || p.Started == 0 || live.Started == 0) {
 			all[i].Started = cmp.Or(p.Started, live.Started)
+			all[i].Program = cmp.Or(p.Program, live.Program)
 			return all
 		}
 	}
@@ -187,7 +191,7 @@ func (h *history) apply(e entry) bool {
 		h.why, h.left, h.unknown, h.damaged = "", nil, true, false
 	case eventStarted, eventResumed:
 		h.why, h.unknown, h.damaged = "", false, false
-		h.left = []hostlib.LiveProcess{{PID: e.PID, Started: e.Began}}
+		h.left = []hostlib.LiveProcess{{PID: e.PID, Started: e.Began, Program: e.Program}}
 	case eventStopped:
 		h.why = e.Why
 		if !e.Unended {

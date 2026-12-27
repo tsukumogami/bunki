@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
@@ -37,6 +38,13 @@ type Own struct {
 	PluginFolder string
 }
 
+// notItsOwn are the variables Claude Code sets for what it starts. A bunki-core
+// started from inside a Claude Code session has them, and a session that got
+// them would pass for that one's: what a person says in it would be recorded as
+// said somewhere else. Whoever makes the environment leaves them out, and more
+// (see hostproc.Env); this is the check that nothing put them back.
+var notItsOwn = []string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"}
+
 // check refuses a launch that isn't finished or that would hand a session
 // something of bunki's own. No error holds a value from the environment.
 func (l Launch) check(own Own) error {
@@ -51,8 +59,11 @@ func (l Launch) check(own Own) error {
 		return errors.New("the environment is empty")
 	}
 	for _, entry := range l.Env {
+		name, _, _ := strings.Cut(entry, "=")
+		if slices.Contains(notItsOwn, name) {
+			return fmt.Errorf("the environment holds %s, which says the session was started from another one", name)
+		}
 		if strings.Contains(entry, own.Credential) {
-			name, _, _ := strings.Cut(entry, "=")
 			if strings.Contains(name, own.Credential) {
 				name = "a variable's name"
 			}

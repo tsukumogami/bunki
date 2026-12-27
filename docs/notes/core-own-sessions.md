@@ -1,6 +1,6 @@
 # Sessions bunki runs itself
 
-Read this before changing `core/internal/sessions`, `core/internal/hostlib` or `permreq.Hosted`. `core/internal/child` is in [core-guards.md](core-guards.md).
+Read this before changing `core/internal/sessions`, `core/internal/hostlib`, `core/internal/hostproc` or `permreq.Hosted`. `docs/designs/current/DESIGN-bunki-run-own-sessions.md` says why they are joined as they are. `core/internal/child` is in [core-guards.md](core-guards.md).
 
 ## The session manager
 
@@ -10,7 +10,8 @@ restart. bunki-core doesn't open it yet, so nothing on the page comes from it.
 It starts no program: niwa's side is `hostlib.Library`
 (`core/internal/hostlib`), an interface with only a fake so far
 (`core/internal/hostlib/hostlibtest`), and a session's process is the
-`Processes` interface in `sessions.go`. A session is named by its session id,
+`Processes` interface in `sessions.go`, which `core/internal/hostproc`
+implements ("The processes", below). A session is named by its session id,
 which bunki picks new for each start, in the manager's methods and its log's
 file name (`SessionID.Valid` first). A start checks the tools and niwa's
 admission, then calls Prepare, logs `prepared`, calls Register and
@@ -19,7 +20,8 @@ logs `registered`. The `prepared` line holds the workspace, the instance's folde
 and the first message: it comes before Register so that a crash can't leave a session niwa
 holds and bunki doesn't know, and niwa keeps the first message nowhere. Every start, a
 resume's too, then goes through `manager.run`: log `starting`, start the
-process, log `started` (or `resumed`) with its process id and start time, wait
+process, log `started` (or `resumed`) with its process id, start time and
+program, wait
 for the library's `ConfirmHooks` (up to 30 seconds), and only then send the
 first message between a `sending` and a `sent` line. A failure there ends the
 process and leaves the session stopped and resumable. Until that message has
@@ -80,6 +82,36 @@ manager reads the holds again, and a session whose hold is gone has its process
 ended before it reads removed, within ten seconds. Its tests start no process
 (`TestKilledAfterEachStep` ends a manager after each step of a start and opens
 another, with holds listed and not).
+
+## The processes
+
+`core/internal/hostproc` starts a session's process with `core/internal/child` and
+passes its events on. It asks niwa nothing, so niwa's library is called by the
+manager alone, and nothing in the program uses it yet. An exit's reason goes into
+the log, so it's the process's status or signal, or bunki's own words, and never
+what Claude Code printed.
+
+A process an earlier bunki left is ended only when it still runs the program it was
+started as. The log's `started` and `resumed` lines have that program's path
+(`program`). A log from before that has none, and neither has a process only niwa
+names: then it's the `claude` on bunki's own search path (`Processes.Claude`), and
+a process that runs another one is left alone, unconfirmed.
+
+`hostproc.Env` makes `Config.Env` from bunki-core's own environment. It leaves out
+every `BUNKI_` variable, every entry that holds the API's credential, and the
+variables that identify the Claude Code session bunki-core was started from or
+connect to it, which are listed in `env.go`. A session with those would pass for
+that other one. A person's own settings stay, `CLAUDE_CONFIG_DIR` for one, so
+don't leave out everything that starts with `CLAUDE_`. Four more were seen in a
+session's environment, and it isn't known whether they're that session's or a
+setting, so they stay: `CLAUDE_EFFORT`, `CLAUDE_CODE_EXECPATH`,
+`CLAUDE_CODE_HOST_SHORT_TEMP_DIRS` and `CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS`.
+niwa composes the final environment and may set `NIWA_CALLER_KEY` itself, so
+`child` refuses only `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT` there.
+
+Never change bunki-core's own environment, with `os.Unsetenv` or otherwise: niwa's
+library reads it to tell whether an agent's session is behind a launch. Filter
+only the list that's handed over.
 
 ## A damaged log
 

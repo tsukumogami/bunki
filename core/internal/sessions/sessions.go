@@ -176,14 +176,17 @@ type Processes interface {
 // Process is one session's process. Its methods are safe to call from several
 // goroutines at once, End and EndNow together included.
 type Process interface {
-	// Live is its id and when it started, which let a later bunki end it.
+	// Live is its id, when it started and its program, which let a later bunki
+	// end it.
 	Live() hostlib.LiveProcess
-	// Send gives it text. Text sent in the middle of a turn waits for the
-	// turn to end; the manager keeps no queue of its own. It returns nil only
-	// once the process has the whole text, since the first message then never
-	// goes again. After an error the text may have arrived or not. It returns
-	// an error at once when the process exits or is being ended, however far
-	// it got: nothing else ends a send that is stuck.
+	// Send gives it text. With no turn running it returns nil only once the
+	// whole text is written to the process, since the first message, which is
+	// always sent then, never goes again. Text sent in the middle of a turn is
+	// queued, and is written when the turn has ended: Send returns nil once
+	// it's queued, and the manager keeps no queue of its own. After an error
+	// the text may have arrived or not. It returns an error at once when the
+	// process exits or is being ended, however far it got: nothing else ends a
+	// send that is stuck.
 	Send(text string) error
 	// Interrupt stops the turn in flight and leaves the process running.
 	Interrupt() error
