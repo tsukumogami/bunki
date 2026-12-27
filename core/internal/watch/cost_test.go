@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -214,7 +216,7 @@ func TestIdleCost(t *testing.T) {
 }
 
 // used is the processor time this process has taken.
-func used(t *testing.T) time.Duration {
+func used(t testing.TB) time.Duration {
 	t.Helper()
 	var u syscall.Rusage
 	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &u); err != nil {
@@ -231,5 +233,93 @@ func BenchmarkIdleTick(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		tick()
+	}
+}
+
+// BenchmarkSends takes five minutes of ticks over 50 sessions no window has open,
+// whose records get a line each second, and says how much processor time that takes
+// without a message, and with one to each session that its record never holds. It
+// has no limit. One round is enough:
+//
+//	go test -run '^$' -bench '^BenchmarkSends$' -benchtime 1x ./core/internal/watch
+func BenchmarkSends(b *testing.B) {
+	const span = 5 * time.Minute
+	for _, sends := range []bool{false, true} {
+		b.Run(fmt.Sprintf("messages=%v", sends), func(b *testing.B) {
+			var spent time.Duration
+			var reads atomic.Int64
+			for range b.N {
+				l, tick := idle(b)
+				for i := range 6 {
+					l.SetFeed(fmt.Sprint(i), store.Interest{})
+				}
+				b.Setenv("CLAUDE_CONFIG_DIR", l.HarnessHome)
+				src := transcript.NewSource()
+				l.Talks.Read = func(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) pagedata.Conversation {
+					reads.Add(1)
+					return src.Conversation(ctx, t, w)
+				}
+				for range settled {
+					tick()
+				}
+				// Each record is about 1 MB long, as one of a session that has
+				// worked for some hours.
+				line := strings.Repeat("All of it is tidy now. ", 40)
+				var records []string
+				listed, _ := l.Tasks(b.Context())
+				for _, t := range listed {
+					path := transcript.RecordPath(l.HarnessHome, t.Session.InstancePath, t.Session.SessionID)
+					var text strings.Builder
+					for i := range 1000 {
+						text.WriteString(says(t.Session.SessionID, fmt.Sprintf("a%d", i), line))
+					}
+					adds(b, path, text.String())
+					records = append(records, path)
+					if !sends {
+						continue
+					}
+					m, _ := l.ClaimSend(t.Entry.ID, "m1")
+					if err := l.KeepSend(m, t, "heron"); err != nil {
+						b.Fatal(err)
+					}
+					l.SettleSend(m, store.SentTaken, "")
+					l.EndSend(m, Reply{Status: 200}, true)
+				}
+				reads.Store(0)
+				for i := range int(span / Tick) {
+					if i%int(time.Second/Tick) == 0 {
+						for n, path := range records {
+							adds(b, path, says(listed[n].Session.SessionID, fmt.Sprintf("b%d", i), line))
+						}
+					}
+					before := used(b)
+					tick()
+					spent += used(b) - before
+				}
+				for _, t := range listed {
+					v, ok := l.cfg.Store.Get(store.TalkKey(t.Entry.ID))
+					if ok != sends || ok && len(v.(store.Talk).Sent) != 1 {
+						b.Fatalf("%s keeps %+v at the end", t.Entry.ID, v)
+					}
+				}
+			}
+			b.ReportMetric(spent.Seconds()/float64(b.N), "cpu-s/op")
+			b.ReportMetric(float64(reads.Load()), "reads")
+		})
+	}
+}
+
+// adds writes text at the end of a file.
+func adds(t testing.TB, path, text string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(text); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
