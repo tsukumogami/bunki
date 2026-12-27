@@ -29,14 +29,21 @@ const (
 	BusyTurnEnded = time.Minute
 	// LockedLimit is how long niwa may go on refusing a message with
 	// concurrency before it's handed back. The command with the session's
-	// lock is most often bunki's own retask for a message sent with an
+	// lock is likely to be bunki's own retask for a message sent with an
 	// interrupt, which waits for the old turn to stop and the new one to
 	// start. bunki ends that retask after niwarun.RetaskTimeout, and it was
-	// running by the first refusal, so an attempt this long after can't meet
-	// it any more; Retry on top covers the moment bunki waits for a retask it
-	// ended. A retask somebody runs in a terminal has no such end and can
-	// outlast this: the message is then handed back, and can be sent again.
+	// running by the first refusal, so this long after it that retask is over;
+	// Retry on top covers the moment bunki waits for a retask it ended. Another
+	// interrupt sent right after it can have the lock by then, and a retask
+	// somebody runs in a terminal has no such end and can outlast this: the
+	// message is then handed back, and can be sent again.
 	LockedLimit = niwarun.RetaskTimeout + Retry
+	// LockedGap is the longest time between a concurrency refusal and the next
+	// attempt that still counts as niwa going on refusing. A message that may be
+	// tried is tried by Retry after its last attempt; twice that means the loop
+	// had stopped trying, for a session waiting on a person, a bunki-core that
+	// wasn't running or a computer that slept.
+	LockedGap = 2 * Retry
 )
 
 // Retasker sends a prompt to a session. niwarun.Runner is the real one.

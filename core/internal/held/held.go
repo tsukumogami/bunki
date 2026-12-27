@@ -136,9 +136,11 @@ type Message struct {
 	// since. It's empty when the last answer wasn't one.
 	BusySince string `json:"busy_since,omitempty"`
 	// LockedSince is when niwa first refused the message with concurrency,
-	// kept through every such refusal since. It's empty when the last answer
-	// wasn't one.
+	// kept through every such refusal since, and LockedLast when it last did.
+	// They're empty when the last answer wasn't one. An attempt made more than
+	// LockedGap after LockedLast starts LockedSince again.
 	LockedSince string `json:"locked_since,omitempty"`
+	LockedLast  string `json:"locked_last,omitempty"`
 }
 
 // There reports whether m is a message and not the empty value that stands
@@ -543,7 +545,7 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 // returned's, so the person is still told to look before sending it again.
 func joinReturned(returned, m Message) Message {
 	m = settle(m)
-	m.State, m.BusySince, m.LockedSince = pagedata.HeldReturned, "", ""
+	m.State, m.BusySince, m.LockedSince, m.LockedLast = pagedata.HeldReturned, "", "", ""
 	if !returned.There() {
 		return m
 	}
@@ -715,7 +717,9 @@ func (s *Store) finish(id string, a niwarun.Answer) error {
 // that nothing was sent. That passes by itself, so the message waits, whatever
 // the turn reads as: the first one starts LockedSince, and one LockedLimit or
 // more after it returns the message with niwa's reason and detail. Any other
-// answer clears LockedSince.
+// answer clears LockedSince, and so does a spell without attempts longer than
+// LockedGap, as when the session waits on a person: niwa refused nothing then,
+// and the lock met after it can be another command's.
 func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 	unlock := s.lock(id)
 	defer unlock()
@@ -726,8 +730,8 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 	m := k.Held
 	m.Reason, m.Detail = "", ""
 	busySince := m.BusySince
-	lockedSince := m.LockedSince
-	m.BusySince, m.LockedSince = "", ""
+	lockedSince, lockedLast := m.LockedSince, m.LockedLast
+	m.BusySince, m.LockedSince, m.LockedLast = "", "", ""
 	switch {
 	case a.Outcome == niwarun.Delivered:
 		m.State = pagedata.HeldDelivered
@@ -757,7 +761,10 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 	case a.Outcome == niwarun.Refused && a.Reason == "concurrency":
 		now := s.now()
 		since, ok := parse(lockedSince)
-		if !ok {
+		last, _ := parse(lockedLast)
+		// LastAttempt is when this attempt began, so the time niwa took to
+		// answer isn't counted as a spell without attempts.
+		if began, tried := parse(m.LastAttempt); !ok || tried && began.Sub(last) > LockedGap {
 			since = now
 		}
 		if now.Sub(since) >= LockedLimit {
@@ -767,6 +774,7 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 		}
 		m.State = pagedata.HeldWaiting
 		m.LockedSince = since.UTC().Format(time.RFC3339Nano)
+		m.LockedLast = now.UTC().Format(time.RFC3339Nano)
 	case a.Outcome == niwarun.Refused:
 		m.State = pagedata.HeldReturned
 		m.Reason, m.Detail = a.Reason, a.Detail

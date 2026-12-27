@@ -435,7 +435,8 @@ func TestHeldMessageReturned(t *testing.T) {
 // A message held while the session works, and another sent with an interrupt
 // whose retask still holds niwa's lock when the turn ends: niwa refuses the
 // held one with concurrency until the interrupt is through, and it's then
-// delivered, once. A message sent at once meanwhile shows the refusal.
+// delivered, once. A message sent at once meanwhile shows the refusal. The
+// stand-in has no lock: its answer is changed by hand where niwa's would change.
 func TestHeldMessageAfterAnInterrupt(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
@@ -510,11 +511,16 @@ func TestHeldMessageAfterAnInterrupt(t *testing.T) {
 	if refused == 0 {
 		t.Fatal("the held message wasn't tried while the interrupt had the lock")
 	}
-	h := s.held(t, cred)
-	if h == nil || h.State != pagedata.HeldWaiting || h.Text != heldText {
-		t.Fatalf("after niwa refused the held message with concurrency it's %+v, want it waiting", h)
+	// The answer changes right after one more refusal, when the next attempt is
+	// about held.Settle away, so that none is under way meanwhile.
+	for n, deadline := tries(heldText), time.Now().Add(15*time.Second); tries(heldText) == n; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the held message isn't tried any more: %+v", s.held(t, cred))
+		}
 	}
-
+	if h := s.waitHeld(t, cred, pagedata.HeldWaiting, 5*time.Second); h.Text != heldText {
+		t.Fatalf("after niwa refused the held message with concurrency it's %+v, want its text waiting", h)
+	}
 	answerRetask(t, l, fixture.RetaskDelivered, 0)
 	before = tries(heldText)
 	s.waitHeld(t, cred, pagedata.HeldDelivered, 15*time.Second)
