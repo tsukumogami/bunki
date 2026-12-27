@@ -120,7 +120,8 @@ names the job and its file. That's why the job `ui` of `release.yml` reports as
 without the values, which GitHub reports when it skips the job. A job whose name
 holds an expression, or that calls a reusable workflow, fails when one of its
 checks could have a name on the list; otherwise a run that passes prints a note
-about it.
+about it. The other jobs of `ci.yml` are held to the same rule, the ones left out
+of the list among them.
 
 The tests of the record's check write records of their own:
 a record a pull request changes isn't checked there. The dispatch takes `dry-run: true` to check everything, the README's

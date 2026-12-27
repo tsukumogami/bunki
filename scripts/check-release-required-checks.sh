@@ -50,24 +50,28 @@
 # the newest result of a name on the commit, whichever workflow it came from, so
 # a job of another workflow with that name could hide the one the list means, or
 # stop a release that one would let through. Any other workflow counts, whatever
-# starts it: a tag, a push with a path filter, a schedule, a dispatch, a pull
-# request. Compared are the names above and a matrix job's name without its
-# values, which GitHub reports when it skips the job. Two kinds of job have checks
-# whose names can't all be known here:
+# starts it: a tag, a push with a path filter, a schedule, a dispatch. One that
+# only pull requests start counts too, though its checks don't reach a merge
+# commit: a rule with no triggers in it is simpler, and still holds when that
+# workflow gets another one. Compared are the names above and a matrix job's name
+# without its values, which GitHub reports when it skips the job. Two kinds of job
+# have checks whose names can't all be known here:
 #   - a job whose name or matrix holds an expression that can't be worked out
 #     fails when the parts that can be known fit a name on the list;
 #   - a job that calls a reusable workflow reports "<its name> / <inner job>", or
 #     its name alone when it's skipped, and fails when a name on the list is one
 #     of those.
-# When neither fits, a run that passes prints a note about the job. A job left
-# out in release-unlisted-jobs.txt has no name on the list, so nothing is compared
-# with it: no release reads its check.
+# When neither fits, a run that passes prints a note about the job, so that the
+# log says which names nobody could compare. The other jobs of the workflow that
+# holds the listed job are compared in the same way, the ones left out in
+# release-unlisted-jobs.txt among them; those get no note, since that file says why
+# they're there.
 #
 # Usage: scripts/check-release-required-checks.sh [caller] [workflows-dir]
 #   caller defaults to .github/workflows/prepare-release.yml,
 #   workflows-dir to the caller's directory.
-# Exit: 0 every line matches exactly one job, no other workflow has its name and
-# no job of ci.yml is missing; 1 a line or a job fails (each printed); 2 usage,
+# Exit: 0 every line matches exactly one job, no other job has its name and no
+# job of ci.yml is missing; 1 a line or a job fails (each printed); 2 usage,
 # or a file that can't be read. Needs yq (mikefarah v4) and jq.
 # The jq program and the workflow text hold literal ${{ }} on purpose.
 # shellcheck disable=SC2016
@@ -173,33 +177,45 @@ JQ_COVER=$JQ_DEFS'
       ($all[] | select(knowable) | "\($id)\tname\t\(.)")
   end'
 
-# Each job of a workflow against $entries, the lines of the list that mean a job
-# of another workflow: "shared\t<job id>\t<line>" when the job has that check
-# name, and for a job whose names can't all be known "may-<why>\t<job id>\t<line>"
-# when it could have it, or "note-<why>\t<job id>" when it can't have any. <why>
-# is name or calls.
+# Each job of a workflow against $entries, the lines of the list that mean a job:
+# "shared\t<job id>\t<line>" when the job has that check name, and for a job whose
+# names can't all be known "may-<why>\t<job id>\t<line>" when it could have it, or
+# "note-<why>\t<job id>" when it can't have any. <why> is name or calls. In the
+# workflow that holds the job a line means, a full name that matches is that job,
+# or a second one the checks above have refused.
 JQ_SHARED=$JQ_DEFS'
 def literal: gsub("(?<c>[\\[\\](){}.*+?^$|\\\\])"; "\\\(.c)");
-def pattern: [splits("\\$\\{\\{.*?\\}\\}")] | map(literal) | join(".*");
-[$entries[] | select(.home | index($file) | not)] as $others
-| select($others | length > 0)
-| .jobs | to_entries[] | .key as $id
-| (.value.name // .key | tostring) as $n
+# The text around the expressions, each of which can stand for anything. A }}
+# inside a quoted string ends no expression, and one that never ends takes the rest.
+def pattern:
+  [splits("\\$\\{\\{([^\u0027]|\u0027[^\u0027]*\u0027)*?\\}\\}")]
+  | map(if test("\\$\\{\\{") then (split("${{")[0] | literal) + ".*" else literal end) | join(".*");
+# A matrix value GitHub surely writes as it stands here: 1.10, null, a list and a
+# map can come out another way.
+def plain:
+  type == "string" or type == "boolean"
+  or (type == "number" and (tostring | test("^-?(0|[1-9][0-9]{0,14})$")));
+.jobs | to_entries[] | .key as $id
+# An empty name is no name: GitHub then shows the id.
+| .value.name |= (if . == null then null else tostring | sub("^\\s+"; "") | sub("\\s+$"; "") end)
+| .value.name |= (if . == "" then null else . end)
+| (.value.name // .key) as $n
 | .value.strategy.matrix as $m
 | ($n | pattern) as $known
 | (if $m != null and ($n | knowable) then "( \\(.*\\))?" else "" end) as $values
 | (if .value.uses != null then
-     {exact: [], why: "calls", re: "^\($known)\($values)( / .*)?$"}
+     {full: [], bare: [], why: "calls", re: "^\($known)\($values)( / .*)?$"}
    else
      [names] as $all
-     # GitHub writes out a matrix value that is a list or a map in its own way.
-     | ([combos($m)[] | objects | .[] | (objects, arrays)] | length == 0) as $plain
-     | {exact: ([$all[] | select(knowable)] + (if $m != null then [$n | select(knowable)] else [] end)),
+     | ([combos($m)[] | objects | .[] | select(plain | not)] | length == 0) as $plain
+     | {full: [$all[] | select(knowable)],
+        bare: (if $m != null then [$n | select(knowable)] else [] end),
         why: "name",
         re: (if ($all | length) > 0 and ($all | all(knowable)) and $plain then null else "^\($known)\($values)$" end)}
    end) as $job
-| [$others[] | .name as $name | .line as $line
-   | if $job.exact | index($name) != null then "shared\t\($id)\t\($line)"
+| [$entries[] | .name as $name | .line as $line | (.home | index($file) != null) as $home
+   | if $job.full | index($name) != null then (if $home then empty else "shared\t\($id)\t\($line)" end)
+     elif $job.bare | index($name) != null then "shared\t\($id)\t\($line)"
      elif $job.re != null and ($name | test($job.re)) then "may-\($job.why)\t\($id)\t\($line)"
      else empty end] as $found
 | if ($found | length) > 0 then $found[]
@@ -371,8 +387,7 @@ while IFS=$'\t' read -r id kind name; do
   fail=1
 done <<<"$cover"
 
-# One check per name: no job of another workflow has, or could have, a name on
-# the list.
+# One check per name: no other job has, or could have, a name on the list.
 entries=$(printf '%s' "$entries" | jq -sc .)
 notes=""
 for path in "$dir"/*.yml "$dir"/*.yaml; do
@@ -383,6 +398,14 @@ for path in "$dir"/*.yml "$dir"/*.yaml; do
     exit 2
   fi
   while IFS=$'\t' read -r kind id l; do
+    if [ "$wf" = ci.yml ]; then
+      # A job of ci.yml with names that can't be known is refused above as
+      # unknowable, unless it's left out.
+      case $kind in
+        note-*) continue ;;
+        may-*) grep -qxF -- "$id" <<<"$left_out" || continue ;;
+      esac
+    fi
     case $kind in
       '') continue ;;
       note-name)
