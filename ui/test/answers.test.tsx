@@ -56,7 +56,24 @@ const FOLDED = (
   </button>
 );
 
-const pages = [...views, ["a folded row that hides the selected session", FOLDED, "rail"] as [string, ReactElement, Place]].map(
+// Send answer turns on only once something is chosen, which static markup
+// can't do either.
+const SENDABLE = (
+  <div className="question-card">
+    <div className="question-actions">
+      <button type="button" className="question-send">
+        Send answer
+      </button>
+    </div>
+  </div>
+);
+
+const WRITTEN_OUT: [string, ReactElement, Place][] = [
+  ["a folded row that hides the selected session", FOLDED, "rail"],
+  ["a question with an answer chosen", SENDABLE, "main"],
+];
+
+const pages = [...views, ...WRITTEN_OUT].map(
   ([name, view, place]): [string, El] => [name, drawn(view, place)],
 );
 
@@ -216,6 +233,7 @@ test("the rail's, the main area's, the filled and the removing button's looks ar
     ["button.chooser-choice", "--main-hover --main-press"],
     ["button.permission-deny", "--main-hover --main-press"],
     ["button.permission-allow", "--accent-hover --accent-press"],
+    ["button.question-send", "--accent-hover --accent-press"],
     ["button.primary", "--accent-hover --accent-press"],
     ["button.remove-danger", "--danger-hover --danger-press"],
   ];

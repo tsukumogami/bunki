@@ -799,6 +799,7 @@ export const MACHINE = new Set([
   ".home-age",
   ".home-figure",
   ".permission-card .text",
+  ".question-words",
   ".remove-notice .detail",
 ]);
 const DISPLAY = new Set([".wordmark"]);

@@ -40,7 +40,8 @@
 }
 
 .primary,
-.permission-allow {
+.permission-allow,
+.question-send {
   --hover: var(--accent-hover);
   --press: var(--accent-press);
 }
@@ -992,7 +993,8 @@ time,
 .question-actions button {
   padding: var(--s-2) var(--s-3);
   border-radius: var(--r-2);
-  font-size: var(--t-mono);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
   font-weight: 700;
 }
 

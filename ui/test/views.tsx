@@ -17,6 +17,7 @@ import { HeldView, MessageBox, NoticeView, type Notice } from "../src/MessageBox
 import { NeedItem } from "../src/NeedItem";
 import { NewTaskView, PLAIN, StartNoticeView, StartWarningsView, type StartNotice } from "../src/NewTask";
 import { PermissionCard } from "../src/PermissionCard";
+import { QuestionSlot } from "../src/QuestionCard";
 import { SetupBand } from "../src/SetupBand";
 import { Start } from "../src/Start";
 import { goneLabels, HeldElsewhere, TaskList } from "../src/TaskList";
@@ -32,6 +33,7 @@ import type {
   MakeRun,
   Mark,
   Need,
+  Question,
   TaskList as TaskListDoc,
   Workspaces,
   WorkspacesState,
@@ -312,6 +314,24 @@ const linked: ConversationDoc = {
   items: [{ id: "c9", kind: "closing", time: "2026-11-30T10:02:00Z", text: "Opened [the change](https://example.com/1), see https://example.com/2 and <https://example.com/3>." }],
 };
 
+const question: Question = {
+  id: "q1",
+  raised_at: "2026-11-30T10:00:00Z",
+  questions: [
+    {
+      header: "Format",
+      text: "Which report format ships first?",
+      multiple: false,
+      options: [
+        { label: "CSV", description: "Opens in any spreadsheet.", preview: "id,total" },
+        { label: "JSON", description: "" },
+      ],
+    },
+    { header: "", text: "Which checks run?", multiple: true, options: [{ label: "All", description: "" }, { label: "Changed files", description: "" }] },
+  ],
+};
+const noAnswer = () => Promise.reject(new Error("no answer in this test"));
+
 // Place is where the window draws a view: in the rail, in the main area, or
 // as the whole page. The two regions have colours of their own.
 export type Place = "rail" | "main" | "page";
@@ -428,6 +448,8 @@ export const views: [string, ReactElement, Place?][] = [
     `the message box, ${mark}`,
     <MessageBox taskId="dispatch-0" fetchFn={noFetch} mark={mark} held={held("waiting")} />,
   ]),
+  ["a session's question", <QuestionSlot question={question} onAnswer={noAnswer} />],
+  ["a session's question, one to answer in its terminal", <QuestionSlot question={{ ...question, answer_in_session: "for_record" }} onAnswer={noAnswer} />],
   ["the message box, connection lost", <MessageBox taskId="dispatch-0" fetchFn={noFetch} mark="working" lost={true} />],
   ["the message box, blocked", <MessageBox taskId="dispatch-0" fetchFn={noFetch} mark="your_turn" blocked="It can't take messages." />],
   ...heldStates.map((state): [string, ReactElement] => [
