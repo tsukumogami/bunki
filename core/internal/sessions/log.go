@@ -62,11 +62,12 @@ const actMessage = "message"
 type entry struct {
 	Time  time.Time `json:"time"`
 	Event string    `json:"event"`
-	// SessionID, Instance and Message are on the prepared line, written
-	// before niwa registers the session so that a crash loses neither. niwa
+	// SessionID, Workspace, Instance and Message are on the prepared line, written
+	// before niwa registers the session so that a crash loses none. niwa
 	// doesn't keep the first message, and a start that failed before sending
-	// it needs it again.
+	// it needs it again; nor does its hold name the workspace.
 	SessionID hostlib.SessionID `json:"session_id,omitempty"`
+	Workspace string            `json:"workspace,omitempty"`
 	Instance  string            `json:"instance,omitempty"`
 	Message   string            `json:"message,omitempty"`
 	// DispatchID is on the registered line.
@@ -98,6 +99,7 @@ func logPath(id hostlib.SessionID) string {
 // history is what a log says of its session.
 type history struct {
 	dispatchID hostlib.DispatchID
+	workspace  string
 	instance   string
 	registered time.Time
 	lastAct    time.Time
@@ -112,7 +114,11 @@ type history struct {
 	message  string
 	unsure   bool
 	finished bool
-	removed  bool
+	// removed is whether the last line of a log read back says so, for an open;
+	// after that the session's own removed is what counts. bunki writes nothing
+	// more to a removed session's log (recordLocked), so a line after that one,
+	// whatever it holds, was written once niwa listed the hold again.
+	removed bool
 	// left is the process the log has as running, along with one niwa named at
 	// open when they couldn't all be ended. unknown is whether one may be
 	// running that the log can't name.
@@ -172,7 +178,7 @@ func (h *history) apply(e entry) bool {
 		h.message, h.unsure = "", false
 		return true
 	case eventPrepared:
-		h.instance, h.message = e.Instance, e.Message
+		h.workspace, h.instance, h.message = e.Workspace, e.Instance, e.Message
 		h.registered, h.lastAct = e.Time, e.Time
 	case eventRegistered:
 		h.dispatchID = e.DispatchID
@@ -217,6 +223,7 @@ type replayed struct {
 
 // skip takes the place of a line that can't be read.
 func (r *replayed) skip() {
+	r.history.removed = false
 	r.begun = true
 	r.skipped++
 	r.history.skip()
@@ -226,8 +233,9 @@ func (r *replayed) skip() {
 // niwa, a process and the first message each wait for a line of their own
 // (prepared, starting, sending), so the ones before it allow for whatever had
 // happened by then. The next line written ends it, and from then on it counts as
-// any other that can't be read.
+// any other that can't be read. Even cut short, it takes back a removal before it.
 func (r *replayed) add(line []byte) {
+	r.history.removed = false // unless this one says it again
 	whole := bytes.HasSuffix(line, []byte("\n"))
 	r.begun = r.begun || whole
 	var e entry

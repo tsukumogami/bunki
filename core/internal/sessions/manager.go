@@ -150,7 +150,7 @@ type reason struct {
 // bunki left behind before it returns: their pipes died with that bunki, so
 // nothing could talk to them, and a resume is refused while one lives. With a
 // library that can't list holds, the logs alone say what there is, and only a
-// session whose log already says removed reads so. It resumes nothing. A hold
+// session whose log ends with its removal reads so. It resumes nothing. A hold
 // whose session id isn't one bunki could have made is left out, since the id
 // names a file.
 func Open(ctx context.Context, c Config) (Manager, error) {
@@ -287,13 +287,20 @@ func (m *manager) load(ctx context.Context) error {
 }
 
 // own tells the holder of requests that the session is one of the manager's,
-// with the lines its log holds. One whose dispatch id nobody knows yet has had
-// no process, so no request either, and waits for the resume that learns it.
-// One that lost it to a damaged line shows its past requests again at the open
-// after that resume.
+// with its workspace and the lines its log holds. The page's words about a
+// session count only with its workspace. A log that was lost or damaged may not
+// say it, and the session can still be resumed from niwa's hold, so it's then
+// the folder the instance is in, which is where niwa makes one. One whose
+// dispatch id nobody knows yet has had no process, so no request either, and
+// waits for the resume that learns it. One that lost it to a damaged line shows
+// its past requests again at the open after that resume.
 func (m *manager) own(s *session, lines []permreq.Line) {
 	if s.history.dispatchID != "" {
-		m.Requests.Restore(string(s.history.dispatchID), lines)
+		workspace := s.history.workspace
+		if workspace == "" && s.history.instance != "" {
+			workspace = filepath.Dir(s.history.instance)
+		}
+		m.Requests.Restore(string(s.history.dispatchID), workspace, lines)
 	}
 }
 
@@ -377,7 +384,8 @@ func (m *manager) settle(s *session, unended string) {
 // record logs e and applies it. When the log can't be written, a stop and a
 // sent message are applied all the same, since they happened whatever the disk
 // says; nothing else is. A removed session's log takes no more lines, so none
-// brings back one that was dismissed.
+// brings back one that was dismissed, and a line after a removed one says that
+// the session went on (history.removed).
 func (m *manager) record(s *session, e entry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -599,7 +607,7 @@ func (m *manager) register(ctx context.Context, s *session, r StartRequest) (l h
 		}
 	}()
 	s.warnings = slices.Clone(p.Warnings)
-	if err := m.record(s, entry{Event: eventPrepared, SessionID: s.id, Instance: p.Instance, Message: r.Message}); err != nil {
+	if err := m.record(s, entry{Event: eventPrepared, SessionID: s.id, Workspace: r.Workspace, Instance: p.Instance, Message: r.Message}); err != nil {
 		return l, false, err
 	}
 	m.after(stepWritten)
@@ -608,6 +616,9 @@ func (m *manager) register(ctx context.Context, s *session, r StartRequest) (l h
 		return l, false, err
 	}
 	s.history.dispatchID = reg.DispatchID
+	// niwa lists it from here on, and a word the page says of a session the
+	// holder doesn't have is lost.
+	m.own(s, nil)
 	m.after(stepRegistered)
 	l, err = m.Library.ComposeLaunch(ctx, reg)
 	if err == nil {
@@ -640,7 +651,6 @@ func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
 	if !held {
 		return Session{}, composeErr
 	}
-	m.own(s, nil)
 	err = m.record(s, entry{Event: eventRegistered, DispatchID: s.history.dispatchID})
 	if err == nil {
 		m.after(stepLogged)

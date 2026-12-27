@@ -6,11 +6,12 @@
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
-import type { CredentialStore, Fetch } from "../src/api";
+import { storedCredentials, type CredentialStore, type Fetch } from "../src/api";
 import { App, NEW_WINDOW } from "../src/App";
-import { BAND_EMPTY, LIST_SHORT } from "../src/Band";
+import { BAND_CHOOSE, BAND_EMPTY, BAND_EMPTY_HERE, LIST_SHORT } from "../src/Band";
 import { withNeeds } from "./needsfake";
 import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
+import type { PresenceHost } from "../src/presence";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
 import type { Problem, TaskEntry, Workspaces } from "../src/types";
 import { addressWorkspace, handedTo, handOff, rootFrom, STARTED_FOR_MS, STARTED_KEY, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
@@ -168,9 +169,54 @@ for (const { what, workspace, subject, short } of [
         said,
         short
           ? ["Waiting on you · incomplete", LIST_SHORT.why, `${working} working · incomplete`, LIST_SHORT.why]
-          : ["Waiting on you", BAND_EMPTY, `${working} working · 0 waiting on you`, BAND_EMPTY],
+          : ["Waiting on you", BAND_EMPTY_HERE, `${working} working · 0 waiting on you`, BAND_EMPTY_HERE],
       );
-      assert.ok(root.textContent.includes(`${subject}: it can't be read`), "the list names the problem either way");
+      assert.equal(root.textContent.includes(`${subject}: it can't be read`), short, "the list names the problems its count goes by, and no other");
+    });
+  });
+}
+
+for (const { what, workspace, heading, empty } of [
+  { what: "a window on one workspace says nothing waits in it", workspace: new FakeWorkspace(WS), heading: "Waiting on you", empty: "Nothing in this workspace is waiting on you on this computer." },
+  { what: "a page with no window workspace counts it", workspace: undefined, heading: "Waiting on you 1", empty: undefined },
+]) {
+  test(`while another workspace's session waits, ${what}`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = [task("in-ws", WS), { ...task("in-other", OTHER), mark: "waiting", wait: { kind: "question", card: false } }];
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={workspace} />, async (root) => {
+      const said = ["band-heading", "band-empty", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+      assert.deepEqual(said, [heading, empty, empty]);
+    });
+  });
+}
+
+test("a page with no window workspace says nothing waits on the whole computer", async (t) => {
+  const core = new FakeCore();
+  await mounted(t, <App fetchFn={withNeeds(core.fetch)} />, async (root) => {
+    const said = ["band-empty", "home-empty"].map((name) => byClass(root, name)[0]?.textContent);
+    assert.deepEqual(said, [BAND_EMPTY, BAND_EMPTY]);
+  });
+});
+
+for (const { what, opened, listed, problems } of [
+  { what: "a window that has yet to choose a workspace", opened: null, listed: [WS, OTHER], problems: [] },
+  { what: "a window that has yet to choose one, with a list that came with a problem,", opened: null, listed: [WS, OTHER], problems: [{ subject: "niwa", error: "it can't be read" }] },
+  { what: "a window whose workspace niwa no longer lists", opened: WS, listed: [OTHER], problems: [] },
+]) {
+  test(`${what} asks for a choice and says nothing of what waits`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = [task("in-ws", WS), task("in-other", OTHER)].map((s) => ({ ...s, mark: "waiting", wait: { kind: "question", card: false } }));
+    core.problems = problems;
+    core.workspaces = { ...READY, workspaces: READY.workspaces.filter((w) => listed.includes(w.root)) };
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(opened)} />, async (root) => {
+      assert.equal(byClass(root, "chooser").length, 1);
+      assert.equal(byClass(root, "home").length, 0);
+      assert.equal(byClass(root, "band")[0]?.textContent, `Waiting on you${BAND_CHOOSE}`);
+      for (const wrong of [BAND_EMPTY, BAND_EMPTY_HERE, "No sessions yet."]) {
+        assert.ok(!root.textContent.includes(wrong), root.textContent);
+      }
+      await click(byClass(root, "chooser-choice").find((b) => b.textContent.includes(OTHER)));
+      assert.ok(byClass(root, "band-heading")[0]?.textContent.startsWith("Waiting on you 1"), root.textContent);
     });
   });
 }
@@ -186,7 +232,6 @@ test("another workspace's problem before the window's own doesn't hide it: the c
 
 for (const { opened, subject, heading } of [
   { opened: WS, subject: OTHER, heading: "Waiting on you · incomplete" },
-  { opened: WS, subject: WS, heading: "Waiting on you" },
   { opened: null, subject: WS, heading: "Waiting on you" },
 ]) {
   test(`a window opened on ${opened ?? "no workspace"} that picks ${OTHER} reads "${heading}" with a problem in ${subject}`, async (t) => {
@@ -318,9 +363,6 @@ function memoryStore(initial: string | null): CredentialStore & { value: string 
     set(c) {
       this.value = c;
     },
-    clear() {
-      this.value = null;
-    },
   };
 }
 
@@ -339,7 +381,7 @@ test("a window with no link takes the credential another window stores", async (
   });
 });
 
-test("a refused credential is cleared only while it's still the stored one", async (t) => {
+test("a credential another window stores before the old one is refused is taken", async (t) => {
   const core = new FakeCore();
   core.credential = "fresh";
   // The page starts on the last run's credential; another window stores
@@ -360,6 +402,286 @@ test("a refused credential is cleared only while it's still the stored one", asy
     assert.equal(store.value, "fresh", "the newer credential stays");
     assert.deepEqual(rowNames(root), ["in-ws"]);
   });
+});
+
+// SharedStorage is the localStorage the app's windows share. afterRead runs
+// once a read has its answer and before the reader can act on it, which is
+// where another window's write can land. It has the removal too, though the
+// page has no use for one, so a page that removes something is seen to.
+class SharedStorage {
+  afterRead: (() => void) | null = null;
+  constructor(public value: string | null) {}
+  getItem(): string | null {
+    const seen = this.value;
+    this.afterRead?.();
+    return seen;
+  }
+  setItem(_key: string, value: string): void {
+    this.value = value;
+  }
+  removeItem(): void {
+    this.value = null;
+  }
+}
+
+// waitLooks lets the page look for another window's credential n times.
+async function waitLooks(t: TestContext, n: number): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    await act(async () => {
+      t.mock.timers.tick(CREDENTIAL_WAIT_MS);
+    });
+    await settle();
+  }
+}
+
+test("a credential another window stores just as the old one is refused isn't lost", async (t) => {
+  const core = new FakeCore();
+  core.credential = "fresh";
+  const storage = new SharedStorage("stale");
+  // From the first refusal on, the other window's write lands right after
+  // this page's next read of the storage, which still saw the old one.
+  const racing: Fetch = async (input, init) => {
+    const resp = await core.fetch(input, init);
+    if (resp.status === 403 && storage.value === "stale") {
+      storage.afterRead = () => {
+        storage.afterRead = null;
+        storage.value = "fresh";
+      };
+    }
+    return resp;
+  };
+  await mounted(t, <Start fetchFn={racing} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} />, async (root) => {
+    await waitLooks(t, 2);
+    assert.equal(storage.value, "fresh", "the other window's credential is gone from the storage");
+    assert.deepEqual(rowNames(root), ["in-ws"], root.textContent);
+  });
+});
+
+// MANY is more requests than a page needs that asks once for each credential.
+// A page that asks again and again gets no answer past it, so its test fails
+// instead of never ending.
+const MANY = 200;
+
+test("a reload with only an old credential stored asks for the link, and asks bunki-core no more", async (t) => {
+  const core = new FakeCore();
+  core.credential = "fresh";
+  let asked = 0;
+  const counting: Fetch = async (input, init) => {
+    asked++;
+    return asked > MANY ? new Promise<Response>(() => {}) : core.fetch(input, init);
+  };
+  const storage = new SharedStorage("stale");
+  await mounted(t, <Start fetchFn={counting} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} />, async (root) => {
+    assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
+    const before = asked;
+    assert.ok(before > 0, "the stored credential wasn't tried");
+    await waitLooks(t, 10);
+    assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
+    assert.equal(asked, before, "the page asked again with a credential already refused");
+  });
+});
+
+test("two refused credentials the storage shows in turn aren't tried again, and a new one still is", async (t) => {
+  const core = new FakeCore();
+  core.credential = "fresh";
+  let asked = 0;
+  const counting: Fetch = async (input, init) => {
+    asked++;
+    return asked > MANY ? new Promise<Response>(() => {}) : core.fetch(input, init);
+  };
+  const storage = new SharedStorage("old");
+  await mounted(t, <Start fetchFn={counting} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} />, async (root) => {
+    storage.value = "newer";
+    const once = asked;
+    await waitLooks(t, 1);
+    assert.ok(asked > once, "the newer credential wasn't tried");
+    const both = asked;
+    for (const shown of ["old", "newer", "old", "newer"]) {
+      storage.value = shown;
+      await waitLooks(t, 1);
+    }
+    assert.equal(asked, both, "a credential already refused was tried again");
+    assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
+    storage.value = "fresh";
+    await waitLooks(t, 1);
+    assert.deepEqual(rowNames(root), ["in-ws"]);
+  });
+});
+
+// STILL_HERE is a person at a window that never changes: it has focus, no
+// input comes and no timer runs out.
+const STILL_HERE: PresenceHost = {
+  addEventListener() {},
+  removeEventListener() {},
+  hasFocus: () => true,
+  hidden: () => false,
+  now: () => 0,
+  setTimeout: () => null,
+  clearTimeout() {},
+};
+
+// The list read calls the onRefused it was asked with. The presence word looks
+// up the latest one when its answer comes, and the page says one last word,
+// with the old credential, as it goes.
+for (const { what, path } of [
+  { what: "list read", path: "/api/tasks" },
+  { what: "presence word", path: "/api/presence" },
+]) {
+  test(`a ${what} refused with the old credential after the page took the new one changes nothing`, async (t) => {
+    const core = new FakeCore();
+    core.credential = "old";
+    const storage = new SharedStorage("old");
+    // Once bunki-core has restarted, its refusals of path wait to be let go.
+    let held = 0;
+    let letGo = () => {};
+    const late = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let asked = 0;
+    const slow: Fetch = async (input, init) => {
+      asked++;
+      if (asked > MANY) {
+        return new Promise<Response>(() => {});
+      }
+      const resp = await core.fetch(input, init);
+      const sent = new Headers(init?.headers).get("X-Bunki-Credential");
+      if (resp.status === 403 && sent === "old" && input === path) {
+        held++;
+        await late;
+      }
+      return resp;
+    };
+    await mounted(
+      t,
+      <Start fetchFn={slow} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} presence={STILL_HERE} />,
+      async (root) => {
+        await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
+        assert.ok(openedSession(root), "no session is open");
+        core.credential = "fresh";
+        storage.value = "fresh";
+        await click(button(root, "Refresh"));
+        assert.ok(!openedSession(root), "the page kept the old credential");
+        assert.deepEqual(rowNames(root), ["in-ws"], root.textContent);
+
+        await click(button(root, "New session"));
+        const text = elements(root).find((e) => e.getAttribute("id") === "new-task-text");
+        assert.ok(text);
+        await act(async () => {
+          Reflect.set(text, "value", "do the thing");
+          text.dispatchEvent(new FakeEvent("input"));
+        });
+
+        assert.ok(held > 0, `no refusal of ${path} was held`);
+        letGo();
+        await settle();
+        assert.ok(elements(root).includes(text), "what the window showed in it is lost");
+        assert.equal(Reflect.get(text, "value"), "do the thing");
+
+        // A refusal of the credential the page does hold still counts.
+        core.credential = "next";
+        await click(button(root, "Refresh"));
+        assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
+      },
+    );
+  });
+}
+
+test("a session opened with the new credential stays open when a read with the old one is refused late", async (t) => {
+  const core = new FakeCore();
+  core.credential = "old";
+  const storage = new SharedStorage("old");
+  let held = 0;
+  let letGo = () => {};
+  const late = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  const slow: Fetch = async (input, init) => {
+    const resp = await core.fetch(input, init);
+    if (resp.status === 403 && new Headers(init?.headers).get("X-Bunki-Credential") === "old" && input === "/api/tasks") {
+      held++;
+      await late;
+    }
+    return resp;
+  };
+  await mounted(
+    t,
+    <Start fetchFn={slow} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} presence={STILL_HERE} />,
+    async (root) => {
+      await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
+      core.credential = "fresh";
+      storage.value = "fresh";
+      await click(button(root, "Refresh"));
+      assert.ok(!openedSession(root), "the page kept the old credential");
+      await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
+      const conversation = elements(root).find((e) => e.localName === "section" && e.hasClass("conversation"));
+      assert.ok(conversation, "no session is open");
+
+      assert.ok(held > 0, "no refusal was held");
+      letGo();
+      await settle();
+      assert.ok(elements(root).includes(conversation), `the open session was closed: ${root.textContent}`);
+      assert.deepEqual(rowNames(root), ["in-ws"]);
+    },
+  );
+});
+
+// The page's look for another window's credential can run once more before React
+// stops it, so a newer one can take the place of the one it just gave the page.
+test("a look that runs late swaps the credential, and a refusal of the one before it doesn't count against the new one", async (t) => {
+  const core = new FakeCore();
+  core.credential = "first";
+  const storage = new SharedStorage(null);
+  let held = 0;
+  let letGo = () => {};
+  const late = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  let asked = 0;
+  const slow: Fetch = async (input, init) => {
+    asked++;
+    if (asked > MANY) {
+      return new Promise<Response>(() => {});
+    }
+    const resp = await core.fetch(input, init);
+    if (resp.status === 403 && new Headers(init?.headers).get("X-Bunki-Credential") === "first") {
+      held++;
+      await late;
+    }
+    return resp;
+  };
+  await mounted(
+    t,
+    <Start fetchFn={slow} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} presence={STILL_HERE} />,
+    async (root) => {
+      // A credential the core refuses has the page start its look again, which
+      // this keeps.
+      let look: (() => void) | undefined;
+      const every = globalThis.setInterval;
+      Reflect.set(globalThis, "setInterval", (fn: () => void, ms: number) => {
+        if (ms === CREDENTIAL_WAIT_MS) {
+          look = fn;
+        }
+        return every(fn, ms);
+      });
+      storage.value = "stale";
+      await waitLooks(t, 1);
+      Reflect.set(globalThis, "setInterval", every);
+      assert.ok(look, "the page doesn't look again");
+      storage.value = "first";
+      await waitLooks(t, 1);
+      assert.deepEqual(rowNames(root), ["in-ws"], root.textContent);
+
+      core.credential = "second";
+      await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
+      assert.ok(held > 0, "no refusal was held");
+      storage.value = "second";
+      await act(async () => look?.());
+      await settle();
+      letGo();
+      await settle();
+      assert.deepEqual(rowNames(root), ["in-ws"], `what the window showed in it is lost: ${root.textContent}`);
+    },
+  );
 });
 
 // FakeBrowser stands for the app's windows: they share one origin's

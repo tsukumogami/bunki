@@ -414,9 +414,12 @@ The guard becomes:
   the credential and no other page can frame the send controls.
 
 A missing or refused credential gets 403 with reason `credential-refused`;
-the page clears its stored value and shows "Open the link bunki printed when
-it started." That covers a tab opened on the bare address and one left from
-an earlier start, since both values change every start. If the exchange
+the page shows "Open the link bunki printed when it started." It leaves the
+refused value in storage, where it opens nothing, since removing it could remove
+the one another window is just storing. It doesn't try it again until it is
+reloaded; a reloaded page tries what's stored and is refused once more. The next
+link's credential replaces it. That covers a tab opened on the bare address and
+one left from an earlier start, since both values change every start. If the exchange
 answers `link-used` while the page holds no working credential, the page
 says someone else may have used the link and that restarting bunki issues a
 new one.
@@ -547,13 +550,20 @@ niwa's version is checked once per start by running
 `niwa.refusal/v1` document whose reason isn't `usage` means v0.49.0 or later;
 v0.48.2 answers `usage` because its `sessions` takes no arguments.
 
+That probe is replaced (tsukumogami/bunki#370): bunki now needs niwa v0.71.0,
+which no refusal tells from the versions before it, so `Probe` runs
+`niwa --version` from the filesystem root and compares the number, and a
+removal takes a new reading first. `docs/notes/core-sessions.md` has the
+current rule.
+
 #### Alternatives Considered
 
 - **Deciding the platform data directory or a login-shell lookup here.**
   Rejected: owned by the desktop package feature's design.
 - **Computing paths at each use site.** Rejected: adopting that design's
   answer would become a change across packages.
-- **Parsing `niwa version`.** Rejected: that's matching on wording.
+- **Parsing `niwa version`.** Rejected: that's matching on wording. Taken
+  since, for the reason above; only the number is read.
 
 ### Decision 7: How the page learns about changes
 
@@ -696,7 +706,7 @@ the person's harness home), and parses by `schema` and reason word only:
 |---|---|---|---|
 | `Sessions` | `niwa sessions --json` | as today | 10 s |
 | `Workspaces` | `niwa workspace list --json` | as today | 10 s |
-| `Probe` | `niwa sessions --json bunki-version-probe` | `/` | 10 s |
+| `Probe` | `niwa --version` (at first `niwa sessions --json bunki-version-probe`) | `/` | 10 s |
 | `Dispatch` | `niwa dispatch --detach --json --interactive --keep-alive=false --environment - [--name n] [--skill s] -- <prompt>` | the chosen workspace folder | 10 min |
 | `Retask` | `niwa retask --json [--interrupt] -- <target> <prompt>` | the task's workspace root | 2 min |
 
