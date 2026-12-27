@@ -329,12 +329,14 @@ too.
   could resolve it, which may be a spelling bunki was never given. `Settler` resolves each
   remembered link just as far and goes by the folder of the one that matches.
 - A workspace registered both as its folder and through a link is one workspace. When
-  niwa read it under one of the two, the session list drops the row it couldn't read.
+  niwa read it under one of the two and bunki knows where the link led, the session list
+  drops the row niwa couldn't read.
 - Nothing is remembered over a restart. When bunki-core starts while the link can't
   be followed, it doesn't know the folder, so it lists no session under that
   `--workspace-root` and reports the root, as it was given, as a problem. A window saved
   under the link says that the workspace can't be read. One saved under the folder says
-  that niwa no longer lists its workspace, until the link can be followed again.
+  that niwa no longer lists its workspace, until the link can be followed again, and so
+  does one saved under a link that has another link above it.
 - A window saved under another spelling is sent on: `GET /` with such a `workspace`
   answers 307 to the same address with the folder in its place
   (`core-guards.md`). bunki-core reads niwa's workspace list once at its start for
@@ -343,7 +345,8 @@ too.
   `workspace`, since only that list says whether it's another spelling. When niwa is slower, or
   that first read fails, the window stays on its old spelling. Once niwa does give a list,
   the window says that niwa doesn't list its workspace, until it's loaded again or the
-  workspace is picked again. A window isn't sent on to a folder bunki couldn't resolve.
+  workspace is picked again. A window isn't sent on to a folder bunki has never
+  been able to resolve.
 - Somebody who had saved a window under each spelling gets two windows on the one
   workspace.
 - The app's record keeps the last pick (`default`) under the old spelling until the

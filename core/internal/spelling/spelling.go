@@ -213,8 +213,9 @@ func (s *Settler) Read() Reading {
 
 // Listed settles the roots niwa listed, as it spelled them. A reading begun
 // before one that was already taken doesn't change what niwa lists. A root bunki
-// could follow only partway, or not at all, is left out of that until a later
-// reading: a window sent on to it would match nothing niwa names afterwards.
+// has never been able to resolve is left out of that until a later reading: a
+// window sent on to the part of it that resolves would match nothing niwa names
+// afterwards.
 func (r Reading) Listed(roots []string) []Settled {
 	got := r.s.All(roots)
 	listed := make(map[string]string, len(roots))
