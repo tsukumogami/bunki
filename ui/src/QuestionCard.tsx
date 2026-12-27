@@ -27,7 +27,7 @@ export const NOT_CHOSEN = "Nothing was sent: bunki found no answer in that. The 
 // answerable again. The page isn't told which, so this doesn't say it's over, and
 // TRY_AGAIN follows it while the card can still be used.
 export const ENDED = "Nothing was sent this time: the question couldn't be answered just then.";
-export const TRY_AGAIN = "If it's still shown, you can try again.";
+export const TRY_AGAIN = "If the question is still shown, you can try again.";
 export const NOT_DELIVERED = "Nothing was sent: bunki couldn't reach the session.";
 export const UNLISTED = "Nothing was sent: this session is no longer listed.";
 // EARLIER follows a refusal when nobody can tell what became of a try before it.

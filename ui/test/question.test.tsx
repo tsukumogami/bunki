@@ -413,7 +413,7 @@ test("a refusal after a try nobody can tell about says that one may have arrived
       m.answer = async () => ({ ok: false, reason });
       await m.click("Send answer");
       assert.deepEqual(m.sent[1], m.sent[0], "the option chosen is still chosen");
-      assert.ok(m.text().includes(`${words} ${EARLIER}`), m.text());
+      assert.ok(m.text().includes(`${words} ${EARLIER}${reason === "ended" ? ` ${TRY_AGAIN}` : ""}`), m.text());
       await m.render(undefined);
       assert.ok(m.text().includes(`${words} ${EARLIER}`), m.text());
     });
