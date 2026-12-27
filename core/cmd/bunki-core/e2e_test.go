@@ -157,6 +157,21 @@ func TestEndToEnd(t *testing.T) {
 		if len(fonts) != 4 {
 			t.Errorf("the page's stylesheet names %d font files, want 4", len(fonts))
 		}
+		// The worker that reads the feed for every window is a file of its own,
+		// under a name with its hash that the page's HTML carries. A browser
+		// starts one only from a script type.
+		m := regexp.MustCompile(`<meta name="bunki-feed-worker" content="(/assets/worker-[0-9A-Z]{8}\.js)">`).FindStringSubmatch(body)
+		if m == nil {
+			t.Fatalf("the page names no feed worker: %q", body)
+		}
+		worker, text := fetch(t, "GET", strings.TrimSuffix(base, "/")+m[1], nil)
+		if ct := worker.Header.Get("Content-Type"); worker.StatusCode != 200 || !strings.HasPrefix(ct, "text/javascript") {
+			t.Errorf("GET %s = %d with Content-Type %q, want 200 and text/javascript", m[1], worker.StatusCode, ct)
+		}
+		checkSecurityHeaders(t, worker, false)
+		if !strings.Contains(text, "onconnect") {
+			t.Errorf("GET %s isn't the worker's script", m[1])
+		}
 		// The served page reads the step and draws its line; where the line
 		// sits, under the header, is checked by ui/test/steps.test.tsx,
 		// which renders the page, since no browser runs here.
@@ -662,8 +677,10 @@ func TestEndToEnd(t *testing.T) {
 	// --format v1`), its wait as a need's raiser (`wait show <name> --format
 	// v1`, each after one more needs read) and its mode (`session mode get
 	// <id>`), and takes and releases the session's presence lease (`session
-	// mode lease ...`), each from /. Every call has niwa's environment and koto's local backend: no
-	// KOTO_SESSION_ variable of bunki-core's own reaches it.
+	// mode lease ...`), each from /. The feed it opens has bunki-core read the
+	// wait and the mode by itself, once each, and the needs and the step for as
+	// long as it's open. Every call has niwa's environment and koto's local
+	// backend: no KOTO_SESSION_ variable of bunki-core's own reaches it.
 	t.Run("koto calls", func(t *testing.T) {
 		calls, err := fixture.ReadCalls(l.KotoLog())
 		if err != nil {
@@ -677,8 +694,11 @@ func TestEndToEnd(t *testing.T) {
 			t.Error("koto's content read never ran")
 		}
 		needsWant := 1 + fixture.ScriptNeedsReads + fixture.ScriptWaitNeedsReads
-		if want := 4 + needsWant + fixture.ScriptWaitReads + fixture.ScriptRaiserReads + fixture.ScriptModeReads + 2 + contents; len(calls) != want {
-			t.Fatalf("koto was called %d times, want %d (the steps subtest's read and the script's, each refused and listed again, %d needs reads, the script's %d wait, %d raiser and %d mode reads, its one lease take and release, and %d content reads): %+v", len(calls), want, needsWant, fixture.ScriptWaitReads, fixture.ScriptRaiserReads, fixture.ScriptModeReads, contents, calls)
+		// The feed is the last thing that has koto run. Up to it the calls are
+		// counted one by one.
+		want := 4 + needsWant + fixture.ScriptWaitReads + fixture.ScriptRaiserReads + fixture.ScriptModeReads + 2
+		if len(calls)-contents < want {
+			t.Fatalf("koto was called %d times but for its content reads, want %d before the feed (the steps subtest's read and the script's, each refused and listed again, %d needs reads, the script's %d wait, %d raiser and %d mode reads, and its one lease take and release): %+v", len(calls)-contents, want, needsWant, fixture.ScriptWaitReads, fixture.ScriptRaiserReads, fixture.ScriptModeReads, calls)
 		}
 		stepsArgs := []string{"session", "list", "--steps", "--execution-dir", l.Instance}
 		plainArgs := []string{"session", "list", "--execution-dir", l.Instance}
@@ -694,9 +714,15 @@ func TestEndToEnd(t *testing.T) {
 			"content":                    fixture.ContentArgs(fixture.NeedIdentity),
 			"content of the wait's need": fixture.ContentArgs(fixture.ScriptNeedIdentity),
 		}
-		rootReads := map[string]int{}
-		var before *fixture.Call // the last call but for the content reads
+		rootReads, feedReads := map[string]int{}, map[string]int{}
+		var before *fixture.Call // the last call but for the content reads, and but for the feed's from /
+		n := 0                   // the calls but for the content reads
 		for i, c := range calls {
+			reads := rootReads
+			feed := n >= want
+			if feed {
+				reads = feedReads
+			}
 			root := ""
 			for kind, args := range fromRoot {
 				if slices.Equal(c.Args, args) {
@@ -708,8 +734,9 @@ func TestEndToEnd(t *testing.T) {
 				if c.Dir != "/" {
 					t.Errorf("koto's %s run ran in %s, want /", root, c.Dir)
 				}
-				rootReads[root]++
+				reads[root]++
 			case slices.Equal(c.Args, stepsArgs):
+				reads["steps"]++
 			case slices.Equal(c.Args, plainArgs):
 				if before == nil || !slices.Equal(before.Args, stepsArgs) || before.Dir != c.Dir {
 					t.Errorf("koto call %d is the plain listing without a steps listing of %s right before it", i, c.Dir)
@@ -721,7 +748,12 @@ func TestEndToEnd(t *testing.T) {
 				t.Errorf("koto ran in %s, want the instance %s", c.Dir, l.Instance)
 			}
 			if !strings.HasPrefix(root, "content") {
-				before = &calls[i]
+				n++
+				// For the feed koto runs at once for reads of other kinds, which may
+				// come between the two listings.
+				if !feed || root == "" {
+					before = &calls[i]
+				}
 			}
 			local := false
 			for _, kv := range c.Env {
@@ -749,9 +781,19 @@ func TestEndToEnd(t *testing.T) {
 				t.Error("koto didn't get KOTO_SESSION_BACKEND")
 			}
 		}
-		for kind, want := range map[string]int{"needs": needsWant, "wait": fixture.ScriptWaitReads, "raiser": fixture.ScriptRaiserReads, "mode": fixture.ScriptModeReads, "lease": 1, "release": 1} {
+		for kind, want := range map[string]int{"steps": 2, "needs": needsWant, "wait": fixture.ScriptWaitReads, "raiser": fixture.ScriptRaiserReads, "mode": fixture.ScriptModeReads, "lease": 1, "release": 1} {
 			if rootReads[kind] != want {
 				t.Errorf("koto's %s run ran %d times, want %d", kind, rootReads[kind], want)
+			}
+		}
+		for kind, want := range map[string]int{"wait": fixture.ScriptFeedReads, "raiser": 0, "mode": fixture.ScriptFeedReads, "lease": 0, "release": 0} {
+			if feedReads[kind] != want {
+				t.Errorf("for the feed, koto's %s run ran %d times, want %d", kind, feedReads[kind], want)
+			}
+		}
+		for _, kind := range []string{"needs", "steps"} {
+			if n := feedReads[kind]; n < 1 || n > fixture.ScriptFeedCycles {
+				t.Errorf("for the feed, koto's %s run ran %d times, want 1 to %d", kind, n, fixture.ScriptFeedCycles)
 			}
 		}
 		t.Logf("koto was called %d times: `session list --steps --execution-dir <instance>` then `session list --execution-dir <instance>` from the instance, and `decisions open ... --format v1`, `decisions content read -- <identity>`, `wait show --harness-session <id> --format v1`, `wait show <name> --format v1`, `session mode get <id>` and `session mode lease ...` from /", len(calls))

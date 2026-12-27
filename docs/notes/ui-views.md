@@ -470,3 +470,64 @@ the card below, as it does for a permission card, and while the session is
 Waiting also that "Decline and send" turns it down. A session bunki runs itself has no terminal, so what the card says
 of a question the page can answer promises none.
 `ui/test/question.test.tsx` covers the card.
+
+## The page's store, not in use yet
+
+`ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the
+page to move over to, part by part. Nothing the page loads imports them, so
+everything above still describes the page.
+
+`store.ts` holds the entries bunki-core's store sends, by key. `Store.apply`
+takes a line of the feed whole or, when a conversation keeps more items than
+the page has, not at all. What didn't change stays the same object, which is
+what `memo` and the two hooks, `useEntry` and `useDerived`, go by. A derived
+value is a function declared once, outside the parts that read it, since the
+function itself is what the store knows it by. It reads through its `get` alone,
+so never the clock: an age is worked out where it's drawn.
+
+The types there repeat the Go types in `core/internal/store`, and
+`ui/test/store.test.tsx` reads the Go source and fails when a JSON name or an
+`omitempty` differs. A change to a field in `reader.go` or `values.go` changes
+`store.ts` with it.
+
+`kept.ts` holds what isn't the feed's to change: the drafts, the ten
+conversations opened last, and the messages sent that the feed hasn't brought
+yet. `drafts.ts` is still the one the page uses.
+
+`redraws.ts` counts how often each part is drawn, when the window's
+`localStorage` has `bunki.redraws` set to `1` as the page loads.
+`window.bunkiRedraws()` then gives the counts by part and id.
+
+## The page's side of the feed, not in use yet
+
+`ui/src/feed/` reads the feed that `core-guards.md` describes, for the store
+above. Nothing the page loads imports it either; only the desktop app's
+installed test runs it in a window.
+
+One hub (`hub.ts`) reads one feed for all of bunki's windows and hands each the
+entries it shows. It runs in a shared worker (`worker.ts`), and each window talks
+to it through a `Client` (`client.ts`). `requests.ts` alone knows the two routes
+and their refusals.
+
+- The worker reads on while a page is busy, so a long conversation doesn't cost
+  the window its feed. In a browser without shared workers the page runs the hub
+  itself. It can then be too busy to read, lose the feed after 5 seconds and
+  read everything again. Don't move the reading into the page.
+- A broken feed is asked for again at once, then after 1, 2, 4 and 5 seconds. A
+  window is told it's lost 10 seconds after the break, or 15 after the last word
+  when that's sooner, and never when the feed is back by then.
+- Anything that arrives counts as a word from the feed, a part of a line too.
+  After 12 seconds of nothing the feed counts as broken, and a worker as gone.
+- A window looks for a worker under three names, in the same order as every
+  other window, so windows that lose theirs meet again. A browser gives
+  bunki-core six connections, and three names leave three for requests. A
+  fourth name would take one of those.
+- A conversation comes in tails, and the client puts it together. The store only
+  ever gets a whole one.
+- What a window shows stays while it changes workers.
+
+`scripts/build.mjs` writes the worker as a file of its own, under a name with its
+hash, and puts its address in the page's `bunki-feed-worker` meta element.
+`ui/test/hub.test.ts` and `ui/test/feedclient.test.ts` run both sides against
+`ui/test/standinfeed.ts`, which follows the core's `reader.go`: a change there
+changes the stand-in too.

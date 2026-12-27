@@ -119,7 +119,7 @@ func (l *Loop) lookAll(now time.Time) {
 	if l.NiwaConfig != "" {
 		want[niwaPlace] = true
 	}
-	if len(l.koto.stops) > 0 {
+	if len(l.koto.stops)+len(l.koto.raisers) > 0 {
 		want[kotoPlace] = true
 	}
 	for root, p := range l.places {
@@ -151,7 +151,7 @@ func (l *Loop) lookAll(now time.Time) {
 		case niwaPlace:
 			go l.lookNiwa(p, l.NiwaConfig)
 		case kotoPlace:
-			go l.lookKoto(p, l.kotoLooks(), l.koto.Koto, l.koto.tooOld)
+			go l.lookKoto(p, l.kotoLooks(), l.raiserLooks(), l.koto.Koto, l.wantsProgram())
 		default:
 			go l.lookWorkspace(p, root)
 		}
@@ -339,6 +339,9 @@ func (l *Loop) lookHarness(p *place, ts []tasks.Task, looks []jobLook) {
 	l.lastLook, l.statuses, l.own = k, statuses, own
 	l.signStops()
 	l.koto.said = says
+	if l.Talks != nil {
+		l.talks.changed = statusChanges(k.recs.Status)
+	}
 	failed := p.failed
 	p.failed = since{}
 	if err := k.recs.Err; err != nil && !errors.Is(err, fs.ErrNotExist) {

@@ -70,7 +70,7 @@ var origins = []origin{
 	{"Sent", fromBunki, []string{"id", "text", "state", "sentence", "sent_at"}},
 
 	{"Needs", fromKoto, []string{"status", "unread", "family_unread", "needs"}},
-	{"Needs", fromBunki, []string{"read_failed"}},
+	{"Needs", fromBunki, []string{"read_failed", "slow"}},
 	{"Need", fromKoto, []string{"identity", "need_kind", "text", "shortened", "full_text", "notify_text", "choices", "raised_by", "raised_at"}},
 	{"NeedRaiser", fromKoto, []string{"name", "id"}},
 	{"Choice", fromKoto, []string{"label", "label_shortened", "label_full_text", "meaning", "meaning_shortened", "meaning_full_text"}},

@@ -249,8 +249,10 @@ jobs:
         if: runner.os == 'Linux'
         run: go run "golang.org/x/vuln/cmd/govulncheck@v1.1.4" ./...
 
+      # The limit is for each package. core/cmd/bunki-core alone takes over 8
+      # minutes with the race detector, close to Go's own limit of 10.
       - name: Unit tests
-        run: go test -race ./...
+        run: go test -race -timeout 20m ./...
 
       - name: Schemas match the Go types
         run: go run ./core/tools/schemagen -check
@@ -272,6 +274,9 @@ jobs:
 
       - name: Needs fixtures and route
         run: go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
+
+      - name: Feed lines against their schema
+        run: go test -run TestFeedSchema -v ./core/cmd/bunki-core
 
       # The unit tests above are built with the race detector, which takes
       # processor time of its own, so there TestIdleCost leaves its limit out.
@@ -806,6 +811,19 @@ jobs:
 
       - name: Check the Intel zip
         run: scripts/check-zip.sh "release/${{ steps.build.outputs.x64 }}" x64 "${{ steps.build.outputs.commit }}"
+
+      # The two packaged-app tests that run on macOS. Whether the page gets a
+      # second shared worker from the same address under another name is up to
+      # the runtime, and how much of a feed waits unread for a busy page is up to
+      # the system. A name that matches no test would pass, so the count is
+      # checked, and shell: bash keeps tee from hiding a failed run.
+      - name: In the packaged app the feed's worker under another name is another worker, and it keeps its feed while the page is busy
+        shell: bash
+        run: |
+          work=$(mktemp -d)
+          ditto -x -k "release/${{ steps.build.outputs.arm64 }}" "$work"
+          BUNKI_APP="$work/bunki.app/Contents/MacOS/bunki" node --test --test-reporter=tap --test-name-pattern="another name is another worker|a busy page keeps its feed" test/installed.test.mjs | tee "$work/tap"
+          grep -q '^# pass 2$' "$work/tap" || { echo "::error::the two tests of the feed's worker didn't both run"; exit 1; }
 
       - name: check-zip.sh fails a zip whose bunki-core is the other architecture's, whose bunki can run as Node and that holds a file turning the sandbox off
         run: |

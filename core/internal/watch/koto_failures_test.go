@@ -436,7 +436,8 @@ func TestWhatFailuresCost(t *testing.T) {
 }
 
 // slowly returns a step of one tick in which each read of a kind takes koto that
-// long, and what lets go of the last of them.
+// long, and what lets go of the last of them. After the clock is set back, a read
+// under way takes that long from then.
 func (c *stopping) slowly(kind int, takes time.Duration) (step, end func()) {
 	type held struct {
 		since   time.Time
@@ -445,6 +446,11 @@ func (c *stopping) slowly(kind int, takes time.Duration) (step, end func()) {
 	var all []held
 	step = func() {
 		c.t.Helper()
+		for i := range all {
+			if all[i].since.After(c.now()) {
+				all[i].since = c.now()
+			}
+		}
 		for len(all) > 0 && c.now().Sub(all[0].since) >= takes {
 			all[0].release()
 			all = all[1:]

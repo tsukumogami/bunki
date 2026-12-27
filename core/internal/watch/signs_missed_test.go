@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
@@ -234,7 +235,8 @@ func testWorkspaceBeforeLook(t *testing.T) {
 }
 
 // Two workspaces list one session, and niwa's answers on whether it's there differ
-// while its job state is gone: each answer has its listing once, not at every look.
+// while its job state is gone: each answer has its listing once. The sessions aren't
+// listed again at every look.
 func testTwoAnswers(t *testing.T) {
 	one, two := workspace(t), workspace(t)
 	c := &signing{marking: newMarking(t, one+":a", two+":b"), root: one}
@@ -255,6 +257,95 @@ func testTwoAnswers(t *testing.T) {
 	c.passes(time.Hour)
 	if after, _ := c.niwa.counts(""); after != lists {
 		t.Errorf("an hour in which nothing changed ran %d listings, want none", after-lists)
+	}
+}
+
+// A session that stops as bunki takes a request of its own has its listing though
+// the look at the harness's records hangs, and once: the look that comes back finds
+// the stop told of. Until it has hung for 10 seconds nothing is out of date, so
+// that no listing runs for that.
+func testStopWhileHung(t *testing.T) {
+	c := newSigning(t)
+	asks := false
+	own := c.Status.Own
+	c.Status.Own = func(ts []tasks.Task, read []marks.Mark) Own {
+		c.mu.Lock()
+		if asks {
+			for i := range ts {
+				if ts[i].Session.SessionID == "s-a" {
+					read[i].Mark = pagedata.MarkWaiting
+				}
+			}
+		}
+		c.mu.Unlock()
+		return own(ts, read)
+	}
+	c.lists(func(res *tasks.SourceResult) { res.Sessions[0].NiwaMode = "auto" })
+	c.touch(folders[0])
+	c.says(1, "s-a", busyRecord)
+	c.passes(time.Minute)
+	c.wantMark("while it works", "d-a", pagedata.MarkWorking)
+	lists, trees := c.niwa.counts(c.root)
+
+	release := hangAt(c.clocked, c.HarnessHome)
+	c.stepWith("the harness", 2*time.Second)
+	// Each tick works the marks out again in a goroutine no step waits for, and does
+	// nothing while the one before is still at it. So what's asked changes between two
+	// of them: one that read it as it was would leave the only tick here without effect.
+	c.gathering.Lock()
+	c.set(func() { asks = true })
+	c.gathering.Unlock()
+	c.tick()
+	c.until("the request", func() bool { return c.entry("d-a").Mark == pagedata.MarkWaiting })
+	c.stepWith("the harness", 5*time.Second)
+	c.wantRuns("while the look hangs", lists+1, trees)
+	release()
+	c.settle()
+	c.passes(time.Hour)
+	c.wantRuns("an hour after the look came back", lists+1, trees)
+}
+
+// A look that can't read the harness's folder tells of no end, and the end it hid
+// is told of once the folder can be read. A folder that's gone does tell of one:
+// with no record no process runs.
+func testEndWithNoFolder(t *testing.T) {
+	for _, gone := range []bool{false, true} {
+		c := newSigning(t)
+		c.says(1, "s-a", busyRecord)
+		c.passes(time.Minute)
+		// The last listing is seconds old, so none runs for the folder within a minute.
+		c.touch(folders[0])
+		c.passes(5 * time.Second)
+		c.wantRuns("before the folder went", 2, 1)
+		sessions := filepath.Join(c.HarnessHome, "sessions")
+		remove(t, sessions)
+		if gone {
+			c.passes(5 * time.Second)
+			c.wantRuns("5 seconds after the folder went", 3, 1)
+			continue
+		}
+		file(t, sessions, "", c.now())
+		c.passes(40 * time.Second)
+		c.wantRuns("while the folder can't be read", 2, 1)
+		remove(t, sessions)
+		folder(t, sessions)
+		c.passes(5 * time.Second)
+		c.wantRuns("5 seconds after it can be read, without the record", 3, 1)
+	}
+}
+
+// A --workspace-root that's no absolute path never becomes a workspace, so niwa
+// isn't asked again for it.
+func testRelativeRoot(t *testing.T) {
+	root := workspace(t)
+	c := newClocked(t, listed(root+":a"), root, "relative")
+	c.step(5*time.Second, false)
+	if problems := c.listEntry().Problems; len(problems) != 1 {
+		t.Errorf("the list tells of %+v, want the relative path alone", problems)
+	}
+	c.step(time.Hour, false)
+	if lists, _ := c.niwa.counts(""); lists != 1 {
+		t.Errorf("in an hour %d listings ran, want 1", lists)
 	}
 }
 
