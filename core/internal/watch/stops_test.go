@@ -603,6 +603,57 @@ func TestWhatAPersonIsAskedShowsAtOnce(t *testing.T) {
 	}
 }
 
+// A session that stops right after it waited on a person, with no look seeing it
+// work between, goes on showing what it waited on until the stop shows.
+func TestAStopRightAfterAWait(t *testing.T) {
+	for _, line := range []bool{true, false} {
+		t.Run(fmt.Sprintf("with a turn-end line %v", line), func(t *testing.T) {
+			eachPhase(t, func(t *testing.T, c *heldStops) {
+				c.marks().says(1, "s-a", questionRecord)
+				c.goes(5 * time.Second)
+				if e := c.a(); e.Mark != pagedata.MarkWaiting || e.Wait == nil {
+					t.Fatalf("at the question it's marked %q", e.Mark)
+				}
+				waits, _ := c.koto.counts("s-a")
+				c.takes[waitRead] = time.Second
+				c.stop(0)
+				if line {
+					c.ended()
+				} else {
+					c.goes(time.Second)
+					c.idle(c.marks().now()) // Another stop, while the first is held.
+				}
+				c.goes(8 * time.Second)
+				last := len(c.seen) - 1
+				if last < 0 {
+					t.Fatal("the stop never showed")
+				}
+				for _, s := range c.seen[:last] {
+					if e := s.entry; e.Mark != pagedata.MarkWaiting || e.Wait == nil || e.Wait.Kind != pagedata.WaitQuestion {
+						t.Errorf("%v after the stop the entry has the mark %q and the wait %+v", s.at, e.Mark, e.Wait)
+					}
+				}
+				if e := c.seen[last].entry; e.Mark != pagedata.MarkYourTurn || e.Wait != nil || e.WaitAnswer == nil {
+					t.Errorf("the stop came with the mark %q, the wait %+v and koto's answer %+v", e.Mark, e.Wait, e.WaitAnswer)
+				}
+				if n, _ := c.koto.counts("s-a"); n == waits {
+					t.Error("koto wasn't asked about the stop")
+				}
+				if line {
+					return // It would settle the next stop at once.
+				}
+				c.marks().says(1, "s-a", busyRecord)
+				c.goes(2 * time.Second)
+				c.stop(0)
+				c.goes(2 * time.Second)
+				if e := c.a(); e.Mark != pagedata.MarkWorking {
+					t.Errorf("a stop after work is held as %q", e.Mark)
+				}
+			})
+		})
+	}
+}
+
 // Background work that ends while its session is idle opens a stop.
 func TestBackgroundWorkThatEndsIsAStop(t *testing.T) {
 	c := newHeldStops(t)

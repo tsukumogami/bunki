@@ -119,8 +119,9 @@ request, so the list's marks are no older than before.
 ## A stop is shown whole
 
 When a session's turn ends, the loop holds the stop (`hold` in
-`core/internal/watch/stops.go`). The session's entry goes on saying Working until the
-marker says it's the person's turn, koto has answered or failed, and the closing
+`core/internal/watch/stops.go`). The session's entry goes on saying Working, or what
+the session waited on when no look saw it work since, until the marker says it's the
+person's turn, koto has answered or failed, and the closing
 message is read. Then the mark, the wait, the mode and the closing message go into
 one commit.
 

@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -20,7 +21,7 @@ const niwaAuto = "auto"
 
 // hold is one stop that isn't shown yet, or not whole. It begins with the look
 // that finds the session idle with no work running, and the session's entry goes
-// on saying Working. The stop is settled once the marker says it's the person's
+// on saying what it did, Working or what the session waited on. The stop is settled once the marker says it's the person's
 // turn: with the turn-end line, or marks.IdleSettle after the session went idle.
 // It's answered once every read asked for it is back or has failed. When it's both,
 // the mark, the wait, the mode and the closing message go into one commit. A
@@ -42,6 +43,10 @@ type hold struct {
 
 	// marked is set once the mark shows without koto's answers.
 	marked bool
+
+	// before is what the entry says until then: what the session waited on, when no
+	// look saw it work since, and otherwise that it works.
+	before marks.Mark
 }
 
 // phase is how a look last found a session, one that couldn't tell left out.
@@ -117,7 +122,15 @@ func (l *Loop) followStops() {
 // of this one. The Loop's lock is held.
 func (l *Loop) hold(t tasks.Task, st status, now time.Time) {
 	id := t.Entry.ID
-	h := &hold{session: st.session, opened: now}
+	h := &hold{session: st.session, opened: now, before: marks.Mark{Mark: pagedata.MarkWorking}}
+	if was := l.holds[id]; was != nil && !was.marked {
+		h.before = was.before
+	} else if l.phases[st.session].mark == pagedata.MarkWaiting {
+		v, _ := l.cfg.Store.Get(store.SessionKey(id))
+		if e, _ := v.(store.Session); e.Mark == pagedata.MarkWaiting {
+			h.before = marks.Mark{Mark: e.Mark, Wait: e.Wait, DialogNeeds: e.DialogNeeds}
+		}
+	}
 	if st.idle != nil {
 		h.since = st.idle.Since
 	}
@@ -338,11 +351,11 @@ func (l *Loop) holdsJumped(now time.Time) {
 	}
 }
 
-// describeHeld has the entry of a held stop say Working until its mark can show.
+// describeHeld has the entry of a held stop say what it did until its mark can show.
 // The Loop's lock is held.
 func (l *Loop) describeHeld(e *store.Session) {
 	if h := l.held(e.ID); h != nil && !h.marked {
-		e.Mark, e.Wait, e.DialogNeeds = pagedata.MarkWorking, nil, nil
+		e.Mark, e.Wait, e.DialogNeeds = h.before.Mark, h.before.Wait, h.before.DialogNeeds
 	}
 }
 
