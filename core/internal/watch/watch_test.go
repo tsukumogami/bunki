@@ -31,6 +31,10 @@ type niwa struct {
 	// running is how many listings are under way, and most the most there
 	// have been.
 	running, most int
+
+	// held is how many listings wait at each gate. One that hold's function has
+	// opened counts no longer, though its listings have yet to run again.
+	held map[chan struct{}]int
 }
 
 func (n *niwa) list(context.Context, tasks.Roots) tasks.SourceResult {
@@ -39,10 +43,18 @@ func (n *niwa) list(context.Context, tasks.Roots) tasks.SourceResult {
 	n.running++
 	n.most = max(n.most, n.running)
 	gate, res := n.gate, n.result
+	if gate != nil {
+		n.held[gate]++
+	}
 	n.mu.Unlock()
 	if gate != nil {
 		n.entered <- struct{}{}
 		<-gate
+		n.set(func() {
+			if n.held[gate] > 0 {
+				n.held[gate]--
+			}
+		})
 	}
 	n.set(func() { n.running-- })
 	return res
@@ -85,7 +97,10 @@ func (n *niwa) hold() func() {
 	gate := make(chan struct{})
 	n.set(func() { n.gate = gate })
 	return sync.OnceFunc(func() {
-		n.set(func() { n.gate = nil })
+		n.set(func() {
+			n.gate = nil
+			delete(n.held, gate)
+		})
 		close(gate)
 	})
 }
@@ -122,6 +137,10 @@ type clocked struct {
 	store *store.Store
 	mu    sync.Mutex
 	at    time.Time
+
+	// kotoHeld is how many of koto's reads the test holds up now. Without it
+	// there are none.
+	kotoHeld func() int
 }
 
 func newClocked(t *testing.T, res tasks.SourceResult, roots ...string) *clocked {
@@ -131,7 +150,7 @@ func newClocked(t *testing.T, res tasks.SourceResult, roots ...string) *clocked 
 		store: store.New(),
 		at:    time.Now(),
 		niwa: &niwa{result: res, entered: make(chan struct{}, 100), links: map[string][]string{},
-			broken: map[string]bool{}, trees: map[string]int{}},
+			broken: map[string]bool{}, trees: map[string]int{}, held: map[chan struct{}]int{}},
 	}
 	c.Loop = New(Config{Roots: roots, List: c.niwa.list, Store: c.store, Now: c.now})
 	return c
@@ -156,7 +175,7 @@ func (c *clocked) settle() {
 	c.until("the reads and looks to end", func() bool {
 		c.Loop.mu.Lock()
 		defer c.Loop.mu.Unlock()
-		if c.list.running != nil {
+		if c.list.running != nil || c.koto.out > 0 {
 			return false
 		}
 		for _, t := range c.trees {
@@ -173,24 +192,77 @@ func (c *clocked) settle() {
 	})
 }
 
+// patience is how long a test waits, on the machine's own clock, for something
+// that has to happen.
+const patience = 10 * time.Second
+
 func (c *clocked) until(what string, ok func() bool) {
 	c.t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(50 * time.Microsecond) {
+	for deadline := time.Now().Add(patience); !ok(); time.Sleep(50 * time.Microsecond) {
 		if time.Now().After(deadline) {
-			c.t.Fatalf("waited over 10 seconds for %s", what)
+			c.t.Fatalf("waited over %v for %s", patience, what)
 		}
 	}
 }
 
 // step ticks, a tick at a time, until d has passed. Each tick's reads and looks
-// end before the next, unless held.
+// end before the next, but for the listing when the test holds that up.
 func (c *clocked) step(d time.Duration, held bool) {
+	c.t.Helper()
+	if held {
+		c.stepWith("niwa", d)
+		return
+	}
+	for ; d > 0; d -= Tick {
+		c.tick()
+		c.settle()
+		c.jump(Tick)
+	}
+}
+
+// stepWith is step while niwa's listing, the harness, koto or koto's folder
+// hangs. Before the clock moves on, each tick's reads have ended and been taken
+// in, but for those the test holds up, and those are held up already. So are its
+// looks, but for the one that hangs. A test that went on earlier would be about
+// how fast the machine is: what a read's answer leads to might not have begun,
+// and the clock could make late what only had yet to run.
+func (c *clocked) stepWith(hung string, d time.Duration) {
 	c.t.Helper()
 	for ; d > 0; d -= Tick {
 		c.tick()
-		if !held {
-			c.settle()
-		}
+		c.until("everything but "+hung, func() bool {
+			c.Loop.mu.Lock()
+			defer c.Loop.mu.Unlock()
+			for root, p := range c.places {
+				if p.busy && (root != harness || hung != "the harness") && (root != kotoPlace || hung != "koto's folder") {
+					return false
+				}
+			}
+			for _, t := range c.trees {
+				if t.run.running != nil {
+					return false
+				}
+			}
+			// With the Loop's lock held no read starts, so as many held up as
+			// are out means that every one is.
+			held := 0
+			if c.kotoHeld != nil {
+				held = c.kotoHeld()
+			}
+			if c.koto.out != held {
+				return false
+			}
+			if c.list.running == nil {
+				return true
+			}
+			c.niwa.mu.Lock()
+			defer c.niwa.mu.Unlock()
+			listings := 0
+			for _, n := range c.niwa.held {
+				listings += n
+			}
+			return hung == "niwa" && c.list.running.started && c.list.out == listings
+		})
 		c.jump(Tick)
 	}
 }

@@ -545,6 +545,7 @@ func (l *Loop) RemovalEnded(id string, how niwarun.Outcome) {
 // publish commits what's known. The store leaves an entry that's the same as it
 // was. The Loop's lock is held.
 func (l *Loop) publish() {
+	l.follow()
 	k := &l.known
 	list := store.List{
 		Sessions:        []string{},
@@ -577,6 +578,7 @@ func (l *Loop) publish() {
 			Parent: parents[e.ID],
 		}
 		l.describe(&entry, t)
+		l.describeKoto(&entry, t)
 		put[store.SessionKey(e.ID)] = entry
 	}
 	l.placeHeld(put, &list)

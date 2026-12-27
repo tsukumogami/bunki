@@ -94,9 +94,10 @@ type Server struct {
 	// ends, every request and every task-list, steps and needs read in flight is
 	// cancelled, but for the niwa runs that start a task or send a message,
 	// which runs tracks and StopRuns ends. nil means the server never stops
-	// the reads. The task-list and lineage reads are waited for through
-	// WaitReads, and the koto reads by their sharedReads, or needContents for
-	// what an ask says, through StopRuns.
+	// the reads. The task-list and lineage reads and the watch loop's koto
+	// reads are waited for through WaitReads, and the routes' koto reads by
+	// their sharedReads, or needContents for what an ask says, through
+	// StopRuns.
 	life context.Context
 
 	// runs tracks the niwa runs that start a task or send a message.
@@ -286,12 +287,12 @@ func (s *Server) SetStatus(st watch.Status) {
 }
 
 // HTTPServer wraps the handler with the timeouts the core runs with. Every
-// request, and every task-list and lineage read with the niwa run it holds,
-// is cancelled when ctx ends; WaitReads then waits for those reads to end,
-// so a server told to stop leaves no listing niwa running. A
-// start's dispatch and a send's retask run apart from the request's
-// cancellation, so a page that goes away doesn't cut them short; StopRuns
-// gives them a grace period when the server stops and then ends them.
+// request, every task-list and lineage read with the niwa run it holds, and
+// every koto read of the watch loop's is cancelled when ctx ends; WaitReads then
+// waits for those reads to end, so a server told to stop leaves no niwa or koto
+// of theirs running. A start's dispatch and a send's retask run apart from the
+// request's cancellation, so a page that goes away doesn't cut them short;
+// StopRuns gives them a grace period when the server stops and then ends them.
 // Shutdown closes at once every connection that hasn't sent a request,
 // which it would otherwise wait on past ShutdownLimit (see unusedConns).
 func (s *Server) HTTPServer(ctx context.Context) *http.Server {
