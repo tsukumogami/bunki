@@ -98,7 +98,8 @@ removed doesn't say plainly that one of its answers can't be undone.
   Decisions and Trade-offs).
 - **R3.** Resting the pointer on a row for half a second, or reaching it with
   the keyboard, shows a card with the full name, state, age, who started it and
-  what it waits for. The card takes no presses.
+  what it waits for. There's nothing to press on the card, and a press on it
+  never reaches what it covers.
 - **R4.** At the size bunki first opens at, 1200 by 800, at least fifteen
   sessions show without scrolling with twenty listed and ten questions waiting.
 - **R5.** The Tree and Flat layouts, folding a branch, and what a folded branch
@@ -116,9 +117,11 @@ removed doesn't say plainly that one of its answers can't be undone.
   each in the words it has today, answered as today.
 - **R9.** When any session's questions can't be read, or are only partly read,
   the count is followed by a plus sign, "9+" for nine others and "0+" for none,
-  and its accessible name and the full list say which sessions' reads failed. The same holds while questions are first being read or may be out of
-  date, and when the list of sessions came back with a problem that could hide
-  one of this window's, each with its own sentence.
+  and its accessible name and the full list say which sessions' reads failed. The
+  same holds while questions are first being read or may be out of date. It also
+  holds while the list of sessions hasn't been read yet or is out of date, for
+  every workspace or for this one, and when it came back with a problem that
+  could hide one of this window's. Each has its own sentence.
 
 ### Folding
 
@@ -213,8 +216,9 @@ dark.
   session with an open question reads Waiting on you; one whose turn ended
   with nothing asked reads Replied and isn't gold. (R1, R2)
 - [ ] Half a second after the pointer rests on a row, and at once on keyboard
-  focus, the card shows the five facts, and a press where it lies reaches
-  what's under it. (R3)
+  focus, the card shows the five facts. A press on it closes it and answers,
+  opens and removes nothing under it, and so does a press where it lay within
+  700 milliseconds after it goes. (R3, R26)
 - [ ] The tests that hold Tree, Flat and folding a branch pass. (R5)
 - [ ] With the pointer resting on a row, one question opens and another closes
   elsewhere, and every row's place and height is unchanged. (R6)
@@ -230,8 +234,10 @@ dark.
   list and the bar read "9+" for nine others and "0+" for none, and the
   accessible name and the full list name the session. While the first read is
   under way or an answer is old, the plus sign shows with its own sentence.
-  When a source of the session list can't be read, the count reads "2+" with two
-  waiting and "0+" with none, and nothing says that nobody waits. (R9)
+  When a source of the session list can't be read, and while the list hasn't
+  been read yet, is out of date, or is stale for this workspace, the count reads
+  "2+" with two waiting and "0+" with none, and nothing says that nobody waits.
+  (R9)
 - [ ] Folding leaves only the bar and unfolding only the list. The two buttons
   have the same place on screen at 480, 712, 1024 and 1600 pixels wide, and
   the title bar has neither. (R10)

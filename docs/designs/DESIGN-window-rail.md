@@ -145,7 +145,8 @@ The list laid over the conversation also hides things that then come back under
 the pointer, a card's buttons among them, which have long stopped moving. So a
 clear layer lies between that list and the main area. It takes the press that
 puts the list away, and goes on taking presses for 700 milliseconds after the
-list has gone, however it went.
+list has gone, however it went. The card beside a row covers things too, and
+does the same for the place it lies in.
 
 #### Alternatives Considered
 
@@ -233,10 +234,9 @@ the main area is then 392 beside the bar, under 400 because nothing is left to
 fold, and its text has 360 with 16 on each side. How a side
 pane shares the width, and remembering whether it was open, come with the pane.
 
-The conversation's header keeps room at its right end for one more button of the
-header's usual size: the one that will hide the pane and fold the list together,
-so the conversation takes everything but the bar. It comes with the pane, since
-without one it would only repeat the fold button.
+The button in the conversation's header that hides the pane and folds the list
+together comes with the pane, since without one it would only repeat the fold
+button. Nothing here changes the header for it.
 
 The person's choice is `bunki.frame` in `localStorage`: `{v: 1, roots: {<root>:
 {folded, width}}}`, for the 20 workspaces used last. A value that doesn't read
@@ -271,12 +271,27 @@ follow the panel's.
   stop marks, then the sentences for reads that failed. While the first read is
   still going it draws what has been read, with a line that the rest is coming.
   Entries keep the order they had when the screen opened; new ones go to the end.
-  An entry opens in place to show the whole ask and its answers, one at a time or
-  several. tsukumogami/bunki#186 builds that first, in today's list, as one
-  component that is given the ask's identity and data, fits any width from 240
-  up, and keeps what's open and half typed by identity, outside the rows. It
-  moves to this screen as it is, with its tests. The entries below one move only
-  when the person opens or closes it, and the guard covers the entries around it.
+  An entry opens in place to show the whole ask, one at a time or several. That's
+  `OpenAsk`, which is on `main`. It shows the ask and its possible answers and
+  says how to answer in the session, and it moves to this screen as it is, with
+  its tests. The entries below one move only when the person opens or closes it,
+  and the guard covers the entries around it.
+
+  Which asks are open is `useAskStates`, by koto's identity for each ask. Today
+  the list and the home view each hold their own, so it's lost with the view.
+  `App.tsx` holds one instead, above the screens, together with what
+  `useShownTrees` remembers of the trees last drawn, and hands both to the
+  Waiting screen. So an ask is still open after going to another screen and back.
+  A change of workspace clears them. `useShownTrees` changes in one way: while a
+  read is under way it gives every tree read so far and keeps the asks the person
+  had open, where today it gives those asks alone. The Waiting screen reads the
+  cards of what it draws during that time too, where the home view waits for the
+  read to finish.
+
+  Answering an ask in bunki isn't on `main`: that's tsukumogami/bunki#186. Until
+  it is, a question is answered in its session, as today, and a permission
+  request on its card. When it comes, an ask's half-typed answer joins its state
+  in `App.tsx`, so it's kept in the same way. Step 6 checks both.
 - **Overview** lists every session once, children too, one entry each: mark,
   name, word and age. The groups, in this order, are Waiting on you, Needs a look
   (Stuck), Replied, In progress (Working and Will resume), Not running, and Can't
@@ -296,7 +311,9 @@ follow the panel's.
   the entries as it does rows, so one that moves or arrives at the pointer or the
   focus takes no press for 700 milliseconds, and focus stays on the entry that
   had it. While the connection is lost each entry reads Can't tell and keeps the
-  group it had, so losing it doesn't move the whole page. While the list is
+  group it had, so losing it doesn't move the whole page. `needsBand` gives no
+  trees then, so the groups come from the last `Waiting.ids` and states before
+  the loss, which `App.tsx` keeps for an Overview opened during it. While the list is
   folded there's a search field over every session, and its matches are one flat
   run.
 - **Workspaces** is today's chooser, and **new** today's form.
@@ -319,7 +336,8 @@ the foot would have a notice.
 
 Chat returns to the conversation last open. Its badge counts how often that
 session has gone from Working to a stopped state since the person left it, as
-the page saw it; a reload starts again from none.
+the page saw it; a reload starts again from none. A change of workspace clears
+both, so Chat never opens another workspace's conversation.
 
 ### Rows
 
@@ -328,10 +346,18 @@ with branch lines. A folded branch keeps today's `+n` and its count of stuck
 sessions. Rows keep today's order, which no question changes. One row is a Tab
 stop; Up, Down, Home and End move, Enter opens, Left and Right fold and unfold a
 branch. A card beside the row, after 500 milliseconds or on keyboard focus,
-takes no presses, goes as soon as the pointer moves off the row, and holds the
-full name, state, age, who started it, what it waits for, and its workspace in
-Flat. Until step 5 brings the card, the row's hover text and accessible
-description hold the same facts.
+holds the full name, state, age, who started it, what it waits for, and its
+workspace in Flat. Until step 5 brings the card, the row's hover text and
+accessible description hold the same facts.
+
+The card has nothing to press, and no press goes through it. Opened by the
+keyboard, it can lie over a permission card's Allow once with the pointer
+resting there, and that button hasn't moved, so `CardPlace` would let the press
+through. So the card takes a press that lands on it and does nothing with it.
+Any press while the card is open closes it, and one that lands elsewhere still
+does what it's for. The card also goes as soon as the pointer moves off the row
+or the focus leaves it. However it goes, a clear layer stays where it lay for
+700 milliseconds and takes the presses there.
 
 | Word | Shape | When |
 |------|-------|------|
@@ -339,9 +365,9 @@ description hold the same facts.
 | Stuck | triangle | today's Unarmed |
 | Replied | blue speech bubble | today's Your turn, outside the waiting set |
 | Working | turning ring | as today |
-| Will resume | ring with a hand | today's Waiting, and a session whose wait is on a question counted for another |
+| Will resume | ring with a hand | today's Waiting, but for the case under Can't tell, and a session whose wait is on a question counted for another |
 | Not running | hollow circle | as today |
-| Can't tell | dotted circle | today's Unknown, and refusals that don't say why |
+| Can't tell | dotted circle | today's Unknown, refusals that don't say why, and a session whose wait is on a question of its own that couldn't be read |
 | Session gone | dashed circle with a slash | gone, and refusals saying a part of it is gone |
 
 The first row that holds wins, except that a session that's gone or refused takes
@@ -362,18 +388,32 @@ A harness wait counts its own session. A need counts the listed session that
 raised it, or its top session when that one isn't listed or is gone. A wait
 merged with a need counts once.
 
-The session list itself can come back with `problems`: a source that couldn't be
-read, so that a waiting session may be missing (bunki#394). A problem that could
-hide one of this window's sessions ends `text` in a plus as well, with a sentence
-of its own in `why`. One about another workspace doesn't. Overview's counts line
-says the same.
+The session list itself can leave a waiting session out, or hold an old state
+for one. The store says so in four ways, and each ends `text` in a plus as well,
+with a sentence of its own in `why`:
+
+| `list` | Why the count may be short |
+|--------|----------------------------|
+| `waiting` | the first listing hasn't answered |
+| `out_of_date` | the listing failed or hangs, so a session started since then is missing |
+| `stale_workspaces` names this window's root | this workspace's sessions are as last read, so one that has just stopped can still read Working |
+| `problems` holds one that concerns this window | a source couldn't be read (bunki#394) |
+
+`concerns` and `shortFor` in `lineage.ts` already tell which problems are the
+window's. An entry of `problems` or `stale_workspaces` about another workspace
+adds nothing. The plus shows with sessions waiting and with none, so "0+" and
+never an empty count, and nothing on the page then says that nobody waits.
+Overview's counts line says the same, and the foot says how old the list is.
 
 `needsBand` drops a tree with no open item, and says nothing in its state when
-only the needs from before a session was continued can't be read. So it gains a
+only the needs raised after a session was continued can't be read. So it gains a
 list of the top sessions whose read failed, was partial in either way, hasn't
 come yet or is old, whether they have items or not. `text` ends in a plus
-whenever that list isn't empty or the session list has such a problem. `why` has one sentence for each kind, naming its
-sessions where it knows them, and the count's accessible name includes them. While the connection is lost there's no number, and
+whenever that list isn't empty or the session list has one of the four troubles.
+`why` has one sentence for each kind, naming its sessions where it knows them,
+and the count's accessible name includes them. A window that has yet to choose a
+workspace counts nothing and shows no plus: `whileChoosing` empties the new list
+too. While the connection is lost there's no number, and
 the lost line says so. `needsBand` stays the only place that decides what is
 open and what was read; `waiting.ts` only reads it.
 
@@ -384,15 +424,19 @@ the page only when something that part read has changed. So each new part reads
 for itself, through `useEntry` and `useDerived`, and `App.tsx` hands none of it
 down. That's what keeps a stop to one redraw of one row.
 
+`list` holds the sessions of every workspace. One derived value keeps the ids of
+those whose `workspace_root` is this window's, as `App.tsx` does today, and the
+rows, the count, the Waiting screen, Overview and the foot all start from it.
+
 | Part | Reads |
 |------|-------|
-| The order and nesting of the rows | `list`, each root's `lineage/`, and `created`, `parent`, `name`, `dispatch_role`, `workspace_root` and whether it's gone, of each `session/` |
+| The order and nesting of the rows | `list`, each root's `lineage/`, and `created`, `parent`, `name`, `dispatch_role`, `workspace_root` and whether it's Not running or gone, of each `session/` |
 | One row | its own `session/`, its wait's mark, and whether its id is in `Waiting.ids` |
 | The card beside a row | the same session's entry in full, while the card is open |
-| The count and the bar's badge | `Waiting.text` and `Waiting.why`, which are worked out from the needs, the connection and `list`'s `problems` |
+| The count and the bar's badge | `Waiting.text` and `Waiting.why`, which are worked out from the needs, the connection and `list`'s `waiting`, `out_of_date`, `stale_workspaces` and `problems` |
 | The Waiting screen | `needsBand`'s trees, whose cards and notices come with each `session/` |
 | Overview | the ids of each group, one derived value over every session's state and `Waiting.ids`; each entry then reads its own session, with `closing` for a reply |
-| The foot, and the mark on Overview's icon | one derived list of notices: `list`'s `problems`, `out_of_date` and `stale_workspaces`, the lineage that failed, the connection, held messages, notifications off |
+| The foot, and the mark on Overview's icon | one derived list of notices: `list`'s `out_of_date`, those of its `problems` and `stale_workspaces` that concern this window, the lineage that failed, the connection, held messages, notifications off |
 
 The derived values are declared once at the top of a module. One gives plain
 arrays and objects, since the store compares by content and a `Set` is equal
@@ -400,19 +444,23 @@ only to itself. None reads a clock: ages are worked out where they're drawn, by
 a part that holds the time. What differs per session, such as whether a row
 waits, is a derived value kept in a map by session id.
 
-A tree's needs tell the count what it can rely on:
+A tree's needs tell the count what it can rely on. The first row that holds
+gives the sentence, and every row but the last gives the plus:
 
 | `needs/<top session>` | The count |
 |-----------------------|-----------|
 | no entry yet | the first read is under way |
-| `status` isn't `ok` | the read failed |
+| `read_failed` | the last read failed; the answer before it is still shown |
+| `status` is `reading` | a read is under way: the tree's first, or the first since another session joined it, beside the needs it had |
+| `status` is anything else but `ok` | the read failed, and there's no answer to show |
+| `slow` | an old answer, still shown; the next read hasn't answered |
 | `unread` | some couldn't be read |
-| `family_unread` | those from before the session was continued couldn't be read |
-| `read_failed` | an old answer, still shown |
+| `family_unread` | those raised after the session was continued couldn't be read |
 | none of these | read whole |
 
-A listing that's only out of date leaves the count's plus sign alone: it was read
-whole, and its own line says how old it is, in the foot and on Overview.
+`read_failed` comes first because `status` then says how that read failed, or
+`reading`, while the needs beside it are still the ones to count. A status the
+page doesn't know counts as a failed read.
 
 ### Finding and keys
 
@@ -505,8 +553,8 @@ the question clear of a double-click stays (`remove-cover`).
    one-line rows, search, and the foot for notices. After 3.
 5. **The card and the keys**: the card beside a row, moving by key, the two
    shortcuts and Escape's order. After 4.
-6. **The sheet, the removal question and the finish.** After 5 and the window
-   store's step 17.
+6. **The sheet, the removal question and the finish.** After 5, the window
+   store's step 17 and the answering of asks from tsukumogami/bunki#186.
 
 Between 1 and 3 the window is today's with better type. After 3 the list is
 today's rail with a count in place of the questions. After 4 the list folds,
@@ -526,13 +574,17 @@ inside those limits.
   keep their order. The card's own tests run against the new screen too. A still
   card under the list laid over it would be live the moment that list went, so
   the clear layer takes those presses. Its tests press twice on the open
-  session's row, and once outside the list on a card's button. The guard covers
+  session's row, and once outside the list on a card's button. A row's card
+  opened by the keyboard can hide a still card's button in the same way, so it
+  takes the presses on it and leaves a clear layer behind. The guard covers
   what isn't a card. It never sends a press, and a move it misses leaves a press
   as unguarded as today.
 - **A count that hides a request.** A count that reads clean while a session's
   request went unread would leave that session stopped. The plus sign and its
-  sentences cover it, with tests for a failed, partial, first and old read and
-  for needs from before a session was continued, each with and without an item.
+  sentences cover it, with tests for a failed, partial, first, slow and old read
+  and for needs raised after a session was continued, each with and without an
+  item, and for a session list that's late, out of date, stale for this
+  workspace or short, each with and without a session that waits.
 - **Text from sessions.** Names and questions are drawn as text by React, as
   today, on rows, cards, hover text and labels. The search compares strings and
   builds no pattern from what's typed.
