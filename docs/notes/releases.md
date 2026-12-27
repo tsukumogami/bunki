@@ -107,8 +107,9 @@ README's version check and the record's. The check fails the other way round
 too, when a job of `ci.yml` isn't in the list. A job that can't be green on a
 release commit, one that runs only on pull requests say, is left out with a line
 `<job id>: <reason>` in `.github/workflows/release-unlisted-jobs.txt`; none is
-today. A job whose check names can't be worked out, or that calls a reusable
-workflow, can only be left out. The tests of the record's check write records of their own:
+today. A job whose check names can't be worked out fails until it gets names that
+can be, or is left out, and one that calls a reusable workflow until it's left
+out. The tests of the record's check write records of their own:
 a record a pull request changes isn't checked there. The dispatch takes `dry-run: true` to check everything, the README's
 version and the hand-run record included, and tag nothing.
 

@@ -40,9 +40,11 @@
 # A job is left out on purpose by a line "<job id>: <reason>" in
 # release-unlisted-jobs.txt in the workflows directory. The job's id is its key
 # under jobs: in ci.yml, and the line covers all its names. A line with no
-# reason fails, and so does one for a job that ci.yml doesn't have or that the
-# list holds. Empty lines and lines that start with # are skipped, and no file
-# means no job is left out.
+# reason fails, one with no word in it or only a # comment included, and so
+# does one for a job that ci.yml doesn't have. One for a job the list holds
+# fails too: it would say that a release doesn't wait for a job it waits for.
+# Empty lines and lines that start with # are skipped, and no file means no job
+# is left out.
 #
 # Usage: scripts/check-release-required-checks.sh [caller] [workflows-dir]
 #   caller defaults to .github/workflows/prepare-release.yml,
@@ -260,7 +262,7 @@ if [ -e "$unlisted" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     line=$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
     case $line in '' | '#'*) continue ;; esac
-    if ! [[ "$line" =~ ^([A-Za-z0-9_-]+):[[:space:]]+(.+)$ ]]; then
+    if ! [[ "$line" =~ ^([A-Za-z0-9_-]+):[[:space:]]+[^#]*[[:alpha:]] ]]; then
       echo "no-reason: '$line' in $unlisted isn't '<job id>: <reason>'; a job is left out only with its reason"
       fail=1
       continue
@@ -287,6 +289,11 @@ while IFS=$'\t' read -r id kind name; do
   case $kind in
     name)
       in_list "$name" && continue
+      if [ "$ci_always" != 1 ] && printf '%s\n' "${lines[@]}" | grep -xF -- "$name" >/dev/null; then
+        echo "not-every-push: '$name' (job '$id' of ci.yml) is in the list, but ci.yml doesn't run on every push to main, so a release commit can lack it; let ci.yml run on every push to main again"
+        fail=1
+        continue
+      fi
       echo "missing: '$name' (job '$id' of ci.yml) is not in the list, so a release could go out although it failed; add the name to required-checks in $caller, or, when the job can't be green on a release commit (one that runs only on pull requests, say), leave it out with a line '$id: <reason>' in $unlisted"
       ;;
     calls)

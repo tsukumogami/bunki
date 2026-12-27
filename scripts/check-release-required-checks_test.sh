@@ -320,7 +320,7 @@ expect "a ci.yml: line holds its own job and no other" 1 "^missing: 'extra' " "$
 d=$(fixture elsewhere 'Tests\nlint')
 printf '%s\n' "$always_push" >"$d/other.yml"
 printf '%s\n' 'on: {push: {branches: [main], paths: ["docs/**"]}}' 'jobs: {lint: {runs-on: x, steps: [{run: "true"}]}}' >"$d/ci.yml"
-expect "a bare line another workflow answers doesn't hold a path-filtered ci.yml's job" 1 "^missing: 'lint' " "$d"
+expect "a bare line another workflow answers doesn't hold a path-filtered ci.yml's job" 1 "^not-every-push: 'lint' .*let ci.yml run on every push" "$d"
 
 d=$(fixture noci 'Tests\nlint')
 printf '%s\n' "$always_push" >"$d/build.yml"
@@ -350,9 +350,9 @@ d=$(fixture leftmatrix 'Tests\nlint')
 printf '%s\n' "$always_push" '  m: {strategy: {matrix: {part: [a, b]}}, runs-on: x, steps: [{run: "true"}]}' >"$d/ci.yml"
 left_out "a matrix job is left out with all its names" 'm: it runs only on pull requests\n' "$d"
 
-for line in 'lint:' 'lint:   ' 'lint'; do
+for line in 'lint:' 'lint:   ' 'lint' 'lint: -' 'lint: # todo'; do
   printf '%s\n' "$line" >"$work/leftout/release-unlisted-jobs.txt"
-  expect "a job left out by '$line' has no reason, and is still missing" 1 "^(no-reason: 'lint:?' in |missing: 'lint' )" "$work/leftout"
+  expect "a job left out by '$line' has no reason, and is still missing" 1 "^(no-reason: 'lint(:|: -|: # todo)?' in |missing: 'lint' )" "$work/leftout"
   if bash "$check" "$work/leftout/prepare-release.yml" "$work/leftout" | grep -q '^no-reason: '; then
     pass "'$line' is named as a line with no reason"
   else
