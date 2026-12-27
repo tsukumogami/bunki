@@ -219,8 +219,9 @@ That time counts only while niwa goes on refusing. When more than
 `held.LockedGap` passes between such a refusal (`locked_last`) and the start of
 the next attempt, as when the session waits on a person, the next refusal starts
 it again. The time niwa takes to answer isn't part of that gap. Both times are in
-the file, so a restart of bunki-core changes nothing unless it was off for longer
-than that. A message sent at once shows the refusal at once, as before.
+the file, so a restart of bunki-core changes nothing unless it makes that gap
+longer than `held.LockedGap`. A message sent at once shows the refusal at once,
+as before.
 
 A pass of the delivery loop acts on the message it read: `beginAsRead` lets it
 send that one or hand it back only while it still waits and hasn't been tried
