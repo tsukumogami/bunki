@@ -199,6 +199,7 @@ scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.zi
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
+(cd .. && packaging/repeat-on-outage_test.sh)
 (cd .. && packaging/tsuku/test-recipe.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 (cd .. && packaging/homebrew/test-cask-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```

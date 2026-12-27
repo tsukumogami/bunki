@@ -677,11 +677,12 @@ failed_downloads() {
 
 # check_route <PATH>: the whole route in a new home, with the installers at
 # TOOLS_BASE, and what it left. Sets route_status: 0 when every check passed, 1
-# when one failed, and 75 when nothing is wrong but the downloads
-# failed_downloads names, each of which it prints. A tool in LEFT_BEHIND is in
-# the home before the route starts, for the case that plants one.
+# when one failed, here or earlier in this script, and 75 when nothing is wrong
+# but the downloads failed_downloads names, each of which it prints. A tool in
+# LEFT_BEHIND is in the home before the route starts, for the case that plants
+# one.
 check_route() {
-  local route_path=$1 failed_before=$failures ended=0 missing name message reason
+  local route_path=$1 ended=0 missing name message reason
   new_case
   make_claude "$h"
   [ -z "${LEFT_BEHIND:-}" ] || make_tool "$h/.$LEFT_BEHIND/bin" "$LEFT_BEHIND" 99.0.0
@@ -754,7 +755,7 @@ check_route() {
   while IFS=$'\t' read -r name message reason; do
     echo "test-install: failed download: $message ($reason)"
   done < "$work/missing"
-  if [ "$failures" -ne "$failed_before" ]; then
+  if [ "$failures" -ne 0 ]; then
     route_status=1
   elif [ -s "$work/missing" ]; then
     route_status=75
@@ -1165,6 +1166,7 @@ limit_curl "$work/limit" "$work/log/curl" "$fetch_limit" "$retry_limit"
 
 # planted <status> <what>: check_route ends with that status. Its own FAIL
 # lines are what's looked for, so they're printed only when it doesn't.
+# FAILED_ALREADY is a check that fails before the route starts.
 planted() {
   local want=$1 got
   shift
@@ -1172,6 +1174,7 @@ planted() {
   (
     set -e
     unset GITHUB_TOKEN
+    [ -z "${FAILED_ALREADY:-}" ] || fail "$FAILED_ALREADY"
     check_route "${LIMITED:-$work/limit}:$fake_path"
     cp "$STUB_LOG" "$work/planted.calls"
     exit "$route_status"
@@ -1256,6 +1259,11 @@ says "FAIL: shirabe isn't reported installed"
 says "failed download: couldn't download $(address koto)"
 STUB_DOWN="koto:503" STUB_CLAUDE=fail planted 1 "a route with a failed download and a plugin that fails"
 says "FAIL: plugin isn't reported installed"
+
+echo "== the route's check: a fault found before the route"
+FAILED_ALREADY="the README" planted 1 "a sound route after a failed check"
+FAILED_ALREADY="the README" STUB_DOWN="koto:503" planted 1 "a route with a failed download after a failed check"
+says "failed download: couldn't download $(address koto)"
 
 echo "== which errors count as a failed download"
 # counts <yes|no> <curl's line>: whether that line before install.sh's message

@@ -1062,8 +1062,9 @@ jobs:
       # after pauses of 30 and 60 seconds, so 90 seconds of waiting in total.
       # Each repeat is a warning on the run's page. Any other failure is red
       # at once. A try at an installer that hangs is ended after 30 seconds,
-      # and curl starts no more of them after 60. With every installer hanging
-      # in all three tries that comes to about 18 minutes; the step's own limit
+      # and curl starts no more of them after 60, so one installer takes 90 at
+      # most. For three installers in three tries, with the pauses and the rest
+      # of the route, that's at most about 18 minutes. The step's own limit
       # leaves room for that, and ends whatever else hangs. A good run takes
       # less than a minute.
       - name: install.sh installs bunki, the real tools and the plugin, and skips them the second time
