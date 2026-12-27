@@ -210,14 +210,18 @@ end. What the page says its windows show decides what the watch loop reads
   sets a limit of its own on each write.
 - Each 16 KiB written has 5 seconds to find room (`stallLimit`). A reader that takes
   512 KiB in that time keeps its feed, and one that takes clearly less than 16 KiB,
-  or has stopped, is dropped. In between it's up to the reader's system. The feed
-  asks for a small send buffer: Linux let it grow to 2.6 MB, went on writing only
-  once a good part of that was free, and so dropped a reader of 100 KB a second.
-  That a reader is behind is noticed only once the
-  system's buffers are full. On a quiet feed it can take very long, and until then
-  the reader costs one of the 32 places, a goroutine, and the reads its windows
-  ask for. What ends it is a line that no longer fits (beats alone take hours to
-  get there), its connection closing, or bunki-core stopping.
+  or has stopped, is dropped. In between it's up to the reader's system.
+- That holds only with a small send buffer, which every connection gets as it's
+  accepted (`withConn`), whatever it's used for first. Linux let the buffer grow to
+  2.6 MB, went on writing only once a good part of that was free, and so dropped a
+  reader of 100 KB a second. On macOS a long answer sent with the ordinary buffer
+  made the reader's own buffer grow to megabytes, and a feed opened next on the same
+  connection was dropped though its reader kept up.
+- That a reader is behind is noticed only once the system's buffers are full. On a
+  quiet feed it can take very long, and until then the reader costs one of the 32
+  places, a goroutine, and the reads its windows ask for. What ends it is a line that
+  no longer fits (beats alone take hours to get there), its connection closing, or
+  bunki-core stopping.
 - No lock is held while a line is encoded or written, so no reader holds up
   another, a send or an answer.
 - A feed ends as the run's context does: `context.AfterFunc` moves the write

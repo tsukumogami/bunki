@@ -853,6 +853,13 @@ func (f *feeding) halfRead(windows string) net.Conn {
 // 200 milliseconds, however fast it was read.
 func (f *feeding) unread(windows string, buffer int) net.Conn {
 	f.t.Helper()
+	conn := f.dial(buffer)
+	f.openOn(conn, windows)
+	return conn
+}
+
+func (f *feeding) dial(buffer int) net.Conn {
+	f.t.Helper()
 	conn, err := net.Dial("tcp", strings.TrimPrefix(f.origin, "http://"))
 	if err != nil {
 		f.t.Fatal(err)
@@ -863,12 +870,44 @@ func (f *feeding) unread(windows string, buffer int) net.Conn {
 			f.t.Fatal(err)
 		}
 	}
+	return conn
+}
+
+func (f *feeding) openOn(conn net.Conn, windows string) {
+	f.t.Helper()
 	before := f.open()
 	if err := f.request(f.t.Context(), "POST", "/api/feed", strings.NewReader(`{"windows":`+windows+`}`)).Write(conn); err != nil {
 		f.t.Fatal(err)
 	}
 	f.until("the feed to open", func() bool { return f.open() == before+1 })
-	return conn
+}
+
+// longTalk answers every conversation with a big one.
+type longTalk struct{ conversations }
+
+func (c *longTalk) ConversationWithCalls(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []transcript.Call) {
+	doc, calls := c.conversations.ConversationWithCalls(ctx, t, w)
+	for _, item := range big("a").Items {
+		doc.Items = append(doc.Items, item.Item)
+	}
+	return doc, calls
+}
+
+// readLong reads a longTalk's answer over conn as fast as it comes, and leaves conn
+// open for the next request.
+func (f *feeding) readLong(conn net.Conn) {
+	f.t.Helper()
+	if err := f.request(f.t.Context(), "GET", "/api/tasks/d1/conversation", nil).Write(conn); err != nil {
+		f.t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReaderSize(conn, 64<<10), nil)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if n, err := io.Copy(io.Discard, resp.Body); err != nil || resp.StatusCode != 200 || n < 256*64<<10 {
+		f.t.Fatalf("a long conversation got %d with %d bytes: %v", resp.StatusCode, n, err)
+	}
 }
 
 // A page that stops reading has its feed ended after 5 seconds, and holds up
@@ -959,24 +998,38 @@ func (f *feeding) steady(conn net.Conn, n, stalls int) (time.Duration, bool) {
 
 // A reader that takes 512 KiB in the time it's given keeps its feed, and one that
 // takes 8 KiB, half a piece, loses it. The time is 2 seconds here and not 5: what's
-// held back is a number of bytes, whatever the time. Without sendBuffer the first
-// one loses its feed on Linux; macOS doesn't show that.
+// held back is a number of bytes, whatever the time.
+//
+// A long answer read fast over the same connection must not change that: it can
+// leave the reader with a receive buffer of megabytes, which lets nothing through
+// until much of it is free. On macOS that's what fails without sendBuffer, or with
+// it set only as the feed opens; a fresh connection fails without it on Linux alone.
 func TestSteadyReader(t *testing.T) {
 	if keepsUp != 512<<10 || feedPiece != 16<<10 {
 		t.Errorf("a feed asks for %d bytes and writes %d at a time, which isn't what's tested here", keepsUp, feedPiece)
 	}
-	var both sync.WaitGroup
-	defer both.Wait()
-	for takes, keeps := range map[int]bool{512 << 10: true, 8 << 10: false} {
-		f := quiet(t)
+	var all sync.WaitGroup
+	defer all.Wait()
+	for _, c := range []struct {
+		takes         int
+		answer, keeps bool
+	}{{512 << 10, false, true}, {512 << 10, true, true}, {8 << 10, false, false}} {
+		f := newFeeding(t, testServer(nil, &source{}, &longTalk{}, nil), nil)
+		f.commits(nil, store.ListKey)
 		f.srv.feeds.stall = 2 * time.Second
 		writing := f.bigWrites()
 		f.commits(map[store.Key]store.Value{"talk/x": big("a")})
-		conn := f.unread(`[{"workspace":"/ws","open":"x"}]`, 0)
+		conn := f.dial(0)
+		if c.answer {
+			for range 3 { // One doesn't always grow the buffer to its full size.
+				f.readLong(conn)
+			}
+		}
+		f.openOn(conn, `[{"workspace":"/ws","open":"x"}]`)
 		writing()
-		both.Go(func() {
-			if took, open := f.steady(conn, takes, 5); open != keeps {
-				t.Errorf("with %d bytes taken every %s, the feed was open: %v after %s, want %v", takes, f.srv.feeds.stall, open, took, keeps)
+		all.Go(func() {
+			if took, open := f.steady(conn, c.takes, 5); open != c.keeps {
+				t.Errorf("with %d bytes taken every %s, after a long answer: %v, the feed was open: %v after %s, want %v", c.takes, f.srv.feeds.stall, c.answer, open, took, c.keeps)
 			}
 		})
 	}

@@ -34,8 +34,8 @@ const (
 
 	// A reader that takes keepsUp in every stallLimit gets a line of any length.
 	// One that takes clearly less than a feedPiece in it has its feed ended, and
-	// one in between may have: that's up to the reader's system, which on macOS
-	// was seen to let nothing through until 256 KiB had been taken.
+	// one in between may have: that's up to the reader's system. With sendBuffer
+	// set, macOS was seen to let nothing through until 256 KiB had been taken.
 	stallLimit = 5 * time.Second
 	keepsUp    = 512 << 10
 
@@ -43,15 +43,20 @@ const (
 	// much the system is asked to hold of what the reader hasn't taken. A write
 	// that found that full may go on only once a good part of it is free. Left
 	// alone it grew to 2.6 MB on Linux, and a reader at keepsUp lost its feed.
+	// Every connection has it from its start (withConn), whatever it's used for: a
+	// long answer sent without it made the reader's own buffer grow to megabytes,
+	// and a feed opened next on that connection was lost the same way on macOS.
 	feedPiece  = 16 << 10
 	sendBuffer = 32 << 10
 )
 
-// connKey is where a request's context has its connection.
-type connKey struct{}
-
+// withConn gives a new connection its send buffer.
 func withConn(ctx context.Context, c net.Conn) context.Context {
-	return context.WithValue(ctx, connKey{}, c)
+	if c, ok := c.(interface{ SetWriteBuffer(int) error }); ok {
+		// It fails only on a connection that's gone, which the first read finds.
+		_ = c.SetWriteBuffer(sendBuffer)
+	}
+	return ctx
 }
 
 // Refusals of an interest or a refresh.
@@ -180,8 +185,8 @@ func readInterest(w http.ResponseWriter, r *http.Request) (in store.Interest, ok
 //
 // The server's limits on reading and writing are for whole requests. net/http
 // lifts the one on reading once a body has been read to its end. In place of the
-// one on writing each piece has stallLimit to be taken; the connection's next
-// request gets both anew.
+// one on writing each piece has stallLimit to find room in the system's buffers;
+// the connection's next request gets both anew.
 //
 // A reader that stops reading is noticed once a write finds the system's buffers
 // full, so on a quiet feed that can take long. Until then it costs its place and
@@ -198,10 +203,6 @@ func (s *Server) openFeed(w http.ResponseWriter, r *http.Request) {
 	if !s.feeds.add(id, f) {
 		writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonTooMany})
 		return
-	}
-	if c, ok := r.Context().Value(connKey{}).(interface{ SetWriteBuffer(int) error }); ok {
-		// It fails only on a connection that's gone, which the first write finds.
-		_ = c.SetWriteBuffer(sendBuffer)
 	}
 	// Also when something below panics.
 	defer s.endFeed(id, f)
