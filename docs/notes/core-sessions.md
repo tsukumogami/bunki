@@ -468,10 +468,10 @@ release the 120-second lease on that session. A permission answer goes ahead the
 same way, but still has to match a request that's held. A word for a session
 bunki doesn't know is a 503 while niwa fails or can't read a workspace the
 session may be in, by the same rule as an act, whichever workspace it names, but for a `left` or `away` that lets go of a lease
-still held in a workspace niwa can read. In one it can't, that `left` or `away`
-is refused too, and the lease runs out by itself. `Workspaces` leaves out one
-that's `root-unreadable` or `mid-refresh`, so a word that names it, with no session or with one bunki
-knows, gets 404 until niwa reads it. `open` gets none of these
+still held. `Workspaces` leaves out one that's `root-unreadable` or
+`mid-refresh`, so a word that names it, with no session or with one bunki
+knows, gets 404 until niwa reads it. There a `left` or `away` for a held lease is
+refused too, and the lease runs out by itself. `open` gets none of these
 checks and no lease (`core-own-sessions.md`).
 
 What niwa prints that's neither a listing nor a refusal is answered from the
