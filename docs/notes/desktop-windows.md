@@ -56,12 +56,13 @@ and the window says it's normal meanwhile, so a box read in the 1.5 seconds
 before a window turns out changed (`ZOOM_CHANGE_MS`) is dropped for the one
 before it. So a resize followed by a zoom within about two seconds is lost, and
 the size before it kept. A quit during the change itself, or a turn to another
-workspace then, keeps the box the window was at. On the way back nothing is read until the window is still and, from full
-screen, `leave-full-screen` has come. Only a window whose address names a workspace is
-remembered, which includes one showing the chooser because niwa no longer lists
-that workspace. A plain chooser, the tool-check page and the stopped-core page
-aren't: when bunki-core stops, the places are taken once more before that page
-loads, and none after.
+workspace then, keeps the box the window was at. On the way back nothing is
+read until the window is still and, from full screen, `leave-full-screen` has
+come. Only a window whose address names a workspace is remembered, which
+includes one showing the chooser because niwa no longer lists that workspace. A
+plain chooser, the tool-check page and the stopped-core page aren't: when
+bunki-core stops, the places are taken once more before that page loads, and
+none after.
 
 A chooser whose picked workspace has a kept place goes there, also when the
 window's address still names a workspace niwa no longer lists, fitted as at a
