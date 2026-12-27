@@ -1,0 +1,55 @@
+name: Trial, a slow hidden page's feed
+
+on:
+  push:
+    branches: [trial/slow-page-feed]
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { limit: 5, seconds: 40, tries: 5 }
+          - { limit: 25, seconds: 100, tries: 3 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.20.0"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The deb gives its sandbox helper this owner and mode.
+      - name: Fetch the Electron runtime
+        working-directory: desktop
+        run: |
+          npm ci --ignore-scripts
+          node node_modules/electron/install.js
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+
+      - name: A screen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+
+      - name: Look
+        env:
+          TRIAL_ELECTRON: ${{ github.workspace }}/desktop/node_modules/electron/dist/electron
+          TRIAL_SCRIPT: ${{ github.workspace }}/desktop/trial/slow.js
+          TRIAL_LIMIT: ${{ matrix.limit }}
+          TRIAL_SECONDS: ${{ matrix.seconds }}
+          TRIAL_TRIES: ${{ matrix.tries }}
+        run: xvfb-run -a go test -count=1 -timeout 35m -run '^TestTrialSlowPage$' -v ./core/internal/api
