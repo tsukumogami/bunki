@@ -290,7 +290,7 @@ func (l *Loop) signEnds(records map[string]time.Time, jobs map[string]job) {
 		ran[session] = true
 	}
 	for _, t := range l.known.tasks {
-		session := t.Session.SessionID
+		id, session := t.Entry.ID, t.Session.SessionID
 		if ran[session] {
 			continue
 		}
@@ -302,8 +302,9 @@ func (l *Loop) signEnds(records map[string]time.Time, jobs map[string]job) {
 			continue
 		}
 		if t.Session.Exists == "yes" && !j.there || t.Session.Exists == "unknown" && (j.data != nil || !j.there) {
-			doubted[session] = t.Session.Exists
-			if l.doubted[session] != t.Session.Exists {
+			// By the entry, since two workspaces may list one session with two answers.
+			doubted[id] = t.Session.Exists
+			if l.doubted[id] != t.Session.Exists {
 				l.list.signed = true
 			}
 		}

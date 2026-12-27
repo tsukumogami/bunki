@@ -320,7 +320,7 @@ a second the loop looks at:
   sessions listed once for each answer niwa gives (`signEnds` in
   `core/internal/watch/status.go`).
 
-Four things have no sign. niwa counts another agent's session as ended once it has
+Five things have no sign. niwa counts another agent's session as ended once it has
 been idle for a day, but bunki shows those as Unknown whatever niwa says. A
 folder niwa may no longer read, though its time can still be read, shows as out of
 date only after the next listing that something else runs. A person's use of a
@@ -329,7 +329,10 @@ within a second, counts from the next stop on. And a session
 niwa couldn't tell of twice, since its job's folder was still there at the second
 listing, stays Unknown until the next one that something else runs: bunki looks at
 the job's state file, not at the folder. The same holds when niwa couldn't tell
-because it doesn't trust the folder all jobs are in, and that's then put right.
+because it doesn't trust the folder all jobs are in, and that's then put right. The
+last is one session's own file, niwa's record of it or its state, that can't be read
+while its folder can: niwa's answer then lacks the session, or its mode, until the
+next listing after the permission is given back.
 
 The clock runs niwa only to try again what couldn't be read: a minute after the
 last listing the sessions are listed again (`unsighted` in

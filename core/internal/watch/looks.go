@@ -186,6 +186,11 @@ func (l *Loop) lookWorkspace(p *place, root string) {
 		l.publish()
 	}
 	l.signConfig(p, first, config, moved)
+	if first && config != nil && l.known.absent(root) {
+		// It came between niwa's listing and this look, as when its disk was put
+		// in, which gives its files no new time.
+		l.list.signed = true
+	}
 	for i, info := range got {
 		if same(was[i], info) {
 			continue

@@ -155,7 +155,7 @@ func TestNiwaOnSignsAlone(t *testing.T) {
 		{"a workspace's folder removed", gone("root-missing"), func(c *signing) { remove(c.t, c.root) }, 1, 1,
 			func(c *signing) bool { return len(c.listEntry().Sessions) == 0 }},
 		{"a workspace's configuration removed", gone("not-a-workspace"),
-			func(c *signing) { remove(c.t, filepath.Join(c.root, workspaceConfig)) }, 1, 0,
+			func(c *signing) { remove(c.t, filepath.Join(c.root, ".niwa/workspace.toml")) }, 1, 0,
 			func(c *signing) bool { return len(c.listEntry().Sessions) == 0 }},
 	} {
 		t.Run(s.name, func(t *testing.T) {
@@ -186,7 +186,9 @@ func TestNiwaOnSignsAlone(t *testing.T) {
 	t.Run("niwa can't tell whether a session is there", testExistsUnknown)
 	t.Run("a job's folder outlasts its job state", testSlowRemoval)
 	t.Run("an answer that's no listing", testNoListing)
+	t.Run("two workspaces list one session", testTwoAnswers)
 	t.Run("a workspace comes back", testWorkspaceBack)
+	t.Run("a workspace comes before the first look at it", testWorkspaceBeforeLook)
 	t.Run("a named workspace comes back", testNamedWorkspaceBack)
 	t.Run("a workspace that can't be looked at", testHungWorkspace)
 	t.Run("a workspace niwa can't read", testUnreadWorkspaceRuns)
@@ -253,7 +255,8 @@ func (c *signing) held(id string) tasks.Session {
 }
 
 // A stop runs the listing when niwa holds the session's mode, once, though the
-// mark is unknown for a while before it. One of a session with no mode doesn't.
+// mark is unknown for a while before it, as when the record is half written. One
+// of a session with no mode doesn't.
 func testStopSigns(t *testing.T) {
 	c := newSigning(t)
 	c.lists(func(res *tasks.SourceResult) { res.Sessions[0].NiwaMode = "auto" })
@@ -274,6 +277,10 @@ func testStopSigns(t *testing.T) {
 
 	used := c.now()
 	c.lists(func(res *tasks.SourceResult) { res.Sessions[0].Activity = tasks.Activity{Known: true, At: &used} })
+	file(t, filepath.Join(c.HarnessHome, "sessions", "1.json"), `{"pid":`, c.now())
+	c.passes(10 * time.Second)
+	c.wantMark("while its record is half written", "d-a", pagedata.MarkUnknown)
+	c.wantRuns("while its record is half written", 2, 1)
 	c.says(1, "s-a", idleRecord)
 	c.passes(5 * time.Second)
 	if at := c.held("d-a").Activity.At; at == nil || !at.Equal(used) {

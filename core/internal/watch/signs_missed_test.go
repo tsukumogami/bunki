@@ -203,6 +203,61 @@ func testWorkspaceBack(t *testing.T) {
 	c.wantRuns("an hour after it came back", 3, trees)
 }
 
+// A workspace niwa found missing, but which is there by the first look at it with
+// old times on its files, has one listing more. One that niwa goes on calling
+// missing has no others.
+func testWorkspaceBeforeLook(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		found bool // whether niwa finds it when asked again
+		want  []string
+	}{
+		{"found", true, []string{"d-a"}},
+		{"still missing for niwa", false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := workspace(t)
+			c := &signing{marking: newMarking(t, root+":a"), root: root}
+			was := c.niwa.result
+			c.lists(func(res *tasks.SourceResult) { res.Workspaces[0].State, res.Sessions = "root-missing", nil })
+			c.passes(Tick)
+			c.wantRuns("at the start", 1, 0)
+			if tc.found {
+				c.niwa.set(func() { c.niwa.result = was })
+			}
+			c.passes(5 * time.Second)
+			c.wantSessions("5 seconds later", tc.want...)
+			c.passes(time.Hour)
+			c.wantRuns("an hour later", 2, 0)
+		})
+	}
+}
+
+// Two workspaces list one session, and niwa's answers on whether it's there differ
+// while its job state is gone: each answer has its listing once, not at every look.
+func testTwoAnswers(t *testing.T) {
+	one, two := workspace(t), workspace(t)
+	c := &signing{marking: newMarking(t, one+":a", two+":b"), root: one}
+	c.jobs = filepath.Join(c.HarnessHome, "jobs")
+	c.lists(func(res *tasks.SourceResult) {
+		for i := range res.Sessions {
+			s := &res.Sessions[i]
+			s.SessionID, s.ShortID, s.CurrentName = "s-a", "short-a", "a"
+		}
+	})
+	file(t, c.job("a"), `{"name":"a"}`, c.now().Add(-time.Hour))
+	c.passes(5 * time.Second)
+	c.lists(func(res *tasks.SourceResult) { res.Sessions[1].Exists = "unknown" })
+	remove(t, c.job("a"))
+	c.touch(".niwa/sessions")
+	c.passes(10 * time.Second)
+	lists, _ := c.niwa.counts("")
+	c.passes(time.Hour)
+	if after, _ := c.niwa.counts(""); after != lists {
+		t.Errorf("an hour in which nothing changed ran %d listings, want none", after-lists)
+	}
+}
+
 // A workspace named with --workspace-root isn't looked at while it's away, so niwa
 // is asked once a minute until it's back.
 func testNamedWorkspaceBack(t *testing.T) {

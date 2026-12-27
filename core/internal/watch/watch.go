@@ -162,7 +162,7 @@ type Loop struct {
 	marked map[string]string
 
 	// ran are the harness sessions a process had a status record for at the last
-	// look that could read them. doubted are the listed sessions with an
+	// look that could read them. doubted are the listed entries, by id, with an
 	// answer of niwa's that didn't go with their job state at that look, and which
 	// have had a listing for that answer.
 	ran     map[string]bool
