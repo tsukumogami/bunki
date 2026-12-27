@@ -74,6 +74,10 @@ func (l *Loop) tree(root string) *tree {
 		l:      l,
 		read:   func(ctx context.Context) ([]lineage.Entry, string) { return l.readTree(ctx, root) },
 		failed: func(string) []lineage.Entry { return nil },
+		// Nothing else would try a failed read again, but a session handed on
+		// meanwhile doesn't wait for it.
+		retry:      idleGap,
+		signsFirst: true,
 		took: func(cur *run[[]lineage.Entry]) {
 			if cur.reason == "" {
 				t.entries = cur.answer

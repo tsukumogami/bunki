@@ -25,8 +25,11 @@ func workspace(t testing.TB) string {
 	for _, name := range folders {
 		folder(t, filepath.Join(root, name))
 	}
+	old := time.Now().Add(-time.Hour)
+	file(t, filepath.Join(root, workspaceConfig), "", old)
+	age(t, filepath.Dir(filepath.Join(root, workspaceConfig)), old)
 	for _, name := range folders {
-		age(t, filepath.Join(root, name), time.Now().Add(-time.Hour))
+		age(t, filepath.Join(root, name), old)
 	}
 	return root
 }

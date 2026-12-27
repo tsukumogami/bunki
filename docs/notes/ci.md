@@ -16,8 +16,14 @@ all three ran and passed at the final head.
   `LICENSE` is the unmodified Apache-2.0 text, that every YAML file parses, and
   runs actionlint on the workflows. Keep its name, since branch protection may
   require it by name.
-- `ui` runs the page's commands above and uploads `ui/dist` as the `ui-dist`
-  artifact.
+- `page` installs the page's packages, builds the page and uploads `ui/dist` as
+  the `ui-dist` artifact. Every job below that downloads `ui-dist` waits for this
+  one, so a page that doesn't build skips them all.
+- `ui` runs the page's commands above. No job waits for it, so the long jobs
+  don't wait for the page's tests. When one of its checks fails, the run is red
+  and the long jobs still run. A failing page test turns `core` on Linux red
+  too, about a quarter of an hour in: its step that draws the served task list
+  runs all the page's tests, and the steps after that one don't run.
 - `core` downloads `ui-dist` and runs the core's commands above on Linux, and
   `core-macos` runs the same steps on macOS through a YAML alias, so a step is
   written once. The two checks are named `core (ubuntu-latest)` and
