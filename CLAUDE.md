@@ -70,10 +70,9 @@ A prerelease's tag is pushed by hand. `release.yml` holds it to what every
 release passes: the README names that version, every job of `ci.yml` is green on
 the commit, and the hand-run record is current. A tag runs the `release.yml` of
 its own commit, so one on an older commit, or on a branch cut before these checks,
-isn't held to them all: commits up to v0.9.9 check none of the three, and v0.10.0 to
-v0.13.0, with the commits soon after it, only the README. Where they are there, a tag
-on any branch but main is refused, a maintenance branch included, since only
-`ci.yml`'s runs for main count.
+isn't held to them all: commits up to v0.9.9 check none of the three, and those from
+v0.10.0 to v0.14.0 only the README. Where they are there, a tag on any branch but main
+is refused, a maintenance branch included, since only `ci.yml`'s runs for main count.
 
 ## Conventions
 
