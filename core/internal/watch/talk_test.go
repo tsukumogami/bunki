@@ -508,6 +508,7 @@ func TestAConversationThatLeftTheList(t *testing.T) {
 	c.open("d-a")
 	c.run(time.Second)
 	c.niwa.set(func() { c.niwa.result = listed("/ws:b") })
+	c.Sent() // Has the sessions listed again.
 	c.run(70 * time.Second)
 	c.wantSessions("a minute later", "d-b")
 	if !c.talk("d-a").Unlisted {
@@ -1046,6 +1047,7 @@ func TestNothingIsReadWithoutAWindow(t *testing.T) {
 	c.writes("s-a", asked("s-a", "p1", "Tidy up.")+says("s-a", "m1", "All tidy."))
 	c.says(1, "s-a", idleRecord)
 	c.run(5 * time.Second)
+	c.Sent() // Has the sessions listed again.
 	c.run(70 * time.Second)
 	c.wantMark("a minute later", "d-a", pagedata.MarkYourTurn)
 	looked := c.looksAt("s-a")
