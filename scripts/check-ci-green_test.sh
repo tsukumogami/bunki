@@ -2,8 +2,8 @@
 # check-ci-green_test.sh - tests for check-ci-green.sh
 # Runs the check in a scratch repository with a list of its own, then with the
 # list prepare-release.yml really has, against a stand-in gh that answers from
-# files. Last it holds that list to ci.yml's jobs. Nothing here reaches the
-# network.
+# files. Last it holds that list to ci.yml's jobs, with
+# check-release-required-checks.sh. Nothing here reaches the network.
 #
 # Usage: bash scripts/check-ci-green_test.sh (from anywhere)
 # Needs: yq (mikefarah v4); jq, which the stand-in gh runs the check's own
@@ -146,26 +146,41 @@ for name in "${real[@]}"; do
   expect "prepare-release.yml's own list, $name red" 1 "check-ci-green: .* isn't green on $head: failure$"
 done
 
-# listed <ci.yml> <list>: the difference between the workflow's jobs and the
-# list. A job the list leaves out would be green or red with nobody asking, and
-# a line that's no job of ci.yml would refuse every release. It goes by each
-# job's name or id, so a matrix job has to be split into named ones, as ci.yml's
-# are.
+# listed <ci.yml> <list> [<jobs left out>]: what's wrong between the workflow's
+# jobs and the list. A job that's neither listed nor left out with a reason would
+# be green or red with nobody asking, and a line that's no job of ci.yml would
+# refuse every release. check-release-required-checks.sh knows the rule. It's
+# given a folder with ci.yml as the only workflow, since the check here reads no
+# other one's jobs.
+unlisted="$root/.github/workflows/release-unlisted-jobs.txt"
 listed() {
-  diff -U0 --label "jobs of ci.yml" --label "required-checks" <(yq '.jobs | to_entries[] | .value.name // .key' "$1" | sort) \
-    <(yq '.jobs.release.with."required-checks"' "$2" | sed '/^$/d' | sort)
+  local only
+  only=$(mktemp -d "$work/only.XXXXXX")
+  cp "$1" "$only/ci.yml"
+  cp "${3:-$unlisted}" "$only/release-unlisted-jobs.txt"
+  bash "$root/scripts/check-release-required-checks.sh" "$2" "$only" 2>&1
 }
 if found=$(listed "$root/.github/workflows/ci.yml" "$list"); then
-  pass "prepare-release.yml's own list is every job of ci.yml"
+  pass "prepare-release.yml's own list is every job of ci.yml that isn't left out"
 else
   fail "prepare-release.yml's list isn't ci.yml's jobs: $found"
 fi
 yq '.jobs.added = {"runs-on": "ubuntu-latest"}' "$root/.github/workflows/ci.yml" >"$work/ci.yml"
 if listed "$work/ci.yml" "$list" >/dev/null; then fail "planted: a job of ci.yml that isn't listed"
 else pass "planted: a job of ci.yml that isn't listed"; fi
+echo 'added: runs only on pull requests' >"$work/unlisted.txt"
+if found=$(listed "$work/ci.yml" "$list" "$work/unlisted.txt"); then pass "a job of ci.yml left out with a reason"
+else fail "a job of ci.yml left out with a reason: $found"; fi
+yq '.jobs.added.strategy.matrix.os = ["a", "b"]' "$work/ci.yml" >"$work/matrix.yml"
+yq '.jobs.release.with."required-checks" += "added (a)\nadded (b)\n"' "$list" >"$work/list.yml"
+if found=$(listed "$work/matrix.yml" "$work/list.yml"); then pass "a matrix job listed by the names GitHub shows"
+else fail "a matrix job listed by the names GitHub shows: $found"; fi
 yq '.jobs.release.with."required-checks" += "ci.yml: ui\n"' "$list" >"$work/list.yml"
 if listed "$root/.github/workflows/ci.yml" "$work/list.yml" >/dev/null; then fail "planted: a line that's no job of ci.yml"
 else pass "planted: a line that's no job of ci.yml"; fi
+yq '.jobs.release.with."required-checks" += "Release required checks\n"' "$list" >"$work/list.yml"
+if listed "$root/.github/workflows/ci.yml" "$work/list.yml" >/dev/null; then fail "planted: a job of another workflow"
+else pass "planted: a job of another workflow"; fi
 
 (cd "$work/repo" && env -u GITHUB_REPOSITORY bash "$root/scripts/check-ci-green.sh") >/dev/null 2>&1
 got=$?
