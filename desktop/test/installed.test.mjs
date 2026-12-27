@@ -3457,10 +3457,14 @@ test("a busy page keeps its feed through a long conversation, and one that reads
   };
   const connected = () => win.waitForFunction(() => window.bunkiTestSeen.states.at(-1) === "connected", undefined, { timeout: 20_000 });
   await ready();
-  const sessions = async () => JSON.parse(await askCore(win, "GET", "/api/tasks")).tasks ?? [];
+  let answer = "";
+  const sessions = async () => {
+    answer = await askCore(win, "GET", "/api/tasks");
+    return JSON.parse(answer).tasks ?? [];
+  };
   let [listed] = await sessions();
   for (const deadline = Date.now() + 20_000; listed === undefined; [listed] = await sessions()) {
-    assert.ok(Date.now() < deadline, "bunki-core lists no session");
+    assert.ok(Date.now() < deadline, `bunki-core lists no session: ${answer}`);
     await sleep(100);
   }
 

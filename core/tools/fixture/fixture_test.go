@@ -133,6 +133,31 @@ func runFake(t *testing.T, path, dir, stdin, log string, args ...string) (string
 	return string(out), calls[len(calls)-1]
 }
 
+// The app's installed test puts the fake niwa in its toolkit as a link. The
+// answers and the log are beside the file it leads to, on macOS too.
+func TestFakeStartedThroughALink(t *testing.T) {
+	bin, tools := t.TempDir(), t.TempDir()
+	if err := BuildFakeNiwa(filepath.Join(bin, "niwa")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "stdout.txt"), []byte("the listing"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(tools, "niwa")
+	if err := os.Symlink(filepath.Join(bin, "niwa"), link); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(link, "session", "list", "--json").Output(); err != nil || string(out) != "the listing" {
+		t.Errorf("through a link the fake niwa printed %q (%v), want the listing", out, err)
+	}
+	if _, err := os.Stat(filepath.Join(bin, "calls.log")); err != nil {
+		t.Errorf("the call wasn't logged beside the fake niwa: %v", err)
+	}
+	if left, err := os.ReadDir(tools); err != nil || len(left) != 1 {
+		t.Errorf("the link's folder holds %v (%v), want the link alone", left, err)
+	}
+}
+
 // The fake koto answers the auto launch with an answer object of its own,
 // apart from the lease's, and the fake niwa answers a dispatch without
 // --interactive as it answers one with it.

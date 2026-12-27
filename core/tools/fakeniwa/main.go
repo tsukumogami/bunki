@@ -140,6 +140,11 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+	// Started through a link, its files are beside the file the link leads to.
+	// Linux names that one already; macOS names the link.
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		fail(err)
+	}
 	dir := filepath.Dir(exe)
 
 	cwd, err := os.Getwd()
