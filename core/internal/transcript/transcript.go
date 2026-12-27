@@ -146,6 +146,7 @@ func (s Source) ConversationWithCalls(_ context.Context, t tasks.Task, w pagedat
 		doc.Status = pagedata.StatusNothingRecorded
 		return doc, nil
 	}
+	win.tellCalls(real, t.Session.InstancePath)
 	doc.Items = append(doc.Items, win.items...)
 	doc.Start = strconv.FormatInt(win.start, 10)
 	doc.End = strconv.FormatInt(win.end, 10)
@@ -164,6 +165,8 @@ type window struct {
 	start, end         int64
 	startTime, endTime string
 	otherSession       bool
+	// part is set for a window that ends before another.
+	part bool
 }
 
 // readWindow reads window w of the record at path.
@@ -372,6 +375,7 @@ func assemble(path, sessionID string, start, before int64) (window, bool, error)
 	}
 	if before > 0 {
 		end = before
+		win.part = true
 	} else {
 		r.closeTurn()
 	}
@@ -539,6 +543,17 @@ type line struct {
 	// Content is a system line's text; user and assistant lines keep
 	// theirs in Message.
 	Content json.RawMessage `json:"content"`
+
+	// What the harness sets beside a call or its result: where the session was,
+	// how the call ended (resultBlock.ending) and a notice (noticeOf). They're
+	// kept undecoded, so one of an unknown shape doesn't leave the line out.
+	CWD           json.RawMessage `json:"cwd"`
+	DenialKind    json.RawMessage `json:"toolDenialKind"`
+	CallEnded     json.RawMessage `json:"toolCallEnded"`
+	BySendNow     json.RawMessage `json:"interruptedBySendNow"`
+	ByShutdown    json.RawMessage `json:"interruptedByShutdown"`
+	ToolUseResult json.RawMessage `json:"toolUseResult"`
+	Attachment    json.RawMessage `json:"attachment"`
 }
 
 type origin struct {
@@ -636,7 +651,13 @@ func (r *reader) line(raw []byte, at int64) bool {
 			r.turn = turn{prompt: lineID(l, at), events: true}
 		}
 	}
+	if e, found := noticeOf(l); found {
+		e.give(r.calls)
+	}
 	if !ok {
+		if unread(raw, l) {
+			loseOpen(r.calls)
+		}
 		return true
 	}
 	if !r.checked {
@@ -703,7 +724,7 @@ func (r *reader) line(raw []byte, at int64) bool {
 				r.text(bid, timestamp(l.Timestamp), b.Text)
 			}
 		case "tool_use":
-			r.tool(bid, l.Timestamp, b)
+			r.tool(bid, l, b)
 		}
 		// thinking blocks and kinds this reader doesn't know produce nothing.
 	}
@@ -753,6 +774,7 @@ func (r *reader) omit(at int64) bool {
 	r.flushPending()
 	r.turn.omitted = true
 	r.prompted = true
+	loseOpen(r.calls)
 	r.items = append(r.items, pagedata.Item{ID: placeID(at), Kind: pagedata.KindOmitted, Offset: at})
 	return true
 }
@@ -774,7 +796,7 @@ func placeID(at int64) string {
 // tool adds the call block c makes to the open burst, opening one if needed.
 // Text said before it was said mid-turn, so it shows as a message, not as the
 // turn's closing message.
-func (r *reader) tool(id, at string, c block) {
+func (r *reader) tool(id string, l line, c block) {
 	r.turn.events = true
 	r.turn.at = r.at
 	r.turn.omitted = false
@@ -790,8 +812,9 @@ func (r *reader) tool(id, at string, c block) {
 	if !slices.Contains(b.tools, c.Name) {
 		b.tools = append(b.tools, c.Name)
 	}
-	call := newCall(b.id, id, c, at)
+	call := newCall(b.id, id, c, l.Timestamp)
 	call.Offset = r.at
+	call.facts = newFacts(c, l, id)
 	r.calls = append(r.calls, call)
 }
 

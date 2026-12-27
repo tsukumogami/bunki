@@ -295,6 +295,9 @@ func TestConversationSpeed(t *testing.T) {
 		if doc.Status != "ok" || len(doc.Items) != 3*turns || doc.Earlier {
 			t.Fatalf("whole record: status %q with %d items, want ok with %d", doc.Status, len(doc.Items), 3*turns)
 		}
+		if l := doc.Items[len(doc.Items)-2].List; len(l) != 2 || l[1].State != pagedata.CallDone {
+			t.Fatalf("the last turn's calls are %+v", l)
+		}
 	})
 	if latest*4 > whole {
 		t.Fatalf("the latest window took %s, more than a quarter of the whole record's %s", latest, whole)
@@ -609,9 +612,9 @@ func bigRecord(t *testing.T, size int) ([]byte, int) {
 		out = append(out, recordLines(t,
 			personLine(id(1), at, fmt.Sprintf("Request number %d: tidy the next module.", turns)),
 			toolLine(id(2), at, "Read", map[string]any{"file_path": fmt.Sprintf("/ws/inst/module%d.go", turns)}),
-			resultLine(id(3), at, output),
+			ofCall(resultLine(id(3), at, output), "toolu_"+id(2)),
 			toolLine(id(4), at, "Edit", map[string]any{"file_path": fmt.Sprintf("/ws/inst/module%d.go", turns), "old_string": "a", "new_string": "b"}),
-			resultLine(id(5), at, output[:len(output)/4]),
+			ofCall(resultLine(id(5), at, output[:len(output)/4]), "toolu_"+id(4)),
 			textLine(id(6), at, fmt.Sprintf("Module %d is tidy, and its tests still pass.", turns)),
 		)...)
 		turns++

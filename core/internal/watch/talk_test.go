@@ -659,6 +659,78 @@ func TestAnOlderReadDoesntReplaceANewer(t *testing.T) {
 	}
 }
 
+func calls(session, id string) string {
+	return fmt.Sprintf(`{"type":"assistant","uuid":%q,"sessionId":%q,"timestamp":"2026-01-02T03:04:06Z","message":{"content":[{"type":"tool_use","id":%q,"name":"Bash","input":{}}]}}`+"\n", "l-"+id, session, id)
+}
+
+func answers(session, id string) string {
+	return fmt.Sprintf(`{"type":"user","uuid":%q,"sessionId":%q,"timestamp":"2026-01-02T03:04:07Z","message":{"content":[{"type":"tool_result","tool_use_id":%q,"content":"ok"}]}}`+"\n", "r-"+id, session, id)
+}
+
+// callStates are the states of all the calls a conversation's entry lists.
+func callStates(talk store.Talk) string {
+	var out []string
+	for _, it := range talk.Items {
+		for _, c := range it.List {
+			out = append(out, c.State)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// A call that ended isn't at work again when a read from before its end comes
+// back, and an entry someone still holds keeps what it said. Run with -race.
+func TestACallsEndAmongReads(t *testing.T) {
+	c := newTalking(t, "/ws:a")
+	text := asked("s-a", "p1", "Tidy up.") + calls("s-a", "c1") + calls("s-a", "c2")
+	c.writes("s-a", text)
+	c.run(time.Second)
+	c.open("d-a")
+	c.run(time.Second)
+	held := c.talk("d-a")
+	if got := callStates(held); got != "running running" {
+		t.Fatalf("the calls are %q", got)
+	}
+	stop, read := make(chan struct{}), make(chan string)
+	go func() {
+		got := callStates(held)
+		for {
+			select {
+			case <-stop:
+				read <- got
+				return
+			default:
+				got = callStates(held)
+			}
+		}
+	}()
+
+	release := c.holds("talk d-a")
+	text += answers("s-a", "c1")
+	c.writes("s-a", text)
+	c.run(2 * time.Second)
+	c.writes("s-a", text+answers("s-a", "c2"))
+	c.run(80 * time.Second)
+	for _, when := range []string{"after the newer read", "after the older one"} {
+		if got := callStates(c.talk("d-a")); got != "done done" {
+			t.Errorf("%s, the calls are %q, want both done", when, got)
+		}
+		if release != nil {
+			release()
+			release = nil
+		}
+		c.until("the older read", func() bool {
+			c.Loop.mu.Lock()
+			defer c.Loop.mu.Unlock()
+			return c.talks.by["d-a"].out == 0
+		})
+	}
+	close(stop)
+	if got := <-read; got != "running running" {
+		t.Errorf("the entry held from before says %q", got)
+	}
+}
+
 // A closing message read for a stop that ended meanwhile is thrown away.
 func TestAClosingReadForAStopThatEnded(t *testing.T) {
 	for _, how := range []string{"works again", "leaves the list"} {

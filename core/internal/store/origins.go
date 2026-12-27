@@ -65,8 +65,10 @@ var origins = []origin{
 	{"Talk", fromItem, []string{"items"}},
 	{"TalkItem", fromHarness, []string{"at"}},
 	{"Item", fromItem, []string{"id", "kind", "time", "text"}},
-	{"Item", fromHarness, []string{"request", "calls", "tools"}},
+	{"Item", fromHarness, []string{"request", "calls", "tools", "list", "more"}},
 	{"Item", fromBunki, []string{"tool", "outcome", "reason"}},
+	{"CallFact", fromBunki, []string{"id"}},
+	{"CallFact", fromHarness, []string{"kind", "about", "files", "file_count", "state", "at", "ended_at", "size"}},
 	{"Sent", fromBunki, []string{"id", "text", "state", "sentence", "sent_at"}},
 
 	{"Needs", fromKoto, []string{"status", "unread", "family_unread", "needs"}},

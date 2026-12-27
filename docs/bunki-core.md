@@ -135,6 +135,13 @@ reads the last message of each session that's done. No window asks for that yet:
 the page still asks for a conversation itself, and with no window asking, none
 of those records is looked at or read for it.
 
+A conversation, however it's read, the page's own read every 5 seconds included,
+also carries facts about each tool call: what it did in a few words, the file it
+read or changed, whether it's at work or how it ended, when, and the size of its
+result. The page doesn't show them yet. The command itself, what else a call was
+given and what it answered stay in bunki-core, and a file outside the session's
+folder is named without its folder.
+
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
 to that new workspace's `.niwa/workspace.toml`, so sessions can start there

@@ -461,7 +461,8 @@ type ConversationTask struct {
 
 // Item is one entry in a conversation. A prompt carries Time, Text and
 // Request, which is true for the first prompt only. A burst carries Calls and
-// Tools, the tool names in order of first use. A closing message and a
+// Tools, the tool names in order of first use, and List, its latest calls in
+// order, with More, how many came before those. A closing message and a
 // message carry Time and Text. A no_closing item carries only its id and
 // kind. A permission line carries Time, Tool, Text (the card's text, or what
 // a question asked, shortened as a card's is) and Outcome, one of the Outcome constants, with Reason
@@ -480,10 +481,60 @@ type Item struct {
 	Outcome string   `json:"outcome,omitempty"`
 	Reason  string   `json:"reason,omitempty"`
 
+	List []CallFact `json:"list,omitempty"`
+	More int        `json:"more,omitempty"`
+
 	// Offset is where the record line the item is of starts: a burst's first
 	// call, and for a no_closing item the turn's last line that made anything.
 	// A permission line has none. The page isn't told it.
 	Offset int64 `json:"-"`
+}
+
+// The kinds of call.
+const (
+	CallCommand = "command"
+	CallRead    = "read"
+	CallChange  = "change"
+	CallAgent   = "agent"
+	CallOther   = "other"
+)
+
+// CallKinds are the kinds a call may have.
+var CallKinds = []string{CallCommand, CallRead, CallChange, CallAgent, CallOther}
+
+// The states of a call. Background means it was sent there and no notice of its
+// end has come. Denied means a person or a rule refused it, and stopped that it
+// was interrupted. Unknown means the record doesn't say how it ended.
+const (
+	CallRunning    = "running"
+	CallBackground = "background"
+	CallDone       = "done"
+	CallFailed     = "failed"
+	CallDenied     = "denied"
+	CallStopped    = "stopped"
+	CallUnknown    = "unknown"
+)
+
+// CallStates are the states a call may have.
+var CallStates = []string{CallRunning, CallBackground, CallDone, CallFailed, CallDenied, CallStopped, CallUnknown}
+
+// CallFact is what the page is told of one tool call, and all it's told: nothing
+// else of what the call was given or answered leaves bunki-core. ID is a hash of
+// the harness's id. About is at most 200 characters. Files are the files it
+// names, with their paths in the session's folder or, outside it, their names
+// alone; Files and FileCount are absent when they aren't known, as a command's
+// are. Size is the result's, in bytes. EndedAt and Size are absent while the
+// call is at work or when the record doesn't say.
+type CallFact struct {
+	ID        string   `json:"id"`
+	Kind      string   `json:"kind"`
+	About     string   `json:"about"`
+	Files     []string `json:"files,omitempty"`
+	FileCount int      `json:"file_count,omitempty"`
+	State     string   `json:"state"`
+	At        string   `json:"at,omitempty"`
+	EndedAt   string   `json:"ended_at,omitempty"`
+	Size      int64    `json:"size,omitempty"`
 }
 
 // Steps statuses. None means there's nothing to show: no running workflow,
