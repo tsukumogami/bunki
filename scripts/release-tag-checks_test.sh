@@ -653,14 +653,18 @@ same() {
   if [ "$found" = "$4" ]; then pass "planted: $1"
   else fail "planted: $1: found '$found', want '$4'"; fi
 }
-same "a job named by its id like one of ci.yml's" '.jobs.ui = .jobs.release-page' . \
-  "the job ui of release.yml makes a check named ui, as ci.yml does"
-same "a job renamed in ci.yml" . '.jobs.page.name = "release-page"' \
+# The job of ci.yml in each case is planted too. A real one could be left out by
+# release-unlisted-jobs.txt, and the case would then fail with nothing wrong.
+same "a job named by its id like one of ci.yml's" '.jobs.planted = .jobs.release-page' '.jobs.planted = {}' \
+  "the job planted of release.yml makes a check named planted, as ci.yml does"
+same "a job of ci.yml named like one here" . '.jobs.planted.name = "release-page"' \
   "the job release-page of release.yml makes a check named release-page, as ci.yml does"
-same "a job given a name with a runner" '.jobs.core.name = "core (ubuntu-latest)"' . \
-  "the job core of release.yml makes a check named core (ubuntu-latest), as ci.yml does"
-same "a matrix job here" '.jobs.core.strategy.matrix.os = ["windows-latest", "macos-latest"]' . \
-  "the job core of release.yml makes a check named core (macos-latest), as ci.yml does"
+same "a job given a name with a runner" '.jobs.core.name = "planted (ubuntu-latest)"' \
+  '.jobs.planted.name = "planted (ubuntu-latest)"' \
+  "the job core of release.yml makes a check named planted (ubuntu-latest), as ci.yml does"
+same "a matrix job here" '.jobs.planted.strategy.matrix.os = ["windows-latest", "macos-latest"]' \
+  '.jobs.planted-macos.name = "planted (macos-latest)"' \
+  "the job planted of release.yml makes a check named planted (macos-latest), as ci.yml does"
 # shellcheck disable=SC2016 # the workflow expands it, not this script
 {
   same "a matrix job in ci.yml" '.jobs.linux.name = "try 2 on x64"' \
@@ -673,8 +677,8 @@ same "a job that calls a workflow" . '.jobs.audit = {"uses": "./.github/workflow
   "the check names of the job audit of ci.yml can't be known, so nothing shows the two files share none"
 same "a job that calls a workflow, left out" . '.jobs.audit = {"uses": "./.github/workflows/audit.yml"}' \
   "" "audit: its own workflow runs on every push"
-same "another job left out hides nothing" . '.jobs.page.name = "release-page"' \
-  "the job release-page of release.yml makes a check named release-page, as ci.yml does" "ui: only on pull requests"
+same "another job left out hides nothing" . '.jobs.planted.name = "release-page" | .jobs.other = {}' \
+  "the job release-page of release.yml makes a check named release-page, as ci.yml does" "other: only on pull requests"
 
 [ "$real" -eq 0 ] || echo "release-tag-checks_test: planted cases left out until the workflows themselves pass"
 if [ "$failures" -eq 0 ]; then
