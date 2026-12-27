@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -335,6 +336,78 @@ func TestSendModes(t *testing.T) {
 
 	if status, body := do(t, "POST", s.base+"api/tasks/"+id+"/messages", `{"text":"kingfisher","mode":"later"}`, auth); status != 400 {
 		t.Fatalf("another mode = %d %s, want 400", status, body)
+	}
+}
+
+// A session whose agent keeps no status records is Unknown for good. A message held
+// for it, whether niwa was busy or bunki had it from before, is the list's to show as
+// waiting from the first moment: bunki never tries it by itself, however old it is.
+// Taken out and sent, it's held again when niwa is busy still, and goes when it isn't.
+func TestHeldForASessionWithNoStatus(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	listing := filepath.Join(l.NiwaDir, "stdout.txt")
+	doc, err := os.ReadFile(listing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := strings.ReplaceAll(string(doc), `"agent":"claude"`, `"agent":"another"`)
+	if other == string(doc) {
+		t.Fatal("the listing names no agent to change")
+	}
+	if err := os.WriteFile(listing, []byte(other), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	answerRetask(t, l, fixture.RetaskBusy, 1)
+	s, _ := startIn(t, l, l.NiwaDir, filepath.Join(t.TempDir(), "data"))
+	cred := s.exchange(t)
+	id := s.taskID(t, cred)
+	auth := map[string]string{"Origin": s.origin, guard.CredentialHeader: cred}
+	stays := func(what string, long time.Duration) {
+		t.Helper()
+		n := len(retasks(t, l))
+		for end := time.Now().Add(long); ; time.Sleep(50 * time.Millisecond) {
+			list := s.list(t, cred)
+			if len(list.Tasks) != 1 || list.Tasks[0].Mark != pagedata.MarkUnknown || !list.Tasks[0].CanMessage {
+				t.Fatalf("%s, the session is listed as %+v", what, list.Tasks)
+			}
+			if h := list.Tasks[0].Held; h == nil || h.State != pagedata.HeldWaiting || h.Text != "heron" {
+				t.Fatalf("%s, the held message is %+v, want it waiting", what, h)
+			}
+			if time.Now().After(end) {
+				break
+			}
+		}
+		if got := len(retasks(t, l)); got != n {
+			t.Fatalf("%s, bunki tried the message %d times by itself", what, got-n)
+		}
+	}
+	take := func() {
+		t.Helper()
+		if status, body := do(t, "DELETE", s.base+"api/tasks/"+id+"/held", "", auth); status != 200 {
+			t.Fatalf("withdraw = %d %s", status, body)
+		}
+	}
+	if got := s.message(t, cred, id, "heron", "now"); got["result"] != "held" {
+		t.Fatalf("a busy send answered %v, want held", got)
+	}
+	stays("after a busy answer", 12*time.Second)
+	take()
+	if got := s.message(t, cred, id, "heron", "hold"); got["result"] != "held" {
+		t.Fatalf("a hold answered %v", got)
+	}
+	stays("once held by choice", time.Second)
+	take()
+	if got := s.message(t, cred, id, "heron", "now"); got["result"] != "held" {
+		t.Fatalf("a second busy send answered %v, want held", got)
+	}
+	stays("held a second time", time.Second)
+	take()
+	answerRetask(t, l, fixture.RetaskDelivered, 0)
+	if got := s.message(t, cred, id, "heron", "now"); got["result"] != "delivered" {
+		t.Fatalf("the last send answered %v, want delivered", got)
 	}
 }
 

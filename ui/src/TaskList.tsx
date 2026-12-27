@@ -3,7 +3,7 @@ import { withdrawHeld, type Fetch } from "./api";
 import { Band } from "./Band";
 import { age, type Rail } from "./lineage";
 import { Mark } from "./Mark";
-import { WITHDRAW_FAILED } from "./MessageBox";
+import { HELD_UNKNOWN, WITHDRAW_FAILED } from "./MessageBox";
 import type { RailView, RailViewStore } from "./railView";
 import { FlatList, SessionTree } from "./SessionTree";
 import type { HeldTask, TaskEntry, TaskList as TaskListDoc } from "./types";
@@ -318,7 +318,7 @@ export function HeldElsewhere({
       <span className="task-name">{item.name}</span>
       {(h.state === "waiting" || h.state === "sending") && (
         <div className="held">
-          <p className="label">{h.state === "sending" ? "Sending now" : "Waiting to be sent when the turn ends"}</p>
+          <p className="label">{h.state === "sending" ? "Sending now" : HELD_UNKNOWN}</p>
           <p className="text">{h.text}</p>
           {h.state === "waiting" && control("Withdraw")}
         </div>

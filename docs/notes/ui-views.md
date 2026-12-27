@@ -438,6 +438,15 @@ While the mark is `unknown` and the connection isn't lost, a waiting message say
 that bunki can't tell what the session is doing (`HELD_UNKNOWN`), and Send anyway
 takes it out and sends it at once, ahead of what's typed in the box, which stays.
 When that send fails, both texts are in the box.
+From the press on it counts as a send of the box's own (`sending` in the draft),
+so neither Send nor Send anyway works until it's answered, also in a box opened
+again.
+A session whose agent keeps no status records is `unknown` for good, so while the
+mark is `unknown` nothing promises that bunki sends the message: the notice after a
+send that was held (`HELD_BUSY`, `HELD_CHOSEN`) goes by the mark as it is now and has
+a second form for that, and the strip says only that the message waits while there's
+no Send anyway. The rail's row for a session that isn't listed says `HELD_UNKNOWN`
+too.
 The box knows a delivered or handed-back message it has dealt with by that id
 too (`heldKey`), since one that other text joined keeps its time.
 `ui/test/held.test.tsx` covers it with a fake that keeps messages by id.
