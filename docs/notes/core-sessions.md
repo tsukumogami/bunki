@@ -172,7 +172,11 @@ there joins it under a new id, so taking the first out by its id finds nothing
 instead of taking text its reader never saw. A send cut off as bunki-core stops
 is handed back whatever its length, after what's handed back already and after
 a waiting message or text added to a delivery in flight, which it takes with
-it. That delivery's own text comes after both if it's returned as well: kept
+it. A stop cuts off every send at once, and each write of the file is synced to
+disk, so the sends to one session queue up and one write keeps all that wait
+(`handBack` in `core/internal/api/sent.go`, `held.HandBackAll`): with a write each,
+some would still be unwritten when the 3 seconds a stop has are over. That
+delivery's own text comes after both if it's returned as well: kept
 with the delivery, the send's text would go out a second time once the delivery
 succeeded. A message held as bunki-core stops joins the one handed back too,
 unless one is waiting or being sent, which it then joins, or the two would pass
@@ -365,6 +369,43 @@ two in every case the route's tests read.
   looks. When the record had no turn-end line, it's looked at once a second and
   read again when it moved. The message is the last turn's own; a turn that ended
   without one has none.
+
+## Sent messages
+
+A message sent with an `id` (32 hexadecimal digits, lower case) is kept in the
+session's `talk` entry, in `sent`, from before niwa is asked until the record
+holds it (`core/internal/watch/sent.go`, `core/internal/api/sent.go`). One without
+an id is answered the same and isn't kept.
+
+- What's shown changes in one commit. The one that puts the record's item in, with
+  the message's id in `TalkItem.sent`, takes the message out. `MoveHeld` and
+  `TakeHeld` put what's held and what's sent in one commit too: they hold
+  `gathering`, so no look that read the held messages earlier can undo it.
+  `talk.entry` makes every value of a `talk` entry; commit nothing else there.
+- A prompt is a message when its text is the same, as the record's reader gives it,
+  and it was written since the send began. The oldest message gets the earliest
+  prompt, and a prompt is one message at most. When it's found before niwa
+  answered, the item stands for the message, and the message is back when niwa
+  says it refused it.
+- The harness can rewrite a text. The only message niwa took and a prompt after it
+  that no message matches are taken for one after 5 seconds, unless another
+  message is on its way, since the prompt may be that one.
+- A session no window has open is looked at once a second while niwa has a message
+  the record doesn't hold, or may have, for an hour at most. Its entry has the
+  status `reading` and the messages alone. Nothing is looked at with no message
+  under way.
+- A message niwa took goes after an hour. A refused one and one bunki can't tell
+  about (`refusal.Unsure` included) stay until `DELETE
+  /api/tasks/{id}/sent/{message}`, which answers 409 for the other two. A message
+  bunki turns away before asking niwa isn't kept, and its id can be sent again.
+- A second request with an id waits for the first's answer and gets it, for an hour
+  after the message is no longer kept. That goes for a message to hold too.
+- A session's messages on their way or taken are 50 at most, and the text of all
+  that's kept 1 MiB. niwa may take a held message when that's full: the oldest one
+  niwa took goes for it.
+- A message, held ones included, has a stopped session's wait read again once.
+- The messages are in memory only. A send cut off by a stop is a held message
+  after the next start.
 
 ## How often niwa lists sessions
 

@@ -78,6 +78,18 @@ longer knows the session, or its harness entry, instance or conversation
 record is gone), the page stops offering to send to it until niwa lists it
 under another session id, as after a resume in a terminal, or bunki restarts.
 
+A page can also send a message under an id it made. bunki-core then shows the
+message in the session's conversation right away: on its way, taken by niwa,
+refused, or sent without bunki being able to tell whether it arrived. It goes
+once the conversation record holds it, so it's there once. One you held is shown
+the same way from when niwa takes it. bunki-core looks for a message in the
+record, also of a session no window has open, for an hour, and then lets go of
+one niwa took. A refused one, and one bunki can't tell about, stay until you take
+them out or bunki stops. Sending the same id again within that hour sends
+nothing and gets the first answer. bunki keeps up to 50 messages per session on
+their way or taken, and 1 MiB of text in all, and refuses one more without asking
+niwa. bunki's own page sends no ids yet, so it shows none of this.
+
 If the page loses its connection to bunki, it says "Lost connection to
 bunki.", shows every session as Unknown, and starts or sends nothing until
 bunki answers again.
@@ -126,8 +138,8 @@ is let go about 6 to 9 seconds after that, or a little sooner with a page open.
 bunki-core can also ask koto about a stopped session only when something says the
 answer may have changed: koto wrote one of its files on it, the session or one it
 waits for did something, a time it waits for came, a window came to show its
-workspace, you opened it with an answer over a minute old, or bunki's own mark that
-you're there ran out. A question
+workspace, you opened it with an answer over a minute old, bunki's own mark that
+you're there ran out, or you sent it a message. A question
 koto couldn't answer is asked again after 5, 10, 30 and 60 seconds, then every 5
 minutes until koto answers. For koto's files it looks at when they were last
 written, and opens none of them. While a window shows a workspace it also asks koto
@@ -138,6 +150,8 @@ bunki-core can also follow the conversations that are open in a window. It then
 looks at each one's record four times a second and reads it when it changed, and
 reads the last message of each session that's done. It follows 32 conversations
 at most, over all windows; one opened beyond those is read once another is closed.
+Without a window, it looks once a second at the record of a session that was sent a
+message under an id, until the record holds it.
 
 A page asks for both by opening a feed, one answer that goes on for as long as the
 page is open and tells it of each change. bunki-core stops following what a window
