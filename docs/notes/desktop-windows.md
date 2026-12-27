@@ -51,7 +51,9 @@ loads another it stays where it is, and that place is kept for both. So a
 window saved under a symbolic link to its workspace, which bunki-core sends on
 to the folder's address, opens at the link's place and has it kept for the
 folder. With no window open under the link, its place isn't found when the
-workspace is picked in a chooser. A
+workspace is picked in a chooser. `default` stays the link until the next pick,
+since a load isn't one, so a start with no window to bring back opens on the
+link, at the link's older place, and that becomes the folder's. A
 minimized or full-screen window doesn't say whether it's maximized underneath,
 so the kept value stands. On macOS `getNormalBounds` gives the box a window
 opened with once the person has zoomed it or made it full screen, so `NormalBox`

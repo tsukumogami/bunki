@@ -176,7 +176,9 @@ moves a moment after the pick, and a double click on the workspace opens nothing
 on one workspace, the first one's place is the one that comes back. A place that's no longer on a
 display comes back on one that is. Where the system doesn't tell an app its window's place, as
 under Wayland, only the size comes back. A window saved under a symbolic link to its workspace
-opens at its place too, and the place is the folder's from then on.
+opens at its place too, and comes back where it was left if it's open when bunki quits. If it was
+closed before that, New window or the next start may not have its last place, until the workspace
+has been picked once.
 
 - test: `desktop/test/installed.test.mjs` "windows come back at their own size and place, on the screen, and maximized when they were" 05a0b9513475
 - test: `desktop/test/windows.test.mjs` "a workspace's place outlives its window, and a chooser's becomes that of the workspace picked in it" 4ab79ce431da
