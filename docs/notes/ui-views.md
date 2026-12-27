@@ -465,8 +465,13 @@ A reply bunki-core refuses as `ended` leaves the card usable while the question
 shows: one reading of the session without its wait is enough for that refusal,
 and the watch loop's next look, about a second later, can make the same question
 answerable again without the page being told.
+After a 202 (`not_known`) the card is as after a reply that went, but says that
+bunki can't tell yet. Once the conversation has the question's line, whose id is
+`request-` and the question's, the card says that the reply went, or that nothing was
+sent and why, with the typed words back. A reply dropped that late brings its card back
+even under a newer question.
 While a question the page can answer shows, the message box says to answer it in
 the card below, as it does for a permission card, and while the session is
 Waiting also that "Decline and send" turns it down. A session bunki runs itself has no terminal, so what the card says
 of a question the page can answer promises none.
-`ui/test/question.test.tsx` covers the card.
+`ui/test/question.test.tsx` and `ui/test/questionnotknown.test.tsx` cover the card.

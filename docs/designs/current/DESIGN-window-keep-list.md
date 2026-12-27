@@ -96,8 +96,10 @@ program resolves. The check reads Go, TypeScript and JavaScript source, `ci.yml`
 text is the id, a sentence or two, and proof lines in a fixed form.
 `core/tools/windowlist` parses it and the tests it names. It runs as a step of `snapshot`,
 which `prepare-release.yml` already requires, which runs on drafts, and which waits for no
-other job. `core`, where the listed Go tests run, waits for `ui`: anything that skipped `ui`
-would skip the tests and, had the check run there too, the check with them.
+other job. `core`, where the listed Go tests run, waits for `page`, which builds the page:
+anything that skipped `page` would skip the tests and, had the check run there too, the check
+with them. (When this was decided the `ui` job built the page and `core` waited for that one;
+[the CI notes](../../notes/ci.md) describe today's jobs.)
 
 This differs from the first idea of a shell script under `scripts/`. Finding where one
 test starts and ends needs a parser for Go, which the standard library has, and careful
@@ -386,7 +388,7 @@ No match, and more than one, are both errors.
 for it, on the step or as a default, since a shell can be a command that drops the failure. A
 pull request that takes the step out doesn't run the check at all, so the check's own tests,
 which run in `core`, read the same `ci.yml` and fail there. A change that takes
-the step out and also skips the `core` job, itself or through the `ui` job it waits for, goes
+the step out and also skips the `core` job, itself or through the `page` job it waits for, goes
 unnoticed on that pull request, and the list's page says so.
 
 `ci.yml` is read as text: a job is the block from its two-space key to the next. An

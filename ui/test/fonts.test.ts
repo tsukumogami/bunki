@@ -262,7 +262,7 @@ pageCharacters(needed);
 coreCharacters(needed);
 // The scan finds the wordmark's two characters in the page's source. Only
 // the wordmark shows them, and it's drawn in the display face alone, so they
-// aren't asked of the other two families; the display files are still held
+// aren't asked of the code face; the display files are still held
 // to them below.
 const scannedWordmark = WORDMARK.filter((c) => needed.delete(c));
 
@@ -271,7 +271,7 @@ function only(problems: string[], expected: RegExp[]): void {
   expected.forEach((re, i) => assert.match(problems[i] ?? "", re));
 }
 
-test("the build writes the seven font files, and the stylesheet names them by path", () => {
+test("the build writes the four font files, and the stylesheet names them by path", () => {
   assert.deepEqual(
     files.map((f) => f.name),
     [
@@ -279,51 +279,19 @@ test("the build writes the seven font files, and the stylesheet names them by pa
       "m-plus-1-code-500.woff2",
       "shippori-mincho-b1-600.woff2",
       "shippori-mincho-b1-700.woff2",
-      "zen-kaku-gothic-new-400.woff2",
-      "zen-kaku-gothic-new-500.woff2",
-      "zen-kaku-gothic-new-700.woff2",
     ],
   );
   const sheets = readdirSync(assets).filter((name) => name.endsWith(".css"));
   assert.equal(sheets.length, 1);
   const css = readFileSync(join(assets, sheets[0] ?? ""), "utf8");
   const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map((m) => m[1] ?? "");
-  // The interface face's fallback faces (fonts.css) name code files again,
-  // so a file can be named more than once; the files named are still seven.
-  assert.equal(new Set(urls).size, 7, `the stylesheet names ${new Set(urls).size} files, not 7`);
+  assert.equal(urls.length, 4, `the stylesheet names ${urls.length} files, not 4`);
   const names = new Set(readdirSync(assets));
   for (const url of urls) {
     assert.match(url, /^\.\/[a-z0-9-]+-[A-Z0-9]{8}\.woff2$/, `the stylesheet loads ${url.slice(0, 40)}, which isn't a font file beside it`);
     assert.ok(names.has(url.slice(2)), `the stylesheet names ${url}, which the build didn't write`);
   }
   assert.ok(!css.includes("data:"), "the stylesheet holds a data: address");
-});
-
-// The interface face draws these as marks with no width, so a backtick sat
-// on the next letter (bunki#67); fonts.css draws them from the code face.
-const ZERO_WIDTH_IN_UI = [0x60, 0xa8, 0xb4, 0xb8];
-
-test("the interface face takes the backtick and the three accents from a code file that draws them, at every weight", () => {
-  const source = readFileSync("src/fonts.css", "utf8");
-  const faces = [...source.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1] ?? "");
-  const value = (face: string, property: string) => new RegExp(`${property}:\\s*([^;]+);`).exec(face)?.[1]?.trim();
-  const fallbacks = faces.filter((face) => value(face, "font-family") === '"Zen Kaku Gothic New"' && value(face, "unicode-range") !== undefined);
-  const weights = fallbacks.map((face) => value(face, "font-weight")).sort();
-  assert.deepEqual(weights, ["400", "500", "700"], "one fallback face for each weight of the interface face");
-  for (const face of fallbacks) {
-    assert.equal(value(face, "unicode-range"), "U+0060, U+00A8, U+00B4, U+00B8");
-    const file = /url\("\.\/fonts\/([^"]+)"\)/.exec(value(face, "src") ?? "")?.[1] ?? "";
-    assert.match(file, /^m-plus-1-code-\d+\.woff2$/, `the fallback at ${value(face, "font-weight")} loads ${file}`);
-    const has = woff2Characters(readFileSync(join(FONTS, file)));
-    for (const c of ZERO_WIDTH_IN_UI) {
-      assert.ok(has.has(c), `${file} doesn't draw U+${c.toString(16).toUpperCase().padStart(4, "0")}`);
-    }
-  }
-  // Each fallback comes after the faces it stands in front of: among faces
-  // that cover the same character, the browser tries the last one first.
-  const lastPlain = faces.map((face) => value(face, "font-family") === '"Zen Kaku Gothic New"' && value(face, "unicode-range") === undefined).lastIndexOf(true);
-  const firstFallback = faces.findIndex((face) => fallbacks.includes(face));
-  assert.ok(firstFallback > lastPlain, "the fallback faces come after the interface face's own");
 });
 
 test("the words the page and bunki-core show are found", () => {
@@ -345,9 +313,9 @@ test("font files over the cap are reported", () => {
 });
 
 test("a file whose SHA-256 differs from the README's is reported", () => {
-  const changed = readme.replace("- SHA-256: 9a39", "- SHA-256: 0a39");
+  const changed = readme.replace("- SHA-256: 1857", "- SHA-256: 0857");
   assert.notEqual(changed, readme);
-  only(fontProblems(changed, files, licences, needed), [/^zen-kaku-gothic-new-400\.woff2: its SHA-256 is 9a39[0-9a-f]+ and the README records 0a39/]);
+  only(fontProblems(changed, files, licences, needed), [/^m-plus-1-code-400\.woff2: its SHA-256 is 1857[0-9a-f]+ and the README records 0857/]);
 });
 
 test("a family without its licence file is reported", () => {
@@ -367,17 +335,17 @@ test("a README entry without one of its lines is reported", () => {
     // The first entry's line for this field, whatever its value.
     const changed = readme.replace(new RegExp(`^- ${field}: .*\\n`, "m"), "");
     assert.notEqual(changed, readme);
-    only(fontProblems(changed, files, licences, needed), [new RegExp(`^zen-kaku-gothic-new-400\\.woff2: the README entry lacks its ${field} line$`)]);
+    only(fontProblems(changed, files, licences, needed), [new RegExp(`^m-plus-1-code-400\\.woff2: the README entry lacks its ${field} line$`)]);
   }
   const noList = readme.replace(/^- Characters: .*\n/m, "");
-  only(fontProblems(noList, files, licences, needed), [/^zen-kaku-gothic-new-400\.woff2: the README entry lacks its Characters line$/]);
+  only(fontProblems(noList, files, licences, needed), [/^m-plus-1-code-400\.woff2: the README entry lacks its Characters line$/]);
 });
 
 test("a built file with no README entry, and an entry with no file, are reported", () => {
-  const renamed = readme.replace("### zen-kaku-gothic-new-400.woff2", "### zen-kaku-gothic-new-300.woff2");
+  const renamed = readme.replace("### m-plus-1-code-400.woff2", "### m-plus-1-code-300.woff2");
   only(fontProblems(renamed, files, licences, needed), [
-    /^zen-kaku-gothic-new-300\.woff2 has an entry in the README and isn't built into the page$/,
-    /^zen-kaku-gothic-new-400\.woff2 is built into the page and has no entry in the README$/,
+    /^m-plus-1-code-300\.woff2 has an entry in the README and isn't built into the page$/,
+    /^m-plus-1-code-400\.woff2 is built into the page and has no entry in the README$/,
   ]);
 });
 
@@ -385,7 +353,7 @@ test("a character the page shows that a file doesn't draw is reported, naming bo
   const more = new Map(needed);
   more.set(0x2192, "src/Example.tsx");
   const problems = fontProblems(readme, files, licences, more);
-  assert.equal(problems.length, 7);
+  assert.equal(problems.length, 4);
   assert.equal(problems[0], "m-plus-1-code-400.woff2 lacks U+2192 (→), which src/Example.tsx shows");
 });
 
@@ -413,10 +381,10 @@ test("a character a file holds outside its README list is reported, naming both"
   const shorter = readme.replace("U+2022, U+2026\n", "U+2022\n");
   assert.notEqual(shorter, readme);
   only(fontProblems(shorter, files, licences, needed), [
-    /^zen-kaku-gothic-new-400\.woff2 holds U\+2026 \(…\), which its Characters line in the README doesn't list$/,
+    /^m-plus-1-code-400\.woff2 holds U\+2026 \(…\), which its Characters line in the README doesn't list$/,
   ]);
   const longer = readme.replace("U+2022, U+2026\n", "U+2022, U+2026, U+2192\n");
   only(fontProblems(longer, files, licences, needed), [
-    /^zen-kaku-gothic-new-400\.woff2 lacks U\+2192 \(→\), which its Characters line in the README lists$/,
+    /^m-plus-1-code-400\.woff2 lacks U\+2192 \(→\), which its Characters line in the README lists$/,
   ]);
 });

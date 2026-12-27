@@ -53,7 +53,7 @@ func TestHostedQuestionEndings(t *testing.T) {
 	t.Parallel()
 	answer := func(picks ...Pick) func(*testing.T, *stage) {
 		return func(t *testing.T, s *stage) {
-			if got := s.h.AnswerQuestion("d1", s.question(t).ID, picks); got != "" {
+			if got := s.h.AnswerQuestion(t.Context(), "d1", s.question(t).ID, picks); got != "" {
 				t.Errorf("the click gave %q", got)
 			}
 		}
@@ -76,7 +76,7 @@ func TestHostedQuestionEndings(t *testing.T) {
 		{"one of two", "questions", answer(Pick{Question: 1, Options: []int{1}}),
 			map[string]string{whichChecks: "Unit"}, "answered", "", "user_temporary", ""},
 		{"closed", "question", func(t *testing.T, s *stage) {
-			if got := s.h.ApplyAnswer("d1", s.question(t).ID, false, ""); got != "" {
+			if got := s.h.ApplyAnswer(t.Context(), "d1", s.question(t).ID, false, ""); got != "" {
 				t.Errorf("the click gave %q", got)
 			}
 		}, nil, "dismissed", "", "user_reject", DismissMessage},
@@ -181,28 +181,28 @@ func TestHostedQuestionBesideCard(t *testing.T) {
 	if question == nil || card == nil || question.ID == card.ID || card.Tool != "Bash" || h.Changes() != 2 {
 		t.Fatalf("the question is %+v and the card %+v", question, card)
 	}
-	if got := h.ApplyAnswer("d1", question.ID, true, ""); got != AnswerNotChosen {
+	if got := h.ApplyAnswer(t.Context(), "d1", question.ID, true, ""); got != AnswerNotChosen {
 		t.Errorf("allowing a question gave %q", got)
 	}
-	if got := h.AnswerQuestion("d1", card.ID, []Pick{{Options: []int{0}}}); got != AnswerNotChosen {
+	if got := h.AnswerQuestion(t.Context(), "d1", card.ID, []Pick{{Options: []int{0}}}); got != AnswerNotChosen {
 		t.Errorf("answering a permission request gave %q", got)
 	}
-	if got := h.AnswerQuestion("d1", question.ID, nil); got != AnswerNotChosen {
+	if got := h.AnswerQuestion(t.Context(), "d1", question.ID, nil); got != AnswerNotChosen {
 		t.Errorf("answering with nothing gave %q", got)
 	}
 	if len(openIDs(h, "d1")) != 2 || len(h.Lines("d1")) != 0 || h.Changes() != 2 {
 		t.Fatal("a click that answered nothing ended one")
 	}
-	if got := h.AnswerQuestion("d1", question.ID, []Pick{{Options: []int{0}}}); got != "" {
+	if got := h.AnswerQuestion(t.Context(), "d1", question.ID, []Pick{{Options: []int{0}}}); got != "" {
 		t.Errorf("the answer gave %q", got)
 	}
 	if a := q.get(t); !a.Allow || !a.ByPerson || a.Input != nil || !reflect.DeepEqual(a.Answers, map[string]string{"One?": "a"}) {
 		t.Errorf("answered %+v", a)
 	}
-	if got := h.AnswerQuestion("d1", question.ID, []Pick{{Options: []int{1}}}); got != AnswerEnded {
+	if got := h.AnswerQuestion(t.Context(), "d1", question.ID, []Pick{{Options: []int{1}}}); got != AnswerEnded {
 		t.Errorf("a second answer gave %q", got)
 	}
-	if got := h.ApplyAnswer("d1", card.ID, true, ""); got != "" {
+	if got := h.ApplyAnswer(t.Context(), "d1", card.ID, true, ""); got != "" {
 		t.Errorf("the allow gave %q", got)
 	}
 	if a := c.get(t); !a.Allow || a.Answers != nil {
@@ -214,13 +214,13 @@ func TestHostedQuestionBesideCard(t *testing.T) {
 	late := askQuestion(t, h, answer, twoQuestions)
 	id := h.Question("d1").ID
 	clock.advance(AnswerWait)
-	if got := h.AnswerQuestion("d1", id, []Pick{{Options: []int{0}}}); got != AnswerEnded {
+	if got := h.AnswerQuestion(t.Context(), "d1", id, []Pick{{Options: []int{0}}}); got != AnswerEnded {
 		t.Errorf("an answer after the limit gave %q", got)
 	}
 	if a := late.get(t); a.Allow || a.ByPerson || a.Answers != nil {
 		t.Errorf("answered %+v", a)
 	}
-	if got := h.AnswerQuestion("nobody", id, nil); got != AnswerEnded {
+	if got := h.AnswerQuestion(t.Context(), "nobody", id, nil); got != AnswerEnded {
 		t.Errorf("an answer for no session gave %q", got)
 	}
 }
@@ -242,7 +242,7 @@ func TestQuestionShown(t *testing.T) {
 	if got.ID == "" || !reflect.DeepEqual(got, want) {
 		t.Errorf("the page gets %+v, want %+v", got, want)
 	}
-	h.AnswerQuestion("d1", got.ID, []Pick{{Options: []int{0}}})
+	h.AnswerQuestion(t.Context(), "d1", got.ID, []Pick{{Options: []int{0}}})
 	if got := a.get(t).Answers; !reflect.DeepEqual(got, map[string]string{"Which\u202e?": "a\u00a0b"}) {
 		t.Errorf("answered %q", got)
 	}

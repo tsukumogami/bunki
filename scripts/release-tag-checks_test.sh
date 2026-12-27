@@ -596,11 +596,13 @@ unmoved "no look before publishing" \
 # A release asks for ci.yml's jobs by name and takes the newest check of that name
 # on the commit, whichever workflow made it. A job here with the same name, skipped
 # when a tag is refused, would then stop the next release of that commit.
-# same_names <release.yml> <ci.yml>: one line for each check name both have, as
-# GitHub shows it, a matrix job once for each combination ("core (ubuntu-latest)").
-# A job whose names can't be known from the file is named too.
+# same_names <release.yml> <ci.yml> <jobs left out>: one line for each check name
+# both have, as GitHub shows it, a matrix job once for each combination ("core
+# (ubuntu-latest)"). A job whose names can't be known from the file is named too.
+# The jobs of ci.yml that release-unlisted-jobs.txt leaves out aren't compared: no
+# release asks for them, so a skipped check of the same name stops none.
 same_names() {
-  jq -rn --slurpfile release <(yq -o=json '.' "$1") --slurpfile ci <(yq -o=json '.' "$2") '
+  jq -rn --rawfile left_out "$3" --slurpfile release <(yq -o=json '.' "$1") --slurpfile ci <(yq -o=json '.' "$2") '
     def combinations_of($matrix):
       if $matrix == null then [null]
       elif ($matrix | type) != "object" or ($matrix | has("include") or has("exclude"))
@@ -618,7 +620,8 @@ same_names() {
             else "\($name) (\([$values[] | tostring] | join(", ")))" end]
         end;
     def jobs: [.jobs | to_entries[] | {id: .key, names: names}];
-    ($release[0] | jobs) as $ours | ($ci[0] | jobs) as $theirs
+    [$left_out | split("\n")[] | capture("^\\s*(?<id>[A-Za-z0-9_-]+):\\s") | .id] as $unasked
+    | ($release[0] | jobs) as $ours | ($ci[0] | jobs | map(select(.id | IN($unasked[]) | not))) as $theirs
     | ({"release.yml": $ours, "ci.yml": $theirs} | to_entries[] | .key as $file | .value[]
        | select(.names == [] or any(.names[]; contains("${{")))
        | "the check names of the job \(.id) of \($file) can'"'"'t be known, so nothing shows the two files share none"),
@@ -627,31 +630,41 @@ same_names() {
 }
 
 ci="$root/.github/workflows/ci.yml"
-if found=$(same_names "$workflow" "$ci") && [ -z "$found" ]; then
+unlisted="$work/unlisted-now.txt"
+: >"$unlisted"
+if [ -e "$root/.github/workflows/release-unlisted-jobs.txt" ]; then
+  cat "$root/.github/workflows/release-unlisted-jobs.txt" >"$unlisted"
+fi
+if found=$(same_names "$workflow" "$ci" "$unlisted") && [ -z "$found" ]; then
   pass "no check of release.yml has the name of one of ci.yml's"
 else
   while read -r line; do fail "$line"; done <<<"$found"
 fi
 real=$failures
 
-# same <label> <yq edit of release.yml> <yq edit of ci.yml> <what same_names has to say>
+# same <label> <yq edit of release.yml> <yq edit of ci.yml> <what same_names has to say> [<line leaving one more job out>]
 same() {
   local found
   [ "$real" -eq 0 ] || return 0
   yq "$2" "$workflow" >"$work/planted.yml"
   yq "$3" "$ci" >"$work/planted-ci.yml"
-  found=$(same_names "$work/planted.yml" "$work/planted-ci.yml")
+  { cat "$unlisted"; printf '\n%s\n' "${5:-}"; } >"$work/planted-unlisted.txt"
+  found=$(same_names "$work/planted.yml" "$work/planted-ci.yml" "$work/planted-unlisted.txt")
   if [ "$found" = "$4" ]; then pass "planted: $1"
   else fail "planted: $1: found '$found', want '$4'"; fi
 }
-same "a job named by its id like one of ci.yml's" '.jobs.ui = .jobs.release-page' . \
-  "the job ui of release.yml makes a check named ui, as ci.yml does"
-same "a job renamed in ci.yml" . '.jobs.page.name = "release-page"' \
+# The job of ci.yml in each case is planted too. A real one could be left out by
+# release-unlisted-jobs.txt, and the case would then fail with nothing wrong.
+same "a job named by its id like one of ci.yml's" '.jobs.planted = .jobs.release-page' '.jobs.planted = {}' \
+  "the job planted of release.yml makes a check named planted, as ci.yml does"
+same "a job of ci.yml named like one here" . '.jobs.planted.name = "release-page"' \
   "the job release-page of release.yml makes a check named release-page, as ci.yml does"
-same "a job given a name with a runner" '.jobs.core.name = "core (ubuntu-latest)"' . \
-  "the job core of release.yml makes a check named core (ubuntu-latest), as ci.yml does"
-same "a matrix job here" '.jobs.core.strategy.matrix.os = ["windows-latest", "macos-latest"]' . \
-  "the job core of release.yml makes a check named core (macos-latest), as ci.yml does"
+same "a job given a name with a runner" '.jobs.core.name = "planted (ubuntu-latest)"' \
+  '.jobs.planted.name = "planted (ubuntu-latest)"' \
+  "the job core of release.yml makes a check named planted (ubuntu-latest), as ci.yml does"
+same "a matrix job here" '.jobs.planted.strategy.matrix.os = ["windows-latest", "macos-latest"]' \
+  '.jobs.planted-macos.name = "planted (macos-latest)"' \
+  "the job planted of release.yml makes a check named planted (macos-latest), as ci.yml does"
 # shellcheck disable=SC2016 # the workflow expands it, not this script
 {
   same "a matrix job in ci.yml" '.jobs.linux.name = "try 2 on x64"' \
@@ -662,6 +675,10 @@ same "a matrix job here" '.jobs.core.strategy.matrix.os = ["windows-latest", "ma
 }
 same "a job that calls a workflow" . '.jobs.audit = {"uses": "./.github/workflows/audit.yml"}' \
   "the check names of the job audit of ci.yml can't be known, so nothing shows the two files share none"
+same "a job that calls a workflow, left out" . '.jobs.audit = {"uses": "./.github/workflows/audit.yml"}' \
+  "" "audit: its own workflow runs on every push"
+same "another job left out hides nothing" . '.jobs.planted.name = "release-page" | .jobs.other = {}' \
+  "the job release-page of release.yml makes a check named release-page, as ci.yml does" "other: only on pull requests"
 
 [ "$real" -eq 0 ] || echo "release-tag-checks_test: planted cases left out until the workflows themselves pass"
 if [ "$failures" -eq 0 ]; then
