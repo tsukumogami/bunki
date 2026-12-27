@@ -35,7 +35,7 @@ name: Release
 # commit, for every tag: the README covers the version, every job of ci.yml is
 # green, and the hand-run record is current. Every other job waits on it, so a
 # tag it refuses builds and publishes nothing. A tag runs the release.yml of
-# its own commit: one on a commit older than these checks doesn't meet them.
+# its own commit: one on a commit without these checks doesn't meet them.
 on:
   push:
     tags:
@@ -94,16 +94,16 @@ jobs:
           }
 
       # A normal release's tag sits on the commit prepare-release.yml checked,
-      # so it passes these two again, unless the record ran out or Claude Code
-      # had a new minor version in between. scripts/release-tag-checks_test.sh
-      # holds the steps of this job, and that nothing else runs when one
-      # refuses.
+      # so it passes these two again, unless it was cut from a branch other than
+      # main, or the record ran out or Claude Code had a new minor version in
+      # between. scripts/release-tag-checks_test.sh holds the steps of this job,
+      # and that nothing else runs when one refuses.
       - name: CI is green on this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/check-ci-green.sh || {
-            echo "::error::nothing was built or published. If ci.yml is still running on this commit for its push to main, re-run this job once every job there is green. If the commit needs a change, or is on another branch, where no run counts, delete this tag and push it on a commit of main that is green"
+            echo "::error::nothing was built or published. If ci.yml is still running on this commit for its push to main, or a job there failed by chance, wait for it or re-run its failed jobs, then re-run this job once every job there is green. If the commit needs a change, or is on another branch, where no run counts, delete this tag and push it on a commit of main that is green"
             exit 1
           }
 

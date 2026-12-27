@@ -172,7 +172,8 @@ faults() {
          (select(.permissions != {actions: "read", contents: "read"})
           | "the version job may do more or less than read runs and code"),
          (.steps[0] | select((.uses // "" | startswith("actions/checkout@") | not) or (.with // {} | has("ref") or has("repository")))
-          | "the version job doesn'"'"'t start from the tagged commit")),
+          | "the version job doesn'"'"'t start from the tagged commit"),
+         (.steps[1:][] | select(has("uses")) | "a later step of the version job runs an action, which this can'"'"'t follow")),
       (select(.permissions != {}) | "a job with no permissions of its own gets some"),
       ($jobs | keys[] | select(. != "version")
        | (select(reaches(.) | not) | "\(.) doesn'"'"'t wait for the version job"),
@@ -209,6 +210,8 @@ planted "a version job that can't read runs" 'del(.jobs.version.permissions.acti
   "the version job may do more or less than read runs and code"
 planted "a version job on main" '.jobs.version.steps[0].with.ref = "main"' \
   "the version job doesn't start from the tagged commit"
+planted "a second checkout" '.jobs.version.steps |= [.[0], .[0] * {"with": {"ref": "main"}}] + .[1:]' \
+  "a later step of the version job runs an action, which this can't follow"
 planted "a version job with no checkout" 'del(.jobs.version.steps[0])' \
   "the version job doesn't start from the tagged commit"
 planted "permissions for every job" 'del(.permissions)' "a job with no permissions of its own gets some"

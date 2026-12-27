@@ -119,8 +119,8 @@ Its `version` job, which every other job waits on, checks the tag's form and
 then checks the tagged commit itself, for every tag:
 `scripts/check-readme-version.sh`, `scripts/check-ci-green.sh` and
 `scripts/check-window-record.sh`. A tag one of them refuses builds nothing and
-publishes nothing, and the step says what to do next. Whether a later version is
-already out is something only `prepare-release.yml` asks.
+publishes nothing, and the step says what to do next. Whether a release was
+already cut from a later commit is something only `prepare-release.yml` asks.
 
 `check-ci-green.sh` takes the job names from `prepare-release.yml`'s
 `required-checks`, so there's one list, and their results from `ci.yml`'s own
@@ -133,9 +133,10 @@ because it was still running passes when the job is re-run after it.
 `scripts/release-tag-checks_test.sh` runs the `version` job's steps with
 stand-ins for the checks, and fails when another job could run after one refused.
 
-A tag runs the `release.yml` of its own commit, so a tag on a commit older than
-these checks still skips the last two. A tag on any branch but main is refused, a
-maintenance branch included, since only `ci.yml`'s runs for main count.
+A tag runs the `release.yml` of its own commit, so a tag on an older commit, or
+on a branch cut before these checks, still skips the last two. Where they are
+there, a tag on any branch but main is refused, a maintenance branch included,
+since only `ci.yml`'s runs for main count.
 
 Its `linux` and `macos` jobs build, check and
 install-test the deb, the Linux tarball and the two macOS zips, and build
