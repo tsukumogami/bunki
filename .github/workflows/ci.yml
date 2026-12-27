@@ -249,8 +249,10 @@ jobs:
         if: runner.os == 'Linux'
         run: go run "golang.org/x/vuln/cmd/govulncheck@v1.1.4" ./...
 
+      # The limit is for each package. core/cmd/bunki-core alone takes over 8
+      # minutes with the race detector, close to Go's own limit of 10.
       - name: Unit tests
-        run: go test -race ./...
+        run: go test -race -timeout 20m ./...
 
       - name: Schemas match the Go types
         run: go run ./core/tools/schemagen -check
