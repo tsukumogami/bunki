@@ -544,6 +544,7 @@ It takes the types of the feed's lines from step 15's `store.ts`.
 **Goal**: The session list, lineage, needs, waits, raisers, modes, "Waiting on you", the home view, notifications and the connection line read the store together. They stop asking on timers. The step starts from `ui/src/cardPlace.tsx` as it is on `main` then: bunki#304, which measures again when fonts finish loading, and what's left of bunki#299, a resize and the home view's own scrolling among it, are still changing it.
 
 **Acceptance Criteria**:
+- [ ] bunki#444 is settled before this step starts: a window that's slow but still reads keeps its feed, or its reader never leaves the connection standing, tried with a window on Linux and on macOS. This is the first step whose page reads the feed.
 - [ ] A stop changes its row's mark and wait line in one redraw, and no other row's words or place. The need joins "Waiting on you" in one further change, with the list's scroll position where it was.
 - [ ] With niwa's listing hanging, failing or answering something unreadable, the list says it's out of date within 11 seconds of the listing's start, in words that name the list and niwa; the rows stay; "Lost connection to bunki." never shows; and the list is current within 5 seconds of niwa's answer with no click.
 - [ ] While a listing fails, or couldn't read a session's workspace, the messages held for its sessions stay with them. Before the first answer they don't stand under a heading that says their sessions are no longer listed. One whose session is missing from a list that was read still does (bunki#375).
@@ -871,6 +872,7 @@ The longest line is 1, 5, 6, 7, 8, 11, 12, 16, 17, 18, 20, 21.
 
 | Issue | Step |
 |-------|------|
+| bunki#444, a slow window can lose its feed after 5 seconds though it still reads | Its own pull request settles it, before 16 has the page read the feed. |
 | bunki#66, a conversation answered 404 is asked for forever | 17 settles it. |
 | bunki#103, the home view reads every waiting session's conversation | 16 settles it. |
 | bunki#69, on macOS the list stays on niwa's timeout after the system's prompt is allowed | 5 brings the 5-second retry and 16 the words. The issue stays open until someone tries it by hand on a Mac with the workspace folder on a removable volume, since why the old retries kept failing isn't known. |
