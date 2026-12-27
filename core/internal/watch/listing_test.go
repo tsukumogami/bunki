@@ -957,8 +957,12 @@ func TestNamedLinkOutOfReach(t *testing.T) {
 			t.Errorf("an act on a session known before finds it %v, want listed", found)
 		}
 	}
-	leads(root)
+	// niwa reads the workspace by another spelling, so a session it no longer
+	// lists there is gone.
 	c.niwa.set(func() { c.niwa.result = listed(root+":a", "/other:c") })
+	c.List(context.Background())
+	c.wantSessions("with niwa's own reading of the workspace", "d-a")
+	leads(root)
 	c.List(context.Background())
 	c.wantSessions("with the link followed again", "d-a")
 	if stale := c.listEntry().StaleWorkspaces; len(stale) != 0 {

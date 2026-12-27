@@ -240,9 +240,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// A window may have been saved under another spelling of its workspace's
 	// folder than bunki goes by, and only this list tells which workspace that
 	// is, so niwa is asked for it before the page is offered (api.index).
-	named := make(chan struct{})
+	named, asking := make(chan struct{}), niwa.Folders.Read()
 	go func() {
 		defer close(named)
+		defer asking.End()
 		_, _ = niwa.Workspaces(ctx)
 	}()
 	defer func() {

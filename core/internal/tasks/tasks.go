@@ -6,6 +6,8 @@ package tasks
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -170,28 +172,35 @@ type Roots struct {
 	// Problems name each root that isn't usable.
 	Problems []Problem
 
-	// unusable are the absolute named roots that aren't usable. Resolved is
-	// empty for one whose symlinks can't be followed.
+	// unusable are the absolute named roots that aren't usable.
 	unusable []Root
 }
 
 // ResolveRoots checks each named root through fsread: it must be absolute,
 // exist and hold a .niwa directory. f resolves symlinks, and a root named twice
-// is kept once. Each root that fails becomes a problem naming it. One that
-// can't be resolved now, where f knows the folder it led to, still counts as
-// that folder: its workspace is unread, not a mistake.
+// is kept once. Each root that fails becomes a problem naming it. One that may
+// be there though it can't be resolved now, where f knows the folder it led to,
+// still counts as that folder: its workspace is unread, not a mistake. One that
+// isn't there is a mistake, whatever it led to before.
 func ResolveRoots(named []string, f *spelling.Settler) Roots {
 	rs := Roots{Named: len(named) > 0}
 	at := map[string]int{}
+	var paths []string
+	for _, n := range named {
+		if filepath.IsAbs(n) {
+			paths = append(paths, filepath.Clean(n))
+		}
+	}
+	settled := f.All(paths)
 	for _, n := range named {
 		if !filepath.IsAbs(n) {
 			rs.Problems = append(rs.Problems, Problem{Subject: n, Error: "this workspace root isn't an absolute path", Workspace: true})
 			continue
 		}
-		p := filepath.Clean(n)
-		got := f.One(p)
+		p, got := filepath.Clean(n), settled[0]
+		settled = settled[1:]
 		resolved, err := got.Folder, got.Err
-		if err != nil && got.Known {
+		if err != nil && got.Known && !errors.Is(err, fs.ErrNotExist) {
 			if _, ok := at[resolved]; !ok {
 				at[resolved] = len(rs.Usable)
 				rs.Usable = append(rs.Usable, Root{Path: p, Resolved: resolved, Unread: "this workspace root is unreadable: " + err.Error()})
@@ -200,7 +209,7 @@ func ResolveRoots(named []string, f *spelling.Settler) Roots {
 		}
 		if err != nil {
 			rs.Problems = append(rs.Problems, Problem{Subject: p, Error: "this workspace root is unreadable: " + err.Error(), Workspace: true})
-			rs.unusable = append(rs.unusable, Root{Path: p})
+			rs.unusable = append(rs.unusable, Root{Path: p, Resolved: resolved})
 			continue
 		}
 		info, err := fsread.Stat(filepath.Join(resolved, ".niwa"))
@@ -244,7 +253,9 @@ func (rs Roots) Counting(workspaces []Workspace) Roots {
 			out.unusable = append(out.unusable, r)
 			continue
 		}
-		out.Usable = append(out.Usable, r)
+		if !out.Includes(r.Resolved) {
+			out.Usable = append(out.Usable, r)
+		}
 		out.Problems = slices.DeleteFunc(out.Problems, func(p Problem) bool { return p.Subject == r.Path })
 	}
 	return out

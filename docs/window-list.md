@@ -357,7 +357,7 @@ followed for a while, the sessions it knew stay in the list, marked out of date.
 
 - test: `ui/test/unread.test.tsx` "a window on a workspace in ${state} says so, ${first ? "from the first list" : "after a good list"}, and is right again without a restart" 70db24e3cec2
 - test: `ui/test/unread.test.tsx` "an open session keeps its conversation and unsent text while its workspace is in ${state}" 0815743edd8b
-- test: `core/internal/watch/listing_test.go` "TestNamedLinkOutOfReach" ec3a4afbbb07
+- test: `core/internal/watch/listing_test.go` "TestNamedLinkOutOfReach" 129651fad806
 
 ## What waits on the person
 

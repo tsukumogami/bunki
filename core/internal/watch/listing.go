@@ -287,9 +287,15 @@ func (l *Loop) withUnread(got Listing) (tasks.SourceResult, map[string]bool) {
 			note(w.Root, "niwa couldn't read this workspace: "+w.State)
 		}
 	}
+	// Where bunki can't follow a named root but niwa read its workspace all the
+	// same, niwa's answer says which sessions are there.
+	read := map[string]bool{}
 	for _, r := range got.Roots.Usable {
 		if r.Unread != "" {
 			note(r.Resolved, r.Unread)
+			read[r.Resolved] = slices.ContainsFunc(result.Workspaces, func(w tasks.Workspace) bool {
+				return w.Root == r.Resolved && !w.Unread()
+			})
 		}
 	}
 	k.unread = unread
@@ -301,7 +307,7 @@ func (l *Loop) withUnread(got Listing) (tasks.SourceResult, map[string]bool) {
 		listed[s.ID()] = true
 	}
 	for _, s := range k.result.Sessions {
-		if _, ok := unread[s.WorkspaceRoot]; (ok || got.unread(s.WorkspaceRoot)) && !listed[s.ID()] {
+		if _, ok := unread[s.WorkspaceRoot]; (ok || got.unread(s.WorkspaceRoot)) && !read[s.WorkspaceRoot] && !listed[s.ID()] {
 			result.Sessions = append(result.Sessions, s)
 			kept[s.ID()] = true
 		}

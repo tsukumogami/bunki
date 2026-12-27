@@ -527,4 +527,19 @@ func TestResolveRootsGoesOnByWhereALinkLed(t *testing.T) {
 	if rs = ResolveRoots([]string{link}, spelling.New()); rs.Includes(folder) || len(rs.Problems) != 1 {
 		t.Errorf("a link never followed gives %+v, want only a problem", rs)
 	}
+
+	// A folder that's gone isn't one that can't be read, unless niwa says so.
+	if err := os.Chmod(above, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(folder, folder+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	rs = ResolveRoots([]string{link}, f)
+	if rs.Includes(folder) || len(rs.Problems) != 1 || rs.Problems[0].Subject != link {
+		t.Errorf("with the folder gone the roots are %+v, want only a problem naming the link", rs)
+	}
+	if rs = rs.Counting([]Workspace{{Root: folder, State: WorkspaceMidRefresh}}); !rs.Includes(folder) || len(rs.Problems) != 0 {
+		t.Errorf("with the folder set aside in a refresh the roots are %+v, want it among them", rs)
+	}
 }

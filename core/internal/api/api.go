@@ -649,11 +649,15 @@ func (s *Server) SetFolders(f *spelling.Settler) {
 // sent on to the same address with that spelling. The start code, after the
 // address's #, never reaches bunki-core, and the browser carries it along.
 // Anyone may ask for the page, so the path in the address is only compared with
-// what niwa lists: no file is looked at for it, and it leads nowhere else.
+// what niwa lists: no file is looked at for it, and it leads nowhere else. A
+// niwa that's slow to give its first list holds the page up for spelling.Wait
+// and no longer.
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if root, ok := niwarun.CleanRoot(q.Get("workspace")); ok && s.folders != nil {
-		if folder, ok := s.folders.Workspace(r.Context(), root); ok && folder != root {
+		ctx, cancel := context.WithTimeout(r.Context(), spelling.Wait)
+		defer cancel()
+		if folder, ok := s.folders.Workspace(ctx, root); ok && folder != root {
 			q.Set("workspace", folder)
 			// Where a link leads can change, so the browser asks again.
 			w.Header().Set("Cache-Control", "no-store")

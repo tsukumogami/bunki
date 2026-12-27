@@ -87,13 +87,45 @@ func TestWindowSavedUnderALinkIsSentToTheFolder(t *testing.T) {
 	if q := to.Query(); q.Get("workspace") != s.l.Workspace || q.Get("other") != "a b&c" || len(q) != 2 {
 		t.Errorf("it's sent to %q, want the folder %s and the rest as it was", q, s.l.Workspace)
 	}
+	unlisted := filepath.Join(s.l.Root, "unlisted")
+	if err := os.Symlink(s.l.Workspace, unlisted); err != nil {
+		t.Fatal(err)
+	}
 	for what, address := range map[string]string{
-		"the page there":             to.String(),
-		"no workspace":               s.base,
-		"a folder niwa doesn't list": s.base + "?workspace=" + url.QueryEscape(s.l.Root),
+		"the page there":           to.String(),
+		"no workspace":             s.base,
+		"a link niwa doesn't list": s.base + "?workspace=" + url.QueryEscape(unlisted),
 	} {
 		if resp, _ := fetch(t, "GET", address, nil); resp.StatusCode != http.StatusOK || resp.Request.URL.String() != address {
 			t.Errorf("%s is answered %d at %s, want the page where it was asked for", what, resp.StatusCode, resp.Request.URL)
 		}
+	}
+}
+
+// bunki-core started on a link keeps the workspace's session once the link can't
+// be followed any more.
+func TestNamedLinkBreaksWhileBunkiRuns(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(l.Root, "link")
+	if err := os.Symlink(l.Workspace, link); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := startIn(t, l, l.NiwaDir, filepath.Join(t.TempDir(), "data"), "--workspace-root", link)
+	cred := s.exchange(t)
+	if list := s.list(t, cred); len(list.Tasks) != 1 {
+		t.Fatalf("with the link followed bunki lists %+v, want one session", list.Tasks)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	// A link to itself can't be followed.
+	if err := os.Symlink(link, link); err != nil {
+		t.Fatal(err)
+	}
+	if list := s.list(t, cred); len(list.Tasks) != 1 || list.Tasks[0].WorkspaceRoot != l.Workspace {
+		t.Errorf("with the link out of reach bunki lists %+v, want the session still, in %s", list.Tasks, l.Workspace)
 	}
 }

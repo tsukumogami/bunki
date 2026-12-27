@@ -193,7 +193,8 @@ answers 307 to `/` with the resolved folder in its place, every other parameter 
 list, never from the address, and the address sent is on this server whatever
 the parameter holds. It has no fragment, so the browser keeps the one the window
 came with, which holds the start code. The route needs no credential, so all it
-tells is where a link the asker already named leads.
+tells is that niwa lists a workspace by a link the asker already named, and where
+that link leads. Before niwa's first list the page waits for it, 2 seconds at most.
 
 ## API requests
 

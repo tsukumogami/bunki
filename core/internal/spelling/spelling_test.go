@@ -63,15 +63,19 @@ func TestALinkThatCantBeFollowed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := filepath.Join(t.TempDir(), "other")
-	if err := os.Symlink(above, other); err != nil {
-		t.Fatal(err)
+	dir := t.TempDir()
+	other, never := filepath.Join(dir, "other"), filepath.Join(dir, "never")
+	for _, l := range []string{other, never} {
+		if err := os.Symlink(above, l); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s := New()
 	s.One(link)
 	s.One(filepath.Join(other, "link"))
 	shut(t, above)
-	for _, path := range []string{link, filepath.Join(other, "link"), filepath.Join(resolvedAbove, "link")} {
+	// The last wasn't given before the link broke.
+	for _, path := range []string{link, filepath.Join(other, "link"), filepath.Join(resolvedAbove, "link"), filepath.Join(never, "link")} {
 		got := s.One(path)
 		if got.Folder != folder || !got.Known || got.Err == nil {
 			t.Errorf("%s settles on %+v, want %s, known, with an error", path, got, folder)
@@ -88,7 +92,7 @@ func TestALinkThatCantBeFollowed(t *testing.T) {
 // none sent before it can come after it.
 func TestADiskThatHangs(t *testing.T) {
 	s := New()
-	s.wait = 20 * time.Millisecond
+	s.wait = time.Minute
 	sent := make(chan chan string, 10)
 	s.resolve = func(string) (string, error) {
 		answer := make(chan string)
@@ -99,6 +103,7 @@ func TestADiskThatHangs(t *testing.T) {
 	go func() { first <- s.One("/link") }()
 	(<-sent) <- "/old"
 	<-first
+	s.wait = 20 * time.Millisecond
 
 	for range 3 {
 		if got := s.One("/link"); got != (Settled{Folder: "/old", Known: true, Err: ErrNoAnswer}) {

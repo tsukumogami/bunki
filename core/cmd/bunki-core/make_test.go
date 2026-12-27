@@ -930,13 +930,14 @@ func callCount(t *testing.T, l fixture.Layout) int {
 }
 
 // waitStartReads waits until niwa has begun the last of the reads bunki-core
-// makes by itself as it starts: a listing and, once that has named the fixture's
-// one workspace, its lineage. After them bunki-core runs niwa only when asked or on
+// makes by itself as it starts: the list of workspaces, a listing and, once that
+// has named the fixture's one workspace, its lineage. After them bunki-core runs niwa only when asked or on
 // a sign that something changed, so a test can count runs from here.
 func waitStartReads(t *testing.T, l fixture.Layout) {
 	t.Helper()
 	waitFor(t, "the reads at start", time.Now(), 20*time.Second, func() bool {
-		return len(lineageCalls(t, l)) > 0
+		log, err := os.ReadFile(l.CallsLog())
+		return err == nil && strings.Contains(string(log), `"workspace","list"`) && len(lineageCalls(t, l)) > 0
 	})
 }
 

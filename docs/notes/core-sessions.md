@@ -300,7 +300,8 @@ count drawn is the one those reads leave.
 niwa names a workspace's folder in two ways: `workspace list` gives it as it was
 registered, with any symbolic link in it, and `sessions` gives it with links
 resolved. The page compares folders as plain text, so bunki-core names every
-workspace by its resolved folder, and nothing else reaches the page. The page has
+workspace by its resolved folder before it reaches the page. Only the problem of a
+root that never resolved still names it as it was given. The page has
 no rule for this and shouldn't get one.
 
 `core/internal/spelling` does it. One `Settler` is made in `main.go` and shared by
@@ -317,15 +318,21 @@ too.
 - `Settler` remembers where each spelling led. When a link can't be followed for a
   while, the workspace keeps its folder: a `--workspace-root` like that is
   still named, its sessions stay, and it's in the list's out-of-date ones, as a
-  workspace niwa can't read is.
+  workspace niwa can't read is. When niwa read the workspace all the same, its
+  list says which sessions are there. A root that's gone, rather than out of reach, is
+  a problem and its sessions go, as before.
 - Nothing is remembered over a restart. When bunki-core starts while the link can't
   be followed, it doesn't know the folder, so it lists no session under that
-  `--workspace-root` and reports the root as a problem. The window says the
-  workspace can't be read, not that nothing is there.
+  `--workspace-root` and reports the root, as it was given, as a problem. A window saved
+  under the link says that the workspace can't be read. One saved under the folder says
+  that niwa no longer lists its workspace, until the link can be followed again.
 - A window saved under another spelling is sent on: `GET /` with such a `workspace`
   answers 307 to the same address with the folder in its place
   (`core-guards.md`). bunki-core reads niwa's workspace list once at its start for
-  this, since a window's address is loaded before anything asks for that list.
+  this, since a window's address is loaded before anything asks for that list. The
+  page waits 2 seconds at most for it. When niwa is slower or gives no list, the window
+  stays on its old spelling and says that niwa doesn't list its workspace, until it's
+  loaded again or the workspace is picked again.
 - The app's record keeps the last pick (`default`) under the old spelling until the
   next pick, and is sent on each time.
 - niwa runs in the resolved folder for a start, and in it for `lineage`. It finds

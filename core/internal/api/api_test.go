@@ -20,6 +20,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
@@ -862,5 +863,22 @@ func TestSendToAGoneSessionIsRefused(t *testing.T) {
 				t.Fatalf("answer %s, retask calls %q; want one delivered retask", rec.Body.String(), m.calls)
 			}
 		})
+	}
+}
+
+// A niwa that doesn't give its list of workspaces holds a window's page up for
+// spelling.Wait and no longer.
+func TestThePageDoesntWaitForASlowNiwa(t *testing.T) {
+	srv := testServer(nil, &source{}, &conversations{}, nil)
+	folders := spelling.New()
+	srv.SetFolders(folders)
+	defer folders.Read().End()
+	began := time.Now()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/?workspace=%2Fws", nil)
+	req.Host = addr
+	srv.Handler().ServeHTTP(rec, req)
+	if took := time.Since(began); rec.Code != http.StatusOK || took > spelling.Wait+5*time.Second {
+		t.Errorf("the page is answered %d after %s, want it there soon after %s", rec.Code, took, spelling.Wait)
 	}
 }
