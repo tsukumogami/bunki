@@ -511,9 +511,27 @@ expect "the listed job and one with another name pass" 0 - "$d"
 d=$(fixture besidedecimal 'Tests\nlint\nUnit (1.1)\nUnit (1.10)')
 printf '%s\n' "$always_push" "  a: {name: Unit (1.1), $steps}" "  x: {name: Unit, strategy: {matrix: {part: [1.10]}}, $steps}" >"$d/ci.yml"
 expect "a job of ci.yml whose decimal value could be written as another entry's is refused" 1 "^may-share: 'Unit \\(1.1\\)' could be a check name of job 'x' of ci.yml" "$d"
-d=$(fixture oncetold 'Tests\nlint\nUnit (a)')
-printf '%s\n' "$always_push" "  a: {name: Unit (a), $steps}" "  x: {name: \"Unit \${{ github.ref_name }}\", $steps}" >"$d/ci.yml"
-expect "a job of ci.yml that can't be known is refused once, for that" 1 "^unknowable: job 'x' of ci.yml " "$d"
+# A job of ci.yml that can't be known and could be an entry is told both things at
+# once: that it can't be held to the list, and to take another name.
+# both_told <label> <job x of ci.yml> <the same job, renamed as told>
+both_told() {
+  local d out
+  n=$((n + 1))
+  d=$(fixture "bothtold$n" 'Tests\nlint\nUnit (a)')
+  printf '%s\n' "$always_push" "  a: {name: Unit (a), $steps}" "  x: {$2}" >"$d/ci.yml"
+  out=$(bash "$check" "$d/prepare-release.yml" "$d" 2>&1)
+  if [ "$(printf '%s\n' "$out" | grep -c "^unknowable: job 'x' of ci.yml .*leave it out")" -eq 1 ] \
+    && [ "$(printf '%s\n' "$out" | grep -c "^may-share: 'Unit (a)' could be a check name of job 'x' of ci.yml")" -eq 1 ]; then
+    pass "$1 is told both"
+  else
+    fail "$1 isn't told both: $out"
+  fi
+  printf '%s\n' "$always_push" "  a: {name: Unit (a), $steps}" "  x: {$3}" >"$d/ci.yml"
+  echo 'x: runs on pull requests only' >"$d/release-unlisted-jobs.txt"
+  expect "$1 passes once both are done" 0 - "$d"
+}
+both_told "a call of ci.yml named as an entry" "name: Unit (a), $called" "name: Shared, $called"
+both_told "a job of ci.yml whose name could be an entry" "name: \"Unit \${{ github.ref_name }}\", $steps" "name: \"Build \${{ github.ref_name }}\", $steps"
 d=$(fixture leftcall 'Tests\nlint')
 printf '%s\n' "$always_push" "  x: {name: Tests, $called}" >"$d/ci.yml"
 echo 'x: runs on pull requests only' >"$d/release-unlisted-jobs.txt"

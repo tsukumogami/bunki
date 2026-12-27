@@ -361,7 +361,7 @@ if [ -e "$unlisted" ]; then
   done <"$unlisted"
 fi
 
-told="" # the jobs of ci.yml whose refusal below says all there is to do, one id per line
+filtered="" # the jobs of ci.yml refused below for its path filter, one id per line
 while IFS=$'\t' read -r id kind name; do
   [ -n "$id" ] || continue
   if grep -qxF -- "$id" <<<"$left_out"; then
@@ -376,7 +376,7 @@ while IFS=$'\t' read -r id kind name; do
       in_list "$name" && continue
       if [ "$ci_always" != 1 ] && printf '%s\n' "${lines[@]}" | grep -xF -- "$name" >/dev/null; then
         echo "not-every-push: '$name' (job '$id' of ci.yml) is in the list, but ci.yml doesn't run on every push to main, so a release commit can lack it; let ci.yml run on every push to main again"
-        told+="$id"$'\n'
+        filtered+="$id"$'\n'
         fail=1
         continue
       fi
@@ -384,11 +384,9 @@ while IFS=$'\t' read -r id kind name; do
       ;;
     calls)
       echo "unknowable: job '$id' of ci.yml calls a reusable workflow, whose jobs name its checks, so it can't be held to the list; leave it out with a line '$id: <reason>' in $unlisted"
-      told+="$id"$'\n'
       ;;
     *)
       echo "unknowable: job '$id' of ci.yml has a check name that can't be worked out, so it can't be held to the list; give it names that can be known, or leave it out with a line '$id: <reason>' in $unlisted"
-      told+="$id"$'\n'
       ;;
   esac
   fail=1
@@ -407,9 +405,10 @@ for path in "$dir"/*.yml "$dir"/*.yaml; do
   while IFS=$'\t' read -r kind id l; do
     if [ "$wf" = ci.yml ]; then
       # No note on a job of ci.yml: it's in the list, or left out with a reason.
-      # A second line on a job already told what to do could say the opposite.
+      # A job refused for ci.yml's path filter keeps its name, so it isn't told to
+      # change it. One refused as unknowable is, since leaving it out isn't enough.
       case $kind in note-*) continue ;; esac
-      if grep -qxF -- "$id" <<<"$told"; then continue; fi
+      if grep -qxF -- "$id" <<<"$filtered"; then continue; fi
     fi
     case $kind in
       '') continue ;;
