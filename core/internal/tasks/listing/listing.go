@@ -188,6 +188,15 @@ func (doc *sessionList) settle(f *spelling.Settler) {
 	for _, root := range named {
 		*root = roots[*root]
 	}
+	// A folder niwa read under one spelling lacks nothing for having another it
+	// couldn't follow.
+	read := map[string]bool{}
+	for _, w := range doc.Workspaces {
+		read[w.Root] = read[w.Root] || w.State == tasks.WorkspaceOK
+	}
+	doc.Workspaces = slices.DeleteFunc(doc.Workspaces, func(w workspace) bool {
+		return read[w.Root] && w.State != tasks.WorkspaceOK
+	})
 }
 
 func fromListing(doc sessionList, f *spelling.Settler) tasks.SourceResult {

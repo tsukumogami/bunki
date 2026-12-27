@@ -315,13 +315,21 @@ too.
 - A look at the disk can hang, as when macOS asks about a removable volume. A
   caller waits 2 seconds at most (`spelling.Wait`) for all its paths together, then gets
   the folder remembered. A path has one look at a time, so a hung disk holds one
-  goroutine and an older answer can't replace a newer one.
+  goroutine and an older answer can't replace a newer one. The readings of niwa's
+  workspace list are numbered for the same reason: the one at the start can end after
+  a later one.
 - `Settler` remembers where each spelling led. When a link can't be followed for a
   while, the workspace keeps its folder: a `--workspace-root` like that is
   still named, its sessions stay, and it's in the list's out-of-date ones, as a
   workspace niwa can't read is. When niwa read the workspace all the same, its
   list says which sessions are there. A root that's gone, rather than out of reach, is
-  a problem and its sessions go, as before.
+  a problem and its sessions go, as before. A link whose target isn't there, as on a
+  volume that was ejected, counts as gone.
+- While a link can't be followed, niwa names the workspace by the path as far as it
+  could resolve it, which may be a spelling bunki was never given. `Settler` resolves each
+  remembered link just as far and goes by the folder of the one that matches.
+- A workspace registered both as its folder and through a link is one workspace. When
+  niwa read it under one of the two, the session list drops the row it couldn't read.
 - Nothing is remembered over a restart. When bunki-core starts while the link can't
   be followed, it doesn't know the folder, so it lists no session under that
   `--workspace-root` and reports the root, as it was given, as a problem. A window saved
@@ -331,10 +339,13 @@ too.
   answers 307 to the same address with the folder in its place
   (`core-guards.md`). bunki-core reads niwa's workspace list once at its start for
   this, since a window's address is loaded before anything asks for that list. The
-  page waits 5 seconds at most for it (`firstListWait` in `api.go`). When niwa is slower, or
+  page waits 5 seconds at most for it (`firstListWait` in `api.go`), in every window with a
+  `workspace`, since only that list says whether it's another spelling. When niwa is slower, or
   that first read fails, the window stays on its old spelling. Once niwa does give a list,
   the window says that niwa doesn't list its workspace, until it's loaded again or the
-  workspace is picked again.
+  workspace is picked again. A window isn't sent on to a folder bunki couldn't resolve.
+- Somebody who had saved a window under each spelling gets two windows on the one
+  workspace.
 - The app's record keeps the last pick (`default`) under the old spelling until the
   next pick, and is sent on each time.
 - niwa runs in the resolved folder for a start, and in it for `lineage`. It finds

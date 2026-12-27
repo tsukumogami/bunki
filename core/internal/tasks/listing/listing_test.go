@@ -374,3 +374,29 @@ func TestAWorkspaceKeepsItsSpelling(t *testing.T) {
 		t.Errorf("sessions = %+v, want the first in %s and the second as niwa printed it", r.Sessions, folder)
 	}
 }
+
+// A workspace registered both as its folder and through a link is one
+// workspace. While niwa can't follow the link it still reads the folder, so
+// nothing is missing from the list.
+func TestAWorkspaceReadUnderOneSpelling(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, link := filepath.Join(dir, "folder"), filepath.Join(dir, "link")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(folder, link); err != nil {
+		t.Fatal(err)
+	}
+	read, unread := `{"root":"`+folder+`","state":"ok"}`, `{"root":"`+link+`","state":"root-unreadable"}`
+	for _, rows := range []string{read + "," + unread, unread + "," + read} {
+		src := printing(`{"schema":"niwa.session.list/v1","workspaces":[`+rows+`],"sessions":[]}`, 0)
+		src.Folders = spelling.New()
+		r := src.Sessions(context.Background(), tasks.Roots{})
+		if len(r.Workspaces) != 1 || r.Workspaces[0].Root != folder || r.Workspaces[0].Unread() || len(r.Problems) != 0 {
+			t.Errorf("the workspaces are %+v with the problems %+v, want %s once, read", r.Workspaces, r.Problems, folder)
+		}
+	}
+}

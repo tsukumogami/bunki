@@ -161,16 +161,47 @@ func TestOnePathHangs(t *testing.T) {
 func TestAnOlderReadingEndsLast(t *testing.T) {
 	link, folder, _ := linked(t)
 	s := New()
+	dropped := filepath.Dir(link)
 	older, newer := s.Read(), s.Read()
 	newer.Listed([]string{link})
 	newer.End()
-	older.Listed([]string{"/gone"})
+	older.Listed([]string{dropped})
 	older.End()
 	if got, ok := s.Workspace(context.Background(), link); got != folder || !ok {
 		t.Errorf("the link leads to %q, %v, want %s: an older reading took the newer one's place", got, ok, folder)
 	}
-	if _, ok := s.Workspace(context.Background(), "/gone"); ok {
+	if _, ok := s.Workspace(context.Background(), dropped); ok {
 		t.Error("a workspace only the older reading held is still listed")
+	}
+}
+
+// A window isn't sent on to a path bunki could follow only partway: once the
+// link works again, no list of niwa's would name it.
+func TestAWorkspaceBunkiCouldntFollow(t *testing.T) {
+	_, folder, above := linked(t)
+	outer := filepath.Join(filepath.Dir(above), "outer")
+	if err := os.Symlink(above, outer); err != nil {
+		t.Fatal(err)
+	}
+	inner := filepath.Join(above, "link")
+	if err := os.Remove(inner); err != nil {
+		t.Fatal(err)
+	}
+	link, s := filepath.Join(outer, "link"), New()
+	list := func() (string, bool) {
+		reading := s.Read()
+		reading.Listed([]string{link})
+		reading.End()
+		return s.Workspace(context.Background(), link)
+	}
+	if got, ok := list(); ok {
+		t.Errorf("a link that leads nowhere is sent on to %q", got)
+	}
+	if err := os.Symlink(folder, inner); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := list(); got != folder || !ok {
+		t.Errorf("once the link works it leads to %q, %v, want %s", got, ok, folder)
 	}
 }
 
