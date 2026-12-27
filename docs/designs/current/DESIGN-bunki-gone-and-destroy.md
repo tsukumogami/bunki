@@ -130,7 +130,10 @@ end within `ShutdownLimit` at shutdown (R25); "session" in new page words
   (R20, R21). This is the same rule the make-workspace design followed when
   it widened the list.
 - **Typed answers over free text.** bunki maps niwa's reason words to its
-  own sentences and treats `detail` as text to show, never to parse (R12).
+  own sentences and treats `detail` as text to show, not to parse (R12). One
+  thing has no reason word: that the workspace's check before a removal ran out
+  of time. bunki reads that from niwa's text, and where it doesn't know the
+  text, the sentence goes by the reason words alone.
 - **Gone is derived, not remembered.** The gone mark comes from the listing
   on every read, so it survives a restart and needs no store (R1).
 - **Reuse the existing plumbing.** Marks already reach the task list
@@ -695,8 +698,8 @@ blocking. Besides the two sentences above, it has these:
 | the check, out of time | A check before the removal ran out of time, so niwa didn't remove the session. You can try again in a few minutes. |
 | a program, and the check out of time | Something still uses this session's folder and a check before the removal ran out of time, so niwa didn't remove the session. You can try again in a few minutes. |
 | a program, and the check for another reason | Something still uses this session's folder and a check stopped the removal, so niwa didn't remove the session. Trying again in a few minutes helps only once the check allows it. |
-| a program and anything else, the check or not | Something still uses this session's folder, so niwa didn't remove the session. Trying again in a few minutes helps only once the rest of what niwa names is settled. |
-| the check and anything else, no program | the `removal-gate` sentence above |
+| a program and any third reason, with or without the check | Something still uses this session's folder, so niwa didn't remove the session. Trying again in a few minutes helps only once the rest of what niwa names is settled. |
+| the check and any third reason, no program | the `removal-gate` sentence above |
 
 The last two rows leave out whether the check ran out of time: trying again
 wouldn't be enough, and niwa's detail names everything there is to settle.
