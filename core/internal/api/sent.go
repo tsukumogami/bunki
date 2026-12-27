@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 	"regexp"
@@ -31,6 +32,7 @@ type sending struct {
 	http.ResponseWriter
 	watch   *watch.Loop
 	message *watch.Message
+	ctx     context.Context // the request's
 
 	status int
 	body   bytes.Buffer
@@ -54,26 +56,38 @@ func (m *sending) Write(b []byte) (int, error) {
 
 // claimSend is the message with id that r sends, whose caller ends it. When id
 // is no message's, or another request sent the message, it answers and returns
-// nil.
+// nil. When that request broke off before anything was done with the message, one
+// of those that waited for it sends the message.
 func (s *Server) claimSend(w http.ResponseWriter, r *http.Request, id string) *sending {
 	if !sentID.MatchString(id) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request", "detail": "a message's id is 32 hexadecimal digits, in lower case"})
 		return nil
 	}
-	m, first := s.watch.ClaimSend(r.PathValue("id"), id)
-	if first {
-		return &sending{ResponseWriter: w, watch: s.watch, message: m}
+	for {
+		m, first := s.watch.ClaimSend(r.PathValue("id"), id)
+		if first {
+			return &sending{ResponseWriter: w, watch: s.watch, message: m, ctx: r.Context()}
+		}
+		reply, ok := m.Wait(r.Context())
+		if !ok {
+			return nil
+		}
+		if reply.Status != 0 {
+			w.Header().Set("Content-Type", reply.Type)
+			w.WriteHeader(reply.Status)
+			_, _ = w.Write(reply.Body)
+			return nil
+		}
 	}
-	if reply, ok := m.Wait(r.Context()); ok {
-		w.Header().Set("Content-Type", reply.Type)
-		w.WriteHeader(reply.Status)
-		_, _ = w.Write(reply.Body)
-	}
-	return nil
 }
 
 // end gives the answer to the other requests with the id.
 func (m *sending) end() {
+	if !m.tried && m.ctx.Err() != nil {
+		// Its answer may say no more than that its connection ended.
+		m.watch.LeaveSend(m.message)
+		return
+	}
 	// It changes only a message nothing was said about.
 	m.settle(niwarun.Answer{Outcome: niwarun.Unreadable})
 	if m.status == 0 {
@@ -102,6 +116,17 @@ func (m *sending) keep(w http.ResponseWriter, t tasks.Task, text string) bool {
 	}
 	m.try()
 	return true
+}
+
+// turnAway answers a message bunki itself refuses for reason, so niwa isn't asked.
+// One with an id is kept as refused. With no room for it the answer is the same,
+// and the id can be sent again. The session needn't be listed.
+func (m *sending) turnAway(w http.ResponseWriter, text, reason string) {
+	sentence := refusal.Sentence(reason)
+	if m != nil && m.watch.RefuseSend(m.message, text, sentence) == nil {
+		m.try()
+	}
+	writeJSON(w, ActResult{Result: resultRefused, Reason: reason, Sentence: sentence, Declined: []niwarun.Declined{}})
 }
 
 // settle has the conversation say what niwa answered. It changes nothing for a
@@ -177,8 +202,8 @@ func (s *Server) handBack(t tasks.Task, send *sending, text string) {
 
 // TakeHeld is told that niwa took the message m bunki held for a session, and
 // calls record to have the held store say so. The message is a sent one from
-// there on, in the same commit.
-func (s *Server) TakeHeld(id string, m held.Message, record func()) {
+// there on, in the same commit, unless record is false.
+func (s *Server) TakeHeld(id string, m held.Message, record func() bool) {
 	began, err := time.Parse(time.RFC3339Nano, m.LastAttempt)
 	if err != nil {
 		began = s.now()

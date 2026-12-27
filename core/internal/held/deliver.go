@@ -57,8 +57,10 @@ type Deliverer struct {
 	// answer is recorded, so the sessions are listed again.
 	Sent func()
 	// Taken, when set, is told of each message niwa took, by task id and as it
-	// was sent. It calls record, which has the store say so.
-	Taken func(id string, m Message, record func())
+	// was sent. It calls record, which has the store say so. record is false when
+	// that couldn't be written. The store has the message as being sent then: it
+	// never sends it again, and hands it back at the next start.
+	Taken func(id string, m Message, record func() bool)
 	// Begin, when set, counts an attempt in with bunki-core's other niwa
 	// runs, as api.Server.BeginRun does, so that shutdown gives its retask
 	// the same grace as a send from the page: it returns the context the
@@ -242,7 +244,7 @@ func (d *Deliverer) attempt(ctx context.Context, id string, read Message, turnEn
 			d.mu.Unlock()
 		}()
 		answer := d.send(ctx, m)
-		record := func() { _ = d.Store.finishAt(id, answer, turnEnded) }
+		record := func() bool { return d.Store.finishAt(id, answer, turnEnded) == nil }
 		if answer.Outcome == niwarun.Delivered && d.Taken != nil {
 			d.Taken(id, m, record)
 		} else {

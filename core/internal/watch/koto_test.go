@@ -1277,7 +1277,7 @@ func TestAMessageHasTheWaitRead(t *testing.T) {
 	c.Messaged("d-none")
 	c.run(20 * time.Second)
 	k.wantReads("after the message", 2, 0)
-	c.TakeHeld("d-a", "h1", "egret", c.now(), func() {})
+	c.TakeHeld("d-a", "h1", "egret", c.now(), func() bool { return true })
 	c.run(20 * time.Second)
 	k.wantReads("after a held one", 3, 0)
 }

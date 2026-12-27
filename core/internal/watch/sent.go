@@ -149,7 +149,8 @@ func (l *Loop) ClaimSend(session, id string) (m *Message, first bool) {
 }
 
 // Wait waits for the answer to the request that sent m. It's false when ctx ends
-// first.
+// first. An empty answer means that the request broke off before anything was done
+// with m, so whoever waited claims the message anew, and one of them is first.
 func (m *Message) Wait(ctx context.Context) (Reply, bool) {
 	select {
 	case <-m.done:
@@ -179,18 +180,44 @@ func (l *Loop) EndSend(m *Message, reply Reply, tried bool) {
 	close(m.done)
 }
 
+// LeaveSend is told, in place of EndSend, that the request that sent m broke off
+// before anything was done with m.
+func (l *Loop) LeaveSend(m *Message) { l.EndSend(m, Reply{}, false) }
+
 // KeepSend keeps m in its session's entry, on its way to niwa. It fails when the
 // session has no room for it.
 func (l *Loop) KeepSend(m *Message, task tasks.Task, text string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	t := l.talk(m.session, task)
-	if !t.room(len(text)) {
+	if !t.room(len(text), true) {
 		return ErrSentFull
 	}
 	now := l.now()
 	l.keepSend(t, m, text, now)
 	m.state = store.SentOnItsWay
+	l.showTalk(t)
+	return nil
+}
+
+// RefuseSend keeps m in its session's entry as refused by bunki itself, with the
+// sentence that says why. niwa needn't list the session. It fails when the session
+// has no room for m.
+func (l *Loop) RefuseSend(m *Message, text, sentence string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	task, listed := l.known.byID[m.session]
+	there := l.talks.by[m.session] != nil
+	t := l.talk(m.session, task)
+	if !there {
+		t.listed = listed
+	}
+	if !t.room(len(text), true) {
+		return ErrSentFull
+	}
+	now := l.now()
+	l.keepSend(t, m, text, now)
+	m.state, m.sentence, m.answered = store.SentRefused, sentence, now
 	l.showTalk(t)
 	return nil
 }
@@ -206,10 +233,14 @@ func (l *Loop) keepSend(t *talk, m *Message, text string, began time.Time) {
 	l.talks.sending[t.id] = t
 }
 
-// room says whether t can keep one more message of n bytes.
-func (t *talk) room(n int) bool {
+// room says whether t can keep one more message of n bytes: beside the ones niwa
+// took with taken set, and once those are gone without it.
+func (t *talk) room(n int, taken bool) bool {
 	open := 1
 	for _, m := range t.sent {
+		if m.state == store.SentTaken && !taken {
+			continue
+		}
 		if m.state == store.SentOnItsWay || m.state == store.SentTaken {
 			open++
 		}
@@ -279,36 +310,60 @@ func (l *Loop) MoveHeld(session string, change func() []*Message) {
 
 // TakeHeld runs record, which notes that niwa took the message bunki held for a
 // session, and commits what's held then together with the message, now a sent
-// one. It was handed to niwa at began. A session niwa doesn't list has no record
-// to find the message in, so there it's only what's held that changes.
-func (l *Loop) TakeHeld(session, id, text string, began time.Time, record func()) {
+// one. It was handed to niwa at began. The message is no sent one in three cases,
+// and what's held shows its text: record is false, so it's still held as being
+// sent; niwa doesn't list the session, so there's no record to find it in; or the
+// session has no room for it.
+func (l *Loop) TakeHeld(session, id, text string, began time.Time, record func() bool) {
 	l.gathering.Lock()
 	defer l.gathering.Unlock()
-	record()
+	recorded := record()
 	own := l.heldNow()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.own.Held, l.own.HeldUnreadable = own.Held, own.HeldUnreadable
-	if task, ok := l.known.byID[session]; ok {
-		t := l.talk(session, task)
-		for !t.room(len(text)) {
-			// niwa took it, so nothing can refuse it. It goes before older ones.
-			i := slices.IndexFunc(t.sent, func(m *Message) bool { return m.state == store.SentTaken })
-			if i < 0 {
-				break
+	if task, ok := l.known.byID[session]; ok && recorded {
+		// niwa took it, so nothing can refuse it: older ones niwa took go for it,
+		// if that makes room.
+		if t := l.talk(session, task); t.room(len(text), false) {
+			for !t.room(len(text), true) {
+				i := slices.IndexFunc(t.sent, func(m *Message) bool { return m.state == store.SentTaken })
+				l.dropSend(t, t.sent[i])
 			}
-			l.dropSend(t, t.sent[i])
-		}
-		if t.room(len(text)) {
 			now := l.now()
 			m := &Message{session: session, id: id, state: store.SentTaken, answered: now, over: true}
 			l.keepSend(t, m, text, began)
 			l.matchSends(t, now)
 			l.seekSends(t, now)
+			if l.talks.wasHeld == nil {
+				l.talks.wasHeld = map[string]string{}
+			}
+			l.talks.wasHeld[session] = id
 		}
 	}
 	l.publishWith(l.talks.by[session])
 	l.messaged(session)
+}
+
+// withoutSent is h without the text of a delivered message that became a sent one:
+// the conversation has the text, and what's left to tell is what niwa declined.
+// The Loop's lock is held.
+func (l *Loop) withoutSent(h store.HeldSession) store.HeldSession {
+	id, ok := l.talks.wasHeld[h.ID]
+	if !ok {
+		return h
+	}
+	for _, m := range []**pagedata.Held{&h.Held, &h.HeldBeside} {
+		if *m != nil && (*m).ID == id && (*m).State == pagedata.HeldDelivered {
+			bare := **m
+			bare.Text = ""
+			*m = &bare
+			return h
+		}
+	}
+	// It's no longer held.
+	delete(l.talks.wasHeld, h.ID)
+	return h
 }
 
 // heldNow is what bunki holds. The caller holds l.gathering, and not the Loop's
@@ -370,7 +425,8 @@ func (l *Loop) DismissSend(session, id string) (string, error) {
 }
 
 // matchSends finds t's messages among the prompts of the last read: each prompt
-// is the oldest message it can be, and no other's. A message niwa took goes, and
+// is the oldest message it can be, and no other's. One bunki can't tell about may
+// never have arrived, so any other comes before it. A message niwa took goes, and
 // so does one bunki couldn't tell about; one on its way waits for niwa's answer.
 // It says whether it found any. The Loop's lock is held.
 func (l *Loop) matchSends(t *talk, now time.Time) (found bool) {
@@ -383,8 +439,11 @@ func (l *Loop) matchSends(t *talk, now time.Time) (found bool) {
 			continue
 		}
 		i := slices.IndexFunc(t.sent, func(m *Message) bool {
-			return m.item == "" && m.state != store.SentRefused && p.is(m)
+			return m.item == "" && (m.state == store.SentTaken || m.state == store.SentOnItsWay) && p.is(m)
 		})
+		if i < 0 {
+			i = slices.IndexFunc(t.sent, func(m *Message) bool { return m.state == store.SentUnknown && p.is(m) })
+		}
 		if i >= 0 {
 			l.tieSend(t, t.sent[i], p, now)
 			found = true

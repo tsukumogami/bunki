@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
@@ -189,20 +190,146 @@ func TestAnIDReachesNiwaOnce(t *testing.T) {
 	wantKeeps(t, "with a message to hold", srv)
 }
 
-// A message that's turned away before niwa is asked isn't kept, and its id can
-// be sent again.
-func TestAMessageTurnedAwayIsNotKept(t *testing.T) {
+// A message to a session that can't be messaged is kept as refused, with bunki's
+// sentence. Its id is remembered, also once the message is taken out, and niwa is
+// never asked.
+func TestAMessageBunkiRefusesIsKept(t *testing.T) {
+	for _, mode := range []string{"now", "interrupt", "decline", "hold"} {
+		niwa := &messenger{answer: taken}
+		srv, _ := storeServer(t, openData(t), niwa)
+		srv.SetMarks(markedAs(pagedata.MarkGone))
+		without := post(t, srv, "", "heron", mode)
+		wantKeeps(t, "without an id", srv)
+		first := post(t, srv, idOf(1), "heron", mode)
+		if resultOf(t, first) != resultRefused || first.Body.String() != without.Body.String() {
+			t.Errorf("%s got %s, want the answer without an id, %s", mode, first.Body.String(), without.Body.String())
+		}
+		wantKeeps(t, "refused", srv, "heron refused")
+		if v, _ := srv.store.Get(store.TalkKey("d1")); v.(store.Talk).Sent[0].Sentence != refusal.Sentence(refusal.SessionGone) {
+			t.Errorf("the message is %+v", v.(store.Talk).Sent[0])
+		}
+		srv.SetMarks(markedAs(pagedata.MarkWorking))
+		if rec := send(t, srv.Handler(), "DELETE", "/api/tasks/d1/sent/"+idOf(1), "", acting); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"heron"`) {
+			t.Errorf("taking it out got %d %s", rec.Code, rec.Body.String())
+		}
+		if again := post(t, srv, idOf(1), "heron", mode); again.Body.String() != first.Body.String() {
+			t.Errorf("the same id got %s, want %s", again.Body.String(), first.Body.String())
+		}
+		wantKeeps(t, "at the end", srv)
+		if len(niwa.calls) != 0 {
+			t.Errorf("niwa was asked %q", niwa.calls)
+		}
+	}
+}
+
+// A message nothing was done with isn't kept, and its id can be sent again: one
+// with bad text, one to a session that isn't there or can't be looked up, one
+// that finds bunki-core stopping with nowhere to hold it, and a refused one the
+// session has no room for.
+func TestAMessageNothingWasDoneWithIsNotKept(t *testing.T) {
+	path := "/api/tasks/d1/messages"
+	body := `{"id":"` + idOf(1) + `","text":"heron","mode":"now"}`
 	niwa := &messenger{answer: taken}
+	for _, row := range []struct {
+		name, path, body string
+		src              *source
+		stops            bool
+		code             int
+	}{
+		{"bad text", path, `{"id":"` + idOf(1) + `","text":" ","mode":"now"}`, &source{}, false, 400},
+		{"no such session", "/api/tasks/d9/messages", body, &source{}, false, 404},
+		{"no listing", path, body, &source{panics: true}, false, 503},
+		{"stopping", path, body, &source{}, true, 200},
+	} {
+		srv := testServer(nil, row.src, &conversations{}, niwa)
+		if row.stops {
+			srv.StopRuns(0)
+		}
+		if rec := send(t, srv.Handler(), "POST", row.path, row.body, acting); rec.Code != row.code {
+			t.Errorf("%s got %d %s, want %d", row.name, rec.Code, rec.Body.String(), row.code)
+		}
+		for _, session := range []string{"d1", "d9"} {
+			if v, ok := srv.store.Get(store.TalkKey(session)); ok {
+				t.Errorf("with %s, %+v is kept", row.name, v)
+			}
+			if _, first := srv.watch.ClaimSend(session, idOf(1)); !first {
+				t.Errorf("with %s, the id is remembered", row.name)
+			}
+		}
+	}
+	if len(niwa.calls) != 0 {
+		t.Errorf("niwa was asked %q", niwa.calls)
+	}
+
 	srv, _ := storeServer(t, openData(t), niwa)
+	for i := range 50 {
+		post(t, srv, idOf(i), "egret", "now")
+	}
 	srv.SetMarks(markedAs(pagedata.MarkGone))
-	if got := resultOf(t, post(t, srv, idOf(1), "heron", "now")); got != resultRefused || len(niwa.calls) != 0 {
-		t.Errorf("a message to a gone session got %q, niwa %q", got, niwa.calls)
+	if got := resultOf(t, post(t, srv, idOf(50), "heron", "now")); got != resultRefused {
+		t.Errorf("a refused message with no room for it got %q", got)
 	}
-	wantKeeps(t, "turned away", srv)
-	srv.SetMarks(markedAs(pagedata.MarkWorking))
-	if got := resultOf(t, post(t, srv, idOf(1), "heron", "now")); got != "delivered" || len(niwa.calls) != 1 {
-		t.Errorf("sent again it got %q, niwa %q", got, niwa.calls)
+	if got := keeps(srv); len(got) != 50 || slices.Contains(got, "heron refused") {
+		t.Errorf("the conversation keeps %q", got)
 	}
+	if _, first := srv.watch.ClaimSend("d1", idOf(50)); !first {
+		t.Error("the id of the one with no room is remembered")
+	}
+}
+
+// When the request that's first breaks off before anything was done with the
+// message, one of those that wait sends it, and the others get its answer.
+func TestAWaitingRequestSendsTheMessage(t *testing.T) {
+	src := &source{hold: make(chan struct{}), started: make(chan struct{}, 9)}
+	niwa := make(slowNiwa, 9)
+	srv := testServer(nil, src, &conversations{}, niwa)
+	h := srv.Handler()
+	asks := func() (<-chan *httptest.ResponseRecorder, context.CancelFunc) {
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		req := httptest.NewRequestWithContext(ctx, "POST", "http://"+addr+"/api/tasks/d1/messages", strings.NewReader(`{"id":"`+idOf(1)+`","text":"heron","mode":"now"}`))
+		req.Header.Set(guard.CredentialHeader, cred)
+		for k, v := range acting {
+			req.Header.Set(k, v)
+		}
+		out := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			out <- rec
+		}()
+		return out, cancel
+	}
+	first, breaks := asks()
+	<-src.started
+	var waiting []<-chan *httptest.ResponseRecorder
+	for range 4 {
+		rec, _ := asks()
+		waiting = append(waiting, rec)
+	}
+	time.Sleep(50 * time.Millisecond) // Until they wait.
+	breaks()
+	if rec := <-first; rec.Code != 503 {
+		t.Errorf("the one that broke off got %d %s", rec.Code, rec.Body.String())
+	}
+	time.Sleep(50 * time.Millisecond)
+	for i, rec := range waiting {
+		if len(rec) != 0 {
+			got := <-rec
+			t.Fatalf("waiting request %d got %d %s", i, got.Code, got.Body.String())
+		}
+	}
+	close(src.hold)
+	(<-niwa).answer <- taken
+	for _, rec := range waiting {
+		if got := resultOf(t, <-rec); got != "delivered" {
+			t.Errorf("a waiting request got %q", got)
+		}
+	}
+	if len(niwa) != 0 {
+		t.Error("niwa was asked twice")
+	}
+	wantKeeps(t, "after that", srv, "heron taken")
 }
 
 // The 51st message on its way or taken is refused without niwa.
@@ -252,8 +379,8 @@ func TestDismissASentMessage(t *testing.T) {
 	<-under
 }
 
-// A held message niwa takes is in the conversation, taken, and its text is no
-// longer in what's held. The page's list has it as before.
+// A held message niwa takes is in the conversation, taken. The page's list has it
+// as before.
 func TestAHeldMessageBecomesASentOne(t *testing.T) {
 	srv, st := storeServer(t, openData(t), nil)
 	if got := resultOf(t, post(t, srv, "", "heron", "hold")); got != "held" {
@@ -273,8 +400,9 @@ func TestAHeldMessageBecomesASentOne(t *testing.T) {
 	cancel()
 	<-ended
 	wantKeeps(t, "once niwa took it", srv, "heron taken")
-	if h := srv.own(nil, nil).Held["d1"].Held; h == nil || h.State != pagedata.HeldDelivered || h.Text != "" {
-		t.Errorf("the feed's held message is %+v, want a delivered one without text", h)
+	// The watch loop leaves the text out for the feed.
+	if h := srv.own(nil, nil).Held["d1"].Held; h == nil || h.State != pagedata.HeldDelivered || h.Text != "heron" {
+		t.Errorf("the loop is given the held message %+v, want a delivered one", h)
 	}
 	if shown, _ := heldOnList(t, srv); shown == nil || shown.Text != "heron" {
 		t.Errorf("the page's held message is %+v", shown)

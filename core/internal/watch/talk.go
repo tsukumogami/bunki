@@ -82,6 +82,10 @@ type talks struct {
 	// (sent.go).
 	sends   map[sendKey]*Message
 	sending map[string]*talk
+
+	// wasHeld is the id of the held message that last became a sent one, by
+	// session, for as long as it's held as delivered.
+	wasHeld map[string]string
 }
 
 // talkRound is one tick's looks at conversations' records. left are the ones to

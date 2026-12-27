@@ -384,9 +384,22 @@ an id is answered the same and isn't kept.
   `talk.entry` makes every value of a `talk` entry; commit nothing else there.
 - A prompt is a message when its text is the same, as the record's reader gives it,
   and it was written since the send began. The oldest message gets the earliest
-  prompt, and a prompt is one message at most. When it's found before niwa
-  answered, the item stands for the message, and the message is back when niwa
-  says it refused it.
+  prompt, and a prompt is one message at most. One bunki can't tell about comes
+  after those on their way or taken, since it may never have arrived: a person
+  who sends its text again has the prompt go to the new one. When a prompt is found
+  before niwa answered, the item stands for the message, and the message is back
+  when niwa says it refused it.
+- A known limit: when the computer's clock is set back by less than 5 seconds
+  between a send and its prompt, the prompt's time can be before the send's, and
+  bunki doesn't take it for the message. The person sees the text twice, as the
+  prompt and as a message under it. One niwa took goes after an hour, and one bunki
+  can't tell about stays until it's taken out or bunki stops. A clock set back by
+  more is noticed, and the send's time is moved with it (`sendsJumped`).
+- A command of the harness's own, such as `/compact`, may never be a prompt in the
+  record: in a line with no origin the reader leaves it out as the harness's own
+  (`harnessTags`), like the output that follows it. Then the message shows as taken
+  for an hour. Nothing cheap tells it from the record: the reader gives no item for
+  such a line, and an old record's lines look the same.
 - The harness can rewrite a text. The only message niwa took and a prompt after it
   that no message matches are taken for one after 5 seconds, unless another
   message is on its way, since the prompt may be that one.
@@ -396,13 +409,26 @@ an id is answered the same and isn't kept.
   under way.
 - A message niwa took goes after an hour. A refused one and one bunki can't tell
   about (`refusal.Unsure` included) stay until `DELETE
-  /api/tasks/{id}/sent/{message}`, which answers 409 for the other two. A message
-  bunki turns away before asking niwa isn't kept, and its id can be sent again.
+  /api/tasks/{id}/sent/{message}`, which answers 409 for the other two.
+- A message bunki itself refuses because its session can't be messaged is kept as
+  refused too, with the sentence it's answered, and its id is remembered. Every such
+  refusal in the message route goes through `sending.turnAway`, which needs no
+  listed session. These aren't kept, and their id can be sent again: a bad request,
+  a session niwa doesn't list or bunki can't look up, a message that finds
+  bunki-core stopping with nowhere to hold it, and one there's no room for. A
+  refusal there's no room for is answered the same.
 - A second request with an id waits for the first's answer and gets it, for an hour
-  after the message is no longer kept. That goes for a message to hold too.
+  after the message is no longer kept. That goes for a message to hold too. When the
+  first one's connection ends before anything was done with the message, one of
+  those that wait sends it (`LeaveSend`).
 - A session's messages on their way or taken are 50 at most, and the text of all
-  that's kept 1 MiB. niwa may take a held message when that's full: the oldest one
-  niwa took goes for it.
+  that's kept 1 MiB. niwa may take a held message when that's full: the oldest ones
+  niwa took go for it, if that makes room.
+- A held message niwa took keeps its text in the feed's `held` unless it became a
+  sent one, so its text is always somewhere (`withoutSent`). It becomes none when
+  its session isn't listed, when there's no room for it, and when the held file
+  can't be written. The file says it's being sent then, so it isn't sent again, and
+  the next start hands it back as one bunki can't tell about.
 - A message, held ones included, has a stopped session's wait read again once.
 - The messages are in memory only. A send cut off by a stop is a held message
   after the next start.

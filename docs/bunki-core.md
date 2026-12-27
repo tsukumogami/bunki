@@ -85,10 +85,11 @@ once the conversation record holds it, so it's there once. One you held is shown
 the same way from when niwa takes it. bunki-core looks for a message in the
 record, also of a session no window has open, for an hour, and then lets go of
 one niwa took. A refused one, and one bunki can't tell about, stay until you take
-them out or bunki stops. Sending the same id again within that hour sends
-nothing and gets the first answer. bunki keeps up to 50 messages per session on
+them out or bunki stops. That includes one bunki refuses without asking niwa
+because its session can't be messaged. Sending the same id again within an hour
+sends nothing and gets the first answer. bunki keeps up to 50 messages per session on
 their way or taken, and 1 MiB of text in all, and refuses one more without asking
-niwa. bunki's own page sends no ids yet, so it shows none of this.
+niwa or keeping it. bunki's own page sends no ids yet, so it shows none of this.
 
 If the page loses its connection to bunki, it says "Lost connection to
 bunki.", shows every session as Unknown, and starts or sends nothing until

@@ -495,7 +495,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		// The session's Claude Code job is gone, so nothing can take the
 		// message: it's turned away in every mode, hold included, and niwa
 		// isn't asked.
-		writeJSON(w, ActResult{Result: resultRefused, Reason: refusal.SessionGone, Sentence: refusal.Sentence(refusal.SessionGone), Declined: []niwarun.Declined{}})
+		send.turnAway(w, body.Text, refusal.SessionGone)
 		return
 	}
 	target, err := niwarun.NewTarget(task.Session.SessionID)

@@ -264,11 +264,6 @@ func (s *Server) own(ts []tasks.Task, read []marks.Mark) watch.Own {
 	shown, beside := s.heldShown()
 	for id, m := range shown {
 		e := heldTaskEntry(id, m)
-		if m.State == pagedata.HeldDelivered {
-			// The text is in the conversation from here on, and what's left
-			// to tell is what niwa declined.
-			e.Held.Text = ""
-		}
 		h := store.HeldSession{ID: id, Name: e.Name, Held: &e.Held}
 		if m, ok := beside[id]; ok {
 			b := heldEntry(m)

@@ -105,6 +105,88 @@ func opened(t *testing.T, shown bool) (*talking, string) {
 	return c, text
 }
 
+// Of two messages with one text, a prompt is the one niwa has rather than one bunki
+// can't tell about, which may never have arrived. When both arrived, both go.
+func TestAMessageSentAgain(t *testing.T) {
+	for _, underWay := range []bool{false, true} {
+		for state, want := range map[string]struct{ first, both []string }{
+			store.SentTaken:   {[]string{"m1 unknown", "p2=m2"}, []string{"p2=m2", "p3=m1"}},
+			store.SentUnknown: {[]string{"m1 unknown", "p2=m2"}, []string{"p2=m2", "p3=m1"}},
+			store.SentRefused: {[]string{"m2 refused", "p2=m1"}, []string{"m2 refused", "p2=m1"}},
+			"":                {[]string{"p2=m1"}, []string{"p2=m1"}},
+		} {
+			if !underWay && state != store.SentTaken {
+				continue
+			}
+			t.Run(fmt.Sprintf("%q, found under way %v", state, underWay), func(t *testing.T) {
+				c, text := opened(t, true)
+				c.answers(c.keeps("d-a", "m1", "heron"), store.SentUnknown)
+				c.jump(10 * time.Millisecond)
+				m := c.keeps("d-a", "m2", "heron")
+				settle := func() {
+					if state == "" {
+						c.MoveHeld("d-a", func() []*Message { return []*Message{m} })
+					} else {
+						c.answers(m, state)
+					}
+				}
+				if !underWay {
+					settle()
+				}
+				text += c.prompts("s-a", "p2", "heron", 0)
+				c.writes("s-a", text)
+				c.run(2 * time.Second)
+				c.wantSent("with one prompt", "d-a", "m1 unknown", "p2=m2")
+				if underWay {
+					settle()
+				}
+				c.wantSent("once niwa answered", "d-a", want.first...)
+				if state == store.SentTaken || state == store.SentUnknown {
+					c.writes("s-a", text+c.prompts("s-a", "p3", "heron", 0))
+				}
+				c.run(2 * time.Second)
+				c.wantSent("at the end", "d-a", want.both...)
+			})
+		}
+	}
+}
+
+// A message bunki itself refuses is kept with its sentence, also for a session
+// niwa doesn't list, and can be taken out.
+func TestAMessageBunkiRefusesIsKept(t *testing.T) {
+	c, _ := opened(t, false)
+	for _, session := range []string{"d-a", "d-x"} {
+		m, _ := c.ClaimSend(session, "m1")
+		before := c.seq()
+		if err := c.RefuseSend(m, "heron", "why"); err != nil {
+			t.Fatal(err)
+		}
+		if n := c.seq() - before; n != 1 {
+			t.Errorf("refusing the message took %d commits, want 1", n)
+		}
+		c.EndSend(m, Reply{Status: 200}, true)
+		c.run(3 * time.Second)
+		c.wantSent("refused", session, "m1 refused")
+		if got := c.talk(session); got.Sent[0].Sentence != "why" || got.Sent[0].Text != "heron" || got.Unlisted != (session == "d-x") {
+			t.Errorf("the entry of %s is %+v", session, got)
+		}
+		if _, first := c.ClaimSend(session, "m1"); first {
+			t.Error("the id isn't remembered")
+		}
+		if text, err := c.DismissSend(session, "m1"); text != "heron" || err != nil {
+			t.Errorf("taking it out got %q, %v", text, err)
+		}
+		c.run(2 * time.Second)
+		c.wantNoTalk("once taken out", session)
+	}
+	c.answers(c.keeps("d-a", "big", strings.Repeat("x", maxSentText-10)), store.SentRefused)
+	m, _ := c.ClaimSend("d-a", "over")
+	if err := c.RefuseSend(m, strings.Repeat("x", 11), "why"); !errors.Is(err, ErrSentFull) {
+		t.Errorf("one there's no room for got %v", err)
+	}
+	c.wantSent("with no room", "d-a", "big refused")
+}
+
 // A message is in its session's entry, open in a window or not, from before niwa
 // answers, and then says what niwa answered.
 func TestAMessageSaysWhatBecameOfIt(t *testing.T) {
@@ -483,12 +565,12 @@ func TestHeldAndSentChangeTogether(t *testing.T) {
 	}
 
 	before = c.seq()
-	c.TakeHeld("d-a", "h1", "heron", c.now(), func() { c.keptAs(pagedata.HeldDelivered, "") })
+	c.TakeHeld("d-a", "h1", "heron", c.now(), func() bool { c.keptAs(pagedata.HeldDelivered, "heron"); return true })
 	if n := c.seq() - before; n != 1 {
 		t.Errorf("taking the message took %d commits, want 1", n)
 	}
 	c.wantSent("once taken", "d-a", "h1 taken")
-	if h := c.entry("d-a").Held; h == nil || h.State != pagedata.HeldDelivered {
+	if h := c.entry("d-a").Held; h == nil || h.State != pagedata.HeldDelivered || h.Text != "" {
 		t.Errorf("the session's held message is %+v", h)
 	}
 	c.writes("s-a", text+c.prompts("s-a", "p2", "heron", 0))
@@ -534,9 +616,65 @@ func TestATakenHeldMessageHasRoom(t *testing.T) {
 	for i := range maxSent {
 		c.answers(c.keeps("d-a", fmt.Sprint(i), "heron"), store.SentTaken)
 	}
-	c.TakeHeld("d-a", "h1", "egret", c.now(), func() {})
+	c.TakeHeld("d-a", "h1", "egret", c.now(), func() bool { return true })
 	sent := c.talk("d-a").Sent
 	if len(sent) != maxSent || sent[0].ID != "1" || sent[maxSent-1].ID != "h1" {
 		t.Errorf("%d messages are kept, from %s to %s", len(sent), sent[0].ID, sent[len(sent)-1].ID)
+	}
+}
+
+// The text of a held message niwa took is in one place: in the conversation when
+// the message is a sent one now or the record holds it, and else with what's held.
+func TestTheTextOfATakenHeldMessage(t *testing.T) {
+	const text = "a heron by the water"
+	for _, row := range []struct {
+		name    string
+		session string
+		before  func(c *talking, record string)
+		state   string
+		record  bool
+		sent    []string
+		held    string
+	}{
+		{"kept as sent", "d-a", nil, pagedata.HeldDelivered, true, []string{"h1 taken"}, ""},
+		{"in the record already", "d-a", func(c *talking, record string) {
+			c.open("d-a")
+			c.writes("s-a", record+c.prompts("s-a", "p2", text, 0))
+			c.run(2 * time.Second)
+		}, pagedata.HeldDelivered, true, []string{"p2=h1"}, ""},
+		{"of a session that isn't listed", "d-x", nil, pagedata.HeldDelivered, true, nil, text},
+		{"with no room for it", "d-a", func(c *talking, _ string) {
+			c.answers(c.keeps("d-a", "big", strings.Repeat("x", maxSentText-len(text)+1)), store.SentRefused)
+			c.answers(c.keeps("d-a", "m1", "egret"), store.SentTaken)
+		}, pagedata.HeldDelivered, true, []string{"big refused", "m1 taken"}, text},
+		{"not written down as taken", "d-a", nil, pagedata.HeldSending, false, nil, text},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			c, record := opened(t, false)
+			began := c.now()
+			if row.before != nil {
+				row.before(c, record)
+			}
+			h := pagedata.Held{ID: "h1", State: row.state, Text: text, Declined: []pagedata.Declined{}}
+			c.TakeHeld(row.session, "h1", text, began, func() bool {
+				c.set(func() {
+					c.facts.Held = map[string]store.HeldSession{row.session: {ID: row.session, Name: "a", Held: &h}}
+				})
+				return row.record
+			})
+			for _, when := range []string{"at once", "after more looks"} {
+				c.wantSent(when, row.session, row.sent...)
+				var got *pagedata.Held
+				if row.session == "d-a" {
+					got = c.entry("d-a").Held
+				} else if v, ok := c.store.Get(store.ListKey); ok && len(v.(store.List).HeldElsewhere) == 1 {
+					got = v.(store.List).HeldElsewhere[0].Held
+				}
+				if got == nil || got.State != row.state || got.Text != row.held {
+					t.Errorf("%s, what's held is %+v, want it %s with the text %q", when, got, row.state, row.held)
+				}
+				c.run(3 * time.Second)
+			}
+		})
 	}
 }
