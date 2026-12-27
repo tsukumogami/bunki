@@ -1,11 +1,12 @@
 // Command fakeniwa stands in for niwa in tests. Run as `fakeniwa --version`
-// it prints "niwa 0.49.0", the lowest version the desktop app accepts, and
-// exits 0 without logging, so the app's toolkit check adds no line to
-// calls.log for tests that count niwa runs to see. Any other run appends one
+// it logs the run and prints version.txt from beside its executable or, when
+// that file is missing, "niwa version" and the lowest version bunki-core
+// takes, and exits 0; it reads none of the files below, so a slow or failing
+// one is set through the fixture's RunProbe trouble. Every run appends one
 // JSON line holding its arguments, environment, working directory, process
-// id and start time to calls.log beside its executable, waits the number of
-// seconds in sleep.txt when that file is there, prints stdout.txt and stderr.txt
-// from beside it to standard output and standard error, and exits with the
+// id and start time to calls.log beside its executable. Any run but
+// `--version` then waits the number of seconds in sleep.txt when that file is
+// there, prints stdout.txt and stderr.txt from beside it to standard output and standard error, and exits with the
 // code in exit.txt (0 when that file is missing). A missing stdout.txt or
 // stderr.txt prints nothing. For subcommand <sub>, the first argument,
 // <sub>.sleep.txt, <sub>.stdout.txt, <sub>.stderr.txt and <sub>.exit.txt are
@@ -13,7 +14,9 @@
 // word <last>, <sub>.<last>.stdout.txt and the others come before those;
 // after those, when the second argument is a plain lowercase word <second>,
 // <sub>.<second>.stdout.txt and the others come next. Given
-// `--environment -`, it reads its standard input and logs it as stdin.
+// `--environment -`, it reads its standard input and logs it as stdin. An
+// `authority check` without --session or -C exits 2 and says which is missing,
+// as niwa does; with both it answers from authority.check.stdout.txt.
 //
 // Built under the name koto, it stands in for koto: it logs to
 // koto-calls.log instead of calls.log, and answers from the same files.
@@ -43,6 +46,14 @@
 // --at, the run answers from stdout.txt, stderr.txt, exit.txt, sleep.txt
 // and ignore-term.txt in that folder instead, so each tree can have an
 // answer of its own.
+//
+// As koto, a `decisions content ...` run answers the content read the same
+// way, from content.stdout.txt and the other content.-prefixed files, or, when
+// a folder content-at/<key> is beside it, from the plain files in that folder,
+// <key> being the last argument, a need's identity, with its slash written as
+// a plus sign. With no stdout.txt and no exit.txt there it refuses as koto does
+// a need it holds no content for: exit 2 and {"code":"decision_not_found"} on standard
+// output, after any sleep.txt wait.
 //
 // As koto, a `wait show ...` run answers the wait read the same way, from
 // wait.stdout.txt, wait.stderr.txt, wait.exit.txt, wait.sleep.txt and
@@ -92,7 +103,7 @@
 // nothing, as a niwa without the command does.
 //
 // Each logged run carries its kind: listing, probe, lineage, workspaces,
-// make, retry, dispatch, retask or cleanup for niwa; steps, needs, wait,
+// make, retry, dispatch, retask or cleanup for niwa; steps, needs, content, wait,
 // mode, lease, release or launch for koto; other for anything else. When
 // trouble/<kind>.json is beside the executable, or trouble/all.json, the run
 // does what it says (see trouble) right after it's logged, before any file
@@ -117,17 +128,14 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
 )
 
 // wordRe is the shape of a last argument that picks its own files.
 var wordRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "--version" {
-		fmt.Println("niwa 0.49.0")
-		return
-	}
-
 	exe, err := os.Executable()
 	if err != nil {
 		fail(err)
@@ -179,6 +187,15 @@ func main() {
 		os.Exit(code)
 	}
 
+	if kind == "probe" {
+		if out, err := os.ReadFile(filepath.Join(dir, "version.txt")); err == nil {
+			fmt.Print(string(out))
+		} else {
+			fmt.Println("niwa version " + niwarun.MinimumVersion)
+		}
+		return
+	}
+
 	sub := ""
 	if len(os.Args) > 1 {
 		sub = filepath.Base(os.Args[1])
@@ -212,6 +229,16 @@ func main() {
 		}
 		return filepath.Join(dir, name)
 	}
+	if logName == "calls.log" && sub == "authority" && second == "check" {
+		// niwa takes the session and the folder it's asked about from these
+		// two flags alone, and refuses a call without either.
+		for _, flag := range []string{"--session", "-C"} {
+			if i := slices.Index(os.Args, flag); i < 0 || i+1 >= len(os.Args) || os.Args[i+1] == "" {
+				fmt.Fprintf(os.Stderr, "%s is required\n", flag)
+				os.Exit(2)
+			}
+		}
+	}
 	if sub == "lineage" {
 		// niwa's lineage listing answers for the workspace it's run in, so
 		// its files are picked by the working directory and by nothing else.
@@ -235,6 +262,17 @@ func main() {
 		file = func(name string) string { return filepath.Join(dir, "needs."+name) }
 		if i := slices.Index(os.Args, "--at"); i > 0 && i+1 < len(os.Args) && os.Args[i+1] == filepath.Base(os.Args[i+1]) && !strings.HasPrefix(os.Args[i+1], ".") {
 			own := filepath.Join(dir, "needs-at", os.Args[i+1])
+			if info, err := os.Stat(own); err == nil && info.IsDir() {
+				file = func(name string) string { return filepath.Join(own, name) }
+			}
+		}
+	}
+
+	if kind == "content" {
+		file = func(name string) string { return filepath.Join(dir, "content."+name) }
+		key := strings.ReplaceAll(os.Args[len(os.Args)-1], "/", "+")
+		if !strings.HasPrefix(key, ".") {
+			own := filepath.Join(dir, "content-at", key)
 			if info, err := os.Stat(own); err == nil && info.IsDir() {
 				file = func(name string) string { return filepath.Join(own, name) }
 			}
@@ -293,6 +331,11 @@ func main() {
 	if err != nil && !os.IsNotExist(err) {
 		fail(err)
 	}
+	if _, set := os.Stat(file("exit.txt")); err != nil && set != nil && kind == "content" {
+		fmt.Println(`{"code":"decision_not_found","message":"no content for that need"}`)
+		logEnd(filepath.Join(dir, logName))
+		os.Exit(2)
+	}
 	if logName == "koto-calls.log" && slices.Contains(modeKinds, kind) {
 		out = stampReadAt(out, time.Now())
 	}
@@ -326,10 +369,9 @@ func main() {
 // Run constants are these names.
 func niwaKind(args []string) string {
 	switch {
+	case slices.Equal(args, []string{"--version"}):
+		return "probe"
 	case startsWith(args, "sessions"):
-		if len(args) > 2 {
-			return "probe"
-		}
 		return "listing"
 	case startsWith(args, "workspace", "list"):
 		return "workspaces"
@@ -350,6 +392,8 @@ func kotoKind(args []string) string {
 		return "steps"
 	case startsWith(args, "decisions", "open"):
 		return "needs"
+	case startsWith(args, "decisions", "content"):
+		return "content"
 	case startsWith(args, "wait", "show"):
 		return "wait"
 	case startsWith(args, "session", "mode", "get"):

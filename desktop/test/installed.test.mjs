@@ -130,6 +130,7 @@ import { chromium } from "playwright-core";
 import { START_TIMEOUT_MS } from "../src/main/core.ts";
 // So does toolcheck.ts, which has the sentences the app writes on the setup line.
 import { INSTALL_COMMANDS, SIGN_IN_FAILING_SENTENCE, SIGN_IN_FIX, SIGN_IN_UNKNOWN_SENTENCE } from "../src/shared/toolcheck.ts";
+import { waitOrReport, watchListReads, windowReport } from "./windowreport.mjs";
 
 /** The start limit as the stopped-core page says it. */
 const startLimit = `${START_TIMEOUT_MS / 1000} seconds`;
@@ -645,7 +646,7 @@ test("with niwa missing and koto too old, the installed app shows the tool check
   for (const want of [
     "niwa",
     "none found",
-    "0.49.0",
+    "0.71.0",
     "https://github.com/tsukumogami/niwa",
     "koto",
     join(tools, "koto"),
@@ -1068,7 +1069,7 @@ test("a niwa run holds none of the window's descriptors, and the app starts agai
     [],
     "the niwa bunki-core ran holds descriptors of the app's main process",
   );
-  // The next start's version probe mustn't hang.
+  // The next start's listings mustn't hang.
   rmSync(sleepFile);
 
   await closeAndCheckGone(t, app, exited);
@@ -2538,7 +2539,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   const allowed = (where) =>
     /^(band |home )?mark$/.test(where) || where === "band heading" || where === "band count" || where === "band entry" || /^(home )?card$/.test(where);
   // The band at a session's turn, and with a permission request open.
-  const atTurn = { entries: 0, turnEntries: 1, heading: "Waiting on you", empty: "Nothing is waiting on you." };
+  const atTurn = { entries: 0, turnEntries: 1, heading: "Waiting on you", empty: "Nothing in this workspace is waiting on you on this computer." };
   const asked = { entries: 1, turnEntries: 0, heading: "Waiting on you 1", empty: "" };
   // Checks one view in light and in dark: the band is as band says, nothing
   // is gold but what's allowed, and each place in must is.
@@ -2570,7 +2571,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   await win.locator(".home .home-entry .mark-your-turn").waitFor({ state: "visible", timeout: 10_000 });
   await onlyAllowed("the home view at a session's turn", atTurn, ["band mark", "home mark"]);
   assert.equal((await gold()).homeHeading, "Waiting on you", "the home view's heading");
-  assert.equal((await gold()).homeEmpty, "Nothing is waiting on you.", "the home view's line at a session's turn");
+  assert.equal((await gold()).homeEmpty, "Nothing in this workspace is waiting on you on this computer.", "the home view's line at a session's turn");
 
   // At 1440 pixels wide, in light and dark, each rail row draws its mark
   // first and its first line stays one line: the shape, the name and the age
@@ -2652,11 +2653,11 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   for (const colorScheme of ["light", "dark"]) {
     await win.emulateMedia({ colorScheme });
     const none = await gold();
-    assert.equal(none.empty, "Nothing is waiting on you.", `${colorScheme}: the empty band's line`);
+    assert.equal(none.empty, "Nothing in this workspace is waiting on you on this computer.", `${colorScheme}: the empty band's line`);
     assert.equal(none.heading, "Waiting on you", `${colorScheme}: the empty band's heading has no count`);
     assert.equal(none.entries, 0, `${colorScheme}: the empty band's entries`);
     assert.equal(none.turnEntries, 0, `${colorScheme}: a working session is under Turn ended`);
-    assert.equal(none.homeEmpty, "Nothing is waiting on you.", `${colorScheme}: the home view's line`);
+    assert.equal(none.homeEmpty, "Nothing in this workspace is waiting on you on this computer.", `${colorScheme}: the home view's line`);
     assert.deepEqual(none.found, [], `${colorScheme}: something is gold with nothing waiting`);
   }
 
@@ -2708,7 +2709,7 @@ test("the window opens on the home view, the keyboard reaches every control with
   assert.equal(await view(), "home", "the window didn't open on the home view");
   assert.equal((await home.locator(".home-counts").innerText()).trim(), "0 working · 0 waiting on you");
   assert.equal((await home.locator(".home-heading").innerText()).trim().toLowerCase(), "waiting on you");
-  assert.equal((await home.locator(".home-empty").innerText()).trim(), "Nothing is waiting on you.");
+  assert.equal((await home.locator(".home-empty").innerText()).trim(), "Nothing in this workspace is waiting on you on this computer.");
   assert.equal((await home.locator(".home-turn-heading").innerText()).trim(), "Turn ended");
   assert.equal(await entry.count(), 1, "the home view's entries");
   assert.equal(await home.locator(".home-turn-entries button.home-entry").count(), 1, "the session at its turn isn't under Turn ended");
@@ -3004,6 +3005,8 @@ test("the first start asks which workspace the window shows, and the next start 
   const chooser = win.locator(".main .chooser");
   await chooser.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal(workspaceOfPage(win), null, "the first window's address names a workspace");
+  // The chooser is there before niwa's list is, and reading the choices doesn't wait.
+  await chooser.locator("button.chooser-choice").first().waitFor({ state: "visible", timeout: 10_000 });
   const choices = await chooser.locator("button.chooser-choice .chooser-root").allInnerTexts();
   assert.deepEqual(choices.map((c) => c.trim()).sort(), [layout.Workspace, other].sort(), "the chooser doesn't offer niwa's workspaces");
   assert.deepEqual(await railNames(win), [], "a window with no workspace lists sessions");
@@ -3121,9 +3124,19 @@ test("two windows on two workspaces each list their own sessions, a quit reopens
   const second = await launch(t, launchEnv);
   await second.app.firstWindow();
   const one = await pageOn(second.app, layout.Workspace);
+  const oneReads = watchListReads(one);
   const two = await pageOn(second.app, other);
-  await one.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
-  await two.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const twoReads = watchListReads(two);
+  // A reopened window once listed nothing for the whole wait (bunki#404), so a
+  // wait that fails says what its window showed. A longer wait could hide it.
+  const lists = (page, about) =>
+    waitOrReport(
+      () => page.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 }),
+      () => windowReport(page, about),
+      (line) => t.diagnostic(line),
+    );
+  await lists(one, { other: two, reads: oneReads });
+  await lists(two, { other: one, reads: twoReads });
   assert.equal(await second.app.windowCount(), 2, "the next start didn't open exactly the two windows");
   assert.deepEqual(await railNames(one), [layout.TaskName]);
   assert.deepEqual(await railNames(two), [OTHER_SESSION]);

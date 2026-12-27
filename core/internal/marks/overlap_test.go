@@ -1,6 +1,9 @@
 package marks
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -31,10 +34,7 @@ func (o *overlap) settles(from time.Time) time.Duration {
 
 // TestOverlapIdleTable checks what the next look says after A finishes, and
 // that the session settles to Your turn IdleSettle after it last went idle:
-// a late A leaves the table of idle processes as right as B made it. Not
-// every overlap is here. The marker still gets some wrong, such as a session
-// that goes idle again before the next look when A was held at the clock
-// (bunki#329).
+// a late A leaves the table of idle processes as B made it (bunki#329).
 func TestOverlapIdleTable(t *testing.T) {
 	const s = time.Second
 	T := time.Unix(1_800_000_000, 0)
@@ -59,14 +59,14 @@ func TestOverlapIdleTable(t *testing.T) {
 			o.record(t, "idle", T.Add(10*s))
 			settled(t, o)
 		})
+		t.Run(string(place)+"/A idle, B busy, idle again before the next look", func(t *testing.T) {
+			o := newOverlap(t, T)
+			o.record(t, "idle", T.Add(-s))
+			o.run(t, place, overlapPatience, func() { o.record(t, "busy", T.Add(s)); o.set(T.Add(s)) })
+			o.record(t, "idle", T.Add(10*s))
+			settled(t, o)
+		})
 	}
-	t.Run("transcript/A idle, B busy, idle again before the next look", func(t *testing.T) {
-		o := newOverlap(t, T)
-		o.record(t, "idle", T.Add(-s))
-		o.run(t, atTranscript, overlapPatience, func() { o.record(t, "busy", T.Add(s)); o.set(T.Add(s)) })
-		o.record(t, "idle", T.Add(10*s))
-		settled(t, o)
-	})
 	t.Run("clock/A idle, busy unseen, B idle at a later time", func(t *testing.T) {
 		o := newOverlap(t, T)
 		o.record(t, "idle", T.Add(-s))
@@ -80,6 +80,91 @@ func TestOverlapIdleTable(t *testing.T) {
 		o.run(t, atClock, overlapPatience, func() { o.record(t, "idle", T.Add(10*s)); o.set(T.Add(10 * s)) })
 		settled(t, o)
 	})
+}
+
+// TestOverlapWithRecords has A be a look that hands its records over: it has
+// read them, or has made the first of its two calls, when the record changes and
+// B, a whole look of the other kind, starts and ends. A's calls after that leave
+// the idle time and the request table as B made them, and a third look goes by
+// B's. Between them the session goes from idle to waiting, and idle again.
+func TestOverlapWithRecords(t *testing.T) {
+	for _, before := range []int{0, 1} {
+		t.Run(fmt.Sprintf("%d of A's calls made before B", before), func(t *testing.T) {
+			start := time.Now()
+			o := newOverlap(t, start)
+			tb, raise := o.requests(t)
+			id := raise()
+			at := func(k int) time.Time { return start.Add(time.Duration(k) * 5 * time.Second) }
+			records := func(k int) Records {
+				data, err := os.ReadFile(filepath.Join(o.h.home, "sessions", "101.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return Records{At: at(k), Status: []StatusRecord{{Name: "101.json", Data: data}}}
+			}
+
+			o.record(t, "idle", at(0))
+			a := records(1)
+			for range before {
+				o.m.MarkRecords(o.ts, a, at(1))
+			}
+			o.record(t, "waiting", at(2))
+			o.set(at(2))
+			if got := o.read(); got != pagedata.MarkWaiting {
+				t.Fatalf("B says %s, want waiting", got)
+			}
+			for range 2 - before {
+				o.m.MarkRecords(o.ts, a, at(2))
+			}
+			if c := tb.Card("d1"); c == nil || c.ID != id {
+				t.Fatal("the card closed, though the newer look saw the wait")
+			}
+			// One miss since the wait: with A's counted, it would be two.
+			o.record(t, "idle", at(3))
+			c := records(3)
+			got := o.m.MarkRecords(o.ts, c, at(3).Add(time.Second))[0]
+			if got.Mark.Mark != pagedata.MarkWorking || got.Idle == nil || !got.Idle.Since.Equal(time.UnixMilli(at(3).UnixMilli())) {
+				t.Errorf("the next look says %s, idle %+v, want working and idle since %v", got.Mark.Mark, got.Idle, at(3))
+			}
+			// The second call of the same look isn't another miss.
+			o.m.MarkRecords(o.ts, c, at(3).Add(time.Second))
+			if c := tb.Card("d1"); c == nil || c.ID != id {
+				t.Error("the card closed after one miss since the wait")
+			}
+		})
+	}
+}
+
+// The two ways in feed one request table without counting double: with the
+// record out of waiting, a read inside the second after a look that handed its
+// records over isn't another miss, nor is a look from before it that ends late.
+// A read a second after it is.
+func TestTwoWaysInCountOnce(t *testing.T) {
+	start := time.Now()
+	o := newOverlap(t, start)
+	tb, raise := o.requests(t)
+	id := raise()
+	o.record(t, "busy", time.Time{})
+	data, err := os.ReadFile(filepath.Join(o.h.home, "sessions", "101.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	look := func(at time.Time) {
+		o.m.MarkRecords(o.ts, Records{At: at, Status: []StatusRecord{{Name: "101.json", Data: data}}}, at)
+	}
+	first := start.Add(10 * time.Second)
+	look(first)
+	o.set(first.Add(permreq.ReadingGap / 2))
+	o.read()
+	look(first.Add(-2 * permreq.ReadingGap))
+	if c := tb.Card("d1"); c == nil || c.ID != id {
+		t.Fatal("the card closed after one miss that counts")
+	}
+	o.set(first.Add(permreq.ReadingGap))
+	o.read()
+	if tb.Card("d1") != nil {
+		t.Error("the card is still there after two misses a second apart")
+	}
 }
 
 // TestOverlapOrder has A read two sessions and be held up in the transcript

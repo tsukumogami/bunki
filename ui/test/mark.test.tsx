@@ -4,8 +4,8 @@
 // and are the visual design's, a word a screen reader hears once, no
 // inline style, and the stylesheet's side of it, where each shape takes its
 // state's token on the surface it sits on and the Working arc stops, still
-// drawn, under reduced motion. A need's two stop marks (StopMark, Holding up
-// and Not holding up) join them: all eleven drawings differ, but for gone
+// drawn, under reduced motion. A need's two stop marks (StopMark, stopped on
+// this and not stopped on this) join them: all eleven drawings differ, but for gone
 // and refused. The tests run from ui/, as scripts/test.mjs starts them.
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
@@ -403,8 +403,8 @@ test("the Working arc turns, the ring doesn't, and under reduced motion the arc 
 // The two need marks, drawn by StopMark from the stopMarks table: whether a
 // need's raiser is stopped on it.
 const stops: { stop: StopValue; className: string; word: string; symbol: string }[] = [
-  { stop: "holding", className: "mark-holding", word: "Holding up", symbol: "m-holding" },
-  { stop: "not_holding", className: "mark-not-holding", word: "Not holding up", symbol: "m-notholding" },
+  { stop: "holding", className: "mark-holding", word: "Session is stopped on this", symbol: "m-holding" },
+  { stop: "not_holding", className: "mark-not-holding", word: "Session isn't stopped on this", symbol: "m-notholding" },
 ];
 
 function stopDrawn(stop: StopValue): Drawn {
@@ -420,7 +420,7 @@ test("the eleven drawings, the nine states' and the two need marks', all differ,
   assert.deepEqual(sameDrawing(shapes), []);
   // A need mark copied onto a state is caught.
   const copied = shapes.map(([name, shape]): [string, string] => [name, name === "your turn" ? (shapes[9] as [string, string])[1] : shape]);
-  assert.deepEqual(sameDrawing(copied), ["your turn and Holding up"]);
+  assert.deepEqual(sameDrawing(copied), ["your turn and Session is stopped on this"]);
 });
 
 test("a need mark is a shape followed by its word, the visual design's symbol, 14 pixels square and hidden, its word heard once", () => {
@@ -441,7 +441,7 @@ test("a need mark is a shape followed by its word, the visual design's symbol, 1
     assert.equal(times(spoken(renderToStaticMarkup(<StopMark stop={s.stop} />)), s.word), 1);
   }
   assert.equal(renderToStaticMarkup(<StopMark stop="none" />), "", "no mark when the read can't tell");
-  assert.ok(stopDrawn("holding").shape.includes("mark-knock"), "Holding up has its bars knocked out");
+  assert.ok(stopDrawn("holding").shape.includes("mark-knock"), "holding has its bars knocked out");
 });
 
 test("the need marks are gold, on the main area and on a need in the band, where the knocked-out bars take the need's tint", () => {

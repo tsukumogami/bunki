@@ -168,7 +168,7 @@ func TestEndToEndTerminalSession(t *testing.T) {
 	cmd.Env = append(slices.Clone(terminal),
 		"XDG_CONFIG_HOME="+filepath.Join(l.Home, ".config"),
 		"XDG_RUNTIME_DIR="+filepath.Join(l.Root, "runtime"))
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdin, err := cmd.StdinPipe()

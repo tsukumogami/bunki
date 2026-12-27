@@ -16,7 +16,7 @@ import { EMPTY_FIELDS, MakeForm, MakeNoticeView, withParent, type MakeFields, ty
 import type { Bridge } from "./notify";
 import { startsWithheld } from "./SetupBand";
 import { MakeView, RecordView, RETRY, UNREADABLE_RECORD, type RecordNotice } from "./MakeView";
-import type { MakeLast, MakeRecord, MakeRun, Makes, RunAs, Workspace, Workspaces } from "./types";
+import type { MakeLast, MakeRecord, MakeRun, Makes, Problem, RunAs, Workspace, Workspaces } from "./types";
 
 // SETUP_INCOMPLETE is the reason of the core's refusal to start a session
 // while a setup item is failing.
@@ -36,6 +36,10 @@ export const NOT_READ = "bunki couldn't read niwa's list of workspaces.";
 export const CHECKING_AGAIN = "Checking again...";
 export const NOT_FINISHED_MARK = "Not finished";
 export const CANT_START = "A session can't start here until these clone.";
+// CANT_START_UNREAD follows the session list's own words for a workspace niwa
+// can't read, and CANT_START_UNLISTED stands alone.
+export const CANT_START_UNREAD = "A session can't start here until niwa reads it again.";
+export const CANT_START_UNLISTED = "This workspace isn't in niwa's list now. A session can't start here until it is.";
 export const RETRY_NOT_SENT = "bunki didn't start this retry.";
 export const DISMISS_NOT_SENT = "bunki didn't dismiss this record.";
 export const OPEN_RECORD = "Open";
@@ -52,6 +56,11 @@ export function workspaceLabel(w: Workspace): string {
   return w.not_finished === true ? `${label} - ${NOT_FINISHED_MARK}` : label;
 }
 
+// unlistedLabel names the chosen workspace while niwa's list lacks it.
+export function unlistedLabel(root: string): string {
+  return `${root.split("/").filter(Boolean).pop() ?? root} (${root}) - not in niwa's list now`;
+}
+
 // notFinished says whether the chosen workspace is one a task can't start
 // in yet.
 export function notFinished(workspaces: Workspaces | "failed" | null, root: string): boolean {
@@ -59,6 +68,22 @@ export function notFinished(workspaces: Workspaces | "failed" | null, root: stri
     return false;
   }
   return workspaces.workspaces.some((w) => w.root === root && w.not_finished === true);
+}
+
+// cannotStart says why no task can start in the chosen workspace: niwa's list
+// lacks it, because niwa can't read it when the session list has a problem with
+// it. Null when niwa lists it, or nothing is chosen. One that's listed though its
+// session records can't be read takes a start.
+export function cannotStart(workspaces: Workspaces | "failed" | null, problem: string | undefined, root: string): string | null {
+  if (root === "" || !unlisted(workspaces, root)) {
+    return null;
+  }
+  return problem !== undefined ? `${problem} ${CANT_START_UNREAD}` : CANT_START_UNLISTED;
+}
+
+// unlisted says niwa's list was read and lacks root.
+function unlisted(workspaces: Workspaces | "failed" | null, root: string): boolean {
+  return workspaces !== null && workspaces !== "failed" && !workspaces.workspaces.some((w) => w.root === root);
 }
 
 // Form is what the person has entered.
@@ -78,10 +103,10 @@ export type StartNotice =
 
 // canStart says whether Start is enabled: not while a start runs, not
 // while the connection to bunki is lost, not without a workspace, not for a
-// workspace that isn't finished, and not for a request that's empty or only
-// whitespace.
-export function canStart(form: Form, starting: boolean, lost = false, unfinished = false): boolean {
-  return !starting && !lost && !unfinished && form.workspace !== "" && form.text.trim() !== "";
+// workspace that isn't finished or that cannotStart says no to (withheld), and
+// not for a request that's empty or only whitespace.
+export function canStart(form: Form, starting: boolean, lost = false, withheld = false): boolean {
+  return !starting && !lost && !withheld && form.workspace !== "" && form.text.trim() !== "";
 }
 
 // fallbackSentence names the reason word when the core sent no sentence.
@@ -241,9 +266,18 @@ interface Props {
   // onWorkspaces is called with each workspaces document the box reads, so
   // the rail can name workspaces from the reads the box makes anyway.
   onWorkspaces?: ((doc: Workspaces) => void) | undefined;
+  // none stands in for the document's own sentence when it lists no workspace
+  // and that may not be the whole truth (standing in unread.ts).
+  none?: string | undefined;
+  // problems are the last session list's. One naming the chosen workspace's
+  // folder says niwa can't read it, or only its session records.
+  problems?: Problem[] | undefined;
+  // turn is the turn of the page's timer that list was asked for in. One asked
+  // for over a workspaces document has the turn of the list before it.
+  turn?: number | undefined;
   // setupReads goes up each time the desktop app has checked the setup
-  // again: the form then reads the workspaces document again, keeping what
-  // was typed.
+  // again, and when a workspace the document lacks can be read again: the
+  // form then reads the workspaces document again, keeping what was typed.
   setupReads?: number | undefined;
   // onSetupRead is called when the read setupReads asked for is over, with
   // its document, or null when it got none.
@@ -265,7 +299,26 @@ function niwaNotReady(workspaces: Workspaces | "failed" | null): boolean {
 // keeps mounted while hidden: it reads the run-as choices once and the
 // workspaces once, again after each setup check and again when it's opened
 // while niwa wasn't ready, then starts a task with one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, setupReads = 0, onSetupRead, bridge }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, none, problems = [], turn = 0, setupReads = 0, onSetupRead, bridge }: Props) {
+  // readWorkspaces reads the workspaces document. An answer older than one
+  // already taken gives that one instead, so it undoes nothing. out counts the
+  // reads under way.
+  const out = useRef(0);
+  const asked = useRef(0);
+  const taken = useRef<{ at: number; answer: Awaited<ReturnType<typeof getWorkspaces>> } | null>(null);
+  const readWorkspaces = useCallback(async () => {
+    const at = ++asked.current;
+    out.current++;
+    const answer = await getWorkspaces(fetchFn);
+    out.current--;
+    if (taken.current !== null && taken.current.at > at) {
+      return taken.current.answer;
+    }
+    if (answer.ok) {
+      taken.current = { at, answer };
+    }
+    return answer;
+  }, [fetchFn]);
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   useEffect(() => {
     if (workspaces !== null && workspaces !== "failed") {
@@ -275,20 +328,45 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const [runAs, setRunAs] = useState<RunAs[]>([PLAIN]);
   const [form, setForm] = useState<Form>({ workspace: "", runAs: PLAIN.id, name: "", text: "" });
   // The window's workspace is chosen once per root, as soon as the
-  // workspaces document lists it; a later choice in the form (a workspace
-  // just made, say) stands until the window's workspace changes.
+  // workspaces document lists it. Once the open form has shown a choice that
+  // waits until it's closed, so nothing changes under the person, and a choice
+  // of theirs (keepChoice) stands until the window's workspace changes.
   const presetFor = useRef<string | null>(null);
+  const showed = useRef(false);
+  const windowRoot = useRef(workspace);
+  windowRoot.current = workspace;
+  const keepChoice = useCallback(() => {
+    presetFor.current = windowRoot.current ?? null;
+  }, []);
   useEffect(() => {
+    if (workspaces === null || workspaces === "failed" || workspaces.workspaces.length === 0) {
+      return;
+    }
+    const inUse = !hidden && showed.current;
+    showed.current = !hidden;
+    if (inUse) {
+      return;
+    }
     if (workspace === undefined || workspace === null || presetFor.current === workspace) {
       return;
     }
-    if (workspaces === null || workspaces === "failed" || !workspaces.workspaces.some((w) => w.root === workspace)) {
+    if (!workspaces.workspaces.some((w) => w.root === workspace)) {
       return;
     }
     presetFor.current = workspace;
-    const rows = workspaces.workspaces;
-    setForm((f) => chooseWorkspace(f, workspace, rows, runAs));
-  }, [workspace, workspaces, runAs]);
+    // The person didn't choose this one, so their Run as choice is kept though
+    // it may not be offered here; submit sends what the form shows.
+    setForm((f) => ({ ...f, workspace }));
+  }, [workspace, workspaces, hidden]);
+  const changeForm = useCallback(
+    (next: Form) => {
+      if (next.workspace !== form.workspace) {
+        keepChoice();
+      }
+      setForm(next);
+    },
+    [form.workspace, keepChoice],
+  );
   const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState<StartNotice | null>(null);
   // A start closes the form and shows the new session, so its "Started."
@@ -315,6 +393,8 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   // drawn again finds it set.
   const busy = useRef(false);
   const chosen = workspaces !== null && workspaces !== "failed" ? workspaces.workspaces.find((w) => w.root === form.workspace) : undefined;
+  const problem = problems.find((p) => p.subject === form.workspace)?.error;
+  const withheld = cannotStart(workspaces, problem, form.workspace);
   const opens = pullRequestKind(form, runAs, chosen);
   // github is the GitHub notice and the kind it was asked for; it's drawn
   // only while that kind is the one chosen. githubAsk goes up with each pick
@@ -356,13 +436,16 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   // then shows the new-task form.
   const reload = useCallback(
     async (pick: (rows: Workspace[]) => Workspace | undefined) => {
-      const r = await getWorkspaces(fetchFn);
+      const r = await readWorkspaces();
       if (!live.current) {
         return;
       }
       if (r.ok) {
         setWorkspaces(r.value);
         const chosen = pick(r.value.workspaces);
+        if (chosen !== undefined) {
+          keepChoice();
+        }
         const first = r.value.workspaces[0];
         setForm((f) => {
           if (chosen !== undefined) {
@@ -378,7 +461,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       setConfirming(false);
       setMode("task");
     },
-    [fetchFn, onRefused],
+    [readWorkspaces, onRefused, keepChoice],
   );
 
   // ended handles a make or retry that's no longer running. One that left a
@@ -398,7 +481,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       const next = afterMakeEnded(last);
       setMakeNotice(next.notice);
       if (last !== null && last.result === "finished") {
-        const r = await getWorkspaces(fetchFn);
+        const r = await readWorkspaces();
         if (!live.current) {
           return;
         }
@@ -407,6 +490,9 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
           // A made workspace niwa doesn't list yet leaves the choice as it
           // was rather than guess at another workspace.
           const made = madeWorkspace(r.value.workspaces, last);
+          if (made !== undefined) {
+            keepChoice();
+          }
           const first = r.value.workspaces[0];
           setForm((f) => {
             if (made !== undefined) {
@@ -420,7 +506,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       }
       setMode(next.mode);
     },
-    [fetchFn, onRefused, showRecord],
+    [readWorkspaces, onRefused, showRecord, keepChoice],
   );
 
   // showWorkspaces takes one read of the workspaces document: a good one is
@@ -442,7 +528,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
 
   useEffect(() => {
     let live = true;
-    void getWorkspaces(fetchFn).then((r) => {
+    void readWorkspaces().then((r) => {
       if (!live) {
         return;
       }
@@ -471,7 +557,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     return () => {
       live = false;
     };
-  }, [fetchFn, showWorkspaces]);
+  }, [fetchFn, readWorkspaces, showWorkspaces]);
 
   // After a new setup check the workspaces are read again; a read that fails
   // leaves the last document.
@@ -480,7 +566,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       return;
     }
     let current = true;
-    void getWorkspaces(fetchFn).then((r) => {
+    void readWorkspaces().then((r) => {
       if (current) {
         showWorkspaces(r);
         onSetupRead?.(r.ok ? r.value : null);
@@ -489,14 +575,13 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     return () => {
       current = false;
     };
-  }, [setupReads, fetchFn, showWorkspaces, onSetupRead]);
+  }, [setupReads, readWorkspaces, showWorkspaces, onSetupRead]);
 
   // Opening the form after an answer that wasn't niwa ready reads the
-  // workspaces again, once, so a niwa put right since is seen. The last
-  // answer stays drawn until a good read replaces it, with CHECKING_AGAIN
-  // under it while the read runs. A version probe slower
-  // than this read's time limit goes on without it, and the next opening gets
-  // what it found.
+  // workspaces again, once, so a niwa put right since is seen. The last answer
+  // stays drawn until a good read replaces it, with CHECKING_AGAIN under it
+  // while the read runs. A version probe slower than this read's time limit
+  // goes on without it, and the next opening gets what it found.
   const wasHidden = useRef(hidden);
   const [checking, setChecking] = useState(false);
   useEffect(() => {
@@ -506,13 +591,35 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       return;
     }
     setChecking(true);
-    void getWorkspaces(fetchFn).then((r) => {
+    void readWorkspaces().then((r) => {
       if (live.current) {
         setChecking(false);
         showWorkspaces(r);
       }
     });
-  }, [hidden, checking, workspaces, fetchFn, showWorkspaces]);
+  }, [hidden, checking, workspaces, readWorkspaces, showWorkspaces]);
+
+  // While the chosen workspace is missing or has a problem, opening the form,
+  // and the session list of each turn while it's open, reads the workspaces
+  // again unless a read is out. A turn's read that fails, or finds niwa not
+  // ready, changes nothing, and the next turn's list has another made. It goes
+  // by turns, not lists, because a document that lacks the window's workspace
+  // has App ask for a list at once: a read for that one would go round without
+  // a pause.
+  const seen = useRef<number | null>(null);
+  useEffect(() => {
+    const opened = seen.current === null;
+    const again = !hidden && seen.current !== turn;
+    seen.current = hidden ? null : turn;
+    if (!again || out.current > 0 || form.workspace === "" || niwaNotReady(workspaces) || (problem === undefined && !unlisted(workspaces, form.workspace))) {
+      return;
+    }
+    void readWorkspaces().then((r) => {
+      if (live.current && (opened || !r.ok || !niwaNotReady(r.value))) {
+        showWorkspaces(r);
+      }
+    });
+  }, [hidden, turn, problem, workspaces, form.workspace, readWorkspaces, showWorkspaces]);
 
   // While a make runs, the box reads it every second until it ends.
   useEffect(() => {
@@ -688,7 +795,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const submit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
-      if (busy.current || !canStart(form, starting, lost, notFinished(workspaces, form.workspace))) {
+      if (busy.current || !canStart(form, starting, lost, withheld !== null || notFinished(workspaces, form.workspace))) {
         return;
       }
       // A choice Run as doesn't show for the chosen workspace isn't sent.
@@ -717,7 +824,8 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       const r = await startTask(fetchFn, { workspace: sent.workspace, run_as: sent.runAs, text: sent.text, name: sent.name.trim() });
       busy.current = false;
       setStarting(false);
-      const next = afterStart(sent, r);
+      // The form keeps the person's own choice, not what stood in for it.
+      const next = afterStart(form, r);
       if (next === null) {
         onRefused?.();
         return;
@@ -732,7 +840,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       // the page last read it: the workspaces are read again, and the page
       // draws the band from what they say now.
       if (r.result === "refused" && r.reason === SETUP_INCOMPLETE) {
-        const again = await getWorkspaces(fetchFn);
+        const again = await readWorkspaces();
         if (!live.current) {
           return;
         }
@@ -743,7 +851,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
         }
       }
     },
-    [fetchFn, form, starting, lost, workspaces, runAs, chosen, opens, bridge, githubShown, onRefused, onStarted],
+    [fetchFn, readWorkspaces, form, starting, lost, withheld, workspaces, runAs, chosen, opens, bridge, githubShown, onRefused, onStarted],
   );
 
   // While a setup item is failing the form isn't drawn at all, whatever it
@@ -805,18 +913,20 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   return (
     <NewTaskView
       workspaces={workspaces}
+      none={none}
       checking={checking}
       unreadable={unread}
       onRetryRecord={(id) => void openRecord(id)}
       makeNotice={makeNotice}
       onMake={openMake}
+      withheld={withheld}
       runAs={runAs}
       form={form}
       starting={starting}
       lost={lost}
       notice={notice}
       github={githubShown}
-      onChange={setForm}
+      onChange={changeForm}
       onSubmit={(e) => void submit(e)}
     />
   );
@@ -824,9 +934,13 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
 
 interface ViewProps {
   workspaces: Workspaces | "failed" | null;
+  // none stands in for the sentence of a document that lists no workspace.
+  none?: string | undefined;
   // checking says the workspaces are being read again after an answer that
   // wasn't niwa ready.
   checking?: boolean | undefined;
+  // withheld says why nothing can start in the chosen workspace (cannotStart).
+  withheld?: string | null | undefined;
   runAs: RunAs[];
   form: Form;
   starting: boolean;
@@ -850,7 +964,9 @@ interface ViewProps {
 // lists a workspace; otherwise the box says why not.
 export function NewTaskView({
   workspaces,
+  none,
   checking = false,
+  withheld = null,
   runAs,
   form,
   starting,
@@ -870,7 +986,7 @@ export function NewTaskView({
   } else if (workspaces === "failed" || workspaces.state !== "ready" || workspaces.workspaces.length === 0) {
     body = (
       <>
-        <p className="notice">{workspaces === "failed" ? NOT_READ : (workspaces.sentence ?? NOT_READ)}</p>
+        <p className="notice">{workspaces === "failed" ? NOT_READ : (none ?? workspaces.sentence ?? NOT_READ)}</p>
         {checking && (
           <p className="notice" role="status">
             {CHECKING_AGAIN}
@@ -881,7 +997,9 @@ export function NewTaskView({
   } else {
     const chosen = workspaces.workspaces.find((w) => w.root === form.workspace);
     const unfinished = chosen?.not_finished === true;
-    const offered = offeredRunAs(runAs, chosen);
+    // What a workspace out of niwa's list enables isn't known, and nothing starts
+    // there, so the choice made while it was listed stays as it is.
+    const offered = chosen === undefined && form.workspace !== "" ? runAs : offeredRunAs(runAs, chosen);
     body = (
       <form className="new-task-form" onSubmit={onSubmit}>
         <label className="label" htmlFor="new-task-workspace">
@@ -893,12 +1011,19 @@ export function NewTaskView({
           disabled={starting}
           onChange={(e) => onChange(chooseWorkspace(form, e.target.value, workspaces.workspaces, runAs))}
         >
+          {/* Without its own option the browser would show the first one as chosen. */}
+          {chosen === undefined && form.workspace !== "" && <option value={form.workspace}>{unlistedLabel(form.workspace)}</option>}
           {workspaces.workspaces.map((w) => (
             <option key={w.root} value={w.root}>
               {workspaceLabel(w)}
             </option>
           ))}
         </select>
+        {withheld !== null && (
+          <p id="cannot-start" className="notice cannot-start" role="status">
+            {withheld}
+          </p>
+        )}
         {chosen !== undefined && unfinished && (
           <div className="notice not-finished" role="status">
             <p>Not cloned: {(chosen.missing ?? []).join(", ")}</p>
@@ -927,7 +1052,7 @@ export function NewTaskView({
           id="new-task-run-as"
           value={offered.some((o) => o.id === form.runAs) ? form.runAs : PLAIN.id}
           disabled={starting}
-          aria-describedby={offered.length < runAs.length ? "run-as-no-skills" : undefined}
+          aria-describedby={chosen !== undefined && offered.length < runAs.length ? "run-as-no-skills" : undefined}
           onChange={(e) => onChange({ ...form, runAs: e.target.value })}
         >
           {offered.map((o) => (
@@ -936,7 +1061,7 @@ export function NewTaskView({
             </option>
           ))}
         </select>
-        {offered.length < runAs.length && (
+        {chosen !== undefined && offered.length < runAs.length && (
           <p id="run-as-no-skills" className="notice no-skills">
             {NO_SKILLS}
           </p>
@@ -952,7 +1077,7 @@ export function NewTaskView({
           onChange={(e) => onChange({ ...form, text: e.target.value })}
         />
         {github !== null && <GithubNotice problem={github} />}
-        <button type="submit" disabled={!canStart(form, starting, lost, unfinished)}>
+        <button type="submit" aria-describedby={withheld !== null ? "cannot-start" : undefined} disabled={!canStart(form, starting, lost, withheld !== null || unfinished)}>
           {starting ? STARTING : "Start"}
         </button>
       </form>

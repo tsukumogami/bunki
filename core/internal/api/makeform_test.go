@@ -459,7 +459,7 @@ func TestDefaultParentAfterAMake(t *testing.T) {
 		}
 	}
 	// The loop's first look only learns which make ended last, and may have niwa
-	// list. By the third that listing is in, and the next is a minute off.
+	// list. By the third that listing is in, and nothing sets off another.
 	before := m.asked.Load()
 	wait("the loop's third look", func() bool { return m.asked.Load() >= before+3 })
 	s.name("m/x", "b/made")

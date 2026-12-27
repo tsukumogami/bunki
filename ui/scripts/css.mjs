@@ -598,8 +598,8 @@ const GOLD = /^--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(-tint)?)$/;
 const DANGER = /^--(danger(-[a-z0-9-]+)?|rail-danger)$/;
 
 // Gold means "waiting on you" and nothing else: the Your turn and Waiting
-// on you marks, a need's two stop marks (Holding up and Not holding up),
-// the band, and the permission request's edge. A selector naming a mark
+// on you marks, a need's two stop marks (whether its session is stopped
+// on it), the band, and the permission request's edge. A selector naming a mark
 // must name one of these marks itself (allowed), so the band's class lets
 // no other mark inside it take gold.
 const GOLD_CLASSES = [
