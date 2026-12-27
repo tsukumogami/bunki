@@ -882,10 +882,16 @@ time,
 
 /*
  * A compact mark draws the shape alone, as the design's rail rows do. The
- * word stays in the page for assistive technology, out of sight.
+ * word stays in the page for assistive technology, out of sight. The mark is
+ * only as tall as its shape, so its row centres it on the name whatever the
+ * typeface is.
  */
+.mark.compact {
+  line-height: 0;
+}
+
 .mark.compact .mark-shape {
-  vertical-align: middle;
+  vertical-align: top;
   margin-right: 0;
 }
 
@@ -1128,9 +1134,11 @@ time,
   font-weight: 700;
 }
 
-/* Its second line, under the name: state, who started it and age. */
+/* Its second line, under the name: state, who started it and age, which has a
+ * taller line of its own, so they're set on one baseline. */
 .band-line {
   display: flex;
+  align-items: baseline;
   margin-left: var(--s-5);
   min-width: 0;
   color: var(--rail-ink-2);

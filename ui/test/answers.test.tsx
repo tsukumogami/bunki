@@ -23,6 +23,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { readTokens, resolveColours, type ContrastConfig } from "../scripts/css.mjs";
+import { AgentText } from "../src/markdown";
 import { all, isOff, readMarkup, readSheet, type El, type Sheet, type State } from "./cascade";
 import { views, type Place } from "./views";
 
@@ -359,6 +360,10 @@ function classWords(node: ts.JsxOpeningLikeElement, sf: ts.SourceFile): string[]
         } else if (ts.isConditionalExpression(n)) {
           visit(n.whenTrue);
           visit(n.whenFalse);
+        } else if (ts.isTemplateExpression(n)) {
+          // Only its whole fixed words: a part it fills in isn't known here.
+          const fixed = n.head.text + n.templateSpans.map((span) => `\0${span.literal.text}`).join("");
+          ways.push(fixed.split(/\s+/).filter((w) => w !== "" && !w.includes("\0")));
         } else {
           ts.forEachChild(n, visit);
         }
@@ -426,12 +431,62 @@ test("every control written in src/ is a button, a link or a summary, and some v
   const plant = written("src/Plant.tsx", `export const P = () => <p className="plant"><button onClick={go}>a</button><button className="planted">b</button><div onClick={go} /></p>;`);
   assert.deepEqual(plant.map((w) => w.tag), ["button", "button", "div"]);
   assert.equal(notDrawn(plant.slice(0, 2)).length, 2);
+  const filled = written("src/Plant.tsx", "export const P = () => <button className={`planted is-${state} ${more}`}>a</button>;");
+  assert.deepEqual(filled.map((w) => w.classes), [[["planted"]]]);
+  assert.equal(notDrawn(filled).length, 1);
+});
+
+// The items of a conversation, whose text is all one size: every part of it,
+// a list's paragraphs and a table's cells included. Only code, which has the
+// machine values' size, and a heading, which has its own rule, may differ.
+const TALK = ["prompt", "message", "closing", "held"];
+const OWN_SIZE = new Set(["code", "pre", "h3", "h4", "h5", "h6"]);
+
+function talkSizes(page: El, using: Sheet): { parts: number; wrong: string[] } {
+  const out = { parts: 0, wrong: [] as string[] };
+  for (const e of all(page)) {
+    const chain: El[] = [];
+    for (let p: El | null = e; p !== null; p = p.parent) {
+      chain.push(p);
+    }
+    const inside = (c: string) => chain.some((p) => p.classes.has(c));
+    if (!inside("text") || inside("permission-card") || !TALK.some(inside) || chain.some((p) => OWN_SIZE.has(p.tag))) {
+      continue;
+    }
+    out.parts++;
+    const size = using.inherited(e, "font-size");
+    if (size !== "var(--t-talk)") {
+      out.wrong.push(`${describe(e)} is ${size}`);
+    }
+  }
+  return out;
+}
+
+test("conversation text of another size is found wherever it's set, on a paragraph, a list, a table or a quote", () => {
+  const talk = "One\n\n- two\n\n  more\n- three\n\n> four\n\n| a | b |\n|---|---|\n| **c** | `d` |\n\n## five";
+  const page = drawn(
+    <ol className="items">
+      <li className="message">
+        <AgentText text={talk} />
+      </li>
+    </ol>,
+  );
+  const right = talkSizes(page, sheet);
+  assert.deepEqual(right.wrong, []);
+  assert.ok(right.parts > 10, `only ${right.parts} parts were read`);
+  for (const selector of [".markdown p", ".markdown > p", ".markdown li p", ".message p", ".md-item", ".markdown td", ".markdown blockquote", ".message strong", ".message .text"]) {
+    const planted = readSheet(`${css}\n${selector} {\n  font-size: var(--t-word);\n  line-height: var(--lh-word);\n}`, STYLES);
+    assert.notDeepEqual(talkSizes(page, planted).wrong, [], selector);
+  }
 });
 
 test("as rendered, a session's name in the list is 14 pixels, conversation text 15, and only machine values and the wordmark have a face of their own", () => {
   const seen = { names: 0, talk: 0, plain: 0 };
   const MACHINE = /\b(code|time|burst|make-folder|make-repo-name|task-folded|tree-unarmed|age|band-figure|home-age|home-figure|detail|text)\b/;
   for (const [name, page] of pages) {
+    const talk = talkSizes(page, sheet);
+    seen.talk += talk.parts;
+    assert.deepEqual(talk.wrong, [], name);
     for (const e of all(page)) {
       const size = sheet.inherited(e, "font-size");
       const family = sheet.inherited(e, "font-family");
@@ -443,10 +498,6 @@ test("as rendered, a session's name in the list is 14 pixels, conversation text 
       if (inside("tasks") && (e.classes.has("task-name") || e.classes.has("band-name"))) {
         seen.names++;
         assert.equal(size, "var(--t-row)", `${name}: ${describe(e)}`);
-      }
-      if (e.classes.has("text") && !inside("permission-card") && ["prompt", "message", "closing", "held"].some(inside)) {
-        seen.talk++;
-        assert.equal(size, "var(--t-talk)", `${name}: ${describe(e)}`);
       }
       if (family === "var(--f-display)") {
         assert.ok(inside("wordmark"), `${name}: ${describe(e)} is in the display face`);
