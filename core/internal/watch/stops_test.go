@@ -148,7 +148,7 @@ func (c *heldStops) quiet() bool {
 			return false
 		}
 	}
-	if m.Loop.koto.out != m.kotoHeld() || m.talks.round != nil {
+	if m.koto.out != m.kotoHeld() || m.talks.round != nil {
 		return false
 	}
 	for _, t := range m.talks.by {
