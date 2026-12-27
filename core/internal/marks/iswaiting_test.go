@@ -115,7 +115,7 @@ func lookless(t *testing.T, home string, homeErr error) *Marker {
 		return nil
 	})
 	m.SetObserve(func(rd Reading) { t.Errorf("a reading was handed over: %+v", rd) })
-	m.idleSince[process{session: "s9", file: "9.json"}] = time.Unix(1_800_000_000, 0)
+	m.idleSince[process{session: "s9", file: "9.json"}] = idleEntry{since: time.Unix(1_800_000_000, 0)}
 	return m
 }
 
