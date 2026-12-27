@@ -138,7 +138,11 @@ The fake niwa logs each run to `calls.log` beside it, and as `koto` to
 time it started; the steps route tests read `at` to check that no two koto
 runs for one folder overlap. A koto run that answers then appends a second
 line, its `pid` and `end`, which `fixture.ReadCalls` folds into the run's
-`End`; a run killed at the 3-second cut logs no end. An `authority check`
+`End`; a run killed at the 3-second cut logs no end. The system shows a long
+write page by page, so a reader can meet half of a last line. The fake locks
+its log until the line is whole, and `ReadCalls` leaves an unfinished last
+line for the next read while that lock is held. With the lock free it's an
+error, as is a broken line anywhere else. Read these logs with `ReadCalls`. An `authority check`
 without `--session` or `-C` exits 2, as niwa's does. As `koto`, a run with `--steps` answers from
 the `steps.`-prefixed files beside it (`steps.stdout.txt`, `steps.exit.txt`,
 `steps.stderr.txt`, `steps.sleep.txt`, `steps.ignore-term.txt`) when

@@ -2,11 +2,15 @@ package fixture
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -305,6 +309,131 @@ func TestKotoCallsProblem(t *testing.T) {
 		if err := kotoCallsProblem(calls, inst, ws); err == nil {
 			t.Errorf("%s: no problem reported", name)
 		}
+	}
+}
+
+// ReadCalls leaves a last line without its newline for the next read while the
+// fake that writes it still holds its lock on the log, and reads it once it's
+// whole. Once nothing holds the lock, such a line is an error, as a fake that
+// died while writing leaves it, and a broken line that isn't the last is one
+// whether or not a fake is writing.
+func TestReadCallsUnfinishedLine(t *testing.T) {
+	const first, second = `{"args":["sessions","--json"],"pid":1}` + "\n", `{"args":["--version"],"pid":2}` + "\n"
+	path := filepath.Join(t.TempDir(), "calls.log")
+	writer, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if err := syscall.Flock(int(writer.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	write := func(text string) {
+		t.Helper()
+		if _, err := writer.WriteString(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantPids := func(when string, want ...int) {
+		t.Helper()
+		calls, err := ReadCalls(path)
+		var pids []int
+		for _, c := range calls {
+			pids = append(pids, c.Pid)
+		}
+		if err != nil || !slices.Equal(pids, want) {
+			t.Errorf("%s: read the runs of %v (%v), want %v", when, pids, err, want)
+		}
+	}
+	wantError := func(when string) {
+		t.Helper()
+		if calls, err := ReadCalls(path); err == nil {
+			t.Errorf("%s: read %+v, want an error", when, calls)
+		}
+	}
+
+	write(first[:20])
+	wantPids("the first line half written")
+	write(first[20:])
+	wantPids("the first line whole", 1)
+	for _, cut := range []int{1, 20, len(second) - 1} {
+		if err := os.WriteFile(path, []byte(first+second[:cut]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		wantPids(fmt.Sprintf("%d bytes of the second line written", cut), 1)
+	}
+	write("\n")
+	wantPids("both lines whole", 1, 2)
+
+	write(first[:20])
+	if err := syscall.Flock(int(writer.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	wantError("a last line cut short and nothing writing it")
+	write(second)
+	wantError("a broken line before the last, nothing writing")
+	if err := syscall.Flock(int(writer.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	wantError("a broken line before the last, a fake writing")
+}
+
+// A fake waits for the lock on its log before it writes a line, and has let go
+// of it by the time it ends. ReadCalls tells by that lock whether an
+// unfinished last line is still being written.
+func TestFakeLocksItsLog(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads who waits for a lock from /proc/locks")
+	}
+	l, err := Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.OpenFile(l.CallsLog(), os.O_RDONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	if err := syscall.Flock(int(log.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(l.NiwaDir, "niwa"), "--version")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- cmd.Wait() }()
+	waiting := regexp.MustCompile(fmt.Sprintf(`-> FLOCK +ADVISORY +WRITE +%d `, cmd.Process.Pid))
+	for {
+		locks, err := os.ReadFile("/proc/locks")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting.Match(locks) {
+			break
+		}
+		select {
+		case err := <-ended:
+			t.Fatalf("the fake ended (%v) without waiting for the lock on its log", err)
+		default:
+		}
+	}
+	if info, err := log.Stat(); err != nil {
+		t.Error(err)
+	} else if info.Size() != 0 {
+		t.Errorf("the log holds %d bytes before its fake has the lock, want none", info.Size())
+	}
+	if err := syscall.Flock(int(log.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(log.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Errorf("the log is still locked after its fake ended: %v", err)
+	}
+	if calls, err := ReadCalls(l.CallsLog()); err != nil || len(calls) != 1 {
+		t.Errorf("read %+v (%v) after the fake ended, want its one run", calls, err)
 	}
 }
 
