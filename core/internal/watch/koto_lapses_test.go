@@ -170,6 +170,26 @@ func TestAHiddenChangeShowsAsTheLeaseEnds(t *testing.T) {
 	}
 }
 
+// The end of a lease says nothing of what the session waits for, so only the mode
+// is read then, and never the wait.
+func TestALapseLeavesTheWaitAlone(t *testing.T) {
+	for _, twice := range []bool{false, true} {
+		t.Run(fmt.Sprintf("listed twice %v", twice), func(t *testing.T) {
+			c := newLapsing(t, twice)
+			c.held(nil)
+			waits := c.reads(waitRead, "s-a")
+			if waits != len(c.entries) {
+				t.Fatalf("before the lease ended the wait was read %d times, want once for each of %d entries", waits, len(c.entries))
+			}
+			want := fmt.Sprintf("2m0s x%d", len(c.entries)) // Each entry has its own.
+			c.wantReadsAt("over the end of the lease", c.readsUntil(5*time.Minute), want)
+			if n := c.reads(waitRead, "s-a") - waits; n != 0 {
+				t.Errorf("over the end of the lease the wait was read %d times more, want none", n)
+			}
+		})
+	}
+}
+
 // Each lease of bunki's that ends with neither a renewal nor a release has the
 // mode read once, and no other time. The moments are since the last renewal that
 // held made, and the hour after it is counted in full.

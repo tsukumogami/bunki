@@ -119,9 +119,9 @@ export function stopped(t: TaskEntry): boolean {
   return t.mark === "your_turn" || t.mark === "waiting";
 }
 
-// Stop says whether a need's raiser is stopped on it: holding (Holding up),
-// not_holding (Not holding up) or none (no mark; the raiser line says it
-// can't tell).
+// Stop says whether a need's raiser is stopped on it: holding (it is),
+// not_holding (it isn't) or none (no mark; the raiser line says it can't
+// tell).
 export type Stop = "holding" | "not_holding" | "none";
 
 // RAISER_STALE_MS is how old a raiser answer may be and still tell: older,

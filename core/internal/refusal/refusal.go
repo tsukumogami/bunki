@@ -2,9 +2,9 @@
 // v0.49.0 documents for `niwa dispatch`, `niwa retask`, `niwa workspace make`,
 // `niwa workspace retry` and `niwa cleanup` refusals, for each clone reason niwa gives a
 // repository that didn't clone, and for each make form field bunki refuses
-// before niwa runs. A sentence
+// before niwa runs. One retask word is newer: copy-kept, from v0.71.0. A sentence
 // is chosen by the reason word alone, never by niwa's wording; niwa's detail
-// is shown beneath it as plain text.
+// is shown beneath it as plain text, except for the retask words Unsure names.
 package refusal
 
 // sentences maps each documented reason word to its sentence.
@@ -32,6 +32,12 @@ var sentences = map[string]string{
 	"policy-tightened": "Your permission settings are now stricter than this session was started with.",
 	"concurrency":      "Another niwa command is acting on this session right now. Try again in a moment.",
 	"build-forks":      "The installed harness is too old for niwa to continue this session.",
+
+	// niwa retask, when niwa took what the wake started for a copy of the
+	// session. Unsure names these three too.
+	"copy-left":    "niwa couldn't confirm that this session took your message, so bunki can't tell whether it arrived. Look at the conversation before sending it again.",
+	"copy-started": "niwa reported that a copy of this session started and was removed, so bunki can't tell whether your message arrived. Look at the conversation before sending it again.",
+	"copy-kept":    "niwa reported that it stopped a copy of this session and kept its files, so bunki can't tell whether your message arrived. Look at the conversation before sending it again.",
 
 	// bunki's own, for a session it reads as gone: niwa isn't asked.
 	SessionGone: "This session was removed from Claude Code, so it can't be resumed or messaged.",
@@ -63,6 +69,32 @@ var gone = map[string]bool{
 // Gone reports whether reason says the task can no longer take messages.
 func Gone(reason string) bool {
 	return gone[reason]
+}
+
+// unsure are the retask reason words niwa gives after it woke the session with
+// the message, when it took what the wake started for a copy of the session.
+// niwa can be wrong about that: the "copy" can be the session itself.
+var unsure = map[string]bool{
+	"copy-left":    true,
+	"copy-started": true,
+	"copy-kept":    true,
+}
+
+// Unsure reports whether reason is one bunki treats as leaving it open whether
+// the message arrived.
+func Unsure(reason string) bool {
+	return unsure[reason]
+}
+
+// Detail returns what to show beneath a dispatch or retask refusal's sentence:
+// niwa's detail, or nothing when reason is one Unsure names. For those niwa
+// tells a person to stop, remove or wake a session, and following that can end
+// the session the message went to.
+func Detail(reason, detail string) string {
+	if Unsure(reason) {
+		return ""
+	}
+	return detail
 }
 
 // Sentence returns the sentence for reason, or the fallback naming the word

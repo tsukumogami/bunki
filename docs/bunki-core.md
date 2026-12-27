@@ -70,7 +70,10 @@ sent right away when the messages on their way to the session would come to
 more than 1 MiB.
 
 Every refusal reads as a sentence for niwa's reason word, with niwa's own
-detail under it. Once niwa says a session can't take messages any more (it no
+detail under it. When niwa says it started a copy of the session instead of
+continuing it, there's no detail: the sentence says bunki can't tell whether
+your message arrived, and to look at the conversation before sending it again.
+Once niwa says a session can't take messages any more (it no
 longer knows the session, or its harness entry, instance or conversation
 record is gone), the page stops offering to send to it until niwa lists it
 under another session id, as after a resume in a terminal, or bunki restarts.
@@ -117,9 +120,10 @@ is let go about 6 to 9 seconds after that, or a little sooner with a page open.
 bunki-core can also ask koto about a stopped session only when something says the
 answer may have changed: koto wrote one of its files on it, the session or one it
 waits for did something, a time it waits for came, a window came to show its
-workspace, or you opened it. A question koto couldn't answer is asked again after 5,
-10, 30 and 60 seconds, then every 5 minutes until koto answers. For koto's files it
-looks at when they were last written, and opens none of them.
+workspace, you opened it, or bunki's own mark that you're there ran out. A question
+koto couldn't answer is asked again after 5, 10, 30 and 60 seconds, then every 5
+minutes until koto answers. For koto's files it looks at when they were last
+written, and opens none of them.
 Nothing turns this on yet: koto is asked when the page asks.
 
 bunki-core can also follow the conversations that are open in a window. It then
@@ -148,8 +152,10 @@ that read slows down as the store grows. bunki-core lets it run for up to 30
 seconds, two at a time, and the window shows the questions once it ends.
 "Waiting on you" ends with "reading" while a session's first read goes on, and
 with "may be old" when a later one does and the last answer came over 20
-seconds ago; "incomplete" means a read failed. Every other koto read is cut at
-3 seconds.
+seconds ago. "incomplete" means that a read of a session's questions failed or
+left some out, or that the session list itself may be missing some sessions,
+because niwa, the window's workspace or a session's record couldn't be read.
+Every other koto read is cut at 3 seconds.
 
 It needs niwa 0.49.0 or later. With an older niwa, or none on its `PATH`, the
 page says so and doesn't offer to start a session. It needs koto 0.56.0 or

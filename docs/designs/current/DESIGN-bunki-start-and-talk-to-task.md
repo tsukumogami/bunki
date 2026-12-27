@@ -414,9 +414,12 @@ The guard becomes:
   the credential and no other page can frame the send controls.
 
 A missing or refused credential gets 403 with reason `credential-refused`;
-the page clears its stored value and shows "Open the link bunki printed when
-it started." That covers a tab opened on the bare address and one left from
-an earlier start, since both values change every start. If the exchange
+the page shows "Open the link bunki printed when it started." It leaves the
+refused value in storage, where it opens nothing, since removing it could remove
+the one another window is just storing. It doesn't try it again until it is
+reloaded; a reloaded page tries what's stored and is refused once more. The next
+link's credential replaces it. That covers a tab opened on the bare address and
+one left from an earlier start, since both values change every start. If the exchange
 answers `link-used` while the page holds no working credential, the page
 says someone else may have used the link and that restarting bunki issues a
 new one.
@@ -607,7 +610,8 @@ niwa's answer to `retask` is the only thing that decides whether a message
 was delivered. A wrong mark can delay a held message by at most the 10-second
 retry. bunki never sends a held message twice on its own: when it can't tell
 whether niwa delivered one (an unreadable answer, a timeout, a crash
-mid-attempt), it hands the text back to the person instead of retrying.
+mid-attempt, or a refusal saying the wake started a copy of the session), it
+hands the text back to the person instead of retrying.
 
 Two things change for the earlier read-only page. Every `/api/*` request,
 reads included, now needs the credential, which supersedes the read-only
@@ -733,9 +737,12 @@ environment-unusable, session-unknown, failed, usage, detach-required;
 retask: busy, held-for-person, unknown-target, invalid-record,
 job-entry-gone, instance-gone, transcript-gone, options-drift,
 policy-tightened, concurrency, environment-unusable, build-forks,
-not-in-workspace, usage, failed) to one sentence, and any other word to
+copy-left, copy-started, not-in-workspace, usage, failed), and retask's
+copy-kept, which came with niwa v0.71.0, to one sentence, and any other word to
 "niwa refused this request (reason: `<word>`)." niwa's `detail` is shown
-under the sentence as plain text.
+under the sentence as plain text, except for copy-left, copy-started and
+copy-kept: niwa may have delivered the message, and its detail tells a person
+to remove, stop or wake a session that can be the one the message went to.
 
 **Held file.** `<data dir>/held/<task id>.json`:
 
@@ -948,7 +955,8 @@ trying whatever the mark, so bunki doesn't skip waiting sessions; instead
 the delivered state keeps niwa's declined calls in the held file until the
 page has shown them, so the person learns what was declined even if they
 weren't watching. bunki never sends a held message twice on its own: an
-unreadable answer, a timeout or a crash mid-attempt hands the text back.
+unreadable answer, a timeout, a crash mid-attempt or a refusal saying the wake
+started a copy of the session hands the text back.
 
 ### Residual risks
 

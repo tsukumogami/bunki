@@ -58,6 +58,7 @@ var shipIt = pagedata.Need{
 	},
 	RaisedBy:   pagedata.NeedRaiser{Name: "anchor-" + topSession, TaskID: "t-top"},
 	AgeSeconds: 42,
+	Content:    pagedata.NeedContent{Status: pagedata.ContentReading},
 }
 
 func read(t *testing.T, k *fakeKoto, listed ...tasks.Task) pagedata.Needs {

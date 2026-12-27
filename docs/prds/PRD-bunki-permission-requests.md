@@ -174,7 +174,8 @@ them.
 - **R6.** An answer reaches only the request its card was shown for. When
   the request has been answered elsewhere, withdrawn, or replaced by a later
   one before the answer arrives, the answer is not applied to anything, and
-  the page says the request had already ended.
+  the page says that press sent no answer because the request couldn't be
+  answered just then.
 - **R7.** After an answer is applied, the card is replaced by one line in
   the conversation saying what was allowed or denied, and the task's mark
   follows the session again under R2.
@@ -220,7 +221,8 @@ them.
   request, a question, or another dialog), that the page can't answer it,
   and where to answer it: the command that attaches a terminal to the
   session, with the session's identifier filled in, and a control that
-  copies that command.
+  copies that command. After an answer that didn't reach the session, it
+  says instead that the terminal shows whether a request is still open.
 - **R14.** A toolkit question always gets a hand-off notice, never a card,
   including for tasks bunki started.
 - **R15.** A permission request raised while bunki wasn't running gets a
@@ -323,7 +325,7 @@ first load after a restart (R25).
 - [ ] With a card open, the session is stopped (niwa stop): within 10
       seconds the card closes saying the request ended. (R9)
 - [ ] An answer sent for a request that has already ended applies nothing
-      and the page says the request had already ended; an answer sent for
+      and the page says that press sent no answer; an answer sent for
       request A after request B replaced it is not applied to B, and B's
       card stays open. (R6)
 - [ ] A request left unanswered for the standing time (45 minutes, or the
