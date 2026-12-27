@@ -132,6 +132,8 @@ Before pushing a prerelease's tag, wait for `ci.yml` on that commit; a tag refus
 because it was still running passes when the job is re-run after it.
 `scripts/release-tag-checks_test.sh` runs the `version` job's steps with
 stand-ins for the checks, and fails when another job could run after one refused.
+It also fails when `prepare-release.yml` gains a job, a step or a release input it
+doesn't know: a check added there belongs in the `version` job and in this test too.
 
 A tag runs the `release.yml` of its own commit, so a tag on an older commit, or
 on a branch cut before these checks, still skips the last two. Where they are
