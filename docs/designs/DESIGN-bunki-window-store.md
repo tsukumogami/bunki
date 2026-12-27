@@ -1541,6 +1541,11 @@ here changes that.
   has yet to be established.
 - A shared worker is a second place where page code runs, and its errors don't
   show in a window's console. No event tells a window that it died.
+- In a browser without shared workers the page reads the feed itself, so one
+  that's slow with a long line can lose it after 5 seconds, and then reads it
+  anew (bunki#444).
+- A shared worker that's itself slow with a long line, on a very busy machine
+  for instance, wasn't tried.
 - Tests that pin the timers have to be rewritten.
 
 ### Mitigations
