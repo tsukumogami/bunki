@@ -12,7 +12,7 @@ export const waitSentences: Record<HandOff["kind"], string> = {
 export const reasonSentences: Record<NonNullable<HandOff["reason"]>, string> = {
   not_held: "bunki didn't receive this request, so the page can't answer it.",
   stood_too_long: "bunki held this request as long as it can and left it to the session, so the page can't answer it now.",
-  not_delivered: "Your answer didn't reach the session, so the request still stands there and the page can't answer it now.",
+  not_delivered: "Your answer didn't reach the session, and you can't answer from this page now.",
 };
 
 // CANT_ANSWER says the page can't answer a question or another dialog.
@@ -24,6 +24,12 @@ export const ATTACH_LEAD = "Answer it in a terminal attached to the session:";
 // NO_COMMAND stands in for the command when bunki couldn't build one.
 export const NO_COMMAND = "Answer it in the session's own terminal.";
 
+// LOOK_LEAD and LOOK_NO_COMMAND stand in for those two after an answer that
+// didn't reach the session: the request may have been answered in a terminal
+// already, which bunki-core can't tell.
+export const LOOK_LEAD = "A terminal attached to the session shows whether a request is still open:";
+export const LOOK_NO_COMMAND = "The session's own terminal shows whether a request is still open.";
+
 export const COPIED = "Copied.";
 export const COPY_FAILED = "Couldn't copy. Select the command and copy it.";
 
@@ -33,7 +39,7 @@ export interface Clipboard {
 }
 
 // browserClipboard is the page's clipboard, when it has one.
-function browserClipboard(): Clipboard | undefined {
+export function browserClipboard(): Clipboard | undefined {
   return typeof navigator === "undefined" ? undefined : navigator.clipboard;
 }
 
@@ -46,7 +52,8 @@ interface Props {
 // HandOffNotice tells the person a task waits on something the page can't
 // answer, what kind of wait it is, and the command that attaches a terminal
 // to the session, with a control that copies it. Without a command it says
-// to answer in the task's own terminal and offers nothing to copy. Every
+// to answer in the task's own terminal and offers nothing to copy. After an
+// answer that didn't reach the session it says to look there instead. Every
 // string goes in as a text child, which React escapes.
 export function HandOffNotice({ notice, clipboard }: Props) {
   const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
@@ -55,6 +62,7 @@ export function HandOffNotice({ notice, clipboard }: Props) {
     kind === "permission" && notice.reason !== undefined && notice.reason in reasonSentences
       ? reasonSentences[notice.reason]
       : CANT_ANSWER;
+  const look = kind === "permission" && notice.reason === "not_delivered";
   const attach = notice.attach !== undefined && notice.attach !== "" ? notice.attach : undefined;
 
   const copy = async () => {
@@ -76,10 +84,10 @@ export function HandOffNotice({ notice, clipboard }: Props) {
       <p className="label">{waitSentences[kind]}</p>
       <p>{reason}</p>
       {attach === undefined ? (
-        <p>{NO_COMMAND}</p>
+        <p>{look ? LOOK_NO_COMMAND : NO_COMMAND}</p>
       ) : (
         <>
-          <p>{ATTACH_LEAD}</p>
+          <p>{look ? LOOK_LEAD : ATTACH_LEAD}</p>
           <div className="attach">
             <code>{attach}</code>
             <button type="button" onClick={() => void copy()}>

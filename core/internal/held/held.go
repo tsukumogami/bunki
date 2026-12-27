@@ -534,8 +534,9 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 // joinReturned is the returned message m makes, joined to returned when
 // there's one: both texts, after a blank line, under a new id, so taking
 // returned out by its own id finds nothing and can't take m's text with it.
-// The reason and detail are m's, unless returned's reason was unreadable: then
-// the whole is unreadable.
+// The reason and detail are m's, unless bunki can't tell whether returned's text
+// arrived, its reason being unreadable or one refusal.Unsure names: then they're
+// returned's, so the person is still told to look before sending it again.
 func joinReturned(returned, m Message) Message {
 	m = settle(m)
 	m.State, m.BusySince = pagedata.HeldReturned, ""
@@ -548,8 +549,8 @@ func joinReturned(returned, m Message) Message {
 	if m.LastAttempt == "" {
 		m.LastAttempt = returned.LastAttempt
 	}
-	if returned.Reason == ReasonUnreadable {
-		m.Reason, m.Detail = ReasonUnreadable, ""
+	if returned.Reason == ReasonUnreadable || refusal.Unsure(returned.Reason) {
+		m.Reason, m.Detail = returned.Reason, returned.Detail
 	}
 	return m
 }

@@ -140,7 +140,7 @@ test("the box lists a record bunki couldn't read, by file name, with a way to it
 
 // fakeCore answers the box's reads with one make document and records each
 // request.
-function fakeCore(doc: Makes): { fetch: Fetch; calls: string[]; dismissed: () => void } {
+function fakeCore(doc: Makes, workspaces: Workspaces = ready): { fetch: Fetch; calls: string[]; dismissed: () => void } {
   const calls: string[] = [];
   let current = doc;
   const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -159,7 +159,7 @@ function fakeCore(doc: Makes): { fetch: Fetch; calls: string[]; dismissed: () =>
         return reply(200, current);
       }
       if (input === "/api/workspaces") {
-        return reply(200, ready);
+        return reply(200, workspaces);
       }
       if (input === "/api/run-as") {
         return reply(200, { schema: "bunki.run-as/v1", options: [] });
@@ -221,6 +221,38 @@ test("page: a record bunki couldn't read opens to a view with dismiss only, and 
     container.remove();
   }
 });
+
+for (const [what, kept, missing, says, retries] of [
+  ["with its repositories known", record(), ["web"], CUT_OFF, true],
+  ["before its repositories were known", notListed(), [], NOT_LISTED, false],
+] as const) {
+  test(`page: a make cut off ${what} opens from the box and says what bunki knows of it`, async () => {
+    const root = kept.folder;
+    const core = fakeCore(
+      { schema: "bunki.makes/v1", current: null, last: null, records: [kept] },
+      { ...ready, workspaces: [{ name: kept.name, root, not_finished: true, missing: [...missing], make_id: kept.id }] },
+    );
+    const container = dom.document.createElement("div");
+    dom.document.body.appendChild(container);
+    const page = createRoot(container as unknown as Element);
+    await act(async () => {
+      page.render(<NewTask fetchFn={core.fetch} workspace={root} />);
+    });
+    await settle();
+    try {
+      await click(button(container, RETRY));
+      assert.ok(container.textContent.includes(says), container.textContent);
+      assert.ok(container.textContent.includes(root), container.textContent);
+      assert.equal(button(container, RETRY) !== undefined, retries, "Retry only where bunki knows what to retry");
+      assert.ok(button(container, DISMISS), "it can be dismissed");
+    } finally {
+      await act(async () => {
+        page.unmount();
+      });
+      container.remove();
+    }
+  });
+}
 
 test("a kept record says what bunki did to the config when the make was asked to trust", () => {
   const notCloned = { result: "not-finished" as const, reason: "not-cloned", sentence: "", detail: "", repo: "" };

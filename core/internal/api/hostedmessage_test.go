@@ -6,6 +6,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/permreq"
 )
 
 // A message to a session bunki runs itself is refused in every mode, whatever
@@ -28,7 +29,8 @@ func TestAMessageToASessionBunkiRunsItself(t *testing.T) {
 				s.srv.SetHeld(st)
 				s.srv.SetMarks(markedAs(c.mark))
 				s.answerer = s.hosted.Answerer(c.id, nil)
-				s.hosted.Viewed("/ws", c.id, true)
+				s.hosted.Restore(c.id, "/ws", nil)
+				s.hosted.Viewed(permreq.View{Workspace: "/ws", Task: c.id, Window: "w", Word: 1, Open: true})
 				before := s.hosted.Changes()
 				s.ask(bash("make"))
 				eventually(t, "the card", func() bool { return s.hosted.Changes() > before })

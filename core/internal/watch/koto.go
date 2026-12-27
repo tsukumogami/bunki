@@ -1,0 +1,861 @@
+package watch
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/fsread"
+	"github.com/tsukumogami/bunki/core/internal/kotorun"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/store"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/waits"
+)
+
+// The times of the koto reads.
+const (
+	// lingers is how long after the last window stopped showing a session its
+	// koto answers are kept.
+	lingers = 30 * time.Second
+
+	// openAge is how old a wait's answer has to be for a person who opens the
+	// session to have it read again.
+	openAge = time.Minute
+)
+
+// retries is how long after each failure in a row a read is tried again. The
+// last of them goes for every failure after it too, until the read succeeds.
+var retries = [...]time.Duration{5 * time.Second, 10 * time.Second, 30 * time.Second, time.Minute, 5 * time.Minute}
+
+// Koto is how the Loop asks koto what a stopped session waits for and whether
+// it's interactive.
+type Koto struct {
+	// Home is the home folder koto gets, empty when it isn't known, and Search
+	// the folders koto is looked for in.
+	Home   string
+	Search []string
+
+	Waits waits.Reader
+	Modes waits.ModeReader
+
+	// WaitSlots and ModeSlots hold one element for each read that runs koto.
+	// The page's routes take from the same two.
+	WaitSlots chan struct{}
+	ModeSlots chan struct{}
+}
+
+// kotoPlace is the place that's koto's folder. Workspaces are absolute paths.
+const kotoPlace = "koto"
+
+// kotoState is what the Loop knows from and about koto. The Loop's lock guards
+// it.
+type kotoState struct {
+	Koto
+
+	// spaces are the workspaces windows show, and open the sessions they have
+	// open, by the page's id.
+	spaces, open map[string]*showing
+
+	// stops are the sessions some window shows, or did until just now, that
+	// have stopped, by the page's id.
+	stops map[string]*stop
+
+	// said is what the harness's records said of each session at the last
+	// look.
+	said map[string]said
+
+	// states are how each listed session was last found, by the harness's id.
+	// moves counts the times one changed, and moved is the count at each
+	// one's last.
+	states map[string]string
+	moves  int
+	moved  map[string]int
+
+	// filling is how many reads of each kind run that no sign asked for.
+	filling [kinds]int
+
+	// tooOld is set once koto answered that it's too old to say what a session
+	// waits for, and oldProgram is the file that did.
+	tooOld     bool
+	oldProgram fs.FileInfo
+
+	// leased is koto's last answer to a lease of bunki's on each session that
+	// has one, by the harness's id.
+	leased map[string]waits.Mode
+
+	// ends are when bunki's leases on each session end, by the harness's id and
+	// the holder, as koto last gave them. An end that has passed stays: it asks
+	// for no read of a mode that was read after it.
+	ends map[string]map[kotorun.Holder]time.Time
+
+	// out is how many reads haven't come back.
+	out int
+
+	// glances holds one element for each look at a mode file that a lease
+	// renewal takes beside the regular ones.
+	glances chan struct{}
+}
+
+// The kinds of read, and how many of each may run at a time to fill in what
+// windows newly show or to try a failed read again, so that slots are left for a
+// new stop and for the page's routes.
+const (
+	waitRead = iota
+	modeRead
+	kinds
+)
+
+var maxFilling = [kinds]int{waitRead: 2, modeRead: 1}
+
+// showing is how many windows show something, and since when none does.
+type showing struct {
+	windows int
+	left    time.Time
+}
+
+// said is what the harness's records of a session hold, and when the last of
+// them was written.
+type said struct {
+	text string
+	at   time.Time
+}
+
+// stop is one stopped session. A session that works again and stops anew gets
+// another, and so does an entry that niwa lists with another harness session.
+type stop struct {
+	task   tasks.Task
+	id     kotorun.HarnessID
+	named  bool // false when the session can't be named to koto
+	fresh  bool // set when it was seen to stop, and wasn't stopped already
+	record said
+	job    job
+
+	wait reading
+
+	// answered is set once answer is there.
+	answered bool
+	answer   waits.Answer
+
+	// mode is read only while the wait's answer leaves the stop's meaning to
+	// it, which moded says. known is set once value is there, and shown is what
+	// the entry says of it.
+	mode  reading
+	moded bool
+	known bool
+	value waits.Mode
+	shown pagedata.ModeDoc
+
+	// What the last look at the session's koto files found: the wait pointer,
+	// the log of the koto session logOf, and the mode on the newest anchor.
+	// looked and filed are set once there was a look at the first and the last.
+	looked, filed bool
+	pointer       fs.FileInfo
+	logOf         string
+	log           fs.FileInfo
+	anchor        int
+	file          fs.FileInfo
+
+	// renewing is how many renewals of bunki's lease run, and renewals how
+	// many have ended.
+	renewing, renewals int
+}
+
+// reading is what the Loop knows of one stopped session's reads of one kind.
+type reading struct {
+	// due is set when a read is owed, and first when it goes before those that
+	// only fill in.
+	due, first bool
+
+	// run is the read whose answer counts, nil when none is under way. thrown
+	// is how many before it, in a row, were let go of for a sign.
+	run    *kotoRun
+	thrown int
+
+	// began and ended are of the last read, and moves is the Loop's count of
+	// moves as it began.
+	began, ended time.Time
+	moves        int
+
+	// failed is set when the last read failed, tries counts the failures in a
+	// row since the last sign, and next is when to try again, zero when that
+	// isn't owed.
+	failed bool
+	tries  int
+	next   time.Time
+}
+
+// kotoRun is one read under way.
+type kotoRun struct {
+	at     time.Time
+	cancel context.CancelFunc
+
+	// again is set when a good answer isn't enough, since the run may have
+	// begun before a change that counts as seen.
+	again bool
+}
+
+// SetKoto has the Loop read waits and modes through k for the sessions Show
+// names. Call it before Run.
+func (l *Loop) SetKoto(k Koto) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.koto = kotoState{
+		Koto: k, spaces: map[string]*showing{}, open: map[string]*showing{}, stops: map[string]*stop{},
+		states: map[string]string{}, moved: map[string]int{}, leased: map[string]waits.Mode{},
+		ends: map[string]map[kotorun.Holder]time.Time{}, glances: make(chan struct{}, 4),
+	}
+}
+
+// Show is told what windows show now. The sessions that covers, and no others,
+// have their waits and modes read.
+func (l *Loop) Show(in store.Interest) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	k := &l.koto
+	if k.stops == nil {
+		return
+	}
+	now := l.now()
+	spaces, open := map[string]int{}, map[string]int{}
+	for _, w := range in.Windows {
+		if w.Workspace != "" {
+			spaces[w.Workspace]++
+		}
+		if w.Open != "" {
+			open[w.Open]++
+		}
+	}
+	count(k.spaces, spaces, now)
+	opened := count(k.open, open, now)
+	l.publish()
+	for _, id := range opened {
+		s := k.stops[id]
+		if s == nil {
+			continue
+		}
+		// What's owed already no longer goes behind what only fills in.
+		for _, r := range []*reading{&s.wait, &s.mode} {
+			r.first = r.due || !r.next.IsZero()
+		}
+		if s.wait.due || s.wait.run != nil || s.wait.ended.IsZero() {
+			continue
+		}
+		if age := now.Sub(s.wait.ended); age > openAge || age < 0 {
+			s.wait.sign()
+		}
+	}
+}
+
+// count takes in how many windows show each thing now, and returns those that
+// more do than before.
+func count(was map[string]*showing, windows map[string]int, now time.Time) (more []string) {
+	for key, s := range was {
+		if s.windows > 0 && windows[key] == 0 {
+			s.windows, s.left = 0, now
+		}
+	}
+	for key, n := range windows {
+		s := was[key]
+		if s == nil {
+			s = &showing{}
+			was[key] = s
+		}
+		if n > s.windows {
+			more = append(more, key)
+		}
+		s.windows = n
+	}
+	return more
+}
+
+// expire forgets what no window has shown for lingers, and says whether there
+// was any.
+func expire(was map[string]*showing, now time.Time) (gone bool) {
+	for key, s := range was {
+		if s.windows == 0 && now.Sub(s.left) >= lingers {
+			delete(was, key)
+			gone = true
+		}
+	}
+	return gone
+}
+
+// shows says whether a window shows t's session now, and kept whether one does
+// or did until just now.
+func (k *kotoState) shows(t tasks.Task) (now, kept bool) {
+	space, open := k.spaces[t.Entry.WorkspaceRoot], k.open[t.Entry.ID]
+	return space != nil && space.windows > 0 || open != nil && open.windows > 0, space != nil || open != nil
+}
+
+// sayings are what the records in read say of each session.
+func sayings(read map[string]readFile) map[string]said {
+	paths := make([]string, 0, len(read))
+	for path := range read {
+		paths = append(paths, path)
+	}
+	slices.Sort(paths)
+	out := map[string]said{}
+	for _, path := range paths {
+		f := read[path]
+		if f.field == "" || f.info == nil {
+			continue
+		}
+		s := out[f.field]
+		s.text += path + "\n" + string(f.data) + "\n"
+		if at := f.info.ModTime(); at.After(s.at) {
+			s.at = at
+		}
+		out[f.field] = s
+	}
+	return out
+}
+
+// sign has a read run that knows of what just moved. One under way began too
+// early, so it's let go of, unless that was done maxThrown times in a row: then
+// it stands, and another follows it. Otherwise a log that moves every second
+// would keep a slow koto from ever giving an answer.
+func (r *reading) sign() {
+	if r.run != nil && r.thrown < maxThrown {
+		r.drop()
+		r.thrown++
+	}
+	r.due, r.first = true, true
+	r.tries, r.next = 0, time.Time{}
+}
+
+// drop lets go of the read under way: it's told to end, and its answer counts
+// for nothing.
+func (r *reading) drop() {
+	if r.run != nil {
+		r.run.cancel()
+		r.run = nil
+	}
+}
+
+// owed says whether a read should start.
+func (r *reading) owed(now time.Time) bool {
+	return r.run == nil && (r.due || !r.next.IsZero() && !now.Before(r.next))
+}
+
+// news says whether a file found by the first look at it could have been
+// written too late for the last read to know of it.
+func (r *reading) news(info fs.FileInfo) bool {
+	return info != nil && !r.began.IsZero() && !info.ModTime().Before(r.began.Add(-writeLag))
+}
+
+// follow brings the stops in line with what's listed, marked and shown, and
+// finds the signs in that. The Loop's lock is held.
+func (l *Loop) follow() {
+	k := &l.koto
+	if k.stops == nil {
+		return
+	}
+	var jobs map[string]job
+	if p := l.places[harness]; p != nil {
+		jobs = p.jobs
+	}
+	stood := map[string]bool{}
+	states := map[string]string{}
+	for _, t := range l.known.tasks {
+		id, session := t.Entry.ID, t.Session.SessionID
+		mark := pagedata.MarkUnknown
+		if st, ok := l.statuses[id]; ok && st.session == session {
+			mark = st.mark.Mark
+		}
+		before := k.states[session]
+		state := before
+		if mark != pagedata.MarkUnknown {
+			state = mark
+			if waits.Stopped(mark) {
+				state = "stopped"
+			}
+		}
+		// Two entries can name one session. The first speaks for it, or two
+		// marks that differ would be a move each time.
+		if _, twice := states[session]; !twice {
+			if state != before {
+				k.moves++
+				k.moved[session] = k.moves
+			}
+			states[session] = state
+		}
+		if _, kept := k.shows(t); !kept || !waits.Stopped(mark) {
+			continue
+		}
+		stood[id] = true
+		record, j := k.said[session], jobs[session]
+		s := k.stops[id]
+		if s == nil || s.task.Session.SessionID != session {
+			s.end()
+			s = &stop{anchor: 1, record: record, job: j}
+			s.id, s.named = waits.HarnessOf(t)
+			s.fresh = before != "" && before != state
+			s.wait.due, s.wait.first = true, s.fresh
+			k.stops[id] = s
+		} else if s.record.text != record.text || s.job.there != j.there || string(s.job.data) != string(j.data) {
+			s.wait.sign()
+		}
+		s.task, s.record, s.job = t, record, j
+		moded := k.Modes != nil && mark == pagedata.MarkYourTurn && s.answered && s.answer.Unarmed()
+		if moded != s.moded {
+			s.mode.drop()
+			open := k.open[id]
+			s.mode = reading{due: moded, first: s.fresh || open != nil && open.windows > 0}
+			s.moded, s.known = moded, false
+		}
+	}
+	for session := range k.states {
+		if _, listed := states[session]; !listed {
+			k.moves++
+			k.moved[session] = k.moves
+		}
+	}
+	k.states = states
+	for id, s := range k.stops {
+		if !stood[id] {
+			s.end()
+			delete(k.stops, id)
+		}
+	}
+	if len(k.stops) == 0 {
+		clear(k.moved)
+	}
+}
+
+// end lets go of a stop's reads.
+func (s *stop) end() {
+	if s != nil {
+		s.wait.drop()
+		s.mode.drop()
+	}
+}
+
+// describeKoto adds to a stopped session's entry what koto answered. The Loop's
+// lock is held.
+func (l *Loop) describeKoto(e *store.Session, t tasks.Task) {
+	k := &l.koto
+	s := k.stops[e.ID]
+	if s == nil {
+		return
+	}
+	late := l.kotoLate()
+	switch {
+	case !s.named || late:
+		e.WaitAnswer = &pagedata.WaitDoc{Status: pagedata.WaitUnreadable}
+	case k.tooOld:
+		// This goes before a failure from earlier, which isn't tried again
+		// until koto is another file.
+		e.WaitAnswer = &pagedata.WaitDoc{Status: pagedata.WaitUpdateKoto}
+	case s.wait.failed:
+		e.WaitAnswer = &pagedata.WaitDoc{Status: pagedata.WaitUnreadable}
+	case s.answered:
+		doc := s.answer.Doc(l.known.tasks)
+		e.WaitAnswer = &doc
+	}
+	if s.known {
+		s.shown = s.value.At(niwaFacts(t), l.now())
+	}
+	switch {
+	case !s.moded:
+	case late || s.mode.failed:
+		e.ModeAnswer = &pagedata.ModeDoc{Status: pagedata.ModeUnreadable}
+	case s.known:
+		doc := s.shown
+		e.ModeAnswer = &doc
+	}
+}
+
+// niwaFacts are what niwa's listing says about t's mode.
+func niwaFacts(t tasks.Task) waits.NiwaFacts {
+	return waits.NiwaFacts{Mode: t.Session.NiwaMode, Activity: t.Session.Activity}
+}
+
+// kotoLate says whether koto's folder doesn't answer a look. The Loop's lock is
+// held.
+func (l *Loop) kotoLate() bool {
+	p := l.places[kotoPlace]
+	return p != nil && p.late
+}
+
+// kotoJumped has the koto reads go by a clock that was set. What was under way
+// hasn't been for all that time, and what failed is tried again at once. The
+// Loop's lock is held.
+func (l *Loop) kotoJumped(now time.Time) {
+	k := &l.koto
+	for _, s := range k.stops {
+		for _, r := range []*reading{&s.wait, &s.mode} {
+			if r.run != nil {
+				r.run.at = now
+			}
+			if !r.next.IsZero() {
+				r.next = now
+			}
+			if r.began.After(now) {
+				r.began = now
+			}
+		}
+	}
+	for _, was := range []map[string]*showing{k.spaces, k.open} {
+		for _, s := range was {
+			if s.left.After(now) {
+				s.left = now
+			}
+		}
+	}
+}
+
+// askKoto finds the signs that come with time, and starts the reads that are
+// owed. The Loop's lock is held.
+func (l *Loop) askKoto(now time.Time) {
+	k := &l.koto
+	if k.stops == nil {
+		return
+	}
+	spaces, open := expire(k.spaces, now), expire(k.open, now)
+	changed := spaces || open
+	for _, s := range k.stops {
+		for _, r := range []*reading{&s.wait, &s.mode} {
+			if r.run != nil && now.Sub(r.run.at) >= limit {
+				r.drop()
+				r.took(now, false)
+				changed = true
+			}
+		}
+		if s.answered && s.moved(k, now) {
+			s.wait.sign()
+		}
+		if s.moded && s.lapsed(k, now) {
+			s.mode.sign()
+		}
+		if s.moded && s.known && s.shown != s.value.At(niwaFacts(s.task), now) {
+			changed = true
+		}
+	}
+	if changed {
+		l.publish()
+	}
+	if !l.kotoLate() {
+		l.startReads(now)
+	}
+}
+
+// moved says whether, since the last read of the wait began, a session it names
+// stopped, started or ended, or a time it waits for came.
+func (s *stop) moved(k *kotoState, now time.Time) bool {
+	for _, name := range s.answer.Names() {
+		for _, session := range kotorun.AnchorSessions(name) {
+			if k.moved[session] > s.wait.moves {
+				return true
+			}
+		}
+	}
+	return slices.ContainsFunc(s.answer.Due(), func(at time.Time) bool {
+		return at.After(s.wait.began) && !at.After(now)
+	})
+}
+
+// startReads starts the reads that are owed to sessions a window shows, as far
+// as there are slots: first what a sign or a person who opened the session asks
+// for, then what a window newly shows, each with the newest stops first, and last
+// the failed reads to try again. Those go in the order they fell due, or with
+// very many of them the same few would have every turn. The Loop's lock is held.
+func (l *Loop) startReads(now time.Time) {
+	k := &l.koto
+	type owed struct {
+		*reading
+		stop  *stop
+		start func(*stop)
+	}
+	var order []owed
+	for _, s := range k.stops {
+		if shown, _ := k.shows(s.task); !shown || !s.named {
+			continue
+		}
+		if s.wait.owed(now) && !k.tooOld {
+			order = append(order, owed{&s.wait, s, l.readWait})
+		}
+		if s.mode.owed(now) && s.moded && (s.mode.due || !k.tooOld) {
+			order = append(order, owed{&s.mode, s, l.readMode})
+		}
+	}
+	slices.SortFunc(order, func(a, b owed) int {
+		if c := cmp.Compare(a.rank(), b.rank()); c != 0 {
+			return c
+		}
+		if a.rank() == rankRetry {
+			if c := a.next.Compare(b.next); c != 0 {
+				return c
+			}
+		}
+		if c := b.stop.record.at.Compare(a.stop.record.at); c != 0 {
+			return c
+		}
+		return strings.Compare(a.stop.task.Entry.ID, b.stop.task.Entry.ID)
+	})
+	for _, o := range order {
+		o.start(o.stop)
+	}
+}
+
+// The ranks of the reads that are owed: the lowest go first.
+const (
+	rankFirst = iota
+	rankFill
+	rankRetry
+)
+
+func (r *reading) rank() int {
+	switch {
+	case r.first:
+		return rankFirst
+	case r.due:
+		return rankFill
+	default:
+		return rankRetry
+	}
+}
+
+func (l *Loop) readWait(s *stop) {
+	koto, id := l.koto.Koto, s.id
+	l.startRead(&s.wait, waitRead, koto.WaitSlots, func(ctx context.Context) func() bool {
+		program := koto.program()
+		answer := waits.Run(ctx, koto.Waits, id)
+		return func() bool {
+			switch answer.Status() {
+			case pagedata.WaitUnreadable:
+				return false
+			case pagedata.WaitUpdateKoto:
+				l.koto.tooOld, l.koto.oldProgram = true, program
+				s.wait.due = true // For when koto is another file.
+				return true
+			}
+			s.answered, s.answer = true, answer
+			if name := answer.Session(); name != s.logOf {
+				s.logOf, s.log = name, nil
+			}
+			return true
+		}
+	})
+}
+
+func (l *Loop) readMode(s *stop) {
+	koto, id := l.koto.Koto, s.id
+	l.startRead(&s.mode, modeRead, koto.ModeSlots, func(ctx context.Context) func() bool {
+		value, ok := waits.RunMode(ctx, koto.Modes, id)
+		return func() bool {
+			if ok {
+				s.known, s.value = true, value
+				l.koto.leaseEnds(id.Arg(), value)
+			}
+			return ok
+		}
+	})
+}
+
+// startRead has read run koto in one of slots, unless none is free: then the
+// read stays owed. What read returns is called with the Loop's lock held if the
+// answer still counts, and says whether there was one. The Loop's lock is held.
+func (l *Loop) startRead(r *reading, kind int, slots chan struct{}, read func(ctx context.Context) (keep func() bool)) {
+	k := &l.koto
+	filling := !r.first
+	if filling && k.filling[kind] >= maxFilling[kind] {
+		return
+	}
+	select {
+	case slots <- struct{}{}:
+	default:
+		return
+	}
+	ctx, cancel := context.WithTimeout(l.life, kotorun.Timeout)
+	run := &kotoRun{at: l.now(), cancel: cancel}
+	r.run, r.began, r.moves = run, run.at, k.moves
+	r.due, r.first, r.next = false, false, time.Time{}
+	if filling {
+		k.filling[kind]++
+	}
+	k.out++
+	l.reads.begin()
+	go func() {
+		defer l.reads.end()
+		keep := func() bool { return false }
+		defer func() {
+			// A panic here would stop bunki-core. It's a failed read instead.
+			_ = recover()
+			cancel()
+			<-slots
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			k.out--
+			if filling {
+				k.filling[kind]--
+			}
+			if r.run != run {
+				return
+			}
+			r.run = nil
+			good := keep()
+			r.took(l.now(), good)
+			if good && run.again {
+				r.due = true
+			}
+			l.publish()
+		}()
+		keep = read(ctx)
+	}()
+}
+
+// took takes in how a read ended that still counted. When a failed one is tried
+// again goes by its own failures alone: another read that ends well says nothing
+// sure about koto, since it may have begun before koto broke.
+func (r *reading) took(now time.Time, good bool) {
+	r.ended, r.thrown = now, 0
+	r.failed, r.next = !good, time.Time{}
+	if good || r.due {
+		r.tries = 0 // After a sign the read it asked for is the first.
+		return
+	}
+	r.next = now.Add(retries[min(r.tries, len(retries)-1)])
+	r.tries++
+}
+
+// program is the file kotorun starts: the first koto on the search path that
+// can be run.
+func (k Koto) program() fs.FileInfo {
+	for _, dir := range k.Search {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		if info, err := fsread.Stat(filepath.Join(dir, "koto")); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return info
+		}
+	}
+	return nil
+}
+
+// session is a koto session's folder. name has koto's form for one.
+func (k Koto) session(name string) string {
+	return filepath.Join(k.Home, ".koto", "sessions", name)
+}
+
+// anchored is the folder of the n-th anchor koto keeps for a harness session.
+func (k Koto) anchored(id kotorun.HarnessID, n int) string {
+	name := "anchor-" + id.Arg()
+	if n > 1 {
+		name += fmt.Sprintf("-s%d", n)
+	}
+	return k.session(name)
+}
+
+func (k Koto) modeFile(id kotorun.HarnessID, n int) string {
+	return filepath.Join(k.anchored(id, n), "ctx", "koto", "anchor", "mode")
+}
+
+// kotoLook is what to look at for one stop, and then what was found.
+type kotoLook struct {
+	stop     *stop
+	id       kotorun.HarnessID
+	logOf    string
+	anchor   int
+	renewals int // -1 while a renewal runs
+
+	pointer, log, file fs.FileInfo
+}
+
+// kotoLooks are the looks to take at koto's files: none, without anything to
+// look for. The Loop's lock is held.
+func (l *Loop) kotoLooks() []kotoLook {
+	k := &l.koto
+	var out []kotoLook
+	for _, s := range k.stops {
+		if !s.named || k.Home == "" {
+			continue
+		}
+		look := kotoLook{stop: s, id: s.id, logOf: s.logOf, anchor: s.anchor, renewals: s.renewals}
+		if s.renewing > 0 {
+			look.renewals = -1
+		}
+		out = append(out, look)
+	}
+	return out
+}
+
+// lookKoto looks at what looks name in koto's folder, and at the koto on the
+// search path when the one there was too old. No file is opened, and the folder
+// isn't listed.
+func (l *Loop) lookKoto(p *place, looks []kotoLook, koto Koto, tooOld bool) {
+	for i := range looks {
+		look := &looks[i]
+		look.pointer = l.regular(filepath.Join(koto.anchored(look.id, 1), "ctx", "koto", "wait", "pointer"))
+		if look.logOf != "" {
+			look.log = l.regular(filepath.Join(koto.session(look.logOf), "koto-"+look.logOf+".state.jsonl"))
+		}
+		for l.isFolder(koto.anchored(look.id, look.anchor+1)) {
+			look.anchor++
+		}
+		look.file = l.regular(koto.modeFile(look.id, look.anchor))
+	}
+	var program fs.FileInfo
+	if tooOld {
+		program = koto.program()
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, late := l.back(p)
+	if tooOld && !same(program, l.koto.oldProgram) {
+		l.koto.tooOld = false
+	}
+	for _, look := range looks {
+		look.stop.found(look)
+	}
+	if late {
+		l.publish()
+	}
+}
+
+// regular is the file at path, nil when there's none or it's of another kind.
+func (l *Loop) regular(path string) fs.FileInfo {
+	if info, err := l.look(path); err == nil && info.Mode().IsRegular() {
+		return info
+	}
+	return nil
+}
+
+func (l *Loop) isFolder(path string) bool {
+	info, err := l.look(path)
+	return err == nil && info.IsDir()
+}
+
+// found takes in a look at the stop's koto files. A file seen before is a sign
+// once it differs. At the first look only one written since the last read began
+// is.
+func (s *stop) found(look kotoLook) {
+	if s.looked && !same(s.pointer, look.pointer) || !s.looked && s.wait.news(look.pointer) {
+		s.wait.sign()
+	}
+	s.pointer = look.pointer
+	if look.logOf == s.logOf && look.logOf != "" {
+		if s.log != nil && !same(s.log, look.log) || s.log == nil && s.wait.news(look.log) {
+			s.wait.sign()
+		}
+		s.log = look.log
+	}
+	// A look taken around a renewal of bunki's lease may or may not have seen
+	// it, so the next one tells.
+	if look.renewals == s.renewals && s.renewing == 0 {
+		moved := look.anchor != s.anchor || !same(s.file, look.file)
+		if !s.filed {
+			moved = s.mode.news(look.file)
+		}
+		if moved && s.moded {
+			s.mode.sign()
+		}
+		s.filed, s.anchor, s.file = true, look.anchor, look.file
+	}
+	s.looked = true
+}

@@ -1,3 +1,4 @@
+import { notChecked, useAskStates, useShownTrees } from "./askStates";
 import { age, itemTarget, type BandItem, type BandTree, type NeedsBand, type Placed } from "./lineage";
 import { Mark, markWord, type WaitMarkValue } from "./Mark";
 import { NeedItem } from "./NeedItem";
@@ -7,7 +8,14 @@ import { holdWords, type SessionWaits } from "./waits";
 
 // The band's words.
 export const BAND_HEADING = "Waiting on you";
-export const BAND_EMPTY = "Nothing is waiting on you.";
+export const BAND_EMPTY = "Nothing on this computer is waiting on you.";
+// BAND_EMPTY_HERE is BAND_EMPTY in a window with a workspace, which knows of
+// that workspace's sessions only.
+export const BAND_EMPTY_HERE = "Nothing in this workspace is waiting on you on this computer.";
+// BAND_CHOOSE is all the band says in a window that has yet to choose a
+// workspace, or whose workspace niwa no longer lists: it lists no session, so
+// it can't say what waits.
+export const BAND_CHOOSE = "Choose a workspace to see what's waiting on you.";
 // BAND_READING stands in for the band's trees until every tree has had a
 // first needs answer.
 export const BAND_READING = "Reading needs...";
@@ -20,6 +28,12 @@ export const TROUBLES = {
   some_reading: { ending: "reading", why: "Some sessions' questions are still being read." },
   some_old: { ending: "may be old", why: "Some sessions' questions may be out of date." },
 };
+// LIST_SHORT is the count's ending, and its sentence, while the session list
+// came with a problem: a session that waits may not be in it. It comes before
+// any of TROUBLES, which are about sessions the list does hold.
+export const LIST_SHORT = { ending: "incomplete", why: "Some sessions may be missing." };
+// BAND_LOST stands in for the band and the count while the connection is lost.
+export const BAND_LOST = "Can't be read: connection lost.";
 // The lines under a tree whose needs can't be read, or can only partly be.
 export const TREE_FAILED = "This session's needs can't be read.";
 export const UPDATE_KOTO = "Update koto to read them.";
@@ -57,21 +71,35 @@ export function treeLines(tree: BandTree): string[] {
 }
 
 // countEnding is what follows the count, and in why the sentence that ending is
-// short for. There's neither when every tree is read or before the first answers.
-export function countEnding({ state }: NeedsBand): { ending: string; why?: string } {
-  return state === "read" || state === "reading" ? { ending: "" } : { ending: ` · ${TROUBLES[state].ending}`, why: TROUBLES[state].why };
+// short for. There's neither when the list and every tree are read, or before
+// the first answers to a whole list. With the connection lost there's no count
+// to end, so only the sentence.
+// A window that has yet to choose a workspace has neither too.
+export function countEnding({ state, listShort, choosing }: NeedsBand): { ending: string; why?: string } {
+  if (choosing === true) {
+    return { ending: "" };
+  }
+  if (state === "lost") {
+    return { ending: "", why: BAND_LOST };
+  }
+  const trouble = listShort ? LIST_SHORT : state === "read" || state === "reading" ? undefined : TROUBLES[state];
+  return trouble === undefined ? { ending: "" } : { ending: ` · ${trouble.ending}`, why: trouble.why };
 }
 
-// headingName is the heading's accessible name when it has an ending.
+// headingName is the heading's accessible name when there's a sentence to add.
 export function headingName(band: NeedsBand): string | undefined {
   const { why } = countEnding(band);
   return why && `${BAND_HEADING}${band.counted ? ` ${band.count}` : ""}. ${why}`;
 }
 
 // bandSentence stands in for the count when there's none: the band is still
-// reading, nothing waits, or why that can't be said.
+// reading, nothing waits, why that can't be said, or that a workspace has to be
+// chosen first.
 export function bandSentence(band: NeedsBand): string {
-  return band.state === "reading" ? BAND_READING : (countEnding(band).why ?? BAND_EMPTY);
+  if (band.choosing === true) {
+    return BAND_CHOOSE;
+  }
+  return band.state === "reading" ? BAND_READING : (countEnding(band).why ?? (band.inWorkspace === true ? BAND_EMPTY_HERE : BAND_EMPTY));
 }
 
 // itemKey names an item among its tree's.
@@ -175,18 +203,20 @@ interface Props {
 // count of items, then each tree with an item, newest first: a heading
 // naming its top session with its mark and the tree's number of items, the
 // lines saying its needs can't be read, then its items, harness waits first
-// and then needs, Holding up, Not holding up, then unmarked, each oldest
+// and then needs, by group (holding, not_holding, none), each oldest
 // first (needsBand); then "Turn ended" and the top sessions at their turn
 // with nothing waiting whose wait is the person's turn or can't be told yet,
 // uncounted. A harness wait is a button naming the session and what it's
 // stopped on; a need is a NeedItem with its stop mark. Every heading, item
 // and entry selects a session.
 //
-// Until every tree has had a needs answer it says it's reading and shows
-// neither trees nor count, so the first count it draws is the one the reads
-// leave; a slow read counts as an answer here. The heading ends with what some
-// tree's read lacks (countEnding). With no item there's no count, and a
-// sentence says nothing waits, or why that can't be said.
+// Until every tree has had a needs answer it says it's reading and shows no
+// count, so the first count it draws is the one the reads leave; a slow read
+// counts as an answer here. It shows no tree then, or while the connection is
+// lost, but one with an ask the person had open, with no number
+// (useShownTrees). The heading ends with what the
+// list or some tree's read lacks (countEnding). With no item there's no
+// count, and a sentence says nothing waits, or why that can't be said.
 //
 // Gold is for what waits on the person: the heading and its count take it
 // only while the band counts an item (the band-waiting class), and each item
@@ -196,6 +226,9 @@ interface Props {
 // Once the system has refused a notification, the band's last line says
 // notifications are off: none shows again until bunki restarts.
 export function Band({ band, waits, selected, onSelect, now, notificationsOff }: Props) {
+  const lost = band.state === "lost";
+  const asks = useAskStates();
+  const trees = useShownTrees(band, asks);
   const settled = band.state !== "reading";
   const { ending, why } = countEnding(band);
   return (
@@ -211,9 +244,9 @@ export function Band({ band, waits, selected, onSelect, now, notificationsOff }:
         {ending !== "" && <span className="band-ending">{ending}</span>}
       </h2>
       {!band.counted && <p className="band-empty">{bandSentence(band)}</p>}
-      {settled && band.trees.length > 0 && (
+      {trees.length > 0 && (
         <ul className="band-trees">
-          {band.trees.map((tree) => (
+          {trees.map((tree) => (
             <li key={tree.top.task.id} className="band-tree">
               <button
                 type="button"
@@ -221,10 +254,10 @@ export function Band({ band, waits, selected, onSelect, now, notificationsOff }:
                 aria-current={tree.top.task.id === selected ? "true" : undefined}
                 onClick={() => onSelect(tree.top.task.id)}
               >
-                <Mark task={tree.top.task} compact wait={waits?.get(tree.top.task.id)?.mark} />
+                <Mark task={tree.top.task} lost={lost} compact wait={waits?.get(tree.top.task.id)?.mark} />
                 <span className="band-name">{tree.top.task.name}</span>{" "}
                 <span className="band-workspace">{tree.top.workspace}</span>{" "}
-                <span className="band-figure">{tree.items.length}</span>
+                {settled && !lost && <span className="band-figure">{tree.items.length}</span>}
                 <WaitLine line={waits?.get(tree.top.task.id)?.line} />
               </button>
               {treeLines(tree).map((line) => (
@@ -243,6 +276,9 @@ export function Band({ band, waits, selected, onSelect, now, notificationsOff }:
                         ) : (
                           <NeedItem
                             need={item.need}
+                            unchecked={notChecked(tree, item.need)}
+                            lost={lost}
+                            states={asks}
                             stop={item.stop}
                             raiser={item.raiser?.task}
                             onSelect={() => onSelect(target.task.id)}

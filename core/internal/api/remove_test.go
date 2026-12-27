@@ -54,6 +54,7 @@ func (r *remover) ran() []string {
 func removeServer(src tasks.TaskSource, r *remover) *Server {
 	srv := testServer(nil, src, &conversations{}, nil)
 	srv.SetRemover(r)
+	srv.SetStarting(Starting{Niwa: &starter{}, Version: niwarun.VersionReady})
 	return srv
 }
 
@@ -387,5 +388,105 @@ func TestRemovalAnswerIsFollowedByAFreshListRead(t *testing.T) {
 	checkTaskList(t, <-joining)
 	if n := src.count(); n != 4 {
 		t.Fatalf("the source ran %d times, want 4", n)
+	}
+}
+
+// Only a niwa known to be new enough removes a session: with any other the
+// page is told why, niwa isn't run, and the version is read again for each
+// try.
+func TestRemoveNeedsANewEnoughNiwa(t *testing.T) {
+	for _, c := range removalsHeldBack {
+		t.Run(string(c.version), func(t *testing.T) {
+			r := &remover{answer: niwarun.Answer{Outcome: niwarun.Removed}}
+			srv := removeServer(&source{}, r)
+			v := &versionReader{Version: c.version}
+			srv.SetStarting(Starting{Niwa: &starter{}, Version: v})
+			res := decodeRemove(t, postRemove(t, srv, "d1", ""))
+			if calls := r.ran(); len(calls) != 0 {
+				t.Fatalf("Remove never runs on a niwa whose version is %s, but it ran %q", c.version, calls)
+			}
+			if res.Result != "refused" || res.Reason != c.reason || res.Sentence != c.sentence {
+				t.Fatalf("got %+v, want refused, %s and %q", res, c.reason, c.sentence)
+			}
+			if v.fresh != 1 {
+				t.Fatalf("the version was read afresh %d times, want once before the removal", v.fresh)
+			}
+		})
+	}
+}
+
+// A server that was given no version to read refuses a removal as if niwa were
+// missing, rather than running a niwa it knows nothing about.
+func TestRemoveWithNoVersionToRead(t *testing.T) {
+	r := &remover{answer: niwarun.Answer{Outcome: niwarun.Removed}}
+	srv := testServer(nil, &source{}, &conversations{}, nil)
+	srv.SetRemover(r)
+	res := decodeRemove(t, postRemove(t, srv, "d1", ""))
+	if calls := r.ran(); len(calls) != 0 {
+		t.Fatalf("Remove never runs with no version to read, but it ran %q", calls)
+	}
+	if res.Result != "refused" || res.Reason != "missing" || res.Sentence != NiwaMissingSentence {
+		t.Fatalf("got %+v, want refused as with no niwa", res)
+	}
+}
+
+// removalsHeldBack are the readings that hold a removal back, and what the
+// page is told with each.
+var removalsHeldBack = []struct {
+	version          niwarun.Version
+	reason, sentence string
+}{
+	{niwarun.VersionTooOld, "too-old", NiwaTooOldSentence},
+	{niwarun.VersionMissing, "missing", NiwaMissingSentence},
+	{niwarun.VersionUnread, "unreadable", NiwaNoAnswer},
+	{niwarun.VersionUnknown, "version-unknown", NiwaUnknownSentence},
+}
+
+// heldVersion is a ready niwa whose fresh reading waits until read is closed.
+type heldVersion struct {
+	niwarun.Version
+	asked, read chan struct{}
+}
+
+func (v *heldVersion) ReadFresh() niwarun.Version {
+	v.asked <- struct{}{}
+	<-v.read
+	return v.Version
+}
+
+// A second removal that comes while the first still reads niwa's version is
+// refused at once: it doesn't wait for a reading and then remove again. A
+// removal held back by the version leaves the session free for the next try.
+func TestASecondRemovalDoesNotWaitForTheVersion(t *testing.T) {
+	r := &remover{answer: niwarun.Answer{Outcome: niwarun.Removed}}
+	srv := removeServer(&source{}, r)
+	v := &heldVersion{Version: niwarun.VersionReady, asked: make(chan struct{}, 2), read: make(chan struct{})}
+	srv.SetStarting(Starting{Niwa: &starter{}, Version: v})
+	first := make(chan *httptest.ResponseRecorder, 1)
+	go func() { first <- postRemove(t, srv, "d1", "{}") }()
+	<-v.asked
+	second := make(chan *httptest.ResponseRecorder, 1)
+	go func() { second <- postRemove(t, srv, "d1", "{}") }()
+	select {
+	case rec := <-second:
+		if res := decodeRemove(t, rec); res.Result != "refused" || res.Reason != "removal-running" {
+			t.Errorf("second removal got %+v, want refused/removal-running", res)
+		}
+	case <-v.asked:
+		t.Error("the second removal read niwa's version, want it refused before that")
+	}
+	close(v.read)
+	if res := decodeRemove(t, <-first); res.Result != "removed" {
+		t.Fatalf("first removal got %+v, want removed", res)
+	}
+
+	srv.SetStarting(Starting{Niwa: &starter{}, Version: niwarun.VersionTooOld})
+	for range 2 {
+		if res := decodeRemove(t, postRemove(t, srv, "d1", "{}")); res.Reason != "too-old" {
+			t.Fatalf("with an older niwa, a removal got %+v, want too-old each time", res)
+		}
+	}
+	if calls := r.ran(); len(calls) != 1 {
+		t.Fatalf("niwa ran %q, want once", calls)
 	}
 }

@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -139,6 +142,170 @@ func TestHeldMessageKeepsANewRequest(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestTheLastLookBesideTheWatchLoop has the delivery loop's last look asked
+// again and again, by the record and by a held request, while the watch loop
+// bunki-core wires marks the same session through the same marker. It says
+// waiting exactly when one of the two does. The watch loop alone then closes
+// the request, since no page reads anything here.
+func TestTheLastLookBesideTheWatchLoop(t *testing.T) {
+	e := newConvEnv(t)
+	t.Setenv("CLAUDE_CONFIG_DIR", e.home)
+	record := func(status string) {
+		t.Helper()
+		if err := fixture.ProcessRecord(e.home, 4100, e.sessionID, status, "permission prompt"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record("busy")
+	g, err := guard.New(fixtureAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := niwaDir(t, buildFake(t), sessionListing(t, e), nil, 0)
+	srv, loop, marker := newServer(g, nil, niwarun.Runner{SearchPath: []string{path}}, niwarun.VersionReady, nil)
+	table, raise := hookedTable(t, e.sessionID)
+	holdRequests(srv, marker, table)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	watching := make(chan struct{})
+	go func() { defer close(watching); srv.Watch(ctx) }()
+	defer func() { cancel(); <-watching }()
+	listed, ok := loop.Tasks(ctx)
+	if !ok || len(listed) != 1 {
+		t.Fatalf("niwa lists %+v (%v), want the one session", listed, ok)
+	}
+	look := func(what string, want bool, long time.Duration) {
+		t.Helper()
+		for end := time.Now().Add(long); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			if got := loop.Waiting(listed[0]); got != want {
+				t.Fatalf("with %s, the last look says waiting: %v", what, got)
+			}
+		}
+	}
+	for range 3 {
+		record("waiting")
+		look("a record that waits", true, 400*time.Millisecond)
+		record("busy")
+		look("a record that's busy", false, 400*time.Millisecond)
+	}
+	raise()
+	look("a request held", true, 1200*time.Millisecond)
+	for end := time.Now().Add(15 * time.Second); table.Pending(convTaskID) != ""; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the watch loop didn't close a request whose session isn't waiting")
+		}
+	}
+	look("the request closed", false, 100*time.Millisecond)
+}
+
+// TestHeldMessageKeepsARequestItsRecordCantShow has a page's list, the watch
+// loop and the delivery loop bunki-core wires read the record of a session whose
+// permission request is held, and which can't be read. A message held for the
+// session is due 10 seconds after it was written, and sending it would decline
+// the request, which still stands in the terminal. Once the request is gone the
+// message is sent, so the request is all that kept it.
+func TestHeldMessageKeepsARequestItsRecordCantShow(t *testing.T) {
+	e := newConvEnv(t)
+	t.Setenv("CLAUDE_CONFIG_DIR", e.home)
+	if err := fixture.ProcessRecord(e.home, 4100, e.sessionID, "waiting", "permission prompt"); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := appdata.Open(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dir.Close() })
+	store, err := held.Load(dir, func() ([]string, error) { return []string{e.workspace}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := guard.New(fixtureAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := niwaDir(t, buildFake(t), sessionListing(t, e), nil, 0)
+	srv, loop, marker := newServer(g, nil, niwarun.Runner{SearchPath: []string{path}}, niwarun.VersionReady, store)
+	table, raise := hookedTable(t, e.sessionID)
+	holdRequests(srv, marker, table)
+	niwa := &deliveredTexts{}
+	loop.Niwa = niwa
+
+	raise()
+	id := table.Pending(convTaskID)
+	if err := os.WriteFile(filepath.Join(e.home, "sessions", "4100.json"), []byte(`{"sess`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Hold(held.Task{ID: convTaskID, SessionID: e.sessionID, Target: e.sessionID, Workspace: e.workspace, Name: fixture.TaskName}, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	written := time.Now()
+	// A page's list reads it first, more often than the table needs to close a
+	// request. The watch loop drops such readings itself, and would hide it if
+	// they reached the table from here.
+	_, code, _ := strings.Cut(g.Link(), "#")
+	cred, ok := g.Exchange(code)
+	if !ok {
+		t.Fatal("the start code wasn't accepted")
+	}
+	for i := range 3 {
+		if i > 0 {
+			time.Sleep(permreq.ReadingGap + 100*time.Millisecond)
+		}
+		req := httptest.NewRequest("GET", "http://"+fixtureAddr+"/api/tasks", nil)
+		req.Header.Set(guard.CredentialHeader, cred)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("the list answers %d: %s", rec.Code, rec.Body)
+		}
+	}
+	if got := table.Pending(convTaskID); got == "" || got != id {
+		t.Fatalf("after a page's readings the request held is %q, want %q still", got, id)
+	}
+
+	// Both loops run until the delivery loop has gone over the message three
+	// times since it was due, however slow the machine is.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	readMark, passes := loop.Mark, 0
+	loop.Mark = func(task tasks.Task) string {
+		if time.Since(written) > held.Retry {
+			if passes++; passes == 3 {
+				cancel()
+			}
+		}
+		return readMark(task)
+	}
+	watching := make(chan struct{})
+	go func() { defer close(watching); srv.Watch(ctx) }()
+	loop.Run(ctx)
+	<-watching
+
+	if passes < 3 {
+		t.Fatalf("the delivery loop went over the message %d times since it was due, want 3", passes)
+	}
+	if len(niwa.texts) != 0 {
+		t.Errorf("the message was sent with the request still open: %q", niwa.texts)
+	}
+	if got := store.All()[convTaskID]; got.State != pagedata.HeldWaiting || got.Text != "heron" {
+		t.Errorf("the message is %+v, want it still held", got)
+	}
+	if got := table.Pending(convTaskID); got == "" || got != id {
+		t.Errorf("the request held is %q, want %q still", got, id)
+	}
+
+	for _, after := range []time.Duration{2, 4} {
+		table.Observe(e.sessionID, time.Now().Add(after*permreq.ReadingGap), false, true)
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	loop.Mark, loop.Sent = readMark, cancel
+	loop.Run(ctx)
+	if len(niwa.texts) != 1 || niwa.texts[0] != "heron" {
+		t.Errorf("with the request gone niwa got %q, want the message", niwa.texts)
 	}
 }
 

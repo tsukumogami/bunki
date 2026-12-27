@@ -44,7 +44,7 @@ func TestHostedDecline(t *testing.T) {
 	h, _ := hosted()
 	answer := h.Answerer("d1", nil)
 	unseen := ask(t, h, "d1", answer, "Bash", ls)
-	h.Viewed("w", "d1", true)
+	says(h, "w", "d1", true)
 	second := ask(t, h, "d1", answer, "Bash", ls)
 	question := asking{answer: make(chan child.Answer, 1)}
 	go func() {
@@ -97,7 +97,7 @@ func TestHostedDeclineAfterAnAnswer(t *testing.T) {
 	t.Parallel()
 	h, _ := hosted()
 	answer := h.Answerer("d1", nil)
-	h.Viewed("w", "d1", true)
+	says(h, "w", "d1", true)
 	first := make(chan child.Answer, 1)
 	go func() { first <- answer(context.Background(), child.Request{Tool: "Bash", Input: json.RawMessage(ls)}) }()
 	until(t, "the request", func() bool { return h.Card("d1") != nil })
@@ -150,7 +150,7 @@ func TestHostedDeclineOfNothing(t *testing.T) {
 			t.Parallel()
 			h, clock := hosted()
 			answer := h.Answerer("d1", nil)
-			h.Viewed("w", "d1", true)
+			says(h, "w", "d1", true)
 			a := ask(t, h, "d1", answer, "Bash", ls)
 			c.end(t, h, clock, a)
 			declined, done := h.Decline("d1")
@@ -159,6 +159,7 @@ func TestHostedDeclineOfNothing(t *testing.T) {
 			}
 			until(t, "the line", func() bool { return len(h.Lines("d1")) == 1 })
 			wantOutcomes(t, h, c.want)
+			says(h, "w", "d1", true) // the window was silent while the clock ran on
 			b := ask(t, h, "d1", answer, "Bash", ls)
 			if h.Card("d1") == nil {
 				t.Error("the next request has no card")
@@ -172,7 +173,7 @@ func TestHostedDeclineOfNothing(t *testing.T) {
 	if declined, done := h.Decline("nobody"); declined || done == nil {
 		t.Error("a session the holder doesn't have had a request")
 	}
-	h.Restore("d3", nil) // it has no process
+	h.Restore("d3", "/w", nil) // it has no process
 	if declined, _ := h.Decline("d3"); declined {
 		t.Error("a session with no process had a request")
 	}

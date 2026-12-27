@@ -32,6 +32,21 @@ func ids(list []Task) []string {
 	return out
 }
 
+func TestWorkspaceUnread(t *testing.T) {
+	for state, want := range map[string]bool{
+		"ok":                  false,
+		"root-missing":        false,
+		"not-a-workspace":     false,
+		"root-unreadable":     true,
+		"mid-refresh":         true,
+		"sessions-unreadable": true,
+	} {
+		if got := (Workspace{Root: "/ws", State: state}).Unread(); got != want {
+			t.Errorf("%s: Unread is %v, want %v", state, got, want)
+		}
+	}
+}
+
 func TestShapeOneSession(t *testing.T) {
 	s := sess("s1")
 	s.DispatchID = "d1"

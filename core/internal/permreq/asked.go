@@ -213,11 +213,12 @@ func (t *Table) endedLine(a *asked) {
 
 // observeQuestion takes one reading of sessionID's status record for the
 // question shown for it. Two readings out of waiting end it, counted as
-// Observe counts them, so a late one doesn't count. Any other reading, an
-// unreadable one included, starts the count again unless it started before the
-// one that counted: what the record says while a question waits on its hook isn't
-// documented. If it turns out not to say waiting, this closes the question
-// within seconds of its showing. Call it with t.mu held.
+// Observe counts them, so a late one doesn't count. Any other reading starts the
+// count again unless it started before the one that counted: what the record says
+// while a question waits on its hook isn't documented. If it turns out not to say
+// waiting, this closes the question within seconds of its showing. A reading that
+// couldn't tell the session's status isn't handed to the table at all
+// (marks.WhenRead). Call it with t.mu held.
 func (t *Table) observeQuestion(sessionID string, at time.Time, out bool) {
 	a := t.asked[sessionID]
 	if a == nil || a.handed.IsZero() || !at.After(a.handed) {
@@ -293,8 +294,8 @@ func (t *Table) answerPlainly(a *asked, allow bool) string {
 // It gives "" once the answer has been written to the hook; AnswerEnded when
 // the question isn't open here any more, or is one the page can't answer;
 // AnswerNotChosen when the picks aren't an answer, and the question keeps
-// waiting; and AnswerNotDelivered when the write failed, which leaves it in the
-// session. As with ApplyAnswer, only the answer endpoint's handler may call it.
+// waiting; and AnswerNotDelivered when the write failed. As with ApplyAnswer,
+// only the answer endpoint's handler may call it.
 func (t *Table) AnswerQuestion(taskID, id string, picks []Pick) string {
 	t.mu.Lock()
 	a := t.askedAs(taskID, id)

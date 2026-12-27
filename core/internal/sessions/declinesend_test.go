@@ -356,7 +356,7 @@ func TestDeclineAndSendToTheScriptedChild(t *testing.T) {
 	procs := scriptedProcesses{program: program, folder: folder, log: filepath.Join(folder, "log")}
 	requests := permreq.NewHosted(nil)
 	m, err := open(t.Context(), Config{
-		Dir: dir, Library: hostlibtest.New(), Processes: procs, Requests: requests,
+		Dir: dir, Library: hostlibtest.New(), Processes: procs, Requests: requests, Log: &bytes.Buffer{},
 		CheckTools: func(context.Context) error { return nil },
 		Env:        []string{"PATH=/usr/bin"}, Credential: credential, NiwaPath: "/usr/bin/niwa", Shell: "/bin/zsh",
 	}, time.Hour, func(string) {})
@@ -370,7 +370,7 @@ func TestDeclineAndSendToTheScriptedChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	task := string(s.DispatchID)
-	requests.Viewed("w", task, true)
+	requests.Viewed(permreq.View{Workspace: "/work", Task: task, Window: "w", Word: 1, Open: true})
 	eventually(t, "the first request", func() bool { return requests.Card(task) != nil })
 	if err := m.DeclineAndSend(t.Context(), s.ID, "permission"); err != nil {
 		t.Fatal(err)
