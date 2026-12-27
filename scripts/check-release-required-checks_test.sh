@@ -508,9 +508,14 @@ d=$(beside besidecall "x: {name: Mac 1, $called}")
 expect "so is a call of the same workflow named as the entry" 1 "^may-share: 'test.yml: Mac 1' could be a check name of job 'x' of test.yml, .*give the job a name: " "$d"
 d=$(beside besidematrix "x: {name: Mac 1, strategy: {matrix: {part: [a, b]}}, $steps}")
 expect "and a matrix job whose name without its values is the entry" 1 "^shared: 'test.yml: Mac 1' is also the check name of job 'x' of test.yml" "$d"
+d=$(beside besidepadded "x: {name: \"Mac 1 \", $steps}")
+expect "and one whose name is the entry but for a space around it" 1 "^shared: 'test.yml: Mac 1' is also the check name of job 'x' of test.yml" "$d"
 d=$(beside besideother "x: {name: Linux 1, $steps}")
 expect "the listed job and one with another name pass" 0 - "$d"
 
+d=$(fixture besidedecimal 'Tests\nlint\nUnit (1.1)\nUnit (1.10)')
+printf '%s\n' "$always_push" "  a: {name: Unit (1.1), $steps}" "  x: {name: Unit, strategy: {matrix: {part: [1.10]}}, $steps}" >"$d/ci.yml"
+expect "a job of ci.yml whose decimal value could be written as another entry's is refused" 1 "^may-share: 'Unit \\(1.1\\)' could be a check name of job 'x' of ci.yml" "$d"
 d=$(fixture leftcall 'Tests\nlint')
 printf '%s\n' "$always_push" "  x: {name: Tests, $called}" >"$d/ci.yml"
 echo 'x: runs on pull requests only' >"$d/release-unlisted-jobs.txt"

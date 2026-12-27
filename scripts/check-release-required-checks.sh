@@ -181,8 +181,8 @@ JQ_COVER=$JQ_DEFS'
 # "shared\t<job id>\t<line>" when the job has that check name, and for a job whose
 # names can't all be known "may-<why>\t<job id>\t<line>" when it could have it, or
 # "note-<why>\t<job id>" when it can't have any. <why> is name or calls. In the
-# workflow that holds the job a line means, a full name that matches is that job,
-# or a second one the checks above have refused.
+# workflow that holds the job a line means, a job whose name matches as it's
+# written is that job, or a second one the checks above have refused.
 JQ_SHARED=$JQ_DEFS'
 def literal: gsub("(?<c>[\\[\\](){}.*+?^$|\\\\])"; "\\\(.c)");
 # The text around the expressions, each of which can stand for anything. A }}
@@ -196,6 +196,7 @@ def plain:
   type == "string" or type == "boolean"
   or (type == "number" and (tostring | test("^-?(0|[1-9][0-9]{0,14})$")));
 .jobs | to_entries[] | .key as $id
+| (if .value.uses != null then [] else [names] end) as $written
 # An empty name is no name: GitHub then shows the id.
 | .value.name |= (if . == null then null else tostring | sub("^\\s+"; "") | sub("\\s+$"; "") end)
 | .value.name |= (if . == "" then null else . end)
@@ -214,8 +215,8 @@ def plain:
         re: (if ($all | length) > 0 and ($all | all(knowable)) and $plain then null else "^\($known)\($values)$" end)}
    end) as $job
 | [$entries[] | .name as $name | .line as $line | (.home | index($file) != null) as $home
-   | if $job.full | index($name) != null then (if $home then empty else "shared\t\($id)\t\($line)" end)
-     elif $job.bare | index($name) != null then "shared\t\($id)\t\($line)"
+   | if $home and ($written | index($name) != null) then empty
+     elif ($job.full + $job.bare) | index($name) != null then "shared\t\($id)\t\($line)"
      elif $job.re != null and ($name | test($job.re)) then "may-\($job.why)\t\($id)\t\($line)"
      else empty end] as $found
 | if ($found | length) > 0 then $found[]
@@ -399,11 +400,15 @@ for path in "$dir"/*.yml "$dir"/*.yaml; do
   fi
   while IFS=$'\t' read -r kind id l; do
     if [ "$wf" = ci.yml ]; then
-      # A job of ci.yml with names that can't be known is refused above as
-      # unknowable, unless it's left out.
+      # No note on a job of ci.yml: it's in the list, or left out with a reason.
+      # One refused above as unknowable isn't named twice.
       case $kind in
         note-*) continue ;;
-        may-*) grep -qxF -- "$id" <<<"$left_out" || continue ;;
+        may-*)
+          if grep -qxF -e "$id"$'\tunknown' -e "$id"$'\tcalls' <<<"$cover" && ! grep -qxF -- "$id" <<<"$left_out"; then
+            continue
+          fi
+          ;;
       esac
     fi
     case $kind in
