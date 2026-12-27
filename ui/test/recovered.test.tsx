@@ -222,15 +222,15 @@ test("page: a record bunki couldn't read opens to a view with dismiss only, and 
   }
 });
 
-for (const [what, kept, says, retries] of [
-  ["with its repositories known", record(), CUT_OFF, true],
-  ["before its repositories were known", notListed(), NOT_LISTED, false],
+for (const [what, kept, missing, says, retries] of [
+  ["with its repositories known", record(), ["web"], CUT_OFF, true],
+  ["before its repositories were known", notListed(), [], NOT_LISTED, false],
 ] as const) {
   test(`page: a make cut off ${what} opens from the box and says what bunki knows of it`, async () => {
     const root = kept.folder;
     const core = fakeCore(
       { schema: "bunki.makes/v1", current: null, last: null, records: [kept] },
-      { ...ready, workspaces: [{ name: kept.name, root, not_finished: true, missing: ["web"], make_id: kept.id }] },
+      { ...ready, workspaces: [{ name: kept.name, root, not_finished: true, missing: [...missing], make_id: kept.id }] },
     );
     const container = dom.document.createElement("div");
     dom.document.body.appendChild(container);

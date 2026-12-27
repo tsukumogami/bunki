@@ -16,7 +16,7 @@ import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
 // React handles typing through input events only when the document has
-// oninput; one test here types into the message box.
+// oninput; the tests here that send a message type into the message box.
 Reflect.set(dom.document, "oninput", null);
 // Imported only now: react-dom decides at load time whether there's a DOM.
 const { createRoot } = await import("react-dom/client");

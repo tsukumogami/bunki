@@ -603,7 +603,7 @@ send it. The session gets exactly that text, and the window says it was sent.
 Leave a message for a session that's working, or waiting on a person, to get when its turn ends, or
 take it back before then; when bunki fails to take back a message it still holds, the window says
 so. A second message left while the first still waits is added to it, and one sent at once to a
-session that turns out to be busy is held too. An earlier one bunki handed back is kept as well,
+session that turns out to be busy is held too. An earlier message bunki handed back is kept as well,
 also across a restart, and shows first. A message held for a session no longer listed shows under
 the session list, where it can be cleared once it was sent.
 
@@ -691,8 +691,8 @@ then, and while a message is on its way its text can't be sent a second time.
 
 Remove a session from the window after confirming it, or change your mind and keep it; a double
 click on either choice does no more than one click. When the removal is refused, the window says why
-and the session stays; when bunki can't tell whether it went, the session's view says that if it's
-still open. Known fault: niwa 0.59.1 and later refuse a removal that comes from the opened app, and
+and the session stays; when bunki can't tell whether it went, the session's view, if still open,
+says so. Known fault: niwa 0.59.1 and later refuse a removal that comes from the opened app, and
 nothing is deleted (tsukumogami/niwa#1947). No test here shows the real niwa removing a session; the
 `removal` line of `docs/window-hand-run.md` says how that went at the last hand run.
 
@@ -898,10 +898,10 @@ window.
 Make a workspace to start sessions in from a name, a folder and the repositories to clone, seeing
 how far it has got or, when it can't be made, why, with what was typed kept; or go back without
 making one. The window also says when the request never reached niwa, and when an answer couldn't be
-read, so that the workspace may be there, or partly made. In the window whose start of it went
-through, or one opened meanwhile, the new-session view shows nothing but how far it has got until it
-ends. Choose whether bunki has Claude Code trust the folders niwa makes there, so sessions can
-start, and, with shirabe installed, whether it turns on shirabe's skills there.
+read, so that the workspace may be there, or partly made. Once the make is known to have started,
+the new-session view shows nothing but how far it has got until it ends, in this window and in one
+opened meanwhile. Choose whether bunki has Claude Code trust the folders niwa makes there, so
+sessions can start, and, with shirabe installed, whether it turns on shirabe's skills there.
 
 - test: `ui/test/make.test.tsx` "page: Make a workspace shows the form, Make posts once, and a refusal comes back to the form with the fields kept" 47974b8a37b3
 - test: `ui/test/makeform.test.tsx` "page: Make with fields at fault shows each sentence by its field and sends nothing" 5a582140e4bc
@@ -929,8 +929,8 @@ start, and, with shirabe installed, whether it turns on shirabe's skills there.
 When a repository doesn't clone into a new workspace, read why, then retry it where bunki still can,
 or read why it can't; leave it and come back to it later; or dismiss what's left to do and start
 sessions without it, reading why when a retry or a dismissal is refused. When the making itself was
-cut off, read what bunki knows of it, and retry what it can or dismiss it. A workspace record bunki
-can't read can be dismissed too.
+cut off, read what bunki knows of the workspace, then retry what can be retried, or dismiss it. A
+workspace record bunki can't read can be dismissed too.
 
 - test: `ui/test/retry.test.tsx` "page: Go on without them returns to the box with the workspace chosen, marked, and a Retry that opens the same view" 0d730345c47d
 - test: `core/cmd/bunki-core/make_test.go` "TestRetryRepository" 4bdd6ad17722
@@ -942,4 +942,4 @@ can't read can be dismissed too.
 - test: `ui/test/retry.test.tsx` "page: a retry niwa refuses comes back to the record view with the refusal under web" 5011261afae1
 - test: `core/internal/api/retry_test.go` "TestDismissMake" d4d0e9c93670
 - test: `core/cmd/bunki-core/make_test.go` "TestMakeAfterRestart" cc68059ce182
-- test: `ui/test/recovered.test.tsx` "page: a make cut off ${what} opens from the box and says what bunki knows of it" a2086ee9d83d
+- test: `ui/test/recovered.test.tsx` "page: a make cut off ${what} opens from the box and says what bunki knows of it" fa9df7deea45
