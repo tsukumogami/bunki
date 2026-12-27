@@ -64,9 +64,11 @@ export const LOST_SILENT_MS = 15_000;
 // TELL_AGAIN_MS is the wait before an interest that failed is sent again.
 const TELL_AGAIN_MS = 1_000;
 
-// SETTLE_MS is how long the entries of an interest bunki-core took may still
-// come. It sends none when it holds nothing the interest newly covers.
-const SETTLE_MS = 1_000;
+// SETTLE_MS is how long a window that keeps what it shows waits for entries
+// that may never come. Once bunki-core has taken an interest it sends none when
+// it holds nothing newly covered, and after a whole line the conversation of a
+// session that was opened again has still to be read.
+const SETTLE_MS = 2_000;
 
 // The timer runs at least every TICK_MS. One that's more than JUMP_MS late, or
 // a clock that went back, means that the computer slept, its clock was set, or
@@ -132,12 +134,16 @@ interface Feed {
   told: string | undefined;
   telling: boolean;
   tellAt: number;
+  // partial is set while a line has come in part.
+  partial: boolean;
   // shows are the windows whose entries it has brought, once whole is set.
   // coming are those of an interest on its way or just taken, whose entries
-  // come in a whole line, and settleAt is when none is waited for any longer.
+  // come in a whole line. At settleAt nothing more is waited for, and settled
+  // is set from then until the next interest or whole line.
   shows: readonly ShownWindow[];
   coming: readonly ShownWindow[] | undefined;
   settleAt: number | undefined;
+  settled: boolean;
 }
 
 export class Hub {
@@ -272,9 +278,11 @@ export class Hub {
       told: interest.name,
       telling: false,
       tellAt: 0,
+      partial: false,
       shows: interest.windows,
       coming: undefined,
       settleAt: undefined,
+      settled: false,
     };
     this.feed = feed;
     void this.read(feed, interest.windows);
@@ -285,6 +293,7 @@ export class Hub {
   private async read(feed: Feed, windows: readonly ShownWindow[]): Promise<void> {
     const arrived = (): void => {
       feed.spoke = true;
+      feed.partial = true;
       feed.heard = this.clock.now();
     };
     const opened = await openFeed(this.fetchFn, feed.credential, windows, feed.controller.signal, arrived);
@@ -321,6 +330,7 @@ export class Hub {
   // take takes in a line. It's false when the line can't be, and then nothing
   // has changed and the feed has to be opened again.
   private take(feed: Feed, line: Line): boolean {
+    feed.partial = false;
     if (line.kind === "hello") {
       feed.id = line.feed;
       this.tell();
@@ -334,8 +344,13 @@ export class Hub {
       if (next === undefined) {
         return false;
       }
-      if (feed.whole && line.whole === true) {
-        this.settled(feed);
+      if (line.whole === true) {
+        // The first one answers what the feed was opened with.
+        if (feed.whole) {
+          this.arrive(feed);
+        }
+        feed.settleAt = this.clock.now() + SETTLE_MS;
+        feed.settled = false;
       }
       feed.whole = true;
       this.entries = next.entries;
@@ -348,26 +363,46 @@ export class Hub {
         this.update(window, next.tails);
       }
       this.become("connected");
+      this.tell();
     }
     return true;
   }
 
-  // settled notes that the feed has brought the entries of the interest it was
+  // arrive notes that the feed has brought the entries of the interest it was
   // last told.
-  private settled(feed: Feed): void {
+  private arrive(feed: Feed): void {
     feed.shows = feed.coming ?? feed.shows;
     feed.coming = undefined;
-    feed.settleAt = undefined;
   }
 
-  // brought says whether the feed has brought what a window shows, or has
-  // nothing more to bring: more windows than bunki-core takes aren't all named.
+  // settle ends the wait for entries, unless a line is still coming in: that
+  // may be the one waited for.
+  private settle(feed: Feed, now: number): void {
+    if (!feed.whole || feed.partial) {
+      feed.settleAt = now + SETTLE_MS;
+      return;
+    }
+    this.arrive(feed);
+    feed.settleAt = undefined;
+    feed.settled = true;
+    for (const window of this.windows) {
+      this.update(window);
+    }
+  }
+
+  // brought says whether the feed has brought what a window shows, its open
+  // conversation too, or has nothing more to bring: more windows than
+  // bunki-core takes aren't all named.
   private brought(shown: Shown): boolean {
+    const { open } = shown;
     const feed = this.feed;
     if (feed?.whole !== true) {
       return false;
     }
-    return within(shown, feed.shows) || (feed.coming === undefined && feed.told === this.interest().name);
+    if (within(shown, feed.shows)) {
+      return open === undefined || feed.settled || this.entries?.has(`talk/${open}`) === true;
+    }
+    return feed.settled && feed.told === this.interest().name;
   }
 
   // update sends a window what its entries have changed by since it was last
@@ -479,11 +514,20 @@ export class Hub {
     if (interest.name === feed.told) {
       return;
     }
+    // The answer to an interest can come before its whole line. That line
+    // would pass for the next one's, so a window that keeps what it shows has
+    // the next one wait for it.
+    const waits = [...this.windows].some((window) => window.sent === undefined && window.keeps);
+    if (feed.coming !== undefined && feed.settleAt !== undefined && waits) {
+      return;
+    }
     feed.telling = true;
     // What the new interest leaves out is dropped before anyone hears of it.
     feed.shows = feed.shows.filter((window) => within(window, interest.windows));
-    feed.coming = interest.windows;
+    // One that covers nothing more brings no line.
+    feed.coming = interest.windows.every((window) => within(window, feed.shows)) ? undefined : interest.windows;
     feed.settleAt = undefined;
+    feed.settled = false;
     void tellInterest(this.fetchFn, feed.credential, feed.id, interest.windows, feed.controller.signal).then((told) => {
       if (this.feed !== feed) {
         return;
@@ -503,9 +547,7 @@ export class Hub {
         case "taken":
         case "unusable":
           feed.told = interest.name;
-          if (feed.coming !== undefined) {
-            feed.settleAt = this.clock.now() + SETTLE_MS;
-          }
+          feed.settleAt = this.clock.now() + SETTLE_MS;
           this.tell();
       }
     });
@@ -567,10 +609,7 @@ export class Hub {
       this.broke();
     }
     if (this.feed?.settleAt !== undefined && this.feed.settleAt <= now) {
-      this.settled(this.feed);
-      for (const window of this.windows) {
-        this.update(window);
-      }
+      this.settle(this.feed, now);
     }
     if (this.lostAt !== undefined && this.lostAt <= now) {
       this.lostAt = undefined;

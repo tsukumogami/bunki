@@ -88,6 +88,9 @@ export class StandInCore {
   quiet = false;
   behind = false;
   withheld = false;
+  // rereads has a conversation that is opened again go and come back after so
+  // long, as in core/internal/watch, which reads it anew.
+  rereads: number | undefined;
   // interestStatus answers every interest with this status when it's set.
   interestStatus: number | undefined;
   // atInterest, when set, holds each interest's answer until it settles.
@@ -139,6 +142,13 @@ export class StandInCore {
     }
     if (this.interestStatus !== undefined) {
       return Response.json({}, { status: this.interestStatus });
+    }
+    for (const { open } of windows) {
+      const talk = open === undefined ? undefined : this.entries.get(`talk/${open}`);
+      if (this.rereads !== undefined && talk !== undefined && !this.readers.some((r) => r.windows.some((w) => w.open === open))) {
+        this.entries.delete(`talk/${open}`);
+        this.clock.after(this.rereads, () => this.commit({ [`talk/${open}`]: talk.value } as { [K in Key]?: Entry<K> }));
+      }
     }
     // As Reader.SetInterest: whole when this newly covers something held.
     const newly = [...this.entries.keys()].some((key) => this.covered(windows, key) && !this.covered(reader.windows, key));

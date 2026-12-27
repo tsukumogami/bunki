@@ -534,6 +534,7 @@ test("a window that comes back to a worker every window had left keeps what it s
   const lines = window.lines.length;
   const shows = texts(window);
   assert.notEqual(shows, "");
+  core.rereads = 1_500;
 
   runs[1]?.end();
   core.down = true;
@@ -543,7 +544,10 @@ test("a window that comes back to a worker every window had left keeps what it s
   assert.equal(texts(window), shows);
 
   core.down = false;
-  await clock.pass(12_000);
+  for (let second = 0; second < 12; second++) {
+    await clock.pass(1_000);
+    assert.equal(texts(window), shows, `after ${second + 1} seconds`);
+  }
   assert.equal(window.lines[lines]?.whole, true);
   assert.equal(texts(window), shows);
   assert.equal(window.said.at(-1), "connected");

@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Hub, type FromHub } from "../src/feed/hub";
-import { MAX_WINDOWS } from "../src/feed/requests";
-import type { Key, Tail } from "../src/store";
+import { MAX_WINDOWS, type Shown } from "../src/feed/requests";
+import type { Key, Tail, Line } from "../src/store";
 import { FakeClock, item, session, settle, StandInCore, talk, TestWindow } from "./standinfeed";
 
 const A = "/w/a";
@@ -405,9 +405,73 @@ test("a window dropped as silent keeps what it shows when it's taken back, until
   assert.equal(goes.lines.length, lines, "it was given a line without its entries");
   assert.deepEqual(held(goes), shows);
   core.interestStatus = undefined;
-  await clock.pass(3_000);
+  core.rereads = 1_500;
+  for (let i = 0; i < 6; i++) {
+    await clock.pass(500);
+    assert.deepEqual(held(goes), shows);
+  }
   assert.equal(goes.lines[lines]?.whole, true);
-  assert.deepEqual(held(goes), shows);
+});
+
+// joined is a window that already shows entries, workspace B's and its session
+// b1's unless told otherwise. It gives the lines the window was sent.
+function joined(hub: Hub, shown: Shown = { workspace: B, open: "b1" }): () => Line[] {
+  const got: FromHub[] = [];
+  hub.join((message) => got.push(message))({ kind: "hello", credential: "cred", shown, keeps: true });
+  return () => got.flatMap((message) => (message.kind === "line" ? [message.line] : []));
+}
+
+test("a whole line for one interest isn't taken for the next one's", async () => {
+  const { clock, core, hub, open } = start();
+  open(A);
+  await settle();
+  core.withheld = true;
+  open("/w/c");
+  await settle();
+  assert.equal(core.interests.length, 1);
+  // The answer to that one is in, and its line isn't.
+  const lines = joined(hub, { workspace: B });
+  await settle();
+  core.sayAll({ kind: "commit", seq: 1, whole: true, put: { "session/a1": session("a1", A) } });
+  await settle();
+  assert.equal(lines().length, 0, "the window was given a line without its entries");
+  assert.equal(core.interests.length, 2);
+  core.withheld = false;
+  core.catchUp();
+  await clock.pass(100);
+  assert.equal(lines().length, 1);
+});
+
+test("a window that keeps what it shows waits for a line that comes slowly", async () => {
+  const { clock, core, hub, open } = start();
+  open(A);
+  await settle();
+  core.withheld = true;
+  const lines = joined(hub);
+  await settle();
+  const line = JSON.stringify({ kind: "commit", seq: 1, whole: true, put: { "session/b1": session("b1", B) }, talks: { "talk/b1": { head: { status: "ok" }, keep: 0, items: [] } } });
+  for (let i = 0; i < 5; i++) {
+    core.quiet = true;
+    core.sayText(line.slice(i * 20, (i + 1) * 20));
+    await clock.pass(1_500);
+  }
+  assert.equal(lines().length, 0, "it was given a line while its own was coming in");
+  core.sayText(`${line.slice(100)}\n`);
+  await settle();
+  assert.equal(lines().length, 1);
+  assert.equal(core.open, 1);
+});
+
+test("a window whose conversation never comes gets the rest", async () => {
+  const { clock, core, hub, open } = start();
+  open(A);
+  await settle();
+  const lines = joined(hub, { workspace: B, open: "gone" });
+  await clock.pass(1_000);
+  assert.equal(lines().length, 0);
+  await clock.pass(2_000);
+  assert.equal(lines().length, 1);
+  assert.equal(core.open, 1);
 });
 
 // bunki-core has done what an interest asks before its answer arrives, and the
@@ -459,7 +523,7 @@ test("a window that shows something nobody knows of gets its line once the inter
   await settle();
   const lines = (): number => got.filter((message) => message.kind === "line").length;
   assert.equal(lines(), 0);
-  await clock.pass(1_500);
+  await clock.pass(2_500);
   assert.equal(lines(), 1, "nothing new came, and the window went on waiting");
   assert.equal(core.open, 1);
 });
