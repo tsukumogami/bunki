@@ -696,9 +696,9 @@ only), `CLAUDE.md`, `docs/notes/releases.md`, `.claude/shirabe-extensions/releas
 
 ### Step 5: the first real hand run lets a release through
 
-**Goal**: An agent session does the hand part for real, for bunki 0.13.0, on code that holds main, with
+**Goal**: An agent session does the hand part for real, for bunki 0.14.0, on code that holds main, with
 niwa 0.70.0 or later and the installed koto, shirabe and Claude Code. The record it writes is
-committed, and `scripts/check-window-record.sh` accepts it for 0.13.0. Until then everything about the
+committed, and `scripts/check-window-record.sh` accepts it for 0.14.0. Until then everything about the
 hand part was shown with stand-ins only. First the list takes in what main changed in the window, and
 three sentences step 4 left inexact are put right. No page code and no behaviour of the window changes.
 
@@ -732,7 +732,7 @@ Three sentences:
 
 Before the run:
 
-- [ ] The changes above are committed and pushed, and all ten jobs of `ci.yml` and "Release required
+- [ ] The changes above are committed and pushed, and all jobs of `ci.yml` and "Release required
       checks" have passed at that commit, the three macOS jobs among them. The pull request is marked
       ready for review for that, since a draft skips them.
 - [ ] At least three reviewers have read the whole pull request at that commit, and nothing they found
@@ -749,7 +749,7 @@ The run:
 - [ ] Afterwards the session it started isn't listed, or the record says it wasn't removed; every session listed before the run is still
       there unless its own owner ended it, the installed bunki still answers, and the command's own
       folder in `/tmp` is gone.
-- [ ] The time from dispatch to the end is compared with "within half an hour" in the PRD's
+- [ ] The time from dispatch to the end is compared with the time in the PRD's
       user story. If it's clearly different, that story and `docs/notes/releases.md` are corrected. The limits of
       five minutes and 25 don't change.
 - [ ] If a step fails, the step stops there and the failure is reported. The defect isn't fixed here,
@@ -761,8 +761,8 @@ After the run:
 
 - [ ] Only the record, wording and a merge of main are added. A merge that changes a listed test or
       `core/tools/handrun` is reported before anything goes on.
-- [ ] The check exits 0 for 0.13.0 on the record's commit. A warning is reported and stops nothing.
-      For 0.14.0 it exits 1 and names bunki, since that release needs a hand run on its own code.
+- [ ] The check exits 0 for 0.14.0 on the record's commit. A warning is reported and stops nothing.
+      For 0.15.0 it exits 1 and names bunki, since that release needs a hand run on its own code.
 
 **Check**: from the repository root:
 
@@ -770,15 +770,15 @@ After the run:
    `bash scripts/check-window-record_test.sh`, `bash scripts/release-preflight_test.sh`,
    `go test ./core/tools/handrun` and `shellcheck scripts/*.sh`, and see each pass. Push, and read
    every hosted job at that commit.
-2. Run `bash scripts/hand-run.sh 0.13.0; echo "exit $?"` from a dispatched agent session, in the
+2. Run `bash scripts/hand-run.sh 0.14.0; echo "exit $?"` from a dispatched agent session, in the
    background, with `--instance <folder>` when the checkout is in another instance than the session's.
    See `exit 0` and a new `docs/window-hand-run.md`. Note when it began and ended.
 3. Commit the record and nothing else. Run
-   `bash scripts/check-window-record.sh 0.13.0 "$(git rev-parse HEAD)"; echo "exit $?"`, and see both
-   commits and `exit 0`. Run it for 0.14.0 and see `exit 1`.
-4. Run `RELEASE_VERSION=0.13.0 bash scripts/release-preflight.sh`, and see it say nothing against the
+   `bash scripts/check-window-record.sh 0.14.0 "$(git rev-parse HEAD)"; echo "exit $?"`, and see both
+   commits and `exit 0`. Run it for 0.15.0 and see `exit 1`.
+4. Run `RELEASE_VERSION=0.14.0 bash scripts/release-preflight.sh`, and see it say nothing against the
    record. Its other checks are about the release itself and may still refuse.
-5. Push, and see "Release required checks" and all ten jobs of `ci.yml` pass at that head.
+5. Push, and see "Release required checks" and all jobs of `ci.yml` pass at that head.
 
 **Dependencies**: Step 4
 
