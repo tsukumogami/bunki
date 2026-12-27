@@ -184,7 +184,7 @@ function newWindow({ width, height, x, y }: Bounds, coreOrigin: string | null, o
 /**
  * Opens a window on address, bunki-core's page: the address bunki-core
  * printed, exactly as printed but for the workspace in its query, or an
- * address the page asked for at its own origin. onWorkspace hears each
+ * address the page asked for at its own origin. onAddress hears each
  * main-frame address the window shows at bunki-core's origin, with whether
  * the page changed it in place (as its chooser does) rather than loading it.
  * The window opens at opening's size and place and is then maximized when it

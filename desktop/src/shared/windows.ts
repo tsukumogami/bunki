@@ -238,7 +238,8 @@ export function openingAt(place: Place | undefined, areas: Area[], givesPlaces: 
  * Whether the system tells an app where its window is and lets it say where
  * one opens. Wayland does neither. On Linux the runtime draws on Wayland in a
  * Wayland session unless its --ozone-platform switch, here ozonePlatform
- * ("" when it isn't given), names another.
+ * ("" when it isn't given), names another. A session whose type isn't said is
+ * Wayland's when it has a Wayland display and no X one.
  */
 export function systemGivesPlaces(platform: string, env: Record<string, string | undefined>, ozonePlatform: string): boolean {
   if (platform !== "linux" || ozonePlatform === "x11") {
@@ -260,10 +261,14 @@ export interface PlacedWindow {
 
 /**
  * Where win is now. A minimized or full-screen window doesn't say whether
- * it's maximized underneath, so then before, the place kept last, does.
+ * it's maximized underneath, so then before, the place kept last, does. Where
+ * givesPlaces is false the window's own position means nothing, so before's
+ * stays: one kept under X11 is still there after a Wayland session.
  */
-export function readPlace(win: PlacedWindow, before: Place | undefined): Place {
-  const { x, y, width, height } = win.getNormalBounds();
+export function readPlace(win: PlacedWindow, before: Place | undefined, givesPlaces: boolean): Place {
+  const box = win.getNormalBounds();
+  const { width, height } = box;
+  const { x, y } = givesPlaces ? box : (before ?? box);
   const covered = win.isMinimized() || win.isFullScreen();
   const maximized = win.isMaximized() || (covered && before?.maximized === true);
   return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height), maximized };

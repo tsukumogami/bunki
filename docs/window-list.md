@@ -185,6 +185,8 @@ under Wayland, only the size comes back.
 - test: `desktop/test/windows.test.mjs` "a double click's second click reaches nothing, and a click after the window moved does" 7f961dc81ecb
 - test: `desktop/test/windows.test.mjs` "a place on a display that's gone is centred on the first" 17f059bbf741
 - test: `desktop/test/windows.test.mjs` "where the system keeps places to itself, the size alone comes back" 441e8f4a8e00
+- test: `desktop/test/windows.test.mjs` "where the system keeps places to itself, a window's size is kept and the position kept before stays" bf7f50719e14
+- test: `desktop/test/windows.test.mjs` "a place is kept in whole numbers, which the next start can read" 6c4add99f3b2
 
 ### follow-system-dark-mode
 

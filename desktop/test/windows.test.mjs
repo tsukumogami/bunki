@@ -186,12 +186,29 @@ test("a window's place is its unmaximized box, and one minimized or full screen 
     isFullScreen: () => more.fullScreen === true,
   });
   const was = at(0, 0, { maximized: true });
-  assert.deepEqual(readPlace(win(), undefined), at(1, 2));
-  assert.deepEqual(readPlace(win({ maximized: true }), undefined), at(1, 2, { maximized: true }));
-  assert.deepEqual(readPlace(win(), was), at(1, 2), "unmaximized since");
-  assert.deepEqual(readPlace(win({ minimized: true }), was), at(1, 2, { maximized: true }));
-  assert.deepEqual(readPlace(win({ fullScreen: true }), was), at(1, 2, { maximized: true }));
-  assert.deepEqual(readPlace(win({ minimized: true }), undefined), at(1, 2));
+  assert.deepEqual(readPlace(win(), undefined, true), at(1, 2));
+  assert.deepEqual(readPlace(win({ maximized: true }), undefined, true), at(1, 2, { maximized: true }));
+  assert.deepEqual(readPlace(win(), was, true), at(1, 2), "unmaximized since");
+  assert.deepEqual(readPlace(win({ minimized: true }), was, true), at(1, 2, { maximized: true }));
+  assert.deepEqual(readPlace(win({ fullScreen: true }), was, true), at(1, 2, { maximized: true }));
+  assert.deepEqual(readPlace(win({ minimized: true }), undefined, true), at(1, 2));
+});
+
+test("where the system keeps places to itself, a window's size is kept and the position kept before stays", () => {
+  const win = new FakeWindow(at(0, 0, { width: 700, height: 500 }));
+  assert.deepEqual(readPlace(win, at(300, 200), false), at(300, 200, { width: 700, height: 500 }));
+  assert.deepEqual(readPlace(win, undefined, false), at(0, 0, { width: 700, height: 500 }));
+  assert.deepEqual(readPlace(win, at(300, 200), true), at(0, 0, { width: 700, height: 500 }));
+});
+
+test("a place is kept in whole numbers, which the next start can read", () => {
+  const win = new FakeWindow({ x: 10.4, y: 20.6, width: 700.5, height: 500.2, maximized: false });
+  const place = readPlace(win, undefined, true);
+  assert.deepEqual(place, at(10, 21, { width: 701, height: 500 }));
+  const w = new OpenWindows(EMPTY_RECORD);
+  w.opened(1, "/a");
+  w.placed(1, place);
+  assert.deepEqual(parseRecord(serializeRecord(w.record())).places, [{ root: "/a", ...place }]);
 });
 
 test("a place is taken half a second after the last change, and at once on close", (t) => {
@@ -416,11 +433,11 @@ test("moving a window to its place leaves the kept place as it was, maximized or
       const w = runWith(["/a", kept]);
       const win = new FakeWindow({ x: 120, y: 50, width: 1200, height: 800, maximized });
       w.opened(1, null);
-      watchPlace(win, () => w.placed(1, readPlace(win, w.placeOn(w.rootOf(1)))));
+      watchPlace(win, () => w.placed(1, readPlace(win, w.placeOn(w.rootOf(1)), true)));
       assert.equal(w.shows(1, "/a", true), true);
       afterPick(win, () => moveTo(win, openingAt(w.arrives(1), [MAIN], true)));
       t.mock.timers.tick(PICK_SETTLE_MS);
-      assert.deepEqual(readPlace(win, undefined), kept);
+      assert.deepEqual(readPlace(win, undefined, true), kept);
       t.mock.timers.tick(PLACE_SETTLE_MS);
       assert.deepEqual(w.placeOn("/a"), kept, "half a second after the move");
       win.emit("close");
@@ -432,9 +449,9 @@ test("moving a window to its place leaves the kept place as it was, maximized or
 test("a chooser takes the size alone where the system keeps places to itself, and a place on a gone display comes back on one", () => {
   const win = new FakeWindow(at(120, 50));
   moveTo(win, openingAt(at(700, 300, { width: 700, height: 500 }), [MAIN], false));
-  assert.deepEqual(readPlace(win, undefined), at(120, 50, { width: 700, height: 500 }));
+  assert.deepEqual(readPlace(win, undefined, true), at(120, 50, { width: 700, height: 500 }));
   moveTo(win, openingAt(at(5000, 0), [MAIN], true));
-  assert.deepEqual(readPlace(win, undefined), at(270, 142));
+  assert.deepEqual(readPlace(win, undefined, true), at(270, 142));
 });
 
 test("a double click's second click reaches nothing, and a click after the window moved does", (t) => {

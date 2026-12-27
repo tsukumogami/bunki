@@ -35,8 +35,9 @@ and a quit keeps every window. The next start reopens each open window, or one
 on `default`, or one chooser.
 
 `places` holds `{root, x, y, width, height, maximized}` for the 20 workspaces
-used last (`MAX_PLACES`), open or not, the last used at the end. The box is the
-unmaximized one, in whole numbers. `parseRecord` drops a place that doesn't
+used last (`MAX_PLACES`), open or not, the last used at the end. `open` holds
+the first 20, so with more windows than that some reopen without a place. The
+box is the unmaximized one, in whole numbers. `parseRecord` drops a place that doesn't
 read, takes the last of two with one root, and reads a `places` that isn't a
 list as empty; none of these costs the open windows. The record stays at
 version 1, so an earlier bunki still opens the same windows, though it writes
@@ -78,8 +79,8 @@ none holds any of it. The place it's left at then replaces the one it had, so
 plugging a display back in doesn't bring a window back to it. No window is
 under 480 by 320. Wayland neither tells an app where its window is nor lets it
 choose (`systemGivesPlaces`), so there only the size comes back, cut to the
-largest display. All of this is in `desktop/src/shared/windows.ts` and tested
-without Electron;
+largest display, and the position kept in an X11 session stays as it was. All of
+this is in `desktop/src/shared/windows.ts` and tested without Electron;
 `desktop/test/installed.test.mjs` checks the real windows under X.
 
 The windows have no system title bar

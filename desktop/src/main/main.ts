@@ -350,8 +350,13 @@ function takePlace(win: BrowserWindow): void {
   if (windows === null || core === null) {
     return;
   }
-  windows.placed(win.id, readPlace(win, windows.placeOn(windows.rootOf(win.id) ?? null)));
+  windows.placed(win.id, readPlace(win, windows.placeOn(windows.rootOf(win.id) ?? null), givesPlaces()));
   saveRecord();
+}
+
+/** Whether the system says where a window is and lets the app choose it. */
+function givesPlaces(): boolean {
+  return systemGivesPlaces(process.platform, launchEnv, app.commandLine.getSwitchValue("ozone-platform"));
 }
 
 /** What each display has free of docks and menu bars, the main display's first. */
@@ -372,7 +377,6 @@ function openCoreWindow(address: string, origin: string): number | undefined {
   }
   const tracked = windows;
   const root = workspaceOf(address, origin) ?? null;
-  const givesPlaces = systemGivesPlaces(process.platform, launchEnv, app.commandLine.getSwitchValue("ozone-platform"));
   // The navigation callback reads win and id, declared below: it's safe
   // because did-navigate fires only after loadURL starts, once openWindow
   // returns.
@@ -397,7 +401,7 @@ function openCoreWindow(address: string, origin: string): number | undefined {
         const place = tracked.arrives(id);
         // Without bunki-core the window shows the stopped-core page by now.
         if (place !== undefined && core !== null) {
-          moveTo(win, openingAt(place, displayAreas(), givesPlaces));
+          moveTo(win, openingAt(place, displayAreas(), givesPlaces()));
         }
       });
     }
@@ -406,7 +410,7 @@ function openCoreWindow(address: string, origin: string): number | undefined {
     address,
     (own) => openOwn(own, origin),
     onAddress,
-    openingAt(tracked.placeOn(root), displayAreas(), givesPlaces),
+    openingAt(tracked.placeOn(root), displayAreas(), givesPlaces()),
   );
   const id = win.id;
   tracked.opened(id, root);
