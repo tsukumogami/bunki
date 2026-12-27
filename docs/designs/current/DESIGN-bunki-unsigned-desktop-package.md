@@ -379,7 +379,9 @@ Key assumptions:
 
 #### Chosen: a `desktop` job on Ubuntu and a `desktop-macos` job on macOS
 
-Two new jobs in `ci.yml` run after the `ui` job. `desktop` runs on
+Two new jobs in `ci.yml` run after the `ui` job, which built the page when
+this was decided. A job of its own, `page`, builds it now, and both wait for
+that one; [the CI notes](../../notes/ci.md) describe today's jobs. `desktop` runs on
 `ubuntu-24.04`: it builds the deb, checks it with `scripts/check-deb.sh`,
 installs it with `apt` and runs the installed-app test against it under
 `xvfb-run` with openbox. `desktop-macos` runs on `macos-latest`: it builds
