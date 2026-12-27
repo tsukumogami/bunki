@@ -71,8 +71,8 @@ and which is dropped; a hold with no log reads stopped, and says bunki has no
 log for it; a log that can't be read at all, as when bunki may not open it, reads
 stopped and says so, and can't be ended; an ended one reads finished. A library that can't list
 holds refuses `OwnHolds` as `holds-not-listed`: the logs alone then say what
-there is, nothing new is taken for removed, so only a session whose log already
-says `removed` can be dismissed, and the process a log names is ended before a
+there is, nothing new is taken for removed, so only a session whose log ends with
+`removed` can be dismissed, and the process a log names is ended before a
 resume, which is refused when that can't be confirmed or when the log stops at
 `starting` with no process id. niwa composes a resume while a process lives, so
 this check is all that keeps two off one conversation. Every 4 seconds the
@@ -80,6 +80,21 @@ manager reads the holds again, and a session whose hold is gone has its process
 ended before it reads removed, within ten seconds. Its tests start no process
 (`TestKilledAfterEachStep` ends a manager after each step of a start and opens
 another, with holds listed and not).
+
+## A line after `removed`
+
+niwa can list a hold again after bunki logged its session as `removed`, and the
+session then goes on. Where niwa lists holds, they alone say whether a session is
+removed. Where it lists none, the log does: a session reads removed only when
+`removed` is the last line of its log. Any line after it takes it back, whatever it
+says, and so does one that can't be read or was cut short. The session then reads
+as the rest of its log has it, and a dismiss is refused.
+
+That rests on `recordLocked`, which writes nothing more to the log of a session
+that reads removed, not even a request that ends late, so a later line can only
+come from a bunki that found the hold again
+(`TestARemovedSessionsLogTakesNoLine`). A session whose hold came back and that
+got no line since still reads removed where niwa lists none.
 
 ## A damaged log
 
