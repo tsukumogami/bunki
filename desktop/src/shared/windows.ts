@@ -325,7 +325,8 @@ export const ZOOM_CHANGE_MS = 1500;
  * A window's unmaximized box on macOS. There getNormalBounds gives the box
  * the window opened with once the person zooms it or makes it full screen, so
  * the box is remembered from while the window is neither. start is the box
- * until one is read: the kept place's, for a window that opens zoomed.
+ * until one is read: the kept place's, if there is one, since a window that
+ * opens zoomed never says it.
  */
 export class NormalBox {
   // The box read last from before any change that may be under way, and those
@@ -336,18 +337,16 @@ export class NormalBox {
   // From enter-full-screen to leave-full-screen, which comes once the window
   // is back, while isFullScreen may say so earlier.
   private fullScreen = false;
-  // Zoomed, full screen or minimized when last looked at, and not still since.
+  // Zoomed or full screen when last looked at, and not still since.
   private returning = false;
 
   constructor(win: PlacedWindow & MovingWindow, start: Area) {
     this.win = win;
     this.sure = start;
-    const look = (): void => void this.read(false);
-    win.on("resize", look);
-    win.on("maximize", look);
+    win.on("maximize", () => this.read(false));
     win.on("enter-full-screen", () => {
       this.fullScreen = true;
-      look();
+      this.read(false);
     });
     win.on("leave-full-screen", () => (this.fullScreen = false));
   }
@@ -371,8 +370,11 @@ export class NormalBox {
     if (changed) {
       this.recent = [];
     }
-    this.returning = changed || this.win.isMinimized() || (this.returning && !still);
-    if (this.returning) {
+    const minimized = this.win.isMinimized();
+    // Nothing says when a window comes back from the Dock, so being there
+    // changes nothing for the reads after it.
+    this.returning = changed || (this.returning && (!still || minimized));
+    if (this.returning || minimized) {
       return this.recent.at(-1)?.box ?? this.sure;
     }
     const box = this.win.getNormalBounds();

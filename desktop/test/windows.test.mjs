@@ -576,6 +576,22 @@ for (const [name, change] of Object.entries(CHANGES)) {
     });
   }
 
+  test(`on macOS a quit on the way back from ${name}, left as soon as it was reached, keeps the box from before`, (t) => {
+    const run = macRun(t);
+    const { win, kept, wait } = run;
+    win.to(RESIZED);
+    wait(5_000);
+    grow(run, change, 50);
+    wait(50);
+    win[change.state] = false;
+    if (name === "full screen") {
+      win.emit(change.ends);
+    }
+    win.to(BETWEEN);
+    win.emit("close");
+    assert.deepEqual(kept.at(-1), { ...RESIZED, maximized: false });
+  });
+
   test(`on macOS a window that opens in ${name} keeps the saved box at every quit until it leaves`, (t) => {
     // The box it opened with is the one cut to the display.
     const { win, kept, wait } = macRun(t, RESIZED, OPENED);
@@ -600,6 +616,34 @@ test("on macOS a minimized window keeps the box it had, also one it got just bef
   win.to(RESIZED);
   wait(PLACE_SETTLE_MS);
   win.minimized = true;
+  win.emit("close");
+  assert.deepEqual(kept.at(-1), { ...RESIZED, maximized: false });
+});
+
+test("on macOS a window resized and minimized at once has its new box again once it's back from the Dock", (t) => {
+  const { win, kept, wait } = macRun(t);
+  win.to(RESIZED);
+  wait(100);
+  win.minimized = true;
+  wait(5_000);
+  assert.deepEqual(kept.at(-1), { ...OPENED, maximized: false });
+  win.minimized = false;
+  win.emit("close");
+  assert.deepEqual(kept.at(-1), { ...RESIZED, maximized: false });
+});
+
+test("on macOS a window minimized on its way back from a zoom keeps the box it goes back to", (t) => {
+  const run = macRun(t);
+  const { win, kept, wait } = run;
+  win.to(RESIZED);
+  wait(5_000);
+  grow(run, CHANGES.zoom, 50);
+  wait(5_000);
+  win.zoomed = false;
+  win.to(BETWEEN);
+  win.minimized = true;
+  wait(5_000);
+  win.minimized = false;
   win.emit("close");
   assert.deepEqual(kept.at(-1), { ...RESIZED, maximized: false });
 });
