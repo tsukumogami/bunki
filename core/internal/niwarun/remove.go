@@ -97,7 +97,9 @@ func readCleanup(res Result) Answer {
 // covers a check that couldn't start, which trying again doesn't mend. The words
 // aren't part of niwa's contract: with others, the refusal reads as any other
 // the check gave, and nobody is told to try again. What the check itself said is
-// quoted after "reason from before_remove:", so it's never taken for these.
+// quoted after "reason from before_remove:", so it's never taken for these. The
+// words for a check that never started, since its settings or secrets took too
+// long to look up, aren't among them either.
 var gateTimedOutRe = regexp.MustCompile(`^the workspace's before-removal gate kept instance [^:]*: ` +
 	`(before_remove timed out after |this step's (\S+ )?before_remove time ran out |the pass's time ran out before before_remove )`)
 

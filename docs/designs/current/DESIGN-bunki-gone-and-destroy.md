@@ -592,7 +592,9 @@ command list by that one shape.
   `NewSessionID`, `RemoveTimeout = 5 * time.Minute`, `cleanupSchema =
   "niwa.cleanup/v1"`, a `Removed Outcome = "removed"`, and `Remove(ctx, root
   Folder, id SessionID) Answer`. It reads a `niwa.refusal/v1` document with
-  the same reader and limits retask uses (`reasonRe`, `maxDetail`).
+  the same reader and limits retask uses (`reasonRe`, `maxDetail`), and from
+  its `blockers` the reasons listed and, by niwa's text, whether a
+  `removal-gate` check ran out of time.
 - `core/internal/api/remove.go` (new): the route handler, the `removing` set,
   and `reasonRemovalRunning = "removal-running"`. `api.go` registers `POST
   /api/tasks/{id}/remove`, adds `resultRemoved = "removed"`, gains a
@@ -695,6 +697,9 @@ blocking. Besides the two sentences above, it has these:
 | a program, and the check for another reason | Something still uses this session's folder and a check stopped the removal, so niwa didn't remove the session. Trying again in a few minutes helps only once the check allows it. |
 | a program and anything else, the check or not | Something still uses this session's folder, so niwa didn't remove the session. Trying again in a few minutes helps only once the rest of what niwa names is settled. |
 | the check and anything else, no program | the `removal-gate` sentence above |
+
+With a third thing in the way, neither row speaks of the check's time: trying
+again wouldn't be enough, and niwa's detail names everything there is to settle.
 
 niwa's `detail` follows each sentence on the page, verbatim and as text.
 

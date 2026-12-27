@@ -5,8 +5,9 @@
 // before niwa runs. One retask word is newer: copy-kept, from v0.71.0. A sentence
 // is chosen by the reason word, never by niwa's wording; niwa's detail
 // is shown beneath it as plain text, except for the retask words Unsure names.
-// A refused removal's goes by every reason niwa lists and by whether niwarun
-// found that the workspace's check ran out of time (RemoveBlockedSentence).
+// A removal refused with instance-in-use or removal-gate has a sentence that
+// goes by everything niwa lists as blocking, and by whether niwarun found that
+// the workspace's check ran out of time (RemoveBlockedSentence).
 package refusal
 
 // sentences maps each documented reason word to its sentence.
@@ -271,11 +272,12 @@ func RemoveSentence(reason string) string {
 	return RemoveGeneral
 }
 
-// RemoveBlockedSentence returns the sentence for a refused removal by all that
-// keeps it from going ahead: blockers, or reason alone when there's no list.
-// Where reason is one that can pass by itself, it says to try again only as far
-// as that helps. The check passes by itself only when its time ran out,
-// gateTimedOut; else it found something, or couldn't start.
+// RemoveBlockedSentence returns the sentence for a refused removal. For
+// InstanceInUse and RemovalGate, which can pass by themselves, it goes by all
+// that keeps the removal from going ahead, blockers, or reason alone when
+// there's no list, and says to try again only as far as that helps. The check
+// passes by itself only when its time ran out, gateTimedOut. Any other reason
+// has the sentence RemoveSentence gives.
 func RemoveBlockedSentence(reason string, blockers []string, gateTimedOut bool) string {
 	used, gate, more := reason == InstanceInUse, reason == RemovalGate, false
 	for _, b := range blockers {

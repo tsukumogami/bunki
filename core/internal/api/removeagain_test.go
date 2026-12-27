@@ -35,6 +35,7 @@ func TestARefusedRemovalSaysWhenToTryAgain(t *testing.T) {
 		used     = "Something still uses this session's folder, so niwa didn't remove the session. You can try again in a few minutes."
 		stopped  = "A check stopped the removal, so niwa didn't remove the session."
 		late     = "A check before the removal ran out of time, so niwa didn't remove the session. You can try again in a few minutes."
+		running  = "This session is still running, so niwa won't remove it. Stop it first."
 		both     = "Something still uses this session's folder and a check stopped the removal, so niwa didn't remove the session. Trying again in a few minutes helps only once the check allows it."
 		bothLate = "Something still uses this session's folder and a check before the removal ran out of time, so niwa didn't remove the session. You can try again in a few minutes."
 		more     = "Something still uses this session's folder, so niwa didn't remove the session. Trying again in a few minutes helps only once the rest of what niwa names is settled."
@@ -57,6 +58,7 @@ func TestARefusedRemovalSaysWhenToTryAgain(t *testing.T) {
 		{"a program and unpushed work", []blocker{inUse, unpushed}, more},
 		{"a check that timed out and unpushed work", []blocker{gate("before_remove timed out after 30s"), unpushed}, stopped},
 		{"a program, a check with a reason and unpushed work", []blocker{gate(`reason from before_remove: "an unfinished run"`), inUse, unpushed}, more},
+		{"a session that's running, and a program", []blocker{{"session-running", "session s1 is running"}, inUse}, running},
 		{"a program, a check that timed out and unpushed work", []blocker{gate("before_remove timed out after 30s"), inUse, unpushed}, more},
 	} {
 		t.Run(c.name, func(t *testing.T) {
