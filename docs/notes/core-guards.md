@@ -208,25 +208,16 @@ end. What the page says its windows show decides what the watch loop reads
   lasts past both. net/http lifts the limit on reading once the request's body has
   been read to its end, and from then on notices a page that goes away. The feed
   sets a limit of its own on each write.
-- Each 16 KiB written has 5 seconds to find room (`stallLimit`), and a feed whose
-  reader has stopped is dropped.
-- On Linux a reader that takes 512 KiB in that time, a little at a time, keeps its
-  feed, and one that takes clearly less than 16 KiB is dropped. In between it's up to
-  the reader's system. That needs a small send buffer (`sendBuffer`): Linux let the
-  buffer grow to 2.6 MB, went on writing only once a good part of that was free, and so
-  dropped a reader of 100 KB a second. A connection gets it as a feed opens on it, not
-  from the start, or a conversation of 16 MB takes over 7 seconds and not 0.7. For the
-  same reason its connection closes when the feed ends.
-- On macOS there's no such promise, and the send buffer is the system's own. An
-  Electron window there took 2 MB from its connection at a time, so with a page that
-  handled 512 KiB in 5 seconds nothing was taken for 20 seconds between two of them. It
-  lost its feed after 5 to 8 seconds, with the small buffer as without. What a window
-  does on Linux wasn't tried.
+- Each 64 KiB written has 5 seconds to find room (`stallLimit`), and a feed whose
+  reader has stopped is dropped. A slow reader isn't promised its feed: the system's
+  buffers grow to megabytes, and a write that found them full goes on only once a good
+  part is free. A window that took 100 KB a second lost its feed on macOS after 5 to 8
+  seconds, and a smaller send buffer didn't help (bunki#444).
 - That a reader is behind is noticed only once the system's buffers are full. On a
   quiet feed it can take very long, and until then the reader costs one of the 32
   places, a goroutine, and the reads its windows ask for. What ends it is a line that
-  no longer fits (beats alone take hours to get there), its connection closing, or
-  bunki-core stopping.
+  no longer fits (beats alone take a day or more to get there), its connection
+  closing, or bunki-core stopping.
 - No lock is held while a line is encoded or written, so no reader holds up
   another, a send or an answer.
 - A feed ends as the run's context does: `context.AfterFunc` moves the write

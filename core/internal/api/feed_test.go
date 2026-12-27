@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -912,8 +911,9 @@ func (f *feeding) readLong(conn net.Conn) {
 }
 
 // A page that stops reading has its feed ended after 5 seconds, and holds up
-// neither another feed, its own interest nor a new one. One that reads slowly
-// gets a line that takes longer than that.
+// neither another feed, its own interest nor a new one. One that takes 512 KiB every
+// 200 milliseconds gets a line that takes longer than that. Slower ones aren't
+// promised their feed (bunki#444).
 func TestStalledReader(t *testing.T) {
 	if got := newFeeds().stall; got != 5*time.Second {
 		t.Errorf("a reader is given %s, want 5 seconds", got)
@@ -979,65 +979,6 @@ func TestStalledReader(t *testing.T) {
 	}
 }
 
-// steady reads n bytes of conn in every stall, a little at a time, until the feed
-// ends or so many stalls have passed. It says how long that was, and whether the
-// feed was still open. A reading that comes late is made up for.
-func (f *feeding) steady(conn net.Conn, n, stalls int) (time.Duration, bool) {
-	const parts = 16
-	began, b := time.Now(), make([]byte, n/parts)
-	for i := range stalls * parts {
-		time.Sleep(time.Until(began.Add(time.Duration(i+1) * f.srv.feeds.stall / parts)))
-		if f.open() == 0 {
-			return time.Since(began), false
-		}
-		if _, err := io.ReadFull(conn, b); err != nil {
-			return time.Since(began), false
-		}
-	}
-	return time.Since(began), f.open() == 1
-}
-
-// On Linux a reader that takes 512 KiB in the time it's given keeps its feed, also
-// after a long answer read fast over the same connection. A reader that takes 8 KiB,
-// half a piece, loses it on every system. The time is 2 seconds here and not 5:
-// what's held back is a number of bytes, whatever the time.
-//
-// Nothing is promised to the first reader on macOS: once its receive buffer has
-// grown to a megabyte, as a window's does, the small send buffer doesn't keep its feed.
-func TestSteadyReader(t *testing.T) {
-	if keepsUp != 512<<10 || feedPiece != 16<<10 {
-		t.Errorf("a feed asks for %d bytes and writes %d at a time, which isn't what's tested here", keepsUp, feedPiece)
-	}
-	var all sync.WaitGroup
-	defer all.Wait()
-	for _, c := range []struct {
-		takes         int
-		answer, keeps bool
-	}{{512 << 10, false, true}, {512 << 10, true, true}, {8 << 10, false, false}} {
-		if c.keeps && !smallSends {
-			continue
-		}
-		f := newFeeding(t, testServer(nil, &source{}, &longTalk{}, nil), nil)
-		f.commits(nil, store.ListKey)
-		f.srv.feeds.stall = 2 * time.Second
-		writing := f.bigWrites()
-		f.commits(map[store.Key]store.Value{"talk/x": big("a")})
-		conn := f.dial(0)
-		if c.answer {
-			for range 3 { // One doesn't always grow the buffer to its full size.
-				f.readLong(conn)
-			}
-		}
-		f.openOn(conn, `[{"workspace":"/ws","open":"x"}]`)
-		writing()
-		all.Go(func() {
-			if took, open := f.steady(conn, c.takes, 8); open != c.keeps {
-				t.Errorf("with %d bytes taken every %s, after a long answer: %v, the feed was open: %v after %s, want %v", c.takes, f.srv.feeds.stall, c.answer, open, took, c.keeps)
-			}
-		})
-	}
-}
-
 // Pages that ask for long conversations and never read them hold up no other read.
 func TestUnreadAnswersHoldNoSlot(t *testing.T) {
 	f := newFeeding(t, testServer(nil, &source{}, &longTalk{}, nil), nil)
@@ -1052,43 +993,6 @@ func TestUnreadAnswersHoldNoSlot(t *testing.T) {
 		}
 	}
 	f.readLong(f.dial(0))
-}
-
-// sized is a connection that knows whether its send buffer was set.
-type sized struct {
-	net.Conn
-	set bool
-}
-
-func (c *sized) SetWriteBuffer(int) error {
-	c.set = true
-	return nil
-}
-
-// On Linux a long answer is about ten times slower with a feed's send buffer, so a
-// connection doesn't have it before a feed opens, and carries no answer after one.
-func TestNoAnswerFollowsAFeed(t *testing.T) {
-	c := &sized{}
-	if ctx := withConn(t.Context(), c); ctx.Value(connKey{}) != any(c) {
-		t.Error("a feed can't find its connection")
-	}
-	if c.set {
-		t.Error("a connection's send buffer was set before a feed opened on it")
-	}
-
-	f := newFeeding(t, testServer(nil, &source{}, &conversations{}, nil), nil)
-	conn := f.dial(0)
-	f.openOn(conn, `[{"workspace":"/ws"}]`)
-	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The body's Close reads to its end, which a feed has only once this is gone.
-	_ = conn.Close()
-	_ = resp.Body.Close()
-	if linux := runtime.GOOS == "linux"; resp.Close != linux {
-		t.Errorf("that a feed's connection closes after it is %v on %s", resp.Close, runtime.GOOS)
-	}
 }
 
 // A stop doesn't wait for a feed, whether its page reads, has stopped reading,

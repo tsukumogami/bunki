@@ -7,9 +7,7 @@ import (
 	"errors"
 	"io"
 	"log"
-	"net"
 	"net/http"
-	"runtime"
 	"sync"
 	"time"
 
@@ -33,35 +31,13 @@ const (
 const (
 	beatEvery = 5 * time.Second
 
-	// On Linux, a reader that takes keepsUp in every stallLimit, a little at a
-	// time, gets a line of any length. One that takes clearly less than a feedPiece
-	// in it has its feed ended, and one in between may have: that's up to the
-	// reader's system.
+	// A feed ends once a feedPiece of it has found no room in the system's buffers
+	// for stallLimit. That isn't only a reader that has stopped: the buffers grow to
+	// megabytes, and a write that found them full goes on only once a good part is
+	// free, so a slow reader can lose its feed too (bunki#444).
 	stallLimit = 5 * time.Second
-	keepsUp    = 512 << 10
-
-	// feedPiece is how much is written under one stallLimit, and sendBuffer how
-	// much the system is asked to hold of what the reader hasn't taken. A write
-	// that found that full may go on only once a good part of it is free. Left
-	// alone it grew to 2.6 MB on Linux, and a reader at keepsUp lost its feed.
-	feedPiece  = 16 << 10
-	sendBuffer = 32 << 10
-
-	// smallSends says that a feed's connection gets sendBuffer. On macOS it doesn't:
-	// a reader whose own buffer has grown to a megabyte loses its feed with it too,
-	// and an Electron window's grows to that.
-	smallSends = runtime.GOOS == "linux"
+	feedPiece  = 64 << 10
 )
-
-// connKey is where a request's context has its connection.
-type connKey struct{}
-
-// withConn keeps a new connection for the feed that may open on it. It has the
-// system's send buffer until then, since a long answer on Linux takes about ten
-// times as long with sendBuffer.
-func withConn(ctx context.Context, c net.Conn) context.Context {
-	return context.WithValue(ctx, connKey{}, c)
-}
 
 // Refusals of an interest or a refresh.
 const (
@@ -227,15 +203,6 @@ func (s *Server) openFeed(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	if smallSends {
-		if c, ok := ctx.Value(connKey{}).(interface{ SetWriteBuffer(int) error }); ok {
-			// It fails only on a connection that's gone, which the next write finds.
-			_ = c.SetWriteBuffer(sendBuffer)
-		}
-		// No answer comes after a feed on its connection, since a long one would be
-		// slow with this buffer.
-		w.Header().Set("Connection", "close")
-	}
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 	send := func(l store.Line) bool { return s.sendLine(ctx, w, out, l) }
 	if !send(store.Line{Kind: store.LineHello, Feed: id}) {
