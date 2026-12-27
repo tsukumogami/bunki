@@ -113,6 +113,9 @@ func TestNamedLinkBreaksWhileBunkiRuns(t *testing.T) {
 	if err := os.Symlink(l.Workspace, link); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(l.Workspace, ".niwa"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	s, _ := startIn(t, l, l.NiwaDir, filepath.Join(t.TempDir(), "data"), "--workspace-root", link)
 	cred := s.exchange(t)
 	if list := s.list(t, cred); len(list.Tasks) != 1 {
