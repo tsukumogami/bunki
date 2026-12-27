@@ -387,7 +387,9 @@ a second the loop looks at:
   and niwa's own `config.toml`, which names the workspaces (`niwarun.ConfigFile`:
   under `XDG_CONFIG_HOME`, else `~/.config`). Whether they changed is all that's
   looked at, never what's in them. On the first look one that's missing has no time,
-  so the time of the folder it was in stands for it.
+  so the time of the folder it was in stands for it. A workspace niwa's answer calls
+  missing that's there at the first look at it has the sessions listed once more: a
+  disk put in between the two gives its files no new time.
 - The harness's status records and the listed sessions' job state files. A record
   of a session niwa hasn't listed has one listing run, and so does a job state that
   came, went or names the session differently: niwa goes by a session's job when it
@@ -402,7 +404,7 @@ a second the loop looks at:
   sessions listed once for each answer niwa gives (`signEnds` in
   `core/internal/watch/status.go`).
 
-Five things have no sign. niwa counts another agent's session as ended once it has
+Seven things have no sign. niwa counts another agent's session as ended once it has
 been idle for a day, but bunki shows those as Unknown whatever niwa says. A
 folder niwa may no longer read, though its time can still be read, shows as out of
 date only after the next listing that something else runs. A person's use of a
@@ -411,7 +413,10 @@ within a second, counts from the next stop on. And a session
 niwa couldn't tell of twice, since its job's folder was still there at the second
 listing, stays Unknown until the next one that something else runs: bunki looks at
 the job's state file, not at the folder. The same holds when niwa couldn't tell
-because it doesn't trust the folder all jobs are in, and that's then put right. The
+because it doesn't trust the folder all jobs are in, and that's then put right. A
+workspace that goes and comes back between two looks, with the old times on its files,
+was never seen to be away. A `.niwa/sessions`, or another folder of a workspace the
+loop looks at, that's a link counts as missing, so nothing in it signs. The
 last is one session's own file, niwa's record of it or its state, that can't be read
 while its folder can: niwa's answer then lacks the session, or its mode, until the
 next listing after the permission is given back.
