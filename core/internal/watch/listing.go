@@ -693,6 +693,7 @@ func (l *Loop) publish() {
 		}
 		l.describe(&entry, t)
 		l.describeKoto(&entry, t)
+		l.describeHeld(&entry)
 		put[store.SessionKey(e.ID)] = entry
 	}
 	l.placeHeld(put, &list)

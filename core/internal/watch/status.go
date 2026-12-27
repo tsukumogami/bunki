@@ -397,7 +397,6 @@ func (l *Loop) describe(e *store.Session, t tasks.Task) {
 		return
 	}
 	e.Mark, e.Wait, e.DialogNeeds = s.mark.Mark, s.mark.Wait, s.mark.DialogNeeds
-	l.describeHeld(e)
 	e.Card, e.Question, e.Notice = s.fact.Card, s.fact.Question, s.fact.Notice
 	if s.fact.MessageReason != "" {
 		e.CanMessage, e.MessageReason, e.MessageSentence = false, s.fact.MessageReason, s.fact.MessageSentence

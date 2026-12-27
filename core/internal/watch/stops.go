@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -44,9 +43,10 @@ type hold struct {
 	// marked is set once the mark shows without koto's answers.
 	marked bool
 
-	// before is what the entry says until then: what the session waited on, when no
-	// look saw it work since, and otherwise that it works.
-	before marks.Mark
+	// before is the entry whose mark, and what goes with it, is told until then: the
+	// last one, with what the session waited on, when no look saw it work since, and
+	// otherwise one that only says it works.
+	before store.Session
 }
 
 // phase is how a look last found a session, one that couldn't tell left out.
@@ -122,13 +122,13 @@ func (l *Loop) followStops() {
 // of this one. The Loop's lock is held.
 func (l *Loop) hold(t tasks.Task, st status, now time.Time) {
 	id := t.Entry.ID
-	h := &hold{session: st.session, opened: now, before: marks.Mark{Mark: pagedata.MarkWorking}}
+	h := &hold{session: st.session, opened: now, before: store.Session{Mark: pagedata.MarkWorking}}
 	if was := l.holds[id]; was != nil && !was.marked {
 		h.before = was.before
 	} else if l.phases[st.session].mark == pagedata.MarkWaiting {
 		v, _ := l.cfg.Store.Get(store.SessionKey(id))
 		if e, _ := v.(store.Session); e.Mark == pagedata.MarkWaiting {
-			h.before = marks.Mark{Mark: e.Mark, Wait: e.Wait, DialogNeeds: e.DialogNeeds}
+			h.before = e
 		}
 	}
 	if st.idle != nil {
@@ -352,10 +352,12 @@ func (l *Loop) holdsJumped(now time.Time) {
 }
 
 // describeHeld has the entry of a held stop say what it did until its mark can show.
+// A card or a question bunki holds isn't kept, since a person could still answer it.
 // The Loop's lock is held.
 func (l *Loop) describeHeld(e *store.Session) {
 	if h := l.held(e.ID); h != nil && !h.marked {
-		e.Mark, e.Wait, e.DialogNeeds = h.before.Mark, h.before.Wait, h.before.DialogNeeds
+		b := h.before
+		e.Mark, e.Wait, e.DialogNeeds, e.Notice, e.WaitAnswer = b.Mark, b.Wait, b.DialogNeeds, b.Notice, b.WaitAnswer
 	}
 }
 
