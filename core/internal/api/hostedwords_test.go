@@ -222,7 +222,7 @@ func TestASwitchWhileNiwaHangs(t *testing.T) {
 	if card == nil {
 		t.Fatal("the request is gone")
 	}
-	if got := s.hosted.ApplyAnswer("d1", card.ID, true, ""); got != "" {
+	if got := s.hosted.ApplyAnswer(t.Context(), "d1", card.ID, true, ""); got != "" {
 		t.Errorf("the click gave %q", got)
 	}
 	if a := answered(t, answer); !a.Allow {
@@ -269,7 +269,7 @@ func TestTwoWindowsAtTheRoute(t *testing.T) {
 	if card == nil {
 		t.Fatal("the request is gone while a window has the conversation open")
 	}
-	if got := s.hosted.ApplyAnswer("d1", card.ID, true, ""); got != "" {
+	if got := s.hosted.ApplyAnswer(t.Context(), "d1", card.ID, true, ""); got != "" {
 		t.Errorf("the click gave %q", got)
 	}
 	if a := answered(t, answer); !a.Allow {

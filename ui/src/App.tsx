@@ -651,7 +651,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const replyTo = useCallback(
     async (id: string, questionId: string, reply: QuestionReply) => {
       const r = await answerQuestion(fetchFn, id, questionId, reply);
-      if (r.ok || r.reason === "ended" || r.reason === "not_delivered") {
+      if (r.ok || r.reason === "ended" || r.reason === "not_delivered" || r.reason === "not_known") {
         started();
       } else if (r.reason === "credential") {
         onRefused?.();
@@ -1118,7 +1118,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
                       />
                     </CardPlace>
                   )}
-                  <QuestionSlot question={question} onAnswer={(id, reply) => replyTo(selected, id, reply)} />
+                  <QuestionSlot question={question} items={conversation?.items} onAnswer={(id, reply) => replyTo(selected, id, reply)} />
                   {noticed !== undefined && <HandOffNotice notice={noticed} />}
                 </>
               ) : undefined
