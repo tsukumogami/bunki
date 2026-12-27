@@ -25,10 +25,11 @@ Without the plugin a session started as a skill there records only
 "Unknown command". bunki-core opens no outbound
 connection but the hook's dial of `hook.sock`, and runs no program but niwa
 and koto, both found on the absolute entries of its PATH that exist as
-directories (niwa refuses a search path holding any other). koto runs in nine
+directories (niwa refuses a search path holding any other). koto runs in ten
 shapes only, `koto session list --steps --execution-dir <folder>` and `koto
 session list --execution-dir <folder>`, each run from that folder, and `koto
-decisions open --person owner --at <anchor> --format v1`, `koto wait show
+decisions open --person owner --at <anchor> --format v1`, `koto decisions
+content read -- <identity>`, `koto wait show
 --harness-session <id> --format v1`, `koto wait show <name> --format v1`,
 `koto session mode get <id>`, the presence lease's take and release, `koto
 session mode lease <session-id> --holder <holder> --for 120` and the same
@@ -85,7 +86,7 @@ dial, only `core/internal/niwarun` may
 run niwa, only `core/internal/kotorun` may run koto and only
 `core/internal/child` may run claude), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values and koto's to nine exact shapes, the lease's take and release and
+values and koto's to ten exact shapes, the lease's take and release and
 the auto launch among them, each built from a `niwarun.SessionID` and a
 `kotorun.Holder` or `kotorun.LaunchTime` with `dir:` `RootDir`: the two listings, each ending in
 one unchanged `Dir` parameter's `Arg()` with `dir:` that same parameter's
@@ -94,7 +95,11 @@ one unchanged `Dir` parameter's `Arg()` with `dir:` that same parameter's
 needs read, `decisions open --person owner --at`, one unchanged `Anchor`
 parameter's `Arg()` and `--format v1`, with `dir:` the constant `RootDir`,
 `/` (a planted added flag, changed word, unvalidated `--at` value, other run
-folder or added `KOTO_SESSION_` variable fails it), and the wait read,
+folder or added `KOTO_SESSION_` variable fails it), and the content read,
+`decisions content read --` and one unchanged `NeedID` parameter's `Arg()`,
+with `dir:` `RootDir` (a planted flag on either side of the `--`, a missing
+`--`, `content write`, a second identity, plain string, `Anchor` value or other
+run folder fails it), and the wait read,
 `wait show --harness-session`, one unchanged `HarnessID` parameter's `Arg()`
 and `--format v1`, with `dir:` `RootDir` (a planted `--dialog-text`, changed
 word, plain string, `Dir` or `Anchor` value, other run folder or added
@@ -113,10 +118,11 @@ words, can't capture a harness call; the self-test reverses kotorun's
 shapes, so the by-name one is listed first, and checks a harness call with
 an added flag still fails and the real reads still pass. A literal of a
 runner's validated type holding a value, `kotorun.Anchor`, `kotorun.Dir`,
+`kotorun.NeedID`,
 `kotorun.HarnessID`, `kotorun.SessionName`, `kotorun.Holder` and
 `kotorun.LaunchTime`, `niwarun.SessionID` and `niwarun.Folder`,
 `child.Args` and `child.Program`, may appear
-only in that type's constructor, `AnchorFor`, `NewDir`, `HarnessIDFor`,
+only in that type's constructor, `AnchorFor`, `NewDir`, `NewNeedID`, `HarnessIDFor`,
 `NewSessionName`, `HolderFor`, `LaunchTimeOf`, `NewSessionID`, `NewFolder`,
 `NewArgs` or `NewProgram`
 (rule `validated-literal`; the empty literal, the zero value, is allowed),
@@ -126,7 +132,7 @@ outside `core/internal/needs`, kotorun's own besides its declaration
 included, fails rule `ctor-caller`; the self-test plants calls from
 another package, from `core/internal/api` with the request's name, a
 function value and a call inside kotorun, and a call from the needs parse
-as a control. It also holds the hook to one
+as a control. `NewNeedID` is held to the same package the same way. It also holds the hook to one
 `net.DialTimeout("unix", "hook.sock", ...)`, a unix listen to `appdata`, and
 `ApplyAnswer` and `AnswerQuestion`, which answer a permission request or a question,
 to the answer endpoint's handler in `core/internal/api`, and koto's session

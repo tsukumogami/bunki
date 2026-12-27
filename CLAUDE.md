@@ -105,6 +105,8 @@ go test -run TestLoadWaits -v ./core/cmd/bunki-core
 go test -run TestStraceAllowList -v ./core/cmd/bunki-core
 go test -run 'TestStepsFixtures|TestStepsRoute' -v ./core/cmd/bunki-core
 go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
+go test -count=1 -run '^TestIdleCost$' -v ./core/internal/watch | tee "$RUNNER_TEMP/idle.txt"
+grep -E '[0-9]m?s of processor time$' "$RUNNER_TEMP/idle.txt" || { echo "the processor time of an idle core wasn't measured"; exit 1; }
 CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
 BUNKI_E2E_TASK_LIST="$RUNNER_TEMP/task-list.json" BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
 (cd ui && BUNKI_TASK_LIST_DOC="$RUNNER_TEMP/task-list.json" npm test) | tee "$RUNNER_TEMP/page.txt"

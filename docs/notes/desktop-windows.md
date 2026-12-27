@@ -6,7 +6,8 @@ Read this before changing the app's windows, navigation, preload bridge, notific
 
 A window with no workspace, or one niwa's ready or empty answer no longer
 lists, shows the chooser (`ui/src/Chooser.tsx`), saying so in the second case;
-a failed read leaves the window on its workspace. A window lists only its
+a failed read leaves the window on its workspace, and so does a workspace niwa
+only can't read right now ([ui-views.md](ui-views.md#a-workspace-niwa-cant-read)). A window lists only its
 workspace's sessions, names it in the top bar, and presets the new-session
 form to it; a session started in another workspace opens or brings forward
 that workspace's window, and the start goes with it: the starting window goes
@@ -18,8 +19,13 @@ the session with the Started notice, as a start from its own form does. A
 stored start older than a minute (`STARTED_FOR_MS`), for another workspace or
 malformed opens nothing. A window opened without the start code waits for
 another window's credential in `localStorage`, which the windows share, checking every
-500 milliseconds (`CREDENTIAL_WAIT_MS` in `ui/src/Start.tsx`), and a refused
-credential is cleared only while it is still the stored one. Main keeps
+500 milliseconds (`CREDENTIAL_WAIT_MS` in `ui/src/Start.tsx`), and skips
+every one it was refused with. A refused credential stays in the storage: taking
+it out needs a look and a removal, and another window's new one can land between
+the two and go with it (bunki#404). It opens nothing, since bunki-core makes a
+new one at each start and keeps it in memory only. A refusal of it that arrives
+once the page holds a newer one changes nothing: `refused` in
+`ui/src/Start.tsx` counts only for the credential it was made for. Main keeps
 `windows.json` in the app's own folder, owner-only and written through a
 temporary file: `{version: 1, default, open}`, the workspace the person last
 picked and the windows open (at most 20). Only a pick in a chooser sets
@@ -115,16 +121,37 @@ second for it (`KillWait` in `core/internal/niwarun/niwarun.go`), so no niwa
 run outlives it; a send cut off that way is kept as a returned held message,
 shown after the next start. A make or a retry in flight gets longer: niwa has
 11 seconds to clean up (`MakeGrace`), and bunki-core stops within 12
-(`MakeShutdownLimit`), sooner when niwa does. bunki-core then prints
-`CleaningLine` on its standard output as the stop begins. Only that line makes
-the app wait longer, up to 12.5 seconds from it (`CLEANING_LINE` and
+(`MakeShutdownLimit`), sooner when niwa does. "Sooner" means niwa and every
+process it started that holds its output: bunki-core reads that output to its
+end and, once it has told niwa to stop, doesn't look for niwa's own exit. So a
+process that ignores SIGTERM
+and keeps the output open makes the quit take the whole 11 seconds, even when
+niwa itself was done at once (measured with a stand-in: 11 seconds, where niwa
+was done in 5 milliseconds), and is then killed with niwa's process group,
+unless it left that group for a session of its own.
+That cost is accepted: what still holds the output may still be cleaning up,
+and ending the wait at niwa's own exit would cut it short. When niwa had
+already ended by itself before the quit, such a process costs at most about 2.5
+seconds. bunki-core prints `CleaningLine` on its standard output as the stop
+begins, on every path where it waits for a make: told to stop, or its own
+server failed, which stops it the same way but exits 1
+(`TestFailedServerSaysNiwaIsCleaningUp`). A make or a retry asked for after the
+stop began is refused with "bunki is stopping." (`makes.ErrStopping`). Only the
+line makes the app wait longer, up to 12.5 seconds from it, or from the quit
+when a failed server's line came first (`CLEANING_LINE` and
 `MAKE_STOP_TIMEOUT_MS` in `core.ts`), and after half a second the app opens the
 stopped-core page saying what it waits for; closing that window ends nothing,
 and opening bunki again while the app waits opens it again, without lengthening
 the wait. On macOS that arrives as Electron's `activate`, elsewhere as
-`second-instance`; `onOpenedAgain` in `windows.ts` handles both.
-Without the line the 3.5 seconds stand. An app that dies during a make leaves
-bunki-core holding its data folder for that long. Before it prints the line,
+`second-instance`; `onOpenedAgain` in `windows.ts` handles both. A second quit
+(not a second signal, above) while bunki-core stops, before the line or after
+it, waits for the same stop and can't end the app early (`holdQuits` in
+`desktop/src/main/quit.ts`). It lengthens nothing, since the limits don't start
+again, so a bunki-core that never answers is still killed at them. That holds
+for an ordinary stop too: a second quit no longer ends the app before
+bunki-core has stopped. Without the line the 3.5 seconds stand. An app that
+dies during a make leaves bunki-core holding its data folder for that long.
+Before it prints the line,
 bunki-core also locks the folder's `cleaning` file (`Dir.Cleaning` in
 `core/internal/appdata`), and holds that until it exits. A bunki-core refused at
 `lock` looks at that lock: when it's held it ends with `ErrCleaning`, which the
@@ -133,11 +160,10 @@ still cleaning up". When it isn't, `lock` is tried once more, since the earlier
 one may just have gone, and only then is the folder said to be in use. The lock
 is the record, not the file, so a killed bunki-core leaves nothing that could
 mislead a later start. A second start in the moment between the stop signal and
-that lock, beside a bunki-core whose server failed during a make, or beside one
-still stopping an ordinary start or send (up to 3 seconds), still reads that the
+that lock, or beside one still stopping an ordinary start or send (up to 3 seconds), still reads that the
 folder is in use. Tests on both sides
 hold the line and the limits together (`TestMakeStopLimits` and
-`desktop/test/core.test.mjs`). The steps and needs reads in flight are cancelled and
+`desktop/test/core.test.mjs`). The koto reads in flight are cancelled and
 waited for in the same shutdown: the cancel kills each koto's process group
 and `kotorun` stops waiting for it soon after, well inside `ShutdownLimit`,
 so no koto run outlives bunki-core either. The server's drain closes at

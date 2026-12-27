@@ -465,14 +465,18 @@ time,
   text-align: right;
 }
 
+/* How a request or a question ended comes first and what was asked after it.
+ * That can be some 2,000 characters, so the line stops after three rows. */
 .permission-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   margin-bottom: var(--s-4);
   padding: 0 var(--s-3);
   font-size: 0.9rem;
   opacity: 0.7;
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .burst,
@@ -897,7 +901,7 @@ time,
 }
 
 /*
- * A need's stop marks, Holding up and Not holding up, are gold: they sit on
+ * A need's stop marks, stopped on this and not stopped on this, are gold: they sit on
  * a need, which waits on the person. In the home view they're on the
  * canvas; in the band, on the need's faint gold tint, they take the rail's
  * gold, the tightest pair (3:1 is held by contrast.json).
@@ -912,7 +916,7 @@ time,
   color: var(--rail-waiting);
 }
 
-/* The bars knocked out of Holding up take the band need's tint. */
+/* The bars knocked out of the first take the band need's tint. */
 .tasks .band-need .mark-knock {
   fill: var(--rail-waiting-tint);
 }
@@ -1218,6 +1222,10 @@ time,
   line-height: var(--lh-row);
 }
 
+.band-need .ask-part h4,
+.band-need .ask-unchecked,
+.band-need .ask-where,
+.band-need .ask-copied,
 .band-need .need-kind,
 .band-need .need-meaning,
 .band-need .need-shortened,
@@ -1225,6 +1233,7 @@ time,
   color: var(--rail-ink-2);
 }
 
+.band-need .ask-copy button,
 .band-need .need-more button {
   border: 1px solid var(--rail-line);
   border-radius: var(--r-1);
@@ -1259,9 +1268,8 @@ time,
 
 /*
  * A need (NeedItem.tsx), in the band or the home view: its kind as a word,
- * koto's text as written, its choices as a list, then the line naming who
- * raised it, the one control that selects a session; Show all only reveals
- * text.
+ * the ask, whose first line is a button that opens it in place (OpenAsk.tsx),
+ * then the line naming who raised it, the one control that selects a session.
  */
 .need-item {
   overflow-wrap: anywhere;
@@ -1282,6 +1290,79 @@ time,
 
 .need-shortened {
   font-size: var(--t-word);
+}
+
+/*
+ * The ask in a need (OpenAsk.tsx). Closed, its first line is one line cut
+ * with an ellipsis whatever it says, so the entry is as tall before its
+ * content arrives as after. Everything else wraps, so it fits any width.
+ */
+.ask-toggle {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ask-needed {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ask-open .ask-needed {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ask-part h4 {
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-word);
+  font-weight: 700;
+  line-height: var(--lh-word);
+}
+
+.ask-unchecked,
+.ask-where {
+  margin: var(--s-2) 0 var(--s-1);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+/* No height while it has nothing to say, but still there: with display none a
+   screen reader would meet it and its words at once, and might not read them. */
+.ask-unchecked:empty {
+  margin: 0;
+}
+
+.ask-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+  margin-bottom: var(--s-1);
+}
+
+.ask-copy code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* What came of a Copy has its line before there's anything to say. */
+.ask-copied {
+  flex-basis: 100%;
+  min-height: var(--lh-word);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .need-more {
@@ -1695,6 +1776,10 @@ time,
   border-bottom: 1px solid var(--line);
 }
 
+.home-need .ask-part h4,
+.home-need .ask-unchecked,
+.home-need .ask-where,
+.home-need .ask-copied,
 .home-need .need-kind,
 .home-need .need-meaning,
 .home-need .need-shortened,

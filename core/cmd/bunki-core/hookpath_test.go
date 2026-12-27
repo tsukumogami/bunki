@@ -100,7 +100,11 @@ func TestEndToEndHookPathSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	t.Cleanup(func() {
+		if err := os.RemoveAll(root); err != nil {
+			t.Errorf("removing %s: %v", root, err)
+		}
+	})
 	l, err := fixture.Create(root)
 	if err != nil {
 		t.Fatal(err)

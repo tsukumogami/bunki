@@ -36,8 +36,8 @@ const MakeGrace = 11 * time.Second
 const MakeShutdownLimit = 12 * time.Second
 
 // CleaningLine is what bunki-core prints on its standard output when it's
-// told to stop while a make or a retry runs. The desktop app waits for this
-// exact line (CLEANING_LINE in desktop/src/main/core.ts).
+// told to stop, or its server fails, while a make or a retry runs. The desktop
+// app waits for this exact line (CLEANING_LINE in desktop/src/main/core.ts).
 const CleaningLine = "bunki-core: waiting for niwa to clean up"
 
 // ShutdownLimit is the longest bunki-core takes to stop once told to. The
@@ -156,7 +156,7 @@ func (r *runs) stop(grace time.Duration) {
 // then cancels the rest, which kills each one's niwa process group, and
 // returns once every one has ended and its answer is recorded. A send cut
 // off this way is handed back as a held message (see message). Alongside,
-// it ends the steps, needs, wait and mode reads in flight, killing each one's koto,
+// it ends the steps, needs, content, wait and mode reads in flight, killing each one's koto,
 // refuses new ones and waits for them to end. Call it once.
 func (s *Server) StopRuns(grace time.Duration) {
 	stepsDone := make(chan struct{})
@@ -179,9 +179,15 @@ func (s *Server) StopRuns(grace time.Duration) {
 		defer close(modesDone)
 		s.modeReads.stop()
 	}()
+	contentsDone := make(chan struct{})
+	go func() {
+		defer close(contentsDone)
+		s.contents.stop()
+	}()
 	s.runs.stop(grace)
 	<-stepsDone
 	<-needsDone
+	<-contentsDone
 	<-waitsDone
 	<-modesDone
 }

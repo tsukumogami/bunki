@@ -252,6 +252,16 @@ func checkMake(name, folder string, lines []string) (niwarun.WorkspaceName, niwa
 	return n, f, l, nil
 }
 
+// makeNotReady is notReady for a make or a retry: a check of niwa's version
+// that bunki's quit cut off can't be read, and the quit is then the reason.
+func (s *Server) makeNotReady() (string, string) {
+	state, sentence := s.notReady()
+	if state == StateUnreadable && s.life != nil && s.life.Err() != nil {
+		return reasonStopping, StoppingSentence
+	}
+	return state, sentence
+}
+
 // startMake checks a make request and starts the make. It answers at once;
 // the page follows the make through GET /api/makes. A field at fault is
 // answered 400 with its sentence (FieldRefusal), and niwa isn't run.
@@ -279,7 +289,7 @@ func (s *Server) startMake(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if state, sentence := s.notReady(); state != "" {
+	if state, sentence := s.makeNotReady(); state != "" {
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: state, Sentence: sentence})
 		return
 	}
@@ -297,6 +307,8 @@ func (s *Server) startMake(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.makes.Start(req)
 	switch {
+	case errors.Is(err, makes.ErrStopping):
+		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonStopping, Sentence: StoppingSentence})
 	case errors.Is(err, makes.ErrBusy):
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonAlreadyMaking, Sentence: makes.BusySentence})
 	case errors.Is(err, makes.ErrFull):
@@ -329,7 +341,7 @@ func (s *Server) retryMake(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if state, sentence := s.notReady(); state != "" {
+	if state, sentence := s.makeNotReady(); state != "" {
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: state, Sentence: sentence})
 		return
 	}
@@ -345,6 +357,8 @@ func (s *Server) retryMake(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusNotFound, map[string]string{"reason": reasonUnknownMake})
 	case errors.Is(err, makes.ErrRepo):
 		badField(w, "repo", err)
+	case errors.Is(err, makes.ErrStopping):
+		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonStopping, Sentence: StoppingSentence})
 	case errors.Is(err, makes.ErrBusy):
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonAlreadyMaking, Sentence: makes.BusySentence})
 	case errors.Is(err, makes.ErrNoRetry):
