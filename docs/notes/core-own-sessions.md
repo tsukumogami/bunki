@@ -84,9 +84,9 @@ another, with holds listed and not).
 ## A line after `removed`
 
 niwa can list a hold again after bunki logged its session as `removed`, and the
-session then goes on. Where niwa lists holds, they alone say whether a session is
-removed. Where it lists none, the log does: a session reads removed only when
-`removed` is the last line of its log. Any line after it takes it back, whatever it
+session then goes on. Where niwa lists holds, an open goes by them, whatever the
+log says of a removal. Where it lists none, the log decides: a session reads
+removed only when `removed` is the last line of its log. Any line after it takes it back, whatever it
 says, and so does one that can't be read or was cut short. The session then reads
 as the rest of its log has it, and a dismiss is refused.
 
@@ -94,7 +94,8 @@ That rests on `recordLocked`, which writes nothing more to the log of a session
 that reads removed, not even a request that ends late, so a later line can only
 come from a bunki that found the hold again
 (`TestARemovedSessionsLogTakesNoLine`). A session whose hold came back and that
-got no line since still reads removed where niwa lists none.
+got no line since still reads removed where niwa lists none, and can be dismissed:
+its log is the same as that of a session that's really gone.
 
 ## A damaged log
 

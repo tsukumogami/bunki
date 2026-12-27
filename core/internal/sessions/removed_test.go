@@ -144,7 +144,8 @@ func TestWhatTakesARemovalBack(t *testing.T) {
 }
 
 // A removed session's log takes no further line, a request that ends late
-// included. A reopened log's lines after a removed one are read by that rule.
+// included. An open relies on it: it takes any line after a removed one as proof
+// that niwa listed the hold again.
 func TestARemovedSessionsLogTakesNoLine(t *testing.T) {
 	w := newWorld(t)
 	m := w.open()

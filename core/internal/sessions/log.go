@@ -114,9 +114,9 @@ type history struct {
 	message  string
 	unsure   bool
 	finished bool
-	// removed is whether the last line says so. bunki writes nothing more to a
-	// removed session's log (recordLocked), so a line after that one, whatever
-	// it holds, was written once niwa listed the hold again.
+	// removed is whether the last line of a log read back says so. bunki writes
+	// nothing more to a removed session's log (recordLocked), so a line after that
+	// one, whatever it holds, was written once niwa listed the hold again.
 	removed bool
 	// left is the process the log has as running, along with one niwa named at
 	// open when they couldn't all be ended. unknown is whether one may be
