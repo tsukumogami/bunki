@@ -346,13 +346,17 @@ d=$(fixture leftout 'Tests')
 printf '%s\n' "$always_push" >"$d/ci.yml"
 left_out "a job left out on purpose passes" '# why\n\n  lint: it runs only on pull requests  ' "$d"
 
+d=$(fixture leftnumber 'Tests')
+printf '%s\n' "$always_push" >"$d/ci.yml"
+left_out "a reason may open with an issue's number" 'lint: #456 made it run only on pull requests\n' "$d"
+
 d=$(fixture leftmatrix 'Tests\nlint')
 printf '%s\n' "$always_push" '  m: {strategy: {matrix: {part: [a, b]}}, runs-on: x, steps: [{run: "true"}]}' >"$d/ci.yml"
 left_out "a matrix job is left out with all its names" 'm: it runs only on pull requests\n' "$d"
 
-for line in 'lint:' 'lint:   ' 'lint' 'lint: -' 'lint: # todo'; do
+for line in 'lint:' 'lint:   ' 'lint' 'lint: -' 'lint: # todo' 'lint: #todo' 'lint: #456'; do
   printf '%s\n' "$line" >"$work/leftout/release-unlisted-jobs.txt"
-  expect "a job left out by '$line' has no reason, and is still missing" 1 "^(no-reason: 'lint(:|: -|: # todo)?' in |missing: 'lint' )" "$work/leftout"
+  expect "a job left out by '$line' has no reason, and is still missing" 1 "^(no-reason: 'lint(:|: -|: # ?todo|: #456)?' in |missing: 'lint' )" "$work/leftout"
   if bash "$check" "$work/leftout/prepare-release.yml" "$work/leftout" | grep -q '^no-reason: '; then
     pass "'$line' is named as a line with no reason"
   else

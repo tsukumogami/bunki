@@ -34,17 +34,17 @@
 # with each of its names, or a release could go out although that job failed.
 # A job whose names can't be known, and one that calls a reusable workflow
 # (its checks are named after that workflow's jobs), can't be held to the list,
-# so either fails here until it's left out on purpose. So does a ci.yml that
-# isn't there, since nothing would be left to compare.
+# so either fails here until its names can be known or it's left out on purpose.
+# A ci.yml that isn't there fails too, since nothing would be left to compare.
 #
 # A job is left out on purpose by a line "<job id>: <reason>" in
 # release-unlisted-jobs.txt in the workflows directory. The job's id is its key
 # under jobs: in ci.yml, and the line covers all its names. A line with no
-# reason fails, one with no word in it or only a # comment included, and so
-# does one for a job that ci.yml doesn't have. One for a job the list holds
-# fails too: it would say that a release doesn't wait for a job it waits for.
-# Empty lines and lines that start with # are skipped, and no file means no job
-# is left out.
+# reason fails, one with no word in it or only a # comment included (an issue
+# number, #456, is no comment), and so does one for a job that ci.yml doesn't
+# have. One for a job the list holds fails too: it would say that a release
+# doesn't wait for a job it waits for. Empty lines and lines that start with #
+# are skipped, and no file means no job is left out.
 #
 # Usage: scripts/check-release-required-checks.sh [caller] [workflows-dir]
 #   caller defaults to .github/workflows/prepare-release.yml,
@@ -262,7 +262,7 @@ if [ -e "$unlisted" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     line=$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
     case $line in '' | '#'*) continue ;; esac
-    if ! [[ "$line" =~ ^([A-Za-z0-9_-]+):[[:space:]]+[^#]*[[:alpha:]] ]]; then
+    if ! [[ "$line" =~ ^([A-Za-z0-9_-]+):[[:space:]]+([^#]|#[0-9])*[[:alpha:]] ]]; then
       echo "no-reason: '$line' in $unlisted isn't '<job id>: <reason>'; a job is left out only with its reason"
       fail=1
       continue
