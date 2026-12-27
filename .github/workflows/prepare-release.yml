@@ -171,6 +171,7 @@ jobs:
       # branches, so one that's broken there holds up a release here.
       required-checks: |
         skeleton
+        page
         ui
         core (ubuntu-latest)
         core (macos-latest)

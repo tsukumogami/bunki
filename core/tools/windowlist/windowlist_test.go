@@ -488,9 +488,9 @@ func TestStepsThatRunATest(t *testing.T) {
 		{"the job never runs", ciFile, "  ui:\n", "  ui:\n    if: false\n", `the job "ui" has if: false`},
 		{"the job's failure is dropped", ciFile, "  ui:\n", "  ui:\n    continue-on-error: true\n", `the job "ui" has continue-on-error: true`},
 		{"the job's failure counts", ciFile, "  ui:\n", "  ui:\n    continue-on-error: false\n", ""},
-		{"the job it needs has a condition", ciFile, "  ui:\n", "  ui:\n    if: github.actor == 'x'\n", `the job "core" needs "ui", and the job "ui" has if: github.actor == 'x'`},
+		{"the job it needs has a condition", ciFile, "  page:\n", "  page:\n    if: github.actor == 'x'\n", `the job "core" needs "page", and the job "page" has if: github.actor == 'x'`},
 		{"the job needs one that isn't there", ciFile, "  ui:\n", "  ui:\n    needs: gone\n", `the job "ui" needs "gone", which can't be read`},
-		{"the job needs one that needs it", ciFile, "  ui:\n", "  ui:\n    needs: [skeleton, core]\n", `the job "ui" needs "core", which waits for it`},
+		{"the job needs one that needs it", ciFile, "  page:\n", "  page:\n    needs: [skeleton, core]\n", `the job "page" needs "core", which waits for it`},
 		{"the job needs one that always runs", ciFile, "  ui:\n", "  ui:\n    needs: skeleton\n", ""},
 		{"the app's tests are picked by name", "desktop/package.json", "--test test/icon.test.mjs", "--test --test-name-pattern=icon test/icon.test.mjs", `an app test": no step`},
 		{"the page's script drops the failure", "ui/package.json", "node scripts/test.mjs", "node scripts/test.mjs || true", `a page test": no step`},
@@ -513,10 +513,10 @@ func TestStepsThatRunATest(t *testing.T) {
 	}
 	t.Run("a job two steps back has a condition", func(t *testing.T) {
 		dir := start(t)
-		change(t, dir, ciFile, "  ui:\n", "  ui:\n    needs:\n      - skeleton\n")
+		change(t, dir, ciFile, "  page:\n", "  page:\n    needs:\n      - skeleton\n")
 		expect(t, dir, false, 0)
 		change(t, dir, ciFile, "  skeleton:\n", "  skeleton:\n    if: false\n")
-		expect(t, dir, false, 1, `the job "core" needs "ui", and the job "ui" needs "skeleton", and the job "skeleton" has if: false`)
+		expect(t, dir, false, 1, `the job "core" needs "page", and the job "page" needs "skeleton", and the job "skeleton" has if: false`)
 	})
 	t.Run("a page test on a variable only a piped run sets", func(t *testing.T) {
 		dir := scratch(t, listOf("a-b", proofLine(rail, "the rail draws the end-to-end task list's gone session last, as Session gone, and out of the band")))

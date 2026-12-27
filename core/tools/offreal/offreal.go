@@ -9,6 +9,13 @@
 // that forgets to bring its own reaches a decoy, never the real thing. Run then
 // fails the package when a decoy was reached, so the test gets fixed.
 //
+// Run also clears the settings the shell had for koto, niwa and AWS, every
+// KOTO_*, NIWA_* and AWS_* variable, and the two markers that have niwarun's
+// test binary play another part, BUNKI_PARENT_DEATH_NIWA and
+// BUNKI_LATE_KILL_NIWA. It clears no other variable. GITHUB_ACTIONS and
+// BUNKI_TEST_SUDO have to stay: they decide whether appdata's test may use
+// sudo, and without GITHUB_ACTIONS, CI would skip that part unnoticed.
+//
 // What it can't see is listed in docs/notes/core-tests.md.
 package offreal
 
@@ -33,13 +40,21 @@ var programs = []string{"niwa", "claude", "koto"}
 // homeFolders are the folders those programs keep in a home folder.
 var homeFolders = []string{".claude", ".niwa", ".koto"}
 
+// A variable is cleared when its name starts with one of settingPrefixes or is
+// one of markers, which tell a restarted test binary of niwarun what to play.
+var (
+	settingPrefixes = []string{"KOTO_", "NIWA_", "AWS_"}
+	markers         = []string{"BUNKI_PARENT_DEATH_NIWA", "BUNKI_LATE_KILL_NIWA"}
+)
+
 // Run runs tests, normally m.Run, with the decoys in place, and returns the
 // exit code: tests' own, or 1 when a test reached a decoy. The environment isn't
 // put back, though the decoys are gone by then, so a package's own set-up and
 // clean-up belong inside tests, and nothing but os.Exit after Run.
 //
 // A test binary that a guarded test starts again with the same HOME and PATH
-// keeps the decoys it was given, and the outer run reports for both.
+// keeps the decoys and the variables it was given, and the outer run reports
+// for both.
 func Run(tests func() int) int {
 	if guarded() {
 		return tests()
@@ -101,9 +116,28 @@ func guarded() bool {
 	return err == nil
 }
 
-// setUp makes the decoys and points the environment at them. It returns the
-// decoys made so far beside an error, for the caller to remove.
+// clearSettings unsets the inherited settings and markers.
+func clearSettings() error {
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		starts := func(prefix string) bool { return strings.HasPrefix(name, prefix) }
+		if !slices.ContainsFunc(settingPrefixes, starts) && !slices.Contains(markers, name) {
+			continue
+		}
+		if err := os.Unsetenv(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setUp clears the inherited settings, makes the decoys and points the
+// environment at them. It returns the decoys made so far beside an error, for
+// the caller to remove.
 func setUp() (*decoys, error) {
+	if err := clearSettings(); err != nil {
+		return nil, err
+	}
 	// The Go tool runs in some tests, and its caches stay where they are, or
 	// every build would start from nothing. Asked before HOME changes.
 	env, err := goPlaces()

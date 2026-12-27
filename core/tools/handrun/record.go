@@ -200,8 +200,8 @@ func covered() []string {
 }
 
 // record is the text of docs/window-hand-run.md. Its date is the time now, in
-// UTC to the second, which is when the steps are over: a release counts the
-// record's age from it.
+// UTC to the second. It's written once the steps are over and the session's
+// removal has ended, and a release counts the record's age from it.
 func (h *hand) record() string {
 	var b strings.Builder
 	b.WriteString("# Window hand run\n\nWritten by scripts/hand-run.sh. Only a `waived` block is added by hand.\n\n")

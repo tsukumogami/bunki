@@ -224,7 +224,8 @@ them.
   copies that command. After an answer that didn't reach the session, it
   says instead that the terminal shows whether a request is still open.
 - **R14.** A toolkit question always gets a hand-off notice, never a card,
-  including for tasks bunki started.
+  including for tasks bunki started. (Since bunki#234 a question the page can
+  answer shows a question card in its conversation, and no notice while it does.)
 - **R15.** A permission request raised while bunki wasn't running gets a
   hand-off notice when bunki starts and finds it standing, not a card. A
   request raised after bunki is running again, by the same task, gets a card
@@ -432,7 +433,8 @@ first load after a restart (R25).
   card answers one call; changing rules stays in the harness, where the
   person can see them.
 - **Answering a toolkit question in the page.** The page hands it off; a
-  second answer channel for questions is later work.
+  second answer channel for questions is later work. (bunki#236 and
+  bunki#234 have added it since.)
 - **Desktop notifications, sounds or badges.** The owner decided the mark in
   the window is the signal.
 - **Cards for sessions bunki didn't start.** They're marked and handed off
