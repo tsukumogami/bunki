@@ -2198,13 +2198,15 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   assert.match(fonts.machine, /^"?M PLUS 1 Code"?,/, "a machine value isn't set in M PLUS 1 Code");
 
   // The type scale: body text, a rail row's name, a mark's word, a band
-  // heading, conversation text and the selected session's name, as the window computes them.
+  // heading, conversation text and the selected session's name, as the window
+  // computes them. The word is the conversation header's: a rail row's is
+  // hidden from sight.
   const sizes = await win.evaluate(() =>
     Object.fromEntries(
       [
         ["body", "body"],
         ["row", ".task-list button.task .task-name"],
-        ["word", ".task-list button.task .mark-word"],
+        ["word", ".conversation header .mark:not(.compact) .mark-word"],
         ["band", ".band .band-heading"],
         ["talk", ".conversation ol.items .text"],
         ["name", ".conversation h2"],
