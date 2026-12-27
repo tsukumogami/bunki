@@ -40,8 +40,8 @@ anything:
 
 A tag it refuses builds and publishes nothing, and the failed step says what to
 do next. A tag runs the `release.yml` of its own commit, so one on an older
-commit, or on a branch cut before these checks, still skips them: tag a current
-commit of main. Where the checks are there, a tag on any other branch is refused,
+commit, or on a branch cut before these checks, still skips the last two: tag a
+current commit of main. Where the checks are there, a tag on any other branch is refused,
 a maintenance branch for an older version included, since only `ci.yml`'s runs for
 main count.
 
