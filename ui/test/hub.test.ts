@@ -442,6 +442,35 @@ test("a whole line for one interest isn't taken for the next one's", async () =>
   assert.equal(lines().length, 1);
 });
 
+// The feed's first line comes while the interest that names the window hasn't
+// reached bunki-core.
+for (const interest of ["fails once", "takes 3 seconds"]) {
+  test(`a window that comes back keeps what it shows when its interest ${interest}`, async () => {
+    const { clock, core, hub, open } = start();
+    if (interest === "fails once") {
+      core.interestStatus = 500;
+    } else {
+      core.atInterest = () => new Promise((resolve) => clock.after(3_000, resolve));
+    }
+    core.withheld = true;
+    open(A);
+    await settle();
+    const lines = joined(hub, { workspace: B });
+    await settle();
+    assert.deepEqual([core.opens, core.interests].map((asked) => asked.map((a) => a.windows.map((w) => w.workspace).sort())), [[[A]], [[A, B]]]);
+    core.withheld = false;
+    core.catchUp();
+    await settle();
+    core.interestStatus = undefined;
+    for (let i = 0; i < 12; i++) {
+      await clock.pass(500);
+      const [first] = lines();
+      assert.ok(first === undefined || "session/b1" in (first.put ?? {}), `a line without its entries after ${(i + 1) / 2} seconds`);
+    }
+    assert.equal(lines()[0]?.whole, true, "it went on waiting");
+  });
+}
+
 test("a window that keeps what it shows waits for a line that comes slowly", async () => {
   const { clock, core, hub, open } = start();
   open(A);

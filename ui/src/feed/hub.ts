@@ -349,7 +349,9 @@ export class Hub {
         if (feed.whole) {
           this.arrive(feed);
         }
-        feed.settleAt = this.clock.now() + SETTLE_MS;
+        // While an interest is on its way or has failed, bunki-core may not
+        // know it yet, so the wait for its entries starts with its answer.
+        feed.settleAt = feed.telling || feed.told === undefined ? undefined : this.clock.now() + SETTLE_MS;
         feed.settled = false;
       }
       feed.whole = true;
