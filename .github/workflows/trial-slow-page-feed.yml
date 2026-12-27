@@ -9,14 +9,16 @@ permissions:
 
 jobs:
   look:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { limit: 5, seconds: 40, tries: 5 }
-          - { limit: 25, seconds: 100, tries: 3 }
+          - { os: ubuntu-24.04, limit: 5, seconds: 60, looks: "fast:1 stops:1 worker:5 gone:2" }
+          - { os: ubuntu-24.04, limit: 25, seconds: 40, looks: "gone:3" }
+          - { os: macos-latest, limit: 5, seconds: 60, looks: "fast:1 stops:1 worker:5 busy:1 waits:1 gone:2" }
+          - { os: macos-latest, limit: 25, seconds: 100, looks: "fast:1 stops:1 busy:2 waits:2 gone:1" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -31,25 +33,27 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      # The deb gives its sandbox helper this owner and mode.
       - name: Fetch the Electron runtime
         working-directory: desktop
         run: |
           npm ci --ignore-scripts
           node node_modules/electron/install.js
+
+      # The deb gives its sandbox helper this owner and mode.
+      - name: The sandbox helper and a screen
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
           sudo chown root:root node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
-
-      - name: A screen
-        run: |
           sudo apt-get update
           sudo apt-get install -y xvfb
 
       - name: Look
         env:
-          TRIAL_ELECTRON: ${{ github.workspace }}/desktop/node_modules/electron/dist/electron
+          TRIAL_ELECTRON: ${{ github.workspace }}/desktop/node_modules/electron/dist/${{ runner.os == 'Linux' && 'electron' || 'Electron.app/Contents/MacOS/Electron' }}
           TRIAL_SCRIPT: ${{ github.workspace }}/desktop/trial/slow.js
           TRIAL_LIMIT: ${{ matrix.limit }}
           TRIAL_SECONDS: ${{ matrix.seconds }}
-          TRIAL_TRIES: ${{ matrix.tries }}
-        run: xvfb-run -a go test -count=1 -timeout 35m -run '^TestTrialSlowPage$' -v ./core/internal/api
+          TRIAL_LOOKS: ${{ matrix.looks }}
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} go test -count=1 -timeout 40m -run '^TestTrialSlowPage$' -v ./core/internal/api
