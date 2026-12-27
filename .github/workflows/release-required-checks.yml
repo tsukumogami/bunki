@@ -8,12 +8,14 @@ name: Release required checks
 # patch release passes on an earlier release of its minor version with no
 # suffix, any other needs its exact version. A README change runs it too, so
 # one that names no release fails its own pull request rather than the next
-# release. The last test is check-window-record.sh's, which refuses a release
+# release. Then comes check-window-record.sh's test, which refuses a release
 # whose hand-run record is missing, too old, or made for an older minor version
 # of bunki or on an older one of Claude Code. A change to the window's list or
 # to that record runs this too, but the test writes records of its own: the
 # record a pull request changes isn't checked here. prepare-release.yml checks
-# it when a release is cut.
+# it when a release is cut. The last two tests are for a pushed tag, which
+# release.yml holds to the same checks: check-ci-green.sh's own, and one that
+# shows a refused tag builds and publishes nothing.
 
 on:
   pull_request:
@@ -67,3 +69,9 @@ jobs:
 
       - name: Test the hand-run record's check
         run: bash scripts/check-window-record_test.sh
+
+      - name: Test the check that CI is green on a tagged commit
+        run: bash scripts/check-ci-green_test.sh
+
+      - name: Test what release.yml does with a pushed tag
+        run: bash scripts/release-tag-checks_test.sh

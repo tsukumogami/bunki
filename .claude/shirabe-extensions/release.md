@@ -25,9 +25,25 @@ runs it before it pushes a tag, a dry run included, and `release.yml` runs it
 on the tagged commit before it builds anything. The link opens once the
 release it names is published.
 
-A prerelease tag, which is pushed by hand, needs the README of the commit it
-tags to name that prerelease (`/releases/tag/v0.11.0-rc.1`, say). Nothing checks
-the hand-run record below for a tag pushed by hand.
+A prerelease tag is pushed by hand, so `prepare-release.yml` never sees it.
+`release.yml` checks the tagged commit itself, for every tag, before it builds
+anything:
+
+- the README names that prerelease (`/releases/tag/v0.11.0-rc.1`, say);
+- every job of `ci.yml` that `prepare-release.yml` lists is green in its run for
+  the push to main. The check doesn't wait for that run, so wait for it before
+  you push the tag; a tag refused for it needs the job re-run once CI is green;
+- the hand-run record below covers the version and is current. The hand run needs
+  no tag, so make it and merge its record before you push one. A record made for
+  0.11.0-rc.1 covers 0.11.0 too while it's current, unless it rests on a waiver,
+  which is for the one version it names.
+
+A tag it refuses builds and publishes nothing, and the failed step says what to
+do next. A tag runs the `release.yml` of its own commit, so one on an older
+commit, or on a branch cut before these checks, still skips the last two: tag a
+current commit of main. Where the checks are there, a tag on any other branch is
+refused, a maintenance branch for an older version included, since only
+`ci.yml`'s runs for main count.
 
 What hosted tests can't show has to have been tried by hand in the last 7 days,
 for this minor version of bunki and on Claude Code's newest one. A dispatched

@@ -21,9 +21,9 @@ do, not how it looks. A proof is one of three:
   alone gives it what it needs, so it doesn't show that the page hands it that; name a test of
   the whole page as well.
 - A `hand:` line says what is done with the real tools, what counts as a pass, and what hosted
-  tests can't show. An entry has one at most. A dispatched release is refused until each has
+  tests can't show. An entry has one at most. A release is refused until each has
   passed, or its failure is waived, in `docs/window-hand-run.md`, which an agent session writes
-  by running `scripts/hand-run.sh`. A version tag pushed by hand isn't held to it.
+  by running `scripts/hand-run.sh`. A version tag pushed by hand is held to it too.
 - An `eye:` line says why only a person looking can tell. It never holds up a release, and
   never stands beside a `hand:` line.
 
@@ -123,7 +123,7 @@ short, and starting bunki again opens it again. bunki closes by itself once niwa
 about 12 seconds if niwa still isn't.
 
 - test: `desktop/test/quit.test.mjs` "a second and a third quit end at the clean-up's limit when bunki-core says ${when} that it waits for niwa, and never exits" fabf55607f0a
-- test: `desktop/test/installed.test.mjs` "a quit during niwa's clean-up says what bunki waits for, and closing that window doesn't cut it short" 6f5ef90d5a2e
+- test: `desktop/test/installed.test.mjs` "a quit during niwa's clean-up says what bunki waits for, and closing that window doesn't cut it short" b25554ce7a3b
 - test: `desktop/test/installed.test.mjs` "a second launch during niwa's clean-up opens the closed waiting window again, starts no second bunki-core and doesn't hold up the quit" 164a58f340dd
 - test: `desktop/test/core.test.mjs` "a bunki-core still waiting for niwa at the clean-up's limit is killed, and no sooner" 38a989ac6b34
 
@@ -142,11 +142,11 @@ Pick which workspace a window shows. The next start opens on the workspaces whos
 when bunki quit, or on the last one picked when none was, and asks again when niwa no longer has
 one.
 
-- test: `desktop/test/installed.test.mjs` "the first start asks which workspace the window shows, and the next start opens on it without asking" b221f5b5f1db
+- test: `desktop/test/installed.test.mjs` "the first start asks which workspace the window shows, and the next start opens on it without asking" 1d801c4414bb
 - test: `desktop/test/installed.test.mjs` "a window whose workspace niwa no longer lists opens on the chooser, saying so, and the record waits for a pick" 8c6bb3fc6dd4
 - test: `ui/test/window.test.tsx` "a window with no workspace shows the chooser, and a pick shows that workspace" ab466f561bec
-- test: `desktop/test/windows.test.mjs` "a start opens the open windows, else the default, else a chooser" c2f0d08099be
-- test: `desktop/test/windows.test.mjs` "a pick in a chooser sets the default; a load doesn't" e3f80deb3d5a
+- test: `desktop/test/windows.test.mjs` "a start opens the open windows, else the default, else a chooser" bf5f2072d0da
+- test: `desktop/test/windows.test.mjs` "a pick in a chooser sets the default; a load doesn't" 58d1b9d4fa6c
 
 ### several-windows
 
@@ -161,9 +161,32 @@ open, the ones showing a workspace come back at the next start, up to 20.
 ### move-and-size-window
 
 Move the window by dragging its top, resize it by dragging its right or bottom edge, and
-minimize, maximize, restore or close it.
+minimize, maximize, restore or close it. A workspace's window keeps the size and place it's left
+at for the next time it opens.
 
 - test: `desktop/test/installed.test.mjs` "the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it" 8de0c39fca4b
+
+### window-comes-back-in-place
+
+Close a workspace's window, or quit, and it comes back later at the size and place it had, and
+maximized if it was. That holds too when it's opened again with New window and picked there: it
+moves a moment after the pick, and a double click on the workspace opens nothing. With two windows
+on one workspace, the first one's place is the one that comes back. A place that's no longer on a
+display comes back on one that is. Where the system doesn't tell an app its window's place, as
+under Wayland, only the size comes back.
+
+- test: `desktop/test/installed.test.mjs` "windows come back at their own size and place, on the screen, and maximized when they were" 05a0b9513475
+- test: `desktop/test/windows.test.mjs` "a workspace's place outlives its window, and a chooser's becomes that of the workspace picked in it" 4ab79ce431da
+- test: `desktop/test/windows.test.mjs` "a place is taken half a second after the last change, and at once on close" 0ea57452f0b2
+- test: `desktop/test/installed.test.mjs` "a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing" 89f17985a70a
+- test: `desktop/test/windows.test.mjs` "a chooser goes to the place kept for the workspace picked, and its own place isn't kept meanwhile" 51c790927937
+- test: `desktop/test/windows.test.mjs` "a pick in the chooser of a window whose workspace niwa no longer lists goes to the place kept for the one picked" f2e2e447e7e2
+- test: `desktop/test/windows.test.mjs` "a second window on a workspace stays put and never writes its place while the first is open" 3fc63d7ae121
+- test: `desktop/test/windows.test.mjs` "a double click's second click reaches nothing, and a click after the window moved does" 7f961dc81ecb
+- test: `desktop/test/windows.test.mjs` "a place on a display that's gone is centred on the first" 17f059bbf741
+- test: `desktop/test/windows.test.mjs` "where the system keeps places to itself, the size alone comes back" 441e8f4a8e00
+- test: `desktop/test/windows.test.mjs` "where the system keeps places to itself, a window's size is kept and the position kept before stays" bf7f50719e14
+- test: `desktop/test/windows.test.mjs` "a place is kept in whole numbers, which the next start can read" 6c4add99f3b2
 
 ### follow-system-dark-mode
 
