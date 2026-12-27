@@ -46,7 +46,7 @@ the file without the places.
 (`PLACE_SETTLE_MS`) and on its `close` event, since a closed window's bounds
 can't be read. A quit closes every window before `will-quit`, so the places are
 on disk before the wait for niwa starts. When a window showing a workspace
-turns to another it stays where it is, and that place is kept for both. A
+loads another it stays where it is, and that place is kept for both. A
 minimized or full-screen window doesn't say whether it's maximized underneath,
 so the kept value stands. Only a window whose address names a workspace is
 remembered, which includes one showing the chooser because niwa no longer lists
@@ -54,7 +54,8 @@ that workspace. A plain chooser, the tool-check page and the stopped-core page
 aren't: when bunki-core stops, the places are taken once more before that page
 loads, and none after.
 
-A chooser whose picked workspace has a kept place goes there, fitted as at a
+A chooser whose picked workspace has a kept place goes there, also when the
+window's address still names a workspace niwa no longer lists, fitted as at a
 start (`shows` says so, `moveTo` does it), so New window brings a closed window
 back; with none kept, the chooser's place becomes the workspace's. It goes 700
 milliseconds after the pick (`PICK_SETTLE_MS`, the figure the permission card
@@ -62,7 +63,8 @@ uses), and until then main keeps mouse presses from the page (`afterPick`,
 through `before-mouse-event`). Moved at once, a double click's second click
 would land on whatever came under the pointer: a row, the title bar, which the
 page can't guard, or another window. A full-screen chooser goes once it leaves
-full screen. Its own place isn't kept while it waits.
+full screen. Its own place isn't kept while it waits. Keys aren't kept from the
+page: they go to what has the focus, wherever the window is.
 
 One workspace can show in two windows, since a pick in a chooser doesn't look
 for another window, unlike `window.open` on a workspace. The chooser then stays
@@ -72,10 +74,12 @@ therefore keeps the first one's.
 
 `fitPlace` cuts a place to the free area of the display that holds most of it
 and moves it wholly onto that display, or centres it on the main display when
-none holds any of it. No window is under 480 by 320. Wayland neither tells an
-app where its window is nor lets it choose (`systemGivesPlaces`), so there only
-the size comes back, cut to the largest display. All of this is in
-`desktop/src/shared/windows.ts` and tested without Electron;
+none holds any of it. The place it's left at then replaces the one it had, so
+plugging a display back in doesn't bring a window back to it. No window is
+under 480 by 320. Wayland neither tells an app where its window is nor lets it
+choose (`systemGivesPlaces`), so there only the size comes back, cut to the
+largest display. All of this is in `desktop/src/shared/windows.ts` and tested
+without Electron;
 `desktop/test/installed.test.mjs` checks the real windows under X.
 
 The windows have no system title bar

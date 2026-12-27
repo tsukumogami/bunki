@@ -330,8 +330,8 @@ export function moveTo(win: MovableWindow, { maximized, ...bounds }: Opening): v
 
 /**
  * How long a window waits after a pick in its chooser before it moves: longer
- * than a double click, and as long as the page's permission card takes no
- * press after it moves (SETTLE_MS in ui/src/cardPlace.tsx).
+ * than a double click usually takes, and as long as the page's permission card
+ * takes no press after it moves (SETTLE_MS in ui/src/cardPlace.tsx).
  */
 export const PICK_SETTLE_MS = 700;
 
@@ -359,8 +359,9 @@ export interface PickedWindow {
  * double click's second click would land on whatever came under the pointer:
  * a row, the title bar, which the page can't guard, or another window. While
  * the window stays, it lands where the first did, and does nothing. A press
- * made after the move is the page's. A full-screen window moves once it
- * leaves full screen, and a closed one never does.
+ * made after the move is the page's. Keys aren't kept from it: they go to what
+ * has the focus, wherever the window is. A full-screen window fills its
+ * display, so it moves once it leaves full screen, and a closed one never does.
  */
 export function afterPick(win: PickedWindow, move: () => void): void {
   let waiting = true;
@@ -526,7 +527,11 @@ export class OpenWindows {
    *
    * The answer is whether the window goes to root's kept place: a chooser
    * does when there is one and no other window is open on root. Until
-   * arrives(id) its own place isn't kept. Any other window stays where it is.
+   * arrives(id) its own place isn't kept. The page offers a pick only in the
+   * chooser, which it also shows when niwa no longer lists the window's
+   * workspace, so a pick counts as a chooser's whatever the window was on. A
+   * pick made while the window is on its way sends it to the newer place, by
+   * the arrives(id) that's due already. Any other window stays where it is.
    */
   shows(id: number, root: string | null, picked: boolean): boolean {
     const was = this.windows.get(id);
@@ -535,15 +540,16 @@ export class OpenWindows {
     }
     this.claim(id, root);
     this.windows.set(id, root);
-    this.returning.delete(id);
+    const due = this.returning.delete(id);
     if (picked && root !== null) {
       this.defaultRoot = root;
     }
-    if (was !== null || root === null || this.openElsewhere(id, root) || !this.places.has(root)) {
+    const chooser = was === null || picked;
+    if (!chooser || root === null || this.openElsewhere(id, root) || !this.places.has(root)) {
       return false;
     }
     this.returning.add(id);
-    return true;
+    return !due;
   }
 
   /**

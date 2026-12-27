@@ -263,7 +263,7 @@ test("a chooser goes to the place kept for the workspace picked, and its own pla
   assert.deepEqual(w.placeOn("/a"), at(2, 2), "a move after it arrived isn't kept");
 });
 
-test("a window that closes or turns again on its way to a place doesn't go there", () => {
+test("a window that closes on its way to a place doesn't go there, and one picked in again goes to the newer place", () => {
   const w = runWith(["/a", at(1, 1)], ["/b", at(2, 2)]);
   w.opened(1, null);
   assert.equal(w.shows(1, "/a", true), true);
@@ -273,8 +273,14 @@ test("a window that closes or turns again on its way to a place doesn't go there
   assert.deepEqual(w.placeOn("/a"), at(1, 1));
   w.opened(2, null);
   assert.equal(w.shows(2, "/a", true), true);
-  assert.equal(w.shows(2, "/b", true), false);
-  assert.equal(w.arrives(2), undefined);
+  assert.equal(w.shows(2, "/b", true), false, "it's on its way already");
+  w.placed(2, at(9, 9));
+  assert.deepEqual(w.arrives(2), at(2, 2), "it goes to the workspace picked last");
+  assert.deepEqual(w.placeOn("/a"), at(1, 1));
+  w.opened(3, null);
+  assert.equal(w.shows(3, "/a", true), true);
+  assert.equal(w.shows(3, "/c", true), false);
+  assert.equal(w.arrives(3), undefined, "nothing is kept for the workspace picked last");
 });
 
 test("a chooser stays, and its place becomes the workspace's, when none is kept", () => {
@@ -285,13 +291,24 @@ test("a chooser stays, and its place becomes the workspace's, when none is kept"
   assert.deepEqual(w.placeOn("/a"), at(9, 9));
 });
 
-test("a window that shows a workspace stays where it is when it turns to another", () => {
+test("a window that shows a workspace stays where it is when its page loads another", () => {
   const w = runWith(["/a", at(1, 1)], ["/b", at(2, 2)]);
   w.opened(1, "/a");
-  assert.equal(w.shows(1, "/b", true), false);
+  assert.equal(w.shows(1, "/b", false), false);
   w.placed(1, at(1, 1));
   assert.deepEqual(w.placeOn("/b"), at(1, 1));
   assert.equal(w.shows(1, "/b", true), false, "the same workspace again");
+});
+
+test("a pick in the chooser of a window whose workspace niwa no longer lists goes to the place kept for the one picked", () => {
+  const w = runWith(["/b", at(2, 2)]);
+  w.opened(1, "/gone");
+  w.placed(1, at(1, 1));
+  assert.equal(w.shows(1, "/b", true), true);
+  w.placed(1, at(1, 1));
+  assert.deepEqual(w.placeOn("/b"), at(2, 2), "the window's place replaced the kept one");
+  assert.deepEqual(w.arrives(1), at(2, 2));
+  assert.deepEqual(w.placeOn("/gone"), at(1, 1), "the place of the workspace it left is lost");
 });
 
 test("a second window on a workspace stays put and never writes its place while the first is open", () => {

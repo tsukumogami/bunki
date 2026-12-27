@@ -1192,7 +1192,7 @@ test("a bunki-core that ignores the stop is killed with its niwa's process group
 });
 
 test("a quit during niwa's clean-up says what bunki waits for, and closing that window doesn't cut it short", async (t) => {
-  const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const cleaned = join(work, "cleaned");
   // The real bunki-core shows its page; once it has stopped, the stand-in
   // goes on as one with a make in flight does, past the app's usual limit.
@@ -1207,6 +1207,8 @@ test("a quit during niwa's clean-up says what bunki waits for, and closing that 
   assert.ok(await waitFor(() => waiting() !== undefined, 4_000), "no window says what bunki is waiting for");
   const text = await stoppedPageText(waiting());
   assert.ok(text.includes("Waiting for niwa to clean up"), `the window doesn't say what bunki waits for:\n${text}`);
+  assert.deepEqual(readWindowRecord(home).places.map((p) => p.root), [layout.Workspace], "the closed window's place isn't written while the quit waits");
+  assert.ok(!existsSync(cleaned), "the clean-up was over before the record was read");
   await app.closeWindow();
   const how = await Promise.race([exited, sleep(15_000).then(() => "timeout")]);
   t.diagnostic(`the app exited (${how}) ${Date.now() - closedAt} ms after its window closed`);
