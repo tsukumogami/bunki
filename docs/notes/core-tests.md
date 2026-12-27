@@ -15,6 +15,24 @@ first gives the process:
 - a `PATH` that starts with decoy `niwa`, `claude` and `koto`, and in which a
   folder holding a real one is replaced by links to everything else in it.
 
+It also clears what the shell had set for those programs and for AWS, so that a
+test, and whatever it starts, sees none of it:
+
+- every `KOTO_*`, `NIWA_*` and `AWS_*` variable;
+- `BUNKI_PARENT_DEATH_NIWA` and `BUNKI_LATE_KILL_NIWA`, with which
+  `TestParentDeath` and `TestEndingNiwaLate` in `core/internal/niwarun` have
+  their own test binary, started again, play another part.
+
+A test that needs one of these sets it itself. Every other variable is left as it
+was:
+
+- `GITHUB_ACTIONS` and `BUNKI_TEST_SUDO` have to stay. They decide whether the
+  `sudo` test below may run, and without them it would be skipped in CI with
+  nobody seeing it.
+- `BUNKI_CORE_AS_WRITER` and `BUNKI_CORE_AS_CORE` are read in the `TestMain` of
+  `core/cmd/bunki-core` before `offreal.Run`, so clearing them there would change
+  nothing.
+
 A test that forgets to bring its own gets a decoy, never the real thing. When
 the tests are done, `offreal.Run` fails the package if a decoy was started or
 looked in, and names it: `started niwa sessions --json`, or `looked in the home
@@ -33,8 +51,10 @@ func TestMain(m *testing.M) { os.Exit(offreal.Run(m.Run)) }
 ```
 
 A test that starts its own test binary again to run a test in it leaves `HOME` and
-`PATH` as they are, and the decoys then hold for both. With either changed, the
-second process makes decoys of its own, which hide a fake the test put on `PATH`.
+`PATH` as they are, and the decoys then hold for both. The second process clears
+nothing either, so it gets every variable the test set for it. With `HOME` or
+`PATH` changed, it makes decoys of its own, which hide a fake the test put on
+`PATH`, and clears the variables above, the test's own included.
 
 Only `_test.go` files may import the helper; `TestOnlyTestsImportThis` holds that.
 
