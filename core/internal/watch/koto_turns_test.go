@@ -301,6 +301,7 @@ func TestAPanicInARead(t *testing.T) {
 			for start := c.now(); !panicked() && c.now().Sub(start) < 10*time.Second; {
 				c.step(Tick, false)
 			}
+			c.step(4*time.Second, false) // The stop is held for 3. A failed read is tried again after 5.
 			want := []func(when, want string){c.wantWait, c.wantMode}[kind]
 			want("after the panic", pagedata.WaitUnreadable)
 			if n := len(waitSlots) + len(modeSlots); n != 0 {
