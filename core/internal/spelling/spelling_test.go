@@ -3,6 +3,7 @@ package spelling
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -128,6 +129,29 @@ func TestADiskThatHangs(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the late answer wasn't taken: the link still leads to %s", folder)
+		}
+	}
+}
+
+// A path that hangs doesn't take the answers of the paths asked with it.
+func TestOnePathHangs(t *testing.T) {
+	s := New()
+	s.wait = 50 * time.Millisecond
+	hang := make(chan struct{})
+	defer close(hang)
+	s.resolve = func(path string) (string, error) {
+		if path == "/hung" {
+			<-hang
+		}
+		return path, nil
+	}
+	paths := []string{"/hung"}
+	for i := range 30 {
+		paths = append(paths, fmt.Sprintf("/ok%d", i))
+	}
+	for i, got := range s.All(paths)[1:] {
+		if got.Err != nil || !got.Known {
+			t.Errorf("%s settles on %+v beside a path that hangs, want its own answer", paths[i+1], got)
 		}
 	}
 }

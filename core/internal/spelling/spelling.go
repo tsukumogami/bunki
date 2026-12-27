@@ -96,7 +96,13 @@ func (s *Settler) All(paths []string) []Settled {
 		case <-l.done:
 			out[i] = l.got
 		case <-late.C:
-			out[i] = s.unanswered(filepath.Clean(paths[i]))
+			// Both may be ready, after a wait for another path.
+			select {
+			case <-l.done:
+				out[i] = l.got
+			default:
+				out[i] = s.unanswered(filepath.Clean(paths[i]))
+			}
 		}
 		late.Stop()
 	}
