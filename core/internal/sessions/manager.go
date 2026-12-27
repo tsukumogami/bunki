@@ -210,7 +210,7 @@ func (m *manager) load(ctx context.Context) error {
 			if !r.begun {
 				// bunki was killed as it wrote the first line, so niwa was
 				// never asked for this session.
-				_ = m.Dir.Remove(logPath(id))
+				m.dropLog(id)
 				continue
 			}
 			s.history, requests[id] = r.history, r.requests
@@ -277,13 +277,21 @@ func (m *manager) load(ctx context.Context) error {
 	// with a line skipped may have lost the one that says there was.
 	for id, s := range m.sessions {
 		if listed && s.removed && s.history.last == eventPrepared && !skipped[id] {
-			_ = m.Dir.Remove(logPath(id))
+			m.dropLog(id)
 			delete(m.sessions, id)
 			continue
 		}
 		m.own(s, requests[id])
 	}
 	return nil
+}
+
+// dropLog deletes the log of a session that was never made, at open, and says so
+// in bunki-core's own log. One it can't delete is found again at the next open.
+func (m *manager) dropLog(id hostlib.SessionID) {
+	if m.Dir.Remove(logPath(id)) == nil {
+		fmt.Fprintf(m.Log, "bunki-core: session %s: its log is deleted, since bunki ended before the session was made\n", id)
+	}
 }
 
 // own tells the holder of requests that the session is one of the manager's,

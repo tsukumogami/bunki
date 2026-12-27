@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
+	"io"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -209,11 +211,12 @@ func (h *history) apply(e entry) bool {
 type replayed struct {
 	history  history
 	requests []permreq.Line // those that have ended, oldest first
-	// begun is whether the log has a whole line. One without was cut short as
-	// its first was written.
+	// begun is whether the log holds more than the start of its first line. One
+	// that doesn't was cut short as that line was written.
 	begun bool
 	// skipped is how many lines couldn't be read: too long, not JSON, or of no
-	// kind bunki writes. A last line cut short isn't one.
+	// kind bunki writes. A last line cut short isn't one, unless it's the only
+	// one and can't be the start of a first line.
 	skipped int
 }
 
@@ -229,15 +232,22 @@ func (r *replayed) skip() {
 // (prepared, starting, sending), so the ones before it allow for whatever had
 // happened by then. The next line written ends it, and from then on it counts as
 // any other that can't be read.
+//
+// An only line with no newline is a crash's cut when it can be the start of a
+// first line. A whole first line that lacks just its newline counts as written,
+// since niwa may have been asked for the session. Anything else is a log that
+// lost its line breaks, and is damaged.
 func (r *replayed) add(line []byte) {
 	whole := bytes.HasSuffix(line, []byte("\n"))
-	r.begun = r.begun || whole
 	var e entry
 	known := json.Unmarshal(line, &e) == nil
 	if known && e.Event != eventRequest {
 		known = r.history.apply(e)
 	}
-	if !known && whole {
+	switch {
+	case whole && known, known && e.Event == eventPrepared:
+		r.begun = true
+	case whole, !r.begun && !startsFirstLine(line):
 		r.skip()
 	}
 	if !known || e.Event != eventRequest {
@@ -249,6 +259,26 @@ func (r *replayed) add(line []byte) {
 		r.requests = slices.Delete(r.requests, 0, maxRequests)
 	}
 	r.requests = append(r.requests, permreq.Line{ID: e.Request, Tool: e.Tool, Outcome: e.Outcome, Reason: e.Reason, At: e.Time})
+}
+
+// startsFirstLine reports whether line can be the start of a log's first line,
+// cut short: an unfinished object whose event, as far as it goes, is prepared.
+// Lines that run together give a finished object with more after it, or hold a
+// second event. A quote in the first message is escaped, so none of its text
+// reads as a field.
+func startsFirstLine(line []byte) bool {
+	var object json.RawMessage
+	if err := json.NewDecoder(bytes.NewReader(line)).Decode(&object); !errors.Is(err, io.ErrUnexpectedEOF) {
+		return false
+	}
+	// agree reports whether the shorter of the two starts the longer.
+	agree := func(a []byte, b string) bool {
+		n := min(len(a), len(b))
+		return string(a[:n]) == b[:n]
+	}
+	field := []byte(`"event":`)
+	before, event, _ := bytes.Cut(line, field)
+	return agree(before, `{"time":`) && agree(event, `"`+eventPrepared+`"`) && !bytes.Contains(event, field)
 }
 
 // readLog reads what it can of a session's log back, in the memory of its

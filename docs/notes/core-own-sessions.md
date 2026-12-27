@@ -124,9 +124,21 @@ mostly a `starting`, or a `stopped` that left no process, which settles the log.
 Since the cut line can no longer be told from other damage, a first message that
 hadn't gone reads unsure from then on, and a session whose process wasn't known to
 be gone at that first open reads damaged. Where niwa lists no holds, that one can
-be ended but not resumed. A log under 1 MiB with no newline at all is deleted at
-open, whatever it holds, since niwa is asked for a session only once its first
-line is written whole.
+be ended but not resumed.
+
+A log with no newline at all is one of two things. When what it holds can be the
+start of a first line cut short, an unfinished object whose event, as far as it
+goes, is `prepared` (`startsFirstLine`), or when it's empty, an open deletes it:
+niwa is asked for a session only once that line is written whole. Any other has
+lost its line breaks: it's kept, counted as one skipped line, and its session is a
+damaged one. A whole `prepared` line that lacks only its newline is read as any
+other, since niwa may have been asked by then, and the next line written starts on
+a line of its own.
+
+Each time an open deletes a log, bunki-core's own log says so with the session's
+name and none of the log's text (`dropLog`). That covers an empty log, a first
+line cut short, and, where niwa lists holds and has none for it, a log that stops
+at `prepared`.
 
 ## How long an open takes
 
