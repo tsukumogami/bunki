@@ -12,9 +12,9 @@
 // Run also clears the settings the shell had for koto, niwa and AWS, every
 // KOTO_*, NIWA_* and AWS_* variable, and the two markers that have niwarun's
 // test binary play another part, BUNKI_PARENT_DEATH_NIWA and
-// BUNKI_LATE_KILL_NIWA. Every other variable stays, GITHUB_ACTIONS and
-// BUNKI_TEST_SUDO among them: without those, appdata's sudo test would be
-// skipped in CI unnoticed.
+// BUNKI_LATE_KILL_NIWA. It clears no other variable. GITHUB_ACTIONS and
+// BUNKI_TEST_SUDO have to stay: they decide whether appdata's test may use
+// sudo, and without the first CI would skip that part unnoticed.
 //
 // What it can't see is listed in docs/notes/core-tests.md.
 package offreal

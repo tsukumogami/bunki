@@ -23,12 +23,11 @@ test, and whatever it starts, sees none of it:
   `TestParentDeath` and `TestEndingNiwaLate` in `core/internal/niwarun` have
   their own test binary, started again, play another part.
 
-A test that needs one of these sets it itself. Every other variable is left as it
-was:
+A test that needs one of these sets it itself. No other variable is cleared:
 
 - `GITHUB_ACTIONS` and `BUNKI_TEST_SUDO` have to stay. They decide whether the
-  `sudo` test below may run, and without them it would be skipped in CI with
-  nobody seeing it.
+  test below may use `sudo`, and without `GITHUB_ACTIONS` CI would skip that part
+  with nobody seeing it.
 - `BUNKI_CORE_AS_WRITER` and `BUNKI_CORE_AS_CORE` are read in the `TestMain` of
   `core/cmd/bunki-core` before `offreal.Run`, so clearing them there would change
   nothing.
