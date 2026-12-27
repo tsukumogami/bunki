@@ -87,7 +87,8 @@ raises one; bunki must start tasks so that a call the person's rules don't
 allow raises a request whatever the default, while calls the rules allow
 still run (R19), and keep that through every message and restart. Third, a
 way to tell a permission request from a toolkit question and from other
-dialogs, so a question gets a hand-off notice and never a card (R13, R14),
+dialogs, so a question gets a hand-off notice and never a card (R13, R14;
+since bunki#234 a question the page can answer has a question card instead),
 and a request bunki isn't holding, raised while it was closed or by a task
 it didn't start, gets one too (R15, R16).
 

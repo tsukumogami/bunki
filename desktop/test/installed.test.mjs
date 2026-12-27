@@ -2102,9 +2102,11 @@ test("the process checks leave out a bunki-core hook and still see any other bun
 
 // The page's look, in the window itself: the design's colours in light and
 // in dark, following the system's setting with no control of its own; the
-// three typefaces, loaded from bunki-core and drawn, the wordmark's two
-// characters included; the type scale's sizes; and no request to any other
-// origin while the home view, the new-session form and a conversation show.
+// system's own typeface for the interface and the two the page brings, loaded
+// from bunki-core and drawn, the wordmark's two characters included; the
+// type scale's sizes; a button's fill under the pointer and pressed; and no
+// request to any other origin while the home view, the new-session form and a
+// conversation show.
 // The app runs with every host name mapped to nothing, so a fetch of a font
 // from anywhere else would fail and be recorded.
 test("the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything", async (t) => {
@@ -2163,13 +2165,10 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   const machine = win.locator(".conversation time, .conversation .burst").first();
   await machine.waitFor({ state: "attached", timeout: 5_000 });
 
-  // Typefaces: each of the seven faces loads and is ready, the page declares
-  // none from a data: address, and the faces that draw an interface word and
-  // a machine value are the page's own.
+  // Typefaces: each of the four faces loads and is ready, the page declares
+  // none from a data: address, an interface word is in the system's face and a
+  // machine value in the page's own.
   const faces = [
-    ["Zen Kaku Gothic New", 400],
-    ["Zen Kaku Gothic New", 500],
-    ["Zen Kaku Gothic New", 700],
     ["M PLUS 1 Code", 400],
     ["M PLUS 1 Code", 500],
     ["Shippori Mincho B1", 600],
@@ -2187,7 +2186,6 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
             family: rule.style.getPropertyValue("font-family").replace(/["']/g, ""),
             weight: rule.style.getPropertyValue("font-weight"),
             src: rule.style.getPropertyValue("src"),
-            range: rule.style.getPropertyValue("unicode-range"),
           });
         }
       }
@@ -2202,37 +2200,28 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
     };
   }, faces);
   assert.deepEqual(fonts.checked, fonts.specs, "document.fonts.check isn't true for every face");
-  // A face of the interface family limited to the four characters it draws
-  // with no width loads only when the page shows one of them, from a code
-  // file, so the loaded list is read as a set.
-  assert.deepEqual([...new Set(fonts.loaded)].sort(), faces.map(([family, weight]) => `${family} ${weight}`).sort(), "the faces the page has loaded");
-  const borrowed = fonts.declared.filter((face) => face.range !== "");
-  assert.equal(fonts.declared.length - borrowed.length, 7, "the page doesn't declare seven faces");
-  assert.deepEqual(
-    borrowed.map((face) => `${face.family} ${face.weight} ${face.range}`).sort(),
-    ["400", "500", "700"].map((weight) => `Zen Kaku Gothic New ${weight} U+60, U+A8, U+B4, U+B8`),
-    "the interface family doesn't borrow a face for the backtick and the three accents at each weight",
-  );
-  for (const face of borrowed) {
-    assert.match(face.src, /m-plus-1-code-/, "a borrowed face isn't loaded from a code file");
-  }
+  assert.deepEqual(fonts.loaded.sort(), faces.map(([family, weight]) => `${family} ${weight}`).sort(), "the faces the page has loaded");
+  assert.equal(fonts.declared.length, 4, "the page doesn't declare four faces");
   for (const { src } of fonts.declared) {
     assert.match(src, /^url\("[^"]*\.woff2"\) format\("woff2"\)$/, "a face's source isn't one .woff2 file");
     assert.ok(!src.includes("data:"), "a face is declared from a data: address");
   }
-  assert.match(fonts.ui, /^"?Zen Kaku Gothic New"?,/, "interface text isn't set in Zen Kaku Gothic New");
+  assert.match(fonts.ui, /^system-ui,/, "interface text isn't set in the system's typeface");
   assert.match(fonts.machine, /^"?M PLUS 1 Code"?,/, "a machine value isn't set in M PLUS 1 Code");
 
   // The type scale: body text, a rail row's name, a mark's word, a band
-  // heading and the selected session's title, as the window computes them.
+  // heading, conversation text and the selected session's name, as the window
+  // computes them. The word is the conversation header's: a rail row's is
+  // hidden from sight.
   const sizes = await win.evaluate(() =>
     Object.fromEntries(
       [
         ["body", "body"],
         ["row", ".task-list button.task .task-name"],
-        ["word", ".task-list button.task .mark-word"],
+        ["word", ".conversation header .mark:not(.compact) .mark-word"],
         ["band", ".band .band-heading"],
-        ["title", ".conversation h2"],
+        ["talk", ".conversation ol.items .text"],
+        ["name", ".conversation h2"],
       ].map(([name, selector]) => {
         const el = document.querySelector(selector);
         const style = el === null ? null : getComputedStyle(el);
@@ -2242,7 +2231,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   );
   assert.deepEqual(
     sizes,
-    { body: "14px on 22px", row: "13.5px on 20px", word: "12.5px on 16px", band: "12px on 16px", title: "22px on 30px" },
+    { body: "14px on 20px", row: "14px on 20px", word: "13px on 18px", band: "13px on 18px", talk: "15px on 24px", name: "17px on 24px" },
     "the type sizes and line heights",
   );
 
@@ -2270,6 +2259,27 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   }
   await win.emulateMedia({ colorScheme: "light" });
 
+  // A button answers the pointer and a press with its fill, and keeps its
+  // place and size. The pointer leaves before it's let go, so nothing opens.
+  const start = win.locator(".tasks button.rail-new");
+  const look = () =>
+    start.evaluate((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return { fill: getComputedStyle(el).backgroundColor, box: [x, y, width, height] };
+    });
+  await win.mouse.move(0, 0);
+  const atRest = await look();
+  await start.hover();
+  const under = await look();
+  await win.mouse.down();
+  const pressed = await look();
+  await win.mouse.move(0, 0);
+  await win.mouse.up();
+  assert.notEqual(atRest.fill, rgb("#2F4174"), "New session has the pointer's fill with no pointer on it");
+  assert.deepEqual([under.fill, pressed.fill], [rgb("#2F4174"), rgb("#1E305C")], "New session's fill under the pointer, then pressed");
+  assert.deepEqual([under.box, pressed.box], [atRest.box, atRest.box], "New session moved or resized under the pointer");
+  assert.deepEqual(await look(), atRest, "New session doesn't go back once the pointer leaves");
+
   // What the window really drew each with, from Chromium itself. The
   // wordmark's two characters and its letters are all the display face.
   const cdp = await win.context().newCDPSession(win);
@@ -2277,7 +2287,6 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   await cdp.send("CSS.enable");
   const { root } = await cdp.send("DOM.getDocument");
   for (const [selector, family] of [
-    [".task-list .task-name", "Zen Kaku Gothic New"],
     [".conversation time, .conversation .burst", "M PLUS 1 Code"],
     [".topbar button.wordmark", "Shippori Mincho B1"],
   ]) {
@@ -2289,6 +2298,10 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
       `${selector} isn't drawn in the page's ${family} alone`,
     );
   }
+  // An interface word is drawn by a face of the machine's, whichever it has.
+  const { nodeId: word } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: ".task-list .task-name" });
+  const wordFonts = (await cdp.send("CSS.getPlatformFontsForNode", { nodeId: word })).fonts;
+  assert.ok(wordFonts.length > 0 && wordFonts.every((f) => !f.isCustomFont), "a session's name is drawn in a face the page brings");
   await cdp.detach();
 
   // Requests: every one the window has made since it loaded, and every one
@@ -2296,7 +2309,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   await sleep(1_500);
   const loadedFrom = await win.evaluate(() => [location.href, ...performance.getEntriesByType("resource").map((e) => e.name)]);
   const fontFiles = loadedFrom.filter((url) => new URL(url).pathname.endsWith(".woff2"));
-  assert.equal(fontFiles.length, 7, `the window loaded ${fontFiles.length} font files, not 7`);
+  assert.equal(fontFiles.length, 4, `the window loaded ${fontFiles.length} font files, not 4`);
   for (const url of [...loadedFrom, ...asked]) {
     assert.equal(new URL(url).origin, origin, `the window asked ${url.slice(0, 80)} for something, which isn't bunki-core`);
   }

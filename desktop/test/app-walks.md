@@ -707,11 +707,12 @@ niwa and links a niwa issue instead of a bunki one.
   `document.fonts` and the resources the page loaded, and the computed
   `font-family` of the wordmark, the body, a heading and code text. Remove
   the rules and check the outside request works.
-- **Readings:** the loaded faces beside the design's families (Shippori
-  Mincho B1, Zen Kaku Gothic New, M PLUS 1 Code); any resource from outside
+- **Readings:** the loaded faces beside the families the page brings (Shippori
+  Mincho B1, M PLUS 1 Code); any resource from outside
   bunki's own origin; each element's family.
-- **Expect:** every face loaded, nothing from outside the origin, each
-  element's family a loaded face.
+- **Expect:** every face loaded, nothing from outside the origin, the
+  wordmark's and code text's family a loaded face, and the body's and the
+  heading's the system's own.
 - **Result line:** `- J7g, Ubuntu: <value>. <the cut and its check>; <faces>; <families>; <restored>.`
 
 ### J7h: The tree's top-level order
