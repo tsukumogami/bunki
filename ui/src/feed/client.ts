@@ -15,8 +15,8 @@ const SPEAK_MS = 5_000;
 // NAMES are the shared worker's names, in the order every window looks for one
 // that answers. The same address under another name is another worker, so
 // windows get past one that hangs and still meet. Each may keep a feed open,
-// and a browser gives bunki-core six connections: with three names, three are
-// always left for what people do.
+// and a browser gives bunki-core six connections: with three names, feeds leave
+// three for every other request.
 export const NAMES = ["bunki feed", "bunki feed 2", "bunki feed 3"] as const;
 
 // Link carries what the window says to the hub.

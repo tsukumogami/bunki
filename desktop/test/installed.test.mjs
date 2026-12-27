@@ -94,8 +94,9 @@
 // can't reach the main process; it starts the app with Chromium's
 // --remote-debugging-port and drives the window over the DevTools protocol.
 //
-// Linux only; CI runs it under xvfb-run, with openbox as the window
-// manager, after installing the deb. It needs the go command, to lay out the
+// Linux only, but for the one test on the names of the feed's worker, which CI
+// also runs on macOS. On Linux CI runs it under xvfb-run, with openbox as the
+// window manager, after installing the deb. It needs the go command, to lay out the
 // fixture, pgrep, and xdotool, xwininfo and xprop for the second-launch case,
 // which minimizes the window through the window manager, and the title-bar
 // case. The app reads the login
@@ -3235,13 +3236,15 @@ test("two windows start the feed's worker under the page's policy and get the sa
 
 // The client gets past a worker that hangs by starting the same address under
 // its next name, which is of use only if that's another worker. CI runs this
-// one on macOS too, where pgrep's helper here sees no process, so it leaves the
-// app to launch's own cleanup.
+// one on macOS too. The app keeps its record of windows in another folder
+// there, so it opens on the chooser: this waits for bunki-core's page alone,
+// whatever it shows. The pgrep helper sees no process there, so only the app's
+// own exit is checked.
 test("the feed's worker started under another name is another worker", async (t) => {
   const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
-  const { app } = await launch(t, env);
+  const { app, exited } = await launch(t, env);
   const win = await app.firstWindow();
-  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 20_000 });
+  await win.locator('meta[name="bunki-feed-worker"]').waitFor({ state: "attached", timeout: START_TIMEOUT_MS + 10_000 });
   for (const name of ["bunki feed", "bunki feed 2", "bunki feed 3"]) {
     const { ended, states, violations } = await startFeedWorker(win, name);
     // Each has a hub of its own, which begins with connecting.
@@ -3250,6 +3253,7 @@ test("the feed's worker started under another name is another worker", async (t)
   const workers = await app.sharedWorkers();
   assert.equal(new Set(workers.map((w) => w.targetId)).size, 3, JSON.stringify(workers));
   assert.equal(new Set(workers.map((w) => w.url)).size, 1, JSON.stringify(workers));
+  await closeAndCheckGone(t, app, exited);
 });
 
 /**

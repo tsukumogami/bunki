@@ -490,6 +490,38 @@ test("a worker that was only stuck takes its windows back, each once", async (t)
   assert.deepEqual(windows.map(texts), ["i1 i2 i3", "i1 i2 i3"]);
 });
 
+test("a window that comes back to a worker every window had left keeps what it shows until the feed is back", async (t) => {
+  const { clock, core, runs, open } = browser(t);
+  const window = open();
+  await clock.pass(6_000);
+  const [first] = runs;
+  assert.ok(first);
+  first.stuck = true;
+  await clock.pass(25_000);
+  assert.equal(runs.length, 2);
+  // It hears the goodbye, and its feed is told that nothing is shown.
+  first.free();
+  await clock.pass(6_000);
+  assert.deepEqual(core.interests.at(-1)?.windows, []);
+  const lines = window.lines.length;
+  const shows = texts(window);
+  assert.notEqual(shows, "");
+
+  runs[1]?.end();
+  core.down = true;
+  await clock.pass(14_000);
+  assert.equal(runs.length, 2, "it didn't come back to the first");
+  assert.equal(window.lines.length, lines, "it was given a line with no feed to have it from");
+  assert.equal(texts(window), shows);
+
+  core.down = false;
+  await clock.pass(12_000);
+  assert.equal(window.lines[lines]?.whole, true);
+  assert.equal(texts(window), shows);
+  assert.equal(window.said.at(-1), "connected");
+  assert.equal(core.open, 1);
+});
+
 test("a window that sleeps while it changes hubs has its time to say lost start over", async (t) => {
   const { clock, core, runs, open } = browser(t);
   const window = open();

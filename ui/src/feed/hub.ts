@@ -69,8 +69,8 @@ const TELL_AGAIN_MS = 1_000;
 const TICK_MS = 1_000;
 const JUMP_MS = 5_000;
 
-// keepTime runs act whenever the next of times is due, for good. When the timer was late or the clock went back it runs jumped in
-// act's place.
+// keepTime runs act whenever the next of times is due, for good. When the
+// timer was late or the clock went back it runs jumped in act's place.
 export function keepTime(
   clock: Clock,
   times: () => (number | undefined)[],
@@ -183,6 +183,9 @@ export class Hub {
     }
     if (message.kind === "hello") {
       window.sent = undefined;
+      if (this.windows.size === 0) {
+        this.afresh();
+      }
       this.hand(message.credential);
     }
     if (message.kind !== "here") {
@@ -203,6 +206,20 @@ export class Hub {
     }
     this.start();
     this.tell();
+  }
+
+  // afresh has the hub start over for a window that finds it empty. The feed
+  // was told that nothing is shown, so what's held has lost most entries: a
+  // window that comes back from another hub would lose what it shows. It gets
+  // its first line from a feed opened for it.
+  private afresh(): void {
+    this.end();
+    this.entries = undefined;
+    this.retryAt = undefined;
+    this.lostAt = undefined;
+    if (this.state !== "refused") {
+      this.become("connecting");
+    }
   }
 
   // hand takes a window's credential. The one in use stays until it's refused.

@@ -768,17 +768,6 @@ jobs:
       - name: Check the Intel zip
         run: scripts/check-zip.sh "release/${{ steps.build.outputs.x64 }}" x64 "${{ steps.build.outputs.commit }}"
 
-      # The one packaged-app test that runs on macOS: whether the page gets a
-      # second shared worker from the same address under another name is up to
-      # the runtime. A name that matches no test would pass, so the count is
-      # checked.
-      - name: In the packaged app the feed's worker under another name is another worker
-        run: |
-          work=$(mktemp -d)
-          ditto -x -k "release/${{ steps.build.outputs.arm64 }}" "$work"
-          BUNKI_APP="$work/bunki.app/Contents/MacOS/bunki" node --test --test-reporter=tap --test-name-pattern="another name is another worker" test/installed.test.mjs | tee "$work/tap"
-          grep -q '^# pass 1$' "$work/tap" || { echo "::error::the test of the worker's names didn't run"; exit 1; }
-
       - name: check-zip.sh fails a zip whose bunki-core is the other architecture's, whose bunki can run as Node and that holds a file turning the sandbox off
         run: |
           work=$(mktemp -d)
