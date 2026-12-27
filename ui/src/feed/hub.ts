@@ -44,9 +44,9 @@ export const realClock: Clock = {
 const ASK_MS = 5_000;
 const GONE_MS = 30_000;
 
-// SILENCE_MS without a line means the connection is broken; a beat comes every
-// 5 seconds. A feed asked for has OPEN_MS to say its first word, and as long
-// again after each until its first commit.
+// SILENCE_MS in which nothing at all arrives means the connection is broken; a
+// beat comes every 5 seconds. Part of a line counts, since a long one can take
+// its time. A feed asked for has OPEN_MS to say its first word.
 export const SILENCE_MS = 12_000;
 const OPEN_MS = 5_000;
 
@@ -69,20 +69,16 @@ const TELL_AGAIN_MS = 1_000;
 const TICK_MS = 1_000;
 const JUMP_MS = 5_000;
 
-// keepTime runs act whenever the next of times is due, until times gives none
-// at all. When the timer was late or the clock went back it runs jumped in
+// keepTime runs act whenever the next of times is due, for good. When the timer was late or the clock went back it runs jumped in
 // act's place.
 export function keepTime(
   clock: Clock,
-  times: () => (number | undefined)[] | undefined,
+  times: () => (number | undefined)[],
   act: (now: number) => void,
   jumped: (now: number, back: boolean) => void,
 ): void {
   const from = clock.now();
-  const next = times()?.filter((time) => time !== undefined);
-  if (next === undefined) {
-    return;
-  }
+  const next = times().filter((time) => time !== undefined);
   const due = Math.max(from, Math.min(from + TICK_MS, ...next));
   clock.after(due - from, () => {
     const now = clock.now();
@@ -117,7 +113,9 @@ interface Feed {
   // id comes with the hello. whole is set by the first commit.
   id: string | undefined;
   whole: boolean;
-  // heard is when it was asked for or last sent a line.
+  // spoke is set by the first data that arrives, and heard is when some last
+  // did, or when the feed was asked for.
+  spoke: boolean;
   heard: number;
   // told is the interest it last took, telling is set while one is on its
   // way, and tellAt is when one that failed may be sent again.
@@ -154,7 +152,6 @@ export class Hub {
   private retryAt: number | undefined;
   private lostAt: number | undefined;
   private askAt: number | undefined;
-  private stopped = false;
 
   constructor(fetchFn: Fetch, clock: Clock = realClock) {
     this.fetchFn = fetchFn;
@@ -166,14 +163,6 @@ export class Hub {
   join(send: (message: FromHub) => void): (message: ToHub) => void {
     const window: Window = { send, shown: undefined, answered: 0, asked: false, silent: false, sent: undefined };
     return (message) => this.said(window, message);
-  }
-
-  // stop ends the hub for good: it opens no feed and tells no window anything
-  // from then on.
-  stop(): void {
-    this.stopped = true;
-    this.windows.clear();
-    this.end();
   }
 
   // failed tells every window's console what went wrong.
@@ -242,10 +231,6 @@ export class Hub {
 
   // open asks for a feed with the latest credential that wasn't refused.
   private open(): void {
-    // The timer runs once more after a stop.
-    if (this.stopped) {
-      return;
-    }
     this.retryAt = undefined;
     const credential = [...this.credentials].at(-1);
     if (credential === undefined) {
@@ -265,6 +250,7 @@ export class Hub {
       controller: new AbortController(),
       id: undefined,
       whole: false,
+      spoke: false,
       heard: now,
       told: interest.name,
       telling: false,
@@ -277,7 +263,11 @@ export class Hub {
   // read takes in a feed's lines until it ends. One that's no longer the
   // hub's feed is left alone.
   private async read(feed: Feed, windows: readonly ShownWindow[]): Promise<void> {
-    const opened = await openFeed(this.fetchFn, feed.credential, windows, feed.controller.signal);
+    const arrived = (): void => {
+      feed.spoke = true;
+      feed.heard = this.clock.now();
+    };
+    const opened = await openFeed(this.fetchFn, feed.credential, windows, feed.controller.signal, arrived);
     if (this.feed !== feed) {
       return;
     }
@@ -311,7 +301,6 @@ export class Hub {
   // take takes in a line. It's false when the line can't be, and then nothing
   // has changed and the feed has to be opened again.
   private take(feed: Feed, line: Line): boolean {
-    feed.heard = this.clock.now();
     if (line.kind === "hello") {
       feed.id = line.feed;
       this.tell();
@@ -511,10 +500,7 @@ export class Hub {
   }
 
   // times are when something may be due.
-  private times(): (number | undefined)[] | undefined {
-    if (this.stopped) {
-      return undefined;
-    }
+  private times(): (number | undefined)[] {
     const times = [this.retryAt, this.lostAt, this.askAt, this.feed && silentAt(this.feed)];
     for (const window of this.windows) {
       times.push(window.answered + GONE_MS);
@@ -581,7 +567,7 @@ function silence(window: Window, now: number): number {
 
 // silentAt is when a feed that says nothing more counts as broken.
 function silentAt(feed: Feed): number {
-  return feed.heard + (feed.whole ? SILENCE_MS : OPEN_MS);
+  return feed.heard + (feed.spoke ? SILENCE_MS : OPEN_MS);
 }
 
 // FedTail is a conversation's tail as the feed sent it, and the value it adds

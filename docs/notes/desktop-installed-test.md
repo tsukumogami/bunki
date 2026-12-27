@@ -46,7 +46,10 @@ the wordmark drawn in Shippori Mincho B1 alone), then the windows (the
 first start on the chooser and the next on the picked workspace, two windows
 on two workspaces each listing their own sessions and both reopened after a
 quit, a second window opened only for bunki-core's exact origin and with the
-same locks while every other `window.open` opens nothing, a workspace niwa no
+same locks while every other `window.open` opens nothing, the worker that reads
+the feed shared by two windows under the page's policy, a separate one under
+each of its three names (the one test `desktop-macos` runs too), and both
+windows in one new worker after theirs ends, a workspace niwa no
 longer lists opening on the chooser with its sentence and the record kept
 until a pick, and, driven through the X server, no decorations and no frame,
 a top-bar control taking its click without moving the window, a drag moving

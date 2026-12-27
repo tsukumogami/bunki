@@ -9,108 +9,87 @@ import type { Shown } from "./requests";
 // The hub asks every 5 seconds, so SILENCE_MS without a word from it means that
 // its worker is gone, as the same silence means for the feed. No event a
 // window can count on says so: a worker's error event is about its script. A
-// worker started in its place has SPEAK_MS to answer the hello.
+// worker the window has just gone to has SPEAK_MS to answer the hello.
 const SPEAK_MS = 5_000;
+
+// NAMES are the shared worker's names, in the order every window looks for one
+// that answers. The same address under another name is another worker, so
+// windows get past one that hangs and still meet. Each may keep a feed open,
+// and a browser gives bunki-core six connections: with three names, three are
+// always left for what people do.
+export const NAMES = ["bunki feed", "bunki feed 2", "bunki feed 3"] as const;
 
 // Link carries what the window says to the hub.
 export interface Link {
   send(message: ToHub): void;
-  // again is for a worker that has gone quiet: it connects to another hub. A
-  // window that runs its own already keeps that.
-  again(): void;
+  // again is for a hub that has gone quiet: it connects to the next one, which
+  // knows nothing of the window yet. It's false when there's no other.
+  again(): boolean;
 }
 
-// Connect makes a window's link. What the hub says goes to receive. swapped is
-// called when the link goes to another hub from then on, which knows nothing
-// of the window yet.
-export type Connect = (receive: (message: FromHub) => void, swapped: () => void) => Link;
+// Connect makes a window's link. What the hub says goes to receive.
+export type Connect = (receive: (message: FromHub) => void) => Link;
 
 // WORKER_META is the name under which the page's HTML carries the worker's
 // address; scripts/build.mjs writes it.
 export const WORKER_META = "bunki-feed-worker";
 
-// openLink connects to the shared worker all windows use. When that one goes
-// quiet it starts the worker again, by the same address and name, so that the
-// windows that notice meet in one. In a browser without shared workers, when
-// the worker doesn't load, or while the one started again says nothing either,
-// the window runs a hub of its own.
-export function openLink(fetchFn: Fetch, address: string | null, clock: Clock = realClock): Connect {
-  return (receive, swapped) => {
-    let send: (message: ToHub) => void;
-    // leave ends the window's part in the worker; undefined without one. own
-    // is the window's own hub while it runs one, and unheard is set while a
-    // worker started again hasn't spoken.
-    let leave: (() => void) | undefined;
-    let own: Hub | undefined;
-    let unheard = false;
+// openLink connects to the shared worker all windows use. Only a browser
+// without shared workers has the window run a hub of its own: a few windows
+// that did so beside the workers would take every connection.
+export function openLink(fetchFn: Fetch, address: string, clock: Clock = realClock): Connect {
+  return (receive) => (typeof SharedWorker === "undefined" ? alone(new Hub(fetchFn, clock), receive) : shared(address, receive));
+}
 
-    // A hub in the page is told and answers later, as over a port, so that
-    // neither side is called in the middle of what it's doing.
-    const alone = (): void => {
-      own = new Hub(fetchFn, clock);
-      const said = own.join((message) => queueMicrotask(() => receive(message)));
-      send = (message) => queueMicrotask(() => said(message));
-    };
-    const share = (at: string): void => {
-      const worker = new SharedWorker(at, { type: "module", name: "bunki feed" });
-      const { port } = worker;
-      const post = (message: ToHub): void => port.postMessage(message);
-      send = post;
-      port.onmessage = (event: MessageEvent<FromHub>) => {
-        unheard = false;
-        // The worker was only slow. Other windows may be in it, so this one's
-        // hub and its feed have no more use.
-        if (own !== undefined) {
-          own.stop();
-          own = undefined;
-          send = post;
-          swapped();
-        }
-        receive(event.data);
-      };
-      leave = () => {
-        port.onmessage = null;
-        worker.onerror = null;
-        leave = undefined;
-        // It may only have been stuck, and mustn't go on counting the window.
-        post({ kind: "bye" });
-      };
-      worker.onerror = () => {
-        leave?.();
-        if (own === undefined) {
-          alone();
-          swapped();
-        }
-      };
-    };
-
-    if (address === null || typeof SharedWorker === "undefined") {
-      alone();
-    } else {
-      share(address);
-    }
-    return {
-      send: (message) => send(message),
-      again: () => {
-        if (address === null || leave === undefined || own !== undefined) {
-          return;
-        }
-        if (unheard) {
-          alone();
-        } else {
-          unheard = true;
-          leave();
-          share(address);
-        }
-        swapped();
-      },
-    };
+// alone links the window to a hub in the page. Each side is told later, as over
+// a port, so that neither is called in the middle of what it's doing.
+function alone(hub: Hub, receive: (message: FromHub) => void): Link {
+  const said = hub.join((message) => queueMicrotask(() => receive(message)));
+  return {
+    send: (message) => queueMicrotask(() => said(message)),
+    again: () => false,
   };
 }
 
-// workerAddress is the worker's address as the page's HTML carries it.
-export function workerAddress(page: Document): string | null {
-  return page.querySelector(`meta[name="${WORKER_META}"]`)?.getAttribute("content") ?? null;
+// shared links the window to the worker of the first name. again goes back to
+// that one from a worker that had spoken, and on to the next name from one that
+// hadn't. A script that didn't load is such a silence too: going on at once
+// would have the windows race through the names while no load works.
+function shared(address: string, receive: (message: FromHub) => void): Link {
+  let at = 0;
+  let spoke = false;
+  const start = (): MessagePort => {
+    const { port } = new SharedWorker(address, { type: "module", name: NAMES[at] });
+    port.onmessage = (event: MessageEvent<FromHub>) => {
+      spoke = true;
+      receive(event.data);
+    };
+    return port;
+  };
+  let port = start();
+  return {
+    send: (message) => port.postMessage(message),
+    again: () => {
+      // The worker may only have been slow. It mustn't go on counting the
+      // window, and the window takes nothing more from it.
+      port.onmessage = null;
+      port.postMessage({ kind: "bye" } satisfies ToHub);
+      at = spoke ? 0 : (at + 1) % NAMES.length;
+      spoke = false;
+      port = start();
+      return true;
+    },
+  };
+}
+
+// workerAddress is the worker's address as the page's HTML carries it. The
+// build writes it into every page.
+export function workerAddress(page: Document): string {
+  const address = page.querySelector(`meta[name="${WORKER_META}"]`)?.getAttribute("content");
+  if (!address) {
+    throw new Error("the page doesn't name the feed's worker");
+  }
+  return address;
 }
 
 export interface ClientOptions {
@@ -141,7 +120,7 @@ export class Client {
   // heard is when the hub last spoke, or when the window came to it, and quiet
   // how long it may say nothing. told is the state the window was last told.
   private heard: number;
-  private quiet = SILENCE_MS;
+  private quiet = SPEAK_MS;
   private told: FeedState | undefined;
   // anew is set while a hub taken in place of another hasn't said how the feed
   // is, and lostAt is when the window is told that it's lost if none has by
@@ -161,7 +140,7 @@ export class Client {
     this.onState = options.onState;
     this.clock = options.clock ?? realClock;
     this.heard = this.clock.now();
-    this.link = options.link((message) => this.receive(message), () => this.swapped());
+    this.link = options.link((message) => this.receive(message));
     options.page.addEventListener("pagehide", () => {
       this.away = true;
       this.link.send({ kind: "bye" });
@@ -194,7 +173,9 @@ export class Client {
       this.tell("lost");
     }
     if (this.heard + this.quiet <= now) {
-      this.link.again();
+      if (this.link.again()) {
+        this.swapped();
+      }
       this.heard = now;
     }
   }
@@ -210,15 +191,12 @@ export class Client {
 
   // swapped brings the window to the hub its link has gone over to. What it
   // shows stays, and so does the state it was told, for as long as a broken
-  // feed's would.
+  // feed's would, counted from the last word of the hub that had spoken.
   private swapped(): void {
     this.lostAt ??= this.told === "lost" ? undefined : this.heard + LOST_SILENT_MS;
-    this.heard = this.clock.now();
     this.quiet = SPEAK_MS;
     this.anew = true;
-    if (!this.away) {
-      this.hello();
-    }
+    this.hello();
   }
 
   // state takes in how the hub says the feed is. A hub that has just started

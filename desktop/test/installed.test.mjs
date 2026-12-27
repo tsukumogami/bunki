@@ -66,9 +66,10 @@
 // windows on two workspaces each list their own sessions, a SIGTERM quit
 // reopens both, and only bunki-core's own address opens a window, with the
 // same locks; two windows start the worker that reads bunki-core's feed, get
-// the same one, and the page's policy refuses nothing; when that worker ends,
-// both go over to one new worker by themselves; a workspace niwa no
-// longer lists opens on the chooser with its
+// the same one, and the page's policy refuses nothing; the worker's address
+// under another name is another worker (the one test CI runs on macOS too);
+// when a worker ends, both go over to one new worker by themselves; a
+// workspace niwa no longer lists opens on the chooser with its
 // sentence; and the window has no system title bar, read and driven through
 // the X server: the top bar drags, double-click maximizes, the window
 // controls work, every edge and a corner resize, and the close control quits.
@@ -3162,19 +3163,20 @@ test("two windows on two workspaces each list their own sessions, a quit reopens
 });
 
 /**
- * Starts the feed's worker in a window as the page's client would, says hello
+ * Starts the feed's worker in a window as the page's client would, under the
+ * first of the client's names unless another is given, says hello
  * with a credential bunki-core refuses, and returns what the worker said the
  * feed's state is, up to the refusal, and what the page's policy refused. Only
  * a worker that runs and reaches bunki-core can say that it was refused.
  */
-function startFeedWorker(page) {
-  return page.evaluate(async () => {
+function startFeedWorker(page, name = "bunki feed") {
+  return page.evaluate(async (name) => {
     const violations = [];
     document.addEventListener("securitypolicyviolation", (e) => violations.push(`${e.violatedDirective} ${e.blockedURI}`));
     const address = document.querySelector('meta[name="bunki-feed-worker"]').getAttribute("content");
-    const worker = new SharedWorker(address, { type: "module", name: "bunki feed" });
+    const worker = new SharedWorker(address, { type: "module", name });
     // Kept, so that the page holds the worker as the client would.
-    window.bunkiTestWorker = worker;
+    (window.bunkiTestWorkers ??= []).push(worker);
     const states = [];
     const ended = await new Promise((resolve) => {
       setTimeout(() => resolve("no answer in 10 seconds"), 10_000);
@@ -3190,7 +3192,7 @@ function startFeedWorker(page) {
       worker.port.postMessage({ kind: "hello", credential: "not-the-credential", shown: { workspace: "" } });
     });
     return { ended, states, violations };
-  });
+  }, name);
 }
 
 test("two windows start the feed's worker under the page's policy and get the same one", async (t) => {
@@ -3220,6 +3222,25 @@ test("two windows start the feed's worker under the page's policy and get the sa
   await closeAndCheckGone(t, app, exited);
 });
 
+// The client gets past a worker that hangs by starting the same address under
+// its next name, which is of use only if that's another worker. CI runs this
+// one on macOS too, where pgrep's helper here sees no process, so it leaves the
+// app to launch's own cleanup.
+test("the feed's worker started under another name is another worker", async (t) => {
+  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const { app } = await launch(t, env);
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 20_000 });
+  for (const name of ["bunki feed", "bunki feed 2", "bunki feed 3"]) {
+    const { ended, states, violations } = await startFeedWorker(win, name);
+    // Each has a hub of its own, which begins with connecting.
+    assert.deepEqual({ ended, states, violations }, { ended: "refused", states: ["connecting", "refused"], violations: [] }, name);
+  }
+  const workers = await app.sharedWorkers();
+  assert.equal(new Set(workers.map((w) => w.targetId)).size, 3, JSON.stringify(workers));
+  assert.equal(new Set(workers.map((w) => w.url)).size, 1, JSON.stringify(workers));
+});
+
 /**
  * Runs the page's own feed client in a window, which nothing in the page
  * starts yet, with a credential bunki-core refuses. What the client was told,
@@ -3241,18 +3262,20 @@ async function runFeedClient(page) {
     window.bunkiTestSeen = seen;
     const connect = openLink((path, init) => fetch(path, init), workerAddress(document));
     window.bunkiTestClient = new Client({
-      link: (receive, swapped) =>
-        connect(
-          (message) => {
-            seen.since.push(message.state ?? message.kind);
-            receive(message);
-          },
-          () => {
+      link: (receive) => {
+        const { send, again } = connect((message) => {
+          seen.since.push(message.state ?? message.kind);
+          receive(message);
+        });
+        return {
+          send,
+          again: () => {
             seen.swaps++;
             seen.since = [];
-            swapped();
+            return again();
           },
-        ),
+        };
+      },
       credential: "not-the-credential",
       shown: { workspace: "" },
       onLine: () => {},
@@ -3278,7 +3301,7 @@ test("two windows whose shared worker ends meet in a new one by themselves", asy
   assert.equal(before.length, 1, `the windows' worker: ${JSON.stringify(before)}`);
 
   await app.endSharedWorker(before[0].targetId);
-  // Each goes over once: to the new worker, not on to a hub of its own.
+  // Each goes over once: to the new worker of the first name.
   for (const win of windows) {
     await win.waitForFunction(heardRefused, 1, { timeout: 20_000 });
   }

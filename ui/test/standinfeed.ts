@@ -81,11 +81,13 @@ export interface Asked {
 export class StandInCore {
   credential = "cred";
   // down refuses connections, hangs leaves requests unanswered, quiet stops the
-  // beats, and behind keeps commits from the readers until it's cleared.
+  // beats, behind keeps commits from the readers until it's cleared, and
+  // withheld keeps every one back, so that a test can write its own.
   down = false;
   hangs = false;
   quiet = false;
   behind = false;
+  withheld = false;
   // interestStatus answers every interest with this status when it's set.
   interestStatus: number | undefined;
   // atInterest, when set, holds each interest's answer until it settles.
@@ -230,6 +232,9 @@ export class StandInCore {
 
   // write is Reader.take in reader.go.
   private write(reader: Reader): void {
+    if (this.withheld) {
+      return;
+    }
     const line = { kind: "commit" as const, seq: this.seq, whole: reader.whole, put: {} as Record<string, Entry<Key>>, talks: {} as Record<string, Tail>, drop: [] as Key[] };
     if (reader.whole) {
       reader.sent.clear();
@@ -304,7 +309,7 @@ export class TestWindow {
       link: link ?? ((receive) => {
         this.hears = receive;
         const said = hub.join((message: FromHub) => this.post(message, receive));
-        return { send: (message: ToHub) => this.post(message, said), again: () => {} };
+        return { send: (message: ToHub) => this.post(message, said), again: () => false };
       }),
       credential,
       shown,

@@ -41,9 +41,16 @@ const INTEREST_TIMEOUT_MS = 4000;
 export type Opened = { kind: "feed"; lines: AsyncIterable<Line> } | { kind: "refused" } | { kind: "failed" };
 
 // openFeed asks for a feed of what the windows show. Aborting the signal ends
-// the feed. The lines end when bunki-core ends the answer, and throw when the
+// the feed. arrived is called for whatever arrives on it, a part of a line
+// too. The lines end when bunki-core ends the answer, and throw when the
 // connection breaks or a line can't be read.
-export async function openFeed(fetchFn: Fetch, credential: string, windows: readonly ShownWindow[], signal: AbortSignal): Promise<Opened> {
+export async function openFeed(
+  fetchFn: Fetch,
+  credential: string,
+  windows: readonly ShownWindow[],
+  signal: AbortSignal,
+  arrived: () => void,
+): Promise<Opened> {
   try {
     const resp = await ask(fetchFn, credential, "POST", FEED_PATH, windows, signal);
     if (await credentialRefused(resp)) {
@@ -52,7 +59,7 @@ export async function openFeed(fetchFn: Fetch, credential: string, windows: read
     if (!resp.ok || resp.body === null) {
       return { kind: "failed" };
     }
-    return { kind: "feed", lines: readLines(resp.body) };
+    return { kind: "feed", lines: readLines(resp.body, arrived) };
   } catch {
     return { kind: "failed" };
   }
@@ -116,7 +123,7 @@ async function credentialRefused(resp: Response): Promise<boolean> {
 }
 
 // readLines gives each line of a feed's answer as it ends.
-async function* readLines(body: ReadableStream<Uint8Array>): AsyncGenerator<Line> {
+async function* readLines(body: ReadableStream<Uint8Array>, arrived: () => void): AsyncGenerator<Line> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   // parts are the pieces of a line that hasn't ended yet.
@@ -126,6 +133,7 @@ async function* readLines(body: ReadableStream<Uint8Array>): AsyncGenerator<Line
     if (done) {
       return;
     }
+    arrived();
     const [end = "", ...lines] = decoder.decode(value, { stream: true }).split("\n");
     parts.push(end);
     for (const next of lines) {

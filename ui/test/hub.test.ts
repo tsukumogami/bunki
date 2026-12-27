@@ -238,6 +238,44 @@ test("a feed that goes silent is broken after 12 seconds, and lost 15 after its 
   assert.equal(window.said.at(-1), "connected");
 });
 
+// Each is a feed on which a line of the test's own comes in pieces: the first
+// commit, or one after it.
+for (const which of ["first commit", "later line"]) {
+  const pieces = (): { clock: FakeClock; core: StandInCore; window: TestWindow; parts: string[] } => {
+    const { clock, core, open } = start();
+    core.quiet = true;
+    core.withheld = which === "first commit";
+    const window = open(A, "a1");
+    const line = { kind: "commit", seq: 9, whole: true, put: { "session/a1": session("a1", A) }, talks: { "talk/a1": { head: talk([]), keep: 0, items: [item("long", 0)] } }, drop: [] };
+    const text = `${JSON.stringify(line)}\n`;
+    const size = Math.ceil(text.length / 6);
+    return { clock, core, window, parts: Array.from({ length: 6 }, (_, i) => text.slice(i * size, (i + 1) * size)) };
+  };
+
+  test(`a ${which} that comes slowly keeps the feed, however long it takes`, async () => {
+    const { clock, core, window, parts } = pieces();
+    await settle();
+    for (const part of parts) {
+      await clock.pass(11_000);
+      core.sayText(part);
+    }
+    await settle();
+    assert.equal(core.opens.length, 1);
+    assert.deepEqual(window.store.get("talk/a1")?.items.map((i) => i.text), ["long"]);
+    assert.equal(window.said.at(-1), "connected");
+  });
+
+  test(`a ${which} that stops halfway is a break after 12 seconds`, async () => {
+    const { clock, core, parts } = pieces();
+    await clock.pass(4_000);
+    core.sayText(parts.slice(0, 3).join(""));
+    await clock.pass(11_900);
+    assert.equal(core.opens.length, 1);
+    await clock.pass(200);
+    assert.equal(core.opens.length, 2);
+  });
+}
+
 test("a feed that breaks as soon as it opens isn't asked for without pause", async () => {
   const { clock, core, open } = start();
   open(A);
