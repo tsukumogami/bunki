@@ -1,10 +1,15 @@
 package watch
 
 import (
+	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/kotorun"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
 
 // Four sessions whose logs move every second and a koto that takes its whole 3
@@ -146,6 +151,115 @@ func TestOrderOfReads(t *testing.T) {
 			return c.Loop.koto.out == 0
 		})
 		c.Loop.mu.Lock()
+	}
+}
+
+// A file koto writes while a session's first read runs, before the Loop has ever
+// looked at that file, has the session read once more. One that's older hasn't.
+func TestFirstLookAtAFile(t *testing.T) {
+	for _, row := range []struct {
+		name, path   string
+		wait         bool // it's the wait that names the file, or else the mode
+		waits, modes int
+	}{
+		{"the log a wait names", logOfA, true, 2, 0},
+		{"the mode", modeOfA, false, 1, 2},
+	} {
+		for _, late := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, written during the read %v", row.name, late), func(t *testing.T) {
+				c := newStopping(t, "/ws:a")
+				kind := modeRead
+				if row.wait {
+					c.koto.wait["s-a"] = waiting("report-check")
+					kind = waitRead
+				}
+				if !late {
+					c.file(row.path, "before")
+					c.jump(time.Minute)
+				}
+				c.shows("/ws")
+				c.says(1, "s-a", idleRecord)
+				for c.reads(kind, "s-a") == 0 {
+					c.step(Tick, false)
+				}
+				c.Loop.mu.Lock()
+				for _, s := range c.Loop.koto.stops {
+					if kind == modeRead && s.filed || s.log != nil {
+						t.Error("the file was looked at before it was written")
+					}
+				}
+				c.Loop.mu.Unlock()
+				if late {
+					c.file(row.path, "during")
+				}
+				c.step(10*time.Second, false)
+				waits, modes := row.waits, row.modes
+				if !late {
+					waits, modes = min(waits, 1), min(modes, 1)
+				}
+				c.wantReads("10 seconds later", waits, modes)
+			})
+		}
+	}
+}
+
+// panics is a koto whose first read of each kind panics.
+type panics struct {
+	*fakeKoto
+	left [kinds]int
+}
+
+func (k *panics) first(kind int) {
+	panicking := false
+	k.set(func() {
+		panicking = k.left[kind] > 0
+		k.left[kind]--
+	})
+	if panicking {
+		panic("a read that panics")
+	}
+}
+
+func (k *panics) WaitByHarness(ctx context.Context, h kotorun.HarnessID) (kotorun.Result, error) {
+	k.first(waitRead)
+	return k.fakeKoto.WaitByHarness(ctx, h)
+}
+
+func (k *panics) Mode(ctx context.Context, h kotorun.HarnessID) (kotorun.Result, error) {
+	k.first(modeRead)
+	return k.fakeKoto.Mode(ctx, h)
+}
+
+// A panic in a read of koto's is a failed read: it says so, gives its slot back
+// and is tried again.
+func TestAPanicInARead(t *testing.T) {
+	for kind, name := range kindNames {
+		t.Run(name, func(t *testing.T) {
+			c := newStopping(t, "/ws:a")
+			if kind == waitRead {
+				c.koto.wait["s-a"] = waiting("report-check")
+			}
+			k := &panics{fakeKoto: c.koto}
+			k.left[kind] = 1
+			waitSlots, modeSlots := make(chan struct{}, 4), make(chan struct{}, 2)
+			c.SetKoto(Koto{Home: filepath.Dir(filepath.Dir(c.dir)), Waits: k, Modes: k, WaitSlots: waitSlots, ModeSlots: modeSlots})
+			c.says(1, "s-a", idleRecord)
+			c.shows("/ws")
+			panicked := func() (is bool) {
+				k.set(func() { is = k.left[kind] == 0 })
+				return is
+			}
+			for start := c.now(); !panicked() && c.now().Sub(start) < 10*time.Second; {
+				c.step(Tick, false)
+			}
+			want := []func(when, want string){c.wantWait, c.wantMode}[kind]
+			want("after the panic", pagedata.WaitUnreadable)
+			if n := len(waitSlots) + len(modeSlots); n != 0 {
+				t.Errorf("%d slots are held with nothing running", n)
+			}
+			c.step(10*time.Second, false)
+			want("once it was tried again", []string{"1", pagedata.ModeInteractive}[kind])
+		})
 	}
 }
 

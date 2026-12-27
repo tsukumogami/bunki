@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
+	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -119,10 +120,12 @@ type Loop struct {
 	// Only tests set these, before a read they bear on. LineageLimit is how
 	// long a lineage read may take, the constant of that name unless a test
 	// shortens it, and GlanceWait how long a lease renewal waits for a look,
-	// glanceWait unless a test sets it. Joined and LineageJoined are called each
+	// glanceWait unless a test sets it. kotoTimeout is how long a koto run may take,
+	// kotorun.Timeout unless a test sets it. Joined and LineageJoined are called each
 	// time someone joins a read under way.
 	LineageLimit  time.Duration
 	GlanceWait    time.Duration
+	kotoTimeout   time.Duration
 	Joined        func()
 	LineageJoined func()
 
@@ -192,6 +195,7 @@ func New(cfg Config) *Loop {
 	l := &Loop{
 		LineageLimit: LineageLimit,
 		GlanceWait:   glanceWait,
+		kotoTimeout:  kotorun.Timeout,
 		cfg:          cfg,
 		look:         fsread.Lstat,
 		life:         context.Background(),

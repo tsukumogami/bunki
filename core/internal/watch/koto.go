@@ -713,7 +713,7 @@ func (l *Loop) startRead(r *reading, kind int, slots chan struct{}, read func(ct
 	default:
 		return
 	}
-	ctx, cancel := context.WithTimeout(l.life, kotorun.Timeout)
+	ctx, cancel := context.WithTimeout(l.life, l.kotoTimeout)
 	run := &kotoRun{at: l.now(), cancel: cancel}
 	r.run, r.began, r.moves = run, run.at, k.moves
 	r.due, r.first, r.next, r.since = false, false, time.Time{}, time.Time{}

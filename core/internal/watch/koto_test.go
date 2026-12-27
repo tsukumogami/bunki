@@ -576,6 +576,19 @@ func TestALogThatKeepsMoving(t *testing.T) {
 	c.step(10*time.Second, false)
 	c.wantReads("with the log still", 1+4, 0)
 	c.wantWait("with the log still", "5")
+
+	// Now that an answer was kept, two are let go of again before one stands.
+	release = c.koto.hold(waitRead)
+	for i := range 6 {
+		c.file(logOfA, fmt.Sprint("again", i))
+		c.stepWith("koto", time.Second)
+	}
+	c.stepWith("koto", time.Second)
+	c.wantReads("with the log moving again", 1+4+3, 0)
+	release()
+	c.step(10*time.Second, false)
+	c.wantReads("with the log still again", 1+4+4, 0)
+	c.wantWait("with the log still again", "9")
 }
 
 // A person last in a session 15 minutes ago is there no longer at that moment,
@@ -1102,6 +1115,8 @@ func TestKotoReadsAreToldToEnd(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			c := newStopping(t, "/ws:a")
+			// So that on a slow machine too, only being told ends a read.
+			c.kotoTimeout = 6 * patience
 			k := &obedient{fakeKoto: c.koto, kind: row.kind}
 			c.SetKoto(Koto{Home: filepath.Dir(filepath.Dir(c.dir)), Waits: k, Modes: k, WaitSlots: make(chan struct{}, 4), ModeSlots: make(chan struct{}, 2)})
 			life, end := context.WithCancel(context.Background())
