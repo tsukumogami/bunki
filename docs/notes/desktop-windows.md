@@ -27,12 +27,58 @@ new one at each start and keeps it in memory only. A refusal of it that arrives
 once the page holds a newer one changes nothing: `refused` in
 `ui/src/Start.tsx` counts only for the credential it was made for. Main keeps
 `windows.json` in the app's own folder, owner-only and written through a
-temporary file: `{version: 1, default, open}`, the workspace the person last
-picked and the windows open (at most 20). Only a pick in a chooser sets
-`default`; a window counts as open for 1.5 seconds after it closes
-(`CLOSE_GRACE_MS`), so closing the last window and quitting keeps it, and a
-quit keeps every window. The next start reopens each open window, or one on
-`default`, or one chooser. The windows have no system title bar
+temporary file: `{version: 1, default, open, places}`, the workspace the person
+last picked, the windows open (at most 20) and where they were. Only a pick in
+a chooser sets `default`; a window counts as open for 1.5 seconds after it
+closes (`CLOSE_GRACE_MS`), so closing the last window and quitting keeps it,
+and a quit keeps every window. The next start reopens each open window, or one
+on `default`, or one chooser.
+
+`places` holds `{root, x, y, width, height, maximized}` for the 20 workspaces
+used last (`MAX_PLACES`), open or not, the last used at the end. The box is the
+unmaximized one, in whole numbers. `parseRecord` drops a place that doesn't
+read, takes the last of two with one root, and reads a `places` that isn't a
+list as empty; none of these costs the open windows. The record stays at
+version 1, so an earlier bunki still opens the same windows, though it writes
+the file without the places.
+
+`watchPlace` takes a window's place half a second after its last move or resize
+(`PLACE_SETTLE_MS`) and on its `close` event, since a closed window's bounds
+can't be read. A quit closes every window before `will-quit`, so the places are
+on disk before the wait for niwa starts. When a window showing a workspace
+turns to another it stays where it is, and that place is kept for both. A
+minimized or full-screen window doesn't say whether it's maximized underneath,
+so the kept value stands. Only a window whose address names a workspace is
+remembered, which includes one showing the chooser because niwa no longer lists
+that workspace. A plain chooser, the tool-check page and the stopped-core page
+aren't: when bunki-core stops, the places are taken once more before that page
+loads, and none after.
+
+A chooser whose picked workspace has a kept place goes there, fitted as at a
+start (`shows` says so, `moveTo` does it), so New window brings a closed window
+back; with none kept, the chooser's place becomes the workspace's. It goes 700
+milliseconds after the pick (`PICK_SETTLE_MS`, the figure the permission card
+uses), and until then main keeps mouse presses from the page (`afterPick`,
+through `before-mouse-event`). Moved at once, a double click's second click
+would land on whatever came under the pointer: a row, the title bar, which the
+page can't guard, or another window. A full-screen chooser goes once it leaves
+full screen. Its own place isn't kept while it waits.
+
+One workspace can show in two windows, since a pick in a chooser doesn't look
+for another window, unlike `window.open` on a workspace. The chooser then stays
+where it is, and only the window that came to the workspace first has its place
+kept, until it has been closed for `CLOSE_GRACE_MS`. A quit, which closes both,
+therefore keeps the first one's.
+
+`fitPlace` cuts a place to the free area of the display that holds most of it
+and moves it wholly onto that display, or centres it on the main display when
+none holds any of it. No window is under 480 by 320. Wayland neither tells an
+app where its window is nor lets it choose (`systemGivesPlaces`), so there only
+the size comes back, cut to the largest display. All of this is in
+`desktop/src/shared/windows.ts` and tested without Electron;
+`desktop/test/installed.test.mjs` checks the real windows under X.
+
+The windows have no system title bar
 (`titleBarStyle: 'hidden'` with the window controls overlay, 44 pixels in the
 top bar's colours, `desktop/src/shared/titlebar.ts`; macOS keeps its traffic
 lights, inset): the top bar is `-webkit-app-region: drag`, its buttons
