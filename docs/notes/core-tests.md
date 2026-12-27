@@ -159,8 +159,8 @@ runs the binary under `strace` and fails if it starts any program but niwa
 and koto, if its own process makes any connect, or a bind or listen on anything but
 `hook.sock` and its own 127.0.0.1 port (Go's loopback IPv6 probes aside),
 or if it
-runs niwa with a shape other than the nine on its allow-list
-(`sessions --json [target]`, `workspace list --json`, the `dispatch` shape
+runs niwa with a shape other than the ten on its allow-list
+(`--version`, `sessions --json`, `workspace list --json`, the `dispatch` shape
 and the same without `--interactive`,
 `retask --json [--interrupt] -- <target> <prompt>`,
 `workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,

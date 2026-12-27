@@ -138,7 +138,7 @@ func retaskCalls(t *testing.T, l fixture.Layout) []fixture.Call {
 // isRead reports whether args are one of the niwa reads bunki-core runs.
 func isRead(args []string) bool {
 	return slices.Equal(args, []string{"sessions", "--json"}) ||
-		slices.Equal(args, []string{"sessions", "--json", "bunki-version-probe"}) ||
+		slices.Equal(args, []string{"--version"}) ||
 		slices.Equal(args, []string{"workspace", "list", "--json"}) ||
 		slices.Equal(args, []string{"lineage", "list", "--json"})
 }
@@ -284,7 +284,7 @@ func TestNiwaIsNeverRunFromTheWorkingDirectory(t *testing.T) {
 func TestStraceAllowList(t *testing.T) {
 	for _, args := range [][]string{
 		{"sessions", "--json"},
-		{"sessions", "--json", "bunki-version-probe"},
+		{"--version"},
 		{"workspace", "list", "--json"},
 		{"retask", "--json", "--", "s1", "heron"},
 		{"retask", "--json", "--", "s1", "two words, \"quoted\""},
@@ -326,6 +326,8 @@ func TestStraceAllowList(t *testing.T) {
 		{"dispatch", "--detach", "--json", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "--skill", "s", "--name", "n", "--", "x"},
 		{"dispatch", "--detach", "--json", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "--", "x", "--extra"},
 		{"sessions", "--json", "some-session"},
+		{"--version", "extra"},
+		{"version"},
 		{"workspace", "list"},
 		{"retask", "--interrupt", "--json", "--", "s1", "heron"},
 		{"retask", "--json", "s1", "heron"},
@@ -520,7 +522,7 @@ func TestStraceAllowList(t *testing.T) {
 	rule := traceRule{bin: bin, niwa: niwa, koto: koto, hookSock: "/tmp/data/hook.sock", port: "0"}
 	clean := strings.Join([]string{
 		`100   execve("/tmp/bin/bunki-core", ["bunki-core", "--port", "0"], 0xc000 /* 5 vars */) = 0`,
-		`101   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json", "bunki-version-probe"], 0xc000 /* 5 vars */) = 0`,
+		`101   execve("/tmp/bin/niwa", ["niwa", "--version"], 0xc000 /* 5 vars */) = 0`,
 		`102   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
 		`103   execve("/tmp/bin/niwa", ["niwa", "workspace", "list", "--json"], 0xc000 /* 5 vars */) = 0`,
 		`104   execve("/tmp/bin/niwa", ["niwa", "dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "--", "fix it"], 0xc000 /* 5 vars */) = 0`,
@@ -540,8 +542,8 @@ func TestStraceAllowList(t *testing.T) {
 		`112   execve("/tmp/bin/niwa", ["niwa", "cleanup", "--json", "--", "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"], 0xc000 /* 5 vars */) = 0`,
 	}, "\n")
 	problems, cleanShapes := traceProblems(clean, rule)
-	if len(problems) != 0 || len(cleanShapes) != 17 {
-		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the eight niwa shapes and koto's nine", problems, cleanShapes)
+	if len(problems) != 0 || len(cleanShapes) != 18 {
+		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the nine niwa shapes and koto's nine", problems, cleanShapes)
 	}
 	// The every-shape-seen rule: the clean trace runs every shape but the
 	// two not yet called, which passes; a trace that also runs either of
@@ -579,7 +581,7 @@ func TestStraceAllowList(t *testing.T) {
 		`108   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
 		`107   <... execve resumed>)            = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(split, rule); len(problems) != 0 || len(shapes) != 17 {
+	if problems, shapes := traceProblems(split, rule); len(problems) != 0 || len(shapes) != 18 {
 		t.Fatalf("a trace with a split execve gave %q, shapes %q", problems, shapes)
 	}
 	if problems, _ := traceProblems(clean+"\n"+`109   execve("/bin/sh", ["sh"], 0xc000 /* 5 vars */ <unfinished ...>`+"\n"+`109   <... execve resumed>) = 0`, rule); len(problems) == 0 {
@@ -653,7 +655,7 @@ func TestStraceAllowList(t *testing.T) {
 		`120   bind(4, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0`,
 		`120   listen(4, 128)                  = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(network, rule); len(problems) != 0 || len(shapes) != 17 {
+	if problems, shapes := traceProblems(network, rule); len(problems) != 0 || len(shapes) != 18 {
 		t.Fatalf("a run's own binds and listens, and niwa's connects, gave %q, shapes %q, want no problems", problems, shapes)
 	}
 	for name, planted := range map[string]string{
