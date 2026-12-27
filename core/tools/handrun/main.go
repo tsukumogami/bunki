@@ -67,7 +67,7 @@ const repeatCleanup = true
 // after steps that took all their time the wait is whole when the session is
 // stopped within 40 seconds, and is cut short by what that takes beyond them.
 const (
-	stepsTime   = 10 * time.Minute // often five or six, and more on a busy machine
+	stepsTime   = 10 * time.Minute // often five or six, about 40 seconds of it fixed waits, and more on a busy machine
 	removalWait = 13 * time.Minute
 	totalTime   = stepsTime + removalWait + 2*time.Minute
 )

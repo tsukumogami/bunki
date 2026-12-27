@@ -21,7 +21,7 @@ const (
 
 const (
 	neverBegan fault = "the session's first turn never showed, so no question came, as when Claude Code doesn't trust the folder the session was started in"
-	notBegun   fault = "the session didn't ask to run the command that comes before its question, so no question came"
+	notBegun   fault = "the session didn't ask to run the command that comes before its question, so there was none to answer on bunki's card"
 	noStart    fault = "bunki didn't show where the conversation starts, so it couldn't be read as the page reads an open one"
 
 	noQuestion    fault = "the session ended its first turn without asking its question"
@@ -112,9 +112,9 @@ func (h *hand) firstCommand(ctx context.Context) (*pagedata.Card, fault) {
 }
 
 // open reads the conversation as the page does when a person opens it, and
-// returns the read that has bunki count it as open. The page's first reads name
-// no start, and a session that has just begun has none to name yet. bunki counts
-// a read that names one, and twice makes sure that the page would have made it.
+// returns the read that has bunki count it as open. That read names where the
+// conversation starts, which a session that has just begun can't give yet, so
+// plain reads come first. It's made twice, as a page that stays open would.
 func (h *hand) open(ctx context.Context) (string, fault) {
 	from, reads := "", 0
 	f := h.until(ctx, h.lim.reply, noStart, func() (bool, fault) {
@@ -188,13 +188,14 @@ func optionOf(q *pagedata.Question) int {
 
 // standing leaves the question on the card for as long as a person may take to
 // read it, and reads it as often as the page does. It has to be there still, and
-// open to an answer, at every read and at the last one.
+// open to an answer, at every read and at the last one. A read that fails is made
+// again, since the question can still be there and be answered.
 func (h *hand) standing(ctx context.Context, from, id string) fault {
 	for end := h.clock.Now().Add(h.lim.stand); ; {
 		doc, err := h.view(ctx, from)
 		over := !h.clock.Now().Before(end)
 		switch {
-		case err != nil && over:
+		case err != nil && !h.clock.Now().Before(end.Add(h.lim.reply)):
 			return talkUnread
 		case err != nil:
 		case doc.Question == nil || doc.Question.ID != id:

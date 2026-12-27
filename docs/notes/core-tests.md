@@ -445,11 +445,11 @@ declining it ends the turn.
 
 `choose`, in `choose.go`, answers the first. bunki holds a question for the card
 only while it counts the conversation as open: for 15 seconds (`ViewedFor`) after a
-read that names the conversation's start and says `questions=1`. The page's first
-reads have no start to name, so a question asked right at the start is left to the
-terminal. The session therefore runs a command before it asks. The run lets go of
-it only after reading twice as the page does. So this step doesn't show what
-happens to a question asked before the page has done that.
+read such as this run makes, one that names the conversation's start and says
+`questions=1`. A session that has just begun has no start to name. It therefore
+runs a command before it asks, and the run lets go of that command only after two
+such reads. So this step doesn't show what happens to a question asked right at
+the start.
 
 The question then stays on the card for 20 seconds (`standOnCard`), read every
 five as the page does, and the constant's comment says why it isn't answered at
@@ -467,10 +467,12 @@ It does so when `choose` failed too, so that the question left to the terminal
 still gets a result of its own where the session comes to one.
 
 `question` sends nothing and tries once. It passes when bunki shows the session
-waiting on a question, with the notice and its attach command. It fails when the first turn ended without a
-question, when the time ran out with neither a question nor a confirmed end, or
-when the last look read bunki's list and the session wasn't in it, and says
-which. The run goes on after each of these. The next step doesn't send anything;
+waiting on a question, with the notice and its attach command, and with no
+question on its card: the notice stands beside a held one too. It fails when bunki
+still holds the question for its card at the last look, when the first turn ended
+without a question, when the time ran out with neither a question nor a confirmed
+end, or when the last look read bunki's list and the session wasn't in it, and
+says which. The run goes on after each of these. The next step doesn't send anything;
 the first one after it that does starts with `ready`, which declines a question
 that is open by then with `NEXT`. `turn` decides that a turn has ended, for this
 step and for the messages that are sent once more. It wants two looks in a row

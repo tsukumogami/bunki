@@ -601,6 +601,7 @@ func (h *hand) question(ctx context.Context) fault {
 		// The last look can be the first to find the turn ended, so this doesn't
 		// say that it hadn't.
 		late fault = "within the time, bunki showed neither a question with its notice and attach command nor a confirmed end of the first turn"
+		held fault = "bunki held the question for its card, though this run no longer had the conversation open"
 	)
 	if !h.viewed.IsZero() {
 		if left := h.viewed.Add(h.lim.lapse).Sub(h.clock.Now()); left > 0 && h.clock.Sleep(ctx, left) != nil {
@@ -626,6 +627,12 @@ func (h *hand) question(ctx context.Context) fault {
 			h.unread = notListed
 		}
 		if talkErr != nil || err != nil || e == nil {
+			return false, ""
+		}
+		// bunki gives the notice for a question on its card too. One that choose
+		// left there goes to the terminal in a moment.
+		if doc.Question != nil {
+			h.unread = held
 			return false, ""
 		}
 		if e.Mark == pagedata.MarkWaiting && e.Wait != nil && e.Wait.Kind == pagedata.WaitQuestion &&

@@ -45,6 +45,8 @@ type asking struct {
 	shape   func(*pagedata.Question) // changes the question
 	ends    time.Duration            // how long the question stays on the card, if not until it's answered
 	refuse  string                   // the reason for refusing the answer
+	fails   func(time.Duration) bool // whether a read fails, so long after the question came
+	keeps   bool                     // bunki goes on counting the conversation as open
 	went    func(s *asking)          // in place of going on with the picked option
 }
 
@@ -58,7 +60,7 @@ func (s *asking) end(text string) {
 }
 
 func (s *asking) opened() bool {
-	return !s.viewed.IsZero() && s.h.clock.Now().Sub(s.viewed) < permreq.ViewedFor
+	return s.keeps || !s.viewed.IsZero() && s.h.clock.Now().Sub(s.viewed) < permreq.ViewedFor
 }
 
 func (s *asking) ask() {
@@ -95,7 +97,10 @@ func (s *asking) step() {
 			s.ask()
 		}
 	case s.picks != "" && s.h.has("release", picked) && !s.second:
-		s.second, s.open2, s.terminal, s.mark = true, s.opened(), true, pagedata.MarkWaiting
+		s.second, s.open2, s.mark = true, s.opened(), pagedata.MarkWaiting
+		if s.terminal = !s.open2; s.open2 {
+			s.question = &pagedata.Question{ID: "question-2"}
+		}
 	}
 }
 
@@ -120,14 +125,22 @@ func (s *asking) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			answer = pagedata.Conversation{Status: "unreadable"}
 			break
 		}
+		if s.question != nil && !s.opened() {
+			s.question, s.terminal = nil, true
+		}
+		// bunki counts the read before it makes it, so one that fails counts too.
+		if q := r.URL.Query(); q.Get("from") == "start+1" && q.Get("questions") == "1" {
+			s.viewed = s.h.clock.Now()
+		}
+		if s.fails != nil && s.question != nil && s.fails(s.h.clock.Now().Sub(s.raised)) {
+			answer = pagedata.Conversation{Status: "unreadable"}
+			break
+		}
 		doc := pagedata.Conversation{Status: pagedata.StatusOK, Items: s.items, Card: s.card}
 		if s.noStart > 0 {
 			s.noStart--
 		} else {
 			doc.Start = "start+1"
-		}
-		if q := r.URL.Query(); q.Get("from") == "start+1" && q.Get("questions") == "1" {
-			s.viewed = s.h.clock.Now()
 		}
 		if s.ends > 0 && s.question != nil && s.h.clock.Now().Sub(s.raised) >= s.ends {
 			s.question, s.terminal = nil, true
@@ -235,6 +248,10 @@ func TestChoose(t *testing.T) {
 			q.Questions[0].Options[1].Label = "THIRD"
 		}}, otherQuestion, true},
 		{"a question that goes from the card within seconds", &asking{ends: 4 * time.Second}, goneEarly, true},
+		{"a read that fails once the time is over", &asking{fails: func(d time.Duration) bool {
+			return d >= defaults.stand-defaults.refresh && d <= defaults.stand+defaults.refresh
+		}}, "", true},
+		{"reads that go on failing", &asking{fails: func(d time.Duration) bool { return d > 0 }}, talkUnread, false},
 		{"an answer bunki has as late", &asking{refuse: permreq.AnswerEnded}, answerEnded, true},
 		{"an answer that doesn't reach the session", &asking{refuse: permreq.AnswerNotDelivered}, answerLost, true},
 		{"an answer bunki refuses", &asking{refuse: permreq.AnswerNotChosen}, answerRefused, true},
@@ -307,6 +324,38 @@ func TestQuestionStands(t *testing.T) {
 	}
 	if stood := answered.Sub(s.raised); stood < defaults.stand || stood > defaults.stand+2*defaults.refresh {
 		t.Errorf("the question was answered after %s, want about %s", stood, defaults.stand)
+	}
+}
+
+// TestSecondQuestionOnTheCard has bunki go on holding questions for the card. Its
+// notice stands beside such a question too, so the notice alone doesn't say that
+// the question was left to the terminal.
+func TestSecondQuestionOnTheCard(t *testing.T) {
+	s := &asking{keeps: true}
+	h := newAsking(t, s)
+	if f := h.choose(context.Background()); f != "" {
+		t.Fatalf("the question on the card got %q, want a pass", f)
+	}
+	if f := h.question(context.Background()); !strings.Contains(string(f), "held the question for its card") {
+		t.Errorf("the second question got %q, want that bunki held it for its card", f)
+	}
+	if !s.open2 {
+		t.Error("the second question was never asked")
+	}
+}
+
+// TestRunEndsBeforeTheAnswer ends the run while the question is on the card.
+func TestRunEndsBeforeTheAnswer(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := &asking{fails: func(d time.Duration) bool {
+		if d > 5*time.Second {
+			cancel()
+		}
+		return false
+	}}
+	if f := newAsking(t, s).choose(ctx); f != unanswered || s.picks != "" {
+		t.Errorf("got %q and the answer %s, want %q and none", f, s.picks, unanswered)
 	}
 }
 
