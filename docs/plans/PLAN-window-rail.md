@@ -4,12 +4,14 @@ status: Active
 execution_mode: coordinated
 split_mode_source: intent
 split_rationale: |
-  Hard Constraint. Two merges of other work stand between the steps. A part
-  gets a new surface only once it draws from the window store, so the list and
-  its frame wait for step 16 of the store's plan (bunki#300) and the
-  conversation's sheet for its step 17, while the first two steps wait for
-  neither. One pull request can't sit on both sides of a gate. Each step also
-  leaves a window that looks finished.
+  Hard Constraint. Two merges of other work stand between the steps. Steps 1
+  and 2 wait for neither. A part gets a new surface only once it draws from the
+  window store, so the count and its screens (3), the frame and the list (4) and
+  the card and keys (5) wait for step 16 of the store's plan (bunki#300), and the
+  conversation's sheet (6) for its step 17. One pull request can't sit on both
+  sides of a gate. Steps 3 to 5 share a gate and are apart because each builds on
+  the one before it, is large enough to be read by itself, and leaves a window
+  that looks finished.
 tracking_level: none
 upstream: docs/designs/DESIGN-window-rail.md
 milestone: "a window that reads at a glance"
@@ -155,7 +157,7 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 
 **Before**: Issue 3
 
-**Condition**: step 16 of the plan in bunki#300, "draw the list, the band and the home view from the store", is on `main` with its own checks passed. The one that counts most here is its first: a stop changes its own row in one redraw and moves no other row. Whoever starts step 3 finds that test's name and its passing run on `main`, and writes both in the pull request.
+**Condition**: step 16 of the plan in bunki#300, "draw the list, the band and the home view from the store", is on `main` with its own checks passed. The one that counts most here is its first: a stop changes its own row in one redraw and moves no other row. Whoever starts step 3 finds that test's name and its passing run on `main`, and writes both in the pull request. An ask's content also reaches the page through the store: all that `OpenAsk` draws today, which is what's needed, the question in full, the background, the problem, the command, the possible answers and what waits on the answer. A test on `main` feeds a need with that content through the store and finds it on the page. If there's none, step 3 doesn't start.
 
 ### Issue 3: feat(ui): open everything that waits from one count
 
@@ -169,15 +171,15 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 - [ ] `ui/src/waiting.ts` gives the waiting sessions, the count's text and its sentences from `needsBand`, and the rows, the count and the Waiting screen all read it. The count equals the rows reading Waiting on you when one session has two questions, when a permission request is among them, and when a working session has one. A folded branch leaves the count as it is.
 - [ ] For each row of the design's table of what `needs/` says but its last, each with and without an open item in that session, the count reads "9+" beside nine others and "0+" beside none. Its accessible name and the Waiting screen name the session and say which case it is: `reading` never reads as a failed read, `slow` reads as an old answer, and `read_failed` wins over the `status` beside it. With every read whole there's no plus sign, and with the connection lost there's no number.
 - [ ] For each of the four ways the session list can fall short, which are `waiting`, `out_of_date`, an entry of `stale_workspaces` with this window's root and a problem that concerns this window, the count reads "2+" with two waiting and "0+" with none. Its accessible name and the Waiting screen say which it is, and nothing on the page says that nobody waits. A problem or a stale entry about another workspace changes nothing. bunki#394 describes the last case.
-- [ ] With sessions of two workspaces in the store, the rows, the count, the Waiting screen, Overview and the notices show only this window's.
+- [ ] With sessions of two workspaces in the store, the rows, the count, the Waiting screen, Overview and the notices show only this window's. Held messages for sessions no longer listed carry no workspace, so they show in every window, as today.
 - [ ] A page test with one session asking two questions, beside another asking one, finds a count of 2 and two rows reading Waiting on you. It fails on the trial.
 - [ ] From the conversation, Overview, Workspaces and the new-session form, one press on the count shows every open question and permission request, each in the words it has today, each with today's card, hand-off notice and possible answers. During the first read the screen shows what's been read so far, the permission cards included, and says the rest is coming.
 - [ ] The permission card's and `cardPlace.tsx`'s tests pass on the Waiting screen, and neither file changes.
-- [ ] `OpenAsk`, which shows a whole ask, moves to the Waiting screen as it is on `main`, with its tests. An entry's opening moves the entries below it only on the person's own press. An entry left open is still open after going to another screen and back, with the connection lost meanwhile too, and a change of workspace clears it. Answering in bunki (bunki#186) isn't part of this step; step 6 checks it.
+- [ ] `OpenAsk`, which shows a whole ask, moves to the Waiting screen as it is on `main`, with its tests. An entry's opening moves the entries below it only on the person's own press. An entry left open is still open after going to another screen and back, with the connection lost meanwhile too, and a change of workspace clears it. Answering in bunki is bunki#186's. If it reaches `main` before this step, this step moves it along with `OpenAsk`, with its tests, and a half-typed answer is kept and cleared as the open entry is.
 - [ ] With the pointer resting on a row, a question opens in one session and another closes elsewhere: every row's place and height is the same after each redraw. The test sends both through the store.
-- [ ] Each of the eight states shows the design's word and shape, no two share either, and gold is on Waiting on you alone. A session gone or refused keeps its state when it also has a wait, a wait on a question counted for another session reads Will resume, a wait on a question of its own that couldn't be read reads Can't tell, and so does "Unknown to niwa". The rail's own inks are kept.
+- [ ] Each of the eight states shows the design's word and shape, no two share either, and gold is on Waiting on you alone. A session gone or refused keeps its state when it also has a wait, a wait on a question counted for another session reads Will resume, a wait on a question that no needs answer holds reads Can't tell, also beside one counted for another session, and so does "Unknown to niwa". The rail's own inks are kept.
 - [ ] Overview lists every session once, children included, in the design's six groups and their order, with the troubles and the notifications-off line above them. A test with a session in each of the eight states finds each in its group. The Waiting on you group holds exactly the sessions of the count's set. Its entries show no question, card or answer, and pressing one opens the session. A closing line arriving moves no entry.
-- [ ] A session on Overview that changes state is in its new group after one redraw. A press sent within 700 milliseconds on an entry that moved or arrived at the pointer or the focus opens nothing, and at 701 it does. That test fails on the trial. With the connection lost no entry changes group, and an Overview opened after the loss has the groups from before it, Waiting on you included.
+- [ ] A session on Overview that changes state is in its new group after one redraw. A press sent within 700 milliseconds on an entry that moved or arrived at the pointer or the focus opens nothing, and at 701 it does. That test fails on the trial. With the connection lost no entry changes group, and an Overview opened after the loss has the groups from before it, Waiting on you included. After a change of workspace during the loss, nothing of the workspace before it is on Overview.
 - [ ] One `Screen` value says which screen shows, and going away from a half-written form or message and back loses nothing it keeps today.
 - [ ] `ui/src/settle.tsx` drops a click, an Enter and a Space sent within 700 milliseconds of a row, Waiting entry or Overview entry arriving or moving at the pointer or the focus, and lets them through at 701. Tests cover an entry added above, one removed, the setup band pushing the whole list down, and a scroll the page made. A scroll by the person drops nothing. Waiting entries keep their order while the screen is open.
 - [ ] A system notification still fires for what it does today, and pressing one opens its session.
@@ -191,9 +193,9 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 1. Read what the store's step 16 left. It keeps `needsBand` and `arrange`, and moves where their input comes from. Note which derived values it declares, how a test feeds it (`ui/test/feedfake.ts`), and whether the row still gets its data from `App.tsx`. Where this plan names a derived value that's there under another name, use the one that's there.
 2. `needsBand` gains the list of top sessions whose read has a trouble, with which one, by the design's table of what `needs/` says and in its order. The page's `Needs` type in `ui/src/store.ts` gets `slow` and the status `reading` if the store's steps haven't given it them. `whileChoosing` empties the list too, so the chooser shows no "0+". `ui/test/band.test.tsx` gets each case with and without an open item, and `read_failed` with each status.
 3. `waiting.ts`: `waitingOf(band, listed, lost)` is a plain function, tested by itself. `listed` says which of the four troubles the session list has for this window. A second plain function, `listedFor(list, root)`, works it out from `waiting`, `out_of_date`, `stale_workspaces` and, with `concerns` and `shortFor` from `ui/src/lineage.ts`, `problems`. Those two are on `main` since the fix for bunki#394 and take the place of the trial's `partlyListed`. A derived value wraps `waitingOf`, and a second one by session id says whether one row waits. Tests change the store with `apply` and check that an equal answer is the same object.
-4. The words and shapes, in `Mark.tsx` and `waits.ts`. One function, `stateOf(session, wait, waits, lost)`, gives one of eight names, and the table of words and shapes is keyed by it. Its test runs the design's order of rules over every mark, refusal reason and wait mark there is, so a new one without a rule fails. The word "Waiting on you" comes from `waitingOf` alone.
+4. The words and shapes, in `Mark.tsx` and `waits.ts`. One function, `stateOf(session, wait, waits, asked, lost)`, gives one of eight names, and the table of words and shapes is keyed by it. `asked` gives, for the identity of each question the wait is on and that isn't settled, the session it counts for, or nothing when no needs answer holds that identity. A plain function beside `waitingOf` works it out from the same trees. Nothing there gives Can't tell, and another session gives Will resume. Its test runs the design's order of rules over every mark, refusal reason and wait mark there is, so a new one without a rule fails. The word "Waiting on you" comes from `waitingOf` alone.
 5. `settle.tsx`, tested by itself on a made-up list, with element boxes set by the test. It measures after each redraw and resize, keeps what it last saw for each guarded element by key, and listens in the capture phase on the frame. It leaves alone anything inside a `CardPlace`.
-6. The `Screen` value in `App.tsx`: `selected`, `formOpen` and the chooser's condition become one value and one function that sets it. `goHome`, `openForm` and `show` keep what they do to the conversation and the drafts. The form stays mounted, as today. `App.tsx` also takes over `useAskStates` from `Band.tsx` and `Home.tsx`, with the trees `useShownTrees` remembers, and clears both when the workspace changes.
+6. The `Screen` value in `App.tsx`: `selected`, `formOpen` and the chooser's condition become one value and one function that sets it. `goHome`, `openForm` and `show` keep what they do to the conversation and the drafts. The form stays mounted, as today. `App.tsx` also takes over `useAskStates` from `Band.tsx` and `Home.tsx`, with the trees `useShownTrees` remembers, and keeps the last waiting ids and states from before a lost connection. It clears all of these when the workspace changes.
 7. `Waiting.tsx`, from the parts of `Home.tsx` that draw the band's trees, kept nearly whole, as the trial does. Two things in them change for the first read: `useShownTrees` in `askStates.ts`, which gives only the opened asks while reading, and the `!settled` stop in `Home.tsx`, which reads no card until every read is done. The order the entries had when that screen opened is a list of keys the screen holds: a key that has gone is dropped, a new one goes to the end. `Overview.tsx` draws the groups from one plain function, `groupsOf`, that takes each session's state and the waiting set and gives each group's ids, and keeps the reader of closing lines from `Home.tsx`.
 8. The band leaves `TaskList.tsx`, and the count takes its place at the top, on today's rail and in its colours. The tests that name the band in the list move to the Waiting screen with their checks kept, starting from the trial's moved tests and its helper `ui/test/homeview.ts`. The pull request lists each one that moved.
 9. The guides, `docs/window-list.md`, the design page and the pictures.
@@ -204,7 +206,7 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 
 **Type**: code
 
-**Files**: `ui/src/waiting.ts`, `ui/src/Waiting.tsx`, `ui/src/Overview.tsx`, `ui/src/settle.tsx`, `ui/src/lineage.ts`, `ui/src/App.tsx`, `ui/src/TaskList.tsx`, `ui/src/Band.tsx`, `ui/src/Home.tsx`, `ui/src/askStates.ts`, `ui/src/store.ts`, `ui/src/Mark.tsx`, `ui/src/waits.ts`, `ui/src/styles.css`, `ui/src/tokens.css`, `ui/scripts/lint-css.mjs`, `ui/contrast.json`, `ui/test/waitingscreen.test.tsx`, `ui/test/overview.test.tsx`, `ui/test/waiting.test.tsx`, `ui/test/settle.test.tsx`, `ui/test/band.test.tsx`, `ui/test/home.test.tsx`, `ui/test/mark.test.tsx`, `ui/test/homeview.ts`, `ui/test/answers.test.tsx`, `README.md`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
+**Files**: `ui/src/waiting.ts`, `ui/src/Waiting.tsx`, `ui/src/Overview.tsx`, `ui/src/settle.tsx`, `ui/src/lineage.ts`, `ui/src/App.tsx`, `ui/src/TaskList.tsx`, `ui/src/Band.tsx`, `ui/src/Home.tsx`, `ui/src/askStates.ts`, `ui/src/store.ts`, `ui/src/Mark.tsx`, `ui/src/waits.ts`, `ui/src/styles.css`, `ui/src/tokens.css`, `ui/scripts/lint-css.mjs`, `ui/contrast.json`, `ui/test/waitingscreen.test.tsx`, `ui/test/openask.test.tsx`, `ui/test/overview.test.tsx`, `ui/test/waiting.test.tsx`, `ui/test/settle.test.tsx`, `ui/test/band.test.tsx`, `ui/test/home.test.tsx`, `ui/test/mark.test.tsx`, `ui/test/homeview.ts`, `ui/test/answers.test.tsx`, `README.md`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
 
 ### Issue 4: feat(ui): fold the sessions list into a bar of icons
 
@@ -245,7 +247,7 @@ of `docs/window-list.md` for what it replaces, in the same pull request.
 2. `Frame.tsx` with today's list inside, always open: title bar, left column, main area, the setup band moved to the top of the main area. It holds the window's width and the choice, and is the only part that calls `frameOf`. Nothing looks different yet but the setup band's place, so the page's tests pass before anything folds.
 3. The panel's colours on the title bar and the list, with `titlebar.ts` in the same commit, the title bar's two icon buttons and the arrow beside the workspace's name, and `lint-css.mjs`'s and the size check's new allowances.
 4. The menu, the bar and the fold, from the trial's `Menu.tsx` and `Icon.tsx`. One list of menu items, made once, draws both the list's menu and the bar, so an icon can't do anything its item doesn't. The fold and unfold buttons are one element that stays mounted in both shapes, which is what keeps its place and the focus. The list stays mounted while it's folded, so its open branches, search and scroll are kept. Chat's badge is new: a count the page keeps, by reading the mark of the conversation last open.
-5. The list laid over, with the clear layer. The layer is a plain element between the list and the main area, taken away by a timer of 700 milliseconds after the list has gone. The trial's way of closing on a press anywhere outside doesn't come over. Test it with a card that has settled, on the first press, on the second and at 701.
+5. The list laid over, with the clear layer. The layer is a plain element between the list and the main area, taken away by a timer of 700 milliseconds after the list has gone. `Frame.tsx` holds the layers as a list, each with its place and its own end, so that step 5 can add more and none goes when the list folds. The trial's way of closing on a press anywhere outside doesn't come over. Test it with a card that has settled, on the first press, on the second and at 701.
 6. The grip and its keys. A drag writes the width once, at its end.
 7. The rows. `SessionRow.tsx` is given a session's id, its level and what a folded branch hides, and reads its own entry, so `TaskList.tsx` and `SessionTree.tsx` no longer pass a row function down and only draw ids. The name, word and wait mark come from step 3's `stateOf`. One line of 30 pixels, from the trial's styles, with the branch lines drawn by the style sheet. The rows' height test measures it in a headless browser at 240, 304 and 400 wide, since the page's tests lay nothing out.
 8. The search, from the trial's `FindField.tsx`: one matching function in `find.ts` and one field, used by the list and by Overview. While there's text, the list draws one flat run in the rail's order. The folded branches and the scroll place are kept beside the text and put back when it's cleared.
@@ -271,16 +273,18 @@ The trial's `ui/test/fold.test.tsx` is where the tests of commits 4, 5, 7 and 8 
 **Goal**: Show what a row leaves out on a card beside it, and let the person find and move between sessions from the keyboard.
 
 **Acceptance Criteria**:
-- [ ] After 500 milliseconds under the pointer, and at once on keyboard focus, a card shows the full name, state, age, who started it and what it waits for. It goes as soon as the pointer moves off the row or the focus leaves it.
+- [ ] After 500 milliseconds under the pointer, and at once on keyboard focus, a card shows the full name, state, age, who started it and what it waits for. It goes as soon as the pointer moves off the row or the focus leaves it, on a press of the pointer anywhere, on Enter or Space on its row, and on Escape, which leaves the focus on the row and the conversation open. Other keys leave it open.
 - [ ] No press goes through the card. With a row's card opened by the keyboard over a settled permission card, and the pointer resting on Allow once under it, a click answers nothing and closes the card. A second click within 700 milliseconds answers nothing either, and at 701 one does. The same holds when the card went because the focus moved on. A press elsewhere closes the card and does what it's for. The test fails when the card is made to take no pointer events.
+- [ ] Whenever the card goes, moves or gets smaller, every place it no longer covers takes presses for 700 milliseconds and does nothing with them. With the focus on a row, its card over a settled permission card and the pointer on Allow once under the card's top edge, a session added above the row moves the card down, and a click in the uncovered strip answers nothing; at 701 one does. The same holds for a card that gets shorter. The test fails when a layer is left only where the card goes.
+- [ ] Moving down three rows within 700 milliseconds leaves three places, each with its own 700 milliseconds, and folding the list in that time takes none of them away.
 - [ ] With no pointer events, a test goes to the search from the conversation, the message box and the folded list, finds a session by part of its name, opens it, opens the next one, folds a branch, and folds and unfolds the list, with a visible focus ring at each stop. The hover text of the field and the fold button names their keys.
-- [ ] Escape first closes the list laid over the conversation, then clears a search, then does what it does today.
+- [ ] Escape closes one thing at a time: the list laid over the conversation, with a row's card if one is open; then an open card; then it clears a search; then it does what it does today.
 - [ ] The rows' hover text from step 4 is gone once the card shows the same facts, so the two never show together.
 - [ ] The entries for the keyboard, the rows' names and age, and what a session waits for are changed in `docs/window-list.md`.
 
 **Order of work**, each a commit with its tests:
 
-1. `RowCard.tsx`: one card for the whole list, placed beside the row it's for. It's drawn outside the rows' scrolling area and is named by the row's `aria-describedby`. It takes the presses that land on it and does nothing with them. When it goes, step 4's clear layer stays in its place, at its size, for 700 milliseconds.
+1. `RowCard.tsx`: one card for the whole list, placed beside the row it's for. It's drawn outside the rows' scrolling area and is named by the row's `aria-describedby`. It takes the presses that land on it and does nothing with them. When it goes, moves or gets smaller, it hands the place it had to `Frame.tsx`, which puts one of step 4's clear layers there for 700 milliseconds, under the card and before the change is drawn. It's measured whenever `settle.tsx` measures.
 2. The keys. One row is a Tab stop, and which one is the list's state, by session id. When that row goes, the next one takes its place. What today's Tab order reaches, a branch's fold button included, stays reachable by Left and Right.
 3. Ctrl or Command with K and with B, listened for on the window in one place, and Escape's order, which is one function over what's open.
 4. `docs/window-list.md`, the design page and the pictures.
@@ -291,13 +295,13 @@ The trial's `ui/test/fold.test.tsx` is where the tests of commits 4, 5, 7 and 8 
 
 **Type**: code
 
-**Files**: `ui/src/RowCard.tsx`, `ui/src/SessionRow.tsx`, `ui/src/SessionTree.tsx`, `ui/src/TaskList.tsx`, `ui/src/FindField.tsx`, `ui/src/Menu.tsx`, `ui/src/App.tsx`, `ui/src/styles.css`, `ui/contrast.json`, `ui/test/rowcard.test.tsx`, `ui/test/keys.test.tsx`, `ui/test/rail.test.tsx`, `ui/test/answers.test.tsx`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
+**Files**: `ui/src/RowCard.tsx`, `ui/src/Frame.tsx`, `ui/src/settle.tsx`, `ui/src/SessionRow.tsx`, `ui/src/SessionTree.tsx`, `ui/src/TaskList.tsx`, `ui/src/FindField.tsx`, `ui/src/Menu.tsx`, `ui/src/App.tsx`, `ui/src/styles.css`, `ui/contrast.json`, `ui/test/rowcard.test.tsx`, `ui/test/keys.test.tsx`, `ui/test/rail.test.tsx`, `ui/test/answers.test.tsx`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-views.md`
 
 ### Gate: conversation-draws-from-the-store
 
 **Before**: Issue 6
 
-**Condition**: step 17 of the plan in bunki#300, "draw the open conversation from the store", is on `main` with its own checks passed, and so is the answering of asks from bunki#186, which step 6 checks on the Waiting screen.
+**Condition**: step 17 of the plan in bunki#300, "draw the open conversation from the store", is on `main` with its own checks passed.
 
 ### Issue 6: feat(ui): set the conversation on a raised sheet
 
@@ -311,7 +315,6 @@ The trial's `ui/test/fold.test.tsx` is where the tests of commits 4, 5, 7 and 8 
 - [ ] The conversation, Overview, Waiting, Workspaces and the new-session form each sit on one sheet with 12-pixel corners, an edge line and a shadow, and nothing else has the sheet's look. The line at the list's edge from step 4 is gone. Pictures in both modes show the sheet apart from the panel.
 - [ ] The conversation's rows, the message box and the cards get the new colours and nothing else, and every pair on the sheet, the bubbles and the sunken fields is in `ui/contrast.json` in both modes.
 - [ ] The removal question has "Keep it", outlined and with the focus when it opens, and "Remove session", filled in the danger colour, with "can't be undone" beside it. The question says what today's says is removed, kept and refused. Tab stays between the two, Escape keeps the session, and a double-click on Remove answers nothing.
-- [ ] An ask is answered from the Waiting screen, with bunki#186's own tests run there. A half-typed answer is still there, in an entry still open, after going to another screen and back, since it's part of the ask's state in `App.tsx`. A change of workspace clears it.
 - [ ] With the pointer or focus anywhere on the sheet, step 3's and step 4's guard tests still pass.
 - [ ] Under `prefers-reduced-motion` nothing on the page moves by itself.
 - [ ] The test from step 1 that lists every row and button covers every control on the finished page.
@@ -319,11 +322,13 @@ The trial's `ui/test/fold.test.tsx` is where the tests of commits 4, 5, 7 and 8 
 - [ ] The repository's owner compares the finished window with the design page in light and dark and accepts it.
 - [ ] The entries for removing a session and following the system's dark mode are changed in `docs/window-list.md`.
 
+Answering an ask in bunki isn't part of this step: whoever builds it, for bunki#186, puts it on the Waiting screen, keeps a half-typed answer in the ask's state in `App.tsx`, and clears it on a change of workspace.
+
 **Dependencies**: Blocked by <<ISSUE:5>>
 
 **Type**: code
 
-**Files**: `ui/src/Frame.tsx`, `ui/src/Conversation.tsx`, `ui/src/App.tsx`, `ui/src/Waiting.tsx`, `ui/src/askStates.ts`, `ui/src/styles.css`, `ui/src/tokens.css`, `ui/scripts/lint-css.mjs`, `ui/contrast.json`, `ui/test/waitingscreen.test.tsx`, `ui/test/remove.test.tsx`, `ui/test/removeclicks.test.tsx`, `ui/test/answers.test.tsx`, `ui/test/tokens.test.ts`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-look.md`
+**Files**: `ui/src/Frame.tsx`, `ui/src/Conversation.tsx`, `ui/src/styles.css`, `ui/src/tokens.css`, `ui/scripts/lint-css.mjs`, `ui/contrast.json`, `ui/test/remove.test.tsx`, `ui/test/removeclicks.test.tsx`, `ui/test/answers.test.tsx`, `ui/test/tokens.test.ts`, `docs/window-list.md`, `docs/wireframes/visual-design/index.html`, `docs/notes/ui-look.md`
 
 ## Dependency Graph
 
@@ -335,7 +340,7 @@ graph TD
     I3["#3: one count, the Waiting screen"]
     I4["#4: the folding list, its rows and search"]
     I5["#5: the card and the keys"]
-    G2{{"store step 17 and bunki#186's answering on main"}}
+    G2{{"store step 17 on main"}}
     I6["#6: the raised sheet"]
 
     I1 --> I3
@@ -361,7 +366,7 @@ merge refreshes it again.
 **Once the store's step 16 is on `main`**: 3, with step 4's `frame.ts` beside
 it, then 4, then 5. Each starts from `main` after the one before it.
 
-**Once the store's step 17 and bunki#186's answering are on `main`**: 6, after 5.
+**Once the store's step 17 is on `main`**: 6, after 5.
 
 The longest line is 1, 3, 4, 5, 6. The store's later steps change some of the
 same page files, `App.tsx`, `TaskList.tsx`, `Home.tsx` and `styles.css` among

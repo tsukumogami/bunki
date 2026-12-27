@@ -99,7 +99,7 @@ removed doesn't say plainly that one of its answers can't be undone.
 - **R3.** Resting the pointer on a row for half a second, or reaching it with
   the keyboard, shows a card with the full name, state, age, who started it and
   what it waits for. There's nothing to press on the card, and a press on it
-  never reaches what it covers.
+  never reaches what it covers. Escape closes it.
 - **R4.** At the size bunki first opens at, 1200 by 800, at least fifteen
   sessions show without scrolling with twenty listed and ten questions waiting.
 - **R5.** The Tree and Flat layouts, folding a branch, and what a folded branch
@@ -217,8 +217,9 @@ dark.
   with nothing asked reads Replied and isn't gold. (R1, R2)
 - [ ] Half a second after the pointer rests on a row, and at once on keyboard
   focus, the card shows the five facts. A press on it closes it and answers,
-  opens and removes nothing under it, and so does a press where it lay within
-  700 milliseconds after it goes. (R3, R26)
+  opens and removes nothing under it. Neither does a press in any place it no
+  longer covers, within 700 milliseconds after it goes, moves or gets smaller.
+  (R3, R26)
 - [ ] The tests that hold Tree, Flat and folding a branch pass. (R5)
 - [ ] With the pointer resting on a row, one question opens and another closes
   elsewhere, and every row's place and height is unchanged. (R6)

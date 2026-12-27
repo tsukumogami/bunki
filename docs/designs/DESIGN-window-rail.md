@@ -146,7 +146,7 @@ the pointer, a card's buttons among them, which have long stopped moving. So a
 clear layer lies between that list and the main area. It takes the press that
 puts the list away, and goes on taking presses for 700 milliseconds after the
 list has gone, however it went. The card beside a row covers things too, and
-does the same for the place it lies in.
+does the same for every place it no longer covers.
 
 #### Alternatives Considered
 
@@ -247,9 +247,7 @@ only the window's own root is changed. Two windows on one workspace each keep
 their shape while open, and the last to change it is what's remembered.
 
 Unfolding without room lays the list over the main area, with a shadow, and
-picking a session or menu item, pressing outside or Escape puts it away. Escape
-closes the list laid over first, then clears a search, then does what it does
-today.
+picking a session or menu item, pressing outside or Escape puts it away.
 
 The fold button and the unfold button are 64 by 34, 8 from the window's left and
 4 under the title bar, in every shape (R10). Focus goes from one to the other
@@ -290,8 +288,9 @@ follow the panel's.
 
   Answering an ask in bunki isn't on `main`: that's tsukumogami/bunki#186. Until
   it is, a question is answered in its session, as today, and a permission
-  request on its card. When it comes, an ask's half-typed answer joins its state
-  in `App.tsx`, so it's kept in the same way. Step 6 checks both.
+  request on its card. Whoever builds it puts it on the Waiting screen, keeps a
+  half-typed answer in the ask's state in `App.tsx`, and clears it on a change of
+  workspace. No step here waits for it.
 - **Overview** lists every session once, children too, one entry each: mark,
   name, word and age. The groups, in this order, are Waiting on you, Needs a look
   (Stuck), Replied, In progress (Working and Will resume), Not running, and Can't
@@ -313,7 +312,8 @@ follow the panel's.
   had it. While the connection is lost each entry reads Can't tell and keeps the
   group it had, so losing it doesn't move the whole page. `needsBand` gives no
   trees then, so the groups come from the last `Waiting.ids` and states before
-  the loss, which `App.tsx` keeps for an Overview opened during it. While the list is
+  the loss, which `App.tsx` keeps for an Overview opened during it. A change of
+  workspace clears those too, along with the asks' states. While the list is
   folded there's a search field over every session, and its matches are one flat
   run.
 - **Workspaces** is today's chooser, and **new** today's form.
@@ -354,10 +354,25 @@ The card has nothing to press, and no press goes through it. Opened by the
 keyboard, it can lie over a permission card's Allow once with the pointer
 resting there, and that button hasn't moved, so `CardPlace` would let the press
 through. So the card takes a press that lands on it and does nothing with it.
-Any press while the card is open closes it, and one that lands elsewhere still
-does what it's for. The card also goes as soon as the pointer moves off the row
-or the focus leaves it. However it goes, a clear layer stays where it lay for
-700 milliseconds and takes the presses there.
+Any press of the pointer while the card is open closes it, and one that lands
+elsewhere still does what it's for. Enter and Space on its row do the same. The
+card also goes as soon as the pointer moves off the row or the focus leaves it,
+which is how Up, Down, Home and End close it. Escape closes it and leaves the
+focus on the row, in the order under Finding and keys. Any other key leaves it
+open. Once closed it stays away until the pointer or the focus comes to a row
+again.
+
+The card can also uncover that button while it stays open. Rows are newest
+first, so a session that starts elsewhere pushes the row down and its card with
+it, and a card gets smaller when what it says does. So whenever the card goes,
+moves or gets smaller, a clear layer stays for 700 milliseconds over every place
+it no longer covers, and takes the presses there. The layer is there before the
+change is drawn. The card is measured when the guard measures, after each redraw
+and resize, and the layer is as large as the card was and lies under it.
+
+Going down the rows quickly leaves several such places within 700 milliseconds.
+Each has a layer and an end time of its own. The frame holds the layers, not the
+list or the card, so they outlive a card that has gone and a list that's folded.
 
 | Word | Shape | When |
 |------|-------|------|
@@ -369,6 +384,12 @@ or the focus leaves it. However it goes, a clear layer stays where it lay for
 | Not running | hollow circle | as today |
 | Can't tell | dotted circle | today's Unknown, refusals that don't say why, and a session whose wait is on a question of its own that couldn't be read |
 | Session gone | dashed circle with a slash | gone, and refusals saying a part of it is gone |
+
+A wait names each question it's on by koto's identity for it. The needs answers
+say which session each question counts for. One that counts for another session
+gives Will resume. One that no needs answer holds is a question that couldn't be
+read, so the state is Can't tell, also when the wait has a second question that
+counts for another session.
 
 The first row that holds wins, except that a session that's gone or refused takes
 only the last two, as today, and that while the connection is lost every row
@@ -427,6 +448,8 @@ down. That's what keeps a stop to one redraw of one row.
 `list` holds the sessions of every workspace. One derived value keeps the ids of
 those whose `workspace_root` is this window's, as `App.tsx` does today, and the
 rows, the count, the Waiting screen, Overview and the foot all start from it.
+Held messages are the exception. One whose session isn't listed carries no
+workspace, so the foot shows those in every window, as the rail does today.
 
 | Part | Reads |
 |------|-------|
@@ -466,7 +489,10 @@ page doesn't know counts as a failed read.
 
 `matches(name, text)` compares without letter case. Typing in the list's field
 shows a flat run and keeps what Tree, folded branches and scroll were, for when
-the field is cleared. Ctrl or Command with K goes to the search field from
+the field is cleared. Escape closes one thing at a time: the list laid over the
+conversation, and a row's card with it; then a card that's open; then it clears a
+search; then it does what it does today. Ctrl or Command with K goes to the
+search field from
 anywhere, through Find when the list is folded. Ctrl or Command with B folds and
 unfolds. Down from the field goes to the first match. Both keys are named in
 hover text.
@@ -547,14 +573,15 @@ the question clear of a double-click stays (`remove-cover`).
    `Screen` value and the guard over rows and entries. The words keep the rail's
    own inks until step 4. After the window store's step 16 is on `main` with its
    checks passed, above all the one that a stop changes its own row in one redraw
-   and moves no other row.
+   and moves no other row. An ask's content has to reach the page through the
+   store as well, since the Waiting screen shows it.
 4. **The frame and the new list**: panel colours, title bar, folding list, icon
    bar, what's remembered, the guard over the list laid over the conversation,
    one-line rows, search, and the foot for notices. After 3.
 5. **The card and the keys**: the card beside a row, moving by key, the two
    shortcuts and Escape's order. After 4.
-6. **The sheet, the removal question and the finish.** After 5, the window
-   store's step 17 and the answering of asks from tsukumogami/bunki#186.
+6. **The sheet, the removal question and the finish.** After 5 and the window
+   store's step 17.
 
 Between 1 and 3 the window is today's with better type. After 3 the list is
 today's rail with a count in place of the questions. After 4 the list folds,
@@ -576,7 +603,8 @@ inside those limits.
   the clear layer takes those presses. Its tests press twice on the open
   session's row, and once outside the list on a card's button. A row's card
   opened by the keyboard can hide a still card's button in the same way, so it
-  takes the presses on it and leaves a clear layer behind. The guard covers
+  takes the presses on it and leaves a clear layer over each place it gives up,
+  by going, moving or getting smaller. The guard covers
   what isn't a card. It never sends a press, and a move it misses leaves a press
   as unguarded as today.
 - **A count that hides a request.** A count that reads clean while a session's
