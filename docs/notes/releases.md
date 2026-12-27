@@ -137,9 +137,8 @@ doesn't know: a check added there belongs in the `version` job and in this test 
 
 A tag runs the `release.yml` of its own commit, so a tag on an older commit, or
 on a branch cut before these checks, isn't held to them all. The commits up to
-v0.9.9 check none of the three, and those from v0.10.0 until the other two came,
-after v0.13.0, only the README.
-None of those looks again at which commit the tag names before it publishes, as
+v0.9.9 check none of the three, and v0.10.0 to v0.13.0, with the commits soon after
+it, only the README. None of those looks again at which commit the tag names before it publishes, as
 described below. Where the three checks are there, a tag on any branch but main is
 refused, a maintenance branch included, since only `ci.yml`'s runs for main count.
 
