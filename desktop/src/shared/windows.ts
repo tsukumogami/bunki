@@ -263,10 +263,10 @@ export interface PlacedWindow {
  * Where win is now. A minimized or full-screen window doesn't say whether
  * it's maximized underneath, so then before, the place kept last, does. Where
  * givesPlaces is false the window's own position means nothing, so before's
- * stays: one kept under X11 is still there after a Wayland session.
+ * stays: one kept under X11 is still there after a Wayland session. box is
+ * the unmaximized box when the window itself can't be asked (NormalBox).
  */
-export function readPlace(win: PlacedWindow, before: Place | undefined, givesPlaces: boolean): Place {
-  const box = win.getNormalBounds();
+export function readPlace(win: PlacedWindow, before: Place | undefined, givesPlaces: boolean, box: Area = win.getNormalBounds()): Place {
   const { width, height } = box;
   const { x, y } = givesPlaces ? box : (before ?? box);
   const covered = win.isMinimized() || win.isFullScreen();
@@ -283,6 +283,8 @@ export interface MovingWindow {
   on(event: "resize", listener: () => void): unknown;
   on(event: "maximize", listener: () => void): unknown;
   on(event: "unmaximize", listener: () => void): unknown;
+  on(event: "enter-full-screen", listener: () => void): unknown;
+  on(event: "leave-full-screen", listener: () => void): unknown;
   on(event: "close", listener: () => void): unknown;
   on(event: "closed", listener: () => void): unknown;
 }
@@ -291,23 +293,94 @@ export interface MovingWindow {
  * Calls take PLACE_SETTLE_MS after win last moved or changed size, and at once
  * when it's about to close, since a closed window's bounds can't be read. A
  * quit closes every window before it waits for anything, so nothing is lost
- * to one.
+ * to one. take hears whether the window had been still.
  */
-export function watchPlace(win: MovingWindow, take: () => void): void {
+export function watchPlace(win: MovingWindow, take: (still: boolean) => void): void {
   let settling: ReturnType<typeof setTimeout> | undefined;
   const changed = (): void => {
     clearTimeout(settling);
-    settling = setTimeout(take, PLACE_SETTLE_MS);
+    settling = setTimeout(() => take(true), PLACE_SETTLE_MS);
   };
   win.on("move", changed);
   win.on("resize", changed);
   win.on("maximize", changed);
   win.on("unmaximize", changed);
+  win.on("enter-full-screen", changed);
+  win.on("leave-full-screen", changed);
   win.on("close", () => {
     clearTimeout(settling);
-    take();
+    take(false);
   });
   win.on("closed", () => clearTimeout(settling));
+}
+
+/**
+ * How long before a window turns out zoomed or full screen a box read from it
+ * may already be one from the change, which macOS animates. The longer of the
+ * two takes about a second.
+ */
+export const ZOOM_CHANGE_MS = 1500;
+
+/**
+ * A window's unmaximized box on macOS. There getNormalBounds gives the box
+ * the window opened with once the person zooms it or makes it full screen, so
+ * the box is remembered from while the window is neither. start is the box
+ * until one is read: the kept place's, for a window that opens zoomed.
+ */
+export class NormalBox {
+  // The box read last from before any change that may be under way, and those
+  // read since, which one that turns out to be under way takes back.
+  private sure: Area;
+  private recent: { box: Area; at: number }[] = [];
+  private readonly win: PlacedWindow;
+  // From enter-full-screen to leave-full-screen, which comes once the window
+  // is back, while isFullScreen may say so earlier.
+  private fullScreen = false;
+  // Zoomed, full screen or minimized when last looked at, and not still since.
+  private returning = false;
+
+  constructor(win: PlacedWindow & MovingWindow, start: Area) {
+    this.win = win;
+    this.sure = start;
+    const look = (): void => void this.read(false);
+    win.on("resize", look);
+    win.on("maximize", look);
+    win.on("enter-full-screen", () => {
+      this.fullScreen = true;
+      look();
+    });
+    win.on("leave-full-screen", () => (this.fullScreen = false));
+  }
+
+  /** The app puts the window at box itself. */
+  set(box: Area): void {
+    this.sure = box;
+    this.recent = [];
+  }
+
+  /**
+   * The box now. still says that the window has stopped changing: until then
+   * one on its way back from a zoom or full screen has the box it goes back to.
+   */
+  read(still: boolean): Area {
+    const now = Date.now();
+    while (this.recent[0] !== undefined && this.recent[0].at < now - ZOOM_CHANGE_MS) {
+      this.sure = this.recent.shift()!.box;
+    }
+    const changed = this.win.isMaximized() || this.win.isFullScreen() || this.fullScreen;
+    if (changed) {
+      this.recent = [];
+    }
+    this.returning = changed || this.win.isMinimized() || (this.returning && !still);
+    if (this.returning) {
+      return this.recent.at(-1)?.box ?? this.sure;
+    }
+    const box = this.win.getNormalBounds();
+    if (still) {
+      this.recent.push({ box, at: now });
+    }
+    return box;
+  }
 }
 
 /** What moveTo asks of a window. */

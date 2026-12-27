@@ -49,7 +49,14 @@ can't be read. A quit closes every window before `will-quit`, so the places are
 on disk before the wait for niwa starts. When a window showing a workspace
 loads another it stays where it is, and that place is kept for both. A
 minimized or full-screen window doesn't say whether it's maximized underneath,
-so the kept value stands. Only a window whose address names a workspace is
+so the kept value stands. On macOS `getNormalBounds` gives the box a window
+opened with once the person has zoomed it or made it full screen, so `NormalBox`
+remembers the box from while the window is neither. macOS animates both changes,
+and the window says it's normal meanwhile, so a box read in the 1.5 seconds
+before a window turns out changed (`ZOOM_CHANGE_MS`) is dropped for the one
+before it: a resize followed at once by a zoom is lost, and the size before it
+kept. On the way back nothing is read until the window is still and, from full
+screen, `leave-full-screen` has come. Only a window whose address names a workspace is
 remembered, which includes one showing the chooser because niwa no longer lists
 that workspace. A plain chooser, the tool-check page and the stopped-core page
 aren't: when bunki-core stops, the places are taken once more before that page

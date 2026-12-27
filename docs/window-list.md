@@ -177,7 +177,7 @@ under Wayland, only the size comes back.
 
 - test: `desktop/test/installed.test.mjs` "windows come back at their own size and place, on the screen, and maximized when they were" 05a0b9513475
 - test: `desktop/test/windows.test.mjs` "a workspace's place outlives its window, and a chooser's becomes that of the workspace picked in it" 4ab79ce431da
-- test: `desktop/test/windows.test.mjs` "a place is taken half a second after the last change, and at once on close" 3b028a6e7d48
+- test: `desktop/test/windows.test.mjs` "a place is taken half a second after the last change, and at once on close" 0ea57452f0b2
 - test: `desktop/test/installed.test.mjs` "a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing" 89f17985a70a
 - test: `desktop/test/windows.test.mjs` "a chooser goes to the place kept for the workspace picked, and its own place isn't kept meanwhile" 51c790927937
 - test: `desktop/test/windows.test.mjs` "a pick in the chooser of a window whose workspace niwa no longer lists goes to the place kept for the one picked" f2e2e447e7e2
