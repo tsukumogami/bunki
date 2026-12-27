@@ -6,12 +6,12 @@
 // window shows wait for, and for their modes: on a sign, and by the clock to try a
 // failed read again and to read a mode once as a lease of bunki's ends (koto.go).
 // While a window shows a workspace it asks for the needs of the trees there every
-// five to seven seconds (needs.go), and has koto read what those who raised one
-// wait for as it does for a stopped session (raisers.go). While one has a session
-// open it asks for that session's workflow steps every five seconds (steps.go).
-// It reads the conversations some window has open and the closing messages of the
-// stopped sessions one shows (talk.go). What windows show it's told feed by feed
-// (open.go).
+// five to seven seconds (needs.go). What those who raised one wait for it has koto
+// read on a sign, and by the clock only to try a failed read again, as for a
+// stopped session (raisers.go). While a window has a session open it asks for that
+// session's workflow steps every five seconds (steps.go). It reads the
+// conversations some window has open and the closing messages of the stopped
+// sessions one shows (talk.go). What windows show it's told feed by feed (open.go).
 //
 // The Loop also answers bunki-core's own lookups of a session. ForAct and
 // BySession find one the last listing had at once, so a niwa that hangs doesn't
