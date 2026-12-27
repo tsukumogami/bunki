@@ -551,7 +551,9 @@ CI keeps the `skeleton` job as it is and adds two jobs on every pull request:
 `ui` (install from the lockfile, type-check, lint, unit tests, build) and `core`
 (format check, lint including the read-only rules, unit and fixture tests, the
 schema check, the response-time benchmark, and a build embedding the `ui` job's
-output). Dependabot gains the core's package ecosystem and npm.
+output). Dependabot gains the core's package ecosystem and npm. These are the
+jobs as first decided: a `page` job builds the page now, and `core` embeds that
+job's output. [The CI notes](../../notes/ci.md) describe today's jobs.
 
 Embedding keeps the one-binary-per-platform property the desktop shell wants and
 keeps the core from opening files the requirements don't name. A page of two
@@ -890,7 +892,8 @@ embedded in the core binary.
 Deliverables:
 - `ui/` (React, TypeScript, esbuild, node:test), types generated from `schema/`
 - `TaskList`, `Conversation`, `ContextPanel` and the named empty slots
-- CI job `ui`; the `core` job builds with the `ui` job's output embedded
+- CI job `ui`; the `core` job builds with the `ui` job's output embedded (the
+  `page` job's today, as [the CI notes](../../notes/ci.md) describe)
 - Dependabot entries for `gomod` and `npm`; README section on starting the core
 
 ### Phase 5: Release
