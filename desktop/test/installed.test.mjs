@@ -1197,12 +1197,17 @@ test("a quit during niwa's clean-up says what bunki waits for, and closing that 
   // The real bunki-core shows its page; once it has stopped, the stand-in
   // goes on as one with a make in flight does, past the app's usual limit.
   swapCore(t, (real) => `'${real}' "$@"\necho 'bunki-core: waiting for niwa to clean up'\nsleep 5\necho done > '${cleaned}'`);
-  const { app, exited } = await launch(t, env);
+  const { app, proc, exited } = await launch(t, env);
   const win = await app.firstWindow();
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
 
+  // Closed as a person does, through the window manager: closeWindow() may skip
+  // the window's close event, which is when the app reads its last place.
+  const [xwin] = await shownWindows(proc.pid, 1);
+  xdo("windowactivate", "--sync", xwin);
   const closedAt = Date.now();
-  await app.closeWindow();
+  xdo("key", "alt+F4");
+  assert.ok(await waitFor(() => win.isClosed(), 2_000), "Alt+F4 didn't close the window");
   const waiting = () => app.pages().find((p) => p.url().includes("/pages/core-stopped.html?"));
   assert.ok(await waitFor(() => waiting() !== undefined, 4_000), "no window says what bunki is waiting for");
   const text = await stoppedPageText(waiting());
