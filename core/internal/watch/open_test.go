@@ -570,9 +570,8 @@ func TestReconnectingTriesNoMore(t *testing.T) {
 	}
 }
 
-// Over ten idle minutes, with a feed open on every session, niwa is run by the
-// clock alone, ten times at most and as often for the lineage of each workspace,
-// and nothing else is.
+// Over ten idle minutes, with a feed open on every session, nothing is run: not
+// niwa, for the listing or the lineage of a workspace, and not koto.
 func TestIdleWithAFeed(t *testing.T) {
 	one, two := workspace(t), workspace(t)
 	c, k := both(t, one+":b", two+":c")
@@ -609,9 +608,9 @@ func TestIdleWithAFeed(t *testing.T) {
 	}
 	nowLists, nowOnes := c.niwa.counts(one)
 	_, nowTwos := c.niwa.counts(two)
-	for what, n := range map[string]int{"listing": nowLists - lists, "one lineage": nowOnes - ones, "the other lineage": nowTwos - twos} {
-		if n < 9 || n > 10 {
-			t.Errorf("ten idle minutes ran the %s %d times, want 9 or 10", what, n)
+	for what, n := range map[string]int{"listing": nowLists - lists, "one lineage": nowOnes - ones, "other lineage": nowTwos - twos} {
+		if n != 0 {
+			t.Errorf("ten idle minutes ran the %s %d times", what, n)
 		}
 	}
 	if got := change(t, r); got != nil {
@@ -644,6 +643,8 @@ func TestThreeWindowsAskOnce(t *testing.T) {
 			c.says(1, "s-a", questionRecord+fmt.Sprintf(`,"updatedAt":%d`, i))
 			c.run(15 * time.Second)
 			c.says(1, "s-a", idleRecord+fmt.Sprintf(`,"updatedAt":%d`, i))
+			c.Sent() // Has the sessions listed again.
+			age(t, filepath.Join(root, ".niwa-lineage"), c.now())
 			c.run(15 * time.Second)
 		}
 		lists, trees := c.niwa.counts(root)

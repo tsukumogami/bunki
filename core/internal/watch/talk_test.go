@@ -507,6 +507,7 @@ func TestAConversationThatLeftTheList(t *testing.T) {
 	c.open("d-a")
 	c.run(time.Second)
 	c.niwa.set(func() { c.niwa.result = listed("/ws:b") })
+	c.Sent() // Has the sessions listed again.
 	c.run(70 * time.Second)
 	c.wantSessions("a minute later", "d-b")
 	if !c.talk("d-a").Unlisted {

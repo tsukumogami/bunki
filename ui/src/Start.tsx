@@ -60,12 +60,17 @@ export function Start({ fetchFn, store, code, viewStore, workspace, bridge, pres
   // be storing this start's at that very moment, and nothing makes a look and
   // a removal one step, so removing the old one could take the new one along.
   // Left there it opens nothing, and the next start's link writes over it.
+  //
+  // A refusal can come after the page took a newer credential, and then it
+  // changes nothing. Each credential has its own refused and, by its key, its
+  // own App, so even a caller that looks up its latest onRefused calls the one
+  // of the credential it asked with.
   const refused = useCallback(() => {
     if (credential === null) {
       return;
     }
     turnedDown.current.add(credential);
-    setState({ ok: false, reason: "refused" });
+    setState((now) => ("ok" in now && now.ok && now.credential === credential ? { ok: false, reason: "refused" } : now));
   }, [credential]);
 
   // With no link and no working credential, the page takes the first
@@ -95,6 +100,7 @@ export function Start({ fetchFn, store, code, viewStore, workspace, bridge, pres
     // them all from one check, its own when that finished moments ago.
     return (
       <App
+        key={credential}
         fetchFn={authed}
         onRefused={refused}
         viewStore={viewStore}

@@ -23,7 +23,9 @@ type Remover interface {
 }
 
 // SetRemover has the server remove sessions through r. Without it, every
-// removal answers unreadable and niwa isn't run.
+// removal answers unreadable and niwa isn't run. A removal also reads niwa's
+// version, which comes from SetStarting: without that one, every removal is
+// refused as if niwa were missing.
 func (s *Server) SetRemover(r Remover) {
 	s.remover = r
 }
@@ -36,6 +38,11 @@ func (s *Server) SetRemover(r Remover) {
 // niwa. The run is counted in runs like a send, so shutdown gives it
 // RunGrace and then cancels it, which answers unreadable; niwarun stops it
 // after RemoveTimeout, which answers unreadable too.
+//
+// niwa's version is read again before each removal, and only a niwa known to
+// be new enough removes anything: an older one can take a folder a koto
+// session still needs. That reading is part of the running removal, so a second
+// one is refused without waiting for it.
 func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	if !emptyBody(w, r) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
@@ -59,6 +66,11 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 			Sentence: refusal.RemoveSentence(refusal.RemovalRunning), Declined: []niwarun.Declined{}})
 		return
 	}
+	if reason, sentence := s.cannotRemove(); reason != "" {
+		s.releaseRemoval(key)
+		writeJSON(w, refused(reason, sentence).ActResult)
+		return
+	}
 	// Once niwa is removing, it finishes whether or not the page waits,
 	// unless bunki-core stops first (see StopRuns).
 	ctx, done, ok := s.runs.begin()
@@ -71,6 +83,27 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	done()
 	s.endRemoval(key, answer)
 	writeJSON(w, removeResult(answer))
+}
+
+// cannotRemove returns the reason and sentence that keep niwa from removing a
+// session, or "" when niwa is new enough. The version is read after the
+// request came, never taken from an earlier reading, since niwa can have
+// changed in between.
+func (s *Server) cannotRemove() (string, string) {
+	if s.starting.Version == nil {
+		return StateMissing, NiwaMissingSentence
+	}
+	switch s.starting.Version.ReadFresh() {
+	case niwarun.VersionReady:
+		return "", ""
+	case niwarun.VersionMissing:
+		return StateMissing, NiwaMissingSentence
+	case niwarun.VersionTooOld:
+		return StateTooOld, NiwaTooOldSentence
+	case niwarun.VersionUnread:
+		return StateUnreadable, NiwaNoAnswer
+	}
+	return reasonNiwaUnknown, NiwaUnknownSentence
 }
 
 // emptyBody reads the request's body and reports whether it's empty or a
@@ -113,14 +146,19 @@ func (s *Server) claimRemoval(id string) bool {
 // under held_elsewhere.
 func (s *Server) endRemoval(id string, answer niwarun.Answer) {
 	s.watch.RemovalEnded(id, answer.Outcome)
-	s.mu.Lock()
-	delete(s.removing, id)
-	s.mu.Unlock()
+	s.releaseRemoval(id)
 	if answer.Outcome == niwarun.Removed {
 		s.goneMu.Lock()
 		delete(s.gone, id)
 		s.goneMu.Unlock()
 	}
+}
+
+// releaseRemoval lets task id be removed again.
+func (s *Server) releaseRemoval(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.removing, id)
 }
 
 // removeResult is the page's answer to a removal niwa answered.

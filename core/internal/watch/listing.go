@@ -172,6 +172,15 @@ func (k *known) workspaces() []tasks.Workspace {
 	return out
 }
 
+// absent says whether niwa named the workspace at root and found none there, as
+// when the folder is missing. One it couldn't read isn't absent: that's asked
+// for again by the clock (unsighted). The Loop's lock is held.
+func (k *known) absent(root string) bool {
+	return slices.ContainsFunc(k.workspaces(), func(w tasks.Workspace) bool {
+		return w.Root == root && w.State != tasks.WorkspaceOK && !w.Unread()
+	})
+}
+
 // readList is the listing's read.
 func (l *Loop) readList(ctx context.Context) (Listing, string) {
 	got := Listing{Roots: tasks.ResolveRoots(l.cfg.Roots)}
