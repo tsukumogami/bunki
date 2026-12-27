@@ -433,6 +433,12 @@ func (s *standIn) asIsTold() {
 				return
 			}
 			s.request(strconv.Itoa(n), func() {
+				if s.b.lim.lapse == 0 {
+					// bunki would still hold it for the card. A run that doesn't
+					// wait that out gets it where it would be after the wait.
+					s.status("waiting", "input needed")
+					return
+				}
 				s.asks(`{"question":"And now?","header":"Then","multiSelect":false,"options":[{"label":"A"},{"label":"B"}]}`, func(out string) {
 					s.left = append(s.left, out)
 				})
