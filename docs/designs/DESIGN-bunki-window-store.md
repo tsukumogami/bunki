@@ -283,7 +283,9 @@ The signs for a stopped session's wait are named in full, since no timer reads
 it:
 
 - the stop itself, or a change to its status record or job state while it's
-  stopped;
+  stopped. One that comes while the stop is held, or within 3 seconds of finding
+  it, counts only when it gives the session another mark: the harness goes on
+  writing both files as a turn ends, and koto reads neither;
 - bunki-core holding no answer for it while some window shows its workspace: at
   a cold start, when a window comes to show the workspace, or when a listing
   first names a session that's already stopped;
