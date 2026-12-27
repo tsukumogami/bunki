@@ -15,7 +15,7 @@ first gives the process:
 - a `PATH` that starts with decoy `niwa`, `claude` and `koto`, and in which a
   folder holding a real one is replaced by links to everything else in it.
 
-It also clears what the shell had set for those programs and for AWS, so that a
+It also clears what the shell had set for niwa, koto and AWS, so that a
 test, and whatever it starts, sees none of it:
 
 - every `KOTO_*`, `NIWA_*` and `AWS_*` variable;

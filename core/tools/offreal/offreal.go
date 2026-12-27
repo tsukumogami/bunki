@@ -14,7 +14,7 @@
 // test binary play another part, BUNKI_PARENT_DEATH_NIWA and
 // BUNKI_LATE_KILL_NIWA. It clears no other variable. GITHUB_ACTIONS and
 // BUNKI_TEST_SUDO have to stay: they decide whether appdata's test may use
-// sudo, and without the first CI would skip that part unnoticed.
+// sudo, and without GITHUB_ACTIONS, CI would skip that part unnoticed.
 //
 // What it can't see is listed in docs/notes/core-tests.md.
 package offreal
