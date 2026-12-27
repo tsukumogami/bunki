@@ -14,6 +14,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/lineage"
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/needs"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/steps"
@@ -163,6 +164,10 @@ type stop struct {
 	fresh  bool // set when it was seen to stop, and wasn't stopped already
 	record said
 	job    job
+
+	// mark is what the last look found it with, and since when the first did.
+	mark  string
+	since time.Time
 
 	wait reading
 
@@ -408,15 +413,15 @@ func (l *Loop) follow() {
 		s := k.stops[id]
 		if s == nil || s.task.Session.SessionID != session {
 			s.end()
-			s = &stop{anchor: 1, record: record, job: j}
+			s = &stop{anchor: 1, record: record, job: j, mark: mark, since: l.now()}
 			s.id, s.named = waits.HarnessOf(t)
 			s.fresh = l.held(id) != nil || before != "" && before != state
 			s.wait.due, s.wait.first = true, s.fresh
 			k.stops[id] = s
-		} else if s.record.text != record.text || s.job.there != j.there || string(s.job.data) != string(j.data) {
+		} else if (s.record.text != record.text || s.job.there != j.there || string(s.job.data) != string(j.data)) && !l.stopping(s, mark) {
 			s.wait.sign()
 		}
-		s.task, s.record, s.job = t, record, j
+		s.task, s.record, s.job, s.mark = t, record, j, mark
 		moded := k.Modes != nil && mark == pagedata.MarkYourTurn && s.answered && s.answer.Unarmed()
 		if moded != s.moded {
 			s.mode.drop()
@@ -440,6 +445,14 @@ func (l *Loop) follow() {
 	if len(k.stops)+len(k.raisers) == 0 {
 		clear(k.moved)
 	}
+}
+
+// stopping says whether what the harness writes of s is still the end of the turn
+// it stopped with: it goes on writing the status record and the job state for a
+// moment. koto reads neither, so they give its wait no other answer, and what koto
+// itself writes has signs of its own. The Loop's lock is held.
+func (l *Loop) stopping(s *stop, mark string) bool {
+	return s.fresh && s.mark == mark && (l.held(s.task.Entry.ID) != nil || l.now().Sub(s.since) < marks.IdleSettle)
 }
 
 // end lets go of a stop's reads.
@@ -507,6 +520,9 @@ func (l *Loop) kotoLate() bool {
 func (l *Loop) kotoJumped(now time.Time) {
 	k := &l.koto
 	for _, s := range k.stops {
+		if s.since.After(now) {
+			s.since = now
+		}
 		s.wait.jumped(now)
 		s.mode.jumped(now)
 	}
