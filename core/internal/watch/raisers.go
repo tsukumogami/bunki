@@ -48,8 +48,8 @@ type raiser struct {
 	unknown bool
 }
 
-// sign has r's wait read again. A raiser never goes before a stopped session
-// (startRaisers), whatever asks for it. While no read may start, one under way
+// sign has r's wait read again. Whatever asks for it, a raiser goes after the
+// stopped sessions, unless it has waited for its turn (startReads). While no read may start, one under way
 // isn't let go of: another follows it once one may.
 func (r *raiser) sign() {
 	if r.unknown {
@@ -60,8 +60,7 @@ func (r *raiser) sign() {
 	r.wait.first = false
 }
 
-// refresh has r's wait read for a person who asked, behind the stopped sessions'
-// too.
+// refresh has r's wait read for a person who asked, in the same place as sign.
 func (r *raiser) refresh() {
 	r.wait.refresh()
 	r.wait.first = false

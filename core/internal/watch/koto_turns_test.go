@@ -82,6 +82,43 @@ func TestAReadGetsItsTurn(t *testing.T) {
 	}
 }
 
+// An older session whose log moves every second too has its reads let go of like
+// the others'. It gets answers all the same, each within turnAfter and the time of
+// the three reads that maxThrown allows for one: a read let go of doesn't send it to
+// the back again.
+func TestABusySessionGetsItsTurn(t *testing.T) {
+	const takes = 3 * time.Second
+	const within = turnAfter + (maxThrown+1)*takes + time.Second
+	c := newStopping(t, "/ws:a", "/ws:b", "/ws:c", "/ws:d", "/ws:e")
+	all := []string{"a", "b", "c", "d", "e"}
+	logOf := func(s string) string { return "run-" + s + "/koto-run-" + s + ".state.jsonl" }
+	for i, s := range all {
+		c.koto.wait["s-"+s] = waiting("run-" + s)
+		c.file(logOf(s), "at first")
+		c.says(i+1, "s-"+s, questionRecord)
+		c.jump(time.Minute)
+	}
+	c.shows("/ws")
+	step, end := c.slowly(waitRead, takes)
+	defer end()
+	// An answer tells how many reads there were before it, so each is another.
+	last, at, answers := "", c.now(), 0
+	for i := range int(3 * time.Minute / Tick) {
+		if i%lookEvery == 0 {
+			for _, s := range all {
+				c.file(logOf(s), c.now().String())
+			}
+		}
+		step()
+		if a := c.entry("d-a").WaitAnswer; a != nil && a.Wait != nil && a.Wait.RecordedAt != last {
+			last, at, answers = a.Wait.RecordedAt, c.now(), answers+1
+		}
+		if w := c.now().Sub(at); w > within {
+			t.Fatalf("after %d answers it had no other for %v, want one within %v", answers, w, within)
+		}
+	}
+}
+
 // What a sign asks for goes first and what a window newly shows next, each with
 // the newest stop first, and failed reads go last, in the order they fell due.
 // Whatever has waited for turnAfter goes before all that, the longest wait first.

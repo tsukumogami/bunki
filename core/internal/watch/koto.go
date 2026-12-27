@@ -192,7 +192,8 @@ type reading struct {
 	due, first bool
 
 	// since is when it was first found owed and hadn't started, zero when it's not
-	// waiting. Another sign meanwhile doesn't change it.
+	// waiting. Another sign meanwhile doesn't change it, and one that has a read let
+	// go of brings back the time that read had.
 	since time.Time
 
 	// run is the read whose answer counts, nil when none is under way. thrown
@@ -217,6 +218,9 @@ type reading struct {
 type kotoRun struct {
 	at     time.Time
 	cancel context.CancelFunc
+
+	// since is the time from which its reading had waited for it.
+	since time.Time
 
 	// again is set when a good answer isn't enough, since the run may have
 	// begun before a change that counts as seen.
@@ -292,9 +296,11 @@ func sayings(read map[string]readFile) map[string]said {
 // sign has a read run that knows of what just moved. One under way began too
 // early, so it's let go of, unless that was done maxThrown times in a row: then
 // it stands, and another follows it. Otherwise a log that moves every second
-// would keep a slow koto from ever giving an answer.
+// would keep a slow koto from ever giving an answer. The next read goes on waiting
+// from when the one let go of did, or its session would start at the back again.
 func (r *reading) sign() {
 	if r.run != nil && r.thrown < maxThrown {
+		r.since = r.run.since
 		r.drop()
 		r.thrown++
 	}
@@ -714,7 +720,7 @@ func (l *Loop) startRead(r *reading, kind int, slots chan struct{}, read func(ct
 		return
 	}
 	ctx, cancel := context.WithTimeout(l.life, l.kotoTimeout)
-	run := &kotoRun{at: l.now(), cancel: cancel}
+	run := &kotoRun{at: l.now(), cancel: cancel, since: r.since}
 	r.run, r.began, r.moves = run, run.at, k.moves
 	r.due, r.first, r.next, r.since = false, false, time.Time{}, time.Time{}
 	if filling {
