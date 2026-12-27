@@ -336,8 +336,10 @@ last listing the sessions are listed again (`unsighted` in
 `core/internal/watch/watch.go`) in each of these cases.
 
 - A workspace is marked out of date, because niwa couldn't read it, bunki's own look
-  hangs, or the harness's `sessions` folder can't be read. Giving a permission back
-  moves no time.
+  hangs, or the harness's `sessions` folder can't be read. niwa says that it couldn't
+  read one in three ways, `root-unreadable`, `mid-refresh` and `sessions-unreadable`,
+  and all three count (`Unread` in `core/internal/tasks/tasks.go`). Giving a
+  permission back moves no time.
 - The look at niwa's configuration hangs.
 - niwa's last answer was no listing, so the session records stand in for it. A niwa
   that's updated or repaired moves nothing bunki looks at.

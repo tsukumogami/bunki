@@ -439,30 +439,41 @@ func (c *signing) hangs(t *testing.T, path, place string, stale int) {
 	c.wantRuns("ten minutes after the look came back", lists, trees)
 }
 
-// While niwa can't read a workspace, the list says it's out of date and the
-// listing runs once a minute, and the first that reads it ends both.
+// While niwa can't read a workspace, whichever way it says so, the list says it's
+// out of date and the listing runs once a minute. The first that reads it ends
+// both and brings what happened there meanwhile, though no file moved.
 func testUnreadWorkspaceRuns(t *testing.T) {
-	c := newSigning(t)
-	c.lists(func(res *tasks.SourceResult) { res.Workspaces[0].State = tasks.WorkspaceSessionsUnreadable })
-	c.touch(".niwa/sessions")
-	c.passes(5 * time.Second)
-	c.wantRuns("once it can't be read", 2, 1)
-	c.passes(5 * time.Minute)
-	if got := c.listEntry().StaleWorkspaces; len(got) != 1 {
-		t.Errorf("the workspaces out of date are %+v, want one", got)
+	for _, state := range []string{tasks.WorkspaceSessionsUnreadable, tasks.WorkspaceRootUnreadable, tasks.WorkspaceMidRefresh} {
+		t.Run(state, func(t *testing.T) {
+			c := newSigning(t)
+			was := c.niwa.result.Sessions
+			c.lists(func(res *tasks.SourceResult) { res.Workspaces[0].State, res.Sessions = state, nil })
+			c.touch(".niwa/sessions")
+			c.passes(5 * time.Second)
+			c.wantRuns("once it can't be read", 2, 1)
+			c.passes(5 * time.Minute)
+			if got := c.listEntry(); len(got.StaleWorkspaces) != 1 || len(got.Sessions) != 2 {
+				t.Errorf("the workspaces out of date are %+v, want one, and the sessions %v, want the two it had",
+					got.StaleWorkspaces, got.Sessions)
+			}
+			lists, _ := c.niwa.counts("")
+			if lists < 6 || lists > 7 {
+				t.Errorf("five minutes of it made it %d listings, want 6 or 7", lists)
+			}
+			// Nothing on disk moves when it can be read again.
+			c.lists(func(res *tasks.SourceResult) {
+				res.Workspaces[0].State = tasks.WorkspaceOK
+				res.Sessions = append(append(res.Sessions, was...), listed(c.root+":c").Sessions...)
+			})
+			c.passes(65 * time.Second)
+			if got := c.listEntry(); len(got.StaleWorkspaces) != 0 || len(got.Sessions) != 3 {
+				t.Errorf("a minute after it could be read, the workspaces out of date are %+v, want none, and the sessions %v, want three",
+					got.StaleWorkspaces, got.Sessions)
+			}
+			c.passes(10 * time.Minute)
+			c.wantRuns("ten minutes after it could be read", lists+1, 1)
+		})
 	}
-	lists, _ := c.niwa.counts("")
-	if lists < 6 || lists > 7 {
-		t.Errorf("five minutes of it made it %d listings, want 6 or 7", lists)
-	}
-	// Nothing on disk moves when it can be read again.
-	c.lists(func(res *tasks.SourceResult) { res.Workspaces[0].State = tasks.WorkspaceOK })
-	c.passes(65 * time.Second)
-	if got := c.listEntry().StaleWorkspaces; len(got) != 0 {
-		t.Errorf("a minute after it could be read, the workspaces out of date are %+v", got)
-	}
-	c.passes(10 * time.Minute)
-	c.wantRuns("ten minutes after it could be read", lists+1, 1)
 }
 
 // A listing that failed runs again 5 seconds later until one works, and a sign
