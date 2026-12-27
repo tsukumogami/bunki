@@ -108,14 +108,26 @@ sessions load.
 
 It asks niwa for the sessions, and for which session started which, when
 something about them changes, whether or not a page is open. To notice that, it
-looks once a second at the folders niwa keeps its session records in and at
-Claude Code's status records. With no change it asks once a minute, and while a
-page is open it also asks each time the page refreshes its list, every 5
-seconds. When niwa fails to list the sessions, it's asked again 5 seconds later.
+looks once a second at the folders niwa keeps its session records in, at when the
+files that name niwa's workspaces and configure them last changed, and at Claude
+Code's status records. With no change it doesn't ask by itself, but while a page
+is open it asks each time the page refreshes its list, every 5 seconds. When niwa
+fails to list the sessions, it's asked again 5 seconds later, and while a
+workspace can't be read, a workspace you named isn't there, the look at niwa's own
+configuration doesn't come back, or niwa's answer isn't a list, once a minute.
 
 The same look tells it which sessions are working, waiting on you or done, also
 with no page open. A permission request you answered in the session's own terminal
 is let go about 6 to 9 seconds after that, or a little sooner with a page open.
+
+bunki-core can also ask koto about a stopped session only when something says the
+answer may have changed: koto wrote one of its files on it, the session or one it
+waits for did something, a time it waits for came, a window came to show its
+workspace, you opened it, or bunki's own mark that you're there ran out. A question
+koto couldn't answer is asked again after 5, 10, 30 and 60 seconds, then every 5
+minutes until koto answers. For koto's files it looks at when they were last
+written, and opens none of them.
+Nothing turns this on yet: koto is asked when the page asks.
 
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
@@ -142,8 +154,11 @@ left some out, or that the session list itself may be missing some sessions,
 because niwa, the window's workspace or a session's record couldn't be read.
 Every other koto read is cut at 3 seconds.
 
-It needs niwa 0.49.0 or later. With an older niwa, or none on its `PATH`, the
-page says so and doesn't offer to start a session. It needs koto 0.56.0 or
+It needs niwa 0.71.0 or later. With an older niwa, or none on its `PATH`, the
+page says so and doesn't offer to start a session, and bunki-core refuses to
+remove one: a niwa older than that can remove a folder that a koto session still
+needs. It reads niwa's version again before each removal, and also refuses when
+it can't read a version number there, as with a development build of niwa. It needs koto 0.56.0 or
 later, the first with `wait show` and `session mode get`.
 
 ## Build and run it from a clone

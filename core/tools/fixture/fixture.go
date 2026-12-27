@@ -3,7 +3,7 @@
 // home holding one session's record, its live process's status record and
 // an installed-plugins record listing shirabe with a work-on skill, a
 // workspace with one instance, a directory holding a fake niwa that reports that session and that workspace,
-// answers the version probe as niwa v0.49.0 does, and starts a task, and a
+// answers the version probe as the lowest niwa bunki takes does, and starts a task, and a
 // directory holding a fake koto that lists one running workflow in the
 // instance. signs.go writes, when a test asks, the files niwa, koto and the
 // harness change as a session moves, and gives either fake trouble.
@@ -19,10 +19,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
@@ -104,6 +106,15 @@ var NeedsOwnTree = needsAnswer(true, false)
 // NeedsStoreUnreadable is koto's v1 refusal, printed with exit 3, when it
 // can't read its decision store.
 const NeedsStoreUnreadable = `{"v":1,"error":{"code":"store_unreadable","message":"the decision store can't be read"}}`
+
+// NeedContent is what the fake koto holds beside the open need's question, in
+// the form its raiser writes it: what's needed, the background, a command,
+// two possible answers and what waits, with a key bunki-core doesn't read.
+const NeedContent = `{"v":1,"needed":"Approve the report before it ships","label":"Report approval",` +
+	`"question":"The report is ready.\n\nNobody has read the last page.\n\nShip the report?",` +
+	`"context":"The report is ready.","problem":"Nobody has read the last page.","ask":"Ship the report?",` +
+	`"command":"open report.pdf","options":[{"label":"Ship","reason":"It's due today."},{"label":"Hold","description":"Send it tomorrow."}],` +
+	`"waiting":["The release"]}`
 
 func needsAnswer(open, covered bool) string {
 	tail := `],"unread":[],"limits":[]}`
@@ -218,6 +229,37 @@ func writeReply(dir, prefix string, r NeedsReply) error {
 		}
 	}
 	return nil
+}
+
+// SetContentAt makes the fake koto in dir answer the content read of the need
+// identity with r from now on, from a folder of the need's own, content-at/
+// and the identity with its slash written as a plus sign.
+func SetContentAt(dir, identity string, r NeedsReply) error {
+	key := strings.ReplaceAll(identity, "/", "+")
+	if key == "" || key[0] == '.' {
+		return fmt.Errorf("%q can't name a folder", identity)
+	}
+	own := filepath.Join(dir, "content-at", key)
+	if err := os.MkdirAll(own, 0o700); err != nil {
+		return err
+	}
+	return writeReply(own, "", r)
+}
+
+// ContentArgs are koto's arguments for the content read of the need identity.
+func ContentArgs(identity string) []string {
+	return []string{"decisions", "content", "read", "--", identity}
+}
+
+// WithoutContentReads is calls less every content read. Those run in the
+// background, apart from the reads a request makes, so they may land between
+// any two others: a test of the others counts and orders these.
+func WithoutContentReads(calls []Call) []Call {
+	return slices.DeleteFunc(slices.Clone(calls), isContentRead)
+}
+
+func isContentRead(c Call) bool {
+	return len(c.Args) == 5 && slices.Equal(c.Args[:4], ContentArgs("")[:4])
 }
 
 // NeedsArgs are koto's arguments for the fixture session's needs read.
@@ -438,11 +480,10 @@ func Create(root string) (Layout, error) {
 	}
 
 	answers := map[string]string{
-		"retask.stdout.txt":                       RetaskDelivered,
-		"workspace.stdout.txt":                    WorkspaceList(l.Workspace),
-		"sessions.bunki-version-probe.stdout.txt": ProbeRefusal,
-		"sessions.bunki-version-probe.exit.txt":   "1",
-		"dispatch.stdout.txt":                     DispatchStarted(l),
+		"retask.stdout.txt":    RetaskDelivered,
+		"workspace.stdout.txt": WorkspaceList(l.Workspace),
+		"version.txt":          NiwaVersion,
+		"dispatch.stdout.txt":  DispatchStarted(l),
 		// niwa removes the gone session and refuses to remove the fixture's
 		// running one.
 		"cleanup." + RemovedSessionID + ".stdout.txt": CleanupRemoved,
@@ -486,6 +527,9 @@ func Create(root string) (Layout, error) {
 		return l, err
 	}
 	if err := os.WriteFile(filepath.Join(l.KotoDir, "needs.stdout.txt"), []byte(NeedsAnswer+"\n"), 0o600); err != nil {
+		return l, err
+	}
+	if err := SetContentAt(l.KotoDir, NeedIdentity, NeedsReply{Stdout: NeedContent}); err != nil {
 		return l, err
 	}
 	if err := SetLease(l.KotoDir, NeedsReply{Stdout: LeaseAnswer}); err != nil {
@@ -549,13 +593,19 @@ const CleanupRemoved = `{"schema":"niwa.cleanup/v1","target":"` + RemovedSession
 // running.
 const CleanupRefused = `{"schema":"niwa.refusal/v1","request":{},"reason":"session-running","detail":"session ` + RefusedRemovalID + ` is running"}`
 
-// ProbeRefusal is niwa v0.49.0's answer to the version probe: the probe's
-// target isn't a session it knows.
-const ProbeRefusal = `{"schema":"niwa.refusal/v1","request":{},"reason":"unknown-target","detail":"no session matches bunki-version-probe"}`
+// Answers to `niwa --version`, as niwa words them: from the lowest niwa bunki
+// takes, from one that's too old, and from a development build, whose version
+// bunki can't read.
+const (
+	NiwaVersion    = "niwa version " + niwarun.MinimumVersion
+	OldNiwaVersion = "niwa version 0.70.0"
+	DevNiwaVersion = "niwa version dev-1a2b3c4"
+)
 
-// ProbeUsage is an older niwa's answer to the version probe: its sessions
-// takes no argument.
-const ProbeUsage = `{"schema":"niwa.refusal/v1","request":{},"reason":"usage","detail":"unknown argument"}`
+// SetNiwaVersion has the fake niwa answer `niwa --version` with answer.
+func (l Layout) SetNiwaVersion(answer string) error {
+	return os.WriteFile(filepath.Join(l.NiwaDir, "version.txt"), []byte(answer+"\n"), 0o600)
+}
 
 // WorkspaceList is the niwa.workspace.list/v1 document listing root, in state
 // ok, under WorkspaceName.
@@ -736,7 +786,8 @@ func (l Layout) WriteLongConversation(n int) error {
 	return os.WriteFile(path, out, 0o600)
 }
 
-// Hang makes the fake niwa wait secs seconds before it answers.
+// Hang makes the fake niwa wait secs seconds before it answers any run but
+// `niwa --version`; a RunProbe trouble makes that one wait.
 func (l Layout) Hang(secs int) error {
 	return os.WriteFile(filepath.Join(l.NiwaDir, "sleep.txt"), []byte(fmt.Sprintf("%d\n", secs)), 0o600)
 }

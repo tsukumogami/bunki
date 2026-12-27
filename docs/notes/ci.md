@@ -16,8 +16,14 @@ all three ran and passed at the final head.
   `LICENSE` is the unmodified Apache-2.0 text, that every YAML file parses, and
   runs actionlint on the workflows. Keep its name, since branch protection may
   require it by name.
-- `ui` runs the page's commands above and uploads `ui/dist` as the `ui-dist`
-  artifact.
+- `page` installs the page's packages, builds the page and uploads `ui/dist` as
+  the `ui-dist` artifact. Every job below that downloads `ui-dist` waits for this
+  one, so a page that doesn't build skips them all.
+- `ui` runs the page's commands above. No job waits for it, so the long jobs
+  don't wait for the page's tests. When one of its checks fails, the run is red
+  and the long jobs still run. A failing page test turns `core` on Linux red
+  too, about a quarter of an hour in: its step that draws the served task list
+  runs all the page's tests, and the steps after that one don't run.
 - `core` downloads `ui-dist` and runs the core's commands above on Linux, and
   `core-macos` runs the same steps on macOS through a YAML alias, so a step is
   written once. The two checks are named `core (ubuntu-latest)` and
@@ -77,8 +83,8 @@ passes when the command reports the app at that version and niwa, koto, shirabe
 and the plugin as `installed`, and the installed app, started by
 `packaging/ask-installed-app.mjs`, opens bunki-core's page and not its
 tool-check page. Claude Code is a stand-in. The job summary says how long the
-command took; however long that is, it fails nothing, so the jobs set no time
-limit (the installed app does have a minute to open its page). It
+command took; however long that is, it fails nothing, so the install jobs set no
+time limit (the installed app does have a minute to open its page). It
 runs after each run of the Release workflow (which publishes with
 `github.token`, so its release starts no workflow by itself), on a release
 published by hand, every day, by hand, and on a pull request that changes the
@@ -113,12 +119,14 @@ jobs wrote, since those run other projects' installers. While that issue is open
 
 The job finds the issue by its author and either its title or a hidden marker in
 its text, so changing one of those, or the `nightly-failure` label, loses
-nothing. When it can't list the open issues, or a write fails, the job is red
-and nothing is opened. A run started again by hand from a daily one counts as a
-daily run, and its link names the attempt. Runs from a pull request, a release or
-by hand never write. `packaging/install-run-issue.sh` is the job's script; it and
+nothing. When it can't read how the install jobs ended, the open issues or their
+comments, or can't write the issue or the comment, the job is red and nothing is
+opened. When only the label can't be put on, the issue stays and the job passes
+with a warning. A run started again by hand from a daily one counts as a daily
+run, and its link names the attempt. Runs from a pull request, a release or by
+hand never write. `packaging/install-run-issue.sh` is the job's script; it and
 the reading script are tested against a stand-in for `gh` by the `alert-tests`
-job, on a pull request that changes the check.
+job, on Linux and macOS, on a pull request that changes the check.
 
 `skeleton` also fails when `CLAUDE.md` is over the limit its step sets
 (`CLAUDE_MD_LIMIT`, in bytes, counted with `wc -c`). Every session loads that file whole, so a note about one part of bunki

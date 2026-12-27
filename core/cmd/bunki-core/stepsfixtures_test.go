@@ -208,7 +208,7 @@ func (e stepsEnv) kotoCalls(t *testing.T) []fixture.Call {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return calls
+	return fixture.WithoutContentReads(calls)
 }
 
 // root is a koto listing row with no parent workflow.

@@ -6,7 +6,8 @@ Read this before changing the app's windows, navigation, preload bridge, notific
 
 A window with no workspace, or one niwa's ready or empty answer no longer
 lists, shows the chooser (`ui/src/Chooser.tsx`), saying so in the second case;
-a failed read leaves the window on its workspace. A window lists only its
+a failed read leaves the window on its workspace, and so does a workspace niwa
+only can't read right now ([ui-views.md](ui-views.md#a-workspace-niwa-cant-read)). A window lists only its
 workspace's sessions, names it in the top bar, and presets the new-session
 form to it; a session started in another workspace opens or brings forward
 that workspace's window, and the start goes with it: the starting window goes
@@ -18,8 +19,13 @@ the session with the Started notice, as a start from its own form does. A
 stored start older than a minute (`STARTED_FOR_MS`), for another workspace or
 malformed opens nothing. A window opened without the start code waits for
 another window's credential in `localStorage`, which the windows share, checking every
-500 milliseconds (`CREDENTIAL_WAIT_MS` in `ui/src/Start.tsx`), and a refused
-credential is cleared only while it is still the stored one. Main keeps
+500 milliseconds (`CREDENTIAL_WAIT_MS` in `ui/src/Start.tsx`), and skips
+every one it was refused with. A refused credential stays in the storage: taking
+it out needs a look and a removal, and another window's new one can land between
+the two and go with it (bunki#404). It opens nothing, since bunki-core makes a
+new one at each start and keeps it in memory only. A refusal of it that arrives
+once the page holds a newer one changes nothing: `refused` in
+`ui/src/Start.tsx` counts only for the credential it was made for. Main keeps
 `windows.json` in the app's own folder, owner-only and written through a
 temporary file: `{version: 1, default, open}`, the workspace the person last
 picked and the windows open (at most 20). Only a pick in a chooser sets
@@ -157,7 +163,7 @@ mislead a later start. A second start in the moment between the stop signal and
 that lock, or beside one still stopping an ordinary start or send (up to 3 seconds), still reads that the
 folder is in use. Tests on both sides
 hold the line and the limits together (`TestMakeStopLimits` and
-`desktop/test/core.test.mjs`). The steps and needs reads in flight are cancelled and
+`desktop/test/core.test.mjs`). The koto reads in flight are cancelled and
 waited for in the same shutdown: the cancel kills each koto's process group
 and `kotorun` stops waiting for it soon after, well inside `ShutdownLimit`,
 so no koto run outlives bunki-core either. The server's drain closes at

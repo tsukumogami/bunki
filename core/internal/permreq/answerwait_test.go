@@ -42,7 +42,7 @@ func (s *stage) shown() string {
 // asks has the scripted child ask, and gives the id of what the page shows.
 func (s *stage) asks(t *testing.T, message string) string {
 	t.Helper()
-	s.h.Viewed("w", "d1", true)
+	says(s.h, "w", "d1", true)
 	s.send(t, message)
 	var id string
 	until(t, "the request", func() bool { id = s.shown(); return id != "" })

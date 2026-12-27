@@ -354,7 +354,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// releases every lease it holds or has queued, side by side with the
 	// server's drain, within presence.ShutdownBound and niwarun.KillWait,
 	// which fit inside api.ShutdownLimit.
-	present := presence.New(kotorun.Runner{SearchPath: niwa.SearchPath}, server.Tasks)
+	present := presence.New(server.Leases(kotorun.Runner{SearchPath: niwa.SearchPath}), server.Tasks)
 	server.SetPresence(present)
 	presenceDone := make(chan struct{})
 	go func() {
@@ -445,15 +445,16 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// niwa's make was told to end when ctx ended, so it ends meanwhile. The
 	// drain is bounded by api.ShutdownLimit; StopRuns by RunGrace and
 	// niwarun.KillWait, which fit inside it, the wait for the task-list and
-	// lineage reads below by KillWait too, and the make, waited for as run
-	// returns, by api.MakeShutdownLimit.
+	// lineage reads and the watch loop's koto reads below by KillWait too, and
+	// the make, waited for as run returns, by api.MakeShutdownLimit.
 	runsStopped := make(chan struct{})
 	go func() {
 		defer close(runsStopped)
 		server.StopRuns(api.RunGrace)
 	}()
-	// The task-list and lineage reads ended with ctx, which kills each one's
-	// niwa, but that kill is sent from os/exec's own goroutine; with no
+	// The task-list and lineage reads, and the watch loop's koto reads, ended
+	// with ctx, which kills each one's program, but that kill is sent from
+	// os/exec's own goroutine; with no
 	// request open to hold the drain, bunki-core could exit before it went
 	// out and leave niwa running (bunki#59). So the shutdown also waits for
 	// those reads. The wait runs in a goroutine of its own so it overlaps
@@ -467,7 +468,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		reads, cancelReads := context.WithTimeout(context.Background(), api.ShutdownLimit)
 		defer cancelReads()
 		if !server.WaitReads(reads) {
-			fmt.Fprintf(stderr, "bunki-core: a niwa read was still running %v after the stop\n", api.ShutdownLimit)
+			fmt.Fprintf(stderr, "bunki-core: a niwa or koto read was still running %v after the stop\n", api.ShutdownLimit)
 		}
 	}()
 	shutdown, cancel := context.WithTimeout(context.Background(), api.ShutdownLimit)
@@ -533,12 +534,17 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 	srv.SetHeld(store)
 	srv.SetSteps(kotorun.Runner{SearchPath: niwa.SearchPath})
 	srv.SetNeeds(kotorun.Runner{SearchPath: niwa.SearchPath})
+	srv.SetContents(kotorun.Runner{SearchPath: niwa.SearchPath})
 	srv.SetWaits(kotorun.Runner{SearchPath: niwa.SearchPath})
 	srv.SetModes(kotorun.Runner{SearchPath: niwa.SearchPath})
 	// Without a home directory, the page leaves a new workspace's folder
 	// for the person to fill.
 	home, _ := os.UserHomeDir()
-	srv.SetStarting(api.Starting{Niwa: niwa, Version: versions, HarnessHome: conv.Home, Home: home})
+	srv.WatchKoto(home, niwa.SearchPath)
+	srv.SetStarting(api.Starting{
+		Niwa: niwa, Version: versions, HarnessHome: conv.Home, Home: home,
+		NiwaConfig: niwarun.ConfigFile(os.Getenv("XDG_CONFIG_HOME"), home),
+	})
 	d := &held.Deliverer{
 		Store: store,
 		Niwa:  niwa,

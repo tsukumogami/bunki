@@ -16,7 +16,8 @@ import (
 // sharedReads, so the two never hold up each other. The zero value refuses
 // every read that would start koto, as it has no slots.
 type sharedReads[A any] struct {
-	// slots bounds the reads that start koto at once.
+	// slots bounds the reads that start koto at once. Those of the waits and
+	// the modes are the watch loop's too (WatchKoto).
 	slots chan struct{}
 	// failed is the answer every waiter gets when a read panics.
 	failed A

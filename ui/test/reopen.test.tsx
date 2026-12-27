@@ -114,7 +114,7 @@ async function dispatch(el: FakeElement | undefined, type: string): Promise<void
 
 for (const [state, sentence] of [
   ["missing", MISSING],
-  ["too-old", "bunki needs niwa v0.49.0 or later."],
+  ["too-old", "bunki needs niwa v0.71.0 or later."],
   ["unreadable", "niwa didn't answer in time. Try again in a moment."],
 ] as const) {
   test(`page: opening New session after niwa read ${state} asks again and offers the form once niwa is ready`, async (t: TestContext) => {
