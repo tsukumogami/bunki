@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"runtime"
 	"sync"
 	"time"
 
@@ -43,20 +44,36 @@ const (
 	// much the system is asked to hold of what the reader hasn't taken. A write
 	// that found that full may go on only once a good part of it is free. Left
 	// alone it grew to 2.6 MB on Linux, and a reader at keepsUp lost its feed.
-	// Every connection has it from its start (withConn), whatever it's used for: a
-	// long answer sent without it made the reader's own buffer grow to megabytes,
-	// and a feed opened next on that connection was lost the same way on macOS.
 	feedPiece  = 16 << 10
 	sendBuffer = 32 << 10
+
+	// smallFromStart says that a connection has sendBuffer from its start,
+	// whatever it's used for, and not only once a feed opens on it. The two
+	// systems need it at different times: on macOS a long answer sent before then
+	// makes the reader's own buffer grow to megabytes, and a feed opened next is
+	// lost the same way, while on Linux a long answer sent with sendBuffer takes
+	// about ten times as long.
+	smallFromStart = runtime.GOOS == "darwin"
 )
 
-// withConn gives a new connection its send buffer.
+// connKey is where a request's context has its connection.
+type connKey struct{}
+
+// withConn keeps a new connection for the feed that may open on it, and gives it
+// its send buffer when it needs that from the start.
 func withConn(ctx context.Context, c net.Conn) context.Context {
+	if smallFromStart {
+		smallSends(c)
+	}
+	return context.WithValue(ctx, connKey{}, c)
+}
+
+// smallSends gives c a send buffer of sendBuffer.
+func smallSends(c any) {
 	if c, ok := c.(interface{ SetWriteBuffer(int) error }); ok {
-		// It fails only on a connection that's gone, which the first read finds.
+		// It fails only on a connection that's gone, which the next write finds.
 		_ = c.SetWriteBuffer(sendBuffer)
 	}
-	return ctx
 }
 
 // Refusals of an interest or a refresh.
@@ -223,6 +240,10 @@ func (s *Server) openFeed(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	// No answer comes after a feed on its connection, since a long one would be
+	// slow on Linux with this buffer.
+	smallSends(ctx.Value(connKey{}))
+	w.Header().Set("Connection", "close")
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 	send := func(l store.Line) bool { return s.sendLine(ctx, w, out, l) }
 	if !send(store.Line{Kind: store.LineHello, Feed: id}) {

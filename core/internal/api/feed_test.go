@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1002,8 +1003,9 @@ func (f *feeding) steady(conn net.Conn, n, stalls int) (time.Duration, bool) {
 //
 // A long answer read fast over the same connection must not change that: it can
 // leave the reader with a receive buffer of megabytes, which lets nothing through
-// until much of it is free. On macOS that's what fails without sendBuffer, or with
-// it set only as the feed opens; a fresh connection fails without it on Linux alone.
+// until much of it is free. On macOS that's what fails with sendBuffer set only as
+// the feed opens, after 10 seconds, so a reader has 16. Without it both systems lose
+// the feed, on a fresh connection too.
 func TestSteadyReader(t *testing.T) {
 	if keepsUp != 512<<10 || feedPiece != 16<<10 {
 		t.Errorf("a feed asks for %d bytes and writes %d at a time, which isn't what's tested here", keepsUp, feedPiece)
@@ -1028,10 +1030,49 @@ func TestSteadyReader(t *testing.T) {
 		f.openOn(conn, `[{"workspace":"/ws","open":"x"}]`)
 		writing()
 		all.Go(func() {
-			if took, open := f.steady(conn, c.takes, 5); open != c.keeps {
+			if took, open := f.steady(conn, c.takes, 8); open != c.keeps {
 				t.Errorf("with %d bytes taken every %s, after a long answer: %v, the feed was open: %v after %s, want %v", c.takes, f.srv.feeds.stall, c.answer, open, took, c.keeps)
 			}
 		})
+	}
+}
+
+// sized is a connection that counts how often its send buffer is set.
+type sized struct {
+	net.Conn
+	set int
+}
+
+func (c *sized) SetWriteBuffer(int) error {
+	c.set++
+	return nil
+}
+
+// On Linux a long answer is about ten times slower with a feed's send buffer, so a
+// connection has it from its start on macOS alone, and none carries another answer
+// after a feed.
+func TestSmallSendsAreForFeeds(t *testing.T) {
+	c := &sized{}
+	ctx := withConn(t.Context(), c)
+	if fromStart := runtime.GOOS == "darwin"; (c.set == 1) != fromStart {
+		t.Errorf("a new connection's send buffer was set %d times on %s", c.set, runtime.GOOS)
+	}
+	if ctx.Value(connKey{}) != any(c) {
+		t.Error("a feed can't find its connection")
+	}
+
+	f := newFeeding(t, testServer(nil, &source{}, &conversations{}, nil), nil)
+	conn := f.dial(0)
+	f.openOn(conn, `[{"workspace":"/ws"}]`)
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The body's Close reads to its end, which a feed has only once this is gone.
+	_ = conn.Close()
+	_ = resp.Body.Close()
+	if !resp.Close {
+		t.Error("a feed leaves its connection open for the next answer")
 	}
 }
 

@@ -211,12 +211,16 @@ end. What the page says its windows show decides what the watch loop reads
 - Each 16 KiB written has 5 seconds to find room (`stallLimit`). A reader that takes
   512 KiB in that time keeps its feed, and one that takes clearly less than 16 KiB,
   or has stopped, is dropped. In between it's up to the reader's system.
-- That holds only with a small send buffer, which every connection gets as it's
-  accepted (`withConn`), whatever it's used for first. Linux let the buffer grow to
-  2.6 MB, went on writing only once a good part of that was free, and so dropped a
-  reader of 100 KB a second. On macOS a long answer sent with the ordinary buffer
-  made the reader's own buffer grow to megabytes, and a feed opened next on the same
-  connection was dropped though its reader kept up.
+- That holds only with a small send buffer (`sendBuffer`). Linux let the buffer grow
+  to 2.6 MB, went on writing only once a good part of that was free, and so dropped a
+  reader of 100 KB a second. There a connection gets the small one as a feed opens on
+  it: with it from the start, a conversation of 16 MB took over 7 seconds and not 0.7.
+  On macOS every connection has it as it's accepted (`withConn`), since a long answer
+  sent with the ordinary buffer made the reader's own buffer grow to megabytes, and a
+  feed opened next on the same connection was dropped though its reader kept up. Long
+  answers are hardly slower for it there.
+- A feed's connection closes when the feed ends, so no other answer goes out with its
+  small buffer on Linux.
 - That a reader is behind is noticed only once the system's buffers are full. On a
   quiet feed it can take very long, and until then the reader costs one of the 32
   places, a goroutine, and the reads its windows ask for. What ends it is a line that
