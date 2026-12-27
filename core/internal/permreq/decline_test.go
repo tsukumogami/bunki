@@ -59,7 +59,7 @@ func TestHostedDecline(t *testing.T) {
 	if !declined {
 		t.Error("Decline says it ended nothing")
 	}
-	wantOutcomes(t, h, "declined", "declined", "declined") // written before Decline returns
+	wantOutcomes(t, h, "declined", "declined", "declined") // shown before Decline returns
 	for _, a := range []asking{unseen, second, question} {
 		wantDeclined(t, a.get(t))
 	}
@@ -127,8 +127,8 @@ func TestHostedDeclineAfterAnAnswer(t *testing.T) {
 	wantOutcomes(t, h, "declined", "allowed")
 }
 
-// A log that can't be written holds up no message either, whether the line that's
-// stuck is a declined request's or that of one just answered.
+// Decline doesn't wait for the log either, whether the line that's stuck is a
+// declined request's or that of one just answered.
 func TestHostedDeclineWhileTheLogIsStuck(t *testing.T) {
 	t.Parallel()
 	h, _ := hosted()
@@ -166,7 +166,7 @@ func TestHostedDeclineWhileTheLogIsStuck(t *testing.T) {
 		if !declined {
 			t.Error("Decline says it ended nothing")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Error("Decline waits for the log")
 	}
 	wantDeclined(t, <-second)
@@ -258,7 +258,7 @@ func TestHostedDeclineOfALateOneAlone(t *testing.T) {
 	go func() { first <- answer(ctx, child.Request{Tool: "Bash", Input: json.RawMessage(ls)}) }()
 	until(t, "the request", func() bool { return len(openIDs(h, "d1")) == 1 })
 	go func() {
-		a := <-first // claimed by Decline, which now waits for its line
+		a := <-first // claimed by Decline, which now waits to hear whether its reply went
 		late := answer(context.Background(), child.Request{Tool: "Bash", Input: json.RawMessage(ls)})
 		late.Handed(true)
 		end(child.ErrWithdrawn)

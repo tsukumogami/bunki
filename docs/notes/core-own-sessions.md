@@ -257,9 +257,11 @@ held request reads again every second, and whatever shows, answers or refuses on
 reads first, so one that passed while the machine slept can't be answered. Whatever ends a request first claims it under the
 holder's lock; its line is shown, and the click answered, only once `child`
 says whether the reply was still wanted. The line is written to the session's log
-after that, so a log that's stuck holds up no click, nor `Decline`. `Refuse`
-refuses every open request and returns when each reply is queued and each line
-written; the caller then ends or interrupts the process.
+after that, so a log that's stuck holds up no click, nor `Hosted.Decline`.
+`Manager.DeclineAndSend` can still wait for it, as an interrupt and a stop do, since
+the write holds the session's lock (bunki#484). `Refuse` refuses every open request
+and returns when each reply is queued and each line written; the caller then ends
+or interrupts the process.
 
 For these sessions `applied: true` means that the reply was queued to the
 session's process, not that the process has read it. A click waits to hear that for

@@ -262,7 +262,7 @@ func (h *Hosted) Owns(taskID string) bool {
 // what answers its requests. ended is called with each request's line, never
 // with the holder's lock held; it may be nil. Refuse and Forget wait for it, so
 // call neither holding a lock that ended takes. ApplyAnswer, AnswerQuestion and
-// Decline don't: a log that can't be written mustn't hold up what a person does.
+// Decline don't, so a log that can't be written holds up none of the three.
 func (h *Hosted) Answerer(taskID string, ended func(Line)) child.Answerer {
 	p := &hostedProcess{ended: ended, came: sync.NewCond(&h.mu)}
 	h.mu.Lock()
@@ -547,7 +547,8 @@ func (h *Hosted) Refuse(taskID string, why Why, closing bool) {
 // person sends instead of answering, and reports whether the session was told so of
 // any. It returns once each has its reply queued, or was found gone, one that
 // something else has just ended included. That one keeps its end. It doesn't wait
-// for their lines to be logged.
+// for their lines to be logged. The wait has no limit as a click's has (HandWait):
+// the turn's stop mustn't overtake a reply.
 //
 // When it reports true, each request the process raises from then on is declined
 // too, until the caller calls done: before the text goes, or a request of the
