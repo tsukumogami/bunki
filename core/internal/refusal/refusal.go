@@ -3,8 +3,10 @@
 // `niwa workspace retry` and `niwa cleanup` refusals, for each clone reason niwa gives a
 // repository that didn't clone, and for each make form field bunki refuses
 // before niwa runs. One retask word is newer: copy-kept, from v0.71.0. A sentence
-// is chosen by the reason word alone, never by niwa's wording; niwa's detail
+// is chosen by the reason word, never by niwa's wording; niwa's detail
 // is shown beneath it as plain text, except for the retask words Unsure names.
+// A refused removal's goes by every reason niwa lists and by whether niwarun
+// found that the workspace's check ran out of time (RemoveBlockedSentence).
 package refusal
 
 // sentences maps each documented reason word to its sentence.
@@ -270,15 +272,12 @@ func RemoveSentence(reason string) string {
 }
 
 // RemoveBlockedSentence returns the sentence for a refused removal by all that
-// keeps it from going ahead, the refusal's reason first. Where the reason is
-// one that can pass by itself, it says to try again only as far as that helps.
-// The check passes by itself only when its time ran out, gateTimedOut; else it
-// found something, or couldn't start.
-func RemoveBlockedSentence(blockers []string, gateTimedOut bool) string {
-	if len(blockers) == 0 {
-		return RemoveGeneral
-	}
-	reason, used, gate, more := blockers[0], false, false, false
+// keeps it from going ahead: blockers, or reason alone when there's no list.
+// Where reason is one that can pass by itself, it says to try again only as far
+// as that helps. The check passes by itself only when its time ran out,
+// gateTimedOut; else it found something, or couldn't start.
+func RemoveBlockedSentence(reason string, blockers []string, gateTimedOut bool) string {
+	used, gate, more := reason == InstanceInUse, reason == RemovalGate, false
 	for _, b := range blockers {
 		switch b {
 		case InstanceInUse:
@@ -297,10 +296,10 @@ func RemoveBlockedSentence(blockers []string, gateTimedOut bool) string {
 		kept  = ", so niwa didn't remove the session. "
 	)
 	switch {
-	case used && gate && !gateTimedOut:
-		return inUse + " and a check stopped the removal" + kept + "Trying again in a few minutes helps only once the check allows it."
 	case used && more:
 		return inUse + kept + "Trying again in a few minutes helps only once the rest of what niwa names is settled."
+	case used && gate && !gateTimedOut:
+		return inUse + " and a check stopped the removal" + kept + "Trying again in a few minutes helps only once the check allows it."
 	case used && gate:
 		return inUse + " and a check before the removal ran out of time" + kept + tryAgainSoon
 	case gate && gateTimedOut && !more:

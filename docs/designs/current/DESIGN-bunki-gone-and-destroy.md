@@ -418,8 +418,8 @@ within `KillWait`, inside `ShutdownLimit` (3 seconds). niwarun's limit for
 the command is a new constant, `RemoveTimeout`, five minutes.
 
 The answer is an `ActResult` with a new result word, `removed`, on niwa's
-success document; `refused` with niwa's reason word, the sentence from a new
-`refusal.RemoveSentence` table and niwa's `detail`; and `unreadable` with
+success document; `refused` with niwa's reason word, the sentence
+`refusal.RemoveBlockedSentence` gives and niwa's `detail`; and `unreadable` with
 the existing sentence otherwise. The removal gets its own sentence table
 because several of its reason words (`unknown-target`, `concurrency`,
 `state-unknown`) already carry message sentences in the shared one.
@@ -600,7 +600,9 @@ command list by that one shape.
   niwarun.SessionID) niwarun.Answer`, met by `niwarun.Runner`), and makes
   `sharedRead`'s clear conditional.
 - `core/internal/refusal`: `RemoveSentence(reason string) string` over its
-  own table (below) with a general sentence for any other word.
+  own table (below) with a general sentence for any other word, and
+  `RemoveBlockedSentence(reason string, blockers []string, gateTimedOut bool) string`, which
+  the route uses for niwa's refusals.
 
 **Removal, on the page.**
 
@@ -681,6 +683,19 @@ shutdown is unreadable.
 | `failed` | niwa couldn't remove the session. |
 | any other | niwa refused to remove the session. |
 
+A program in the folder and a check that ran out of time can pass by
+themselves, so for a refusal whose first reason is `instance-in-use` or
+`removal-gate`, `RemoveBlockedSentence` goes by everything niwa lists as
+blocking. Besides the two sentences above, it has these:
+
+| What blocks | Sentence |
+|-------------|----------|
+| the check, out of time | A check before the removal ran out of time, so niwa didn't remove the session. You can try again in a few minutes. |
+| a program, and the check out of time | Something still uses this session's folder and a check before the removal ran out of time, so niwa didn't remove the session. You can try again in a few minutes. |
+| a program, and the check for another reason | Something still uses this session's folder and a check stopped the removal, so niwa didn't remove the session. Trying again in a few minutes helps only once the check allows it. |
+| a program and anything else, the check or not | Something still uses this session's folder, so niwa didn't remove the session. Trying again in a few minutes helps only once the rest of what niwa names is settled. |
+| the check and anything else, no program | the `removal-gate` sentence above |
+
 niwa's `detail` follows each sentence on the page, verbatim and as text.
 
 **Page.** The confirmation's text, button labels and under-way line are the
@@ -747,7 +762,7 @@ Depends on phase 3's `Remove`. Adds the end-to-end proof.
 Deliverables:
 - `api/remove.go`, the route, `resultRemoved`, the `Remover` interface,
   conditional `sharedRead` clear
-- `refusal.RemoveSentence`
+- `refusal.RemoveSentence` and `refusal.RemoveBlockedSentence`
 - the fixture's cleanup answers, the removal in `RunScript`, the e2e "niwa
   calls" cleanup branch, the sentinel run
 - route tests: body limits, 404, `removal-running`, shutdown inside

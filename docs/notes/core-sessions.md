@@ -233,7 +233,8 @@ niwarun stops it after `RemoveTimeout` (five minutes); both answer
 sentence from `refusal.RemoveBlockedSentence` and niwa's detail, or `unreadable`.
 That sentence goes by everything niwa lists in the refusal's `blockers`. Two of
 those can pass by themselves, `instance-in-use` and a `removal-gate` whose check ran
-out of time, and only for them does the window say to try again in a few minutes.
+out of time, and only for them does the window say to try again in a few minutes. With
+something else in the way of a program's folder, it says what has to be settled first.
 niwa has no word for a check that ran out of time, so `gateTimedOutRe` in
 `core/internal/niwarun/remove.go` knows it by niwa's text; when niwa words it
 another way, the window only says that a check stopped the removal. niwa's detail
