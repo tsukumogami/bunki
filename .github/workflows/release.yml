@@ -29,6 +29,13 @@ name: Release
 # on that draft and publishes it. A tag pushed by hand runs this workflow the
 # same way, and the release job then creates the draft itself, with the tag's
 # message as its notes. Nothing else starts this workflow.
+#
+# A tag pushed by hand, as every prerelease's is, never went through
+# prepare-release.yml's checks, so the version job makes these on the tagged
+# commit, for every tag: the README covers the version, every job of ci.yml is
+# green, and the hand-run record is current. Every other job waits on it, so a
+# tag it refuses builds and publishes nothing. A tag runs the release.yml of
+# its own commit: one on a commit without these checks doesn't meet them.
 on:
   push:
     tags:
@@ -39,10 +46,13 @@ permissions: {}
 jobs:
   # The version every file is named by, checked once and held against the
   # release the README names, and the deb's version made from it. Later jobs
-  # read both from here, through env.
+  # read both from here, through env. The tagged commit's other checks are here
+  # too, since every job waits on this one.
   version:
     runs-on: ubuntu-latest
+    # actions: read is for ci.yml's run on the tagged commit.
     permissions:
+      actions: read
       contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -59,7 +69,7 @@ jobs:
         run: |
           version=${TAG#v}
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
-            echo "::error::the tag $TAG isn't v<major>.<minor>.<patch>, with an optional -suffix"
+            echo "::error::the tag $TAG isn't v<major>.<minor>.<patch>, with an optional -suffix. This run built and published nothing. Delete this tag and push one that is"
             exit 1
           fi
           deb_version=$(packaging/deb-version.sh "$version")
@@ -77,7 +87,35 @@ jobs:
       - name: The README covers this version
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: bash scripts/check-readme-version.sh "$VERSION"
+        run: |
+          bash scripts/check-readme-version.sh "$VERSION" || {
+            echo "::error::this run built and published nothing. If this version is already released, leave its tag as it is. Otherwise merge a README that covers this version, delete this tag and tag the commit that has it, a normal release through prepare-release.yml. Re-running this job reads the same README"
+            exit 1
+          }
+
+      # A normal release's tag sits on the commit prepare-release.yml checked,
+      # so it passes these two again, unless it was cut from a branch other than
+      # main, or the record ran out or Claude Code had a new minor version in
+      # between. scripts/release-tag-checks_test.sh holds the steps of this job,
+      # and that nothing else runs when one refuses.
+      - name: CI is green on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/check-ci-green.sh || {
+            echo "::error::this run built and published nothing. If this version is already released, leave its tag as it is. Otherwise, if ci.yml is still running on this commit for its push to main, or a job there failed by chance, wait for it or re-run its failed jobs, then re-run this job once every job there is green. If the commit needs a change, or is on another branch, where no run counts, delete this tag and tag a commit of main that is green, a normal release through prepare-release.yml"
+            exit 1
+          }
+
+      - name: The window's hand part is current
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/check-window-record.sh "$VERSION" || {
+            echo "::error::this run built and published nothing. If this version is already released, leave its tag as it is. Otherwise merge a new hand run's record, or the owner's waiver for a failed step, delete this tag and tag the commit that has the record, a normal release through prepare-release.yml. Re-running this job reads the same record, so it only helps when Claude Code's newest version couldn't be read"
+            exit 1
+          }
 
   # The page, built once and embedded in every bunki-core the packages carry.
   ui:

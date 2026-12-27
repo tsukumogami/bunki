@@ -103,7 +103,8 @@ the record's own pull request, which stops nothing.
 a workflow, `scripts/`, the README, the release extension, the window's list
 or its hand-run record, so a renamed `ci.yml` job can't silently refuse every
 release, and tests it, the preflight, the job that settles the commit, the
-README's version check and the record's. Those tests write records of their own:
+README's version check, the record's, and the checks `release.yml` makes on a
+pushed tag. Those tests write records of their own:
 a record a pull request changes isn't checked there. The dispatch takes `dry-run: true` to check everything, the README's
 version and the hand-run record included, and tag nothing.
 
@@ -111,12 +112,35 @@ version and the hand-run record included, and tag nothing.
 
 Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
 `.github/workflows/release.yml`; a prerelease tag, which the skill doesn't
-cut, is still pushed by hand, and needs the README to name that prerelease.
-This workflow doesn't read the hand-run record, so nothing checks one for a tag
-pushed by hand.
-Its `version` job, which every build job waits on, checks the tag's form and
-runs `scripts/check-readme-version.sh` on the tagged commit, so a README
-that doesn't cover the version builds nothing. Its `linux` and `macos` jobs build, check and
+cut, is still pushed by hand, and needs the README to name that prerelease:
+`prepare-release.yml` can't push it, since the shirabe workflow it calls takes
+only versions without a suffix.
+Its `version` job, which every other job waits on, checks the tag's form and
+then checks the tagged commit itself, for every tag:
+`scripts/check-readme-version.sh`, `scripts/check-ci-green.sh` and
+`scripts/check-window-record.sh`. A tag one of them refuses builds nothing and
+publishes nothing, and the step says what to do next. Whether a release was
+already cut from a later commit is something only `prepare-release.yml` asks.
+
+`check-ci-green.sh` takes the job names from `prepare-release.yml`'s
+`required-checks`, so there's one list, and their results from `ci.yml`'s own
+newest run for the push of that commit to main; a pull request's run doesn't
+count, since it tests a merge with main. It can't look them up by name among all
+the commit's checks, since this workflow has a job named `ui` too. It doesn't wait: a release
+cut the usual way has its tag on the commit `prepare-release.yml` found green.
+Before pushing a prerelease's tag, wait for `ci.yml` on that commit; a tag refused
+because it was still running passes when the job is re-run after it.
+`scripts/release-tag-checks_test.sh` runs the `version` job's steps with
+stand-ins for the checks, and fails when another job could run after one refused.
+It also fails when `prepare-release.yml` gains a job, a step or a release input it
+doesn't know: a check added there belongs in the `version` job and in this test too.
+
+A tag runs the `release.yml` of its own commit, so a tag on an older commit, or
+on a branch cut before these checks, still skips the last two. Where they are
+there, a tag on any branch but main is refused, a maintenance branch included,
+since only `ci.yml`'s runs for main count.
+
+Its `linux` and `macos` jobs build, check and
 install-test the deb, the Linux tarball and the two macOS zips, and build
 and check the two macOS disk images, from the tagged commit, as above, with
 a read-only token. So does the `core` job,
@@ -178,7 +202,8 @@ dpkg-query on Linux unless `BUNKI_TEST_APT=real`, which the `desktop` and
 `install-route` jobs and the release's `linux` job set so the deb is really
 installed and removed on the runner. With `--real-installers`, which runs on
 GitHub Actions only and which only the `install-route` and `install-route-macos`
-jobs pass, it runs the route once with the tools' real installers instead. The Homebrew cask
+jobs pass, it runs the route once with the tools' real installers instead, and
+ends with status 75 when only their download failed ([CI](ci.md)). The Homebrew cask
 `packaging/homebrew/bunki.rb` is a template `update-cask.sh` fills from a
 release's `checksums.txt`. The `homebrew` job fills it from the published
 `checksums.txt` and pushes it to `tsukumogami/homebrew-tap` as
