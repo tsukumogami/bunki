@@ -11,6 +11,7 @@ import { App, NEW_WINDOW } from "../src/App";
 import { BAND_CHOOSE, BAND_EMPTY, BAND_EMPTY_HERE, LIST_SHORT } from "../src/Band";
 import { withNeeds } from "./needsfake";
 import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
+import type { PresenceHost } from "../src/presence";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
 import type { Problem, TaskEntry, Workspaces } from "../src/types";
 import { addressWorkspace, handedTo, handOff, rootFrom, STARTED_FOR_MS, STARTED_KEY, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
@@ -506,6 +507,84 @@ test("two refused credentials the storage shows in turn aren't tried again, and 
     assert.deepEqual(rowNames(root), ["in-ws"]);
   });
 });
+
+// STILL_HERE is a person at a window that never changes: it has focus, no
+// input comes and no timer runs out.
+const STILL_HERE: PresenceHost = {
+  addEventListener() {},
+  removeEventListener() {},
+  hasFocus: () => true,
+  hidden: () => false,
+  now: () => 0,
+  setTimeout: () => null,
+  clearTimeout() {},
+};
+
+// The list read calls the onRefused it was asked with. The presence word looks
+// up the latest one when its answer comes, and the page says one last word,
+// with the old credential, as it goes.
+for (const { what, path } of [
+  { what: "list read", path: "/api/tasks" },
+  { what: "presence word", path: "/api/presence" },
+]) {
+  test(`a ${what} refused with the old credential after the page took the new one changes nothing`, async (t) => {
+    const core = new FakeCore();
+    core.credential = "old";
+    const storage = new SharedStorage("old");
+    // Once bunki-core has restarted, its refusals of path wait to be let go.
+    let held = 0;
+    let letGo = () => {};
+    const late = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let asked = 0;
+    const slow: Fetch = async (input, init) => {
+      asked++;
+      if (asked > MANY) {
+        return new Promise<Response>(() => {});
+      }
+      const resp = await core.fetch(input, init);
+      const sent = new Headers(init?.headers).get("X-Bunki-Credential");
+      if (resp.status === 403 && sent === "old" && input === path) {
+        held++;
+        await late;
+      }
+      return resp;
+    };
+    await mounted(
+      t,
+      <Start fetchFn={slow} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} presence={STILL_HERE} />,
+      async (root) => {
+        await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
+        assert.ok(openedSession(root), "no session is open");
+        core.credential = "fresh";
+        storage.value = "fresh";
+        await click(button(root, "Refresh"));
+        assert.ok(!openedSession(root), "the page kept the old credential");
+        assert.deepEqual(rowNames(root), ["in-ws"], root.textContent);
+
+        await click(button(root, "New session"));
+        const text = elements(root).find((e) => e.getAttribute("id") === "new-task-text");
+        assert.ok(text);
+        await act(async () => {
+          Reflect.set(text, "value", "do the thing");
+          text.dispatchEvent(new FakeEvent("input"));
+        });
+
+        assert.ok(held > 0, `no refusal of ${path} was held`);
+        letGo();
+        await settle();
+        assert.ok(elements(root).includes(text), "what the window showed in it is lost");
+        assert.equal(Reflect.get(text, "value"), "do the thing");
+
+        // A refusal of the credential the page does hold still counts.
+        core.credential = "next";
+        await click(button(root, "Refresh"));
+        assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
+      },
+    );
+  });
+}
 
 // FakeBrowser stands for the app's windows: they share one origin's
 // storage, a write in one window fires the storage event in every other
