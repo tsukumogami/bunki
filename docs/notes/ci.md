@@ -44,7 +44,9 @@ all three ran and passed at the final head.
   the tarball as their own downloads kept 14 days, with their SHA-256 in
   the job summary. A pull request from a fork runs the checks and the tests but uploads nothing.
 - `desktop-macos` downloads `ui-dist` and runs the macOS zips' and images'
-  commands above on `macos-latest`, then checks that `check-zip.sh` fails a
+  commands above on `macos-latest`, one installed-app test among them, on the
+  app from the Apple Silicon zip: the feed's worker under another name is
+  another worker. It then checks that `check-zip.sh` fails a
   zip holding the other architecture's bunki-core, a bunki that can run
   as Node and a file that turns the sandbox off, and that `check-dmg.sh`
   fails an image with no `Applications` link, the other architecture's
