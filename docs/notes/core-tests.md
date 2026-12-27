@@ -525,14 +525,17 @@ The first command niwa refuses ends the run: `refuse` keeps `runSteps` from
 trying another step, and no other form is sent. `handedBack` finds a held `PING1`
 that niwa refused, or whose answer bunki couldn't read, and ends the run too.
 Any other failure of the step `hold` also ends it, because the message may still
-be waiting: bunki gives one up only after a minute of busy answers.
+be waiting: while niwa refuses it as `busy` or with `concurrency`, bunki goes on
+trying it. Only `held.LockedLimit` for `concurrency`, and `held.BusyTurnEnded`
+for a `busy` once the turn reads as ended, put an end to that.
 `remove` still runs then. It ends at the first refusal of its own, but for the
 cleanup's repeat, and `leave` says what is left to do. `cleanup-incomplete` is
 niwa's reason for a cleanup that began and didn't finish. It isn't tried again.
 The output says that the session's folder is gone only when `incomplete` looked for the folder niwa named and it wasn't there.
 
-bunki-core keeps a message niwa refuses as busy, and sends it again by itself, so
-a run that ended with one held would have niwa wake the session it had stopped.
+bunki-core keeps a message niwa refuses as `busy`, and a held one it refuses with
+`concurrency`, and sends it again by itself, so a run that ended with one held
+would have niwa wake the session it had stopped.
 `takeBack` therefore withdraws it before the stop, with
 `DELETE /api/tasks/<id>/held?message=<message id>`, the page's own request, and
 the id bunki's list has just given. That is a call to bunki that starts no niwa,
