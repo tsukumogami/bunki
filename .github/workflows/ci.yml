@@ -244,15 +244,15 @@ jobs:
         run: go test -run TestFeedSchema -v ./core/cmd/bunki-core
 
       # The unit tests above are built with the race detector, which takes
-      # processor time of its own, so there TestIdleCost leaves its limit out.
-      # The last line looks for the figure the test logs when it passes, so a skip,
+      # processor time of its own, so there TestIdleCost and TestWorkingCost leave their limit
+      # out. The last line looks for the figure each logs when it passes, so a skip,
       # a rename or a build with the race detector fails the step, and shell: bash
       # keeps tee from hiding a failed test.
-      - name: Processor time of an idle core
+      - name: Processor time of an idle and a working core
         shell: bash
         run: |
-          go test -count=1 -run '^TestIdleCost$' -v ./core/internal/watch | tee "$RUNNER_TEMP/idle.txt"
-          grep -E '[0-9]m?s of processor time$' "$RUNNER_TEMP/idle.txt" || { echo "the processor time of an idle core wasn't measured"; exit 1; }
+          go test -count=1 -run '^Test(Idle|Working)Cost$' -v ./core/internal/watch | tee "$RUNNER_TEMP/idle.txt"
+          test "$(grep -cE '[0-9]m?s of processor time$' "$RUNNER_TEMP/idle.txt")" -eq 2 || { echo "the processor time of an idle and a working core wasn't measured"; exit 1; }
 
       - name: Build
         run: CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
