@@ -169,7 +169,8 @@ type Roots struct {
 	// ones niwa lists though it can't read them.
 	Usable []Root
 
-	// Problems name each root that isn't usable.
+	// Problems name each root that isn't usable, and by its folder each usable
+	// one that can't be reached now.
 	Problems []Problem
 
 	// unusable are the absolute named roots that aren't usable.

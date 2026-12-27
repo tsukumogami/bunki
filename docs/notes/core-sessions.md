@@ -320,9 +320,12 @@ too.
   a later one.
 - `Settler` remembers where each spelling led. When a link can't be followed for a
   while, the workspace keeps its folder: a `--workspace-root` like that is
-  still named, its sessions stay, and it's in the list's out-of-date ones, as a
-  workspace niwa can't read is. When niwa read the workspace all the same, its
-  list says which sessions are there. A root that's gone, rather than out of reach, is
+  still named, its sessions stay in the store, and it's in the store's out-of-date
+  ones, as a workspace niwa can't read is. When niwa read the workspace all the same, its
+  list says which sessions are there. `GET /api/tasks` doesn't read the store: it gives
+  niwa's own list and a problem naming the folder. So when niwa can't follow the link
+  either, the page has the reason and no sessions until the link works again, as with any
+  workspace niwa can't read. A root that's gone, rather than out of reach, is
   a problem and its sessions go, as before. A link whose target isn't there, as on a
   volume that was ejected, counts as gone.
 - While a link can't be followed, niwa names the workspace by the path as far as it
@@ -331,6 +334,8 @@ too.
 - A workspace registered both as its folder and through a link is one workspace. When
   niwa read it under one of the two and bunki knows where the link led, the session list
   drops the row niwa couldn't read.
+- One folder isn't settled: a workspace whose make didn't finish is on the page under the
+  folder the person typed until niwa lists it (`markNotFinished` in `api/start.go`).
 - Nothing is remembered over a restart. When bunki-core starts while the link can't
   be followed, it doesn't know the folder, so it lists no session under that
   `--workspace-root` and reports the root, as it was given, as a problem. A window saved

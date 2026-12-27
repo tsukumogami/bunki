@@ -102,8 +102,9 @@ func TestWindowSavedUnderALinkIsSentToTheFolder(t *testing.T) {
 	}
 }
 
-// bunki-core started on a link keeps the workspace's session once the link can't
-// be followed any more.
+// bunki-core started on a link keeps the workspace once the link can't be
+// followed any more: its session while niwa lists it, and the reason the
+// session isn't listed while niwa can't follow the link either.
 func TestNamedLinkBreaksWhileBunkiRuns(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
@@ -118,17 +119,40 @@ func TestNamedLinkBreaksWhileBunkiRuns(t *testing.T) {
 	}
 	s, _ := startIn(t, l, l.NiwaDir, filepath.Join(t.TempDir(), "data"), "--workspace-root", link)
 	cred := s.exchange(t)
-	if list := s.list(t, cred); len(list.Tasks) != 1 {
-		t.Fatalf("with the link followed bunki lists %+v, want one session", list.Tasks)
+	check := func(when string, sessions int, unread bool) {
+		t.Helper()
+		list := s.list(t, cred)
+		if len(list.Tasks) != sessions || sessions > 0 && list.Tasks[0].WorkspaceRoot != l.Workspace {
+			t.Errorf("%s bunki lists %+v, want %d in %s", when, list.Tasks, sessions, l.Workspace)
+		}
+		if named := len(list.Problems) == 1 && list.Problems[0].Subject == l.Workspace; named != unread || !unread && len(list.Problems) > 0 {
+			t.Errorf("%s the problems are %+v, want one on the folder alone: %v", when, list.Problems, unread)
+		}
 	}
-	if err := os.Remove(link); err != nil {
-		t.Fatal(err)
+	leads := func(to string) {
+		t.Helper()
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, link); err != nil {
+			t.Fatal(err)
+		}
 	}
+	check("with the link followed", 1, false)
 	// A link to itself can't be followed.
-	if err := os.Symlink(link, link); err != nil {
+	leads(link)
+	check("with the link out of reach", 1, true)
+
+	// This answer goes before the fixture's own.
+	sessions := filepath.Join(l.NiwaDir, "sessions.stdout.txt")
+	unread := `{"schema":"niwa.session.list/v1","workspaces":[{"root":` + strconv.Quote(link) + `,"state":"root-unreadable"}],"sessions":[]}`
+	if err := os.WriteFile(sessions, []byte(unread), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if list := s.list(t, cred); len(list.Tasks) != 1 || list.Tasks[0].WorkspaceRoot != l.Workspace {
-		t.Errorf("with the link out of reach bunki lists %+v, want the session still, in %s", list.Tasks, l.Workspace)
+	check("with niwa kept out too", 0, true)
+	leads(l.Workspace)
+	if err := os.Remove(sessions); err != nil {
+		t.Fatal(err)
 	}
+	check("with the link followed again", 1, false)
 }

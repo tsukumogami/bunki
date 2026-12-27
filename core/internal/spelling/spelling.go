@@ -30,7 +30,8 @@ var ErrNoAnswer = errors.New("the disk doesn't answer")
 type Settled struct {
 	// Folder is the path with every link resolved. While that can't be done
 	// it's the folder the path last led to, and with none known, the path with
-	// as much of it resolved as can be, which is how niwa names it then.
+	// as much of it resolved as can be, which is how niwa names it then, or as
+	// it was given when the disk doesn't answer.
 	Folder string
 
 	// Known says that the path leads to Folder now or did before.

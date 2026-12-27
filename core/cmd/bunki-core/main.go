@@ -239,7 +239,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	// A window may have been saved under another spelling of its workspace's
 	// folder than bunki goes by, and only this list tells which workspace that
-	// is, so niwa is asked for it before the page is offered (api.index).
+	// is, so niwa is asked for it before the page is offered (api.index). The
+	// reading begins here, ahead of Workspaces's own, so that a page asked for
+	// before the goroutine runs waits for it too.
 	named, asking := make(chan struct{}), niwa.Folders.Read()
 	go func() {
 		defer close(named)
@@ -389,7 +391,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// starts bunki-core, so this rarely waits at all. The deadline was set
 	// when the reading started, before the niwa runs above; those take up
 	// to niwarun.ProbeTimeout and niwarun.WorkspacesTimeout, 20 seconds
-	// together, and the wait adds nothing to that: without a line the
+	// together, and spelling.Wait, 2 more for the disk, and the wait adds
+	// nothing to that: without a line the
 	// link is printed setupWait after the reading started or when the
 	// start-up work is done, whichever is later, inside the 25 seconds the
 	// desktop app allows. A line that comes after the deadline still
