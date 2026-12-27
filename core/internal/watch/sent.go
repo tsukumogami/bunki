@@ -160,8 +160,9 @@ func (m *Message) Wait(ctx context.Context) (Reply, bool) {
 }
 
 // EndSend is told the answer to the request that sent m, for the others with its
-// id. What became of a kept one is known by then. Unless tried is set nothing was done with the message, and the next request
-// with the id is a first one.
+// id. What became of a kept message is known by then. Unless tried is set,
+// nothing was done with the message, and the next request with the id is a first
+// one.
 func (l *Loop) EndSend(m *Message, reply Reply, tried bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
