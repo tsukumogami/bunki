@@ -96,6 +96,9 @@ npm test
 npm run build
 ```
 
+`npm test -- --test-concurrency=4` runs at most 4 of the page's test files at
+once. Any whole number above zero works; without it, node picks the number.
+
 The core, from the repository root (Go version from `go.mod`). The `embedui`
 build and `readonlycheck` need `ui/dist`, so build the page first:
 
