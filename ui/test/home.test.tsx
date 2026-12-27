@@ -731,7 +731,7 @@ test("a session renamed after dispatch shows its current name in the tree row, b
     assert.equal(view(root), "conversation");
     assert.equal(title(root), renamed);
     assert.deepEqual(current(root), [`band:${renamed}`, `row:${renamed}`]);
-    assert.equal(core.count("GET /api/tasks/aaaaaaaa/conversation") >= 1, true, "the conversation is read by id");
+    assert.equal(core.count("GET /api/tasks/aaaaaaaa/conversation?questions=1") >= 1, true, "the conversation is read by id");
   });
 });
 

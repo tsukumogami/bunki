@@ -325,7 +325,7 @@ why it's stuck.
 Know a session by its name, the new one if it was renamed, and by how long ago it was started.
 
 - test: `core/internal/tasks/tasks_test.go` "TestShapeNamesARenamedSessionByItsCurrentName" 637e60e75c91
-- test: `ui/test/home.test.tsx` "a session renamed after dispatch shows its current name in the tree row, band entry, home entry and conversation header" 5f4838039971
+- test: `ui/test/home.test.tsx` "a session renamed after dispatch shows its current name in the tree row, band entry, home entry and conversation header" 9eefe2b7b2d8
 - test: `ui/test/rail.test.tsx` "ages read now, minutes, hours and days, in band entries and rows alike" 45e6bb6fcae7
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 
