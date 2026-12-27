@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
 import { readStylesheet, readTokens, type CssNode } from "../scripts/css.mjs";
-import { keepWarnings, keptWarnings, MAKE_POLL_MS, MAX_KEPT_STARTS, START_WARNINGS_KEY, type Fetch } from "../src/api";
+import { keepWarnings, keptWarnings, MAKE_POLL_MS, START_WARNINGS_KEY, type Fetch } from "../src/api";
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING, BAND_LOST, BAND_READING, LIST_SHORT } from "../src/Band";
@@ -1356,12 +1356,12 @@ test("a start that names no session clears the notice of the one before it, thou
 test("the browser keeps the last 20 starts' warnings, and reads anything malformed as none", (t) => {
   const items = new Map<string, string>();
   withStorage(t, items);
-  for (let i = 0; i <= MAX_KEPT_STARTS; i++) {
+  for (let i = 0; i <= 20; i++) {
     keepWarnings(`s${i}`, { lines: [`niwa: warning: ${i}`], leftOut: 0 });
   }
   const kept = keptWarnings().map((k) => k.id);
-  assert.equal(kept.length, MAX_KEPT_STARTS);
-  assert.equal(kept[0], `s${MAX_KEPT_STARTS}`);
+  assert.equal(kept.length, 20);
+  assert.equal(kept[0], "s20");
   assert.ok(!kept.includes("s0"));
   for (const bad of ["{", "{}", "null", '[null, 1, {"id":""}, {"id":"a"}, {"id":"a","lines":[1],"leftOut":-1}]']) {
     items.set(START_WARNINGS_KEY, bad);

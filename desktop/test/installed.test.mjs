@@ -3000,6 +3000,8 @@ test("the first start asks which workspace the window shows, and the next start 
   const chooser = win.locator(".main .chooser");
   await chooser.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal(workspaceOfPage(win), null, "the first window's address names a workspace");
+  // The chooser is there before niwa's list is, and reading the choices doesn't wait.
+  await chooser.locator("button.chooser-choice").first().waitFor({ state: "visible", timeout: 10_000 });
   const choices = await chooser.locator("button.chooser-choice .chooser-root").allInnerTexts();
   assert.deepEqual(choices.map((c) => c.trim()).sort(), [layout.Workspace, other].sort(), "the chooser doesn't offer niwa's workspaces");
   assert.deepEqual(await railNames(win), [], "a window with no workspace lists sessions");
