@@ -60,6 +60,11 @@ type Message struct {
 	sentAt          string
 	began, answered time.Time
 
+	// aside is set for one bunki held and has no room for. The entry doesn't have
+	// it and it isn't counted: its text stays with what's held until the record
+	// has it.
+	aside bool
+
 	// item is the record's item that is the message, found before niwa
 	// answered. The entry has the item then and not the message, which comes
 	// back if niwa says it didn't take it.
@@ -207,7 +212,7 @@ func (l *Loop) KeepSend(m *Message, task tasks.Task, text string) error {
 
 // RefuseSend keeps m in its session's entry as refused by bunki itself, with the
 // sentence that says why. niwa needn't list the session. It fails when the session
-// has no room for m.
+// keeps too much text for m. It's not on its way, so it isn't one of the maxSent.
 func (l *Loop) RefuseSend(m *Message, text, sentence string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -217,7 +222,7 @@ func (l *Loop) RefuseSend(m *Message, text, sentence string) error {
 	if !there {
 		t.listed = listed
 	}
-	if !t.room(len(text), true) {
+	if _, kept := t.keeps(true); kept+len(text) > maxSentText {
 		return ErrSentFull
 	}
 	now := l.now()
@@ -238,20 +243,27 @@ func (l *Loop) keepSend(t *talk, m *Message, text string, began time.Time) {
 	l.talks.sending[t.id] = t
 }
 
-// room says whether t can keep one more message of n bytes: beside the ones niwa
-// took with taken set, and once those are gone without it.
-func (t *talk) room(n int, taken bool) bool {
-	open := 1
+// keeps is how many of t's messages are on their way or taken, and how much text it
+// keeps in all. Without taken, those niwa took are left out.
+func (t *talk) keeps(taken bool) (open, text int) {
 	for _, m := range t.sent {
-		if m.state == store.SentTaken && !taken {
+		if m.aside || m.state == store.SentTaken && !taken {
 			continue
 		}
 		if m.state == store.SentOnItsWay || m.state == store.SentTaken {
 			open++
 		}
-		n += len(m.text)
+		text += len(m.text)
 	}
-	return open <= maxSent && n <= maxSentText
+	return open, text
+}
+
+// room says whether t can keep one more message of n bytes that's on its way or
+// taken: beside the ones niwa took with taken set, and once those are gone without
+// it.
+func (t *talk) room(n int, taken bool) bool {
+	open, text := t.keeps(taken)
+	return open < maxSent && text+n <= maxSentText
 }
 
 // SettleSend is told what niwa answered about m: store.SentTaken, SentRefused or
@@ -318,7 +330,7 @@ func (l *Loop) MoveHeld(session string, change func() []*Message) {
 // one. It was handed to niwa at began. The message is no sent one in three cases,
 // and what's held shows its text: record is false, so it's still held as being
 // sent; niwa doesn't list the session, so there's no record to find it in; or the
-// session has no room for it.
+// session has no room for it, and then only until the record holds it.
 func (l *Loop) TakeHeld(session, id, text string, began time.Time, record func() bool) {
 	l.gathering.Lock()
 	defer l.gathering.Unlock()
@@ -330,45 +342,60 @@ func (l *Loop) TakeHeld(session, id, text string, began time.Time, record func()
 	if task, ok := l.known.byID[session]; ok && recorded {
 		// niwa took it, so nothing can refuse it: older ones niwa took go for it,
 		// if that makes room.
-		if t := l.talk(session, task); t.room(len(text), false) {
-			for !t.room(len(text), true) {
-				i := slices.IndexFunc(t.sent, func(m *Message) bool { return m.state == store.SentTaken })
-				l.dropSend(t, t.sent[i])
-			}
-			now := l.now()
-			m := &Message{session: session, id: id, state: store.SentTaken, answered: now, over: true}
-			l.keepSend(t, m, text, began)
-			l.matchSends(t, now)
-			l.seekSends(t, now)
-			if l.talks.wasHeld == nil {
-				l.talks.wasHeld = map[string]string{}
-			}
-			l.talks.wasHeld[session] = id
+		t := l.talk(session, task)
+		aside := !t.room(len(text), false)
+		for !aside && !t.room(len(text), true) {
+			i := slices.IndexFunc(t.sent, func(m *Message) bool { return m.state == store.SentTaken && !m.aside })
+			l.dropSend(t, t.sent[i])
 		}
+		now := l.now()
+		m := &Message{session: session, id: id, state: store.SentTaken, answered: now, over: true, aside: aside}
+		l.keepSend(t, m, text, began)
+		l.matchSends(t, now)
+		l.seekSends(t, now)
 	}
 	l.publishWith(l.talks.by[session])
 	l.messaged(session)
 }
 
-// withoutSent is h without the text of a delivered message that became a sent one:
-// the conversation has the text, and what's left to tell is what niwa declined.
-// The Loop's lock is held.
-func (l *Loop) withoutSent(h store.HeldSession) store.HeldSession {
-	id, ok := l.talks.wasHeld[h.ID]
-	if !ok {
-		return h
-	}
+// deliveredOf is where h has a message niwa took, nil for nowhere.
+func deliveredOf(h *store.HeldSession) **pagedata.Held {
 	for _, m := range []**pagedata.Held{&h.Held, &h.HeldBeside} {
-		if *m != nil && (*m).ID == id && (*m).State == pagedata.HeldDelivered {
-			bare := **m
-			bare.Text = ""
-			*m = &bare
-			return h
+		if *m != nil && (*m).State == pagedata.HeldDelivered {
+			return m
 		}
 	}
-	// It's no longer held.
-	delete(l.talks.wasHeld, h.ID)
+	return nil
+}
+
+// withoutTold is h without the text of a delivered message whose text the
+// conversation tells: what's left to tell is what niwa declined. listed says
+// whether niwa lists the session. The Loop's lock is held.
+func (l *Loop) withoutTold(h store.HeldSession, listed bool) store.HeldSession {
+	if m := deliveredOf(&h); m != nil && l.tells(h.ID, (*m).ID, listed) {
+		bare := **m
+		bare.Text = ""
+		*m = &bare
+	}
 	return h
+}
+
+// tells says whether a session's conversation has the text of the delivered
+// message with this id. That of a listed session does, in its record or as a sent
+// message, unless the message had no room and wasn't found yet. That of another
+// one can't be read, so there only an entry that has the message will do. The Loop's
+// lock is held.
+func (l *Loop) tells(session, id string, listed bool) bool {
+	t := l.talks.by[session]
+	if t == nil {
+		return listed
+	}
+	if listed {
+		return !slices.ContainsFunc(t.sent, func(m *Message) bool { return m.aside && m.id == id })
+	}
+	v, _ := t.entry()
+	return slices.ContainsFunc(v.Sent, func(m store.Sent) bool { return m.ID == id }) ||
+		slices.ContainsFunc(v.Items, func(it store.TalkItem) bool { return it.Sent == id })
 }
 
 // heldNow is what bunki holds. The caller holds l.gathering, and not the Loop's
@@ -411,7 +438,7 @@ func (l *Loop) DismissSend(session, id string) (string, error) {
 	if t == nil {
 		return "", ErrNoSent
 	}
-	i := slices.IndexFunc(t.sent, func(m *Message) bool { return m.id == id })
+	i := slices.IndexFunc(t.sent, func(m *Message) bool { return m.id == id && !m.aside })
 	if i < 0 {
 		return "", ErrNoSent
 	}
@@ -528,7 +555,15 @@ func (l *Loop) passSends(now time.Time) {
 	}
 	for id, t := range l.talks.sending {
 		changed := false
+		held := l.own.Held[id]
+		delivered := deliveredOf(&held)
 		for _, m := range slices.Clone(t.sent) {
+			if m.aside {
+				if delivered == nil || (*delivered).ID != m.id {
+					l.dropSend(t, m) // A person has seen it.
+				}
+				continue
+			}
 			if m.state == store.SentTaken && now.Sub(m.answered) >= sentFor {
 				l.dropSend(t, m)
 				changed = true
@@ -579,7 +614,7 @@ func (l *Loop) sendsJumped(now time.Time) {
 func (t *talk) entry() (store.Talk, bool) {
 	var sent []store.Sent
 	for _, m := range t.sent {
-		if m.item == "" {
+		if m.item == "" && !m.aside {
 			sent = append(sent, store.Sent{ID: m.id, Text: m.text, State: m.state, Sentence: m.sentence, SentAt: m.sentAt})
 		}
 	}
@@ -600,8 +635,14 @@ func (t *talk) entry() (store.Talk, bool) {
 }
 
 // showTalk puts the conversation's entry in the store, or takes it out when
-// there's none. The Loop's lock is held.
+// there's none. While a delivered message is held for the session, what's held goes
+// in the same commit, since which of the two has its text may change. The Loop's lock
+// is held.
 func (l *Loop) showTalk(t *talk) {
+	if h := l.own.Held[t.id]; deliveredOf(&h) != nil {
+		l.publishWith(t)
+		return
+	}
 	if v, ok := t.entry(); ok {
 		l.cfg.Store.Commit(map[store.Key]store.Value{store.TalkKey(t.id): v}, nil)
 		return

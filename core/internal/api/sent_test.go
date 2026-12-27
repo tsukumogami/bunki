@@ -227,6 +227,7 @@ func TestAMessageBunkiRefusesIsKept(t *testing.T) {
 // that finds bunki-core stopping with nowhere to hold it, and a refused one the
 // session has no room for.
 func TestAMessageNothingWasDoneWithIsNotKept(t *testing.T) {
+	const maxText = 1 << 20 // The most one session keeps.
 	path := "/api/tasks/d1/messages"
 	body := `{"id":"` + idOf(1) + `","text":"heron","mode":"now"}`
 	niwa := &messenger{answer: taken}
@@ -262,17 +263,18 @@ func TestAMessageNothingWasDoneWithIsNotKept(t *testing.T) {
 	}
 
 	srv, _ := storeServer(t, openData(t), niwa)
-	for i := range 50 {
-		post(t, srv, idOf(i), "egret", "now")
-	}
 	srv.SetMarks(markedAs(pagedata.MarkGone))
-	if got := resultOf(t, post(t, srv, idOf(50), "heron", "now")); got != resultRefused {
+	const full = maxText / niwarun.MaxPrompt
+	for i := range full {
+		post(t, srv, idOf(i), strings.Repeat("x", niwarun.MaxPrompt), "now")
+	}
+	if got := resultOf(t, post(t, srv, idOf(full), "heron", "now")); got != resultRefused {
 		t.Errorf("a refused message with no room for it got %q", got)
 	}
-	if got := keeps(srv); len(got) != 50 || slices.Contains(got, "heron refused") {
-		t.Errorf("the conversation keeps %q", got)
+	if got := keeps(srv); len(got) != full || slices.Contains(got, "heron refused") {
+		t.Errorf("the conversation keeps %d messages, want %d", len(got), full)
 	}
-	if _, first := srv.watch.ClaimSend("d1", idOf(50)); !first {
+	if _, first := srv.watch.ClaimSend("d1", idOf(full)); !first {
 		t.Error("the id of the one with no room is remembered")
 	}
 }
@@ -346,6 +348,14 @@ func TestAFiftyFirstMessageIsRefused(t *testing.T) {
 	}
 	if rec := post(t, srv, "", "heron", "now"); rec.Code != 200 {
 		t.Errorf("one without an id got %d %s", rec.Code, rec.Body.String())
+	}
+	// One bunki refuses itself isn't on its way, so it's kept beside them.
+	srv.SetMarks(markedAs(pagedata.MarkGone))
+	if got := resultOf(t, post(t, srv, idOf(51), "egret", "now")); got != resultRefused {
+		t.Errorf("one to a session that's gone got %q", got)
+	}
+	if got := keeps(srv); len(got) != 51 || got[50] != "egret refused" {
+		t.Errorf("%d messages are kept, want the refused one after the 50", len(got))
 	}
 }
 

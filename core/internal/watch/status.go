@@ -423,14 +423,10 @@ func (l *Loop) describe(e *store.Session, t tasks.Task) {
 // when there's no such entry or it's marked gone, as the page's list does. The
 // Loop's lock is held.
 func (l *Loop) placeHeld(put map[store.Key]store.Value, list *store.List) {
-	for id := range l.talks.wasHeld {
-		if _, ok := l.own.Held[id]; !ok {
-			delete(l.talks.wasHeld, id)
-		}
-	}
 	for id, h := range l.own.Held {
-		h = l.withoutSent(h)
-		if e, ok := put[store.SessionKey(id)].(store.Session); ok && e.Mark != pagedata.MarkGone {
+		e, ok := put[store.SessionKey(id)].(store.Session)
+		h = l.withoutTold(h, ok)
+		if ok && e.Mark != pagedata.MarkGone {
 			e.Held, e.HeldBeside = h.Held, h.HeldBeside
 			put[store.SessionKey(id)] = e
 			continue

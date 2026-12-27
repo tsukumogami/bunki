@@ -394,7 +394,14 @@ an id is answered the same and isn't kept.
   bunki doesn't take it for the message. The person sees the text twice, as the
   prompt and as a message under it. One niwa took goes after an hour, and one bunki
   can't tell about stays until it's taken out or bunki stops. A clock set back by
-  more is noticed, and the send's time is moved with it (`sendsJumped`).
+  more is noticed, and the send's time is moved with it (`sendsJumped`). A prompt
+  written between such a step and the next look at the clock, 250 ms at most, shows
+  twice the same way.
+- Another known limit: when niwa took a held message, its file can't be written and
+  the record holds the prompt, the person sees the text in the conversation and also
+  as a held message that's being sent. After the next start it's one that was handed
+  back because bunki can't tell whether it arrived, so its text is offered to them
+  again. bunki doesn't send it.
 - A command of the harness's own, such as `/compact`, may never be a prompt in the
   record: in a line with no origin the reader leaves it out as the harness's own
   (`harnessTags`), like the output that follows it. Then the message shows as taken
@@ -419,7 +426,8 @@ an id is answered the same and isn't kept.
   listed session. These aren't kept, and their id can be sent again: a bad request,
   a session niwa doesn't list or bunki can't look up, a message that finds
   bunki-core stopping with nowhere to hold it, and one there's no room for. A
-  refusal there's no room for is answered the same.
+  refusal counts for the 1 MiB below and not for the 50, and is answered the same
+  with no room for it.
 - A second request with an id waits for the first's answer and gets it, for an hour
   after the message is no longer kept. That goes for a message to hold too. When the
   first one's connection ends before anything was done with the message, one of
@@ -427,11 +435,18 @@ an id is answered the same and isn't kept.
 - A session's messages on their way or taken are 50 at most, and the text of all
   that's kept 1 MiB. niwa may take a held message when that's full: the oldest ones
   niwa took go for it, if that makes room.
-- A held message niwa took keeps its text in the feed's `held` unless it became a
-  sent one, so its text is always somewhere (`withoutSent`). It becomes none when
-  its session isn't listed, when there's no room for it, and when the held file
-  can't be written. The file says it's being sent then, so it isn't sent again, and
-  the next start hands it back as one bunki can't tell about.
+- A held message niwa took has no text in the feed's `held` (`withoutTold`): the
+  conversation has it, as a sent message or in the record, also after a restart. Its
+  text stays there in two cases. One is while its session isn't listed, unless the
+  conversation's entry has the message. The other is when there was no room for it
+  as a sent one: then it's looked for in the record like one, and its text goes in
+  the commit that has it found. While a delivered message is held, each commit of
+  the conversation's entry has what's held with it (`showTalk`).
+- A known limit of that: when niwa took a held message and the record never gets it,
+  its text is in neither place, once bunki-core has started again or an hour has
+  gone by. The notice still says that niwa took a message.
+- When the held file can't be written, it says the message is being sent. So it isn't
+  sent again, and the next start hands it back as one bunki can't tell about.
 - A message, held ones included, has a stopped session's wait read again once.
 - The messages are in memory only. A send cut off by a stop is a held message
   after the next start.

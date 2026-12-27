@@ -799,3 +799,171 @@ func TestTheTextOfATakenHeldMessage(t *testing.T) {
 		})
 	}
 }
+
+// wantHeld checks the text of the one message held for d-a, in its entry or, for a
+// session niwa doesn't list, in the list's.
+func (c *talking) wantHeld(when string, listed bool, text string) {
+	c.t.Helper()
+	v, _ := c.store.Get(store.ListKey)
+	all := slices.Clone(v.(store.List).HeldElsewhere)
+	if v, ok := c.store.Get(store.SessionKey("d-a")); ok && v.(store.Session).Held != nil {
+		all = append(all, store.HeldSession{ID: "d-a", Held: v.(store.Session).Held})
+	} else if ok != listed {
+		c.t.Errorf("%s, the session is listed: %v, want %v", when, ok, listed)
+	}
+	if len(all) != 1 || all[0].Held.State != pagedata.HeldDelivered || all[0].Held.Text != text {
+		c.t.Errorf("%s, what's held is %+v, want one delivered message with the text %q", when, all, text)
+	}
+}
+
+// lists has niwa list the session a, or not, from now on.
+func (c *talking) lists(there bool) {
+	c.niwa.set(func() {
+		c.niwa.result = listed("/ws:b")
+		if there {
+			c.niwa.result = listed("/ws:a", "/ws:b")
+		}
+		for i := range c.niwa.result.Sessions {
+			c.niwa.result.Sessions[i].Exists = "yes"
+		}
+	})
+	c.Sent() // Has the sessions listed again.
+	c.run(5 * time.Second)
+}
+
+// After a restart bunki-core knows of no sent message, and the held file still has
+// the text of one niwa took. Of a listed session the record has it, so it isn't with
+// what's held too. Of one that isn't listed it's there until niwa lists the session.
+func TestADeliveredMessageAfterARestart(t *testing.T) {
+	t.Run("listed", func(t *testing.T) {
+		c := newTalking(t, "/ws:a", "/ws:b")
+		c.keptAs(pagedata.HeldDelivered, "heron")
+		c.writes("s-a", asked("s-a", "p1", "heron"))
+		c.run(3 * time.Second)
+		c.wantHeld("before a window has it open", true, "")
+		c.open("d-a")
+		c.run(3 * time.Second)
+		c.wantTexts("opened", "d-a", "heron")
+		c.wantHeld("opened", true, "")
+		c.open()
+		c.goes(time.Minute)
+		c.wantNoTalk("with the window closed", "d-a")
+		c.wantHeld("with the window closed", true, "")
+	})
+	t.Run("not listed", func(t *testing.T) {
+		c := newTalking(t, "/ws:b")
+		c.keptAs(pagedata.HeldDelivered, "heron")
+		c.writes("s-a", asked("s-a", "p1", "heron"))
+		c.run(3 * time.Second)
+		c.wantHeld("at first", false, "heron")
+		c.lists(true)
+		c.wantHeld("once listed", true, "")
+		c.open("d-a")
+		c.run(time.Second)
+		c.wantTexts("opened", "d-a", "heron")
+		c.lists(false)
+		c.wantHeld("off the list again", false, "heron")
+	})
+}
+
+// A session niwa didn't list when it took the message, and does later, has the text
+// in its record from then on.
+func TestATakenHeldMessageOfASessionListedLater(t *testing.T) {
+	c := newTalking(t, "/ws:b")
+	c.run(time.Second)
+	c.writes("s-a", c.prompts("s-a", "p1", "heron", 0))
+	c.TakeHeld("d-a", "h1", "heron", c.now(), func() bool { c.keptAs(pagedata.HeldDelivered, "heron"); return true })
+	c.wantHeld("once taken", false, "heron")
+	c.run(3 * time.Second)
+	c.wantHeld("later", false, "heron")
+	c.lists(true)
+	c.wantHeld("once listed", true, "")
+}
+
+// The text of a sent message that was held isn't with what's held when its session
+// leaves the list, for as long as the conversation's entry has it.
+func TestATakenHeldMessageOfASessionThatLeavesTheList(t *testing.T) {
+	c := newTalking(t, "/ws:a", "/ws:b")
+	c.run(time.Second)
+	c.TakeHeld("d-a", "h1", "heron", c.now(), func() bool { c.keptAs(pagedata.HeldDelivered, "heron"); return true })
+	c.lists(false)
+	c.wantSent("off the list", "d-a", "h1 taken")
+	c.wantHeld("off the list", false, "")
+	before := c.seq()
+	c.goes(time.Hour)
+	c.wantNoTalk("after an hour", "d-a")
+	c.wantHeld("after an hour", false, "heron")
+	if n := c.seq() - before; n != 1 {
+		t.Errorf("that took %d commits, want 1", n)
+	}
+}
+
+// The text of a message there was no room for goes in the commit that has the
+// record's item, also of a session nobody has open and however late.
+func TestAMessageWithNoRoomIsFoundInTheRecord(t *testing.T) {
+	const text = "a heron by the water"
+	for _, shown := range []bool{true, false} {
+		t.Run(fmt.Sprintf("open %v", shown), func(t *testing.T) {
+			c, record := opened(t, shown)
+			c.answers(c.keeps("d-a", "big", strings.Repeat("x", maxSentText-len(text)+1)), store.SentRefused)
+			c.TakeHeld("d-a", "h1", text, c.now(), func() bool { c.keptAs(pagedata.HeldDelivered, text); return true })
+			c.goes(time.Minute)
+			if shown {
+				c.goes(2 * time.Hour)
+			}
+			c.wantSent("before the record has it", "d-a", "big refused")
+			c.wantHeld("before the record has it", true, text)
+			if _, err := c.DismissSend("d-a", "h1"); !errors.Is(err, ErrNoSent) {
+				t.Errorf("taking it out got %v", err)
+			}
+			c.writes("s-a", record+c.prompts("s-a", "p2", text, 0))
+			before := c.seq()
+			c.run(6 * time.Second)
+			c.wantHeld("once the record has it", true, "")
+			want := []string{"big refused"}
+			if shown {
+				want = append(want, "p2=h1")
+			}
+			c.wantSent("once the record has it", "d-a", want...)
+			if n := c.seq() - before; n != 1 {
+				t.Errorf("that took %d commits, want 1", n)
+			}
+			c.run(6 * time.Second)
+			c.wantHeld("later", true, "")
+		})
+	}
+}
+
+// Once a person has cleared the notice, bunki no longer looks for a message there was
+// no room for.
+func TestAMessageWithNoRoomIsLetGo(t *testing.T) {
+	c, _ := opened(t, false)
+	c.answers(c.keeps("d-a", "big", strings.Repeat("x", maxSentText)), store.SentRefused)
+	c.TakeHeld("d-a", "h1", "heron", c.now(), func() bool { c.keptAs(pagedata.HeldDelivered, "heron"); return true })
+	c.run(5 * time.Second)
+	c.wantReads("while it's held", "talk d-a", 1)
+	c.set(func() { c.facts.Held = nil })
+	c.refresh()
+	c.run(3 * time.Second)
+	looks := c.looksAt("s-a")
+	c.run(20 * time.Second)
+	if n := c.looksAt("s-a") - looks; n > 0 {
+		t.Errorf("the record was looked at %d times after that", n)
+	}
+	c.wantSent("at the end", "d-a", "big refused")
+}
+
+// A message bunki refuses isn't on its way, so fifty that are leave it room.
+func TestARefusedMessageBesideFifty(t *testing.T) {
+	c, _ := opened(t, false)
+	for i := range maxSent {
+		c.answers(c.keeps("d-a", fmt.Sprint(i), "egret"), store.SentTaken)
+	}
+	m, _ := c.ClaimSend("d-a", "refused")
+	if err := c.RefuseSend(m, "heron", "why"); err != nil {
+		t.Errorf("refusing it got %v", err)
+	}
+	if n := len(c.talk("d-a").Sent); n != maxSent+1 {
+		t.Errorf("%d messages are kept, want %d", n, maxSent+1)
+	}
+}
