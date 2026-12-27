@@ -590,9 +590,9 @@ type reader struct {
 // and command the id of the unknown command line that opened it; both are empty
 // for the turn before the first of either. events records whether anything
 // happened in it, since a turn with no prompt in which nothing happened shows
-// nothing at all. omitted says the last thing in it was a line too long to read, which may
-// have been its closing message. at is where the last line that made anything in
-// it starts.
+// nothing at all. omitted says the last thing in it was a line too long to read,
+// which may have been its closing message. at is where the last line that made
+// anything in it starts.
 type turn struct {
 	prompt  string
 	command string

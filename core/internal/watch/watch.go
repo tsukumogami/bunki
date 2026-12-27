@@ -50,14 +50,16 @@ const (
 	retryGap = 5 * time.Second
 
 	// idleGap is how long after a listing ended it's run again with no sign
-	// while a change could go unseen (unsighted), and how long after a lineage
-	// read failed it's tried again.
+	// while a change could go unseen (unsighted). It's also how long after a
+	// lineage read, a conversation's or a closing message's failed it's tried
+	// again.
 	idleGap = time.Minute
 
 	// limit is how long a listing or a look may take before what it was for
 	// is said to be out of date. The reason tick gives names it in words. A
 	// koto read still out after it has failed: koto has a shorter time limit of
-	// its own, so that's one that outlived it.
+	// its own, so that's one that outlived it. A conversation's read still out
+	// after it gives its slot back.
 	limit = 10 * time.Second
 
 	// jump is the least difference between two ticks that means the clock was
@@ -126,7 +128,8 @@ type Loop struct {
 	cfg  Config
 	look func(path string) (fs.FileInfo, error)
 
-	// life is what niwa and koto run under, and conversations are read under.
+	// life is what niwa and koto run under, and open conversations are read
+	// under. A closing message's read isn't told when it ends.
 	// reads counts the runs of niwa and koto under way.
 	life  context.Context
 	reads counter
@@ -211,7 +214,8 @@ func New(cfg Config) *Loop {
 }
 
 // SetLife has every niwa and koto read end when ctx does, and tells the reads of
-// conversations to.
+// open conversations to. A closing message's read isn't told, and WaitReads
+// waits for neither.
 func (l *Loop) SetLife(ctx context.Context) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
