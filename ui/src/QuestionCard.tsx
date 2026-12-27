@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { QuestionPick, QuestionReply, QuestionResult } from "./api";
 import { CardPlace } from "./cardPlace";
-import type { Question, QuestionPart } from "./types";
+import type { Item, PermissionOutcome, Question, QuestionPart } from "./types";
 
 // TEXT_LIMIT is how many characters a typed answer may have. The core refuses
 // a longer one, counting code points, so the card counts them too.
@@ -29,6 +29,11 @@ export const NOT_CHOSEN = "Nothing was sent: bunki found no answer in that. The 
 export const ENDED = "Nothing was sent this time: the question couldn't be answered just then.";
 export const TRY_AGAIN = "If the question is still shown, you can try again.";
 export const NOT_DELIVERED = "Nothing was sent: bunki couldn't reach the session.";
+// NOT_KNOWN is for a reply bunki-core has without knowing yet whether it went.
+// The reply counts, so nothing offers another. The question's line in the
+// conversation says how it ended, and then replaces this on the card.
+export const NOT_KNOWN =
+  "bunki has your reply, but can't tell yet whether it went to the session. The conversation will say once it's known.";
 export const UNLISTED = "Nothing was sent: this session is no longer listed.";
 // EARLIER follows a refusal when nobody can tell what became of a try before it.
 export const EARLIER = "An answer you sent before may have reached the session.";
@@ -90,6 +95,8 @@ function pickOf(draft: Draft, question: number): QuestionPick | null {
 
 interface SlotProps {
   question: Question | undefined;
+  // items is the conversation, which has a line for each question that ended.
+  items?: Item[] | undefined;
   onAnswer: (id: string, reply: QuestionReply) => Promise<QuestionResult>;
 }
 
@@ -98,7 +105,7 @@ interface SlotProps {
 // failed and the text the person typed and didn't send. Mount it anew for each
 // conversation shown: what it keeps, and where onAnswer sends, belong to one
 // session.
-export function QuestionSlot({ question, onAnswer }: SlotProps) {
+export function QuestionSlot({ question, items, onAnswer }: SlotProps) {
   // seen is every question shown here and not closed since, newest first. A
   // card keeps its place in it by id, and with it what was typed. It's null
   // until the first question, and the slot draws nothing until then.
@@ -142,6 +149,7 @@ export function QuestionSlot({ question, onAnswer }: SlotProps) {
             question={now ? question : q}
             here={now}
             latest={q.id === newest}
+            outcome={items?.find((item) => item.id === `request-${q.id}`)?.outcome}
             onAnswer={onAnswer}
             onClose={() => setSeen((all) => (all ?? []).filter((other) => other.id !== q.id))}
           />
@@ -163,6 +171,8 @@ interface Props {
   here: boolean;
   // latest says no newer question has come since.
   latest: boolean;
+  // outcome is how the question ended, once the conversation has its line.
+  outcome: PermissionOutcome | undefined;
   // onAnswer sends the reply for the question id, the one this card shows,
   // so a click can't answer a newer question.
   onAnswer: (id: string, reply: QuestionReply) => Promise<QuestionResult>;
@@ -183,7 +193,7 @@ interface Props {
 // The session's words go in as text children, which React escapes, and only
 // inside each question's one .question-words block, which is shaded and named
 // for a screen reader, so a person can tell them from bunki's.
-function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
+function QuestionCard({ question, here, latest, outcome, onAnswer, onClose }: Props) {
   const id = useId();
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [busy, setBusy] = useState(false);
@@ -197,6 +207,19 @@ function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
   // the question nor a line, so the card stays to say it.
   const [failed, setFailed] = useState(false);
   const [note, setNote] = useState("");
+  // notKnown says bunki-core has the reply and hasn't said whether it went.
+  const [notKnown, setNotKnown] = useState(false);
+  if (notKnown && outcome !== undefined) {
+    setNotKnown(false);
+    if (outcome === "answered" || outcome === "dismissed") {
+      setNote(outcome === "answered" ? SENT : DISMISSED);
+    } else {
+      // The reply was dropped, so what was typed is unsent after all.
+      setSettled(false);
+      setFailed(true);
+      setNote(NOT_DELIVERED);
+    }
+  }
   // sending stops a second click made before the first one is drawn.
   const sending = useRef(false);
   const card = useRef<HTMLElement>(null);
@@ -236,6 +259,12 @@ function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
       setClosed(true);
       setSettled(true);
       setNote(reply === "dismiss" ? DISMISSED : SENT);
+    } else if (r.reason === "not_known") {
+      // The reply counts, so the card is as after one that went.
+      setClosed(true);
+      setSettled(true);
+      setNotKnown(true);
+      setNote(NOT_KNOWN);
     } else {
       setFailed(r.reason !== "not_chosen" && r.reason !== "credential");
       switch (r.reason) {
