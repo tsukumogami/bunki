@@ -767,7 +767,40 @@ if [ "$real_installers" = true ]; then
   echo "== the whole route with the tools' real installers"
   route_path=$system_path
   [ "$platform" = linux ] && [ "$real_apt" = false ] && route_path=$fake_path
-  limit_curl "$work/limit" "$(PATH=$route_path && command -v curl)" "$fetch_limit" "$retry_limit"
+  next_curl=$(PATH=$route_path && command -v curl)
+  # PLANTED, to be taken out: in the first try, koto's installer answers 503
+  # and shirabe's comes from a server that never answers.
+  if [ ! -e "$RUNNER_TEMP/planted" ]; then
+    touch "$RUNNER_TEMP/planted"
+    perl -MIO::Socket::INET -e '
+      my $server = IO::Socket::INET->new(Listen => 20, LocalAddr => "127.0.0.1", LocalPort => 0) or die "no server: $!";
+      open(my $out, ">", $ARGV[0]) or die; print $out $server->sockport; close $out;
+      sleep 300;
+    ' "$work/planted-port" > /dev/null 2>&1 &
+    sleep 2
+    mkdir "$work/plant"
+    cat > "$work/plant/curl" << EOF
+#!/bin/sh
+for url in "\$@"; do :; done
+case "\$url" in
+  */koto/main/install.sh)
+    echo "curl: (22) The requested URL returned error: 503" >&2
+    exit 22
+    ;;
+  */shirabe/main/install.sh)
+    for arg in "\$@"; do
+      shift
+      [ "\$arg" = "\$url" ] && arg="https://127.0.0.1:$(cat "$work/planted-port")/"
+      set -- "\$@" "\$arg"
+    done
+    ;;
+esac
+exec "$next_curl" "\$@"
+EOF
+    chmod +x "$work/plant/curl"
+    next_curl="$work/plant/curl"
+  fi
+  limit_curl "$work/limit" "$next_curl" "$fetch_limit" "$retry_limit"
   export TOOLS_BASE=real
   check_route "$work/limit:$route_path"
   case "$route_status" in
