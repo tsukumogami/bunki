@@ -66,7 +66,12 @@
 // windows on two workspaces each list their own sessions, a SIGTERM quit
 // reopens both, and only bunki-core's own address opens a window, with the
 // same locks; a workspace niwa no longer lists opens on the chooser with its
-// sentence; and the window has no system title bar, read and driven through
+// sentence; two windows moved and resized come back where they were after a
+// quit, one kept on a display that's gone comes back on the screen, and one
+// kept maximized comes back maximized and unmaximizes to its own size; a
+// closed one, opened again through New window and a double click in its
+// chooser, goes back to its place, opens nothing with the second click, and
+// is there again after a quit; and the window has no system title bar, read and driven through
 // the X server: the top bar drags, double-click maximizes, the window
 // controls work, every edge and a corner resize, and the close control quits.
 //
@@ -92,10 +97,9 @@
 //
 // Linux only; CI runs it under xvfb-run, with openbox as the window
 // manager, after installing the deb. It needs the go command, to lay out the
-// fixture, pgrep, and xdotool, xwininfo and xprop for the second-launch case,
-// which minimizes the window through the window manager, and the title-bar
-// case. The app reads the login
-// shell from the user's passwd entry, so the shell variables only arrive
+// fixture, pgrep, and xdotool, xwininfo and xprop for the cases that place,
+// minimize, close or drag a window through the window manager. The app reads
+// the login shell from the user's passwd entry, so the shell variables only arrive
 // when that shell is bash, zsh or sh, as on CI.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -369,8 +373,9 @@ function driver(browser) {
       }
     },
     /**
-     * Closes the window, which emits its close event as the window's close
-     * button does. It asks Chromium for the page targets rather than relying
+     * Closes the window from the page's side, which may skip the close event
+     * the window's close button gives: a case that needs that event closes the
+     * window through the window manager instead. It asks Chromium for the page targets rather than relying
      * on the pages Playwright has seen, and fails if there's none to close or
      * one won't close, so a close that never happened can't pass for a slow
      * quit.
@@ -537,7 +542,7 @@ async function stoppedPageText(win) {
 }
 
 /**
- * Closes the window as a person would and checks the app quits and leaves
+ * Closes the window and checks the app quits and leaves
  * nothing running, reporting how long the quit took.
  */
 async function closeAndCheckGone(t, app, exited) {
@@ -1187,21 +1192,28 @@ test("a bunki-core that ignores the stop is killed with its niwa's process group
 });
 
 test("a quit during niwa's clean-up says what bunki waits for, and closing that window doesn't cut it short", async (t) => {
-  const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const cleaned = join(work, "cleaned");
   // The real bunki-core shows its page; once it has stopped, the stand-in
   // goes on as one with a make in flight does, past the app's usual limit.
   swapCore(t, (real) => `'${real}' "$@"\necho 'bunki-core: waiting for niwa to clean up'\nsleep 5\necho done > '${cleaned}'`);
-  const { app, exited } = await launch(t, env);
+  const { app, proc, exited } = await launch(t, env);
   const win = await app.firstWindow();
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
 
+  // Closed as a person does, through the window manager: closeWindow() may skip
+  // the window's close event, when the app reads the place checked below.
+  const [xwin] = await shownWindows(proc.pid, 1);
+  xdo("windowactivate", "--sync", xwin);
   const closedAt = Date.now();
-  await app.closeWindow();
+  xdo("key", "alt+F4");
+  assert.ok(await waitFor(() => win.isClosed(), 2_000), "Alt+F4 didn't close the window");
   const waiting = () => app.pages().find((p) => p.url().includes("/pages/core-stopped.html?"));
   assert.ok(await waitFor(() => waiting() !== undefined, 4_000), "no window says what bunki is waiting for");
   const text = await stoppedPageText(waiting());
   assert.ok(text.includes("Waiting for niwa to clean up"), `the window doesn't say what bunki waits for:\n${text}`);
+  assert.deepEqual(readWindowRecord(home).places.map((p) => p.root), [layout.Workspace], "the closed window's place isn't written while the quit waits");
+  assert.ok(!existsSync(cleaned), "the clean-up was over before the record was read");
   await app.closeWindow();
   const how = await Promise.race([exited, sleep(15_000).then(() => "timeout")]);
   t.diagnostic(`the app exited (${how}) ${Date.now() - closedAt} ms after its window closed`);
@@ -2090,9 +2102,11 @@ test("the process checks leave out a bunki-core hook and still see any other bun
 
 // The page's look, in the window itself: the design's colours in light and
 // in dark, following the system's setting with no control of its own; the
-// three typefaces, loaded from bunki-core and drawn, the wordmark's two
-// characters included; the type scale's sizes; and no request to any other
-// origin while the home view, the new-session form and a conversation show.
+// system's own typeface for the interface and the two the page brings, loaded
+// from bunki-core and drawn, the wordmark's two characters included; the
+// type scale's sizes; a button's fill under the pointer and pressed; and no
+// request to any other origin while the home view, the new-session form and a
+// conversation show.
 // The app runs with every host name mapped to nothing, so a fetch of a font
 // from anywhere else would fail and be recorded.
 test("the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything", async (t) => {
@@ -2151,13 +2165,10 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   const machine = win.locator(".conversation time, .conversation .burst").first();
   await machine.waitFor({ state: "attached", timeout: 5_000 });
 
-  // Typefaces: each of the seven faces loads and is ready, the page declares
-  // none from a data: address, and the faces that draw an interface word and
-  // a machine value are the page's own.
+  // Typefaces: each of the four faces loads and is ready, the page declares
+  // none from a data: address, an interface word is in the system's face and a
+  // machine value in the page's own.
   const faces = [
-    ["Zen Kaku Gothic New", 400],
-    ["Zen Kaku Gothic New", 500],
-    ["Zen Kaku Gothic New", 700],
     ["M PLUS 1 Code", 400],
     ["M PLUS 1 Code", 500],
     ["Shippori Mincho B1", 600],
@@ -2175,7 +2186,6 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
             family: rule.style.getPropertyValue("font-family").replace(/["']/g, ""),
             weight: rule.style.getPropertyValue("font-weight"),
             src: rule.style.getPropertyValue("src"),
-            range: rule.style.getPropertyValue("unicode-range"),
           });
         }
       }
@@ -2190,37 +2200,28 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
     };
   }, faces);
   assert.deepEqual(fonts.checked, fonts.specs, "document.fonts.check isn't true for every face");
-  // A face of the interface family limited to the four characters it draws
-  // with no width loads only when the page shows one of them, from a code
-  // file, so the loaded list is read as a set.
-  assert.deepEqual([...new Set(fonts.loaded)].sort(), faces.map(([family, weight]) => `${family} ${weight}`).sort(), "the faces the page has loaded");
-  const borrowed = fonts.declared.filter((face) => face.range !== "");
-  assert.equal(fonts.declared.length - borrowed.length, 7, "the page doesn't declare seven faces");
-  assert.deepEqual(
-    borrowed.map((face) => `${face.family} ${face.weight} ${face.range}`).sort(),
-    ["400", "500", "700"].map((weight) => `Zen Kaku Gothic New ${weight} U+60, U+A8, U+B4, U+B8`),
-    "the interface family doesn't borrow a face for the backtick and the three accents at each weight",
-  );
-  for (const face of borrowed) {
-    assert.match(face.src, /m-plus-1-code-/, "a borrowed face isn't loaded from a code file");
-  }
+  assert.deepEqual(fonts.loaded.sort(), faces.map(([family, weight]) => `${family} ${weight}`).sort(), "the faces the page has loaded");
+  assert.equal(fonts.declared.length, 4, "the page doesn't declare four faces");
   for (const { src } of fonts.declared) {
     assert.match(src, /^url\("[^"]*\.woff2"\) format\("woff2"\)$/, "a face's source isn't one .woff2 file");
     assert.ok(!src.includes("data:"), "a face is declared from a data: address");
   }
-  assert.match(fonts.ui, /^"?Zen Kaku Gothic New"?,/, "interface text isn't set in Zen Kaku Gothic New");
+  assert.match(fonts.ui, /^system-ui,/, "interface text isn't set in the system's typeface");
   assert.match(fonts.machine, /^"?M PLUS 1 Code"?,/, "a machine value isn't set in M PLUS 1 Code");
 
   // The type scale: body text, a rail row's name, a mark's word, a band
-  // heading and the selected session's title, as the window computes them.
+  // heading, conversation text and the selected session's name, as the window
+  // computes them. The word is the conversation header's: a rail row's is
+  // hidden from sight.
   const sizes = await win.evaluate(() =>
     Object.fromEntries(
       [
         ["body", "body"],
         ["row", ".task-list button.task .task-name"],
-        ["word", ".task-list button.task .mark-word"],
+        ["word", ".conversation header .mark:not(.compact) .mark-word"],
         ["band", ".band .band-heading"],
-        ["title", ".conversation h2"],
+        ["talk", ".conversation ol.items .text"],
+        ["name", ".conversation h2"],
       ].map(([name, selector]) => {
         const el = document.querySelector(selector);
         const style = el === null ? null : getComputedStyle(el);
@@ -2230,7 +2231,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   );
   assert.deepEqual(
     sizes,
-    { body: "14px on 22px", row: "13.5px on 20px", word: "12.5px on 16px", band: "12px on 16px", title: "22px on 30px" },
+    { body: "14px on 20px", row: "14px on 20px", word: "13px on 18px", band: "13px on 18px", talk: "15px on 24px", name: "17px on 24px" },
     "the type sizes and line heights",
   );
 
@@ -2258,6 +2259,27 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   }
   await win.emulateMedia({ colorScheme: "light" });
 
+  // A button answers the pointer and a press with its fill, and keeps its
+  // place and size. The pointer leaves before it's let go, so nothing opens.
+  const start = win.locator(".tasks button.rail-new");
+  const look = () =>
+    start.evaluate((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return { fill: getComputedStyle(el).backgroundColor, box: [x, y, width, height] };
+    });
+  await win.mouse.move(0, 0);
+  const atRest = await look();
+  await start.hover();
+  const under = await look();
+  await win.mouse.down();
+  const pressed = await look();
+  await win.mouse.move(0, 0);
+  await win.mouse.up();
+  assert.notEqual(atRest.fill, rgb("#2F4174"), "New session has the pointer's fill with no pointer on it");
+  assert.deepEqual([under.fill, pressed.fill], [rgb("#2F4174"), rgb("#1E305C")], "New session's fill under the pointer, then pressed");
+  assert.deepEqual([under.box, pressed.box], [atRest.box, atRest.box], "New session moved or resized under the pointer");
+  assert.deepEqual(await look(), atRest, "New session doesn't go back once the pointer leaves");
+
   // What the window really drew each with, from Chromium itself. The
   // wordmark's two characters and its letters are all the display face.
   const cdp = await win.context().newCDPSession(win);
@@ -2265,7 +2287,6 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   await cdp.send("CSS.enable");
   const { root } = await cdp.send("DOM.getDocument");
   for (const [selector, family] of [
-    [".task-list .task-name", "Zen Kaku Gothic New"],
     [".conversation time, .conversation .burst", "M PLUS 1 Code"],
     [".topbar button.wordmark", "Shippori Mincho B1"],
   ]) {
@@ -2277,6 +2298,10 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
       `${selector} isn't drawn in the page's ${family} alone`,
     );
   }
+  // An interface word is drawn by a face of the machine's, whichever it has.
+  const { nodeId: word } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: ".task-list .task-name" });
+  const wordFonts = (await cdp.send("CSS.getPlatformFontsForNode", { nodeId: word })).fonts;
+  assert.ok(wordFonts.length > 0 && wordFonts.every((f) => !f.isCustomFont), "a session's name is drawn in a face the page brings");
   await cdp.detach();
 
   // Requests: every one the window has made since it loaded, and every one
@@ -2284,7 +2309,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   await sleep(1_500);
   const loadedFrom = await win.evaluate(() => [location.href, ...performance.getEntriesByType("resource").map((e) => e.name)]);
   const fontFiles = loadedFrom.filter((url) => new URL(url).pathname.endsWith(".woff2"));
-  assert.equal(fontFiles.length, 7, `the window loaded ${fontFiles.length} font files, not 7`);
+  assert.equal(fontFiles.length, 4, `the window loaded ${fontFiles.length} font files, not 4`);
   for (const url of [...loadedFrom, ...asked]) {
     assert.equal(new URL(url).origin, origin, `the window asked ${url.slice(0, 80)} for something, which isn't bunki-core`);
   }
@@ -3015,7 +3040,9 @@ test("the first start asks which workspace the window shows, and the next start 
   const mode = statSync(join(home, ".config", "bunki", "windows.json")).mode & 0o777;
   assert.equal(mode, 0o600, "the window record isn't owner-only");
   await closeAndCheckGone(t, first.app, first.exited);
-  assert.deepEqual(readWindowRecord(home), { version: 1, default: other, open: [other] }, "the record after the quit");
+  const { places, ...rest } = readWindowRecord(home);
+  assert.deepEqual(rest, { version: 1, default: other, open: [other] }, "the record after the quit");
+  assert.deepEqual(places.map((p) => p.root), [other], "the window's place isn't its workspace's");
 
   const second = await launch(t, env);
   const again = await second.app.firstWindow();
@@ -3217,6 +3244,188 @@ async function xclick(at, repeat = 1) {
   xdo("click", "--repeat", repeat, "--delay", 80, 1);
   await sleep(900);
 }
+
+/** The X ids of the app's shown windows, once there are count. */
+async function shownWindows(pid, count) {
+  let ids = [];
+  const read = () => {
+    // xdotool exits 1 when it finds none.
+    const out = spawnSync("xdotool", ["search", "--onlyvisible", "--pid", String(pid)], { encoding: "utf8" }).stdout;
+    ids = out.split("\n").filter((l) => l !== "");
+    return ids.length === count;
+  };
+  assert.ok(await waitFor(read, 10_000), `expected ${count} shown X windows for the app, found ${ids.length}`);
+  return ids;
+}
+
+/** Whether two boxes are the same but for a pixel or two of the window manager's rounding. */
+function sameBox(a, b) {
+  return ["x", "y", "w", "h"].every((k) => Math.abs(a[k] - b[k]) <= 2);
+}
+
+test("windows come back at their own size and place, on the screen, and maximized when they were", async (t) => {
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const other = addOtherWorkspace(work, layout);
+  const roots = [layout.Workspace, other];
+  const writeRecord = (record) => writeFileSync(join(home, ".config", "bunki", "windows.json"), JSON.stringify(record), { mode: 0o600 });
+  const quit = async (run) => {
+    run.proc.kill("SIGTERM");
+    const how = await Promise.race([run.exited, sleep(5_000).then(() => "timeout")]);
+    assert.notEqual(how, "timeout", "the app didn't quit within 5 seconds of SIGTERM");
+  };
+  const ready = async (run) => {
+    for (const root of roots) {
+      await (await pageOn(run.app, root)).locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+    }
+  };
+  // The width of each workspace's page, which tells whose window is whose.
+  const widths = async (run) => {
+    const all = [];
+    for (const root of roots) {
+      all.push(await (await pageOn(run.app, root)).evaluate(() => window.innerWidth));
+    }
+    return all;
+  };
+  const byWidth = (ids) => ids.map(contentBox).sort((a, b) => a.w - b.w);
+
+  writeRecord({ version: 1, default: layout.Workspace, open: roots });
+  const first = await launch(t, env);
+  await ready(first);
+  const [a, b] = await shownWindows(first.proc.pid, 2);
+  xdo("windowsize", a, 700, 500);
+  xdo("windowmove", a, 100, 80);
+  xdo("windowsize", b, 940, 620);
+  xdo("windowmove", b, 400, 200);
+  await sleep(1_500);
+  const wide = await widths(first);
+  assert.ok(Math.abs(wide[0] - wide[1]) > 100, `the two windows aren't different sizes: ${wide}`);
+  // The last move comes less than half a second before the quit.
+  xdo("windowmove", b, 460, 260);
+  await sleep(200);
+  const boxes = byWidth([a, b]);
+  await quit(first);
+  assert.deepEqual(readWindowRecord(home).places.map((p) => p.root).sort(), [...roots].sort(), "the record doesn't hold both places");
+
+  const second = await launch(t, env);
+  await ready(second);
+  const ids = await shownWindows(second.proc.pid, 2);
+  assert.ok(
+    await waitFor(() => byWidth(ids).every((box, i) => sameBox(box, boxes[i])), 5_000),
+    `the windows were at ${JSON.stringify(boxes)} and came back at ${JSON.stringify(byWidth(ids))}`,
+  );
+  const again = await widths(second);
+  assert.ok(again.every((w, i) => Math.abs(w - wide[i]) <= 2), `the workspaces' windows were ${wide} wide and came back ${again} wide`);
+  await quit(second);
+
+  // One kept beyond any display.
+  const screen = { w: 1600, h: 1000 };
+  const place = { x: 5000, y: 4000, width: 900, height: 640, maximized: false };
+  writeRecord({ version: 1, default: null, open: [other], places: [{ root: other, ...place }] });
+  const third = await launch(t, env);
+  await pageOn(third.app, other);
+  const [far] = await shownWindows(third.proc.pid, 1);
+  const inside = () => {
+    const box = contentBox(far);
+    return box.x >= 0 && box.y >= 0 && box.x + box.w <= screen.w && box.y + box.h <= screen.h;
+  };
+  assert.ok(await waitFor(inside, 5_000), `the window isn't wholly on the screen: ${JSON.stringify(contentBox(far))}`);
+  await quit(third);
+
+  // One kept maximized, unmaximized with a double-click on its top bar.
+  writeRecord({ version: 1, default: null, open: [other], places: [{ root: other, ...place, x: 300, y: 200, maximized: true }] });
+  const fourth = await launch(t, env);
+  const page = await pageOn(fourth.app, other);
+  await page.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const [big] = await shownWindows(fourth.proc.pid, 1);
+  assert.ok(await waitFor(() => maximized(big), 5_000), "the window didn't come back maximized");
+  await sleep(500);
+  const fill = await page.evaluate(() => {
+    const rect = document.querySelector(".topbar .topbar-fill").getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  const box = contentBox(big);
+  await xclick({ x: Math.round(box.x + fill.x), y: Math.round(box.y + fill.y) }, 2);
+  assert.ok(await waitFor(() => !maximized(big), 3_000), "a double-click on the top bar didn't restore the window");
+  assert.ok(
+    await waitFor(() => sameBox(contentBox(big), { x: 300, y: 200, w: 900, h: 640 }), 5_000),
+    `the window unmaximized to ${JSON.stringify(contentBox(big))}`,
+  );
+  await quit(fourth);
+  const [kept] = readWindowRecord(home).places;
+  assert.equal(kept.maximized, false, "the record still says maximized");
+  assert.ok(sameBox({ x: kept.x, y: kept.y, w: kept.width, h: kept.height }, { x: 300, y: 200, w: 900, h: 640 }), `the record after unmaximizing: ${JSON.stringify(kept)}`);
+});
+
+test("a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing", async (t) => {
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const other = addOtherWorkspace(work, layout);
+  const place = { x: 420, y: 260, width: 760, height: 560, maximized: false };
+  writeFileSync(
+    join(home, ".config", "bunki", "windows.json"),
+    JSON.stringify({ version: 1, default: layout.Workspace, open: [layout.Workspace, other], places: [{ root: other, ...place }] }),
+    { mode: 0o600 },
+  );
+  const keptPlace = () => readWindowRecord(home).places.find((p) => p.root === other);
+  const isKept = () => {
+    const { x, y, width: w, height: h, maximized: max } = keptPlace();
+    return !max && sameBox({ x, y, w, h }, { x: place.x, y: place.y, w: place.width, h: place.height });
+  };
+
+  const first = await launch(t, env);
+  const win = await pageOn(first.app, layout.Workspace);
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const closing = await pageOn(first.app, other);
+  await closing.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const both = await shownWindows(first.proc.pid, 2);
+  const boxes = both.map(contentBox);
+  await closing.close();
+  const [stays] = await shownWindows(first.proc.pid, 1);
+  const was = boxes[both.findIndex((id) => id !== stays)];
+  // Past the grace in which a closed window still counts as open.
+  assert.ok(await waitFor(() => !readWindowRecord(home).open.includes(other), 5_000), "the closed window stayed in the record");
+  assert.ok(isKept(), `the closed window's place is ${JSON.stringify(keptPlace())}`);
+
+  await win.locator(".topbar button.new-window").click();
+  const added = await pageOn(first.app, null);
+  const choice = added.locator("button.chooser-choice", { hasText: other });
+  await choice.waitFor({ state: "visible", timeout: 10_000 });
+  const id = (await shownWindows(first.proc.pid, 2)).find((w) => w !== stays);
+  await sleep(1_000);
+  assert.ok(!sameBox(contentBox(id), was), "the chooser opened at the closed window's place already");
+  // A real double click, whose second click comes after the pick.
+  const from = contentBox(id);
+  const rect = await choice.boundingBox();
+  xdo("mousemove", Math.round(from.x + rect.x + rect.width / 2), Math.round(from.y + rect.y + rect.height / 2));
+  await sleep(150);
+  xdo("click", "--repeat", 2, "--delay", 120, 1);
+  await pageOn(first.app, other);
+  assert.ok(
+    await waitFor(() => sameBox(contentBox(id), was), 5_000),
+    `the window was at ${JSON.stringify(was)} and came back at ${JSON.stringify(contentBox(id))}`,
+  );
+  await sleep(1_000);
+  assert.ok(await added.locator(".main .home").isVisible(), "the second click opened something");
+  assert.equal(await added.locator(".main .conversation").count(), 0, "the second click opened a session");
+  assert.ok(isKept(), `the place became ${JSON.stringify(keptPlace())}`);
+
+  // A click made after the move is the page's.
+  await added.locator(".task-list li button.task").first().click();
+  await added.locator(".main .conversation").waitFor({ state: "visible", timeout: 10_000 });
+
+  first.proc.kill("SIGTERM");
+  const how = await Promise.race([first.exited, sleep(5_000).then(() => "timeout")]);
+  assert.notEqual(how, "timeout", "the app didn't quit within 5 seconds of SIGTERM");
+  assert.ok(isKept(), `the place after the quit is ${JSON.stringify(keptPlace())}`);
+
+  const second = await launch(t, env);
+  await pageOn(second.app, other);
+  const ids = await shownWindows(second.proc.pid, 2);
+  assert.ok(
+    await waitFor(() => ids.some((w) => sameBox(contentBox(w), was)), 5_000),
+    `no window came back at ${JSON.stringify(was)}: ${JSON.stringify(ids.map(contentBox))}`,
+  );
+  await closeAndCheckGone(t, second.app, second.exited);
+});
 
 test("the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });

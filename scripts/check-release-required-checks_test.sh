@@ -392,7 +392,7 @@ paired() {
   expect "$1" 1 "$2" "$d"
 }
 paired "a job that runs on a tag and shares its check name with an entry, as release.yml's ui did, is refused" \
-  "^shared: 'ui' is also the check name of job 'ui' of release.yml.* a name of its own" 'del(.jobs.ui.name)' release.yml
+  "^shared: 'ui' is also the check name of job 'release-page' of release.yml.* a name of its own" '.jobs.release-page.name = "ui"' release.yml
 paired "a job in a path-filtered workflow that shares its check name with an entry is refused" \
   "^shared: 'desktop' is also the check name of job 'published-install' of published-install.yml" \
   '.jobs.published-install = {"name": "desktop", "runs-on": "x", "steps": [{"run": "true"}]}' published-install.yml
@@ -513,7 +513,7 @@ printf '%s\n' "$always_push" "  a: {name: Unit (1.1), $steps}" "  x: {name: Unit
 expect "a job of ci.yml whose decimal value could be written as another entry's is refused" 1 "^may-share: 'Unit \\(1.1\\)' could be a check name of job 'x' of ci.yml" "$d"
 # A job of ci.yml that can't be known and could be an entry is told both things at
 # once: that it can't be held to the list, and to take another name.
-# both_told <label> <job x of ci.yml> <the same job, renamed as told>
+# both_told <label> <job x of ci.yml> <the same job under another name>
 both_told() {
   local d out
   n=$((n + 1))

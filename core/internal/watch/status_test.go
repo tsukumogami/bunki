@@ -104,6 +104,9 @@ func change(t *testing.T, r *store.Reader) []store.Key {
 	for k := range line.Put {
 		keys = append(keys, k)
 	}
+	for k := range line.Talks {
+		keys = append(keys, k)
+	}
 	return keys
 }
 

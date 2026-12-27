@@ -26,7 +26,7 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 
 | Read | when a change touches |
 |------|-----------------------|
-| [core-sessions.md](docs/notes/core-sessions.md) | how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal, lineage; `core/internal/niwarun`, `tasks`, `held`, `makes`, `skills`, `transcript`, `lineage`, `refusal`, `watch` |
+| [core-sessions.md](docs/notes/core-sessions.md) | how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal, lineage; `core/internal/niwarun`, `tasks`, `held`, `makes`, `skills`, `transcript`, `conversation`, `lineage`, `refusal`, `watch` |
 | [core-marks.md](docs/notes/core-marks.md) | a session's mark, the hand-off notice, sending to a waiting session, signals that leave the window; `core/internal/marks` |
 | [core-koto-reads.md](docs/notes/core-koto-reads.md) | the steps, needs, wait, raiser and mode routes, the schemas; `core/internal/kotorun`, `steps`, `needs`, `waits`, `pagedata` |
 | [core-permission-requests.md](docs/notes/core-permission-requests.md) | the plugin, `bunki-core hook`, the permission card, the change count; `core/internal/permreq`, `hookclient`, `shown` |
@@ -34,7 +34,7 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 | [core-guards.md](docs/notes/core-guards.md) | anything bunki-core writes, dials, imports or runs, an API route, `core/internal/api`, `guard`, `appdata`, `appenv`, `fsread`, `child`, `wstrust`, `presence`, `readonlycheck`, `.golangci.yml` |
 | [core-tests.md](docs/notes/core-tests.md) | a new Go test package, a test that needs a `HOME` or `PATH`, the scripted session, the fake niwa and koto, the sentinel, the strace allow-list, the timed tests, the hand run (`core/tools/handrun`) |
 | [ui-look.md](docs/notes/ui-look.md) | the page's styles, tokens, contrast, fonts, Markdown reader and mark drawings |
-| [ui-views.md](docs/notes/ui-views.md) | the rail, the band, the home view, the conversation, the new-session form, which of niwa's start warnings show, how a permission card keeps its place and drops stray clicks |
+| [ui-views.md](docs/notes/ui-views.md) | the rail, the band, the home view, the conversation, the new-session form, which of niwa's start warnings show, the question card, how a card keeps its place and drops stray clicks |
 | [desktop-start.md](docs/notes/desktop-start.md) | the toolkit, setup and GitHub checks, how the app starts bunki-core, the tool-check and core-stopped pages |
 | [desktop-windows.md](docs/notes/desktop-windows.md) | the app's windows, the workspace chooser, navigation, preload, notifications, quitting, fuses, and how bunki-core itself shuts down |
 | [desktop-installed-test.md](docs/notes/desktop-installed-test.md) | `npm run test:installed`, or what it checks |
@@ -65,6 +65,14 @@ that takes the behaviour away, whose description says why.
 
 The CI job `skeleton` lists the required files; add a file to its list when it
 becomes required too.
+
+A prerelease's tag is pushed by hand. `release.yml` holds it to what every
+release passes: the README names that version, every job of `ci.yml` is green on
+the commit, and the hand-run record is current. A tag runs the `release.yml` of
+its own commit, so one on an older commit, or on a branch cut before these checks,
+isn't held to them all: commits up to v0.9.9 check none of the three, and those from
+v0.10.0 to v0.14.0 only the README. Where they are there, a tag on any branch but main
+is refused, a maintenance branch included, since only `ci.yml`'s runs for main count.
 
 ## Conventions
 

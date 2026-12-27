@@ -212,11 +212,9 @@ func (l *Loop) SetKoto(k Koto) {
 	}
 }
 
-// Show is told what windows show now. The sessions that covers, and no others,
-// have their waits and modes read.
-func (l *Loop) Show(in store.Interest) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+// showKoto takes in what windows show now. The sessions that covers, and no
+// others, have their waits and modes read. The Loop's lock is held.
+func (l *Loop) showKoto(in store.Interest) {
 	k := &l.koto
 	if k.stops == nil {
 		return
