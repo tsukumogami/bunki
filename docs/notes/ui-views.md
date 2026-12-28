@@ -429,9 +429,13 @@ refusal or handed-back message with `may_have_arrived`. It stays through Send,
 above the next refusal, because that refusal's "wasn't sent" is only about the
 last try. When both say the same sentence, only the last one shows. When the
 text is held it leaves the box with it (`heldWarnings` in `drafts.ts`), and
-comes back with it when the person withdraws the message or niwa refuses it. It
-goes once the text is delivered or the box is emptied, and, as every draft does,
-when the page is loaded again: a message held before that comes back without it.
+comes back with it when the person withdraws the message or niwa refuses it.
+bunki-core can keep two messages of a session, and joins texts under a new id,
+so the page finds a held warning by its text (`warningsWith`), not by the id. It
+goes once the page sees the text delivered or the box is emptied; after a
+delivery the page didn't see, only the same text sent again brings it back. It
+also goes, as every draft does, when the page is loaded again: a message held
+before that comes back without it.
 After emptying the box nothing on the page says so any more, though niwa's
 `wake-unconfirmed` can mean the message still arrives when the session next
 starts. Answers write to the draft of the session they were asked

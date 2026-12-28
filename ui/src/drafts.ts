@@ -15,10 +15,27 @@ export interface Draft {
   // leaves the box or the box is emptied. A send that fails puts its own
   // here, after those.
   warnings: readonly Notice[];
-  // heldWarnings are the ones that say so of a text that left the box to be
-  // held. A held text can still come back, withdrawn or refused, and brings
-  // them with it. They go once it's delivered.
-  heldWarnings: readonly Notice[];
+  // heldWarnings are the ones that say so of texts that left the box to be
+  // held, each with its text. A held text can still come back, withdrawn or
+  // refused, and brings its own with it (warningsWith).
+  heldWarnings: readonly HeldWarning[];
+}
+
+// HeldWarning is a warning and the held text it's about, as it was sent.
+export interface HeldWarning {
+  text: string;
+  warning: Notice;
+}
+
+// warningsWith parts held into the warnings about text, a held message, and
+// the rest. bunki-core can keep two messages of a session at once, and joins
+// texts after a blank line under a new id, so a message's words tell which
+// warnings are its own and its id doesn't. A warning whose text was delivered
+// unseen stays among the rest, where only the same text meets it again.
+export function warningsWith(held: readonly HeldWarning[], text: string): { its: Notice[]; rest: HeldWarning[] } {
+  const whole = `\n\n${text}\n\n`;
+  const about = (h: HeldWarning) => whole.includes(`\n\n${h.text}\n\n`);
+  return { its: held.filter(about).map((h) => h.warning), rest: held.filter((h) => !about(h)) };
 }
 
 const EMPTY: Draft = { text: "", sending: false, warnings: [], heldWarnings: [] };

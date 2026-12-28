@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
-import { Drafts } from "./drafts";
+import { Drafts, warningsWith } from "./drafts";
 import type { Held, Mark } from "./types";
 
 // Notice is what the box shows about the last send.
@@ -200,7 +200,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
     handled.current.add(key);
     if (held.state === "delivered") {
-      drafts.change(taskId, () => ({ heldWarnings: [] }));
+      drafts.change(taskId, (d) => ({ heldWarnings: warningsWith(d.heldWarnings, held.text).rest }));
     }
     void (async () => {
       const r = await withdrawHeld(fetchFn, taskId, held.id);
@@ -212,11 +212,14 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
         setNotice({ kind: "sent", text: held.text, declined: held.declined });
       } else if (r.ok) {
         const why = refused(held.sentence ?? "", held.detail ?? "", held.may_have_arrived);
-        drafts.change(taskId, (d) => ({
-          text: withText(d.text, r.text),
-          warnings: [...d.warnings, ...besides(d.heldWarnings, why), why],
-          heldWarnings: [],
-        }));
+        drafts.change(taskId, (d) => {
+          const { its, rest } = warningsWith(d.heldWarnings, r.text);
+          return {
+            text: withText(d.text, r.text),
+            warnings: [...d.warnings, ...besides(its, why), why],
+            heldWarnings: rest,
+          };
+        });
         setNotice(null);
       }
       onChanged?.();
@@ -255,7 +258,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       warnings: warns
         ? [...d.warnings.filter((w) => !stay.includes(w) || !sameSentence(w, next.notice)), next.notice]
         : d.warnings.filter((w) => !stay.includes(w)),
-      heldWarnings: r.result === "held" ? [...d.heldWarnings, ...stay] : d.heldWarnings,
+      heldWarnings: r.result === "held" ? [...d.heldWarnings, ...stay.map((warning) => ({ text: sent, warning }))] : d.heldWarnings,
     }));
     if (!warns) {
       setNotice(next.notice);
@@ -271,11 +274,10 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     const r = await withdrawHeld(fetchFn, taskId, message);
     setWithdrawing(false);
     if (r.ok) {
-      drafts.change(taskId, (d) => ({
-        text: withText(d.text, r.text),
-        warnings: [...d.warnings, ...d.heldWarnings],
-        heldWarnings: [],
-      }));
+      drafts.change(taskId, (d) => {
+        const { its, rest } = warningsWith(d.heldWarnings, r.text);
+        return { text: withText(d.text, r.text), warnings: [...d.warnings, ...its], heldWarnings: rest };
+      });
       setNotice(null);
       onChanged?.();
     } else if (r.reason === "credential") {
