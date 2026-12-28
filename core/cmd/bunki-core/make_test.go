@@ -135,9 +135,10 @@ func makeRecords(t *testing.T, data string) map[string]os.FileInfo {
 
 // TestMakeWorkspace is the step's check: from the page's requests, a make of
 // two repositories reaches niwa as one `workspace make --json` run from the
-// folder's parent, each line niwa prints shows in a poll within 2 seconds,
-// the record is there, owner-only and running while niwa runs and gone once
-// both repositories are cloned, and the new workspace takes a task.
+// folder's parent, each line niwa prints shows in a poll within 2 seconds, in
+// its own state or a later line's, the record is there, owner-only and running
+// while niwa runs and gone once both repositories are cloned, and the new
+// workspace takes a task.
 func TestMakeWorkspace(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
@@ -292,7 +293,8 @@ func TestMakeWorkspace(t *testing.T) {
 		t.Fatal("no poll came before niwa's first line")
 	}
 
-	// Each line's state shows in a poll within 2 seconds of its printing.
+	// Each line's state, or a later line's, shows in a poll within 2 seconds of
+	// its printing.
 	for i, p := range printed {
 		ok := false
 		for _, q := range polls {

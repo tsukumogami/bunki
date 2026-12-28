@@ -816,7 +816,7 @@ func TestStepsRouteQuitEndsTheRead(t *testing.T) {
 // second step read while one is in flight. The fake koto takes a second
 // per listing. Its log then holds calls only for the selected task's
 // folder, never two at once, and fewer than one per poll per page plus one per
-// selection: that many would mean the pages never shared one.
+// selection: that many would mean the pages never shared a koto run.
 func TestStepsRouteUnderLoad(t *testing.T) {
 	const (
 		tasks    = 20
@@ -900,7 +900,7 @@ func TestStepsRouteUnderLoad(t *testing.T) {
 	}
 	noOverlap(t, calls, time.Second)
 	if asked := pages * (int(duration/poll) + 1); len(calls) == 0 || len(calls) >= asked {
-		t.Fatalf("koto ran %d times in %s, want at least once and fewer than the %d times a page asked", len(calls), duration, asked)
+		t.Fatalf("koto ran %d times in %s, want at least once and fewer than the %d times the two pages asked", len(calls), duration, asked)
 	}
 	t.Logf("koto ran %d times for two pages polling every %s for %s", len(calls), poll, duration)
 }
