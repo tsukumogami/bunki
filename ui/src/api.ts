@@ -864,10 +864,12 @@ export type RemoveResult =
   | { result: "credential" };
 
 // KeptWork is the work that kept niwa from removing a session, in the core's
-// words: where each piece is, how many more there are, and what to do.
+// words: where each piece is, how many more there are, a note on the list when
+// there is one, and what to do.
 export interface KeptWork {
   found: string[];
   more: number;
+  note: string;
   steps: string[];
 }
 
@@ -880,7 +882,7 @@ function readKept(value: unknown): { kept?: KeptWork } {
   if (found.length === 0 || steps.length === 0) {
     return {};
   }
-  return { kept: { found, more: typeof k.more === "number" && k.more > 0 ? k.more : 0, steps } };
+  return { kept: { found, more: typeof k.more === "number" && k.more > 0 ? k.more : 0, note: typeof k.note === "string" ? k.note : "", steps } };
 }
 
 // removeSession asks the core to remove the listed session id through niwa's

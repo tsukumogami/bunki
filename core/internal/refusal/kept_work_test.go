@@ -61,11 +61,11 @@ func TestKeepNamesEachSortOfWork(t *testing.T) {
 			"Work niwa doesn't describe", stepRepository},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			k := Keep([]Loss{c.loss})
+			k := Keep([]Loss{c.loss}, false)
 			if k == nil {
 				t.Fatal("nothing is listed")
 			}
-			if !slices.Equal(k.Found, []string{c.found}) || k.More != 0 {
+			if !slices.Equal(k.Found, []string{c.found}) || k.More != 0 || k.Note != "" {
 				t.Errorf("found %q and %d more, want %q", k.Found, k.More, c.found)
 			}
 			if !slices.Equal(k.Steps, []string{c.step}) {
@@ -76,8 +76,8 @@ func TestKeepNamesEachSortOfWork(t *testing.T) {
 }
 
 // Without losses, or with one bunki doesn't know, there's no list: the window
-// says what it says of any refusal. unverified and scan-error say that niwa
-// couldn't tell, so nothing is advised about them.
+// says what it says of any refusal. unverified and scan-error alone say only
+// that niwa couldn't tell.
 func TestKeepListsNothingItCannotName(t *testing.T) {
 	known := Loss{Repo: "public/bunki", Kind: "stash"}
 	for name, losses := range map[string][]Loss{
@@ -85,11 +85,29 @@ func TestKeepListsNothingItCannotName(t *testing.T) {
 		"an unknown kind":  {known, {Repo: "public/bunki", Kind: "made-up"}},
 		"no kind":          {known, {}},
 		"an unknown check": {known, {Kind: "held", Check: "made-up", Evidence: "x"}},
-		"unverified":       {{Repo: "public/bunki", Kind: "unverified", Detail: "branch a: pushed"}, known},
-		"scan-error":       {{Repo: "public/bunki", Kind: "scan-error", Detail: "git status failed"}, known},
+		"unverified":       {{Repo: "public/bunki", Kind: "unverified", Detail: "branch a: pushed"}},
+		"scan-error":       {{Repo: "public/bunki", Kind: "scan-error", Detail: "git status failed"}},
 	} {
-		if k := Keep(losses); k != nil {
-			t.Errorf("%s: %+v, want nothing", name, k)
+		for _, unchecked := range []bool{false, true} {
+			if k := Keep(losses, unchecked); k != nil {
+				t.Errorf("%s, unchecked %v: %+v, want nothing", name, unchecked, k)
+			}
+		}
+	}
+}
+
+// Work niwa names is listed also when niwa couldn't check the rest, with a note
+// that there may be more and no step for what it couldn't check.
+func TestKeepNotesWhatNiwaCouldNotCheck(t *testing.T) {
+	known := Loss{Repo: "public/bunki", Kind: "stash"}
+	for name, k := range map[string]*Kept{
+		"niwa's own checks": Keep([]Loss{known}, true),
+		"unverified":        Keep([]Loss{{Repo: "public/koto", Kind: "unverified", Detail: "branch a: x"}, known}, false),
+		"scan-error":        Keep([]Loss{known, {Repo: "public/koto", Kind: "scan-error", Detail: "x"}}, false),
+	} {
+		if k == nil || !slices.Equal(k.Found, []string{"public/bunki: stashed changes"}) || k.More != 0 ||
+			k.Note != UncheckedNote || !slices.Equal(k.Steps, []string{stepStash}) {
+			t.Errorf("%s: %+v, want the stash, its step and the note", name, k)
 		}
 	}
 }
@@ -98,10 +116,10 @@ func TestKeepListsNothingItCannotName(t *testing.T) {
 // repository holds.
 func TestAStepNeverGoesByNiwasText(t *testing.T) {
 	for _, text := range []string{"", "branch stashes: untracked files: x", "job:a", retainMark, "commit a is on no branch, tag, stash or remote"} {
-		if k := Keep([]Loss{{Repo: "r", Kind: "unpushed", Detail: text}}); k == nil || !slices.Equal(k.Steps, []string{stepPush}) {
+		if k := Keep([]Loss{{Repo: "r", Kind: "unpushed", Detail: text}}, false); k == nil || !slices.Equal(k.Steps, []string{stepPush}) {
 			t.Errorf("unpushed with detail %q: %+v", text, k)
 		}
-		if k := Keep([]Loss{{Kind: "held", Check: "repository", Evidence: text}}); k == nil || !slices.Equal(k.Steps, []string{stepRepository}) {
+		if k := Keep([]Loss{{Kind: "held", Check: "repository", Evidence: text}}, false); k == nil || !slices.Equal(k.Steps, []string{stepRepository}) {
 			t.Errorf("held with evidence %q: %+v", text, k)
 		}
 	}
@@ -116,14 +134,14 @@ func TestKeepCutsALongList(t *testing.T) {
 		losses = append(losses, l, l)
 	}
 	losses = append(losses, Loss{Repo: "public/last", Kind: "stash"})
-	k := Keep(losses)
+	k := Keep(losses, false)
 	if k == nil || len(k.Found) != maxFound || k.More != 5 {
 		t.Fatalf("got %+v, want %d pieces and 5 more", k, maxFound)
 	}
 	if !slices.Equal(k.Steps, []string{stepPush, stepStash}) {
 		t.Errorf("steps %q, want each once", k.Steps)
 	}
-	if k := Keep(losses[:2*maxFound]); k.More != 0 || len(k.Found) != maxFound {
+	if k := Keep(losses[:2*maxFound], false); k.More != 0 || len(k.Found) != maxFound {
 		t.Errorf("a list that fits: %+v", k)
 	}
 }
@@ -134,7 +152,7 @@ func TestKeepCleansNiwasText(t *testing.T) {
 	k := Keep([]Loss{
 		{Repo: "pub\u202elic/\x1b[31mr\u2066", Kind: "stash", Detail: "a\nb\u200b"},
 		{Kind: "held", Check: "outside", Evidence: strings.Repeat("x", 2*maxPiece)},
-	})
+	}, false)
 	if want := "public/[31mr: stashed changes (a b)"; k.Found[0] != want {
 		t.Errorf("found %q, want %q", k.Found[0], want)
 	}

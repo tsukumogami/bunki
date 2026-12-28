@@ -17,6 +17,10 @@ const UnpushedWork = "unpushed-work"
 // what the work is.
 const KeptSentence = "This session's instance holds work that may be saved nowhere else, so niwa didn't remove the session."
 
+// UncheckedNote follows the list when niwa also couldn't check some of what's
+// there.
+const UncheckedNote = "niwa couldn't check everything here, so there may be more."
+
 // Loss is one piece of work niwa names in the losses of a refused removal.
 // Check, Evidence and Paths come only with the kind held.
 type Loss struct {
@@ -29,10 +33,12 @@ type Loss struct {
 }
 
 // Kept is the work a refused removal left in place, as the page lists it:
-// where each piece is, how many more there are, and what to do about them.
+// where each piece is, how many more there are, a note when niwa couldn't check
+// everything, and what to do about them.
 type Kept struct {
 	Found []string `json:"found"`
 	More  int      `json:"more"`
+	Note  string   `json:"note,omitempty"`
 	Steps []string `json:"steps"`
 }
 
@@ -76,14 +82,17 @@ type piece struct{ text, step string }
 
 // Keep says what the work of a refused removal is and what to do about it, or
 // nothing when niwa named no work or work of a kind bunki doesn't know: a list
-// that leaves some out would read as whole.
-func Keep(losses []Loss) *Kept {
-	if len(losses) == 0 {
-		return nil
-	}
+// that leaves some out would read as whole. unchecked is whether niwa names
+// checks it couldn't make. The kinds unverified and scan-error say the same: no
+// work was found, so they give the note, and no step.
+func Keep(losses []Loss, unchecked bool) *Kept {
 	k := &Kept{}
 	seen := map[string]bool{}
 	for _, l := range losses {
+		if l.Kind == "unverified" || l.Kind == "scan-error" {
+			unchecked = true
+			continue
+		}
 		p, ok := scanned(l)
 		if l.Kind == "held" {
 			p, ok = held(l)
@@ -105,11 +114,16 @@ func Keep(losses []Loss) *Kept {
 		}
 		seen[text] = true
 	}
+	if len(k.Found) == 0 {
+		return nil
+	}
+	if unchecked {
+		k.Note = UncheckedNote
+	}
 	return k
 }
 
-// scanned is a loss of niwa's look for unpushed work. unverified and scan-error
-// aren't among them: they say that niwa couldn't tell, so no step settles them.
+// scanned is a loss of niwa's look for unpushed work.
 func scanned(l Loss) (piece, bool) {
 	at, detail := l.Repo, l.Detail
 	if at == "" {

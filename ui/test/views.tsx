@@ -448,7 +448,7 @@ export const views: [string, ReactElement, Place?][] = [
       refusal={{
         sentence: "This session's instance holds work that may be saved nowhere else, so niwa didn't remove the session.",
         detail: "instance inst-1 holds work",
-        kept: { found: ["public/bunki, branch main: commits that aren't pushed"], more: 2, steps: ["Push the commits."] },
+        kept: { found: ["public/bunki, branch main: commits that aren't pushed"], more: 2, note: "niwa couldn't check everything here, so there may be more.", steps: ["Push the commits."] },
       }}
       onConfirm={noop}
       onCancel={noop}

@@ -130,13 +130,16 @@ func readBlockers(out []byte, a Answer) Answer {
 }
 
 // readLosses adds to a removal refused over the work an instance holds what
-// niwa names as that work. Losses of another shape are none at all.
+// niwa names as that work, and whether it names checks it couldn't make: those
+// are in the document's checks, not among its losses. A document with either in
+// another shape gives nothing.
 func readLosses(out []byte, a Answer) Answer {
 	var doc struct {
-		Losses []refusal.Loss `json:"losses"`
+		Losses []refusal.Loss    `json:"losses"`
+		Checks []json.RawMessage `json:"checks"`
 	}
 	if a.Outcome == Refused && a.Reason == refusal.UnpushedWork && json.Unmarshal(out, &doc) == nil {
-		a.Losses = doc.Losses
+		a.Losses, a.Unchecked = doc.Losses, len(doc.Checks) > 0
 	}
 	return a
 }

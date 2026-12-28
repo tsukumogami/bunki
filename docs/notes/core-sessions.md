@@ -293,8 +293,10 @@ from the start of `detail`, for showing alone, since niwa has no field for it
 (tsukumogami/niwa#2123). A step asks only for what niwa's rule accepts (`judgeTip` and
 `vouch` in its `internal/workspace/durable.go`, `handNextSteps` in its
 `internal/cli/hand_refusal.go`) and never promises a removal. With no losses, or one of a
-kind or check bunki doesn't know, `kept` is left out and the refusal reads as any other;
-`unverified` and `scan-error` are among those, since they say that niwa couldn't tell. The
+kind or check bunki doesn't know, `kept` is left out and the refusal reads as any other.
+Work niwa couldn't check comes in the document's `checks`, or as the kinds `unverified` and
+`scan-error`: beside known work it adds a note that there may be more, and alone it gives no
+`kept`, since niwa found nothing it can name. The
 page draws the list and the steps before niwa's detail, which names the command that
 deletes the work. Hidden and direction-changing characters are taken out of all of it (`shown.Strip`).
 A session bunki runs itself is refused before any of this

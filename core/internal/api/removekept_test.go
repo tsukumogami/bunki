@@ -50,7 +50,7 @@ func TestARefusedRemovalNamesTheWork(t *testing.T) {
 		"In niwa's words: public/bunki: commits the clone URL does not show: branch main, HEAD at commit a5e2bc9498b2",
 		"In niwa's words: public/bunki: pushed but not matched by content: branch main; if a merged pull request holds these commits, release the branch with niwa release add",
 	}
-	if res.Kept == nil || !slices.Equal(res.Kept.Found, want) || res.Kept.More != 0 || len(res.Kept.Steps) != 2 {
+	if res.Kept == nil || !slices.Equal(res.Kept.Found, want) || res.Kept.More != 0 || len(res.Kept.Steps) != 2 || res.Kept.Note != "" {
 		t.Fatalf("kept %+v, want %q and two steps", res.Kept, want)
 	}
 	// The command that deletes the work is only in niwa's detail, which the page
@@ -60,6 +60,16 @@ func TestARefusedRemovalNamesTheWork(t *testing.T) {
 	}
 	if !strings.Contains(res.Detail, "--discard-unpushed") {
 		t.Errorf("niwa's detail went missing: %q", res.Detail)
+	}
+}
+
+// niwa keeps the checks it couldn't make apart from the work it found.
+func TestARefusedRemovalNotesWhatNiwaCouldNotCheck(t *testing.T) {
+	answer := strings.Replace(unpushedAnswer, `"removal_answer":"held"`, `"removal_answer":"held-and-could-not-check",
+"checks":[{"check":"repository","attempted":"compare branch a in public/koto with its remote","reason":"the remote didn't answer"}]`, 1)
+	res := removeWith(t, answer)
+	if res.Kept == nil || len(res.Kept.Found) != 3 || res.Kept.Note != refusal.UncheckedNote {
+		t.Errorf("kept %+v, want the work and the note", res.Kept)
 	}
 }
 
@@ -83,6 +93,9 @@ func TestOtherRefusalsReadAsBefore(t *testing.T) {
 		{"no losses", edit(func(d map[string]any) { delete(d, "losses") }), holds},
 		{"empty losses", edit(func(d map[string]any) { d["losses"] = []any{} }), holds},
 		{"losses of another shape", edit(func(d map[string]any) { d["losses"] = "some" }), holds},
+		{"nothing but what niwa couldn't check", edit(func(d map[string]any) {
+			d["losses"] = []any{map[string]any{"repo": "public/bunki", "kind": "unverified", "detail": "branch a: x"}, map[string]any{"kind": "scan-error"}}
+		}), holds},
 		{"a kind bunki doesn't know", edit(func(d map[string]any) {
 			d["losses"] = append(d["losses"].([]any), map[string]any{"kind": "made-up"})
 		}), holds},

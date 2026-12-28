@@ -488,6 +488,7 @@ const DELETES = "to let this work go, a person runs niwa cleanup --discard-unpus
 const KEPT = {
   found: ["public/bunki, branch main: commits that aren't pushed", "public/koto: <b>stashed</b> changes"],
   more: 3,
+  note: "There may be more.",
   steps: ["Push the commits.", "Apply each stash."],
 };
 
@@ -500,7 +501,7 @@ test("refused over work names the work and what to do before niwa's detail", asy
     assert.ok(notice, container.textContent);
     assert.equal(
       notice.textContent,
-      [REFUSAL.sentence, ...KEPT.found, keptMore(3), KEPT_STEPS, ...KEPT.steps, KEPT_DETAIL, DELETES].join(""),
+      [REFUSAL.sentence, ...KEPT.found, keptMore(3), KEPT.note, KEPT_STEPS, ...KEPT.steps, KEPT_DETAIL, DELETES].join(""),
       "the command that deletes the work comes last",
     );
     assert.equal(elements(notice).filter((e) => e.localName === "li").length, 5);

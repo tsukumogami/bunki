@@ -145,6 +145,7 @@ function Kept({ work }: { work: KeptWork }) {
         ))}
         {work.more > 0 && <li>{keptMore(work.more)}</li>}
       </ul>
+      {work.note !== "" && <p>{work.note}</p>}
       <p>{KEPT_STEPS}</p>
       <ul>
         {work.steps.map((s) => (

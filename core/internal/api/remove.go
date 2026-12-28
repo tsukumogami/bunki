@@ -189,7 +189,7 @@ func removeResult(a niwarun.Answer) ActResult {
 	case niwarun.Refused:
 		res := ActResult{Result: resultRefused, Reason: a.Reason, Sentence: refusal.RemoveBlockedSentence(a.Reason, a.Blockers, a.GateTimedOut),
 			Detail: shown.Strip(a.Detail), Declined: []niwarun.Declined{}}
-		if res.Kept = refusal.Keep(a.Losses); res.Kept != nil {
+		if res.Kept = refusal.Keep(a.Losses, a.Unchecked); res.Kept != nil {
 			res.Sentence = refusal.KeptSentence
 		}
 		return res
