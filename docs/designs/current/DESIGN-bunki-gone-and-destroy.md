@@ -617,7 +617,8 @@ command list by that one shape.
 - `ui/src/api.ts`: `removeSession(fetchFn, id): Promise<RemoveResult>`,
   posting `{}` and reading `removed`, `refused` (sentence, detail) and
   `unreadable`; a network failure or an unreadable body reads as
-  `unreadable`, and a 401 or 403 as the credential refusal.
+  `unreadable`, and a 403 with the reason `credential-refused` as the
+  credential refusal.
 - `ui/src/Conversation.tsx`: the "Remove session" button in the header and
   the `alertdialog`, following `MakeView.tsx`'s confirm, with the state
   `idle | confirming | removing | refused | unknown`.

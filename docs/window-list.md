@@ -67,6 +67,18 @@ sessions its workspace already has. With none, it says so.
 - test: `desktop/test/installed.test.mjs` "the installed app finds the toolkit, shows the task list and leaves nothing behind" e38a51b6c63a
 - test: `desktop/test/installed.test.mjs` "a healthy install whose niwa lists no tasks shows bunki-core's empty list" dc7a383f60df
 
+### open-the-start-link
+
+Open the link bunki-core printed in a browser, and that tab is signed in, one that already shows
+bunki too. When the link was already used in another window of the same browser, this one opens by
+itself once that window's sign-in is there.
+
+- test: `ui/test/startlink.test.tsx` "a tab opened with the start link signs in as it loads, and once bunki has started again a new link opened there signs it in" d50b532f1ae3
+- test: `ui/test/session.test.tsx` "page: after bunki started again, its new link opened in the old tab signs the tab in" b8c9175ed2ee
+- test: `ui/test/session.test.tsx` "page: a second link opened while the first one's exchange runs signs the tab in, and stays when the first ${what} later" a685dc81977d
+- test: `ui/test/session.test.tsx` "page: a window whose link was already used takes the sign-in another window stored during the exchange" 0dbd2705f221
+- test: `ui/test/session.test.tsx` "page: a window whose link was already used takes the sign-in another window stores later, and never one it was refused with" afecc3d0e2b2
+
 ### told-what-to-install
 
 When a tool bunki needs is missing, too old or couldn't be checked, or the shirabe plugin is
@@ -737,9 +749,13 @@ Remove a session from the window after confirming it, or change your mind and ke
 click on either choice does no more than one click. When the removal is refused, the window says why
 and the session stays. When only a program that still uses its folder, a check that ran out of time,
 or both are in the way, it says to try again in a few minutes. When bunki can't tell whether it
-went, the session's view, if still open, says so. Known fault: niwa 0.59.1 and later refuse a removal that comes from the opened app, and
-nothing is deleted (tsukumogami/niwa#1947). No test here shows the real niwa removing a session; the
-`removal` line of `docs/window-hand-run.md` says how that went at the last hand run.
+went, the session's view, if still open, says so. Removing a session from the opened app needs niwa
+0.74.0 or later. With 0.59.1 up to that version the window says "niwa refused to remove the
+session.", and nothing is deleted (tsukumogami/niwa#1947). No test here runs the real niwa. bunki
+0.15.0 with niwa 0.74.0 was tried once on macOS with a stand-in for Claude Code: a session with no
+repository and one with everything on the remote's main branch went, and one with an unpushed commit
+was refused and kept its work. A branch that's pushed but not merged wasn't tried. The `removal` line
+of `docs/window-hand-run.md` says how that went at the last hand run.
 
 - test: `core/internal/api/remove_test.go` "TestRemoveAnswers" 7a41b81ce075
 - test: `core/internal/api/removeagain_test.go` "TestARefusedRemovalSaysWhenToTryAgain" 0e88eea15598

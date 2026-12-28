@@ -427,7 +427,8 @@ link's credential replaces it. That covers a tab opened on the bare address and
 one left from an earlier start, since both values change every start. If the exchange
 answers `link-used` while the page holds no working credential, the page
 says someone else may have used the link and that restarting bunki issues a
-new one.
+new one. It then waits for the credential another window of the browser stores,
+as a page opened without a code does.
 
 Port-scoped browser storage is the only carrier a browser page has that no
 other local user and no other origin can read. The single-use code means a

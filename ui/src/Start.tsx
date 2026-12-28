@@ -4,6 +4,7 @@ import { App } from "./App";
 import type { Bridge } from "./notify";
 import type { PresenceHost } from "./presence";
 import type { RailViewStore } from "./railView";
+import type { LaterCodes } from "./startLink";
 import type { WindowWorkspace } from "./windowWorkspace";
 
 // How often a page with no working credential looks for one another window
@@ -21,6 +22,9 @@ interface Props {
   store: CredentialStore;
   // code is the start code taken from the address's fragment, or null.
   code: string | null;
+  // laterCodes tells of start codes that reach the address of a page already
+  // open: the start link opened again in the same tab.
+  laterCodes?: LaterCodes | undefined;
   // viewStore keeps the rail's Tree or Flat choice; it's handed to the page
   // as it is.
   viewStore?: RailViewStore | undefined;
@@ -37,8 +41,9 @@ interface Props {
 type State = { kind: "starting" } | StartResult | { ok: false; reason: "refused" };
 
 // Start gets the page its credential, then shows the page. It exchanges the
-// start code once per load, however often React runs its effects.
-export function Start({ fetchFn, store, code, viewStore, workspace, bridge, presence }: Props) {
+// start code once per load, however often React runs its effects, and each
+// later one once as it comes.
+export function Start({ fetchFn, store, code, laterCodes, viewStore, workspace, bridge, presence }: Props) {
   const [state, setState] = useState<State>({ kind: "starting" });
   const started = useRef(false);
   // Every credential the core refused this page. bunki-core makes a new one
@@ -46,13 +51,27 @@ export function Start({ fetchFn, store, code, viewStore, workspace, bridge, pres
   // another window's skips them all, whichever the storage shows.
   const turnedDown = useRef<Set<string>>(new Set());
 
+  // A start that brings nothing never takes a working credential away. Two can
+  // be under way at once, when a second link is opened during the first one's
+  // exchange, and the one that fails may end last.
+  const start = useCallback(
+    async (startCode: string | null) => {
+      const result = await startSession(fetchFn, store, startCode);
+      if (!result.ok && result.turnedDown !== undefined) {
+        turnedDown.current.add(result.turnedDown);
+      }
+      setState((now) => (!result.ok && "ok" in now && now.ok ? now : result));
+    },
+    [fetchFn, store],
+  );
   useEffect(() => {
     if (started.current) {
       return;
     }
     started.current = true;
-    void startSession(fetchFn, store, code).then(setState);
-  }, [fetchFn, store, code]);
+    void start(code);
+  }, [start, code]);
+  useEffect(() => laterCodes?.((later) => void start(later)), [laterCodes, start]);
 
   const credential = "ok" in state && state.ok ? state.credential : null;
 
@@ -73,10 +92,11 @@ export function Start({ fetchFn, store, code, viewStore, workspace, bridge, pres
     setState((now) => ("ok" in now && now.ok && now.credential === credential ? { ok: false, reason: "refused" } : now));
   }, [credential]);
 
-  // With no link and no working credential, the page takes the first
-  // credential another window stores that it wasn't refused with. The app
-  // opens several windows at a start, and only one gets the link.
-  const waiting = !("kind" in state) && !state.ok && (state.reason === "no-link" || state.reason === "refused");
+  // With no working credential, whatever the reason, the page takes the first
+  // one another window stores that it wasn't refused with. The app opens several
+  // windows at a start, and only one gets the link. In a browser the link may
+  // have been spent in another tab, or have got no answer in this one.
+  const waiting = !("kind" in state) && !state.ok;
   useEffect(() => {
     if (!waiting) {
       return;
