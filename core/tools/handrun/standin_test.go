@@ -371,13 +371,16 @@ func (s *standIn) called(c fixture.Call) {
 				s.script = script + "hold.sh"
 			}
 		}
+		// The session is listed before its first turn. That turn mostly starts with
+		// a request for a permission, and bunki-core leaves a request to the terminal
+		// when it finds no listed session for it, which these tests don't expect.
+		s.b.list(s.name)
 		s.prompt(last)
 		if s.first != nil {
 			s.first(s)
 		} else {
 			s.asIsTold()
 		}
-		s.b.list(s.name)
 	case "retask":
 		line := wokenLine
 		if s.hook != nil || s.command != nil {
