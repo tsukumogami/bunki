@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
-import { removeSession, type Fetch } from "./api";
+import { removeSession, type Fetch, type KeptWork } from "./api";
 import { AgentText } from "./markdown";
 import { CardMoved, CardPlace, SETTLE_MS } from "./cardPlace";
 import { useScrollAnchor } from "./conversationOrder";
@@ -118,10 +118,47 @@ export function removeConfirm(railName: string): string {
   return `Remove ${railName}? niwa removes this session's instance folder and its Claude Code entry. Sessions it started stay. If the instance holds work that isn't pushed, niwa refuses and nothing is removed.`;
 }
 
-// RemoveRefusal is the core's sentence for niwa's refusal and niwa's detail.
+export const KEPT_STEPS = "Before you remove the session again:";
+export const KEPT_DETAIL = "niwa's own answer, which can name a command that deletes this work:";
+
+// keptMore is the list's last line when there's more work than it holds.
+export function keptMore(n: number): string {
+  return `and ${n} more`;
+}
+
+// RemoveRefusal is the core's sentence for niwa's refusal and niwa's detail,
+// and the work niwa kept the session for, when the core could tell.
 export interface RemoveRefusal {
   sentence: string;
   detail: string;
+  kept?: KeptWork | undefined;
+}
+
+// Kept is the work niwa kept the session for and what to do about it. It
+// comes before niwa's detail, which can hold a command that deletes the work.
+function Kept({ work }: { work: KeptWork }) {
+  return (
+    <>
+      <ul>
+        {work.found.map((f, i) => (
+          // By position: two pieces of work can read alike.
+          <li key={i}>{f}</li>
+        ))}
+        {work.more > 0 && <li>{keptMore(work.more)}</li>}
+      </ul>
+      {work.note !== "" && <p>{work.note}</p>}
+      {work.steps.length > 0 && (
+        <>
+          <p>{KEPT_STEPS}</p>
+          <ul>
+            {work.steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  );
 }
 
 interface RemoveViewProps {
@@ -177,6 +214,8 @@ export function RemoveView({ state, railName, refusal, onConfirm, onCancel, canc
       return (
         <div className="notice refused remove-notice" role="alert">
           <p>{refusal?.sentence ?? ""}</p>
+          {refusal?.kept && <Kept work={refusal.kept} />}
+          {refusal?.kept && refusal.detail !== "" && <p>{KEPT_DETAIL}</p>}
           {refusal !== null && refusal.detail !== "" && <p className="detail">{refusal.detail}</p>}
         </div>
       );
@@ -345,7 +384,7 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
           }
           return;
         case "refused":
-          setRefusal({ sentence: answer.sentence, detail: answer.detail });
+          setRefusal({ sentence: answer.sentence, detail: answer.detail, kept: answer.kept });
           setState("refused");
           return;
         case "credential":

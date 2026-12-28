@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 )
 
 // Schema names of the documents retask prints.
@@ -83,8 +85,8 @@ type Declined struct {
 	Label string `json:"label"`
 }
 
-// Answer is a state-changing command's result, read by schema and reason
-// word only, but for GateTimedOut.
+// Answer is a state-changing command's result. Its Outcome is read by schema
+// and reason word only.
 type Answer struct {
 	Outcome  Outcome
 	ID       string // a started task's id: niwa's dispatch id, or its session id
@@ -100,6 +102,12 @@ type Answer struct {
 	// Blockers, ran out of time and found nothing. niwa has no word for it, so
 	// it's read from niwa's text.
 	GateTimedOut bool
+
+	// Losses is the work niwa names in a removal it refused, as niwa gives it.
+	Losses []refusal.Loss
+
+	// Unchecked is whether niwa names checks for such work it couldn't make.
+	Unchecked bool
 }
 
 // reasonRe is the shape of a niwa reason word.

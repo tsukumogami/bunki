@@ -202,3 +202,32 @@ func TestNotifyLookalikeSpaces(t *testing.T) {
 		}
 	}
 }
+
+func TestStripTakesOutWhatHides(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain  text,\nkept":             "plain  text,\nkept",
+		"a\u202eb\u2066c\u200bd\x1b\x00": "abcd",
+		"a\tb\u00a0c":                    "a b c",
+	} {
+		if got := Strip(in); got != want {
+			t.Errorf("Strip(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestLineIsOneShortLine(t *testing.T) {
+	for _, c := range []struct {
+		in    string
+		limit int
+		want  string
+	}{
+		{" a\n b\u202e  c ", 10, "a b c"},
+		{"abcdef", 6, "abcdef"},
+		{"abcdefg", 6, "abcde…"},
+		{"ééééé", 4, "ééé…"},
+	} {
+		if got := Line(c.in, c.limit); got != c.want {
+			t.Errorf("Line(%q, %d) = %q, want %q", c.in, c.limit, got, c.want)
+		}
+	}
+}

@@ -284,6 +284,26 @@ niwa has no word for a check that ran out of time, so `gateTimedOutRe` in
 another way, the window only says that a check stopped the removal. It says the same
 when niwa writes that the check "was not started" for lack of a setting or secret, even
 if the lookup was cut short. niwa's detail is where ending a program is spoken of, never bunki's sentence.
+For `unpushed-work`, `readLosses` in `core/internal/niwarun/remove.go` reads the `losses`
+niwa gives, and `refusal.Keep` turns them into the answer's `kept`: where each piece of
+work is, at most eight, with how many more there are, and one step for each sort of work.
+Pieces that read alike are all listed or counted: niwa itself merges the true repeats its
+scan for unpushed work finds, and keeps apart those it couldn't name in full.
+With such a list the sentence is `refusal.KeptSentence`, not the reason's own.
+A step goes by a loss's `kind`, `check` and `paths` only, never by its `detail` or
+`evidence`: niwa's guide has those shown to a person and never parsed. The branch is read
+from the start of `detail`, for showing alone, since niwa has no field for it
+(tsukumogami/niwa#2123). A step asks only for what niwa's rule accepts (`judgeTip` and
+`vouch` in its `internal/workspace/durable.go`, `handNextSteps` in its
+`internal/cli/hand_refusal.go`) and never promises a removal. bunki never
+guesses: a kind or check it doesn't know is listed first, in niwa's words, with a note to look at it
+and no step. Work niwa couldn't check comes in the document's `checks`, or as the kinds
+`unverified` and `scan-error`, and adds a note that there may be more. When niwa names no
+work, `kept` is left out and `refusal.Look` adds to the sentence that the person should look
+before removing anything, also for `check-failed` with `checks`. The
+page draws the list and the steps before niwa's detail, which names the command that
+deletes the work. `shown.Strip` takes hidden and direction-changing characters out of the list
+and out of the detail of every refused removal, whatever its reason, since each quotes names.
 A session bunki runs itself is refused before any of this
 ([core-own-sessions.md](core-own-sessions.md#whose-a-session-is)).
 Before each removal `cannotRemove` takes a version probe that began after the
