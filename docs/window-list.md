@@ -1003,7 +1003,7 @@ sessions can start, and, with shirabe installed, whether it turns on shirabe's s
 - test: `ui/test/makeskills.test.tsx` "startMake sends skills only when asked" be93c94f681e
 - test: `core/internal/api/runas_test.go` "TestAMakeAsksForTheInstalledPlugin" 920032e2a63d
 - test: `core/internal/makes/plugin_test.go` "TestThePluginIsAddedWhenAskedBesideTrust" 8f5bccba3807
-- test: `core/cmd/bunki-core/make_test.go` "TestMakeWorkspace" 878daa01c22b
+- test: `core/cmd/bunki-core/make_test.go` "TestMakeWorkspace" a2e2cf785c82
 - test: `ui/test/readmesteps.test.ts` "the README's steps, followed in order, make the workspace and start the request" 859e13f53b48
 - test: `ui/test/make.test.tsx` "page: opened mid-make, the box follows it every second and comes back with the new workspace chosen" f094f7b93b4b
 - test: `core/cmd/bunki-core/make_test.go` "TestMakeRefusals" 3a306f6e711e
@@ -1020,7 +1020,7 @@ cut off, read what bunki knows of the workspace, then retry what can be retried,
 workspace record bunki can't read can be dismissed too.
 
 - test: `ui/test/retry.test.tsx` "page: Go on without them returns to the box with the workspace chosen, marked, and a Retry that opens the same view" 0d730345c47d
-- test: `core/cmd/bunki-core/make_test.go` "TestRetryRepository" 4bdd6ad17722
+- test: `core/cmd/bunki-core/make_test.go` "TestRetryRepository" efa777fcbe04
 - test: `ui/test/retry.test.tsx` "page: Retry posts web once, follows the retry, and on finished returns to the box with the workspace chosen" 2d17f41de13b
 - test: `ui/test/retry.test.tsx` "page: a retry the core refuses shows its sentence under web and keeps Retry" 353f63cedf06
 - test: `ui/test/retry.test.tsx` "page: a dismiss the core refuses stays on the view with its sentence" 96f0f12175be

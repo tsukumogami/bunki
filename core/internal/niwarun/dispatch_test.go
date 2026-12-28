@@ -178,12 +178,20 @@ func TestNewNameAndNewSkill(t *testing.T) {
 }
 
 func TestWorkspacesKeepsOKRowsOncePerFolder(t *testing.T) {
-	real := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, other := filepath.Join(dir, "real"), filepath.Join(dir, "other")
+	for _, d := range []string{real, other} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
 	}
-	other := t.TempDir()
 	doc := `{"schema":"niwa.workspace.list/v1","workspaces":[
 		{"name":"a","root":"` + real + `","state":"ok"},
 		{"name":"b","root":"` + real + `/","state":"ok"},

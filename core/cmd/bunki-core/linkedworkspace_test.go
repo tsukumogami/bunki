@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
@@ -56,6 +57,73 @@ func TestWorkspaceThroughALinkHasItsSessions(t *testing.T) {
 	}
 	if calls := dispatchCalls(t, s.l); len(calls) != 1 || calls[0].Dir != s.l.Workspace {
 		t.Errorf("niwa's starts are %+v, want one from %s", calls, s.l.Workspace)
+	}
+}
+
+// A workspace made in a folder typed through a link keeps its make's record
+// under the folder as typed, and niwa lists it by one spelling or the other.
+// Either way it's one workspace, under the folder the link leads to: the row
+// carries the record, and a start with the row's folder is taken.
+func TestMakeThroughALinkIsOneWorkspace(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, link := filepath.Join(l.Root, "made"), filepath.Join(l.Root, "made-link")
+	folder, typed := filepath.Join(parent, fixture.MakeWorkspaceName), filepath.Join(link, fixture.MakeWorkspaceName)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(parent, link); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := startIn(t, l, l.NiwaDir, filepath.Join(t.TempDir(), "data"))
+	cred := s.exchange(t)
+	id := makeNotFinished(t, l, s, cred, typed)
+	if k := keptOf(t, s.makes(t, cred), id); k.Folder != typed {
+		t.Fatalf("the make's record has the folder %s, want it as typed, %s", k.Folder, typed)
+	}
+
+	// made is the one row niwa's list gives the new workspace.
+	made := func() api.WorkspaceRow {
+		t.Helper()
+		var rows []api.WorkspaceRow
+		all := s.workspaces(t, cred).Workspaces
+		for _, row := range all {
+			if row.Name == fixture.MakeWorkspaceName {
+				rows = append(rows, row)
+			}
+		}
+		if len(rows) != 1 {
+			t.Fatalf("bunki gives %+v, want the made workspace once", all)
+		}
+		return rows[0]
+	}
+	listAs := func(root string) {
+		t.Helper()
+		niwaFile(t, l, "workspace.stdout.txt", fixture.WorkspaceListOf(map[string]string{
+			fixture.WorkspaceName: l.Workspace, fixture.MakeWorkspaceName: root,
+		}))
+	}
+	spellings := []string{folder, typed}
+	for _, root := range spellings {
+		listAs(root)
+		if row := made(); row.Root != folder || row.MakeID != id || !row.NotFinished {
+			t.Errorf("listed as %s, the made workspace is %+v, want it not finished, with its record, at %s", root, row, folder)
+		}
+	}
+
+	if status, res, raw := s.dismiss(t, cred, id); status != 200 || res.Result != "dismissed" {
+		t.Fatalf("dismiss = %d %s, want dismissed", status, raw)
+	}
+	for i, root := range spellings {
+		listAs(root)
+		if res := s.start(t, cred, startBody(t, made().Root, "plain", "add a readme", "")); res.Result != "started" {
+			t.Errorf("listed as %s, a start in the made workspace = %+v, want started", root, res)
+		}
+		if calls := dispatchCalls(t, l); len(calls) != i+1 || calls[i].Dir != folder {
+			t.Errorf("listed as %s, niwa's starts are %+v, want %d, the last from %s", root, calls, i+1, folder)
+		}
 	}
 }
 

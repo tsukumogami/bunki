@@ -344,7 +344,10 @@ resolved. The page compares folders as plain text, so bunki-core names every
 workspace by its resolved folder before it reaches the page. The problem of a
 `--workspace-root` bunki can't use names it as it was given, and a path bunki has never
 been able to resolve goes on as it is. The page has no rule for this and shouldn't get
-one.
+one. A make's record is the exception: it keeps the folder as the person typed it, so
+where no workspace has that folder, `markNotFinished` in `api/start.go` and the page's
+`madeWorkspace` and `recordWorkspace` go by the workspace's name. `recordWorkspace` looks
+for the record's id before either.
 
 `core/internal/spelling` does it. One `Settler` is made in `main.go` and shared by
 everything that reads a folder from niwa or the command line:
