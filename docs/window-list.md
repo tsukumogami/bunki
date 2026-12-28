@@ -735,10 +735,10 @@ then, and while a message is on its way its text can't be sent a second time.
 
 Remove a session from the window after confirming it, or change your mind and keep it; a double
 click on either choice does no more than one click. When the removal is refused, the window says why
-and the session stays. When the session holds work, it lists where the work is, eight places at
-most and how many more, says when niwa couldn't check everything, and what to do about each sort of it, before niwa's own answer, which can
-name a command that deletes the work. When only a program that still uses its folder, a check that ran out of time,
-or both are in the way, it says to try again in a few minutes. When bunki can't tell whether it
+and the session stays. When the session holds work, it lists where the work is (eight places at
+most, then how many more), says when the list isn't all there is, and says what to do about each
+sort of work, or to look at it first when bunki can't tell, all before niwa's own answer, which can name a command that deletes it. When only a
+program that still uses its folder, a check that ran out of time, or both are in the way, it says to try again in a few minutes. When bunki can't tell whether it
 went, the session's view, if still open, says so. Known fault: niwa 0.59.1 and later refuse a removal that comes from the opened app, and
 nothing is deleted (tsukumogami/niwa#1947). No test here shows the real niwa removing a session; the
 `removal` line of `docs/window-hand-run.md` says how that went at the last hand run.
@@ -753,7 +753,7 @@ nothing is deleted (tsukumogami/niwa#1947). No test here shows the real niwa rem
 - test: `ui/test/remove.test.tsx` "removed goes home and reads the session list at once" cc97fb0339eb
 - test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" eec6143db82c
 - test: `core/internal/api/removekept_test.go` "TestARefusedRemovalNamesTheWork" da4088292bb0
-- test: `core/internal/api/removekept_test.go` "TestOtherRefusalsReadAsBefore" dcf8daba22f8
+- test: `core/internal/api/removekept_test.go` "TestRefusalsWithoutAList" b9b9b8f2a682
 - test: `ui/test/remove.test.tsx` "refused over work names the work and what to do before niwa's detail" f6ac0c1832d1
 - test: `core/internal/api/listoverlap_test.go` "TestASessionRemovedElsewhere" b0410c942043
 - test: `core/internal/api/listoverlap_test.go` "TestAnOlderListingNeverWins" 42d18d044a7e

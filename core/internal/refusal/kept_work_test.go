@@ -75,39 +75,57 @@ func TestKeepNamesEachSortOfWork(t *testing.T) {
 	}
 }
 
-// Without losses, or with one bunki doesn't know, there's no list: the window
-// says what it says of any refusal. unverified and scan-error alone say only
-// that niwa couldn't tell.
-func TestKeepListsNothingItCannotName(t *testing.T) {
-	known := Loss{Repo: "public/bunki", Kind: "stash"}
-	for name, losses := range map[string][]Loss{
-		"no losses":        nil,
-		"an unknown kind":  {known, {Repo: "public/bunki", Kind: "made-up"}},
-		"no kind":          {known, {}},
-		"an unknown check": {known, {Kind: "held", Check: "made-up", Evidence: "x"}},
-		"unverified":       {{Repo: "public/bunki", Kind: "unverified", Detail: "branch a: pushed"}},
-		"scan-error":       {{Repo: "public/bunki", Kind: "scan-error", Detail: "git status failed"}},
+// Where niwa names no work there's no list, and the sentence says to look: bunki
+// never guesses. A refusal over anything else gets nothing.
+func TestWithoutAListTheSentenceSaysToLook(t *testing.T) {
+	unverified := []Loss{{Repo: "public/bunki", Kind: "unverified", Detail: "branch a: pushed"}, {Kind: "scan-error"}}
+	for _, c := range []struct {
+		name, reason string
+		losses       []Loss
+		unchecked    bool
+		look         string
+	}{
+		{"no losses", UnpushedWork, nil, false, LookUntold},
+		{"no losses, but checks", UnpushedWork, nil, true, LookUnchecked},
+		{"only what niwa couldn't tell", UnpushedWork, unverified, false, LookUnchecked},
+		{"only checks that couldn't run", CheckFailed, nil, true, LookUnchecked},
+		{"a failed check niwa doesn't name", CheckFailed, nil, false, ""},
+		{"another reason", "session-running", nil, false, ""},
 	} {
-		for _, unchecked := range []bool{false, true} {
-			if k := Keep(losses, unchecked); k != nil {
-				t.Errorf("%s, unchecked %v: %+v, want nothing", name, unchecked, k)
-			}
+		if k := Keep(c.losses, c.unchecked); k != nil {
+			t.Errorf("%s: %+v, want no list", c.name, k)
+		}
+		if got := Look(c.reason, c.losses, c.unchecked); got != c.look {
+			t.Errorf("%s: %q, want %q", c.name, got, c.look)
 		}
 	}
 }
 
-// Work niwa names is listed also when niwa couldn't check the rest, with a note
-// that there may be more and no step for what it couldn't check.
-func TestKeepNotesWhatNiwaCouldNotCheck(t *testing.T) {
+// What bunki doesn't know is listed in niwa's words, with a note to look at it
+// and no step. What niwa couldn't check has a note alone. Work bunki knows keeps
+// its step beside either.
+func TestKeepNotesWhatHasNoStep(t *testing.T) {
+	const stash = "public/bunki: stashed changes"
 	known := Loss{Repo: "public/bunki", Kind: "stash"}
-	for name, k := range map[string]*Kept{
-		"niwa's own checks": Keep([]Loss{known}, true),
-		"unverified":        Keep([]Loss{{Repo: "public/koto", Kind: "unverified", Detail: "branch a: x"}, known}, false),
-		"scan-error":        Keep([]Loss{known, {Repo: "public/koto", Kind: "scan-error", Detail: "x"}}, false),
+	kind := Loss{Repo: "public/koto", Kind: "made-up", Detail: "x"}
+	check := Loss{Kind: "held", Check: "made-up", Evidence: "y"}
+	for _, c := range []struct {
+		name  string
+		k     *Kept
+		found []string
+		note  string
+		steps []string
+	}{
+		{"niwa's own checks", Keep([]Loss{known}, true), []string{stash}, UncheckedNote, []string{stepStash}},
+		{"unverified", Keep([]Loss{{Repo: "public/koto", Kind: "unverified", Detail: "branch a: x"}, known}, false), []string{stash}, UncheckedNote, []string{stepStash}},
+		{"scan-error", Keep([]Loss{known, {Repo: "public/koto", Kind: "scan-error", Detail: "x"}}, false), []string{stash}, UncheckedNote, []string{stepStash}},
+		{"an unknown kind first", Keep([]Loss{kind, known}, false), []string{"In niwa's words: public/koto: made-up: x", stash}, UnexplainedNote, []string{stepStash}},
+		{"an unknown check last", Keep([]Loss{known, check}, false), []string{stash, "In niwa's words: held: made-up: y"}, UnexplainedNote, []string{stepStash}},
+		{"both", Keep([]Loss{known, kind}, true), []string{stash, "In niwa's words: public/koto: made-up: x"}, UncheckedNote + " " + UnexplainedNote, []string{stepStash}},
+		{"nothing but unknown ones", Keep([]Loss{kind, {}}, false), []string{"In niwa's words: public/koto: made-up: x", "Work niwa doesn't describe"}, UnexplainedNote, []string{}},
 	} {
-		if k == nil || !slices.Equal(k.Found, []string{"public/bunki: stashed changes"}) || k.More != 0 ||
-			k.Note != UncheckedNote || !slices.Equal(k.Steps, []string{stepStash}) {
-			t.Errorf("%s: %+v, want the stash, its step and the note", name, k)
+		if k := c.k; k == nil || !slices.Equal(k.Found, c.found) || k.More != 0 || k.Note != c.note || k.Steps == nil || !slices.Equal(k.Steps, c.steps) {
+			t.Errorf("%s: %+v, want %q, %q and %q", c.name, k, c.found, c.note, c.steps)
 		}
 	}
 }
@@ -164,7 +182,8 @@ func TestKeepCleansNiwasText(t *testing.T) {
 // No step names a niwa command that deletes the work.
 func TestNoStepDeletesTheWork(t *testing.T) {
 	for _, s := range []string{stepPush, stepPushAgain, stepBranch, stepChanged, stepNew, stepStash, stepWorktree, stepRepository,
-		stepOutside, stepJobWork, stepJobFiles, stepNamedFiles, stepRetain, stepMark, stepRecords, KeptSentence} {
+		stepOutside, stepJobWork, stepJobFiles, stepNamedFiles, stepRetain, stepMark, stepRecords, KeptSentence,
+		UncheckedNote, UnexplainedNote, LookUnchecked, LookUntold} {
 		if strings.Contains(s, "niwa cleanup") || strings.Contains(s, "--") {
 			t.Errorf("a step with a command that deletes: %q", s)
 		}

@@ -879,10 +879,11 @@ function readKept(value: unknown): { kept?: KeptWork } {
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && s !== "") : []);
   const found = list(k.found);
   const steps = list(k.steps);
-  if (found.length === 0 || steps.length === 0) {
+  const note = typeof k.note === "string" ? k.note : "";
+  if (found.length === 0 || (steps.length === 0 && note === "")) {
     return {};
   }
-  return { kept: { found, more: typeof k.more === "number" && k.more > 0 ? k.more : 0, note: typeof k.note === "string" ? k.note : "", steps } };
+  return { kept: { found, more: typeof k.more === "number" && k.more > 0 ? k.more : 0, note, steps } };
 }
 
 // removeSession asks the core to remove the listed session id through niwa's

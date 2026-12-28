@@ -106,7 +106,7 @@ type Answer struct {
 	// Losses is the work niwa names in a removal it refused, as niwa gives it.
 	Losses []refusal.Loss
 
-	// Unchecked is whether niwa names, beside that work, checks it couldn't make.
+	// Unchecked is whether niwa names checks for such work it couldn't make.
 	Unchecked bool
 }
 

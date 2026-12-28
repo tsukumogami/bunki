@@ -191,6 +191,8 @@ func removeResult(a niwarun.Answer) ActResult {
 			Detail: shown.Strip(a.Detail), Declined: []niwarun.Declined{}}
 		if res.Kept = refusal.Keep(a.Losses, a.Unchecked); res.Kept != nil {
 			res.Sentence = refusal.KeptSentence
+		} else if look := refusal.Look(a.Reason, a.Losses, a.Unchecked); look != "" {
+			res.Sentence += " " + look
 		}
 		return res
 	default:

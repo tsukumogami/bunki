@@ -63,19 +63,27 @@ func TestARefusedRemovalNamesTheWork(t *testing.T) {
 	}
 }
 
-// niwa keeps the checks it couldn't make apart from the work it found.
-func TestARefusedRemovalNotesWhatNiwaCouldNotCheck(t *testing.T) {
-	answer := strings.Replace(unpushedAnswer, `"removal_answer":"held"`, `"removal_answer":"held-and-could-not-check",
+// The work bunki knows is listed also beside checks niwa couldn't make, which
+// its document keeps apart from the losses, and beside a kind bunki doesn't know.
+func TestARefusedRemovalNotesWhatItLeavesOut(t *testing.T) {
+	unchecked := strings.Replace(unpushedAnswer, `"removal_answer":"held"`, `"removal_answer":"held-and-could-not-check",
 "checks":[{"check":"repository","attempted":"compare branch a in public/koto with its remote","reason":"the remote didn't answer"}]`, 1)
-	res := removeWith(t, answer)
-	if res.Kept == nil || len(res.Kept.Found) != 3 || res.Kept.Note != refusal.UncheckedNote {
-		t.Errorf("kept %+v, want the work and the note", res.Kept)
+	unknown := strings.Replace(unpushedAnswer, `"losses":[`, `"losses":[{"repo":"public/koto","kind":"made-up","detail":"x"},`, 1)
+	for _, c := range []struct {
+		answer, note string
+		found        int
+	}{{unchecked, refusal.UncheckedNote, 3}, {unknown, refusal.UnexplainedNote, 4}} {
+		res := removeWith(t, c.answer)
+		if res.Sentence != refusal.KeptSentence || res.Kept == nil || len(res.Kept.Found) != c.found || res.Kept.Note != c.note || len(res.Kept.Steps) != 2 {
+			t.Errorf("answer %+v with kept %+v, want %d pieces, two steps and %q", res, res.Kept, c.found, c.note)
+		}
 	}
 }
 
-// Every other refusal reads as it did: the reason's own sentence, niwa's
-// detail and no list, also when niwa names work beside another reason.
-func TestOtherRefusalsReadAsBefore(t *testing.T) {
+// With no work named there's no list: the reason's own sentence and niwa's
+// detail, and between them to look first where the instance may hold work. Every
+// other refusal reads as it did, also when niwa names work beside its reason.
+func TestRefusalsWithoutAList(t *testing.T) {
 	const holds = "This session's instance holds work that isn't pushed, so niwa didn't remove the session."
 	edit := func(change func(doc map[string]any)) string {
 		var doc map[string]any
@@ -90,18 +98,22 @@ func TestOtherRefusalsReadAsBefore(t *testing.T) {
 		return string(out)
 	}
 	for _, c := range []struct{ name, answer, sentence string }{
-		{"no losses", edit(func(d map[string]any) { delete(d, "losses") }), holds},
-		{"empty losses", edit(func(d map[string]any) { d["losses"] = []any{} }), holds},
-		{"losses of another shape", edit(func(d map[string]any) { d["losses"] = "some" }), holds},
+		{"no losses", edit(func(d map[string]any) { delete(d, "losses") }), holds + " " + refusal.LookUntold},
+		{"empty losses", edit(func(d map[string]any) { d["losses"] = []any{} }), holds + " " + refusal.LookUntold},
+		{"losses of another shape", edit(func(d map[string]any) { d["losses"] = "some" }), holds + " " + refusal.LookUntold},
 		{"nothing but what niwa couldn't check", edit(func(d map[string]any) {
 			d["losses"] = []any{map[string]any{"repo": "public/bunki", "kind": "unverified", "detail": "branch a: x"}, map[string]any{"kind": "scan-error"}}
-		}), holds},
-		{"a kind bunki doesn't know", edit(func(d map[string]any) {
-			d["losses"] = append(d["losses"].([]any), map[string]any{"kind": "made-up"})
-		}), holds},
+		}), holds + " " + refusal.LookUnchecked},
 		{"a running session that holds work", edit(func(d map[string]any) { d["reason"] = "session-running" }),
 			"This session is still running, so niwa won't remove it. Stop it first."},
-		{"a check niwa couldn't make", edit(func(d map[string]any) { d["reason"] = "check-failed" }), "niwa refused to remove the session."},
+		{"nothing but checks that couldn't run", edit(func(d map[string]any) {
+			delete(d, "losses")
+			d["reason"], d["checks"] = "check-failed", []any{map[string]any{"check": "repository", "attempted": "a", "reason": "b"}}
+		}), "niwa refused to remove the session. " + refusal.LookUnchecked},
+		{"a failed check niwa doesn't name", edit(func(d map[string]any) {
+			delete(d, "losses")
+			d["reason"] = "check-failed"
+		}), "niwa refused to remove the session."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			res := removeWith(t, c.answer)

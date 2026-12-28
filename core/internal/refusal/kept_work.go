@@ -9,17 +9,30 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/shown"
 )
 
-// UnpushedWork is niwa's reason word for a removal it refused because the
-// session's instance holds work.
-const UnpushedWork = "unpushed-work"
+// niwa's reason words for a removal it refused because the session's instance
+// holds work, and because it couldn't check whether it does.
+const (
+	UnpushedWork = "unpushed-work"
+	CheckFailed  = "check-failed"
+)
 
-// KeptSentence is the page's sentence for such a refusal when Keep can say
-// what the work is.
+// KeptSentence is the page's sentence for such a refusal when niwa names the
+// work.
 const KeptSentence = "This session's instance holds work that may be saved nowhere else, so niwa didn't remove the session."
 
-// UncheckedNote follows the list when niwa also couldn't check some of what's
-// there.
-const UncheckedNote = "niwa couldn't check everything here, so there may be more."
+// The notes that follow the list when it isn't all there is: niwa couldn't
+// check some of what's there, or named work of a kind bunki doesn't know.
+const (
+	UncheckedNote   = "niwa couldn't check everything here, so there may be more."
+	UnexplainedNote = "bunki can't explain all of what niwa names here. Look at it before you remove anything."
+)
+
+// What follows a refusal's sentence when there's no list. bunki never guesses
+// what the work is: it says to look.
+const (
+	LookUnchecked = "niwa couldn't check everything here, so it can't say that nothing would be lost. Look at niwa's answer below before you remove anything."
+	LookUntold    = "bunki can't tell what the work is. Look at niwa's answer below, and at what the instance holds, before you remove anything."
+)
 
 // Loss is one piece of work niwa names in the losses of a refused removal.
 // Check, Evidence and Paths come only with the kind held.
@@ -33,8 +46,8 @@ type Loss struct {
 }
 
 // Kept is the work a refused removal left in place, as the page lists it:
-// where each piece is, how many more there are, a note when niwa couldn't check
-// everything, and what to do about them.
+// where each piece is, how many more there are, a note when that isn't all
+// there is, and what to do about them.
 type Kept struct {
 	Found []string `json:"found"`
 	More  int      `json:"more"`
@@ -58,14 +71,14 @@ const (
 	stepNew        = "Commit and push the new files, or copy them somewhere else and then delete them from the repository's folder."
 	stepStash      = "Apply each stash and push the work, or save it as a file with git stash show -p. Then drop the stash: niwa keeps the session while one is left."
 	stepWorktree   = "Push what the worktree outside the instance holds, then remove it with git worktree remove, or move it into the instance."
-	stepRepository = "Settle what niwa names in a repository: push a commit, a branch or a tag; copy a file somewhere else, then delete it from the repository's folder; unlock a worktree or remove it with git worktree remove."
+	stepRepository = "Look first at what niwa names in the repository. Then push a commit, a branch or a tag; copy a file somewhere else and delete it from the repository's folder; unlock a worktree or remove it with git worktree remove."
 	stepOutside    = "Copy the files that are in no repository out of the instance, then delete them there."
-	stepJobWork    = "Push the work that niwa names in the session's job folder, or copy its repository somewhere else and then delete it there."
+	stepJobWork    = "Look first at what niwa names in the session's job folder. Then push it, or copy its repository somewhere else and delete it there."
 	stepJobFiles   = "Copy the files that niwa names in the session's job folder somewhere else, then delete them there."
 	stepNamedFiles = "Copy the files somebody named to be kept somewhere else. Removing the session deletes them, and niwa saves no copy."
 	stepRetain     = "Somebody marked this session to be kept. Once nobody needs it, delete the file " + retainMark + " from its instance."
 	stepMark       = "Somebody marked this session to be kept. Once nobody needs it, take away the mark that niwa names."
-	stepRecords    = "Make the instance's .niwa folder readable if it isn't. bunki can't say what else settles a problem niwa has with its own records."
+	stepRecords    = "Look at what niwa says of its own records, and make the instance's .niwa folder readable if it isn't. bunki can't say what else settles it."
 )
 
 // retainMark is the file in an instance that has niwa keep it.
@@ -77,17 +90,24 @@ const retainMark = ".niwa/dispatch-retain"
 // repository. With other words, the work is listed without its branch.
 var branchRe = regexp.MustCompile(`^branch ([^ :]+)(?:: |$)`)
 
+// How a piece reads when it's in niwa's words, and when niwa gave none.
+const (
+	niwasWords  = "In niwa's words: "
+	undescribed = "Work niwa doesn't describe"
+)
+
 // piece is one piece of work as the page lists it, and what to do about it.
 type piece struct{ text, step string }
 
 // Keep says what the work of a refused removal is and what to do about it, or
-// nothing when niwa named no work or work of a kind bunki doesn't know: a list
-// that leaves some out would read as whole. unchecked is whether niwa names
-// checks it couldn't make. The kinds unverified and scan-error say the same: no
-// work was found, so they give the note, and no step.
+// nothing when niwa named none. Work of a kind or check bunki doesn't know is
+// listed in niwa's words, with a note to look at it and no step. unchecked is
+// whether niwa names checks it couldn't make. The kinds unverified and
+// scan-error say the same: no work was found, so they give a note only.
 func Keep(losses []Loss, unchecked bool) *Kept {
-	k := &Kept{}
+	k := &Kept{Steps: []string{}}
 	seen := map[string]bool{}
+	unexplained := false
 	for _, l := range losses {
 		if l.Kind == "unverified" || l.Kind == "scan-error" {
 			unchecked = true
@@ -98,10 +118,11 @@ func Keep(losses []Loss, unchecked bool) *Kept {
 			p, ok = held(l)
 		}
 		if !ok {
-			return nil
+			unexplained = true
+			p = piece{text: inNiwasWords(l)}
 		}
-		// Every piece has its step, also one the list has no room for.
-		if !slices.Contains(k.Steps, p.step) {
+		// Work bunki knows has its step, also where the list has no room for it.
+		if p.step != "" && !slices.Contains(k.Steps, p.step) {
 			k.Steps = append(k.Steps, p.step)
 		}
 		text := shown.Line(p.text, maxPiece)
@@ -117,10 +138,42 @@ func Keep(losses []Loss, unchecked bool) *Kept {
 	if len(k.Found) == 0 {
 		return nil
 	}
+	var notes []string
 	if unchecked {
-		k.Note = UncheckedNote
+		notes = append(notes, UncheckedNote)
 	}
+	if unexplained {
+		notes = append(notes, UnexplainedNote)
+	}
+	k.Note = strings.Join(notes, " ")
 	return k
+}
+
+// Look is what to add to the sentence of a refusal whose losses Keep makes no
+// list of: niwa's answer names no work then, but the instance may hold some. It's
+// empty for a refusal over anything else.
+func Look(reason string, losses []Loss, unchecked bool) string {
+	switch {
+	case unchecked, len(losses) > 0:
+		return LookUnchecked
+	case reason == UnpushedWork:
+		return LookUntold
+	}
+	return ""
+}
+
+// inNiwasWords is a loss bunki doesn't know, as niwa gives it.
+func inNiwasWords(l Loss) string {
+	var words []string
+	for _, w := range []string{l.Repo, l.Kind, l.Check, l.Detail, l.Evidence} {
+		if w != "" {
+			words = append(words, w)
+		}
+	}
+	if len(words) == 0 {
+		return undescribed
+	}
+	return niwasWords + strings.Join(words, ": ")
 }
 
 // scanned is a loss of niwa's look for unpushed work.
@@ -161,10 +214,10 @@ func scanned(l Loss) (piece, bool) {
 // word for what a check found, only the evidence, which is for a person to read
 // (tsukumogami/niwa#2123).
 func held(l Loss) (piece, bool) {
-	p := piece{text: "Work niwa doesn't describe"}
+	p := piece{text: undescribed}
 	switch {
 	case l.Evidence != "":
-		p.text = "In niwa's words: " + l.Evidence
+		p.text = niwasWords + l.Evidence
 	case len(l.Paths) > maxNames:
 		p.text = fmt.Sprintf("%s and %d more", strings.Join(l.Paths[:maxNames], ", "), len(l.Paths)-maxNames)
 	case len(l.Paths) > 0:

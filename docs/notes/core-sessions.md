@@ -292,11 +292,12 @@ A step goes by a loss's `kind`, `check` and `paths` only, never by its `detail` 
 from the start of `detail`, for showing alone, since niwa has no field for it
 (tsukumogami/niwa#2123). A step asks only for what niwa's rule accepts (`judgeTip` and
 `vouch` in its `internal/workspace/durable.go`, `handNextSteps` in its
-`internal/cli/hand_refusal.go`) and never promises a removal. With no losses, or one of a
-kind or check bunki doesn't know, `kept` is left out and the refusal reads as any other.
-Work niwa couldn't check comes in the document's `checks`, or as the kinds `unverified` and
-`scan-error`: beside known work it adds a note that there may be more, and alone it gives no
-`kept`, since niwa found nothing it can name. The
+`internal/cli/hand_refusal.go`) and never promises a removal. bunki never
+guesses: a kind or check it doesn't know is listed in niwa's words, with a note to look at it
+and no step. Work niwa couldn't check comes in the document's `checks`, or as the kinds
+`unverified` and `scan-error`, and adds a note that there may be more. When niwa names no
+work, `kept` is left out and `refusal.Look` adds to the sentence that the person should look
+before removing anything, also for `check-failed` with `checks`. The
 page draws the list and the steps before niwa's detail, which names the command that
 deletes the work. Hidden and direction-changing characters are taken out of all of it (`shown.Strip`).
 A session bunki runs itself is refused before any of this
