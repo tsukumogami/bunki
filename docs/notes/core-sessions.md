@@ -513,10 +513,11 @@ Who looks a session up decides how long it may wait:
   the 30. One that has to wait first, for a slow listing under way or for the 5
   seconds after a failed one, may come too late, and the request goes back. It
   counts for every lookup that has waited 10 seconds by then; a later one asks
-  again. So a request costs at most two niwa runs of its own, the first
-  look's among them, and a group of them shares both. The page's own acts
-  (`ForAct`) don't wait: the page has a session's id only from a listing or a
-  start that ended, and by then the record is there.
+  again. So a request costs at most two niwa runs of its own, the first look's
+  among them. A group shares the late one, and a first look is shared by those
+  that come while the same niwa run is under way. The page's own acts (`ForAct`)
+  don't wait: the page has a session's id only from a listing or a start that
+  ended, and by then the record is there.
 - The held messages' and the presence leases' loops (`Tasks`) never wait once
   the first listing has ended. A waiting message's session that isn't known sets
   off one listing, not one per look.
