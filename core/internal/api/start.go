@@ -361,9 +361,9 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		}
 		return root
 	}
-	// bunki may learn where the link leads between two calls of listedAs. A
-	// start by the link then matches as given, and one by the folder because
-	// the path in the request is settled before the ones in found.
+	// bunki may learn where the link leads after the path in the request is
+	// settled and before the link in found is. A start by the link then matches
+	// as given, and one by the folder because its path was settled first.
 	asked, dir := listedAs(body.Workspace), ""
 	for _, ws := range found {
 		if folder := listedAs(ws.Root); folder == asked || ws.Root == body.Workspace {

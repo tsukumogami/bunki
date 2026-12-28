@@ -168,10 +168,10 @@ func TestStartNamesTheWorkspaceByItsLink(t *testing.T) {
 	})
 }
 
-// While a start waits for niwa's list the disk may answer, and another window's
-// reading of the list end first. The start's own list then still names the
-// workspace by its link, and the page may have either spelling. niwa is run from
-// the folder all the same.
+// The disk may answer just after a start's own list gave up on it, and another
+// window's list, begun later, learn the folder before the start compares. The
+// start's own list still names the workspace by its link, and the page may have
+// either spelling. niwa is run from the folder all the same.
 func TestStartWhileAnotherListLearnsTheFolder(t *testing.T) {
 	folder, link := linkedFolder(t)
 	for _, c := range []struct{ what, sent string }{{"the link", link}, {"the folder", folder}} {
