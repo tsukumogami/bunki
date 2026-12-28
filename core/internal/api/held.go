@@ -68,13 +68,38 @@ func (s *Server) Tasks(ctx context.Context) ([]tasks.Task, bool) {
 }
 
 // PendingRequest is the id of the permission request held for the task with
-// id taskID, "" when there's none or the server holds no requests. Asking
-// doesn't count as showing the request's card.
+// id taskID, "" when there's none or the server holds no requests. For a
+// session bunki runs itself an open question counts too. Asking doesn't count
+// as showing the request's card.
 func (s *Server) PendingRequest(taskID string) string {
+	if s.RunsItself(taskID) {
+		if c := s.WaitsOnPerson(taskID); c != nil {
+			return c.ID
+		}
+		return ""
+	}
 	if s.requests == nil {
 		return ""
 	}
 	return s.requests.Pending(taskID)
+}
+
+// WaitsOnPerson is what marks the task with id taskID as waiting on a person, or
+// nil: the request held for it, as Requests.Card gives it, which counts as
+// showing the card. A session bunki runs itself has no other sign of it, so an
+// open question of one counts too, as a card with the question's id alone.
+func (s *Server) WaitsOnPerson(taskID string) *pagedata.Card {
+	h, owned := s.holder(taskID)
+	if h == nil {
+		return nil
+	}
+	if c := h.Card(taskID); c != nil || !owned {
+		return c
+	}
+	if q := h.Question(taskID); q != nil {
+		return &pagedata.Card{ID: q.ID}
+	}
+	return nil
 }
 
 // RunsItself reports whether bunki holds task taskID's process itself. No

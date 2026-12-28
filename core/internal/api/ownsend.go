@@ -89,6 +89,13 @@ func (s *Server) ownSession(ctx context.Context, id string) (own sessions.Sessio
 	return l.own, refused, ok
 }
 
+// stoppedByQuit reports whether refused may only say that bunki-core is stopping,
+// which ends every session's process once the server's context has ended. The text
+// then waits for the next start.
+func (s *Server) stoppedByQuit(refused string) bool {
+	return refused == refusal.OwnStopped && s.life != nil && s.life.Err() != nil
+}
+
 // asksPerson reports whether session id, which bunki runs, has a request or a
 // question open.
 func (s *Server) asksPerson(id string) bool {
@@ -123,12 +130,13 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 	if !ok {
 		return // whoever asked is gone, and nothing was done
 	}
-	if refused != "" {
+	quit := s.held != nil && s.stoppedByQuit(refused)
+	if refused != "" && !quit {
 		refuseOwn(w, refused)
 		return
 	}
 	task := s.ownTask(own.DispatchID, own.ID, own.Workspace)
-	if mode == modeHold {
+	if mode == modeHold || quit {
 		s.hold(w, task, text, nil)
 		return
 	}
@@ -258,6 +266,9 @@ func ownRefusal(reason hostlib.Reason) string {
 // turn has ended and it asks nothing. refused is why it can't take one at all.
 func (s *Server) OwnReady(ctx context.Context, id string) (ready bool, refused string) {
 	own, refused, ok := s.ownSession(ctx, id)
+	if s.stoppedByQuit(refused) {
+		return false, ""
+	}
 	return ok && refused == "" && !own.Working && !s.asksPerson(id), refused
 }
 
@@ -265,7 +276,7 @@ func (s *Server) OwnReady(ctx context.Context, id string) (ready bool, refused s
 // refusal leaves it open whether text arrived, and is unreadable.
 func (s *Server) SendOwn(ctx context.Context, id, text string) niwarun.Answer {
 	own, refused, ok := s.ownSession(ctx, id)
-	if !ok {
+	if !ok || s.stoppedByQuit(refused) {
 		return niwarun.Answer{Outcome: niwarun.Refused, Reason: reasonBusy}
 	}
 	if refused != "" {

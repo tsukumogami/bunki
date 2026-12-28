@@ -349,6 +349,36 @@ func TestSendOwn(t *testing.T) {
 	}
 }
 
+// A stop ends the sessions' processes while messages may still be on their way. One
+// that finds its session stopped by that waits for the next start, and isn't given
+// back as one the session can't take.
+func TestAMessageWhileBunkiStops(t *testing.T) {
+	s := newOwnStage(t)
+	ctx, stop := context.WithCancel(context.Background())
+	s.srv.HTTPServer(ctx)
+	s.m.own.State = sessions.Stopped
+	if ready, refused := s.srv.OwnReady(context.Background(), "d1"); ready || refused != refusal.OwnStopped {
+		t.Errorf("before the stop: ready %v, refused %q", ready, refused)
+	}
+	stop()
+	if ready, refused := s.srv.OwnReady(context.Background(), "d1"); ready || refused != "" {
+		t.Errorf("the loop is told ready %v, refused %q", ready, refused)
+	}
+	if got := s.srv.SendOwn(context.Background(), "d1", "heron"); got.Outcome != niwarun.Refused || got.Reason != reasonBusy {
+		t.Errorf("the held message's send gave %+v", got)
+	}
+	if got := s.post(t, modeNow, "heron"); got.Result != resultHeld {
+		t.Errorf("the page is told %+v", got)
+	}
+	if m := s.st.All()["d1"]; m.State != pagedata.HeldWaiting || m.Text != "heron" {
+		t.Errorf("held %+v", m)
+	}
+	s.m.own.State = sessions.Finished
+	if _, refused := s.srv.OwnReady(context.Background(), "d1"); refused != refusal.OwnFinished {
+		t.Errorf("an ended session's message is refused with %q", refused)
+	}
+}
+
 // What a process ended without getting is kept under the workspace as niwa's list
 // writes it, which the next start reads it back by.
 func TestHandBackUnsent(t *testing.T) {
