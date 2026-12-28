@@ -19,9 +19,8 @@ the record starts the 3 seconds again, since the session wasn't idle in between
 though no look saw it, and an earlier one never moves them back (`idleEntry`). So
 after the clock is set back, a turn no look saw doesn't start them again until the
 records' times are past the latest one seen, or a look finds the session not idle.
-How soon
-the harness writes the turn-end line after the idle record, and how many turns
-get one, isn't established. When a
+How soon the harness writes the turn-end line after the idle record, and how many
+turns get one, isn't established. When a
 line too long to read (over 16 MiB) comes after that last turn-bearing line,
 `transcript.LastTurnLine` gives an error, not the earlier line, so the mark
 waits for the 3 seconds. An `idle`

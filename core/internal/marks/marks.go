@@ -245,8 +245,10 @@ type process struct {
 	session, file string
 }
 
-// idleEntry is since when a process has been idle, and the latest time of its
-// status its record told, in milliseconds since the epoch, 0 for none.
+// idleEntry is since when a process has been idle. told is the latest
+// statusUpdatedAt a look put in the table, in milliseconds since the epoch, 0
+// for none. It differs from since when the record gave no time, or one ahead of
+// the clock.
 type idleEntry struct {
 	since time.Time
 	told  int64
@@ -716,7 +718,8 @@ func (m *Marker) status(t tasks.Task, r reading, now time.Time, late bool) (Mark
 	was, ok := m.idleSince[p]
 	entry := was
 	// A time already seen says nothing new, not even once the clock has caught up
-	// with one that was ahead of it.
+	// with one that was ahead of it. So once the clock is set back, a turn no look
+	// saw goes unnoticed here until the records' times are past told.
 	if !ok || rec.since > was.told {
 		entry = idleEntry{since: now, told: rec.since}
 		if at := time.UnixMilli(rec.since); rec.since > 0 && at.Before(now) {
