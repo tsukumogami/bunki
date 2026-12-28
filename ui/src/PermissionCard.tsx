@@ -158,7 +158,8 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
       case "not_known":
         // The page's next read takes the card away, and has mostly done so by
         // now: the page reads every 5 seconds, and bunki-core waited as long.
-        // The note is for when that read is slow or fails.
+        // The note is for when that read is slow or fails. The focus isn't
+        // moved here: the note stays in the card for the person to read.
         setSentFor(card.id);
         setNote(NOT_KNOWN);
         return;
