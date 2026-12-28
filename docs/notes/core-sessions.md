@@ -331,19 +331,18 @@ doesn't come from it. A window that ends before another reads up to 4 MiB on
 (`laterCaps`) for what became of its calls. A call with no result by then is
 `unknown`, never `running`, and one in the background stays `background`.
 
-The names come from 438 records on one Mac, written by 61 versions of the harness
-from 2.1.263 to 2.1.358, some of them hosted by another program. They were looked at
-by field name and fixed mark only.
+The names come from records written by many versions of the harness, from 2.1.263 to
+2.1.358, some of them hosted by another program. They were looked at by field name
+and fixed mark only.
 
 - Each call has an `id` and each result names it in `tool_use_id`. Every line with a
   result holds one, and the marks stand beside the message, so they're read only on
-  such a line. `is_error` is left out for a call that went well about a third of the
-  time.
+  such a line. `is_error` is often left out for a call that went well.
 - `toolDenialKind` stands on a refused call from 2.1.277 on. It's `user-rejected`,
   `permission-rule` (a hook's refusal too), `automode-unavailable` or `interrupted`.
   `permissionDecision.source` tells more: `user_reject` for a person in the
   terminal, `config` when nobody was there to ask, `hook` for a hook. All of them
-  read `denied` but `interrupted`. One line, from a hosted session, also has
+  read `denied` but `interrupted`. A hosted session's line can also have
   `toolDenialUnanswered: "stream-closed"`; what that means isn't known, and it reads
   `denied` by its `toolDenialKind`.
 - A call that was cut off says so in `toolCallEnded: "stopped_during_run"`,

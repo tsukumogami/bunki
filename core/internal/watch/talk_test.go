@@ -711,6 +711,7 @@ func TestACallsEndAmongReads(t *testing.T) {
 	c.run(2 * time.Second)
 	c.writes("s-a", text+answers("s-a", "c2"))
 	c.run(80 * time.Second)
+	r := c.reader("d-a")
 	for _, when := range []string{"after the newer read", "after the older one"} {
 		if got := callStates(c.talk("d-a")); got != "done done" {
 			t.Errorf("%s, the calls are %q, want both done", when, got)
@@ -724,6 +725,10 @@ func TestACallsEndAmongReads(t *testing.T) {
 			defer c.Loop.mu.Unlock()
 			return c.talks.by["d-a"].out == 0
 		})
+	}
+	// Not even for a moment, until the record is read again.
+	if got := change(t, r); got != nil {
+		t.Errorf("the older read changed %q", got)
 	}
 	close(stop)
 	if got := <-read; got != "running running" {
