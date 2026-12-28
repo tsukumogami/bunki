@@ -254,8 +254,8 @@ func TestInterrupt(t *testing.T) {
 		t.Errorf("with no turn, Interrupt answers %v", err)
 	}
 	send(t, c, "long", "behind it")
-	if ev := wait(t, c, TurnStarted); ev.Turn != 1 {
-		t.Errorf("the first turn started as %+v", ev)
+	if ev := wait(t, c, TurnStarted); ev.Turn != 1 || c.Turn() != 1 {
+		t.Errorf("the first turn started as %+v, and %d is in flight", ev, c.Turn())
 	}
 	for _, turn := range []int{0, 2} {
 		if err := c.Interrupt(turn); !errors.Is(err, ErrNoTurn) {
@@ -270,6 +270,9 @@ func TestInterrupt(t *testing.T) {
 	}
 	if ev := wait(t, c, TurnEnded); ev.Outcome != Finished || ev.Turn != 2 {
 		t.Errorf("the message behind it ended as %+v", ev)
+	}
+	if turn := c.Turn(); turn != 0 {
+		t.Errorf("turn %d is in flight after the last", turn)
 	}
 	send(t, c, "after")
 	if ev := wait(t, c, TurnEnded); ev.Outcome != Finished {
@@ -381,7 +384,11 @@ func TestExitByItself(t *testing.T) {
 				t.Errorf("exited as %+v", ev)
 			}
 			// After an error result the next message may already have gone.
-			if tc.message != "fail and exit" && (ev.Message != tc.message || !slices.Equal(ev.Unsent, []string{"never sent"})) {
+			if tc.message == "fail and exit" {
+				if back := append(slices.Clone(ev.Unsent), ev.Unsure); !slices.Contains(back, "never sent") {
+					t.Errorf("the message behind it was lost: %+v", ev)
+				}
+			} else if ev.Unsure != "" || (ev.Message != tc.message || !slices.Equal(ev.Unsent, []string{"never sent"})) {
 				t.Errorf("exited while answering %q, with %q unsent", ev.Message, ev.Unsent)
 			}
 			gone(t, c)

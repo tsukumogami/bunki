@@ -563,15 +563,15 @@ func (h *Hosted) Refuse(taskID string, why Why, closing bool) {
 // already waiting may have started it. done first waits until raised of the
 // process's requests have come, counted from its start: one raised before the
 // turn's end can still be on its way here after it. A refusal for a stop or an end
-// wins over it. done may be called more than once, and must be called whatever
-// Decline reports.
-func (h *Hosted) Decline(taskID string, turn int) (declined bool, last int, done func(raised int)) {
+// wins over it. It reports whether a request was declined as it came. done may be
+// called more than once, and must be called whatever Decline reports.
+func (h *Hosted) Decline(taskID string, turn int) (declined bool, last int, done func(raised int) (late bool)) {
 	last = turn
 	h.mu.Lock()
 	s := h.sessions[taskID]
 	if s == nil || s.process == nil {
 		h.mu.Unlock()
-		return false, 0, func(int) {}
+		return false, 0, func(int) bool { return false }
 	}
 	h.expire(taskID, s)
 	waiting, mine := slices.Clone(s.requests), map[*hostedRequest]bool{}
@@ -593,15 +593,16 @@ func (h *Hosted) Decline(taskID string, turn int) (declined bool, last int, done
 	declined = declined || p.late
 	if !declined && turn == 0 {
 		p.declining = false
-		return false, 0, func(int) {}
+		return false, 0, func(int) bool { return false }
 	}
-	return declined, last, func(raised int) {
+	return declined, last, func(raised int) bool {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		for p.held < raised {
 			p.came.Wait()
 		}
 		p.declining = false
+		return p.late
 	}
 }
 

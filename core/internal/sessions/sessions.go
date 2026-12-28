@@ -108,8 +108,8 @@ type Manager interface {
 type Sent struct {
 	// Declined is whether an open request was ended as declined.
 	Declined bool
-	// Behind is whether the turn to stop hadn't ended when the text went, so the
-	// text waits for it.
+	// Behind is whether a turn was in flight when the text went, so the text waits
+	// for its end: the turn to stop, or one that a message sent earlier started.
 	Behind bool
 }
 
@@ -235,6 +235,8 @@ type Process interface {
 	// process running. When that turn isn't in flight it stops nothing, and the
 	// error is child.ErrNoTurn.
 	Interrupt(turn int) error
+	// Turn is child.Child's: the number of the turn in flight now, or 0.
+	Turn() int
 	// Events reports what happens to it. The last event is Exited, and then
 	// the channel closes.
 	Events() <-chan Event
@@ -260,9 +262,10 @@ type Event struct {
 	// to pass it on: without it DeclineAndSend can leave a request open that the
 	// turn raised right before its end.
 	Raised int
-	// Unsent is child.Event's, for an exit: the texts Send took that the process
-	// never got, oldest first.
+	// Unsent and Unsure are child.Event's, for an exit: the texts Send took that
+	// the process never got, oldest first, and one it may not have got.
 	Unsent []string
+	Unsure string
 }
 
 // EventKind is what happened.

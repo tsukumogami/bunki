@@ -73,7 +73,11 @@ same act for a person who wants the turn stopped either way. What came of it
 (`Sent`) says whether a request was declined and whether the text still waits
 behind the turn. When the text can't go after the declines, the error is
 `ErrDeclinedNotSent`. Which turn these stop is in "Turn numbers", below. The
-texts a process ends without getting go to `Config.Unsent`.
+texts a process ends without getting go to `Config.Unsent` before the session
+reads as stopped. A message that waited behind a turn and was at least partly
+written when the process ended, with nothing heard from Claude Code since, may have
+arrived or not: that one is given apart, as `unsure`, and mustn't be sent again
+unasked. One that Claude Code had gone to work after counts as arrived.
 At open the manager joins the
 logs with niwa's holds and ends every process an earlier bunki left (both, when
 niwa and the log name different ones), which nothing can talk to any more: a

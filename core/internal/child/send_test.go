@@ -15,8 +15,14 @@ import (
 // holds is never written whole.
 func deaf(t *testing.T) Program {
 	t.Helper()
+	return shell(t, "exec sleep 600")
+}
+
+// shell is a program that runs a shell script.
+func shell(t *testing.T, script string) Program {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nexec sleep 600\n"), 0o700); err != nil { //nolint:gosec // a program has to be executable
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { //nolint:gosec // a program has to be executable
 		t.Fatal(err)
 	}
 	p, err := NewProgram(path)
@@ -111,5 +117,71 @@ func TestStartRefusesAnotherSessionsVariables(t *testing.T) {
 	}
 	if err := c.End(context.Background()); err != nil {
 		t.Error(err)
+	}
+}
+
+// A message that waited behind a turn and has just had its own started isn't lost
+// when the process exits. Its exit says whether it was never written, or may have
+// arrived.
+func TestExitRightAfterAWaitingMessagesStart(t *testing.T) {
+	t.Parallel()
+	const working = `echo '{"type":"assistant"}'`
+	for _, tc := range []struct {
+		name, first, then string
+		reached           func(second *turn) bool // before the exit; called with mu held
+		unsure            string
+		unsent            []string
+	}{
+		{"its write not begun", strings.Repeat("x", 4<<20), "", func(second *turn) bool { return !second.begun }, "", []string{"one", "two"}},
+		{"written, nothing heard", "first", "", func(second *turn) bool {
+			select {
+			case <-second.written:
+				return true
+			default:
+				return false
+			}
+		}, "one", []string{"two"}},
+		{"Claude Code at work on it", "first", working, func(second *turn) bool { return second.heard }, "", []string{"two"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			queued := filepath.Join(t.TempDir(), "queued")
+			// It reads nothing, so a first message longer than a pipe holds keeps
+			// the next one's write from beginning.
+			program := shell(t, "until [ -e '"+queued+"' ]; do sleep 0.05; done\n"+
+				`echo '{"type":"result","subtype":"success"}'`+"\n"+tc.then+"\nexec sleep 600")
+			c, err := Start(testLaunch(t), sessionID(t), testOwn(t), nil, withProgram(program))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = c.EndNow(context.Background()) }()
+			go func() { _ = c.Send(tc.first) }()
+			wait(t, c, TurnStarted)
+			send(t, c, "one", "two")
+			if err := os.WriteFile(queued, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if ev := wait(t, c, TurnStarted); ev.Turn != 2 {
+				t.Fatalf("the next turn started as %+v", ev)
+			}
+			p := c.(*process)
+			for until := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
+				p.mu.Lock()
+				reached := tc.reached(p.open)
+				p.mu.Unlock()
+				if reached {
+					break
+				}
+				if time.Now().After(until) {
+					t.Fatal("the message's turn never got that far")
+				}
+			}
+			if err := c.EndNow(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if ev := wait(t, c, Exited); ev.Unsure != tc.unsure || !slices.Equal(ev.Unsent, tc.unsent) {
+				t.Errorf("unsure of %q, with %q unsent; want %q and %q", ev.Unsure, ev.Unsent, tc.unsure, tc.unsent)
+			}
+		})
 	}
 }

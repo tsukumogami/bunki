@@ -46,6 +46,9 @@ type Child interface {
 	// after it. When that turn isn't the one in flight it stops nothing and
 	// returns ErrNoTurn.
 	Interrupt(turn int) error
+	// Turn is the number of the turn in flight, or 0 when no message's turn is.
+	// It can be ahead of what has been read from Events.
+	Turn() int
 	// Events carries what happens, in order. It ends with one Exited event
 	// and is then closed. Read it until then.
 	Events() <-chan Event
@@ -106,8 +109,13 @@ type Event struct {
 	Status string
 	// Ended is whether the process exited because bunki ended it.
 	Ended bool
-	// Unsent are the messages still waiting when the process exited.
+	// Unsent are the messages Send queued behind a turn that were never written
+	// to the process, oldest first.
 	Unsent []string
+	// Unsure is a message Send queued whose turn had started when the process
+	// exited, with some or all of it written and nothing heard since. Whether
+	// Claude Code got it can't be known. It's older than any in Unsent.
+	Unsure string
 
 	// Dropped is how many lines have been dropped so far, each too long or
 	// not parseable.
@@ -243,6 +251,9 @@ type turn struct {
 	uuid       string
 	message    string
 	interrupts int           // sent and not refused; guarded by process.mu
+	queued     bool          // it waited behind another turn, so Send answered before it was written
+	begun      bool          // its message is being written, or has been; guarded by process.mu
+	heard      bool          // Claude Code went to work after the turn's start; guarded by process.mu
 	written    chan struct{} // closed once the message is written
 	ended      chan struct{}
 }
@@ -358,20 +369,34 @@ type messageLine struct{ turn *turn }
 // write writes the lines to the process, one at a time. A process that has
 // stopped reading holds up only this.
 func (p *process) write() {
+	broken := false // a write failed, so nothing more can arrive
 	for line := range p.lines.out {
 		if _, ok := line.(closeInput); ok {
 			_ = p.stdin.Close()
 			continue
 		}
+		if broken {
+			continue
+		}
 		message, isMessage := line.(messageLine)
 		if isMessage {
 			line = userLine(message.turn.uuid, message.turn.message)
+			p.mu.Lock()
+			message.turn.begun = true
+			p.mu.Unlock()
 		}
+		n := 0
 		b, err := json.Marshal(line)
 		if err == nil {
-			_, err = p.stdin.Write(append(b, '\n'))
+			n, err = p.stdin.Write(append(b, '\n'))
 		}
 		if err != nil {
+			broken = true
+			if isMessage && n == 0 {
+				p.mu.Lock()
+				message.turn.begun = false
+				p.mu.Unlock()
+			}
 			// A session that can't be spoken to is no use to anyone.
 			p.ask(demand{to: closing})
 		} else if isMessage {
@@ -391,7 +416,7 @@ func (p *process) Send(msg string) error {
 	}
 	behind := p.open != nil
 	p.waiting = append(p.waiting, msg)
-	p.next()
+	p.next(false)
 	t := p.open
 	p.mu.Unlock()
 	if behind {
@@ -412,16 +437,16 @@ func (p *process) Send(msg string) error {
 	}
 }
 
-// next starts the next waiting message's turn when none is running. The caller
-// holds mu.
-func (p *process) next() {
+// next starts the next waiting message's turn when none is running. queued is
+// whether the message waited behind another turn. The caller holds mu.
+func (p *process) next(queued bool) {
 	if p.ending || p.open != nil || len(p.waiting) == 0 {
 		return
 	}
 	msg := p.waiting[0]
 	p.waiting = p.waiting[1:]
 	p.turns++
-	p.open = &turn{number: p.turns, uuid: newUUID(), message: msg, written: make(chan struct{}), ended: make(chan struct{})}
+	p.open = &turn{number: p.turns, uuid: newUUID(), message: msg, queued: queued, written: make(chan struct{}), ended: make(chan struct{})}
 	p.lines.put(messageLine{p.open})
 	p.events.put(Event{Kind: TurnStarted, Turn: p.turns, Message: msg, Dropped: p.dropped})
 }
@@ -459,6 +484,15 @@ func (p *process) Interrupt(turn int) error {
 	case <-time.After(interruptWait):
 		return errors.New("claude didn't answer the interrupt")
 	}
+}
+
+func (p *process) Turn() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.open == nil {
+		return 0
+	}
+	return p.open.number
 }
 
 func (p *process) Process() (int, int64) { return p.command.pid, p.started }
@@ -643,8 +677,16 @@ func (p *process) exited() {
 		Unsent:  p.waiting,
 		Dropped: p.dropped,
 	}
-	if p.open != nil {
-		ev.Message = p.open.message
+	if t := p.open; t != nil {
+		ev.Message = t.message
+		// The input is closed, so a message that isn't begun by now never is.
+		switch {
+		case !t.queued || t.heard:
+		case t.begun:
+			ev.Unsure = t.message
+		default:
+			ev.Unsent = append([]string{t.message}, p.waiting...)
+		}
 	}
 	// A failure is the reason only of an exit that follows it. A process
 	// that something killed, or that went on after it, ended for another. One
@@ -705,14 +747,17 @@ func (p *process) turnEnded(r resultLine) {
 	maps.DeleteFunc(p.interrupts, func(_ string, i interrupt) bool { return i.turn == t })
 	close(t.ended)
 	p.events.put(ev)
-	p.next()
+	p.next(true)
 }
 
 // working notes that the process went on after its last failure, which then
-// isn't what ends it.
+// isn't what ends it, and that it has the message of the turn in flight.
 func (p *process) working() {
 	p.mu.Lock()
 	p.failure = ""
+	if p.open != nil {
+		p.open.heard = true
+	}
 	p.mu.Unlock()
 }
 

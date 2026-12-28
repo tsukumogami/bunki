@@ -61,9 +61,14 @@ type Config struct {
 
 	// Unsent, when set, takes the texts a session's process ended without
 	// getting, oldest first. bunki told the person they were sent, so they can't
-	// be dropped. It's called with no lock held, before the session reads as
-	// stopped, and Quit waits for it.
-	Unsent func(id hostlib.DispatchID, texts []string)
+	// be dropped. unsure, when it isn't empty, is an older one that the process may
+	// have got or not, so it mustn't be sent again unasked.
+	//
+	// It's called once for a process, with no lock held, before the session reads
+	// as stopped and before the Stop, End or Quit that ended the process returns. A
+	// Quit whose ctx ends first doesn't wait for it. It must not call the manager,
+	// which may be waiting for it.
+	Unsent func(id hostlib.DispatchID, texts []string, unsure string)
 
 	// CheckTools returns an error when an installed tool is missing or too
 	// old to run a session. It's called before every start and resume.
@@ -115,7 +120,6 @@ type manager struct {
 	sessions map[hostlib.SessionID]*session
 	quitting bool
 	acts     sync.WaitGroup // acts under way; none is added once quitting
-	follows  sync.WaitGroup // processes whose events are still read; an act adds them
 }
 
 // session is one session. The library's lock keeps stop, resume and end from
@@ -137,6 +141,8 @@ type session struct {
 	// for it, which a hold found at open overrules.
 	removed bool
 	proc    Process // nil when it has none
+	// handed is closed once proc has exited and Unsent has its texts.
+	handed chan struct{}
 	// confirm ends the wait for proc's hooks. It stays set until they're
 	// confirmed and the first message, if one was due, has gone. Until then
 	// no other message is let through, and a stop needn't wait for a resume
@@ -164,13 +170,13 @@ type session struct {
 	// before answering and mu.
 	sending sync.Mutex
 	// turnOver, while DeclineAndSend waits, is closed when the turn numbered
-	// turnToEnd or the process ends. turn and turnEnded are the numbers of proc's
-	// last turns to start and to end, as far as its events have been read, and
-	// raised is the Event.Raised of the latter. mu guards them.
-	turnOver        chan struct{}
-	turnToEnd       int
-	turn, turnEnded int
-	raised          int
+	// turnToEnd or the process ends. turnEnded is the number of proc's last turn
+	// to end, as far as its events have been read, and raised is that end's
+	// Event.Raised. mu guards them.
+	turnOver  chan struct{}
+	turnToEnd int
+	turnEnded int
+	raised    int
 }
 
 // reason is why bunki ends a process, or is zero when it doesn't.
@@ -831,15 +837,16 @@ func (m *manager) startProcess(ctx context.Context, s *session, l hostlib.Launch
 	}
 	m.after(stepProcess)
 
-	live := p.Live()
+	live, handed := p.Live(), make(chan struct{})
 	s.mu.Lock()
+	s.handed = handed
 	s.proc, s.confirm, s.ending, s.working = p, cancel, reason{}, true
-	s.turn, s.turnEnded, s.raised = 0, 0, 0
+	s.turnEnded, s.raised = 0, 0
 	s.warnings = append(s.warnings, l.Warnings...)
 	err = m.recordLocked(s, entry{Event: event, PID: live.PID, Began: live.Started, Program: live.Program})
 	s.mu.Unlock()
 	m.add(s)
-	m.follows.Go(func() { m.follow(s, p) })
+	go m.follow(s, p, handed)
 	return p, err
 }
 
@@ -914,8 +921,9 @@ func checkLaunch(id hostlib.DispatchID, l hostlib.Launch) error {
 	return nil
 }
 
-// follow reads a process's events until it has exited.
-func (m *manager) follow(s *session, p Process) {
+// follow reads a process's events until it has exited, and closes handed once
+// Unsent has the texts it didn't get.
+func (m *manager) follow(s *session, p Process, handed chan struct{}) {
 	why := ""
 	for e := range p.Events() {
 		switch e.Kind {
@@ -923,9 +931,7 @@ func (m *manager) follow(s *session, p Process) {
 			s.mu.Lock()
 			if s.proc == p { // a resume may have started another
 				s.working = e.Kind == TurnStarted
-				if e.Kind == TurnStarted {
-					s.turn = e.Turn
-				} else {
+				if e.Kind == TurnEnded {
 					s.turnEnded, s.raised = e.Turn, e.Raised
 					if e.Turn >= s.turnToEnd {
 						s.endTurn()
@@ -936,11 +942,12 @@ func (m *manager) follow(s *session, p Process) {
 		case Exited:
 			why = e.Why
 			// Before gone, which a log that can't be written holds up.
-			if len(e.Unsent) > 0 && m.Unsent != nil {
-				m.Unsent(s.history.dispatchID, e.Unsent)
+			if (len(e.Unsent) > 0 || e.Unsure != "") && m.Unsent != nil {
+				m.Unsent(s.history.dispatchID, e.Unsent, e.Unsure)
 			}
 		}
 	}
+	close(handed)
 	m.gone(s, p, cmp.Or(why, "the process exited"))
 }
 
@@ -1012,6 +1019,15 @@ func (m *manager) end(ctx context.Context, s *session, p Process, why reason, ho
 		s.mu.Unlock()
 		return fmt.Errorf("the session's process couldn't be ended: %w", err)
 	}
+	s.mu.Lock()
+	handed := s.handed
+	if s.proc != p { // it's gone, and handed may be another process's
+		handed = nil
+	}
+	s.mu.Unlock()
+	if handed != nil {
+		<-handed
+	}
 	m.gone(s, p, why.log)
 	return nil
 }
@@ -1042,14 +1058,15 @@ func (m *manager) sendInstead(id hostlib.SessionID, text string, always bool) (s
 		defer s.sending.Unlock()
 		turn := 0
 		if always {
-			turn = s.turnInFlight(p)
+			turn = p.Turn()
 		}
 		declined, turn, done := m.decline(s, p, turn)
 		if declined || turn > 0 {
-			raised, over := m.stopTurn(s, p, turn)
-			done(raised)
-			sent = Sent{Declined: declined, Behind: !over}
+			late := done(m.stopTurn(s, p, turn))
+			declined = declined || late
 		}
+		// Only a message starts a turn, and none goes while s.sending is held.
+		sent = Sent{Declined: declined, Behind: p.Turn() != 0}
 		err := p.Send(text)
 		if err != nil && declined {
 			return fmt.Errorf("%w: %w", ErrDeclinedNotSent, err)
@@ -1062,26 +1079,16 @@ func (m *manager) sendInstead(id hostlib.SessionID, text string, always bool) (s
 	return sent, nil
 }
 
-// turnInFlight is the number of p's turn in flight, or 0 when none is.
-func (s *session) turnInFlight(p Process) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.proc != p || s.turn <= s.turnEnded {
-		return 0
-	}
-	return s.turn
-}
-
 // decline is permreq.Hosted.Decline for p's requests. It declines nothing once p
 // has gone or is being ended, which refuses them with its own reason.
-func (m *manager) decline(s *session, p Process, turn int) (declined bool, last int, done func(raised int)) {
+func (m *manager) decline(s *session, p Process, turn int) (declined bool, last int, done func(raised int) (late bool)) {
 	s.answering.Lock()
 	defer s.answering.Unlock()
 	s.mu.Lock()
 	current := s.proc == p && s.ending == (reason{})
 	s.mu.Unlock()
 	if !current {
-		return false, 0, func(int) {}
+		return false, 0, func(int) bool { return false }
 	}
 	return m.Requests.Decline(string(s.history.dispatchID), turn)
 }
@@ -1090,20 +1097,19 @@ func (m *manager) decline(s *session, p Process, turn int) (declined bool, last 
 // p has, or turnWait has passed. An interrupt that fails leaves the turn to end on
 // its own, and stopTurn doesn't wait for that, unless the turn had ended already
 // and only the news of it is still to come. raised is how many requests p had
-// raised when its last turn ended, and over is whether the turn has. The caller
-// holds s.sending.
+// raised when its last turn ended. The caller holds s.sending.
 //
 // Turn 0 is none: the requests came from work that no message's turn was waiting
 // on, and there's nothing to stop.
-func (m *manager) stopTurn(s *session, p Process, turn int) (raised int, over bool) {
+func (m *manager) stopTurn(s *session, p Process, turn int) (raised int) {
 	s.mu.Lock()
 	if s.proc != p {
 		s.mu.Unlock()
-		return 0, true
+		return 0
 	}
 	if turn <= s.turnEnded {
 		defer s.mu.Unlock()
-		return s.raised, true
+		return s.raised
 	}
 	ended := make(chan struct{})
 	s.turnOver, s.turnToEnd = ended, turn // before the interrupt, whose turn can end before it returns
@@ -1122,15 +1128,16 @@ func (m *manager) stopTurn(s *session, p Process, turn int) (raised int, over bo
 		s.turnOver = nil
 	}
 	if s.proc != p {
-		return 0, true
+		return 0
 	}
-	return s.raised, turn <= s.turnEnded
+	return s.raised
 }
 
 func (m *manager) Interrupt(_ context.Context, id hostlib.SessionID) error {
 	return m.tell(id, "interrupt", func(s *session, p Process) error {
+		turn := p.Turn() // before the refusal, after which a turn can end and another start
 		m.refuse(s, p, permreq.WhyInterrupted, false)
-		return p.Interrupt(s.turnInFlight(p))
+		return p.Interrupt(turn)
 	})
 }
 
@@ -1497,11 +1504,7 @@ func (m *manager) Quit(ctx context.Context) error {
 	go func() {
 		<-first
 		<-acts
-		err := m.endAll()
-		if err == nil {
-			m.follows.Wait() // for the texts Unsent takes
-		}
-		last <- err
+		last <- m.endAll()
 	}()
 	select {
 	case err := <-last:
