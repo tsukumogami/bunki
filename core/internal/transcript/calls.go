@@ -27,8 +27,8 @@ type Call struct {
 	Input string
 	// At is when the call was made, and Done when its result came or the
 	// next prompt or unknown command ended its turn; Done is zero while
-	// neither has, and when either came past the window's end, which only
-	// CallsWithLater reads.
+	// neither has, and when either came past the window's end: only
+	// CallsWithLater sets it from there.
 	At, Done time.Time
 	// Unsure is set when the record doesn't say enough to tell the call
 	// from another of its tool.

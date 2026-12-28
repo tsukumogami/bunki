@@ -330,7 +330,7 @@ burst split by a permission request gives each part its own calls. All of it is 
 
 - A call's id is a hash of the harness's own, so it stays the same wherever a read
   starts. A call with none goes by its line's id.
-- `about` is all that's told of what a call was given. A command or an agent is
+- `about` and `files` are all that's told of what a call was given. A command or an agent is
   named by its own `description`, exactly as written; a command without one by its program's name, and
   as "a command" when its first word isn't a plain name, since `TOKEN=... npm test`
   would show the token. No other tool's `description` is read: it can be what the
@@ -340,14 +340,16 @@ burst split by a permission request gives each part its own calls. All of it is 
   clear. Any other is taken from where the session was only when it starts with a
   letter, a digit, `.`, `_` or `-` and has no colon, so `~/a`, `~name/a`, `$HOME/a`
   and `C:/a` give the last part alone, and so does every path with a backslash.
-  The cost is that a relative `(group)/a` in the folder shows only `a`. Space around
-  a path is dropped first. The words are cut at 200 characters and a
+  The cost is that a relative `(group)/a`, `@scope/a` or `[id]/a` in the folder
+  shows only `a`. Space around a path is dropped first. The words are cut at 200 characters and a
   file's name at 1,024. A command has no files at all, not a count of zero, because
   nobody knows.
 - Nothing is taken from what a result says but its size. How the call ended comes
   from the marks beside it.
 - None of it changes with time alone: no age and no growing size, since the store
-  would then send the entry again each second.
+  would then send the entry again each second. A late result or notice does change
+  a burst many turns back, though, and the store then sends every item from that
+  one on (`entry.tail`).
 
 | State | What the record says |
 |-------|----------------------|
@@ -398,7 +400,8 @@ and fixed mark only.
 Not known: how a refusal is marked in a session bunki itself runs, whether a person
 refused it on the card or the request's time ran out. No record of one was at hand.
 If the harness leaves no mark, the row reads `failed` beside bunki's own line, which
-says that the request was denied. `resultBlock.ending` is the one place to change,
+says that the person denied the request or that nobody answered it in time.
+`resultBlock.ending` is the one place to change,
 and never by the words of the result: those can say anything. An older harness, which
 marks no refusal, has the same `failed`.
 

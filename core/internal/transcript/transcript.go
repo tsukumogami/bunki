@@ -107,9 +107,11 @@ func (s Source) Conversation(ctx context.Context, t tasks.Task, w pagedata.Conve
 }
 
 // ConversationWithCalls is Conversation, and the calls its bursts count, in
-// the record's order, from the same read. Ahead of them come the calls made
-// before the window that may have had no result yet where it starts, with no
-// Burst (earlierCalls).
+// the record's order, from the same read. For a window that ends before
+// another, what became of the calls it leaves without a result comes from a
+// second read, past its end (settle). Ahead of them come the calls made before
+// the window that may have had no result yet where it starts, with no Burst
+// (earlierCalls).
 func (s Source) ConversationWithCalls(_ context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []Call) {
 	doc := pagedata.Conversation{
 		Schema: pagedata.ConversationSchema,
@@ -651,6 +653,8 @@ func (r *reader) line(raw []byte, at int64) bool {
 			r.turn = turn{prompt: lineID(l, at), events: true}
 		}
 	}
+	// Ahead of the return below: a notice can be an attachment, which classify
+	// leaves out.
 	if e, found := noticeOf(l); found {
 		e.give(r.calls)
 	}
