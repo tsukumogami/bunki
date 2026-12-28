@@ -54,7 +54,8 @@ const LOW = 128;
 export type NewestButton = "newest" | "waiting" | null;
 
 // Seen is what the column showed when last looked at. card is the first card
-// in view, and reached how far down its buttons go.
+// in view, less the line an answered question left, and reached how far down
+// its buttons go.
 interface Seen {
   scrollTop: number;
   scrollHeight: number;
@@ -66,10 +67,16 @@ interface Seen {
   cards: Element[];
 }
 
+// leftOver says a card is only the line an answered question left. It has nothing to
+// press, so the view doesn't keep it in its place: what comes under it shows.
+function leftOver(card: Element): boolean {
+  return card.className.includes("question-done");
+}
+
 // waits says a card waits for the person, rather than say what came of one or
 // keep words that never went out.
 function waits(card: Element): boolean {
-  return !card.className.includes("question-done") && !card.textContent.startsWith(NOT_OPEN);
+  return !leftOver(card) && !card.textContent.startsWith(NOT_OPEN);
 }
 
 // reach is how far down a card has to show for the person to answer it: its
@@ -95,7 +102,7 @@ function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | nul
   const shown = Array.from(cards?.querySelectorAll("section") ?? [])
     .map((el) => box(el, el))
     .filter((b) => b.bottom > b.top);
-  const card = shown.find((b) => b.bottom > top && b.top < bottom);
+  const card = shown.find((b) => b.bottom > top && b.top < bottom && !leftOver(b.key as Element));
   return {
     scrollTop: column.scrollTop,
     scrollHeight: column.scrollHeight,
@@ -193,7 +200,7 @@ export function useReadingPlace(
     const end = endOf(el);
     const first = Array.from(cards.current?.querySelectorAll("section") ?? []).find((card) => {
       const r = card.getBoundingClientRect();
-      return r.bottom > r.top;
+      return r.bottom > r.top && !leftOver(card);
     });
     el.scrollTop = first === undefined ? end : Math.min(end, startOf(el, first));
   }, [column, cards]);
@@ -237,7 +244,7 @@ export function useReadingPlace(
       now.card?.top !== was.card?.top ||
       now.reached !== was.reached
     ) {
-      const card = was.card;
+      const card = was.card !== undefined && leftOver(was.card.key as Element) ? undefined : was.card;
       const at = now.boxes.find((b) => b.key === card?.key);
       if (card === undefined || at === undefined) {
         goToEnd();

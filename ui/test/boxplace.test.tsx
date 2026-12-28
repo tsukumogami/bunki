@@ -662,6 +662,35 @@ test("a request that comes above a question whose buttons stay in view gets the 
   );
 });
 
+test("a notice that comes under the line an answered question left shows whole, and scrolled up it moves nothing", async (t) => {
+  for (const up of [0, 150]) {
+    await withPage(t, { items: items(12), question }, async (page) => {
+      page.answer = { applied: true };
+      const dismiss = page.all().find((e) => e.localName === "button" && e.textContent === "Dismiss");
+      assert.ok(dismiss, "the question can be dismissed");
+      await page.fire(dismiss, "click");
+      await settle();
+      await page.poll({ items: items(12) });
+      assert.ok(page.within(page.shown("question-done")), "the line it left shows");
+      if (up > 0) {
+        await page.scrollTo(page.column().scrollTop - up);
+      }
+      const read = page.top(page.item("m9"));
+      await page.poll({ items: items(12), notice: { kind: "question", attach: "claude attach abc" } });
+      assert.ok(page.shown("question-done"), "the line is still there");
+      if (up > 0) {
+        assert.equal(page.top(page.item("m9")), read);
+        assert.equal(page.newest()?.textContent, WAITING_ON_YOU);
+      } else {
+        assert.ok(page.within(page.shown("hand-off")), "the notice shows whole");
+        assert.equal(page.fromEnd(), 0);
+        assert.equal(page.newest(), undefined);
+      }
+    });
+    t.mock.timers.reset();
+  }
+});
+
 test("the browser scrolling a shortened conversation back to its end isn't the person going there", async (t) => {
   await withPage(t, { items: items(12) }, async (page) => {
     page.mark = "your_turn";
