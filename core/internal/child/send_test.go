@@ -197,20 +197,27 @@ func TestExitRightAfterAWaitingMessagesStart(t *testing.T) {
 func TestExitRightAfterASentMessage(t *testing.T) {
 	t.Parallel()
 	const long = 4 << 20 // more than a pipe holds
+	// The process can otherwise be gone before Send knows that its write is done.
+	const waits = `until [ -e "$0.answered" ]; do sleep 0.01; done` + "\n"
 	for _, tc := range []struct{ name, program, message, unsure string }{
-		{"nothing heard", "read -r line", "hello", "hello"},
-		{"it went to work", "read -r line\n" + `echo '{"type":"assistant"}'`, "hello", ""},
+		{"nothing heard", "read -r line\n" + waits, "hello", "hello"},
+		{"it went to work", "read -r line\n" + waits + `echo '{"type":"assistant"}'`, "hello", ""},
 		{"Send failed", "read -r line </dev/null", strings.Repeat("x", long), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			c, err := Start(testLaunch(t), sessionID(t), testOwn(t), nil, withProgram(shell(t, tc.program)))
+			program := shell(t, tc.program)
+			answered := filepath.Join(program.folder, "claude.answered")
+			c, err := Start(testLaunch(t), sessionID(t), testOwn(t), nil, withProgram(program))
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer func() { _ = c.EndNow(context.Background()) }()
 			if err := c.Send(tc.message); (err != nil) != (len(tc.message) == long) {
 				t.Fatalf("the send gave %v", err)
+			}
+			if err := os.WriteFile(answered, nil, 0o600); err != nil {
+				t.Fatal(err)
 			}
 			if ev := wait(t, c, Exited); ev.Unsure != tc.unsure || len(ev.Unsent) != 0 {
 				t.Errorf("unsure of %.20q, with %d unsent; want %q and none", ev.Unsure, len(ev.Unsent), tc.unsure)
