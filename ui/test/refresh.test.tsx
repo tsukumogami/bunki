@@ -9,6 +9,7 @@ import { App, LOST_AFTER_TIMEOUTS, POLL_MS } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { toolsLabel } from "../src/Conversation";
 import type { Conversation as ConversationDoc, Item, TaskEntry, TaskList as TaskListDoc } from "../src/types";
+import { columnOf, HEIGHTS, layOut } from "./column";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -623,34 +624,34 @@ test("a refresh keeps the reading position and the rows already shown", async (t
     await page.select("alpha");
     // The tool-call line is one of the rows kept, so it's shown.
     await page.click(page.button(toolsLabel(false)));
-    const region = page.region();
+    const region = columnOf(page.region());
     region.scrollTop = 240;
     const first = page.rows();
     assert.equal(first.length, 3);
 
     // Without new items.
     await page.tick(POLL_MS);
-    assert.strictEqual(page.region(), region);
+    assert.strictEqual(columnOf(page.region()), region);
     assert.equal(region.scrollTop, 240);
     const same = page.rows();
     assert.equal(same.length, 3);
     first.forEach((row, i) => assert.strictEqual(same[i], row, `row ${i} is the same node`));
 
     // A closing message arrives where "No closing message yet." stood, at
-    // the top as the latest item: that one row is replaced in place.
+    // the end as the latest item: that one row is replaced in place.
     const c1 = closing("a3", "Alpha is done.");
     core.conversations.set("t-a", [p1, b1, c1]);
     await page.tick(POLL_MS);
     assert.equal(region.scrollTop, 240);
     const closed = page.rows();
     assert.equal(closed.length, 3);
-    assert.notStrictEqual(closed[0], first[0]);
+    assert.strictEqual(closed[0], first[0]);
     assert.strictEqual(closed[1], first[1]);
-    assert.strictEqual(closed[2], first[2]);
-    assert.ok(closed[0]?.hasClass("closing"), closed[0]?.className);
-    assert.ok(closed[0]?.textContent.includes("Alpha is done."));
+    assert.notStrictEqual(closed[2], first[2]);
+    assert.ok(closed[2]?.hasClass("closing"), closed[2]?.className);
+    assert.ok(closed[2]?.textContent.includes("Alpha is done."));
 
-    // New items come above the old ones, on the timer and on the control.
+    // New items come under the old ones, on the timer and on the control.
     core.conversations.set("t-a", [p1, b1, c1, prompt("a4", "Alpha's second prompt."), burst("a5", 2, ["Grep"])]);
     await page.tick(POLL_MS);
     core.conversations.set("t-a", [
@@ -665,23 +666,23 @@ test("a refresh keeps the reading position and the rows already shown", async (t
     assert.equal(region.scrollTop, 240);
     const grown = page.rows();
     assert.equal(grown.length, 6);
-    closed.forEach((row, i) => assert.strictEqual(grown[3 + i], row, `row ${3 + i} is the same node`));
-    const added = ["No closing message yet.", "2 tool calls: Grep", "Alpha's second prompt."];
+    closed.forEach((row, i) => assert.strictEqual(grown[i], row, `row ${i} is the same node`));
+    const added = ["Alpha's second prompt.", "2 tool calls: Grep", "No closing message yet."];
     added.forEach((text, i) => {
-      const row = grown[i];
-      assert.ok(row?.textContent.includes(text), `row ${i} holds ${text}: ${row?.textContent}`);
+      const row = grown[3 + i];
+      assert.ok(row?.textContent.includes(text), `row ${3 + i} holds ${text}: ${row?.textContent}`);
     });
   });
 });
 
-test("switching tasks starts the new conversation from the top and drops the old task's late answers", async (t) => {
+test("switching tasks starts the new conversation in a column of its own and drops the old task's late answers", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("t-a", "alpha"), task("t-b", "beta")];
   core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true)]);
   core.conversations.set("t-b", [prompt("b1", "Beta's first prompt.", true)]);
   await withPage(t, core, async (page) => {
     await page.select("alpha");
-    const region = page.region();
+    const region = columnOf(page.region());
     region.scrollTop = 300;
 
     // A refresh's answer for alpha is still in flight when beta is selected.
@@ -689,7 +690,8 @@ test("switching tasks starts the new conversation from the top and drops the old
     await page.tick(POLL_MS);
     core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true), prompt("a2", "Alpha's late answer.")]);
     await page.select("beta");
-    assert.equal(region.scrollTop, 0, "the new conversation starts from the top");
+    assert.notStrictEqual(columnOf(page.region()), region, "the new conversation doesn't take alpha's scroll over");
+    assert.equal(columnOf(page.region()).scrollTop, 0);
     assert.ok(page.text().includes("Beta's first prompt."), page.text());
     assert.ok(!page.text().includes("Alpha's"), page.text());
 
@@ -766,7 +768,7 @@ function above(page: Page, a: string, b: string): boolean {
   return i < j;
 }
 
-test("a conversation reads newest first: the message box on top, the latest item next, and new items arrive at the top", async (t) => {
+test("a conversation reads oldest first: the latest item last, the message box under it, and new items arrive at the end", async (t) => {
   const core = seeded();
   const p1 = prompt("a1", "Alpha's first prompt.", true);
   const c1 = closing("a2", "Alpha is done.");
@@ -776,174 +778,140 @@ test("a conversation reads newest first: the message box on top, the latest item
     core,
     async (page) => {
       await page.select("alpha");
-      assert.ok(above(page, "message-box", "items"), "the message box is above the items");
+      assert.ok(above(page, "items", "message-box"), "the message box is under the items");
       const first = page.rows();
       assert.deepEqual(
         first.map((r) => r.getAttribute("data-item")),
-        ["a2", "a1"],
+        ["a1", "a2"],
       );
 
-      // At the top of the view the person reads the newest items: a new one
-      // shows at the top and the view stays there.
-      const region = page.region();
-      assert.equal(region.scrollTop, 0);
       core.conversations.set("t-a", [p1, c1, prompt("a3", "Alpha's second prompt.")]);
       await page.tick(POLL_MS);
       const grown = page.rows();
       assert.deepEqual(
         grown.map((r) => r.getAttribute("data-item")),
-        ["a3", "a2", "a1"],
+        ["a1", "a2", "a3"],
       );
-      assert.strictEqual(grown[1], first[0], "the rows already shown are kept");
-      assert.strictEqual(grown[2], first[1]);
-      assert.equal(region.scrollTop, 0);
+      assert.strictEqual(grown[0], first[0], "the rows already shown are kept");
+      assert.strictEqual(grown[1], first[1]);
     },
   );
 });
 
-// laidOut gives every element a box, as a browser lays the page out: the
-// main region's top is the view's top edge, and each conversation item is
-// 100 pixels tall, its list starting 200 pixels into the region, scrolled
-// by the region's scrollTop. It answers a function that takes the boxes
-// away again.
-function laidOut(): () => void {
-  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: () => { top: number; bottom: number } };
-  proto.getBoundingClientRect = function (this: FakeElement) {
-    if (this.hasClass("main")) {
-      return { top: 0, bottom: 900 };
-    }
-    let region: FakeElement | null = null;
-    for (let n = this.parentNode; n !== null; n = n.parentNode) {
-      if (n instanceof FakeElement && n.hasClass("main")) {
-        region = n;
-        break;
-      }
-    }
-    const index = (this.parentNode?.childNodes ?? []).filter((c) => c instanceof FakeElement).indexOf(this);
-    const top = 200 + 100 * index - (region?.scrollTop ?? 0);
-    return { top, bottom: top + 100 };
-  };
-  return () => {
-    delete proto.getBoundingClientRect;
-  };
+// Heights here: an item is 100 pixels tall and the column 200, so three items
+// fill more than it.
+const LOW = { view: 400 };
+
+async function scrolled(region: FakeElement, top: number): Promise<void> {
+  region.scrollTop = top;
+  await act(async () => {
+    region.dispatchEvent(new FakeEvent("scroll"));
+  });
 }
 
-test("scrolled down into older items, the view stays put as new items arrive above", async (t) => {
+test("scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end", async (t) => {
   const core = seeded();
-  const items = [prompt("a1", "Alpha's first prompt.", true), closing("a2", "Alpha is done."), prompt("a3", "Alpha's second prompt.")];
+  const items = [prompt("a1", "Alpha's first prompt.", true), burst("a2", 1, ["Read"]), closing("a3", "Alpha is done."), prompt("a4", "Alpha's second prompt."), closing("a5", "Second done.")];
   core.conversations.set("t-a", items);
-  t.after(laidOut());
-  await withPage(
-    t,
-    core,
-    async (page) => {
-      await page.select("alpha");
-      const region = page.region();
-      // The person scrolls 240 pixels down: the second row shown, "Alpha is
-      // done.", is the first that reaches below the top, 40 pixels under it.
-      region.scrollTop = 240;
-      await act(async () => {
-        region.dispatchEvent(new FakeEvent("scroll"));
-      });
+  const layout = layOut(HEIGHTS, LOW);
+  t.after(layout.remove);
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    const region = columnOf(page.region());
+    const last = () => layout.rect(page.rows().at(-1) as FakeElement).bottom - layout.rect(region).bottom;
+    assert.equal(region.scrollTop, 200, "it opens at the end");
+    assert.equal(last(), 0);
+    // The person scrolls up: the second row shown, "Alpha is done.", is the
+    // first in view, 40 pixels of it above the upper edge.
+    await scrolled(region, 140);
 
-      // Without new items nothing moves.
-      await page.tick(POLL_MS);
-      assert.equal(region.scrollTop, 240);
+    // Without new items nothing moves.
+    await page.tick(POLL_MS);
+    assert.equal(region.scrollTop, 140);
 
-      // Two new items arrive above: the region scrolls by their 200 pixels,
-      // so "Alpha is done." stays where the person was reading it.
-      core.conversations.set("t-a", [...items, closing("a4", "Second done."), prompt("a5", "Third prompt.")]);
-      await page.tick(POLL_MS);
-      assert.deepEqual(
-        page.rows().map((r) => r.getAttribute("data-item")),
-        ["a5", "a4", "a3", "a2", "a1"],
-      );
-      assert.equal(region.scrollTop, 440);
+    // Two new items arrive below: nothing moves.
+    const more = [...items, prompt("a6", "Third prompt."), burst("a7", 1, ["Read"]), closing("a8", "Third done.")];
+    core.conversations.set("t-a", more);
+    await page.tick(POLL_MS);
+    assert.deepEqual(
+      page.rows().map((r) => r.getAttribute("data-item")),
+      ["a1", "a3", "a4", "a5", "a6", "a8"],
+    );
+    assert.equal(region.scrollTop, 140);
 
-      // Showing the tool calls adds a line above it too.
-      core.conversations.set("t-a", [...items, closing("a4", "Second done."), prompt("a5", "Third prompt."), burst("a6", 1, ["Read"])]);
-      await page.tick(POLL_MS);
-      assert.equal(region.scrollTop, 440, "a hidden tool-call line takes no room");
-      await page.click(page.button(toolsLabel(false)));
-      assert.equal(region.scrollTop, 540);
+    // Showing the tool calls adds a line above it, and the region scrolls by
+    // that line, so "Alpha is done." stays where the person was reading it.
+    await page.click(page.button(toolsLabel(false)));
+    assert.equal(region.scrollTop, 240);
 
-      // A scroll whose event hasn't come yet, as a scrollIntoView's before
-      // the next frame, stands: a commit landing in between still undoes
-      // only what it moved the anchor by. The person is now 100 pixels
-      // further down, and hiding the tool calls takes their line away
-      // above: the view moves up by that line and no more.
-      region.scrollTop = 640;
-      await page.click(page.button(toolsLabel(true)));
-      assert.equal(region.scrollTop, 540, "a commit between a scroll and its event keeps the reading position");
+    // A scroll whose event hasn't come yet, as a scrollIntoView's before the
+    // next frame, stands: a commit landing in between still undoes only what
+    // it moved the anchor by. The person is now 100 pixels further down, and
+    // hiding the tool calls takes their line away above: the view moves up by
+    // that line and no more.
+    region.scrollTop = 340;
+    await page.click(page.button(toolsLabel(true)));
+    assert.equal(region.scrollTop, 240, "a commit between a scroll and its event keeps the reading position");
 
-      // Back at the top, new items show there and the view stays at the top.
-      region.scrollTop = 0;
-      await act(async () => {
-        region.dispatchEvent(new FakeEvent("scroll"));
-      });
-      core.conversations.set("t-a", [
-        ...items,
-        closing("a4", "Second done."),
-        prompt("a5", "Third prompt."),
-        burst("a6", 1, ["Read"]),
-        closing("a7", "Third done."),
-      ]);
-      await page.tick(POLL_MS);
-      assert.equal(page.rows()[0]?.getAttribute("data-item"), "a7");
-      assert.equal(region.scrollTop, 0);
-    },
-  );
+    // Back at the end, new items show there and the view goes with them.
+    await scrolled(region, 400);
+    core.conversations.set("t-a", [...more, prompt("a9", "Fourth prompt.")]);
+    await page.tick(POLL_MS);
+    assert.equal(page.rows().at(-1)?.getAttribute("data-item"), "a9");
+    assert.equal(region.scrollTop, 500);
+    assert.equal(last(), 0);
+  });
 });
 
 test("a burst split at a permission line keeps the reading position, and shows nothing twice", async (t) => {
   const core = seeded();
-  const before = [prompt("a1", "Alpha's first prompt.", true), burst("a2", 3, ["Bash"]), prompt("a3", "Alpha's second prompt.")];
+  const before = [burst("a2", 3, ["Bash"]), prompt("a3", "Alpha's second prompt."), closing("a4", "Done."), prompt("a5", "Third prompt.")];
   const line: Item = { id: "request-1", kind: "permission", time: "2026-11-30T10:00:02.5Z", tool: "Bash", text: "make two", outcome: "allowed" };
   core.conversations.set("t-a", before);
-  t.after(laidOut());
+  t.after(layOut(HEIGHTS, LOW).remove);
   await withPage(t, core, async (page) => {
     await page.select("alpha");
     await page.click(page.button(toolsLabel(false)));
-    const region = page.region();
-    // The burst is the first row that reaches below the top.
-    region.scrollTop = 340;
-    await act(async () => {
-      region.dispatchEvent(new FakeEvent("scroll"));
-    });
+    const region = columnOf(page.region());
+    // The prompt after the burst is the first row in view.
+    await scrolled(region, 140);
 
     // bunki-core now gives the burst as two, with the line between.
-    core.conversations.set("t-a", [before[0] as Item, burst("a2", 2, ["Bash"]), line, burst("a2-3", 1, ["Bash"]), before[2] as Item]);
+    core.conversations.set("t-a", [burst("a2", 2, ["Bash"]), line, burst("a2-3", 1, ["Bash"]), ...before.slice(1)]);
     await page.tick(POLL_MS);
     assert.deepEqual(
       page.rows().map((r) => r.getAttribute("data-item")),
-      ["a3", "a2-3", "request-1", "a2", "a1"],
+      ["a2", "request-1", "a2-3", "a3", "a4", "a5"],
     );
-    assert.equal(region.scrollTop, 540, "the first part stays where the burst was");
+    assert.equal(region.scrollTop, 340, "the prompt stays where it was");
+
+    // With the burst itself the first in view, its first part stays there.
+    core.conversations.set("t-a", before);
+    await page.tick(POLL_MS);
+    assert.equal(region.scrollTop, 140);
+    await scrolled(region, 40);
+    core.conversations.set("t-a", [burst("a2", 2, ["Bash"]), line, burst("a2-3", 1, ["Bash"]), ...before.slice(1)]);
+    await page.tick(POLL_MS);
+    assert.equal(region.scrollTop, 40, "the first part stays where the burst was");
   });
 });
 
-test("switching sessions starts the conversation from the top, and the next refresh leaves it there", async (t) => {
+test("switching sessions starts the conversation at its end, and the next refresh keeps it there", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("t-a", "alpha"), task("t-b", "beta")];
   const items = [prompt("a1", "Alpha's first prompt.", true), closing("a2", "Alpha is done."), prompt("a3", "Alpha's second prompt.")];
   core.conversations.set("t-a", items);
   const beta = [prompt("b1", "Beta's first prompt.", true), closing("b2", "Beta is done."), prompt("b3", "Beta's second prompt.")];
   core.conversations.set("t-b", beta);
-  t.after(laidOut());
+  t.after(layOut(HEIGHTS, LOW).remove);
   await withPage(t, core, async (page) => {
     await page.select("alpha");
-    const region = page.region();
-    region.scrollTop = 240;
-    await act(async () => {
-      region.dispatchEvent(new FakeEvent("scroll"));
-    });
-    // The browser's scroll event for the page's own reset comes later, if
-    // at all before the next refresh; the fake DOM sends none.
+    await scrolled(columnOf(page.region()), 40);
     await page.select("beta");
-    assert.equal(region.scrollTop, 0, "the newest items show");
+    assert.equal(columnOf(page.region()).scrollTop, 100, "the newest items show");
     core.conversations.set("t-b", [...beta, closing("b4", "Second done.")]);
     await page.tick(POLL_MS);
-    assert.equal(page.rows()[0]?.getAttribute("data-item"), "b4");
-    assert.equal(region.scrollTop, 0, "the refresh doesn't move it back to where alpha was read");
+    assert.equal(page.rows().at(-1)?.getAttribute("data-item"), "b4");
+    assert.equal(columnOf(page.region()).scrollTop, 200, "the refresh doesn't take it to where alpha was read");
   });
 });

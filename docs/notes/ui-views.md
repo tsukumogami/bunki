@@ -350,33 +350,59 @@ calls hidden: one control above the items, and Ctrl+O on Linux and macOS
 alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
 lines of tool calls, never the permission card, the question card or the
 hand-off notice, and a conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
-A conversation reads newest first, with no setting and no other order: the
-message box, then the permission card, question card or hand-off notice, then
-the tool-call control under the header, with the items latest first below them and
-Earlier messages under the items. The page keeps the reading position itself
-(`useScrollAnchor` in `ui/src/conversationOrder.ts`, with `overflow-anchor:
-none` on the conversation): at the top of the main region new items show
-under the controls and the view stays at the top, and scrolled down into
-older items, the first item reaching below the region's top stays where it
-was as items arrive above it. When a card or a notice arrives, changes or
-leaves while the message box is in view, the box stays where it was instead,
-since only one of the two can; at the very top nothing can make up for the
-line the header gains when a session stops, so the box moves by it. An Earlier messages load
-puts the older window under the items, below that item, so it moves nothing.
-A newly shown view starts from the top, and a move the page didn't make on a
-refresh (the window resized, or the page's own reset to the top) is taken as
-it is, never undone by the next refresh. `ui/test/order.test.tsx`,
-`ui/test/refresh.test.tsx` and the reading-position cases in
-`ui/test/earlier.test.tsx` cover it.
+A conversation reads oldest first, as a chat does, with no setting and no other
+order. The header, its notices and the tool-call control stay at the top and the
+message box at the bottom. Between them a column scrolls by itself
+(`.conversation-column`, a Tab stop named by the session's name, so the keys that
+scroll reach it): Earlier
+messages, the items with the latest last, an empty place for messages the page
+draws itself (`.conversation-own`), then the permission card, the question card
+or the hand-off notice. The main region doesn't scroll while a conversation
+shows. A conversation shorter than the column stands at its lower end, over the
+box.
+The page decides itself what the column shows (`useReadingPlace` in
+`ui/src/conversationOrder.ts`, with `overflow-anchor: none` on the column), after
+every commit and whenever the column or what it holds changes size. A
+conversation opens at its end and follows it: new items show there. A scroll up,
+however short, stops that, and the first item in view then stays where it is, whatever arrives,
+loads or goes above or below it. A scroll back to the end starts it again, and so
+do a message that leaves the box and the button that shows over the column's lower
+edge while the end is out of view. That button says "Newest messages", or
+"Waiting on you" while a card out of view waits for an answer, and then goes to
+the start of a card the person hasn't seen yet. It says that at the end too, when a
+request came above a question whose buttons kept their place. In a column too low for both, it
+doesn't show once a waiting card stands in the upper half, whose words it would
+cover. A column the browser itself scrolled back, since what it holds got shorter,
+counts as neither.
+While the view follows the end, a card in it keeps its buttons where they are on
+the screen as items arrive above it or its own text grows. One whose buttons
+aren't in view keeps its start instead, and one taller than the column shows from
+its start.
+In the message box everything that comes and goes stands over the field: the line
+that says to answer above, the held message, the warnings, what came of the last
+send and the choice of how to send. So the box grows upward, and the field and
+Send keep their places. On a low window that part gets less room and scrolls,
+showing its end, where the choice is; while the choice shows there, the field's
+"Message" caption gives it its line and stays for screen readers only. Tab goes
+from the choice to the field to Send, whose description names the chosen way.
+A switched session opens at its end. `ui/test/order.test.tsx`,
+`ui/test/refresh.test.tsx`, `ui/test/boxplace.test.tsx` and the reading-position
+cases in `ui/test/earlier.test.tsx` cover it, over the made-up layout in
+`ui/test/column.ts`.
 A permission card or a question never takes a click or a key press meant for
 what was there before (`CardPlace` in `ui/src/cardPlace.tsx`, around a
 permission card in the conversation and the home view alike, and around each
 question card, whose choices, answer field and buttons its `controls` name).
 When the card appears, or anything but a scroll moves it, so that Allow once or
 Deny, or one of a question's controls, would sit under the resting pointer, it
-leaves room above the card before the page is drawn. The room stays, though a
-later move that brings a button to the pointer takes it away if the buttons would
-be clear without it. The room above a question also goes once the question is
+leaves room above the card before the page is drawn. In a conversation the card
+stands at the end of a column that shows its end. When the buttons have no place
+left below the pointer there, the room goes under the card instead (`card-room-below`)
+and the column scrolls by as much, which lifts them over the pointer. It does so
+only while the view follows the end: scrolled up, the room goes above, as elsewhere,
+and the line being read stays. The room
+stays, though a later move that brings a button to the pointer takes it away if
+the buttons would be clear without it. The room above a question also goes once the question is
 answered and gone. For 700
 milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't the wheel's
 moves the card, it drops every click on the card, one a key makes included,
@@ -569,7 +595,7 @@ session's draft; the other finds nothing and shows nothing.
 
 A question of the session that bunki-core holds
 ([how](core-permission-requests.md)) shows as `ui/src/QuestionCard.tsx`, in the
-conversation only, below the message box and any permission card, with the
+conversation only, after the items and any permission card, with the
 session's words in one shaded block per question and bunki's outside them. Words
 typed for a question that goes away before they're sent, and the sentence that
 says a reply failed, stay there until the person closes them or leaves the
@@ -584,7 +610,7 @@ bunki can't tell yet. Once the conversation has the question's line, whose id is
 sent and why, with the typed words back. A reply dropped that late brings its card back
 even under a newer question.
 While a question the page can answer shows, the message box says to answer it in
-the card below, as it does for a permission card, and while the session is
+the card above, as it does for a permission card, and while the session is
 Waiting also that "Decline and send" turns it down. A session bunki runs itself has no terminal, so what the card says
 of a question the page can answer promises none.
 `ui/test/question.test.tsx` and `ui/test/questionnotknown.test.tsx` cover the card.

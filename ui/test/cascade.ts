@@ -71,6 +71,8 @@ interface Compound {
   attrs: [string, string | null][];
   pseudos: string[];
   not: Compound[];
+  // has is what the element has to hold: as a child, or at any depth.
+  has: { compound: Compound; child: boolean }[];
 }
 
 interface Selector {
@@ -81,15 +83,17 @@ interface Selector {
 const PSEUDO = new Set([":root", ":enabled", ":disabled", ":hover", ":active", ":focus", ":focus-visible", ":first-child", ":last-child", ":empty"]);
 
 function readCompound(text: string): { compound: Compound; weight: number } {
-  const c: Compound = { tag: null, classes: [], attrs: [], pseudos: [], not: [] };
+  const c: Compound = { tag: null, classes: [], attrs: [], pseudos: [], not: [], has: [] };
   let weight = 0;
   let rest = text;
   while (rest !== "") {
     const m =
       /^([a-z][a-z0-9]*)/.exec(rest) ??
+      /^\*/.exec(rest) ??
       /^\.([\w-]+)/.exec(rest) ??
       /^\[([\w-]+)(?:="([^"]*)")?\]/.exec(rest) ??
       /^:not\(([^()]+)\)/.exec(rest) ??
+      /^:has\(\s*(>?)\s*([^\s()>]+)\s*\)/.exec(rest) ??
       /^:[a-z-]+/.exec(rest);
     if (m === null) {
       throw new Error(`the selector part "${text}" is outside what this reads`);
@@ -105,13 +109,17 @@ function readCompound(text: string): { compound: Compound; weight: number } {
       const inner = readCompound(m[1] ?? "");
       c.not.push(inner.compound);
       weight += inner.weight;
+    } else if (found.startsWith(":has(")) {
+      const inner = readCompound(m[2] ?? "");
+      c.has.push({ compound: inner.compound, child: m[1] === ">" });
+      weight += inner.weight;
     } else if (found.startsWith(":")) {
       if (!PSEUDO.has(found)) {
         throw new Error(`the selector part "${text}" is outside what this reads`);
       }
       c.pseudos.push(found);
       weight += 100;
-    } else {
+    } else if (found !== "*") {
       c.tag = found;
       weight += 1;
     }
@@ -128,7 +136,8 @@ function readSelector(text: string): Selector | null {
   const parts: Selector["parts"] = [];
   let weight = 0;
   let child = false;
-  for (const token of text.replace(/\s*>\s*/g, " > ").trim().split(/\s+/)) {
+  // What's in brackets stays with its part, a ">" of :has() included.
+  for (const token of text.match(/(?:\([^()]*\)|[^\s>()])+|>|[()]/g) ?? []) {
     if (token === ">") {
       child = true;
       continue;
@@ -186,7 +195,8 @@ function fits(e: El, c: Compound, state: State | null): boolean {
     c.classes.every((n) => e.classes.has(n)) &&
     c.attrs.every(([n, v]) => (v === null ? e.attrs.has(n) : e.attrs.get(n) === v)) &&
     c.pseudos.every(pseudo) &&
-    !c.not.some((n) => fits(e, n, state))
+    !c.not.some((n) => fits(e, n, state)) &&
+    c.has.every((h) => (h.child ? e.children : all(e)).some((inside) => fits(inside, h.compound, state)))
   );
 }
 
@@ -233,15 +243,20 @@ const SAME: Record<string, RegExp> = {
   border: /^border-(?!radius|collapse)/,
 };
 
+// SIZES are the properties that say how big an element is and where it stands.
+const SIZES = /^(gap|padding(-\w+)?|margin(-\w+)?|(min-|max-)?(width|height)|position|overflow|clip-path)$/;
+
 export function readSheet(css: string, file: string): Sheet {
   const rules = (readStylesheet(css, file) as CssNode[]).flatMap((node, order) => {
     if (node.type !== "rule") {
       return [];
     }
-    // Nothing here asks about motion. Any other condition could change what
+    // Nothing here asks about motion, or how big anything is in a low window. Any
+    // other condition, and any other property in a low window, could change what
     // an element looks like, so it's added here before the page uses it.
     if (node.media !== null) {
-      if (node.media !== "(prefers-reduced-motion: reduce)") {
+      const sizes = node.media === "(max-height: 30rem)" && node.declarations.every((d) => SIZES.test(d.property));
+      if (!sizes && node.media !== "(prefers-reduced-motion: reduce)") {
         throw new Error(`${file}: @media ${node.media} is outside what this reads`);
       }
       return [];

@@ -324,28 +324,31 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     </label>
   );
   // Everything that comes and goes stands over the field, so the field and Send
-  // keep their places as it does.
+  // keep their places as it does. What a card brings comes first, so Withdraw
+  // keeps its own as one arrives.
   return (
     <form className="message-box" onSubmit={(e) => void send(e)}>
       <div className="message-notes">
-        {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw(held.id)} />}
-        {warnings.map((w, i) => (
-          <NoticeView key={i} notice={w} shown={isBlocked ? blocked : null} />
-        ))}
-        {unseen.map((m) => (
-          <NoticeView key={m.id} notice={{ kind: "sent", text: m.text, declined: [] }} />
-        ))}
-        {notice !== null && <NoticeView notice={notice} shown={isBlocked ? blocked : null} />}
-        {waits !== undefined && !isBlocked && (
-          <p className="answer-above">{waits === "question" && mark === "waiting" ? `${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}` : ANSWER_ABOVE}</p>
-        )}
-        {choosing && (
-          <fieldset className={mark === "waiting" ? "send-mode waiting" : "send-mode"} disabled={lost}>
-            <legend>{mark === "waiting" ? WAITING_WARNING : "The session is working"}</legend>
-            {option("hold", "Send when the turn ends")}
-            {option("interrupt", mark === "waiting" ? "Decline and send" : "Interrupt and send")}
-          </fieldset>
-        )}
+        <div>
+          {waits !== undefined && !isBlocked && (
+            <p className="answer-above">{waits === "question" && mark === "waiting" ? `${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}` : ANSWER_ABOVE}</p>
+          )}
+          {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw(held.id)} />}
+          {warnings.map((w, i) => (
+            <NoticeView key={i} notice={w} shown={isBlocked ? blocked : null} />
+          ))}
+          {unseen.map((m) => (
+            <NoticeView key={m.id} notice={{ kind: "sent", text: m.text, declined: [] }} />
+          ))}
+          {notice !== null && <NoticeView notice={notice} shown={isBlocked ? blocked : null} />}
+          {choosing && (
+            <fieldset className={mark === "waiting" ? "send-mode waiting" : "send-mode"} disabled={lost}>
+              <legend>{mark === "waiting" ? WAITING_WARNING : "The session is working"}</legend>
+              {option("hold", "Send when the turn ends")}
+              {option("interrupt", mark === "waiting" ? "Decline and send" : "Interrupt and send")}
+            </fieldset>
+          )}
+        </div>
       </div>
       <label className="label" htmlFor="message-text">
         Message
@@ -376,7 +379,8 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   );
 }
 
-// HeldView shows a held message waiting or being sent, over the field. Its text is a text child, which React escapes.
+// HeldView shows a held message waiting or being sent, over the field. Its
+// text is a text child, which React escapes.
 export function HeldView({
   held,
   withdrawing,

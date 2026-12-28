@@ -229,7 +229,7 @@ to remove a session, Escape cancels that and Tab keeps to its two answers.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" e984bdeabc7f
-- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area" f5dd756e2d83
+- test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area" d4387f382c36
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" db4c35f9dca7
 - test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
 
@@ -525,14 +525,14 @@ couldn't tell the workflow.
 ### read-a-conversation
 
 Open a session and read what it was asked and what it wrote back, with the time of each, latest
-first. When a permission request the window shows is allowed, denied, declined, or ended in the
-session, a line there says which (none for one that goes back to the terminal after 45 minutes),
-for the newest 200 of that session, until bunki is quit or 256 other sessions have had such lines
-since.
+last. It opens at the latest. When a permission request the window shows is allowed, denied,
+declined, or ended in the session, a line there says which (none for one that goes back to the
+terminal after 45 minutes), for the newest 200 of that session, until bunki is quit or 256 other
+sessions have had such lines since.
 
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
-- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, newest first" b96e576c1a5f
-- test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" f8294fe077e8
+- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 60693e5df0ef
+- test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" 25bcadfa584c
 - test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" 8215d26bb724
 - test: `core/internal/permreq/permreq_test.go` "TestLines" e0c96575350f
 - test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" b62c5c93ed52
@@ -547,9 +547,20 @@ However long a conversation is, go back through it to the first message, with no
 shown twice. When earlier messages can't be read, the window says so and they can be asked for
 again.
 
-- test: `ui/test/earlier.test.tsx` "a long conversation opens on its latest window, and Earlier messages walks back to its start with no gap or repeat" 2ba75881ddc5
-- test: `desktop/test/installed.test.mjs` "a 500-item conversation scrolls from its first item to its last with every item drawn" 9dd3e1e15163
+- test: `ui/test/earlier.test.tsx` "a long conversation opens on its latest window, and Earlier messages walks back to its start with no gap or repeat" 6876c8863dbb
+- test: `desktop/test/installed.test.mjs` "a 500-item conversation scrolls from its first item to its last with every item drawn" b69a83fe4fdd
 - test: `ui/test/earlier.test.tsx` "Earlier messages says it's loading while the read runs, and says so when the read fails" 9f2a384cb08f
+
+### go-to-the-newest-messages
+
+Read further up in a conversation without being moved as new messages arrive, and go back to the
+newest with one button. It says so when something there waits for an answer, and goes to that.
+At the end the conversation goes on with what arrives, and sending a message goes there too.
+
+- test: `ui/test/boxplace.test.tsx` "the button over the column's end shows once the end is out of view, names what waits, and goes to it" 5d65df63c3d5
+- test: `ui/test/boxplace.test.tsx` "a message sent while scrolled up takes the view to the end at the press, where it shows; its refusal leaves the view" c0a527380f5d
+- test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8421b0f9b1bf
+- test: `desktop/test/installed.test.mjs` "a conversation opens on its last message over the box, which stays put, and scrolled up nothing that arrives moves the line being read" 3fdee4c5e41e
 
 ### read-formatted-messages
 
@@ -557,7 +568,7 @@ Read what the agent wrote with its headings, lists, tables, code and emphasis dr
 a person wrote stays as they typed it.
 
 - test: `ui/test/markdown.test.tsx` "the closing message renders as Markdown and a person's prompt stays plain" 76f36eab73be
-- test: `ui/test/markdown.test.tsx` "a message the agent writes mid-turn renders as Markdown, as the closing message does" 748432241b4f
+- test: `ui/test/markdown.test.tsx` "a message the agent writes mid-turn renders as Markdown, as the closing message does" d215033f5deb
 - test: `ui/test/markdown.test.tsx` "strong, emphasis and strikethrough render as those elements" 19eff3de6e97
 - test: `ui/test/markdown.test.tsx` "a fenced code block keeps its lines as written" d086f54452f0
 - test: `ui/test/markdown.test.tsx` "lists render as lists, nested and ordered" 0b60730b6d3a
@@ -569,8 +580,8 @@ a person wrote stays as they typed it.
 See which tools a session used and where in the conversation, or hide them again, from the window
 or with Ctrl+O. A conversation opens with them hidden.
 
-- test: `ui/test/tools.test.tsx` "tool calls open hidden and Ctrl+O shows and hides them, with ${what} in view throughout" c57478840b05
-- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, newest first" b96e576c1a5f
+- test: `ui/test/tools.test.tsx` "tool calls open hidden and Ctrl+O shows and hides them, with ${what} in view throughout" db671af1918c
+- test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, oldest first" 60693e5df0ef
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
 - test: `ui/test/handedon.test.tsx` "tool calls shown in one session's conversation are hidden in the next one opened" 7ecec1506709
 
@@ -582,7 +593,7 @@ the time it entered each, or fold those steps away. When the step can't be read,
 - test: `ui/test/steps.test.tsx` "a folded history stays folded across polls, and a switch to another session and back opens it again" 4319d50e1e84
 - test: `core/cmd/bunki-core/steps_test.go` "TestStepsRoute" 3bf82bd2d8d7
 - test: `core/cmd/bunki-core/stepsfixtures_test.go` "TestStepsFixtures" 5b05159ac563
-- test: `ui/test/steps.test.tsx` "selecting a task shows its running workflow's line between the header and the items" 02751c74cd15
+- test: `ui/test/steps.test.tsx` "selecting a task shows its running workflow's line between the header and the items" cf566b026cee
 - test: `ui/test/steps.test.tsx` "a run's step history lists every state it entered with koto's time, oldest first, repeats kept" 810267ac985e
 - test: `ui/test/steps.test.tsx` "an unreadable answer says the step can't be read" 088361d6a974
 - hand: Read the steps, the needs, the wait and the mode of a session that runs no workflow.
@@ -598,7 +609,7 @@ workspace doesn't have. Where only a part of the record is too long to read, the
 at that place that something is left out.
 
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" 3a30084d6112
-- test: `ui/test/omitted.test.tsx` "a part left out shows as a notice at its place" b4826e5d86ea
+- test: `ui/test/omitted.test.tsx` "a part left out shows as a notice at its place" 6cae3cf04d7e
 - test: `ui/test/page.test.tsx` "conversation statuses each get a message" f24eac7a2768
 - test: `ui/test/runas.test.tsx` "a session that stopped on an unknown command says so instead of showing nothing" 9ece452012af
 - test: `core/internal/transcript/unknowncommand_test.go` "TestConversationShowsAnUnknownCommand" a55800304766
@@ -613,7 +624,7 @@ sign-in, a late refusal of the old one closes no session and loses no half-writt
 
 - test: `ui/test/refresh.test.tsx` "every 5 seconds, with no action, new tasks and new conversation items appear" c4283edc9c4b
 - test: `ui/test/refresh.test.tsx` "the Refresh control fetches the list and the selected conversation at once" 7388036e2ada
-- test: `ui/test/refresh.test.tsx` "scrolled down into older items, the view stays put as new items arrive above" 336357d1a880
+- test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8421b0f9b1bf
 - test: `ui/test/changes.test.tsx` "a session that isn't open reads Waiting on you in its row and the band soon after it asks" 613d96c40417
 - test: `core/cmd/bunki-core/promptness_test.go` "TestPromptness" 2d277dcb0d9b
 - test: `ui/test/window.test.tsx` "a session opened with the new credential stays open when a read with the old one is refused late" 4b86ea351991
@@ -857,7 +868,7 @@ moment later.
 - test: `ui/test/misclick.test.tsx` "a card arriving with the pointer on ${place.name}: ${name} ${MEANT}" 3e7f3fb073e0
 - test: `ui/test/misclick.test.tsx` "a key press as a card arrives in the ${view}: ${name} ${MEANT}, and answers a press made later" e36eea20ddb4
 - test: `ui/test/misclick.test.tsx` "a click or a key press 650 milliseconds after a card arrives: ${name} ${MEANT}" fb3121294006
-- test: `ui/test/misclick.test.tsx` "a card that grows by a line with the pointer just under its buttons: ${name} ${MEANT}" 70ce83463a46
+- test: `ui/test/misclick.test.tsx` "a card that grows by a line with the pointer just under its buttons: ${name} ${MEANT}" 2f63ce2f7ae4
 - test: `ui/test/misclick.test.tsx` "a card whose text wraps differently once its font is there, in the ${view}: ${name} ${MEANT}" 9ce0436d7d2d
 - test: `ui/test/misclick.test.tsx` "the wheel, then a key that scrolls, on the card or not, with the wheel coasting on or not: ${name} takes no click, Enter or Space for 700 ms, and then does" 40d1eae68e3e
 - test: `ui/test/removeclicks.test.tsx` "${width} px: with a permission request waiting, a double click on ${name} picks no send choice, sends no message and leaves the request" c2ba43fab060
@@ -899,7 +910,7 @@ for something else, landing just as the question appears or moves, answers nothi
 - test: `ui/test/boxplace.test.tsx` "a question ${way}: nothing is left to answer, the conversation says what happened, and typed words stay" a420e207df94
 - test: `ui/test/misclick.test.tsx` "a question arriving with the pointer on ${place.name}: it ${MEANT}" ffd9b50ad204
 - test: `ui/test/misclick.test.tsx` "a second click on ${name} as the question under the card moves up into its place: the question ${MEANT}" 2cda90ce30c7
-- test: `ui/test/misclick.test.tsx` "a click or a key press 650 milliseconds after a question arrives or moves does nothing, and a later one answers it" 1be9eb6398c8
+- test: `ui/test/misclick.test.tsx` "a click or a key press 650 milliseconds after a question arrives or moves does nothing, and a later one answers it" d1d459f261af
 - test: `ui/test/misclick.test.tsx` "arrow keys that scroll the page keep choosing what they move to, however soon the next one comes" 0b2033e0e08f
 - test: `core/internal/permreq/asked_test.go` "TestQuestionAnswered" 854893d5fa34
 - test: `core/internal/permreq/asked_test.go` "TestQuestionLeftToTheTerminal" 4c3914caae88

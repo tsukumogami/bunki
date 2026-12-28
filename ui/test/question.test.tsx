@@ -456,10 +456,10 @@ test("closing a card the focus is on sends the focus to the main area, not to th
   });
 });
 
-test("the message box says where to answer what a card under it waits for, and that Decline and send turns it down", () => {
+test("the message box says where to answer what a card above it waits for, and that Decline and send turns it down", () => {
   const box = (mark: "waiting" | "working" | "your_turn", waits: "question" | "permission" | undefined, blocked: string | null = null) =>
     renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} waits={waits} blocked={blocked} />);
-  assert.ok(ANSWER_ABOVE.includes("card below"), ANSWER_ABOVE);
+  assert.ok(ANSWER_ABOVE.includes("card above"), ANSWER_ABOVE);
   assert.ok(DECLINE_TURNS_DOWN.startsWith("Decline and send "), DECLINE_TURNS_DOWN);
   assert.ok(box("waiting", "question").includes(`${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}`), box("waiting", "question"));
   assert.ok(box("waiting", "permission").includes(ANSWER_ABOVE) && !box("waiting", "permission").includes(DECLINE_TURNS_DOWN));
@@ -974,15 +974,15 @@ test("page: an answer refused as ended reads the conversation again, and the que
   });
 });
 
-test("page: the card and the notice stand under the message box, which says how to answer only while the page can", async (t) => {
+test("page: the card and the notice stand over the message box, which says how to answer only while the page can", async (t) => {
   await withPage(t, { question: question([database]), notice }, async (page) => {
     await page.select();
     const at = (name: string) => elements(page.container).findIndex((e) => e.hasClass(name));
-    assert.ok(at("message-box") >= 0 && at("message-box") < at("question-card"));
+    assert.ok(at("question-card") >= 0 && at("question-card") < at("message-box"));
     assert.ok(page.container.textContent.includes(`${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}`), page.container.textContent);
     page.doc = { question: question([database], { answer_in_session: "stood_too_long" }), notice };
     await page.poll();
-    assert.ok(at("message-box") >= 0 && at("message-box") < at("hand-off"));
+    assert.ok(at("hand-off") >= 0 && at("hand-off") < at("message-box"));
     assert.ok(!page.container.textContent.includes(ANSWER_ABOVE), page.container.textContent);
   });
 });

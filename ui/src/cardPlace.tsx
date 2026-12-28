@@ -77,11 +77,13 @@ export function usePointer(): void {
 
 // CardView is the scrolling column a card stands in, a conversation's
 // (conversationOrder.ts). hold has it put the view back where it belongs after
-// a change, which a card does before it looks where its buttons are. note has
+// a change, which a card does before it looks where its buttons are. following
+// says it keeps to the end; if not, only the person scrolls it. note has
 // it take the view as it is, once the card has moved its own buttons, or its
 // next refresh would undo that and bring them back under the pointer.
 export interface CardView {
   column: RefObject<HTMLElement | null>;
+  following: () => boolean;
   hold: () => void;
   note: () => void;
 }
@@ -241,7 +243,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     const place = ref.current;
     const above = roomRef.current;
     const below = belowRef.current;
-    if (place === null || above === null || below === null) {
+    if (place === null || above === null) {
       return;
     }
     // last is where the buttons were when last looked at, and scrolledTo how far
@@ -373,12 +375,12 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     const clear = (edges: Edges) => {
       const p = pointer;
       const column = view.current?.column.current;
-      if (roomBelow > 0) {
+      if (below !== null && roomBelow > 0) {
         roomBelow = 0;
         below.style.height = "0px";
       }
       let now = spots(find.current(place));
-      if (p === null || column === null || column === undefined || edges === NO_EDGES) {
+      if (p === null || below === null || column === null || column === undefined || edges === NO_EDGES) {
         lower(now, edges);
         return;
       }
@@ -386,10 +388,12 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       const tall = lowestOf(now) - (now[0]?.top ?? 0);
       const fitsBelow = p.y + p.clear + 1 + tall <= edges.bottom;
       const fitsAbove = p.y - p.clear - 1 - tall >= edges.top;
-      if (fitsBelow || !fitsAbove || under(now, edges, room).length === 0) {
+      // Scrolled up, the column stays where it is, and so does the line being read.
+      const follows = view.current?.following() === true;
+      if (fitsBelow || !fitsAbove || !follows || under(now, edges, room).length === 0) {
         lower(now, edges);
         now = spots(find.current(place));
-        if (under(now, edges).length === 0) {
+        if (!follows || under(now, edges).length === 0) {
           return;
         }
       }
@@ -604,7 +608,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     <div className={className} ref={ref}>
       <div className="card-room" ref={roomRef} />
       {children}
-      <div className="card-room" ref={belowRef} />
+      {inColumn !== null && <div className="card-room-below" ref={belowRef} />}
     </div>
   );
 }

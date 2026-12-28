@@ -489,10 +489,9 @@ export function Conversation({
     unrecorded: conversation?.status === "other_agent",
     task,
   });
-  const section = useRef<HTMLElement | null>(null);
   const column = useRef<HTMLDivElement | null>(null);
   const cards = useRef<HTMLDivElement | null>(null);
-  const { button, toNewest, left, view } = useReadingPlace(section, column, cards);
+  const { button, toNewest, left, view } = useReadingPlace(column, cards);
   useScrollingKeys(scroller, column);
   const id = useId();
   const named = [`${id}title`, mark !== undefined ? `${id}mark` : "", wait?.line !== undefined ? `${id}line` : ""].filter((n) => n !== "").join(" ");
@@ -500,7 +499,7 @@ export function Conversation({
   // The header and the message box stay in view; the column between them
   // scrolls. It reads oldest first and ends with what waits on the person.
   return (
-    <section className="conversation" aria-label="Conversation" ref={section}>
+    <section className="conversation" aria-label="Conversation">
       <div className="conversation-top">
         <header role="group" aria-labelledby={named}>
           <h2 id={`${id}title`}>{name}</h2>
@@ -540,7 +539,7 @@ export function Conversation({
       </div>
       {removing.below}
       <div className="conversation-view">
-        <div className="conversation-column" ref={column} tabIndex={0}>
+        <div className="conversation-column" ref={column} role="group" aria-labelledby={`${id}title`} tabIndex={0}>
           <div className="conversation-flow">
             {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} earlier={earlier} />}
             {/* What the page sent and the record doesn't show yet, after the
