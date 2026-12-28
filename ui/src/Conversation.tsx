@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { removeSession, type Fetch } from "./api";
 import { AgentText } from "./markdown";
-import { CardMoved, CardPlace, SETTLE_MS } from "./cardPlace";
-import { useScrollAnchor } from "./conversationOrder";
+import { CardPlace, InColumn, SETTLE_MS } from "./cardPlace";
+import { Left, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
 import { Mark } from "./Mark";
 import { PRESENCE_FAILED } from "./presence";
 import { StepLine, type StepLineState } from "./StepLine";
@@ -28,18 +28,18 @@ interface Props {
   conversation: ConversationDoc | null;
   state: ConversationState;
   // card is what the task waits on: its permission request, its question, or
-  // the hand-off notice of a wait the page can't answer. It shows under the
-  // footer, so it can't push the message box as it comes and goes.
+  // the hand-off notice of a wait the page can't answer. It shows after the
+  // newest item, over the message box.
   card?: ReactNode;
-  // footer holds the message box, shown above the card and the items.
+  // footer holds the message box, which stays under the column that scrolls.
   footer?: ReactNode;
   // steps is the task's workflow step, shown under the header; none shows
   // nothing.
   steps?: StepLineState | undefined;
   // toolsAtOpen shows tool calls from the start; they open hidden.
   toolsAtOpen?: boolean;
-  // scroller is the region the conversation scrolls in. The reading position
-  // is kept there while the person reads older items (useScrollAnchor).
+  // scroller is the main area, which the conversation fills. A key that
+  // scrolls, pressed there, scrolls the conversation's column.
   scroller?: RefObject<HTMLElement | null> | undefined;
   // removal offers the header's Remove session button; without it, as for a
   // session no longer listed or while the connection is lost, there's none.
@@ -69,7 +69,7 @@ export const EARLIER_LOADING = "Loading earlier messages…";
 export const EARLIER_FAILED = "Earlier messages can't be read.";
 
 // EarlierControl loads the window before the items shown. It sits at the
-// conversation's old end, under the items.
+// conversation's old end, over the items.
 function EarlierControl({ earlier }: { earlier: Earlier }) {
   const loading = earlier.state === "loading";
   return (
@@ -84,6 +84,28 @@ function EarlierControl({ earlier }: { earlier: Earlier }) {
         </span>
       )}
     </p>
+  );
+}
+
+// The words of the button over the column's lower edge (NewestButton).
+export const NEWEST_MESSAGES = "Newest messages";
+export const WAITING_ON_YOU = "Waiting on you";
+
+// ToNewest goes to the conversation's newest end. It comes up over what the
+// person reads, so it takes no press for SETTLE_MS after that.
+function ToNewest({ shown, onPress }: { shown: Exclude<NewestButton, null>; onPress: () => void }) {
+  const [since] = useState(() => performance.now());
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        if (e.timeStamp >= since + SETTLE_MS) {
+          onPress();
+        }
+      }}
+    >
+      {shown === "waiting" ? WAITING_ON_YOU : NEWEST_MESSAGES}
+    </button>
   );
 }
 
@@ -447,71 +469,84 @@ export function Conversation({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  const noteAnchor = useScrollAnchor(scroller, card !== undefined && card !== null && card !== false);
+  const section = useRef<HTMLElement | null>(null);
+  const column = useRef<HTMLDivElement | null>(null);
+  const cards = useRef<HTMLDivElement | null>(null);
+  const { button, toNewest, left, view } = useReadingPlace(section, column, cards);
+  useScrollingKeys(scroller, column);
   const id = useId();
   const named = [`${id}title`, mark !== undefined ? `${id}mark` : "", wait?.line !== undefined ? `${id}line` : ""].filter((n) => n !== "").join(" ");
-  const body = conversation !== null && (
-    <Body
-      conversation={conversation}
-      toolsShown={toolsShown}
-      onToggleTools={() => setToolsShown((shown) => !shown)}
-      earlier={earlier}
-    />
-  );
-  // The conversation reads newest first: the message box, then the card,
-  // then the tool-call control and the items, latest first.
+  const bursts = conversation?.status === "ok" ? conversation.items.filter((item) => item.kind === "burst").length : 0;
+  // The header and the message box stay in view; the column between them
+  // scrolls. It reads oldest first and ends with what waits on the person.
   return (
-    <section className="conversation" aria-label="Conversation">
-      <header role="group" aria-labelledby={named}>
-        <h2 id={`${id}title`}>{name}</h2>
-        {mark !== undefined && (
-          <Mark task={gone === undefined ? { mark } : { mark, can_message: false, message_reason: gone }} wait={wait?.mark} wordId={`${id}mark`} />
-        )}
-        {removing.button}
-        {wait?.line !== undefined && (
-          <p className={wait.stale === true ? "conversation-wait stale" : "conversation-wait"} id={`${id}line`} title={wait.stale === true ? STALE_TITLE : undefined}>
-            {wait.line}
+    <section className="conversation" aria-label="Conversation" ref={section}>
+      <div className="conversation-top">
+        <header role="group" aria-labelledby={named}>
+          <h2 id={`${id}title`}>{name}</h2>
+          {mark !== undefined && (
+            <Mark task={gone === undefined ? { mark } : { mark, can_message: false, message_reason: gone }} wait={wait?.mark} wordId={`${id}mark`} />
+          )}
+          {removing.button}
+          {wait?.line !== undefined && (
+            <p className={wait.stale === true ? "conversation-wait stale" : "conversation-wait"} id={`${id}line`} title={wait.stale === true ? STALE_TITLE : undefined}>
+              {wait.line}
+            </p>
+          )}
+          {wait?.items !== undefined && (
+            <ul className={wait.stale === true ? "conversation-wait-items stale" : "conversation-wait-items"}>
+              {wait.items.map((item, i) => (
+                <li key={i}>{item}</li>
+              ))}
+              {wait.recorded !== undefined && <li className="conversation-wait-recorded">{wait.recorded}</li>}
+            </ul>
+          )}
+        </header>
+        {steps !== undefined && <StepLine state={steps} />}
+        {presenceFailed && (
+          <p className="notice" role="status">
+            {PRESENCE_FAILED}
           </p>
         )}
-        {wait?.items !== undefined && (
-          <ul className={wait.stale === true ? "conversation-wait-items stale" : "conversation-wait-items"}>
-            {wait.items.map((item, i) => (
-              <li key={i}>{item}</li>
-            ))}
-            {wait.recorded !== undefined && <li className="conversation-wait-recorded">{wait.recorded}</li>}
-          </ul>
+        {state === "gone" && <p className="notice">This session is no longer listed.</p>}
+        {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
+        {bursts > 0 && (
+          <p className="tools-control">
+            <button type="button" aria-pressed={toolsShown} aria-keyshortcuts={TOOLS_SHORTCUT_ARIA} onClick={() => setToolsShown((shown) => !shown)}>
+              {toolsLabel(toolsShown)}
+            </button>
+          </p>
         )}
-      </header>
+      </div>
       {removing.below}
-      {steps !== undefined && <StepLine state={steps} />}
-      {presenceFailed && (
-        <p className="notice" role="status">
-          {PRESENCE_FAILED}
-        </p>
-      )}
-      {state === "gone" && <p className="notice">This session is no longer listed.</p>}
-      {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
-      {footer}
-      <CardMoved value={noteAnchor}>{card}</CardMoved>
-      {body}
+      <div className="conversation-view">
+        <div className="conversation-column" ref={column} tabIndex={0}>
+          <div className="conversation-flow">
+            {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} earlier={earlier} />}
+            {/* The page's own messages go here, after the last item and before
+                the cards. It's empty as yet. */}
+            <div className="conversation-own" />
+            <div className="conversation-cards" ref={cards}>
+              <InColumn value={view}>{card}</InColumn>
+            </div>
+          </div>
+          {button !== null && (
+            <div className="to-newest">
+              <ToNewest shown={button} onPress={toNewest} />
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="conversation-foot">
+        <Left value={left}>{footer}</Left>
+      </div>
     </section>
   );
 }
 
-// Body shows the record's items, latest first, with Earlier messages under
-// them. Tool-call lines show only while toolsShown; the control above the
-// items says how many there are and toggles them, as TOOLS_SHORTCUT does.
-function Body({
-  conversation,
-  toolsShown,
-  onToggleTools,
-  earlier,
-}: {
-  conversation: ConversationDoc;
-  toolsShown: boolean;
-  onToggleTools: () => void;
-  earlier?: Earlier | undefined;
-}) {
+// Body shows the record's items, oldest first, with Earlier messages over
+// them. Tool-call lines show only while toolsShown.
+function Body({ conversation, toolsShown, earlier }: { conversation: ConversationDoc; toolsShown: boolean; earlier?: Earlier | undefined }) {
   switch (conversation.status) {
     case "nothing_recorded":
       return <p className="notice">Nothing recorded yet.</p>;
@@ -520,24 +555,15 @@ function Body({
     case "unreadable":
       return <p className="notice">Couldn't read this session's record: {conversation.error ?? "unknown error"}</p>;
     case "ok": {
-      const bursts = conversation.items.filter((item) => item.kind === "burst").length;
       const shown = conversation.items.filter((item) => toolsShown || item.kind !== "burst");
-      const control = earlier !== undefined && conversation.earlier === true && <EarlierControl earlier={earlier} />;
       return (
         <>
-          {bursts > 0 && (
-            <p className="tools-control">
-              <button type="button" aria-pressed={toolsShown} aria-keyshortcuts={TOOLS_SHORTCUT_ARIA} onClick={onToggleTools}>
-                {toolsLabel(toolsShown)}
-              </button>
-            </p>
-          )}
+          {earlier !== undefined && conversation.earlier === true && <EarlierControl earlier={earlier} />}
           <ol className="items">
-            {shown.reverse().map((item) => (
+            {shown.map((item) => (
               <ItemView key={item.id} item={item} />
             ))}
           </ol>
-          {control}
         </>
       );
     }
@@ -548,8 +574,8 @@ function Body({
 // children, which React escapes, so nothing a record holds becomes HTML.
 // Text the agent wrote goes through AgentText, which reads it as Markdown
 // into React elements; a person's prompt stays plain text.
-// Each element carries the item's id (data-item), which the scroll anchor
-// finds it by.
+// Each element carries the item's id (data-item), which the reading place is
+// kept by (conversationOrder.ts).
 function ItemView({ item }: { item: Item }) {
   switch (item.kind) {
     case "prompt":

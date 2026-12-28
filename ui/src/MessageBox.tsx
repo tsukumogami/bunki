@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
+import { Left } from "./conversationOrder";
 import { Drafts, warningsWith } from "./drafts";
 import type { Held, Mark } from "./types";
 
@@ -56,10 +57,10 @@ export function canSend(text: string, sending: boolean, lost = false, blocked = 
 // the session is stopped on.
 export const WAITING_WARNING = "The session is waiting on you. Sending now would decline what it's waiting on.";
 
-// What the box says while a card under it waits for an answer: where the
+// What the box says while a card over it waits for an answer: where the
 // answer goes, and, for a question and where that choice shows, what Decline
 // and send does to it.
-export const ANSWER_BELOW = "To answer, use the card below.";
+export const ANSWER_ABOVE = "To answer, use the card above.";
 export const DECLINE_TURNS_DOWN = "Decline and send turns the question down.";
 
 // sendMode is how the box sends: while the task is marked Working or
@@ -153,7 +154,7 @@ interface Props {
   // gone says the session was removed; blocked is then its sentence, which
   // stands alone unless the box holds a text, which stays to be copied.
   gone?: boolean | undefined;
-  // waits is what a card under the box waits for the person to answer.
+  // waits is what a card over the box waits for the person to answer.
   waits?: "question" | "permission" | undefined;
   // drafts keeps the box's text while the person is elsewhere; without it
   // the text goes with the box.
@@ -228,6 +229,8 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
 
   const mode = sendMode(mark, choice);
   const isBlocked = blocked !== null;
+  const leftBox = useContext(Left);
+  const id = useId();
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
@@ -265,6 +268,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     if (!warns) {
       setNotice(next.notice);
     }
+    if (left) {
+      leftBox();
+    }
     setChoice((current) => choiceAfterSend(current, r));
     if (r.result === "held" || (r.result === "delivered" && r.requestDeclined === true)) {
       onChanged?.();
@@ -293,99 +299,63 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     // A standing state, not news, so no role="alert".
     return <p className="cannot-message">{blocked}</p>;
   }
+  const choosing = (mark === "waiting" || mark === "working") && !isBlocked;
+  const option = (value: "hold" | "interrupt", words: string) => (
+    <label id={`${id}${value}`}>
+      <input type="radio" name="send-mode" value={value} checked={choice === value} onChange={() => setChoice(value)} /> {words}
+    </label>
+  );
+  // Everything that comes and goes stands over the field, so the field and Send
+  // keep their places as it does.
   return (
-    <>
-      {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw(held.id)} />}
-      <form className="message-box" onSubmit={(e) => void send(e)}>
-        <label className="label" htmlFor="message-text">
-          Message
-        </label>
-        <textarea
-          id="message-text"
-          value={text}
-          readOnly={isBlocked}
-          aria-disabled={isBlocked ? "true" : undefined}
-          onChange={(e) => {
-            const typed = e.target.value;
-            // Emptying the box drops its warnings.
-            drafts.change(taskId, (d) => ({ text: typed, warnings: typed.trim() === "" ? [] : d.warnings }));
-          }}
-          rows={3}
-        />
-        {mark === "waiting" && !isBlocked && (
-          <fieldset className="send-mode waiting" disabled={lost}>
-            <legend>{WAITING_WARNING}</legend>
-            <label>
-              <input
-                type="radio"
-                name="send-mode"
-                value="hold"
-                checked={choice === "hold"}
-                onChange={() => setChoice("hold")}
-              />{" "}
-              Send when the turn ends
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="send-mode"
-                value="interrupt"
-                checked={choice === "interrupt"}
-                onChange={() => setChoice("interrupt")}
-              />{" "}
-              Decline and send
-            </label>
-          </fieldset>
-        )}
-        {mark === "working" && !isBlocked && (
-          <fieldset className="send-mode" disabled={lost}>
-            <legend>The session is working</legend>
-            <label>
-              <input
-                type="radio"
-                name="send-mode"
-                value="hold"
-                checked={choice === "hold"}
-                onChange={() => setChoice("hold")}
-              />{" "}
-              Send when the turn ends
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="send-mode"
-                value="interrupt"
-                checked={choice === "interrupt"}
-                onChange={() => setChoice("interrupt")}
-              />{" "}
-              Interrupt and send
-            </label>
-          </fieldset>
-        )}
-        {isBlocked ? (
-          <p className="notice refused cannot-message" role="alert">
-            {blocked}
-          </p>
-        ) : (
-          <button type="submit" disabled={!canSend(text, sending, lost)}>
-            {sending ? "Sending..." : "Send"}
-          </button>
-        )}
-        {/* Under Send, so it can't push Send from under the pointer. */}
-        {waits !== undefined && !isBlocked && (
-          <p className="answer-below">{waits === "question" && mark === "waiting" ? `${ANSWER_BELOW} ${DECLINE_TURNS_DOWN}` : ANSWER_BELOW}</p>
-        )}
+    <form className="message-box" onSubmit={(e) => void send(e)}>
+      <div className="message-notes">
+        {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw(held.id)} />}
         {warnings.map((w, i) => (
           <NoticeView key={i} notice={w} shown={isBlocked ? blocked : null} />
         ))}
         {notice !== null && <NoticeView notice={notice} shown={isBlocked ? blocked : null} />}
-      </form>
-    </>
+        {waits !== undefined && !isBlocked && (
+          <p className="answer-above">{waits === "question" && mark === "waiting" ? `${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}` : ANSWER_ABOVE}</p>
+        )}
+        {choosing && (
+          <fieldset className={mark === "waiting" ? "send-mode waiting" : "send-mode"} disabled={lost}>
+            <legend>{mark === "waiting" ? WAITING_WARNING : "The session is working"}</legend>
+            {option("hold", "Send when the turn ends")}
+            {option("interrupt", mark === "waiting" ? "Decline and send" : "Interrupt and send")}
+          </fieldset>
+        )}
+      </div>
+      <label className="label" htmlFor="message-text">
+        Message
+      </label>
+      <textarea
+        id="message-text"
+        value={text}
+        readOnly={isBlocked}
+        aria-disabled={isBlocked ? "true" : undefined}
+        onChange={(e) => {
+          const typed = e.target.value;
+          // Emptying the box drops its warnings.
+          drafts.change(taskId, (d) => ({ text: typed, warnings: typed.trim() === "" ? [] : d.warnings }));
+        }}
+        rows={3}
+      />
+      {isBlocked ? (
+        <p className="notice refused cannot-message" role="alert">
+          {blocked}
+        </p>
+      ) : (
+        // Tab goes from the field to Send past the choice, so Send says it.
+        <button type="submit" disabled={!canSend(text, sending, lost)} aria-describedby={choosing ? `${id}${choice}` : undefined}>
+          {sending ? "Sending..." : "Send"}
+        </button>
+      )}
+    </form>
   );
 }
 
-// HeldView shows a held message waiting or being sent, under the
-// conversation's last item. Its text is a text child, which React escapes.
+// HeldView shows a held message waiting or being sent, over the field. Its text is a text child, which React escapes.
 export function HeldView({
   held,
   withdrawing,

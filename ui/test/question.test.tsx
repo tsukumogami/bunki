@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { answerQuestion, conversationPath, type Fetch, type QuestionReply, type QuestionResult } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import { CANT_ANSWER } from "../src/HandOffNotice";
-import { ANSWER_BELOW, DECLINE_TURNS_DOWN, MessageBox } from "../src/MessageBox";
+import { ANSWER_ABOVE, DECLINE_TURNS_DOWN, MessageBox } from "../src/MessageBox";
 import {
   answerable,
   DISMISSED,
@@ -459,16 +459,16 @@ test("closing a card the focus is on sends the focus to the main area, not to th
 test("the message box says where to answer what a card under it waits for, and that Decline and send turns it down", () => {
   const box = (mark: "waiting" | "working" | "your_turn", waits: "question" | "permission" | undefined, blocked: string | null = null) =>
     renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} waits={waits} blocked={blocked} />);
-  assert.ok(ANSWER_BELOW.includes("card below"), ANSWER_BELOW);
+  assert.ok(ANSWER_ABOVE.includes("card below"), ANSWER_ABOVE);
   assert.ok(DECLINE_TURNS_DOWN.startsWith("Decline and send "), DECLINE_TURNS_DOWN);
-  assert.ok(box("waiting", "question").includes(`${ANSWER_BELOW} ${DECLINE_TURNS_DOWN}`), box("waiting", "question"));
-  assert.ok(box("waiting", "permission").includes(ANSWER_BELOW) && !box("waiting", "permission").includes(DECLINE_TURNS_DOWN));
+  assert.ok(box("waiting", "question").includes(`${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}`), box("waiting", "question"));
+  assert.ok(box("waiting", "permission").includes(ANSWER_ABOVE) && !box("waiting", "permission").includes(DECLINE_TURNS_DOWN));
   // Without the Decline and send choice there's nothing to say about it.
   for (const mark of ["working", "your_turn"] as const) {
-    assert.ok(box(mark, "question").includes(ANSWER_BELOW) && !box(mark, "question").includes(DECLINE_TURNS_DOWN), mark);
+    assert.ok(box(mark, "question").includes(ANSWER_ABOVE) && !box(mark, "question").includes(DECLINE_TURNS_DOWN), mark);
   }
-  assert.ok(!box("waiting", undefined).includes(ANSWER_BELOW));
-  assert.ok(!box("waiting", "question", "It can't take messages.").includes(ANSWER_BELOW));
+  assert.ok(!box("waiting", undefined).includes(ANSWER_ABOVE));
+  assert.ok(!box("waiting", "question", "It can't take messages.").includes(ANSWER_ABOVE));
 });
 
 test("an option goes out by its place, with the id the card showed", async () => {
@@ -979,11 +979,11 @@ test("page: the card and the notice stand under the message box, which says how 
     await page.select();
     const at = (name: string) => elements(page.container).findIndex((e) => e.hasClass(name));
     assert.ok(at("message-box") >= 0 && at("message-box") < at("question-card"));
-    assert.ok(page.container.textContent.includes(`${ANSWER_BELOW} ${DECLINE_TURNS_DOWN}`), page.container.textContent);
+    assert.ok(page.container.textContent.includes(`${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}`), page.container.textContent);
     page.doc = { question: question([database], { answer_in_session: "stood_too_long" }), notice };
     await page.poll();
     assert.ok(at("message-box") >= 0 && at("message-box") < at("hand-off"));
-    assert.ok(!page.container.textContent.includes(ANSWER_BELOW), page.container.textContent);
+    assert.ok(!page.container.textContent.includes(ANSWER_ABOVE), page.container.textContent);
   });
 });
 
@@ -998,7 +998,7 @@ test("page: words typed for a question that ended elsewhere stay until the perso
     page.doc = {};
     await page.poll();
     assert.ok(page.container.textContent.includes("MariaDB, please"), page.container.textContent);
-    assert.ok(!page.container.textContent.includes(ANSWER_BELOW), "nothing is left to answer");
+    assert.ok(!page.container.textContent.includes(ANSWER_ABOVE), "nothing is left to answer");
     await page.select();
     await page.select();
     assert.ok(!page.container.textContent.includes("MariaDB, please"), "gone after leaving and coming back");

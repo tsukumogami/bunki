@@ -312,6 +312,101 @@ time,
   color: var(--rail-ink);
 }
 
+/*
+ * A conversation fills the main area: its top, the column that scrolls, and
+ * the message box under it. The column takes the height the other two leave.
+ * They scroll in themselves on a window too low for all three, so some of the
+ * conversation and the message field always show. What stands over the
+ * conversation, a notice about a start, keeps its height, and the main area
+ * scrolls when there's no room left.
+ */
+.main {
+  display: flex;
+  flex-direction: column;
+}
+
+.main > * {
+  flex: none;
+}
+
+.main > .conversation {
+  flex: 1 1 0;
+  min-height: 12rem;
+}
+
+.conversation {
+  display: flex;
+  flex-direction: column;
+}
+
+.conversation-top {
+  position: relative;
+  flex: 0 1 auto;
+  max-height: 35%;
+  overflow-y: auto;
+}
+
+.conversation-view {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-height: 4rem;
+}
+
+.conversation-column {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-anchor: none;
+}
+
+/* A conversation shorter than the column stands over the message box. */
+.conversation-flow {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 100%;
+}
+
+/* What stands over the field scrolls when it has too little room, so the
+ * field and Send stay in reach. */
+.conversation-foot {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-height: 60%;
+  overflow-y: auto;
+}
+
+/* The scrolling parts leave room for the focus ring of what stands at their
+ * edge, which they'd cut off. */
+.conversation-top,
+.conversation-column,
+.conversation-foot {
+  padding: 0 var(--s-1) var(--s-1);
+}
+
+.conversation-top {
+  padding-bottom: var(--s-2);
+}
+
+/* The button to the newest end lies over the column's lower edge, at the
+ * right: a card's buttons are at the left. It's in the column, so the wheel
+ * scrolls that from over it too, and takes no height there. */
+.to-newest {
+  position: sticky;
+  bottom: var(--s-2);
+  height: 0;
+}
+
+.to-newest button {
+  position: absolute;
+  right: var(--s-2);
+  bottom: 0;
+}
+
 .conversation h2 {
   margin-top: 0;
   margin-bottom: var(--s-1);
@@ -559,9 +654,28 @@ time,
 }
 
 .message-box {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--s-2);
-  margin-top: var(--s-5);
+  min-height: 0;
+  padding-top: var(--s-3);
+}
+
+.message-box > * {
+  flex: none;
+}
+
+.message-box > .message-notes {
+  position: relative;
+  display: grid;
+  flex: 0 1 auto;
+  gap: var(--s-2);
+  min-height: 2rem;
+  overflow-y: auto;
+}
+
+.message-box > .message-notes:empty {
+  display: none;
 }
 
 .message-box textarea {
@@ -571,13 +685,26 @@ time,
 
 .message-box button {
   justify-self: start;
+  align-self: flex-start;
+}
+
+/* On a low window the field is one line high, so the conversation shows. */
+@media (max-height: 30rem) {
+  .message-box {
+    gap: var(--s-1);
+    padding-top: var(--s-1);
+  }
+
+  .message-box textarea {
+    height: 2.25rem;
+  }
 }
 
 .cannot-message {
   margin-top: var(--s-5);
 }
 
-.message-box .answer-below {
+.message-box .answer-above {
   margin: 0;
 }
 
@@ -587,7 +714,6 @@ time,
 }
 
 .held {
-  margin-top: var(--s-4);
   padding: var(--s-2) var(--s-3);
   border-left: 3px solid currentColor;
 }
@@ -2080,7 +2206,7 @@ time,
 }
 
 /*
- * Earlier messages (Conversation.tsx), at the conversation's old end, under
+ * Earlier messages (Conversation.tsx), at the conversation's old end, over
  * the items.
  */
 .earlier-control {
@@ -2174,7 +2300,7 @@ time,
 }
 
 /*
- * The page keeps the conversation's reading position itself (useScrollAnchor
+ * The page keeps the conversation's reading position itself (useReadingPlace
  * in conversationOrder.ts), so the browser's own scroll anchoring doesn't
  * move it a second time.
  */

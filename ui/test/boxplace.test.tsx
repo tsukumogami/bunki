@@ -8,7 +8,7 @@ import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS, SESSION_GONE } from "../src/App";
 import { CANT_ANSWER } from "../src/HandOffNotice";
-import { ANSWER_BELOW } from "../src/MessageBox";
+import { ANSWER_ABOVE } from "../src/MessageBox";
 import { NOT_OPEN, STOOD_TOO_LONG } from "../src/QuestionCard";
 import type { Conversation as ConversationDoc, Held, Item, Mark, Question, TaskEntry, TaskList } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -32,7 +32,7 @@ const HEIGHTS: [string, number][] = [
   ["hand-off", 80],
   ["message-text", 60],
   ["message-send", 30],
-  ["answer-below", 20],
+  ["answer-above", 20],
   ["send-mode", 70],
   ["item", 100],
 ];
@@ -192,7 +192,7 @@ class Page {
   }
 
   line(): string | undefined {
-    return elements(this.region()).find((e) => e.hasClass("answer-below"))?.textContent;
+    return elements(this.region()).find((e) => e.hasClass("answer-above"))?.textContent;
   }
 
   withdraw(): FakeElement {
@@ -341,7 +341,7 @@ for (const { way, doc, mark, says, stillAsked } of ENDS) {
       }
       assert.equal(page.text().includes("SQLite"), stillAsked, "the question's choices show only while it's still asked");
       assert.ok(!page.all().some((e) => e.textContent === "Send answer"), "no way to answer it here");
-      assert.ok(!page.text().includes(ANSWER_BELOW), page.text());
+      assert.ok(!page.text().includes(ANSWER_ABOVE), page.text());
       assert.ok(page.text().includes("MariaDB, please"), "the words typed in the card");
       assert.equal(page.typed(), "half a thought", "the words typed in the message box");
       assert.equal(page.top(page.field()), box, "the message box hasn't moved");
@@ -360,7 +360,7 @@ for (const [name, shown] of [...CARDS, ["hand-off notice", { notice }]] as const
       assert.ok(page.text().includes("This session is no longer listed."), page.text());
       assert.ok(page.text().includes("Note 0."), "the conversation stays");
       assert.equal(cards().length, 0, page.text());
-      assert.ok(!page.text().includes(ANSWER_BELOW), page.text());
+      assert.ok(!page.text().includes(ANSWER_ABOVE), page.text());
       assert.equal(page.typed(), "half a thought");
     });
   });
