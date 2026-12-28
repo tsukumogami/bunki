@@ -145,7 +145,7 @@ func TestMakeWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	niwaFile(t, l, "workspace.make.pauses.txt", makePauses)
-	tmp := t.TempDir()
+	tmp := resolvedTemp(t)
 	folder := filepath.Join(tmp, fixture.MakeWorkspaceName)
 	data := filepath.Join(t.TempDir(), "data")
 	s, _ := startIn(t, l, l.NiwaDir, data)
@@ -469,7 +469,7 @@ func TestRetryRepository(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tmp := t.TempDir()
+		tmp := resolvedTemp(t)
 		folder := filepath.Join(tmp, fixture.MakeWorkspaceName)
 		data := filepath.Join(t.TempDir(), "data")
 		s, _ := startIn(t, l, l.NiwaDir, data)
@@ -598,7 +598,7 @@ func TestRetryRepository(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tmp := t.TempDir()
+		tmp := resolvedTemp(t)
 		folder := filepath.Join(tmp, fixture.MakeWorkspaceName)
 		data := filepath.Join(t.TempDir(), "data")
 		s, stop := startIn(t, l, l.NiwaDir, data)
@@ -953,13 +953,14 @@ func callCount(t *testing.T, l fixture.Layout) int {
 }
 
 // waitStartReads waits until niwa has begun the last of the reads bunki-core
-// makes by itself as it starts: a listing and, once that has named the fixture's
-// one workspace, its lineage. After them bunki-core runs niwa only when asked or on
+// makes by itself as it starts: the list of workspaces, a listing and, once that
+// has named the fixture's one workspace, its lineage. After them bunki-core runs niwa only when asked or on
 // a sign that something changed, so a test can count runs from here.
 func waitStartReads(t *testing.T, l fixture.Layout) {
 	t.Helper()
 	waitFor(t, "the reads at start", time.Now(), 20*time.Second, func() bool {
-		return len(lineageCalls(t, l)) > 0
+		log, err := os.ReadFile(l.CallsLog())
+		return err == nil && strings.Contains(string(log), `"workspace","list"`) && len(lineageCalls(t, l)) > 0
 	})
 }
 
@@ -1035,7 +1036,7 @@ func TestDefaultParent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := t.TempDir()
+	base := resolvedTemp(t)
 	at := func(path string) string { return filepath.Join(base, path) }
 	for _, dir := range []string{"src", "work", "zz", "aa"} {
 		if err := os.Mkdir(at(dir), 0o700); err != nil {

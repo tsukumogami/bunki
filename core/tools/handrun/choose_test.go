@@ -370,6 +370,13 @@ func TestRunEndsBeforeTheAnswer(t *testing.T) {
 func TestFirstPromptAsksInOrder(t *testing.T) {
 	h, _ := newTalk(t)
 	prompt, at := h.firstPrompt(), 0
+	// A person who finds the session reads its first line, if anything.
+	opening, _, _ := strings.Cut(prompt, "\n")
+	for _, part := range []string{"throwaway session", "automated check of a desktop app", "answers every permission request and question", "nobody else should approve or answer"} {
+		if !strings.Contains(opening, part) {
+			t.Errorf("the prompt opens with %q, want %q in it", opening, part)
+		}
+	}
 	for _, part := range []string{h.command(beforeCard) + "\n", otherOption + " and " + pickedOption, h.command(notPicked) + "\n", h.command(picked) + "\n", "one more question"} {
 		i := strings.Index(prompt[at:], part)
 		if i < 0 {

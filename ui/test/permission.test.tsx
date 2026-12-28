@@ -189,15 +189,119 @@ test("a request refused as ended and then answerable again never reads as ended,
 });
 
 test("a second press after an answer that got through speaks of that press only", async () => {
+  // The second press is in another window, whose card is still there and on.
   const replies = [reply(200, { applied: true }), reply(409, { applied: false, reason: "ended" })];
-  const { container, root } = await render(
-    <PermissionCard taskId="d1" card={card} fetchFn={async () => replies.shift() ?? reply(500, {})} onAnswered={() => {}} />,
-  );
-  await clickButton(container, "Allow once");
-  assert.equal(noticeOf(container), undefined);
-  await clickButton(container, "Allow once");
-  assert.equal(noticeOf(container), PRESS_SENT_NOTHING);
-  await act(() => root.unmount());
+  const node = <PermissionCard taskId="d1" card={card} fetchFn={async () => replies.shift() ?? reply(500, {})} onAnswered={() => {}} />;
+  const first = await render(node);
+  const second = await render(node);
+  await clickButton(first.container, "Allow once");
+  assert.equal(noticeOf(first.container), undefined);
+  await clickButton(second.container, "Allow once");
+  assert.equal(noticeOf(second.container), PRESS_SENT_NOTHING);
+  assert.equal(noticeOf(first.container), undefined);
+  await act(() => first.root.unmount());
+  await act(() => second.root.unmount());
+});
+
+test("after an answer that was taken a second press sends and says nothing, and the next request can be answered", async () => {
+  for (const label of ["Allow once", "Deny"]) {
+    for (const again of ["Allow once", "Deny"]) {
+      const asked: string[] = [];
+      // As bunki-core does: a request it no longer holds is refused as ended.
+      const fetchFn: Fetch = async (input) => {
+        const held = !asked.includes(input);
+        asked.push(input);
+        return held ? reply(200, { applied: true }) : reply(409, { applied: false, reason: "ended" });
+      };
+      const node = (id: string) => <PermissionCard taskId="d1" card={{ ...card, id }} fetchFn={fetchFn} onAnswered={() => {}} />;
+      const { container, root } = await render(node("r1"));
+      const off = () => ["Allow once", "Deny"].map((each) => button(container, each)?.hasAttribute("disabled"));
+      await clickButton(container, label);
+      await clickButton(container, again);
+      assert.equal(noticeOf(container), undefined, `${label}, then ${again}: ${noticeOf(container)}`);
+      assert.deepEqual(asked, ["/api/tasks/d1/requests/r1"]);
+      assert.deepEqual(off(), [true, true]);
+      // A read made before the answer still has the card.
+      await act(() => root.render(node("r1")));
+      assert.deepEqual(off(), [true, true]);
+
+      await act(() => root.render(node("r2")));
+      assert.deepEqual(off(), [false, false]);
+      await clickButton(container, again);
+      assert.deepEqual(asked, ["/api/tasks/d1/requests/r1", "/api/tasks/d1/requests/r2"]);
+      assert.equal(noticeOf(container), undefined);
+      await act(() => root.unmount());
+    }
+  }
+});
+
+test("after an answer that didn't reach the session both buttons are on again, and the next press answers", async () => {
+  for (const label of ["Allow once", "Deny"]) {
+    const replies = [reply(409, { applied: false, reason: "not_delivered" }), reply(200, { applied: true })];
+    let posts = 0;
+    const fetchFn: Fetch = async () => replies[posts++]!;
+    const { container, root } = await render(<PermissionCard taskId="d1" card={card} fetchFn={fetchFn} onAnswered={() => {}} />);
+    const off = () => ["Allow once", "Deny"].map((each) => button(container, each)?.hasAttribute("disabled"));
+    await clickButton(container, label);
+    assert.equal(noticeOf(container), NOT_DELIVERED);
+    assert.deepEqual(off(), [false, false], label);
+    await clickButton(container, label);
+    assert.equal(posts, 2);
+    assert.equal(noticeOf(container), undefined);
+    assert.deepEqual(off(), [true, true], label);
+    await act(() => root.unmount());
+  }
+});
+
+test("once an answer was taken the focus goes from the card to the main area, and any other end leaves it", async () => {
+  const taken = () => reply(200, { applied: true });
+  const { body } = dom.document;
+  // at is where the focus is when the reply comes: a button that's switched off
+  // loses it to the page.
+  for (const [what, end, at, moves] of [
+    ["taken, the focus lost with the button", taken, "page", 1],
+    ["taken, the focus still on the button", taken, "button", 1],
+    ["taken, the person in another field by then", taken, "field", 0],
+    ["taken, the card gone by then", taken, "gone", 1],
+    ["ended", () => reply(409, { applied: false, reason: "ended" }), "page", 0],
+    ["not delivered", () => reply(409, { applied: false, reason: "not_delivered" }), "page", 0],
+    ["not known", () => reply(202, { reason: "not_known" }), "page", 0],
+    ["failed", () => reply(503, { reason: "sessions-unreadable" }), "page", 0],
+  ] as const) {
+    let answer = (_: Response) => {};
+    const fetchFn: Fetch = () => new Promise<Response>((resolve) => (answer = resolve));
+    const page = (shown: boolean) => (
+      <main className="column main">
+        {shown && <PermissionCard taskId="d1" card={card} fetchFn={fetchFn} onAnswered={() => {}} />}
+        <textarea />
+      </main>
+    );
+    const { container, root } = await render(page(true));
+    const find = (name: string) => {
+      const found = elements(container).find((e) => e.localName === name);
+      assert.ok(found, name);
+      return found;
+    };
+    let focused = 0;
+    Reflect.set(find("main"), "focus", () => focused++);
+    await clickButton(container, "Allow once");
+    if (at === "gone") {
+      await act(() => root.render(page(false)));
+    }
+    dom.document.activeElement = at === "button" ? find("button") : at === "field" ? find("textarea") : body;
+    try {
+      await act(async () => {
+        answer(end());
+        for (let i = 0; i < 20; i++) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+      });
+      assert.equal(focused, moves, what);
+    } finally {
+      dom.document.activeElement = body;
+      await act(() => root.unmount());
+    }
+  }
 });
 
 test("an answer that didn't reach the session doesn't say the request is still open", async () => {

@@ -429,8 +429,17 @@ func RepoRoot() (string, error) {
 	}
 }
 
-// Create lays the fixture out under root and builds the fake niwa into it.
+// Create lays the fixture out under root and builds the fake niwa into it. The
+// layout names root with its links resolved, as niwa and bunki name a workspace:
+// macOS's own temporary folder is under a link.
 func Create(root string) (Layout, error) {
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return Layout{}, err
+	}
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return Layout{}, err
+	}
 	l := Layout{
 		Root:       root,
 		Home:       filepath.Join(root, "home"),
