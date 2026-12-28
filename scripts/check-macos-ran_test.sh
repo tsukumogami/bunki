@@ -28,10 +28,10 @@ faults() {
     .jobs as $jobs | $jobs["macos-ran"] as $job
     | if $job == null then "there is no job macos-ran" else
         (($jobs | keys) - ["macos-ran"] - ([$job.needs] | flatten) | .[] | "it doesn'"'"'t wait for \(.)"),
-        (if $job.if != "github.event_name == '"'"'pull_request'"'"' && !cancelled()"
+        (if ($job.if // "null" | sub("^\\$\\{\\{\\s*"; "") | sub("\\s*\\}\\}$"; "")) != "github.event_name == '"'"'pull_request'"'"' && !cancelled()"
           then "its condition is \($job.if)" else empty end),
-        (if [$job, $job.steps[]] | any(has("continue-on-error")) then "a failure of it can be let off" else empty end),
-        ([$job.steps[] | select((.run // "") == "bash scripts/check-macos-ran.sh")] as $runs
+        (if [$job, $job.steps[]] | any(.["continue-on-error"] // false | . != false) then "a failure of it can be let off" else empty end),
+        ([$job.steps[] | select((.run // "" | sub("\\s+$"; "")) == "bash scripts/check-macos-ran.sh")] as $runs
           | if ($runs | length) != 1 then "no step of it runs the script alone"
             elif $runs[0] | has("if") then "the step that runs the script has a condition"
             else $runs[0].env as $env
@@ -68,11 +68,11 @@ refused "the job without a condition, skipped as soon as one job fails" "its con
 refused "always(), which goes on in a cancelled run" "its condition is github.event_name == 'pull_request' && always()" \
   '.jobs.macos-ran.if = "github.event_name == '"'pull_request'"' && always()"'
 refused "a job let off by continue-on-error" "a failure of it can be let off" '.jobs.macos-ran.continue-on-error = true'
-refused "a step let off by continue-on-error" "a failure of it can be let off" '.jobs.macos-ran.steps[-1].continue-on-error = true'
+refused "a step let off by continue-on-error" "a failure of it can be let off" '(.jobs.macos-ran.steps[] | select(.run == "bash scripts/check-macos-ran.sh")).continue-on-error = true'
 refused "a command that swallows the script's failure" "no step of it runs the script alone" \
-  '.jobs.macos-ran.steps[-1].run = "bash scripts/check-macos-ran.sh || true"'
-refused "a condition on the step" "the step that runs the script has a condition" '.jobs.macos-ran.steps[-1].if = "false"'
-refused "a job that doesn't pass the results on" "the script isn't given NEEDS" 'del(.jobs.macos-ran.steps[-1].env.NEEDS)'
+  '(.jobs.macos-ran.steps[] | select(.run == "bash scripts/check-macos-ran.sh")).run = "bash scripts/check-macos-ran.sh || true"'
+refused "a condition on the step" "the step that runs the script has a condition" '(.jobs.macos-ran.steps[] | select(.run == "bash scripts/check-macos-ran.sh")).if = "false"'
+refused "a job that doesn't pass the results on" "the script isn't given NEEDS" 'del((.jobs.macos-ran.steps[] | select(.run == "bash scripts/check-macos-ran.sh")).env.NEEDS)'
 refused "a token that can't read the pull request" "it can't read the pull request" 'del(.jobs.macos-ran.permissions.pull-requests)'
 
 # --- what the job does with the results ---------------------------------------
@@ -95,7 +95,7 @@ case "$answer" in
 esac
 EOF
 chmod +x "$work/bin/gh"
-command=$(yq '.jobs.macos-ran.steps[] | select(has("run")) | .run' "$ci")
+command=$(yq '.jobs.macos-ran.steps[] | select(.run // "" | contains("check-macos-ran.sh")) | .run' "$ci")
 
 # results <skipped jobs> [<failed jobs>]: the needs of the real job as GitHub
 # hands them over, every other job passed.
@@ -129,11 +129,14 @@ rerun='^::error.*gh run rerun 77 --repo tsukumogami/bunki'
 runs "a run with every job passed is green and asks nothing" 0 0 "No job was skipped" "$(results "")"
 runs "a draft's skipped macOS jobs are green" 0 1 "is a draft" "$(results "$macos")" true
 runs "a pull request that's ready by now is red and says to re-run the whole run" 1 1 "$rerun.*whole run" "$(results "$macos")" false
-runs "the message names the skipped jobs" 1 1 "^::error.*core-macos, desktop-macos, install-route-macos" "$(results "$macos")" false
 for job in $macos; do
+  runs "the message names $job among the skipped jobs" 1 1 "^::error.*this run skipped [^.]*$job" "$(results "$macos")" false
   runs "$job skipped alone is red" 1 1 "^::error.*$job" "$(results "$job")" false
 done
-runs "a failed job is named, since a skipped one may only have waited for it" 1 1 "^::error.*page failed" "$(results "$macos" page)" false
+runs "a skipped job that isn't a macOS one counts too" 1 1 "^::error.*this run skipped desktop\\." "$(results desktop)" false
+runs "a failed job is named, since a skipped one may only have waited for it" 1 1 "^::error.*page didn't.*its own run is enough" "$(results "$macos" page)" false
+runs "a cancelled job is named too, as one that ran out of time" 1 1 "^::error.*page didn't" \
+  "$(results "$macos" page | jq '.page.result = "cancelled"')" false
 runs "a failed job alone isn't this job's to report" 0 0 "No job was skipped" "$(results "" ui)"
 runs "one failed read is tried again" 0 2 "is a draft" "$(results "$macos")" "HTTP 502" true
 runs "a state that can't be read is red and says why" 1 3 "^::error.*couldn't read.*HTTP 503" "$(results "$macos")" "HTTP 502" "HTTP 502" "HTTP 503"

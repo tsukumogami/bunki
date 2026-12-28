@@ -14,7 +14,7 @@ name: Release required checks
 # of bunki or on an older one of Claude Code. A change to the window's list or
 # to that record runs this too, but the test writes records of its own: the
 # record a pull request changes isn't checked here. prepare-release.yml checks
-# it when a release is cut. The last two tests are for a pushed tag, which
+# it when a release is cut. The next two tests are for a pushed tag, which
 # release.yml holds to the same checks: check-ci-green.sh's own, and one that
 # shows a refused tag builds and publishes nothing, that a release holds only the
 # files of the commit its tag names, and that no job of release.yml is named like

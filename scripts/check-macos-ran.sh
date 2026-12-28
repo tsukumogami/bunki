@@ -29,10 +29,10 @@ if ! jq -e 'type == "object" and length > 0 and all(.[]; type == "object" and (.
   exit 1
 fi
 
-# ended <result>: the jobs that ended with it, as "a, b".
-ended() { jq -r --arg result "$1" '[to_entries[] | select(.value.result == $result) | .key] | join(", ")' <<<"$NEEDS"; }
+# ended <result>...: the jobs that ended with one of them, as "a, b".
+ended() { jq -r '[to_entries[] | select(.value.result | IN($ARGS.positional[])) | .key] | join(", ")' --args "$@" <<<"$NEEDS"; }
 skipped=$(ended skipped)
-failed=$(ended failure)
+stopped=$(ended failure cancelled)
 
 if [ -z "$skipped" ]; then
   echo "No job was skipped."
@@ -54,11 +54,11 @@ done
 rerun="gh run rerun $GITHUB_RUN_ID --repo $GITHUB_REPOSITORY"
 case "$draft" in
   true)
-    echo "Skipped: $skipped. Pull request #$PR is a draft, so that's as it should be."
+    echo "Skipped: $skipped. Pull request #$PR is a draft, which skips the macOS jobs until it's ready."
     ;;
   false)
     also=
-    [ -z "$failed" ] || also=" A job is skipped too when one it waits for fails: $failed failed, so fix that first."
+    [ -z "$stopped" ] || also=" A job is skipped too when one it waits for doesn't pass, and $stopped didn't: fix that first. If the fix is a push, its own run is enough. Otherwise:"
     echo "::error::Pull request #$PR is ready, and this run skipped $skipped.$also Run '$rerun', which starts the whole run again with every job. Re-running this job alone, or only the failed ones, can leave them skipped."
     exit 1
     ;;
