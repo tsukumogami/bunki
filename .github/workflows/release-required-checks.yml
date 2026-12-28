@@ -19,6 +19,10 @@ name: Release required checks
 # shows a refused tag builds and publishes nothing, that a release holds only the
 # files of the commit its tag names, and that no job of release.yml is named like
 # one of ci.yml's, so a job renamed in either file can fail here.
+#
+# One test has nothing to do with a release and is here because it reads ci.yml:
+# check-macos-ran.sh's, which fails when ci.yml's job macos-ran no longer turns a
+# ready pull request red for a macOS job that was skipped.
 
 on:
   pull_request:
@@ -78,3 +82,6 @@ jobs:
 
       - name: Test what release.yml does with a pushed tag
         run: bash scripts/release-tag-checks_test.sh
+
+      - name: Test the check that a ready pull request's macOS jobs ran
+        run: bash scripts/check-macos-ran_test.sh

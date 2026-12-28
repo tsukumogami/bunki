@@ -32,8 +32,9 @@ name: Release
 #
 # A tag pushed by hand, as every prerelease's is, never went through
 # prepare-release.yml's checks, so the version job makes these on the tagged
-# commit, for every tag: the README covers the version, every job of ci.yml is
-# green, and the hand-run record is current. Every other job waits on it, so a
+# commit, for every tag: the README covers the version, every job of ci.yml on
+# prepare-release.yml's required-checks list is green, and the hand-run record
+# is current. Every other job waits on it, so a
 # tag it refuses builds and publishes nothing. A tag runs the release.yml of
 # its own commit: one on a commit without these checks doesn't meet them.
 on:
