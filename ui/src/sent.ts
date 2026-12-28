@@ -27,7 +27,25 @@ export interface SentMessage {
   // item is the record's item that is the message, found before niwa answered.
   // The message comes back if niwa says it didn't take it.
   item?: string;
+  // told says the conversation gave the message up without an item for it, so
+  // the box says that it was sent, until the next press.
+  told?: boolean;
 }
+
+// Quiet is how the conversation ends while a message is still open and the
+// session isn't working, and how many reads in a row said so.
+interface Quiet {
+  items: readonly Item[];
+  last: string;
+  reads: number;
+}
+
+// SETTLED is how many such reads show that the session is done. The last text
+// of a turn that still runs reads as its closing message, and the mark comes
+// from another read, which may be from before the turn. The third read of the
+// record began after the list was read again, so its mark is newer than the
+// end it shows.
+const SETTLED = 3;
 
 // SentOf is what the page keeps for one session, the oldest message first.
 export interface SentOf {
@@ -35,6 +53,7 @@ export interface SentOf {
   // taken are the ids of the items that are a sent message, so that none is
   // taken for a second one.
   taken: readonly string[];
+  quiet?: Quiet;
 }
 
 export const NOTHING_SENT: SentOf = { messages: [], taken: [] };
@@ -78,19 +97,19 @@ function promptsOf(items: readonly Item[], taken: ReadonlySet<string>): Prompt[]
   });
 }
 
+// NIWA is how the words start that niwa puts ahead of a message. The core takes
+// them off, but may not know those of another niwa.
+const NIWA = /^(?:This turn resumes your session|Before this stop you were|\[niwa retask notice\]|niwa authority|niwa changed the authority)/;
+
+// isSame says whether p is m, word for word. A prompt with other words may
+// have come from somewhere else, however long m has waited: a busy session
+// takes a message up minutes after niwa took it.
 function isSame(p: Prompt, m: SentMessage): boolean {
   const text = cleaned(m.text);
-  return p.at >= m.pressed && p.text === (p.command ? text.split(" ", 1)[0] : text);
-}
-
-// isReworded says whether p is m with words put around it or cut off: one
-// holds the other, and at least half of the longer one is the same. A prompt
-// with other words came from somewhere else, however long m has waited: a busy
-// session takes a message up minutes after niwa took it.
-function isReworded(p: Prompt, m: SentMessage): boolean {
-  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
-  const [short, long] = [flat(p.text), flat(m.text)].sort((a, b) => a.length - b.length) as [string, string];
-  return !p.command && p.at >= m.pressed && short.length * 2 >= long.length && long.includes(short);
+  if (p.at < m.pressed) {
+    return false;
+  }
+  return p.command ? p.text === text.split(" ", 1)[0] : p.text === text || (NIWA.test(p.text) && p.text.endsWith(`\n\n${text}`));
 }
 
 // timesIn is how often joined has text among the texts bunki joined in it,
@@ -141,13 +160,9 @@ export function settle(kept: SentOf, shown: Shown): SentOf {
       tie(p, m);
     }
   }
-  // With a second message waiting, a reworded prompt could be either.
-  const waiting = kept.messages.filter((m) => open(m) && m.state !== "unknown");
-  const [only] = waiting;
-  if (only?.state === "taken" && waiting.length === 1) {
-    const p = prompts.find((p) => !taken.has(p.id) && isReworded(p, only));
-    if (p !== undefined) {
-      tie(p, only);
+  for (const m of kept.messages) {
+    for (const p of open(m) ? prompts.filter((p) => isJoined(p, m)) : []) {
+      tie(p, m);
     }
   }
   // Someone who comes back to a session that has long moved on finds a part of
@@ -166,18 +181,56 @@ export function settle(kept: SentOf, shown: Shown): SentOf {
       changed = true;
       return [{ ...m, stripped, ...(item === undefined ? {} : { item }) }];
     }
-    if (item !== undefined || prompts.some((p) => isJoined(p, m)) || (m.state === "held" && inStrip(m, shown.held)) || passed(m)) {
+    if (item !== undefined || (m.state === "held" && inStrip(m, shown.held)) || passed(m)) {
       changed = true;
       return [];
     }
     return [m];
   });
-  return changed ? { messages, taken: [...taken] } : kept;
+  const next = changed ? { ...kept, messages, taken: [...taken] } : kept;
+  return finish(next, shown);
+}
+
+// finish settles what's still open once the session is done with a turn that
+// began after the press: nothing waits in it any more, so the record has the
+// message in other words, or won't have it. A single new prompt that is no
+// other message's is then the single message. Otherwise nobody can tell, and
+// the box says it was sent.
+function finish(kept: SentOf, shown: Shown): SentOf {
+  const began = promptsOf(shown.items, new Set());
+  const open = standing(kept);
+  const over = (m: SentMessage) => m.state !== "sending" && began.some((p) => p.at >= m.pressed);
+  const last = shown.items.at(-1)?.id;
+  if (shown.working || last === undefined || !open.some(over)) {
+    if (kept.quiet === undefined) {
+      return kept;
+    }
+    const { quiet: _, ...rest } = kept;
+    return rest;
+  }
+  const was = kept.quiet;
+  const quiet = was?.items === shown.items ? was : { items: shown.items, last, reads: was?.last === last ? was.reads + 1 : 1 };
+  // One on its way may be the prompt's too, so its answer comes first.
+  if (quiet.reads < SETTLED || open.some((m) => m.state === "sending")) {
+    return quiet === was ? kept : { ...kept, quiet };
+  }
+  const { quiet: _, ...rest } = kept;
+  const [only, second] = open;
+  const [prompt, another] = promptsOf(shown.items, new Set(kept.taken)).filter((p) => only !== undefined && p.at >= only.pressed);
+  if (second === undefined && prompt !== undefined && another === undefined) {
+    return { messages: kept.messages.filter((m) => m !== only), taken: [...kept.taken, prompt.id] };
+  }
+  return { ...rest, messages: kept.messages.map((m) => (open.includes(m) && over(m) ? { ...m, state: "unknown", told: true } : m)) };
 }
 
 // standing are the messages a conversation shows after its items.
 export function standing(settled: SentOf): readonly SentMessage[] {
   return settled.messages.filter((m) => m.item === undefined && m.state !== "unknown" && m.stripped !== true);
+}
+
+// told are the messages the box says were sent.
+export function told(settled: SentOf): readonly SentMessage[] {
+  return settled.messages.filter((m) => m.told === true);
 }
 
 // SentMessages keeps the sent messages of every session, above the
@@ -199,7 +252,8 @@ export class SentMessages {
     const id = ++this.made;
     const alike = kept.messages.filter((m) => (m.state === "sending" || m.state === "held") && !inStrip(m, held) && m.text.trim() === text.trim());
     const strips = timesIn(held?.text ?? "", text) + alike.length + 1;
-    this.put(session, { ...kept, messages: [...kept.messages, { id, text, pressed: now, state: "sending", strips }] });
+    const before = kept.messages.map(({ told: _, ...m }) => m);
+    this.put(session, { ...kept, messages: [...before, { id, text, pressed: now, state: "sending", strips }] });
     return id;
   }
 
@@ -219,6 +273,7 @@ export class SentMessages {
     // niwa doesn't have it, so the item that looked like it is another's.
     const { item, stripped: _, ...rest } = m;
     this.put(session, {
+      ...kept,
       messages: kept.messages.flatMap((o) => (o !== m ? [o] : state === "failed" ? [] : [{ ...rest, state }])),
       taken: item === undefined ? kept.taken : kept.taken.filter((t) => t !== item),
     });
