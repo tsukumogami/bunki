@@ -668,6 +668,7 @@ test("postPresence posts the word with the credential header and reads each answ
     [503, "workspaces-unreadable"],
     [503, "sessions-unreadable"],
     [503, "presence-unavailable"],
+    [401, ""],
     [403, "host-refused"],
     [403, "origin-refused"],
     [403, "link-used"],

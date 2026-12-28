@@ -92,11 +92,11 @@ export function Start({ fetchFn, store, code, laterCodes, viewStore, workspace, 
     setState((now) => ("ok" in now && now.ok && now.credential === credential ? { ok: false, reason: "refused" } : now));
   }, [credential]);
 
-  // With no working credential, and no link or a used one, the page takes the
-  // first credential another window stores that it wasn't refused with. The app
-  // opens several windows at a start, and only one gets the link. In a browser
-  // the link may have been spent in another tab.
-  const waiting = !("kind" in state) && !state.ok && state.reason !== "failed";
+  // With no working credential, whatever the reason, the page takes the first
+  // one another window stores that it wasn't refused with. The app opens several
+  // windows at a start, and only one gets the link. In a browser the link may
+  // have been spent in another tab, or have got no answer in this one.
+  const waiting = !("kind" in state) && !state.ok;
   useEffect(() => {
     if (!waiting) {
       return;

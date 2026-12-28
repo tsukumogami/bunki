@@ -17,10 +17,11 @@ workspace's root, the session and the time), and the window on that workspace
 takes it when its page loads or on the storage event, removes it, and opens
 the session with the Started notice, as a start from its own form does. A
 stored start older than a minute (`STARTED_FOR_MS`), for another workspace or
-malformed opens nothing. A window opened without the start code, or with one
-that was already used, waits for another window's credential in `localStorage`, which the windows share, checking every
-500 milliseconds (`CREDENTIAL_WAIT_MS` in `ui/src/Start.tsx`), and skips
-every one it was refused with. A refused credential stays in the storage: taking
+malformed opens nothing. A window with no working credential, opened without
+the start code or with one that was already used or got no answer, waits for
+another window's credential in `localStorage`, which the windows share,
+checking every 500 milliseconds (`CREDENTIAL_WAIT_MS` in `ui/src/Start.tsx`),
+and skips every one it was refused with. A refused credential stays in the storage: taking
 it out needs a look and a removal, and another window's new one can land between
 the two and go with it (bunki#404). It opens nothing, since bunki-core makes a
 new one at each start and keeps it in memory only. A refusal of it that arrives

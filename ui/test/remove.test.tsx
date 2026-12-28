@@ -173,6 +173,7 @@ test("removeSession posts {} and reads each answer", async () => {
   assert.deepEqual(await removeSession(answering(() => json({}, 404)), "t"), { result: "unreadable" });
   assert.deepEqual(await removeSession(answering(() => json({}, 500)), "t"), { result: "unreadable" });
   assert.deepEqual(await removeSession(answering(() => json({ reason: "credential-refused" }, 403)), "t"), { result: "credential" });
+  assert.deepEqual(await removeSession(answering(() => json({}, 401)), "t"), { result: "unreadable" });
   for (const reason of ["host-refused", "origin-refused", "link-used", ""]) {
     assert.deepEqual(await removeSession(answering(() => json({ reason }, 403)), "t"), { result: "unreadable" }, reason);
   }

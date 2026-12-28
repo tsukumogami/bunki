@@ -430,6 +430,28 @@ test("page: a window whose link was already used takes the sign-in another windo
   assert.ok(page.text().includes("fix-report-export"), page.text());
 });
 
+// A core that answers no exchange, as while bunki is starting again.
+function noExchange(core: FakeCore): Fetch {
+  return async (input, init) => {
+    if (input === "/api/session") {
+      throw new TypeError("fetch failed");
+    }
+    return core.fetch(input, init);
+  };
+}
+
+test("page: a window whose link got no answer takes the sign-in another window stores later", async (t) => {
+  const core = new FakeCore("code-1", "cred-1");
+  const store = memoryStore();
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const page = await renderStart(t, { fetch: noExchange(core) }, store, "code-1");
+  await tick(t);
+  assert.ok(page.text().includes(NOT_RESPONDING), page.text());
+  store.set("cred-1");
+  await tick(t);
+  assert.ok(page.text().includes("fix-report-export"), page.text());
+});
+
 // AddressBar stands for the address of an open tab: open is the start link
 // opened there.
 class AddressBar {
@@ -459,6 +481,19 @@ test("page: the start link opened in a tab that asks for it signs the tab in", a
   assert.ok(page.text().includes("fix-report-export"), page.text());
   assert.equal(store.value, "cred-1");
   assert.equal(core.calls.filter((c) => c.path === "/api/session").length, 1, "the code is exchanged once");
+});
+
+test("page: a link that gets no answer in a tab that waits leaves it waiting for another window's sign-in", async (t) => {
+  const core = new FakeCore("code-1", "cred-1");
+  const store = memoryStore();
+  const bar = new AddressBar();
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const page = await renderStart(t, { fetch: noExchange(core) }, store, null, bar.laterCodes);
+  await bar.open("code-1");
+  assert.ok(page.text().includes(NOT_RESPONDING), page.text());
+  store.set("cred-1");
+  await tick(t);
+  assert.ok(page.text().includes("fix-report-export"), page.text());
 });
 
 test("page: after bunki started again, its new link opened in the old tab signs the tab in", async (t) => {
