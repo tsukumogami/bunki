@@ -14,7 +14,7 @@ import type { NeedsResult } from "../src/api";
 import { useAskStates, useShownTrees } from "../src/askStates";
 import { Band, BAND_LOST } from "../src/Band";
 import { Home } from "../src/Home";
-import { SETTLE_MS } from "../src/cardPlace";
+import { SETTLE_MS, usePointer } from "../src/cardPlace";
 import { COPIED, COPY_FAILED, type Clipboard } from "../src/HandOffNotice";
 import type { NeedsBand, NeedsByTop, RootLineage, TreeRead } from "../src/lineage";
 import { needContent } from "../src/needContent";
@@ -458,6 +458,28 @@ test("a press within 700 ms of an ask's buttons moving does nothing, and one aft
       assert.ok(!askOf(root, 0).hasClass("ask-open"), "nor open the one that arrived");
       await click(copy, to + SETTLE_MS + 1);
       assert.deepEqual(clipboard.texts, [COMMAND]);
+    });
+  } finally {
+    delete proto.getBoundingClientRect;
+  }
+});
+
+test("an ask that comes under a resting pointer gets no room above it, which would move the others", async () => {
+  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => unknown };
+  proto.getBoundingClientRect = () => ({ top: 0, bottom: 20, left: 0, right: 100 });
+  const Page = ({ asks }: { asks: Need[] }) => {
+    usePointer();
+    return <Asks entries={asks.map((n) => ({ need: n }))} clipboard={new FakeClipboard()} />;
+  };
+  try {
+    await drawn(<Page asks={[]} />, async ({ root, draw }) => {
+      await act(async () => {
+        dom.document.body.dispatchEvent(new FakeEvent("pointermove", { clientX: 50, clientY: 10 }));
+      });
+      await draw(<Page asks={[need("a")]} />);
+      const [room, ...more] = byClass(root, "card-room");
+      assert.ok(room !== undefined && more.length === 0, "one ask");
+      assert.equal(Number.parseFloat(room.style.height ?? "") || 0, 0);
     });
   } finally {
     delete proto.getBoundingClientRect;
