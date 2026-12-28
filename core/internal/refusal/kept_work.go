@@ -17,7 +17,8 @@ const (
 )
 
 // KeptSentence is the page's sentence for such a refusal when niwa names the
-// work.
+// work. It doesn't say that the work isn't pushed, as the sentence without a list
+// does: niwa's list also holds files, stashes and files outside any repository.
 const KeptSentence = "This session's instance holds work that may be saved nowhere else, so niwa didn't remove the session."
 
 // The notes that follow the list when it isn't all there is: niwa couldn't
@@ -30,7 +31,7 @@ const (
 // What follows a refusal's sentence when there's no list. bunki never guesses
 // what the work is: it says to look.
 const (
-	LookUnchecked = "niwa couldn't check everything here, so it can't say that nothing would be lost. Look at niwa's answer below before you remove anything."
+	LookUnchecked = "niwa couldn't check everything here, so it can't say that nothing would be lost. Look at what the session's instance holds before you remove anything."
 	LookUntold    = "bunki can't tell what the work is. Look at niwa's answer below, and at what the instance holds, before you remove anything."
 )
 
@@ -62,20 +63,24 @@ const (
 )
 
 // What to do about each sort of work. Each step asks only for what niwa's own
-// rule accepts, and none promises a removal: niwa judges everything again.
+// rule accepts, and none promises a removal: niwa judges everything again. niwa's
+// own advice also has niwa release add for commits a merged pull request holds,
+// and git stash show -p to save a stash. They're left out on purpose: the first
+// lets work go that bunki can't tell is merged, and the second leaves out a
+// stash's untracked files and what binary files hold.
 const (
 	stepPush       = "Push the commits to the GitHub repository they were cloned from, on a branch that has no pull request or an open one."
 	stepPushAgain  = "Push the commits of a closed or merged pull request again, under a new branch name. niwa doesn't count the old branch as a safe place for them."
 	stepBranch     = "Put the commits that are on no branch on a new branch, and push it."
 	stepChanged    = "Commit and push the changed files. A copy elsewhere isn't enough: niwa keeps the session while they differ from the last commit."
 	stepNew        = "Commit and push the new files, or copy them somewhere else and then delete them from the repository's folder."
-	stepStash      = "Apply each stash and push the work, or save it as a file with git stash show -p. Then drop the stash: niwa keeps the session while one is left."
-	stepWorktree   = "Push what the worktree outside the instance holds, then remove it with git worktree remove, or move it into the instance."
-	stepRepository = "Look first at what niwa names in the repository. Then push a commit, a branch or a tag; copy a file somewhere else and delete it from the repository's folder; unlock a worktree or remove it with git worktree remove."
+	stepStash      = "Apply each stash, commit and push the work, then drop the stash: niwa keeps the session while one is left."
+	stepWorktree   = "Push what the worktree outside the instance holds and copy the ignored files you need from it. Then remove it with git worktree remove, or move it into the instance with git worktree move."
+	stepRepository = "Look first at what niwa names in the repository. Then push a commit, a branch or a tag; copy a file somewhere else and delete it from the repository's folder; clear an index flag with git update-index --no-skip-worktree or --no-assume-unchanged, and commit and push the change it hid; unlock a worktree, or copy what you need from it and remove it with git worktree remove."
 	stepOutside    = "Copy the files that are in no repository out of the instance, then delete them there."
 	stepJobWork    = "Look first at what niwa names in the session's job folder. Then push it, or copy its repository somewhere else and delete it there."
 	stepJobFiles   = "Copy the files that niwa names in the session's job folder somewhere else, then delete them there."
-	stepNamedFiles = "Copy the files somebody named to be kept somewhere else. Removing the session deletes them, and niwa saves no copy."
+	stepNamedFiles = "Copy the files somebody named to be kept somewhere else: removing the session deletes them. Then take them out of .niwa/keep.json in its instance, or delete that file when it names nothing else, since niwa keeps the session while they're in it."
 	stepRetain     = "Somebody marked this session to be kept. Once nobody needs it, delete the file " + retainMark + " from its instance."
 	stepMark       = "Somebody marked this session to be kept. Once nobody needs it, take away the mark that niwa names."
 	stepRecords    = "Look at what niwa says of its own records, and make the instance's .niwa folder readable if it isn't. bunki can't say what else settles it."
@@ -193,7 +198,7 @@ func scanned(l Loss) (piece, bool) {
 	// niwa's detail can say of commits that were never pushed that they were
 	// (tsukumogami/niwa#2121), so it isn't shown for commits.
 	case "unpushed", "local-only":
-		return piece{at + ": commits that aren't pushed", stepPush}, true
+		return piece{at + ": commits niwa doesn't find on the remote", stepPush}, true
 	case "unlanded":
 		return piece{at + ": pushed commits whose pull request was closed or doesn't hold them", stepPushAgain}, true
 	case "detached":
@@ -240,8 +245,11 @@ func held(l Loss) (piece, bool) {
 		p.step = stepNamedFiles
 	case "hold":
 		p.step = stepMark
-		if slices.Contains(l.Paths, retainMark) {
+		switch {
+		case slices.Contains(l.Paths, retainMark):
 			p.step = stepRetain
+		case slices.Contains(l.Paths, ".niwa"): // the folder itself: niwa couldn't look for a mark
+			p.step = stepRecords
 		}
 	case "records":
 		p.step = stepRecords

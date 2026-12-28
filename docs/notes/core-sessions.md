@@ -299,7 +299,8 @@ and no step. Work niwa couldn't check comes in the document's `checks`, or as th
 work, `kept` is left out and `refusal.Look` adds to the sentence that the person should look
 before removing anything, also for `check-failed` with `checks`. The
 page draws the list and the steps before niwa's detail, which names the command that
-deletes the work. Hidden and direction-changing characters are taken out of all of it (`shown.Strip`).
+deletes the work. `shown.Strip` takes hidden and direction-changing characters out of the list
+and out of the detail of every refused removal, whatever its reason, since each quotes names.
 A session bunki runs itself is refused before any of this
 ([core-own-sessions.md](core-own-sessions.md#whose-a-session-is)).
 Before each removal `cannotRemove` takes a version probe that began after the

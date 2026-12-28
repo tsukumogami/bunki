@@ -752,7 +752,7 @@ nothing is deleted (tsukumogami/niwa#1947). No test here shows the real niwa rem
 - test: `ui/test/removeclicks.test.tsx` "the stylesheet fixes the cover to the screen, over the prompt" f8d9dafe3dce
 - test: `ui/test/remove.test.tsx` "removed goes home and reads the session list at once" cc97fb0339eb
 - test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" eec6143db82c
-- test: `core/internal/api/removekept_test.go` "TestARefusedRemovalNamesTheWork" da4088292bb0
+- test: `core/internal/api/removekept_test.go` "TestARefusedRemovalNamesTheWork" 09c880efede8
 - test: `core/internal/api/removekept_test.go` "TestRefusalsWithoutAList" b9b9b8f2a682
 - test: `ui/test/remove.test.tsx` "refused over work names the work and what to do before niwa's detail" f6ac0c1832d1
 - test: `core/internal/api/listoverlap_test.go` "TestASessionRemovedElsewhere" b0410c942043

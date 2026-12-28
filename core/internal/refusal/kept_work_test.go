@@ -18,11 +18,11 @@ func TestKeepNamesEachSortOfWork(t *testing.T) {
 		step  string
 	}{
 		{"commits never pushed", Loss{Repo: "public/bunki", Kind: "unpushed", Detail: "branch main: 1 commit not on origin/main; pushed but not matched by content"},
-			"public/bunki, branch main: commits that aren't pushed", stepPush},
+			"public/bunki, branch main: commits niwa doesn't find on the remote", stepPush},
 		{"a branch only here", Loss{Repo: "public/bunki", Kind: "local-only", Detail: "branch fix/a: 2 commits not on origin/main; no remote branch holds them"},
-			"public/bunki, branch fix/a: commits that aren't pushed", stepPush},
+			"public/bunki, branch fix/a: commits niwa doesn't find on the remote", stepPush},
 		{"a detail without a branch", Loss{Repo: "public/bunki", Kind: "unpushed", Detail: "something else"},
-			"public/bunki: commits that aren't pushed", stepPush},
+			"public/bunki: commits niwa doesn't find on the remote", stepPush},
 		{"a closed pull request", Loss{Repo: "public/bunki", Kind: "unlanded", Detail: "branch a: 1 commit not on origin/main; its PR #9 was closed without merging, so nothing keeps origin/a"},
 			"public/bunki, branch a: pushed commits whose pull request was closed or doesn't hold them", stepPushAgain},
 		{"commits on no branch", Loss{Repo: "public/bunki", Kind: "detached", Detail: "2 commits not on origin/main"},
@@ -55,6 +55,8 @@ func TestKeepNamesEachSortOfWork(t *testing.T) {
 			words + "held by " + retainMark + ": a demo", stepRetain},
 		{"another mark", Loss{Kind: "held", Check: "hold", Evidence: "held by a record", Paths: []string{".niwa/other"}},
 			words + "held by a record", stepMark},
+		{"a mark niwa couldn't look for", Loss{Kind: "held", Check: "hold", Evidence: "hold could not be read: not a directory", Paths: []string{".niwa"}},
+			words + "hold could not be read: not a directory", stepRecords},
 		{"niwa's own records", Loss{Kind: "held", Check: "records", Evidence: "no launch record"},
 			words + "no launch record", stepRecords},
 		{"nothing but the check", Loss{Kind: "held", Check: "repository"},
@@ -184,7 +186,7 @@ func TestNoStepDeletesTheWork(t *testing.T) {
 	for _, s := range []string{stepPush, stepPushAgain, stepBranch, stepChanged, stepNew, stepStash, stepWorktree, stepRepository,
 		stepOutside, stepJobWork, stepJobFiles, stepNamedFiles, stepRetain, stepMark, stepRecords, KeptSentence,
 		UncheckedNote, UnexplainedNote, LookUnchecked, LookUntold} {
-		if strings.Contains(s, "niwa cleanup") || strings.Contains(s, "--") {
+		if strings.Contains(s, "cleanup") || strings.Contains(s, "discard") || strings.Contains(s, "force") {
 			t.Errorf("a step with a command that deletes: %q", s)
 		}
 	}

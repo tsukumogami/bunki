@@ -46,7 +46,7 @@ func TestARefusedRemovalNamesTheWork(t *testing.T) {
 		t.Fatalf("answer %+v", res)
 	}
 	want := []string{
-		"public/bunki, branch main: commits that aren't pushed",
+		"public/bunki, branch main: commits niwa doesn't find on the remote",
 		"In niwa's words: public/bunki: commits the clone URL does not show: branch main, HEAD at commit a5e2bc9498b2",
 		"In niwa's words: public/bunki: pushed but not matched by content: branch main; if a merged pull request holds these commits, release the branch with niwa release add",
 	}

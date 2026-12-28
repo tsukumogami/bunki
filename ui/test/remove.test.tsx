@@ -486,7 +486,7 @@ test("refused shows the sentence and niwa's detail and leaves the session as it 
 
 const DELETES = "to let this work go, a person runs niwa cleanup --discard-unpushed s1, which deletes the work";
 const KEPT = {
-  found: ["public/bunki, branch main: commits that aren't pushed", "public/koto: <b>stashed</b> changes"],
+  found: ["public/bunki, branch main: commits niwa doesn't find on the remote", "public/koto: <b>stashed</b> changes"],
   more: 3,
   note: "There may be more.",
   steps: ["Push the commits.", "Apply each stash."],
