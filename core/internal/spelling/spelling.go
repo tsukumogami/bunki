@@ -4,7 +4,9 @@
 // link: `niwa workspace list` prints the folder as it was registered, and
 // `niwa sessions` prints it with every link resolved. bunki goes by the
 // resolved folder everywhere, and gets it here, where each of niwa's answers is
-// read, so that nothing past that has to tell two spellings apart.
+// read, so that little past that has to tell two spellings apart. Two requests
+// do, since the page may still have the other one: the address of a window, and
+// a start, which settles its own list again too. Both ask Workspace.
 package spelling
 
 import (

@@ -144,12 +144,16 @@ func TestStartNamesTheWorkspaceByItsLink(t *testing.T) {
 		if res := w.start(chosen); res.Result != "started" {
 			t.Errorf("a start in %s = %+v, want started", chosen, res)
 		}
-		// A folder niwa doesn't list is refused, a link or not.
-		other := link + "-other"
-		if err := os.Symlink(filepath.Dir(link), other); err != nil {
-			t.Fatal(err)
+		// A path niwa doesn't list is refused, a link or not. That holds for a
+		// link of somebody's own to the listed folder too: bunki doesn't look
+		// where a path only the request names leads.
+		other, own := link+"-other", link+"-own"
+		for at, to := range map[string]string{other: filepath.Dir(link), own: folder} {
+			if err := os.Symlink(to, at); err != nil {
+				t.Fatal(err)
+			}
 		}
-		for _, unlisted := range []string{other, filepath.Dir(link)} {
+		for _, unlisted := range []string{other, own, filepath.Dir(link)} {
 			if res := w.start(unlisted); res.Result != "refused" || res.Sentence != api.WorkspaceGoneSentence {
 				t.Errorf("a start in %s, which niwa doesn't list, = %+v, want refused", unlisted, res)
 			}
@@ -162,7 +166,8 @@ func TestStartNamesTheWorkspaceByItsLink(t *testing.T) {
 
 // While a start waits for niwa's list the disk may answer, and another window's
 // reading of the list end first. The start's own list then still names the
-// workspace by its link, and the page may have either spelling.
+// workspace by its link, and the page may have either spelling. niwa is run from
+// the folder all the same.
 func TestStartWhileAnotherListLearnsTheFolder(t *testing.T) {
 	folder, link := linkedFolder(t)
 	for _, c := range []struct{ what, sent string }{{"the link", link}, {"the folder", folder}} {
@@ -180,8 +185,8 @@ func TestStartWhileAnotherListLearnsTheFolder(t *testing.T) {
 						t.Fatalf("the other window's list names the workspace by %s, want the folder %s", got, folder)
 					}
 				}
-				if res := open(t, niwa).start(c.sent); res.Result != "started" || len(niwa.dirs) != 1 {
-					t.Errorf("a start in %s = %+v, in %q, want one started", c.sent, res, niwa.dirs)
+				if res := open(t, niwa).start(c.sent); res.Result != "started" || !slices.Equal(niwa.dirs, []string{folder}) {
+					t.Errorf("a start in %s = %+v, in %q, want one started in %s", c.sent, res, niwa.dirs, folder)
 				}
 			})
 		})
