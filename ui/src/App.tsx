@@ -29,6 +29,7 @@ import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
 import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
+import { NEW_SESSION_FORM, openedSession, OVERVIEW, sameScreen, shownScreen, type Go, type Screen } from "./screen";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, SetupItem, Workspaces } from "./types";
@@ -191,13 +192,12 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
         : { ...fullList, tasks: fullList.tasks.filter((t) => t.workspace_root === root), problems: fullList.problems.filter((p) => concerns(p, root)) },
     [fullList, root],
   );
-  // The main area shows one of three views: the home view (no session
-  // selected, the form closed), the selected session's conversation, or the
-  // new-session form. A session is never selected while the form is open.
-  const [selected, setSelected] = useState<string | null>(null);
+  // The screen last asked for (screen.ts), which `go` alone sets. The home
+  // view stands in for Overview, and for Waiting until it has its own.
+  const [asked, setAsked] = useState<Screen>(OVERVIEW);
+  const selected = openedSession(asked);
   // Each session's unsent text, kept while another view shows.
   const [drafts] = useState(() => new Drafts());
-  const [formAsked, setFormOpen] = useState(false);
   const [conversation, setConversation] = useState<ConversationDoc | null>(null);
   const [conversationState, setConversationState] = useState<ConversationState>("loading");
   // The conversation is read a window at a time: the latest window, which
@@ -276,7 +276,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // look at this.
   const setup = useMemo(() => setupItems(workspaces), [workspaces]);
   const withheld = startsWithheld(workspaces);
-  const formOpen = formAsked && !withheld;
+  const screen = shownScreen(asked, { choosing, withheld });
+  const formOpen = screen.name === "new-session";
   // checkAgain has the desktop app check the setup again, then the form read
   // the workspaces document again (setupReads), which carries the result. A
   // check the app refuses or fails changes nothing, and the document read
@@ -327,7 +328,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   }, [checkOnOpen, checkAgain]);
   useEffect(() => {
     if (withheld) {
-      setFormOpen(false);
+      setAsked((was) => (was.name === "new-session" ? OVERVIEW : was));
     }
   }, [withheld]);
 
@@ -752,22 +753,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     if (region.current !== null) {
       region.current.scrollTop = 0;
     }
-  }, [selected, formOpen]);
-
-  // leave drops the selected session, if any. Its conversation is unmounted;
-  // the text typed and not sent in its message box stays in drafts, and a
-  // late read of the conversation is dropped by the generation.
-  const leave = useCallback(() => {
-    if (selection.current.id === null) {
-      return;
-    }
-    selection.current = { id: null, generation: selection.current.generation + 1 };
-    setSelected(null);
-    setConversation(null);
-    forget(selection.current.generation);
-    setConversationFailed(false);
-    setSteps({ status: "none" });
-  }, [forget]);
+  }, [asked, formOpen]);
 
   // movedOn says another view was picked since the form was last opened, by
   // the person or by a start another window handed over, so a start answered
@@ -776,47 +762,38 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // because a start's answer calls the handler of the draw it was asked in.
   const movedOn = useRef(false);
 
-  // goHome shows the home view: no session selected and the form closed.
-  const goHome = useCallback(() => {
-    movedOn.current = true;
-    leave();
-    setStartedNotice(null);
-    setFormOpen(false);
-  }, [leave]);
-
-  // openForm shows the new-session form in the main area. The conversation
-  // and the form never show together, so the selected session is left.
-  const openForm = useCallback(() => {
-    movedOn.current = false;
-    leave();
-    setStartedNotice(null);
-    setFormOpen(true);
-  }, [leave]);
-  // The ways to the form are handed out only while a session can start.
-  const offerForm = withheld ? undefined : openForm;
-
-  // show selects a session and closes the form.
-  const show = useCallback(
-    (id: string) => {
-      movedOn.current = true;
-      setFormOpen(false);
+  // go shows a screen, and is the only way the page changes the one it's on.
+  // Leaving a conversation unmounts it: the text typed and not sent in its
+  // message box stays in drafts, and a late read of it is dropped by the
+  // generation. Going to the conversation that's open reads nothing again.
+  const go: Go = useCallback(
+    (to) => {
+      movedOn.current = to.name !== "new-session";
       setStartedNotice(null);
+      setAsked((was) => (sameScreen(was, to) ? was : to));
+      const id = openedSession(to);
       if (id === selection.current.id) {
         return;
       }
       const generation = selection.current.generation + 1;
       selection.current = { id, generation };
-      setSelected(id);
       setConversation(null);
       forget(generation);
-      setConversationState("loading");
       setConversationFailed(false);
       setSteps({ status: "none" });
-      void loadConversation(id, generation);
-      void loadSteps(id, generation);
+      if (id !== null) {
+        setConversationState("loading");
+        void loadConversation(id, generation);
+        void loadSteps(id, generation);
+      }
     },
     [loadConversation, loadSteps, forget],
   );
+  const goHome = useCallback(() => go(OVERVIEW), [go]);
+  const openForm = useCallback(() => go(NEW_SESSION_FORM), [go]);
+  const show = useCallback((id: string) => go({ name: "conversation", id }), [go]);
+  // The ways to the form are handed out only while a session can start.
+  const offerForm = withheld ? undefined : openForm;
 
   // select is a click on a row or a band entry: on the selected session it
   // goes home, on any other it shows that session.
@@ -957,17 +934,17 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // the next Tab lands on the new view's first control and not back at the
   // top of the page. A control that's still there, a row or the wordmark,
   // keeps focus.
-  const viewed = useRef({ selected, formOpen, choosing });
+  const viewed = useRef({ asked, formOpen, choosing });
   useEffect(() => {
-    if (viewed.current.selected === selected && viewed.current.formOpen === formOpen && viewed.current.choosing === choosing) {
+    if (viewed.current.asked === asked && viewed.current.formOpen === formOpen && viewed.current.choosing === choosing) {
       return;
     }
-    viewed.current = { selected, formOpen, choosing };
+    viewed.current = { asked, formOpen, choosing };
     const active = document.activeElement;
     if (active === null || active === document.body || !document.body.contains(active) || inHidden(active)) {
       region.current?.focus();
     }
-  }, [selected, formOpen, choosing]);
+  }, [asked, formOpen, choosing]);
 
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
   const question = conversation?.question;
@@ -975,9 +952,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // askedIn is the open session once it has asked a question here. The slot
   // then stays, since it may hold what the person typed after the question went.
   const [askedIn, setAskedIn] = useState<string | null>(null);
-  const asked = question !== undefined || askedIn === selected ? selected : null;
-  if (asked !== askedIn) {
-    setAskedIn(asked);
+  const slotFor = question !== undefined || askedIn === selected ? selected : null;
+  if (slotFor !== askedIn) {
+    setAskedIn(slotFor);
   }
   const selectedTask = list?.tasks.find((t) => t.id === selected);
   const lost = listFailed;
@@ -985,7 +962,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // With nothing to show, the conversation gets no card at all rather than an
   // empty one: it keeps the reading position by whether there is one. Once the
   // session has asked a question, its slot counts as one, empty or not.
-  const carded = conversation?.card !== undefined || asked !== null || noticed !== undefined;
+  const carded = conversation?.card !== undefined || slotFor !== null || noticed !== undefined;
   // While niwa can't read the window's workspace, a conversation read fails for
   // that, not because bunki doesn't respond. The list's own line says so. A page
   // with no window workspace can't tell whose session failed, so it says both.
@@ -1074,10 +1051,10 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
         )}
         {/* The home view shows only while nothing is selected, so an entry
             always shows its session: there's no second click to send home. */}
-        {choosing && !formOpen && (
+        {screen.name === "workspaces" && (
           <Chooser workspaces={workspaces} gone={gone ? root : null} none={none} onChoose={choose} onMake={offerForm} />
         )}
-        {!choosing && selected === null && !formOpen && (
+        {(screen.name === "overview" || screen.name === "waiting") && (
           <Home
             list={list}
             rail={rail}
