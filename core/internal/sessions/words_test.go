@@ -88,8 +88,8 @@ func TestAWordBeforeTheProcessStarts(t *testing.T) {
 	}
 }
 
-// A session is looked up by niwa's id while another one's resume learns its own,
-// and that one is found by it from then on.
+// A lookup by niwa's id takes no lock of a session's, and needs none while a resume
+// learns that session's id. It's found by it from then on.
 func TestALookupDuringAResume(t *testing.T) {
 	w := newWorld(t)
 	w.unlisted()
@@ -99,22 +99,11 @@ func TestALookupDuringAResume(t *testing.T) {
 	if s.DispatchID != "" {
 		t.Fatalf("the id is known already: %+v", s)
 	}
-	stop, stopped := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(stopped)
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-				m.ByDispatch("another")
-			}
-		}
-	}()
-	err := m.Resume(t.Context(), s.ID)
-	close(stop)
-	<-stopped
-	if err != nil {
+	// Nothing but time orders the two, so the race detector sees a lookup that
+	// reads what the resume writes.
+	go m.ByDispatch("another")
+	time.Sleep(50 * time.Millisecond)
+	if err := m.Resume(t.Context(), s.ID); err != nil {
 		t.Fatal(err)
 	}
 	if got, ok := m.ByDispatch(only(t, m).DispatchID); !ok || got.ID != s.ID {
