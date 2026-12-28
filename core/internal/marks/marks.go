@@ -69,8 +69,8 @@
 // so the first read of a cold bunki-core judges an idle process the way a
 // later read does. A record with no usable time, or one later than now,
 // enters at the time the marker first saw it idle. A later time in the record of
-// a process that's in the table moves it on: the session worked in between, and
-// went idle again before any look. An earlier one never moves it back. Looks
+// a process that's in the table moves it on: the session wasn't idle in between,
+// and went idle again before any look. An earlier one never moves it back. Looks
 // overlap, so the table follows the one that started last: one that started
 // before it reads the table and changes nothing in it.
 //
@@ -716,7 +716,7 @@ func (m *Marker) status(t tasks.Task, r reading, now time.Time, late bool) (Mark
 	entry := was
 	// A time already seen says nothing new, not even once the clock has caught up
 	// with one that was ahead of it.
-	if !ok || !late && rec.since > was.told {
+	if !ok || rec.since > was.told {
 		entry = idleEntry{since: now, told: rec.since}
 		if at := time.UnixMilli(rec.since); rec.since > 0 && at.Before(now) {
 			entry.since = at
