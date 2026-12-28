@@ -106,7 +106,7 @@ for (const mark of ["not_running", "working"] as const) {
 }
 
 for (const mark of ["not_running", "unknown"] as const) {
-  test(`a message to a session marked ${mark} goes out at once, with no choice to make, and shows as sent`, async () => {
+  test(`a message to a session marked ${mark} goes out at once, with no choice to make, and stands in the conversation`, async () => {
     const t = task("t-" + mark, mark);
     const core = fakeCore([t]);
     const posts: string[] = [];
@@ -134,8 +134,8 @@ for (const mark of ["not_running", "unknown"] as const) {
         });
         await settle();
         assert.deepEqual(posts, ['{"text":"heron","mode":"now"}']);
-        const sent = elements(container).find((e) => e.hasClass("sent"));
-        assert.equal(sent?.textContent, "Sent: heron");
+        const sent = elements(container).find((e) => e.hasClass("sent-message"));
+        assert.equal(sent?.textContent, "Sent, waiting for the sessionheron");
       },
       fetchFn,
     );

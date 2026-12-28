@@ -479,15 +479,16 @@ on the selected session each go home. Leaving a session keeps what was typed
 and not sent in its message box until the page is loaded again or its
 credential is refused, as after a bunki-core restart: `App.tsx` holds every
 session's draft (`drafts.ts`), and the box, drawn anew for each session, reads
-its own. A draft is the text, whether its send is still unanswered, and the
-warnings that belong to the text, such as why bunki handed it back. So the text
-comes back with them, and a session opened again during its send doesn't offer
-the text a second time. Emptying the box drops its warnings, and so does
-pressing Send, which the person does having read them: a send that then fails
-puts its own there. A warning that the message may have arrived is the
+its own. A draft is the text and the warnings that belong to it, such as why
+bunki handed it back, so the text comes back with them. Emptying the box drops
+its warnings, and so does pressing Send, which the person does having read them:
+a send that then fails puts its own there, with the text, over what was typed
+since, so the end the person types at stays the end (`withBack`). Several that
+fail stand in the order they were sent. A warning that the message may have arrived is the
 exception (`mayHaveArrived` in `MessageBox.tsx`): an unreadable answer, or a
-refusal or handed-back message with `may_have_arrived`. It stays through Send,
-above the next refusal, because that refusal's "wasn't sent" is only about the
+refusal or handed-back message with `may_have_arrived`. It leaves the box with
+the text at the press and comes back with it when the send fails, above the next
+refusal, because that refusal's "wasn't sent" is only about the
 last try. When both say the same sentence, only the last one shows. When the
 text is held it leaves the box with it (`heldWarnings` in `drafts.ts`), and
 comes back with it when the person withdraws the message or niwa refuses it.
@@ -503,12 +504,73 @@ After emptying the box nothing on the page says so any more, though niwa's
 starts. Answers write to the draft of the session they were asked
 for, whichever is open; `ui/test/drafts.test.tsx` covers that. The choice
 between holding and interrupting, and notices about a message that left the
-box, go with the view. The form stays mounted while another
+box, go with the view. Pressing Send puts the choice back on holding, and a send
+that fails gives it back only with the box still empty, the mark the same and no
+choice made since, so another text never interrupts by it. The form stays mounted while another
 view shows, under a `hidden` attribute, so its fields, a make's progress and
 the workspace names the rail reads from it are kept. The wordmark's two
 characters are written once, in `App.tsx`, and are the only characters the
 display face is subset for beyond its Latin; the fonts test sets them aside
 by name. `ui/test/home.test.tsx` covers these.
+
+A sent message leaves the box at the press and stands after the last item of its
+conversation, before the cards, until something else on the page shows it
+(`ui/src/sent.ts`; `App.tsx` keeps one store for every session, as it does the
+drafts). `settle` works out while drawing which still stand, from the items, the
+held strip and the marks of that same draw: one that waited for an effect would
+leave a draw with both or with neither. Sends of a session go to niwa one after
+the other, so they arrive in the order they were pressed. One still waiting for an
+earlier send is only in the page: loading the page again loses it, as it does a
+draft. By its turn the session may have come to wait on the person, or its box may
+be gone or the connection lost, with nothing to say whether it did; it's then held,
+since sending it would decline what nobody chose to decline. An answer to a read of
+the conversation that is older than the one on show is dropped (`loadConversation` in
+`App.tsx`): it would take away an item whose message is already gone.
+
+- An item is a message with exactly its text that was pressed before it, or
+  niwa's opening words with that text after them, and no other message's. Of
+  several, one that went to the session comes before one bunki still holds, or that
+  another window took back, and then the oldest first (`turnOf`). A
+  prompt with other words may be from a terminal. A busy session takes a message
+  up minutes after niwa took it, so there is no time limit while it works.
+- Nothing on the page says that a turn is over: its last text reads as the
+  closing message while it still runs, and the mark comes from another read. Three
+  reads in a row of the list and the conversation with the same end count as over
+  (`SETTLED`), once an item from after the press shows that a turn began since.
+  Then the messages still open leave the conversation and the box says "Sent: ..."
+  until the next press. So a message the record has in other words shows as its
+  item too: a new prompt with other words may be from elsewhere, and a message that
+  goes without a word is worse than one shown twice.
+- A command needs no rule of its own: the core gives it as it was typed.
+- A held message is in the strip once that has its text more often than before the
+  press and than the page's older held messages account for. The strip's id tells
+  a new held message from the one there at the press. Before niwa answers, any
+  message but one that interrupts can be in it, since bunki holds what a busy
+  session turns away. A strip whose text was withdrawn counts for
+  nothing, though the list has it until the next read. One the strip has shown is
+  kept, not drawn, so that its item isn't taken for another's. Once the strip says it
+  was delivered, or shows only what was added while it was being sent, it's drawn
+  again until its item comes, since the list is often read before the record. A strip
+  that goes without that may have been withdrawn in another window, or delivered
+  between two reads: nothing says which, so the message isn't drawn, and its item
+  shows once the record has it.
+- A session whose record can't be shown never has an item for a message, so the box
+  says "Sent: ..." as soon as niwa has taken it.
+- A message that may have arrived is back in the box and not drawn, but is kept
+  too: an item can still be it, after every other message with that text.
+
+The labels say "Sending", "Sent, waiting for the session" and "Waiting to be sent
+when the turn ends"; none says the session has read it. "Sent: ..." over the field
+otherwise shows only when a message declined something, or for a held one that was
+delivered. `ui/test/sent.test.ts` holds the matching, `ui/test/sentview.test.tsx`
+and `ui/test/sending.test.tsx` every draw of it.
+
+The reading place finds a sent message as it finds an item. A failed send's message
+goes without moving the line being read or a card in view, but the sentence that
+says why makes the box grow, and a card at the end goes up with the box's edge.
+That move starts the card's wait again, so it takes no press for `SETTLE_MS`.
+Someone reading less than the message's height above the end sees the line move:
+the column gets too short for where they were, and the browser scrolls it back.
 
 The rail lists messages held for sessions it has no row for under "Messages for
 sessions no longer listed", or, while the whole task list has any problem,

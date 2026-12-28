@@ -120,7 +120,7 @@ class Page {
   held: Held | undefined;
   // listed says the session is still in the list.
   listed = true;
-  // answer is what a send gets, and posted what the page sent, to any path.
+  // answer is what a send gets, once it's there, and posted what the page sent, to any path.
   answer: unknown = { result: "delivered" };
   posted: string[] = [];
 
@@ -138,7 +138,7 @@ class Page {
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
     if (init?.method === "POST") {
       this.posted.push(input);
-      return json(this.answer);
+      return json(await this.answer);
     }
     if (input === "/api/tasks") {
       const entry: TaskEntry = { id: "t-a", name: "alpha", created: "2026-11-30T10:00:00Z", agent: "claude", workspace_root: "/ws", mark: this.mark };
@@ -408,31 +408,69 @@ for (const [name, shown] of [...CARDS, ["hand-off notice", { notice }]] as const
   });
 }
 
-test("a message sent while scrolled up takes the view to the end, where it shows; a refused one leaves the view", async (t) => {
+test("a message sent while scrolled up takes the view to the end at the press, where it shows; its refusal leaves the view", async (t) => {
   await withPage(t, { items: items(20) }, async (page) => {
     page.mark = "your_turn";
     await page.poll({ items: items(20) });
     assert.equal(page.fromEnd(), 0, "it opens at the end");
     await page.scrollTo(300);
-    const read = page.top(page.item("m3"));
 
-    page.answer = { result: "refused", reason: "busy", sentence: "The session is busy.", detail: "" };
+    let refuse: (answer: unknown) => void = () => {};
+    page.answer = new Promise((resolve) => {
+      refuse = resolve;
+    });
     await page.type("and the docs");
     await page.submit();
     assert.equal(page.posted.length, 1);
+    assert.equal(page.typed(), "");
+    assert.equal(page.fromEnd(), 0);
+    assert.ok(page.within(page.shown("sent-message")), "the message shows before the answer");
+
+    await page.scrollTo(300);
+    const read = page.top(page.item("m3"));
+    refuse({ result: "refused", reason: "busy", sentence: "The session is busy.", detail: "" });
+    await settle();
     assert.ok(page.text().includes("The session is busy."), page.text());
+    assert.equal(page.shown("sent-message"), undefined);
     assert.equal(page.column().scrollTop, 300, "the refusal leaves the view");
     assert.equal(page.top(page.item("m3")), read);
 
     page.answer = { result: "delivered" };
     await page.submit();
-    assert.equal(page.typed(), "");
-    assert.equal(page.fromEnd(), 0, "the sent message will show at the end");
+    assert.equal(page.fromEnd(), 0);
+    assert.ok(page.within(page.shown("sent-message")));
 
     // And from there the view goes on with what arrives.
     await page.poll({ items: items(21) });
     assert.equal(page.fromEnd(), 0);
     assert.ok(page.within(page.item("m20")));
+    assert.ok(page.within(page.shown("sent-message")));
+  });
+});
+
+test("a held message that comes to stand in the conversation, and its item after it, leave the line being read", async (t) => {
+  await withPage(t, { items: items(20) }, async (page) => {
+    page.mark = "working";
+    await page.poll({ items: items(20) });
+    page.answer = { result: "held" };
+    page.held = { id: "h1", state: "waiting", text: "then the docs", declined: [], created: "2026-12-01T10:00:00Z" };
+    await page.type("then the docs");
+    await page.submit();
+    await page.poll({ items: items(20) });
+    assert.equal(page.shown("sent-message"), undefined, "the strip has it");
+    await page.scrollTo(300);
+    const read = page.top(page.item("m3"));
+
+    page.held = { ...page.held, state: "delivered" };
+    await page.poll({ items: items(20) });
+    assert.ok(page.shown("sent-message").textContent.includes("then the docs"));
+    assert.equal(page.top(page.item("m3")), read);
+
+    const time = new Date(Date.now() + 1000).toISOString();
+    await page.poll({ items: [...items(20), { id: "p1", kind: "prompt", text: "then the docs", time }] });
+    assert.equal(page.shown("sent-message"), undefined);
+    assert.ok(page.item("p1"));
+    assert.equal(page.top(page.item("m3")), read);
   });
 });
 
@@ -525,8 +563,8 @@ test("Send is described by the choice over the field: with its words as it chang
   });
 });
 
-// The place for the page's own messages is empty as yet. What comes to stand
-// there counts as the newest thing: at the end the view goes with it as it
+// The place for the page's own messages, with something of the test's in it.
+// What comes to stand there counts as the newest thing: at the end the view goes with it as it
 // comes and goes, and scrolled up nothing moves.
 test("something in the empty place after the last item, coming and going, follows at the end and moves nothing scrolled up", async (t) => {
   await withPage(t, { items: items(20) }, async (page) => {

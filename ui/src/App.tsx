@@ -29,6 +29,7 @@ import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
 import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
+import { SentMessages } from "./sent";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, SetupItem, Workspaces } from "./types";
@@ -197,6 +198,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const [selected, setSelected] = useState<string | null>(null);
   // Each session's unsent text, kept while another view shows.
   const [drafts] = useState(() => new Drafts());
+  const [sent] = useState(() => new SentMessages());
   const [formAsked, setFormOpen] = useState(false);
   const [conversation, setConversation] = useState<ConversationDoc | null>(null);
   const [conversationState, setConversationState] = useState<ConversationState>("loading");
@@ -479,14 +481,20 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     setEarlierState("idle");
   }, []);
 
+  // The first read of a session just opened can still run when the next one
+  // starts. An answer older than the one on show is dropped: it would take away
+  // what the newer one had. asked numbers the reads, answered is the newest shown.
+  const reads = useRef({ asked: 0, answered: 0 });
   const loadConversation = useCallback(
     async (id: string, generation: number) => {
+      const read = ++reads.current.asked;
       const from = held.current.generation === generation ? held.current.start : undefined;
       const r = await getConversation(fetchFn, id, from === undefined ? { open: true } : { from, open: true });
-      if (selection.current.generation !== generation) {
+      if (selection.current.generation !== generation || read < reads.current.answered) {
         return;
       }
       if (r.ok) {
+        reads.current.answered = read;
         if (from !== undefined && r.value.start !== from) {
           // The core couldn't read from the window's start (the record was
           // replaced or cut) and answered its latest window: that replaces
@@ -1103,6 +1111,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             scroller={region}
             removal={removal}
             presenceFailed={presenceFailed}
+            sent={sent}
+            session={selected}
+            task={selectedTask}
             card={
               carded ? (
                 <>
@@ -1135,6 +1146,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
                 gone={selectedMark === "gone"}
                 onChanged={started}
                 drafts={drafts}
+                sent={sent}
                 waits={conversation?.card !== undefined ? "permission" : asking ? "question" : undefined}
               />
             }

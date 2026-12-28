@@ -117,7 +117,7 @@ function sameCards(a: readonly Element[], b: readonly Element[]): boolean {
   return a.length === b.length && a.every((el, i) => el === b[i]);
 }
 
-// Left is told when a message leaves the box, delivered or held, so the view
+// Left is told when a message leaves the box, at the press of Send, so the view
 // goes to the end, where it shows.
 export const Left = createContext<() => void>(() => {});
 

@@ -5,8 +5,10 @@ import { CardPlace, InColumn, SETTLE_MS } from "./cardPlace";
 import { Left, useReadingPlace, useScrollingKeys, type NewestButton } from "./conversationOrder";
 import { Mark } from "./Mark";
 import { PRESENCE_FAILED } from "./presence";
+import { SentMessages } from "./sent";
+import { SentView, useStanding } from "./SentView";
 import { StepLine, type StepLineState } from "./StepLine";
-import type { Conversation as ConversationDoc, Item, Mark as MarkValue } from "./types";
+import type { Conversation as ConversationDoc, Item, Mark as MarkValue, TaskEntry } from "./types";
 import { STALE_TITLE, type SessionWait } from "./waits";
 
 // A failed read isn't a state here: the page says "bunki isn't responding."
@@ -50,7 +52,14 @@ interface Props {
   // presenceFailed says bunki-core's last answer for this session said it
   // couldn't take the lease that tells koto the person is here.
   presenceFailed?: boolean | undefined;
+  // sent holds the messages the page sent (sent.ts), session is the one shown
+  // and task is it in the latest list. Without them none is drawn.
+  sent?: SentMessages | undefined;
+  session?: string | undefined;
+  task?: TaskEntry | undefined;
 }
+
+const NO_ITEMS: readonly Item[] = [];
 
 // EarlierState is where a read of earlier messages stands: none running, one
 // running, or the last one failed.
@@ -452,6 +461,9 @@ export function Conversation({
   removal,
   earlier,
   presenceFailed = false,
+  sent,
+  session = "",
+  task,
 }: Props) {
   const removing = useRemoval(removal);
   // A session's conversation opens with its tool calls hidden; App keys this
@@ -469,6 +481,14 @@ export function Conversation({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
+  const [none] = useState(() => new SentMessages());
+  // Worked out here, so that the reading place is held in the same commit.
+  const own = useStanding(sent ?? none, session, {
+    items: conversation?.status === "ok" ? conversation.items : NO_ITEMS,
+    earlier: conversation?.status === "ok" && conversation.earlier === true,
+    unrecorded: conversation?.status === "other_agent",
+    task,
+  });
   const column = useRef<HTMLDivElement | null>(null);
   const cards = useRef<HTMLDivElement | null>(null);
   const { button, toNewest, left, view } = useReadingPlace(column, cards);
@@ -522,9 +542,17 @@ export function Conversation({
         <div className="conversation-column" ref={column} role="group" aria-labelledby={`${id}title`} tabIndex={0}>
           <div className="conversation-flow">
             {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} earlier={earlier} />}
-            {/* The page's own messages go here, after the last item and before
-                the cards. It's empty as yet. */}
-            <div className="conversation-own" />
+            {/* What the page sent and the record doesn't show yet, after the
+                last item and before the cards. */}
+            <div className="conversation-own">
+              {own.length > 0 && (
+                <ol className="items">
+                  {own.map((m) => (
+                    <SentView key={m.id} message={m} />
+                  ))}
+                </ol>
+              )}
+            </div>
             <div className="conversation-cards" ref={cards}>
               <InColumn value={view}>{card}</InColumn>
             </div>
