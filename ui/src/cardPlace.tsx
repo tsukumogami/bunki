@@ -241,7 +241,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     const place = ref.current;
     const above = roomRef.current;
     const below = belowRef.current;
-    if (place === null || above === null || below === null) {
+    if (place === null || above === null) {
       return;
     }
     // last is where the buttons were when last looked at, and scrolledTo how far
@@ -373,12 +373,12 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     const clear = (edges: Edges) => {
       const p = pointer;
       const column = view.current?.column.current;
-      if (roomBelow > 0) {
+      if (below !== null && roomBelow > 0) {
         roomBelow = 0;
         below.style.height = "0px";
       }
       let now = spots(find.current(place));
-      if (p === null || column === null || column === undefined || edges === NO_EDGES) {
+      if (p === null || below === null || column === null || column === undefined || edges === NO_EDGES) {
         lower(now, edges);
         return;
       }
@@ -604,7 +604,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     <div className={className} ref={ref}>
       <div className="card-room" ref={roomRef} />
       {children}
-      <div className="card-room" ref={belowRef} />
+      {inColumn !== null && <div className="card-room-below" ref={belowRef} />}
     </div>
   );
 }

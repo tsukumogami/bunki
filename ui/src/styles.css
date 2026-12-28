@@ -320,16 +320,16 @@ time,
  * conversation, a notice about a start, keeps its height, and the main area
  * scrolls when there's no room left.
  */
-.main {
+.main:has(> .conversation) {
   display: flex;
   flex-direction: column;
 }
 
-.main > * {
+.main:has(> .conversation) > * {
   flex: none;
 }
 
-.main > .conversation {
+.main:has(> .conversation) > .conversation {
   flex: 1 1 0;
   min-height: 12rem;
 }
@@ -1091,7 +1091,8 @@ time,
   margin-top: 0;
 }
 
-.question-over .card-room {
+.question-over .card-room,
+.question-over .card-room-below {
   display: none;
 }
 
