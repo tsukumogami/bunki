@@ -966,7 +966,7 @@ func TestAStopNoWindowShows(t *testing.T) {
 			t.Fatalf("the stop showed before koto answered: %+v", c.seen)
 		}
 		before := c.commits()
-		c.marks().Show(store.Interest{})
+		c.shows()
 		if e := c.a(); e.Mark != pagedata.MarkYourTurn || c.commits() != before+1 {
 			t.Errorf("as the window went the mark is %q, after %d commits", e.Mark, c.commits()-before)
 		}
