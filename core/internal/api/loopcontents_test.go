@@ -262,8 +262,11 @@ func TestContentsOwedAsTheLastWindowLeaves(t *testing.T) {
 // there, and is in the first commit of the next one. No second needs answer comes.
 func TestTheNextFeedHasAContentReadWithoutOne(t *testing.T) {
 	koto := &contentKoto{answers: []any{saysSomething}, hold: make(chan struct{})}
-	w := newSaidByLoop(t, koto, never, func(w *saidByLoop) { w.needs.once = true })
-	f := newFeeding(t, w.srv, nil)
+	var f *feeding
+	w := newSaidByLoop(t, koto, never, func(w *saidByLoop) {
+		w.needs.once = true
+		f = newFeeding(t, w.srv, nil) // It sets what the loop's reads run under.
+	})
 	w.saysOf(pagedata.ContentReading)
 	w.srv.watch.EndFeed("f")
 	close(koto.hold)
