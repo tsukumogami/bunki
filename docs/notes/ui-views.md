@@ -391,18 +391,19 @@ press leaves the focus alone. The card remembers for each press whether it was
 too early, and looks up the one a click came from by the click's `pointerId`,
 which is below zero when Enter, a space or a script made it, so whatever else is
 pressed meanwhile doesn't let a held press through. A space is the exception:
-when a script's click is dropped while it's held, letting go of it may answer. A
-click that doesn't say where it came from is dropped if any press was too early.
-A press ends when it's let go of, or, if it's a mouse's and the page didn't hear
-the release, when the mouse moves with no button down. It stays known after
-that, since its click comes later, and one on a choice's label makes a second,
-on the choice. So that a key that made no click doesn't cost a later press its
-answer once it's up, a space let go of is forgotten at the next press, Enter and
-an arrow key as they're let go of, and Enter and a space typed in the answer
-field, which click nothing, aren't remembered at all. The space bar counts as a
-space even where Option makes it type another one. Once Tab is pressed, without
-Ctrl, Alt or Meta, the focus isn't the press's doing, so the card leaves it
-where Tab brings it.
+when a click that may have been its own is dropped while it's held, as a
+script's may be, or any press's in an old browser, letting go of it may answer.
+A click that doesn't say where it came from is dropped if any press was too
+early. A press ends when it's let go of, or, if it's a mouse's and the page
+didn't hear the release, when the mouse moves with no button down. It stays
+known after that, since its click comes later, and one on a choice's label makes
+a second, on the choice. So that a key that made no click doesn't cost a later
+press its answer once it's up, a space let go of is forgotten at the next press,
+Enter and an arrow key as they're let go of, and Enter and a space typed in the
+answer field, which click nothing, aren't remembered at all. The space bar
+counts as a space even where Option makes it type another one. Once Tab is
+pressed, without Ctrl, Alt or Meta, the focus isn't the press's doing, so the
+card leaves it where Tab brings it.
 For half a second (`WHEEL_MS`) after a key press anywhere on the page no scroll
 counts as the wheel's, so one that Tab or PageDown makes right after a turn of
 the wheel starts the 700 milliseconds again, even while a trackpad still sends

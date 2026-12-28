@@ -216,11 +216,11 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // held since before focus got here. The click it makes is dropped, however
     // long it was held and whatever was pressed since. Only a space can lose
     // that while it's held: when a click that may have been its own is dropped,
-    // as a script's may be, letting go of it answers. A pointer or a space that
-    // was let go of stays known, since its click comes after that, and a click
-    // on a choice's label makes a second one, on the choice. It goes as the
-    // card next moves, and a space also at the next press. Enter and an arrow
-    // key click as they go down, so they go as they're let go of.
+    // as a script's may be, letting go of it can answer. A pointer or a space
+    // that was let go of stays known, since its click comes after that, and a
+    // click on a choice's label makes a second one, on the choice. It goes as
+    // the card next moves, and a space also at the next press. Enter and an
+    // arrow key click as they go down, so they go as they're let go of.
     const marks = new Map<string, { held: boolean; early: boolean }>();
     // typed is the key that last came to where it clicks, since a pointer last
     // pressed: a space let go of, or Enter or an arrow key gone down. pointed is
