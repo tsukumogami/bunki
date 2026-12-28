@@ -407,6 +407,13 @@ time,
   bottom: 0;
 }
 
+/* In a narrow window a card's two buttons stand one over the other, where they'd
+ * stick out of the card side by side and scroll the column sideways. */
+.conversation-cards .actions,
+.conversation-cards .question-actions {
+  flex-wrap: wrap;
+}
+
 .conversation h2 {
   margin-top: 0;
   margin-bottom: var(--s-1);

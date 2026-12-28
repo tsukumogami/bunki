@@ -102,6 +102,10 @@ const BUTTONS: ButtonName[] = ["Allow once", "Deny"];
 // Where Layout puts the two buttons of a card, across.
 const ACROSS: Record<ButtonName, number> = { "Allow once": 50, Deny: 158 };
 
+// STACK is how far a card's second button is under the first, when they stand
+// one over the other: a button and the gap.
+const STACK = 38;
+
 interface Rect {
   top: number;
   bottom: number;
@@ -124,7 +128,8 @@ const LEAVES: Record<string, number> = { textarea: 60, button: 30, label: 24 };
 // and wrapped how many more lines a card's text takes while the page's fonts
 // aren't there yet, or in a narrower window. noticed is how much taller than
 // one line the "Started" notice is, and aside how far to the right of their
-// places a card's buttons are. taller is how many pixels an element gained in
+// places a card's buttons are. stacked is a column so narrow that a card's
+// second button stands under the first. taller is how many pixels an element gained in
 // height with no change to what's in it. under is the height of what stands
 // under the cards in a conversation's column, as a question does under a
 // permission card: without it the column's end is right under the last card's
@@ -137,6 +142,7 @@ class Layout {
   wrapped = 0;
   noticed = 0;
   aside = 0;
+  stacked = false;
   readonly taller = new Map<FakeElement, number>();
   private readonly at = new Map<FakeElement, number>();
 
@@ -261,7 +267,7 @@ class Layout {
       return 20 * (el.textContent.split("\n").length + this.wrapped);
     }
     if (el.hasClass("actions") || el.hasClass("question-actions")) {
-      return 30;
+      return this.stacked ? 30 + STACK * (this.blocks(el).length - 1) : 30;
     }
     if (el.parentNode === this.main && el.textContent.startsWith("Started.")) {
       return 24 + this.noticed;
@@ -286,8 +292,10 @@ class Layout {
     }
     const siblings = this.blocks(parent);
     if (parent.hasClass("actions") || parent.hasClass("question-actions")) {
-      const left = 108 * siblings.indexOf(el) + this.aside;
-      return { top: outer.top, bottom: outer.top + 30, left, right: left + 100 };
+      const nth = siblings.indexOf(el);
+      const left = (this.stacked ? 0 : 108 * nth) + this.aside;
+      const top = outer.top + (this.stacked ? STACK * nth : 0);
+      return { top, bottom: top + 30, left, right: left + 100 };
     }
     let top = outer.top;
     if (this.at.has(parent)) {
@@ -2484,6 +2492,15 @@ test("the browser's own scroll anchoring, which could bring a button under a sti
   }
 });
 
+test("a card's two buttons wrap in a conversation, in their order, and only there", () => {
+  const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n): n is Extract<CssNode, { type: "rule" }> => n.type === "rule");
+  const wrapping = rules.filter((r) => r.selectors.some((s) => /actions$/.test(s)) && r.declarations.some((d) => d.property === "flex-wrap"));
+  assert.deepEqual(
+    wrapping.map((r) => [r.media, r.selectors, r.declarations.map((d) => [d.property, d.value])]),
+    [[null, [".conversation-cards .actions", ".conversation-cards .question-actions"], [["flex-wrap", "wrap"]]]],
+  );
+});
+
 // The keys that scroll the page, each with how far: Tab by bringing the next
 // button into view, the others by themselves.
 const SCROLLING_KEYS = [
@@ -2673,6 +2690,57 @@ async function pickAt(page: Page, p: Point): Promise<void> {
 function untouched(core: FakeCore, page: Page, where: string): void {
   assert.deepEqual(core.answers.filter((a) => a.startsWith("q1")), [], `${where}: nothing is sent`);
   assert.equal(page.button("Send answer").hasAttribute("disabled"), true, `${where}: nothing is chosen`);
+}
+
+for (const [kind, names] of [
+  ["permission request", ["Allow once", "Deny"]],
+  ["question", ["Send answer", "Dismiss"]],
+] as const) {
+  for (const [change, stacked] of [
+    ["narrower, so that they stand one over the other", true],
+    ["wider, so that they stand side by side again", false],
+  ] as const) {
+    for (const [where, midway] of [
+      ["at the end", false],
+      ["scrolled up", true],
+    ] as const) {
+      test(`the window made ${change}, with the pointer on a ${kind}'s button, ${where}: a press takes nothing`, async (t) => {
+        for (const [nth, name] of names.entries()) {
+          const core = homeCore();
+          core.items.set("asks", messages(12));
+          if (kind === "question") {
+            core.questions.set("asks", question(2));
+          } else {
+            core.cards.set("asks", card("r1", 3));
+          }
+          await withPage(t, core, async (page) => {
+            page.layout.stacked = !stacked;
+            await (midway ? page.midway("asks") : page.select("asks"));
+            await page.frame();
+            page.now += LATER;
+            if (kind === "question") {
+              // With a choice made, Send answer would send.
+              await pickAt(page, page.middle(page.find((e) => e.localName === "label" && e.textContent.includes("Choice 0"))[0] as FakeElement, 50));
+              assert.equal(page.button("Send answer").hasAttribute("disabled"), false, "a choice is made");
+              page.now += LATER;
+            }
+            const at = page.middle(page.button(name), stacked ? 50 + 108 * nth : 50);
+            assert.ok(page.layout.hit(at.x, at.y) === page.button(name), "the pointer rests on it");
+            await page.point(at);
+            page.layout.stacked = stacked;
+            await page.resize(0);
+            page.now += AT_ONCE;
+            await page.clickAt(at);
+            assert.deepEqual(core.answers, [], `${name}, clicked at once`);
+            page.now += LATER;
+            // Its own button may have stayed under the pointer; no other one comes there.
+            const under = page.layout.hit(at.x, at.y);
+            assert.ok(under.localName !== "button" || under === page.button(name), `${name}: not ${under.textContent}`);
+          });
+        }
+      });
+    }
+  }
 }
 
 // A question is taller than a permission card's few lines, so its controls also

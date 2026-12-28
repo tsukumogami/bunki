@@ -378,6 +378,8 @@ While the view follows the end, a card in it keeps its buttons where they are on
 the screen as items arrive above it or its own text grows. One whose buttons
 aren't in view keeps its start instead, and one taller than the column shows from
 its start.
+In a narrow window its two buttons stand one over the other, the first on top, so
+that they don't stick out and scroll the column sideways.
 In the message box everything that comes and goes stands over the field: the line
 that says to answer above, the held message, the warnings, what came of the last
 send and the choice of how to send. So the box grows upward, and the field and
