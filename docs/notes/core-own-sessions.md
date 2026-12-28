@@ -325,9 +325,9 @@ A request's context ends when bunki-core is told to stop, as it does when the pa
 goes away. Neither may lose the text, so the look for the session then gets a second
 of its own (`lookUp`), and a text whose session still isn't found is held. A send that
 ends unsure with the request's context over is handed back, and so is a text refused
-because its session's process is gone (`turnAway`); one refused because of the stop
+because its session's process is gone, with that refusal's reason (`turnAway`); one refused because of the stop
 itself is held. The log names the session, not the text, when even that can't be kept
-or can't be saved.
+or can't be saved. A text that can't be held is only logged, not kept in memory.
 
 Whoever opens the manager keeps the held messages' store open until `Quit` has
 returned. The held messages' loop may still run beside it; `stoppedByQuit`, below, is

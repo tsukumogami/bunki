@@ -248,14 +248,14 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 // turnAway refuses text, a message to t, whose session can't take one for reason.
 // The page keeps the text of a message it's told was refused. Where it may not be
 // told, bunki keeps it: held when only bunki-core's stop ended the session's process,
-// and otherwise as one that the session never got.
+// and otherwise handed back with reason.
 func (s *Server) turnAway(w http.ResponseWriter, r *http.Request, t held.Task, text, reason string) {
 	if s.held != nil && s.stoppedByQuit(reason) {
 		s.hold(w, r, t, text, nil)
 		return
 	}
 	if s.held != nil && s.unread(r) {
-		if err := s.held.HandBackNotGot(t, []string{text}, ""); err != nil {
+		if err := s.held.HandBackRefused(t, text, reason); err != nil {
 			s.logLost(t.ID, err)
 		}
 	}

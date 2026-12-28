@@ -321,6 +321,19 @@ func TestHandBackUnwritten(t *testing.T) {
 	}
 	check("beside a delivery that's unwritten too")
 
+	// One that's returned itself joins it.
+	s.mu.Lock()
+	k = s.msgs["d1"]
+	k.Held = s.newMessage(task1, "egret", pagedata.HeldSending)
+	s.msgs["d1"] = k
+	s.mu.Unlock()
+	if err := s.finish("d1", niwarun.Answer{Outcome: niwarun.Refused, Reason: refusal.OwnStopped}); err == nil {
+		t.Error("nothing said that the result isn't in a file")
+	}
+	if m := s.Both()["d1"].Returned; m.Text != "heron\n\negret" || !m.Unsaved {
+		t.Errorf("joined by one that's returned, %+v", m)
+	}
+
 	mode(0o700)
 	if err := os.WriteFile(filepath.Join(folder, "d1.json"), []byte("{broken"), 0o600); err != nil {
 		t.Fatal(err)
@@ -405,6 +418,60 @@ func TestHandBackNotGotOverAnUnreadableFile(t *testing.T) {
 	}
 	if b, err := os.ReadFile(file); err != nil || string(b) != "{broken" {
 		t.Errorf("the file reads %q, %v", b, err)
+	}
+}
+
+// The text waiting when a handed-back one can't be written waits on, since a next
+// start finds it waiting in the file and sends it. It mustn't read as handed back
+// before that.
+func TestHandBackUnwrittenBesideAWaitingOne(t *testing.T) {
+	d, dir := openDir(t)
+	s := newStore(t, d, &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)})
+	if _, err := s.Hold(task1, "egret"); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(dir, "held")
+	if err := os.Chmod(folder, 0o500); err != nil { //nolint:gosec // a folder
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(folder, 0o700) }() //nolint:gosec // a folder
+	if _, err := s.HandBack(task1, "heron"); err == nil {
+		t.Error("nothing said that the text isn't in a file")
+	}
+	waits := func(when string, k Kept) {
+		t.Helper()
+		if k.Held.Text != "egret" || k.Held.State != pagedata.HeldWaiting {
+			t.Errorf("%s, held %+v", when, k.Held)
+		}
+	}
+	k := s.Both()["d1"]
+	waits("unwritten", k)
+	if k.Returned.Text != "heron" || !k.Returned.Unsaved {
+		t.Errorf("returned %+v", k.Returned)
+	}
+	waits("at the next start", newStore(t, d, &clock{}).Both()["d1"])
+}
+
+// A refused text isn't the held message, even when their words are the same: that one
+// stays on its way, and what comes of it still counts.
+func TestHandBackRefusedWithTheHeldOnesWords(t *testing.T) {
+	d, _ := openDir(t)
+	s := newStore(t, d, &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)})
+	if _, err := s.Hold(task1, "yes"); err != nil {
+		t.Fatal(err)
+	}
+	o := &ownSender{ready: true, answer: niwarun.Answer{Outcome: niwarun.Unreadable}}
+	o.during = func() {
+		if err := s.HandBackRefused(task1, "yes", refusal.OwnStopped); err != nil {
+			t.Error(err)
+		}
+		if k := s.Both()["d1"]; k.Held.State != pagedata.HeldSending || k.Returned.Reason != refusal.OwnStopped {
+			t.Errorf("meanwhile %+v", k)
+		}
+	}
+	ownPass(t, s, o)()
+	if m := s.Both()["d1"].Returned; m.Text != "yes\n\nyes" || m.Reason != ReasonUnreadable {
+		t.Errorf("returned %+v", m)
 	}
 }
 

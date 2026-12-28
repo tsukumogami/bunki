@@ -573,9 +573,13 @@ func TestARefusalNobodyReads(t *testing.T) {
 		want        held.Kept // by state and reason
 	}{
 		{name: "gone before, the page left", state: sessions.Stopped, left: true,
-			want: held.Kept{Returned: held.Message{Reason: refusal.OwnNotGot}}},
+			want: held.Kept{Returned: held.Message{Reason: refusal.OwnStopped}}},
+		{name: "ended before, the page left", state: sessions.Finished, left: true,
+			want: held.Kept{Returned: held.Message{Reason: refusal.OwnFinished}}},
+		{name: "ended before, bunki stops", state: sessions.Finished, stops: true,
+			want: held.Kept{Returned: held.Message{Reason: refusal.OwnFinished}}},
 		{name: "gone since, the page left", state: sessions.Running, err: notRunning, left: true,
-			want: held.Kept{Returned: held.Message{Reason: refusal.OwnNotGot}}},
+			want: held.Kept{Returned: held.Message{Reason: refusal.OwnStopped}}},
 		{name: "gone since, bunki stops", state: sessions.Running, err: notRunning, stops: true,
 			want: held.Kept{Held: held.Message{State: pagedata.HeldWaiting}}},
 		{name: "gone since, the page is there", state: sessions.Running, err: notRunning},
@@ -638,6 +642,15 @@ func TestALostTextIsLogged(t *testing.T) {
 			}
 		})
 	}
+	t.Run("the page is there", func(t *testing.T) {
+		s := newOwnStage(t)
+		var log strings.Builder
+		s.srv.SetLog(&log)
+		s.list.sessions, s.m.own.Workspace = nil, ""
+		if got := s.post(t, modeHold, "heron"); got.Result != resultRefused || log.Len() != 0 {
+			t.Errorf("answer %+v, and the log says %q", got, log.String())
+		}
+	})
 }
 
 // What a process ended without getting is kept under the workspace as niwa's list

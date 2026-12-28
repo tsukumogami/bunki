@@ -66,7 +66,8 @@ const MaxOnTheWay = 1 << 20
 // message of maxReturned, one held message that joined it or is beside it, and
 // every send on its way: under 1.25 MiB of text. JSON writes a byte of text in
 // at most six, which makes 7.5 MiB, and the rest is room for separators,
-// niwa's detail and declined calls.
+// niwa's detail, declined calls and refused texts whose page had gone
+// (HandBackRefused), which nothing counts.
 const maxFile = 16 << 20
 
 // separator joins appended text.
@@ -520,8 +521,22 @@ func (s *Store) hold(t Task, text string, stopping bool) (Message, error) {
 // delivery succeeds; if the delivery is returned instead, its own text comes
 // after both. A delivered notice is dropped. Text is kept whatever its length:
 // its sender is gone, so there's nobody to refuse it to. For the same reason it's
-// kept in memory when its file can't be, as keepBack says.
+// kept in memory when its file can't be, as keepBack says. The text that would have
+// gone with it then stays where the file has it: the next start may send that, so it
+// mustn't read as handed back.
 func (s *Store) HandBack(t Task, text string) (Message, error) {
+	return s.handBack(t, text, ReasonUnreadable)
+}
+
+// HandBackRefused is HandBack for a text bunki turned away with reason, a word
+// refusal.Sentence knows, when there may be nobody to tell. Unlike HandBackNotGot's
+// texts, it's never the held message itself.
+func (s *Store) HandBackRefused(t Task, text, reason string) error {
+	_, err := s.handBack(t, text, reason)
+	return err
+}
+
+func (s *Store) handBack(t Task, text, reason string) (Message, error) {
 	if !t.valid() {
 		return Message{}, errBadTask
 	}
@@ -529,7 +544,8 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 	defer unlock()
 	k, bad := s.get(t.ID)
 	m := s.newMessage(t, text, pagedata.HeldReturned)
-	m.Reason = ReasonUnreadable
+	m.Reason = reason
+	unwritten := Kept{Held: k.Held, Returned: joinReturned(k.Returned, m)}
 	switch {
 	case k.Held.State == pagedata.HeldSending && k.Held.Pending != "":
 		added := k.Held
@@ -543,7 +559,7 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 		k.Held = Message{}
 	}
 	k.Returned = joinReturned(k.Returned, m)
-	if err := s.keepBack(t.ID, k, bad); err != nil {
+	if err := s.keepBack(t.ID, k, unwritten, bad); err != nil {
 		return Message{}, err
 	}
 	return k.Returned, nil
@@ -551,16 +567,16 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 
 // keepBack writes k, whose returned message has text that's nowhere else. So when
 // the file can't be written, or is bad, one bunki couldn't read and so leaves alone,
-// k is kept in memory all the same. The returned message is then Unsaved, and the
-// error says that a restart loses it. The caller holds the task's lock.
-func (s *Store) keepBack(id string, k Kept, bad bool) error {
+// unwritten is kept in memory all the same. The returned message is then Unsaved, and
+// the error says that a restart loses it. The caller holds the task's lock.
+func (s *Store) keepBack(id string, k, unwritten Kept, bad bool) error {
 	err := ErrUnreadable
 	if !bad {
 		err = s.put(id, k)
 	}
 	if err != nil {
-		k.Returned.Unsaved = true
-		s.remember(id, k)
+		unwritten.Returned.Unsaved = true
+		s.remember(id, unwritten)
 		return fmt.Errorf("the text is shown until bunki ends, but isn't saved: %w", err)
 	}
 	return nil
@@ -603,7 +619,7 @@ func (s *Store) HandBackNotGot(t Task, texts []string, unsure string) error {
 	for _, text := range texts {
 		back(text, refusal.OwnNotGot)
 	}
-	return s.keepBack(t.ID, k, bad)
+	return s.keepBack(t.ID, k, k, bad)
 }
 
 // joinReturned is the returned message m makes, joined to returned when
