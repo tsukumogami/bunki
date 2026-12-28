@@ -2,11 +2,15 @@ package fixture
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -197,6 +201,11 @@ func TestKotoCallsProblem(t *testing.T) {
 	wait := Call{Args: WaitArgs(SessionID), Dir: "/"}
 	raiser := Call{Args: RaiserWaitArgs("anchor-" + SessionID), Dir: "/"}
 	mode := Call{Args: ModeArgs(SessionID), Dir: "/"}
+	content := Call{Args: ContentArgs(NeedIdentity), Dir: "/"}
+	contentInInstance := content
+	contentInInstance.Dir = inst
+	otherContent := Call{Args: ContentArgs("anchor-other/000000000001"), Dir: "/"}
+	contentMore := Call{Args: append(ContentArgs(NeedIdentity), "--all"), Dir: "/"}
 	waitInInstance := wait
 	waitInInstance.Dir = inst
 	otherWait := Call{Args: WaitArgs("b2000000-0000-4000-8000-000000000001"), Dir: "/"}
@@ -219,9 +228,10 @@ func TestKotoCallsProblem(t *testing.T) {
 		}
 		return calls
 	}
-	// needsOnly are the given calls and the script's needs and wait reads,
-	// with no lease.
+	// needsOnly are the given calls and the script's needs, content and wait
+	// reads, with no lease.
 	needsOnly := func(calls ...Call) []Call {
+		calls = append(calls, content)
 		for range ScriptNeedsReads {
 			calls = append(calls, needs)
 		}
@@ -236,6 +246,9 @@ func TestKotoCallsProblem(t *testing.T) {
 	// names too few, and the lease round trip.
 	short := func(skip string) []Call {
 		calls := []Call{steps, plain}
+		if skip != "content" {
+			calls = append(calls, content)
+		}
 		n := ScriptNeedsReads
 		if skip == "needs" {
 			n--
@@ -245,49 +258,186 @@ func TestKotoCallsProblem(t *testing.T) {
 		}
 		return append(append(calls, waitReads(skip)...), lease, release)
 	}
+	// noNeeds is every read of the script but the needs reads, so nothing else
+	// is wrong with it.
+	noNeeds := slices.DeleteFunc(reads(steps, plain), func(c Call) bool { return slices.Equal(c.Args, needs.Args) })
 	for name, calls := range map[string][]Call{
-		"one steps read":        reads(steps, plain),
-		"the needs reads first": append(reads(), steps, plain),
-		"two steps reads":       reads(steps, plain, steps, plain),
-		"a steps read kept":     reads(steps, steps, plain),
-		"a needs read between":  append(reads(steps, plain), needs),
+		"one steps read":                      reads(steps, plain),
+		"the needs reads first":               append(reads(), steps, plain),
+		"two steps reads":                     reads(steps, plain, steps, plain),
+		"a steps read kept":                   reads(steps, steps, plain),
+		"a needs read between":                append(reads(steps, plain), needs),
+		"a content read between the listings": reads(steps, content, plain),
 	} {
 		if err := kotoCallsProblem(calls, inst, ws); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	for name, calls := range map[string][]Call{
-		"no call":                         nil,
-		"no plain listing":                reads(steps),
-		"no needs read":                   {steps, plain},
-		"one needs read too few":          short("needs"),
-		"one wait read too few":           short("wait"),
-		"one raiser read too few":         short("raiser"),
-		"one mode read too few":           short("mode"),
-		"a wait read from the instance":   append(reads(steps, plain), waitInInstance),
-		"a wait read of another session":  append(reads(steps, plain), otherWait),
-		"a plain listing alone":           reads(plain),
-		"a plain listing first":           reads(plain, steps),
-		"a plain listing after the needs": append(reads(steps), plain),
-		"two plain listings in a row":     reads(steps, plain, plain),
-		"a plain listing from elsewhere":  reads(steps, other),
-		"a steps listing from elsewhere":  reads(stepsElsewhere, plain),
-		"--steps after the folder":        reads(stepsAfter, plain),
-		"a needs read from the instance":  append(reads(steps, plain), needsInInstance),
-		"a needs read of another anchor":  append(reads(steps, plain), otherAnchor),
-		"a needs read with a flag more":   append(reads(steps, plain), needsMore),
-		"no lease":                        needsOnly(steps, plain),
-		"a lease never released":          append(needsOnly(steps, plain), lease),
-		"a release before the lease":      append(needsOnly(steps, plain), release, lease),
-		"two leases":                      append(reads(steps, plain), lease),
-		"a lease from the instance":       append(needsOnly(steps, plain), leaseInInstance, release),
-		"a lease under another holder":    append(reads(steps, plain), otherHolder),
-		"a lease for 60 seconds":          append(reads(steps, plain), leaseFor60),
-		"a session mode set":              append(reads(steps, plain), modeSet),
+		"no call":                          nil,
+		"no plain listing":                 reads(steps),
+		"no needs read":                    noNeeds,
+		"one needs read too few":           short("needs"),
+		"no content read":                  short("content"),
+		"a content read from the instance": append(reads(steps, plain), contentInInstance),
+		"a content read of another need":   append(reads(steps, plain), otherContent),
+		"a content read with a flag more":  append(reads(steps, plain), contentMore),
+		"one wait read too few":            short("wait"),
+		"one raiser read too few":          short("raiser"),
+		"one mode read too few":            short("mode"),
+		"a wait read from the instance":    append(reads(steps, plain), waitInInstance),
+		"a wait read of another session":   append(reads(steps, plain), otherWait),
+		"a plain listing alone":            reads(plain),
+		"a plain listing first":            reads(plain, steps),
+		"a plain listing after the needs":  append(reads(steps), plain),
+		"two plain listings in a row":      reads(steps, plain, plain),
+		"a plain listing from elsewhere":   reads(steps, other),
+		"a steps listing from elsewhere":   reads(stepsElsewhere, plain),
+		"--steps after the folder":         reads(stepsAfter, plain),
+		"a needs read from the instance":   append(reads(steps, plain), needsInInstance),
+		"a needs read of another anchor":   append(reads(steps, plain), otherAnchor),
+		"a needs read with a flag more":    append(reads(steps, plain), needsMore),
+		"no lease":                         needsOnly(steps, plain),
+		"a lease never released":           append(needsOnly(steps, plain), lease),
+		"a release before the lease":       append(needsOnly(steps, plain), release, lease),
+		"two leases":                       append(reads(steps, plain), lease),
+		"a lease from the instance":        append(needsOnly(steps, plain), leaseInInstance, release),
+		"a lease under another holder":     append(reads(steps, plain), otherHolder),
+		"a lease for 60 seconds":           append(reads(steps, plain), leaseFor60),
+		"a session mode set":               append(reads(steps, plain), modeSet),
 	} {
 		if err := kotoCallsProblem(calls, inst, ws); err == nil {
 			t.Errorf("%s: no problem reported", name)
 		}
+	}
+}
+
+// ReadCalls leaves a last line without its newline for the next read while the
+// fake that writes it still holds its lock on the log, and reads it once it's
+// whole. Once nothing holds the lock, such a line is an error, as a fake that
+// died while writing leaves it, and a broken line that isn't the last is one
+// whether or not a fake is writing.
+func TestReadCallsUnfinishedLine(t *testing.T) {
+	const first, second = `{"args":["sessions","--json"],"pid":1}` + "\n", `{"args":["--version"],"pid":2}` + "\n"
+	path := filepath.Join(t.TempDir(), "calls.log")
+	writer, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if err := syscall.Flock(int(writer.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	write := func(text string) {
+		t.Helper()
+		if _, err := writer.WriteString(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantPids := func(when string, want ...int) {
+		t.Helper()
+		calls, err := ReadCalls(path)
+		var pids []int
+		for _, c := range calls {
+			pids = append(pids, c.Pid)
+		}
+		if err != nil || !slices.Equal(pids, want) {
+			t.Errorf("%s: read the runs of %v (%v), want %v", when, pids, err, want)
+		}
+	}
+	wantError := func(when string) {
+		t.Helper()
+		if calls, err := ReadCalls(path); err == nil {
+			t.Errorf("%s: read %+v, want an error", when, calls)
+		}
+	}
+
+	write(first[:20])
+	wantPids("the first line half written")
+	write(first[20:])
+	wantPids("the first line whole", 1)
+	for _, cut := range []int{1, 20, len(second) - 1} {
+		if err := os.WriteFile(path, []byte(first+second[:cut]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		wantPids(fmt.Sprintf("%d bytes of the second line written", cut), 1)
+	}
+	write("\n")
+	wantPids("both lines whole", 1, 2)
+
+	write(first[:20])
+	if err := syscall.Flock(int(writer.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	wantError("a last line cut short and nothing writing it")
+	write(second)
+	wantError("a broken line before the last, nothing writing")
+	if err := syscall.Flock(int(writer.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	wantError("a broken line before the last, a fake writing")
+}
+
+// A fake waits for the lock on its log before it writes a line, and has let go
+// of it by the time it ends. ReadCalls tells by that lock whether an
+// unfinished last line is still being written.
+func TestFakeLocksItsLog(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads who waits for a lock from /proc/locks")
+	}
+	l, err := Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.OpenFile(l.CallsLog(), os.O_RDONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	if err := syscall.Flock(int(log.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(l.NiwaDir, "niwa"), "--version")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- cmd.Wait() }()
+	waiting := regexp.MustCompile(fmt.Sprintf(`-> FLOCK +ADVISORY +WRITE +%d `, cmd.Process.Pid))
+	for deadline := time.Now().Add(30 * time.Second); ; {
+		if time.Now().After(deadline) {
+			_ = cmd.Process.Kill()
+			t.Fatal("the fake neither ended nor waited for the lock on its log within 30 seconds")
+		}
+		locks, err := os.ReadFile("/proc/locks")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting.Match(locks) {
+			break
+		}
+		select {
+		case err := <-ended:
+			t.Fatalf("the fake ended (%v) without waiting for the lock on its log", err)
+		default:
+		}
+	}
+	if info, err := log.Stat(); err != nil {
+		t.Error(err)
+	} else if info.Size() != 0 {
+		t.Errorf("the log holds %d bytes before its fake has the lock, want none", info.Size())
+	}
+	if err := syscall.Flock(int(log.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(log.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Errorf("the log is still locked after its fake ended: %v", err)
+	}
+	if calls, err := ReadCalls(l.CallsLog()); err != nil || len(calls) != 1 {
+		t.Errorf("read %+v (%v) after the fake ended, want its one run", calls, err)
 	}
 }
 

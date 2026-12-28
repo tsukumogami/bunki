@@ -74,8 +74,21 @@ protocol; it can't reach the main process. The cases that need a failing or
 altered bunki-core swap a stand-in into the app's resources and put the real
 one back, using `sudo -n` when the file isn't writable, as under `/opt/bunki`.
 It needs a display with a window manager (`xvfb-run` with openbox in CI),
-`xdotool`, `xwininfo` and `xprop`, through which the second-launch case
-minimizes the window and reads it back and the title-bar case drives the
-window as a mouse would, and port 7471 free. Without a display,
+`xdotool`, `xwininfo` and `xprop`, through which some cases place, minimize,
+close or drag a window as a person would and read it back, and port 7471 free.
+A case that checks what the app does on a window's `close` event closes it that
+way too: closing it over the DevTools protocol may skip the event. The first
+key press on an X server is lost now and then, so such a case presses Alt+F4
+through `desktop/test/pressclose.mjs`. A lost key reaches the page, so the
+helper presses again only when the page heard F4, at most 3 times in all and
+only while the window under test is the active one, and the case prints how many
+presses it took. A window still open 2 seconds after a key its page never heard
+fails at once, in words of its own: look at the app then, and not at the key. When a reopened window lists no
+session in time, the case prints what `desktop/test/windowreport.mjs` reads from it: its address and text,
+whether it asks for the printed link, its last reads of `/api/tasks` and what
+that answers now. CI's logs are public, so use that only where the sessions are
+the fixture's; it never prints the credential or the start code. `npm test`
+checks it on stand-in pages. Without a display,
 `BUNKI_APP_ARGS="--ozone-platform=headless --ozone-override-screen-size=1600,1000"`
-runs every case but those two, with the windows at their real size.
+runs every case but the ones that use `xdotool`, with the windows at their real
+size.

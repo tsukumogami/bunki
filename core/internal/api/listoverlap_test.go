@@ -28,9 +28,14 @@ type overlapNiwa struct {
 	sessions []tasks.Session
 	links    []string
 	broken   bool
-	calls    map[string]int
-	gates    map[string]map[int]chan struct{}
-	entered  chan string
+	// state is what niwa gives overlapRoot, "" for ok. In any other it lists
+	// none of the workspace's sessions.
+	state string
+	// beside are the other workspaces niwa names. None has a session.
+	beside  []tasks.Workspace
+	calls   map[string]int
+	gates   map[string]map[int]chan struct{}
+	entered chan string
 }
 
 // The runs overlapNiwa can hold up.
@@ -73,6 +78,18 @@ func (n *overlapNiwa) breakReads(broken bool) {
 	n.broken = broken
 }
 
+func (n *overlapNiwa) setState(state string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.state = state
+}
+
+func (n *overlapNiwa) setBeside(state string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.beside = []tasks.Workspace{{Root: "/beside", State: state}}
+}
+
 // holdNext holds up the next read of kind until the function it returns is
 // called.
 func (n *overlapNiwa) holdNext(kind string) func() {
@@ -109,7 +126,10 @@ func (n *overlapNiwa) Sessions(context.Context, tasks.Roots) tasks.SourceResult 
 	n.mu.Lock()
 	res := tasks.SourceResult{
 		Mode: tasks.ModeListing, Sessions: slices.Clone(n.sessions),
-		Workspaces: []tasks.Workspace{{Root: overlapRoot, State: tasks.WorkspaceOK}},
+		Workspaces: append([]tasks.Workspace{{Root: overlapRoot, State: tasks.WorkspaceOK}}, n.beside...),
+	}
+	if n.state != "" {
+		res.Sessions, res.Workspaces[0].State = nil, n.state
 	}
 	if n.broken {
 		res = tasks.SourceResult{Mode: tasks.ModeListing, Unread: true}
@@ -261,7 +281,7 @@ func TestAnOlderListingNeverWins(t *testing.T) {
 			n := newOverlapNiwa("a", "b")
 			srv, sends := overlapServer(n)
 			holder := &fakeHosted{open: map[string]bool{"d-a": true, "d-b": true, "d-c": true}}
-			srv.SetHosted(holder)
+			srv.SetRequests(niwaHeld{holder})
 			srv.SetPresence(&presenceTable{answer: "held"})
 			h := srv.Handler()
 			ctx := context.Background()
@@ -321,16 +341,17 @@ func TestAnOlderListingNeverWins(t *testing.T) {
 			check("after the older listing ended")
 
 			for _, id := range []string{"a", "b", "c"} {
-				rec := send(t, h, "POST", "/api/tasks/d-"+id+"/messages", `{"text":"go on","mode":"now"}`, acting)
-				if want := slices.Contains(c.want, id); (rec.Code == 200) != want || sends.sent(id) != want {
-					t.Errorf("a send to %s answered %d and reached niwa: %v, want %v", id, rec.Code, sends.sent(id), want)
-				}
 				if rec := postPresence(t, srv, presentIn(overlapRoot, "d-"+id)); (rec.Code == 200) != slices.Contains(c.want, id) {
 					t.Errorf("a presence word for %s answered %d %s", id, rec.Code, rec.Body)
 				}
-				rec = send(t, h, "POST", "/api/tasks/d-"+id+"/requests/r1", allowIt, acting)
+				rec := send(t, h, "POST", "/api/tasks/d-"+id+"/requests/r1", allowIt, acting)
 				if want := slices.Contains(c.want, id); (rec.Code == 200) != want || slices.Contains(holder.applied, "d-"+id) != want {
 					t.Errorf("an answer to %s got %d, and %q were applied, want it applied: %v", id, rec.Code, holder.applied, want)
+				}
+				// Last, since a message ends the request it finds open.
+				rec = send(t, h, "POST", "/api/tasks/d-"+id+"/messages", `{"text":"go on","mode":"now"}`, acting)
+				if want := slices.Contains(c.want, id); (rec.Code == 200) != want || sends.sent(id) != want {
+					t.Errorf("a send to %s answered %d and reached niwa: %v, want %v", id, rec.Code, sends.sent(id), want)
 				}
 			}
 		})
@@ -348,7 +369,7 @@ func TestASessionJustStartedGetsOneListing(t *testing.T) {
 			srv, _ := overlapServer(n)
 			table, holder := &presenceTable{answer: "held"}, &fakeHosted{open: map[string]bool{"d-b": true}}
 			srv.SetPresence(table)
-			srv.SetHosted(holder)
+			srv.SetRequests(niwaHeld{holder})
 			srv.Tasks(context.Background())
 			n.add("b")
 			post := func() *httptest.ResponseRecorder {
@@ -378,7 +399,7 @@ func TestASessionJustRemovedTakesNothing(t *testing.T) {
 	srv, sends := overlapServer(n)
 	table, holder := &presenceTable{answer: "held"}, &fakeHosted{open: map[string]bool{"d-b": true}}
 	srv.SetPresence(table)
-	srv.SetHosted(holder)
+	srv.SetRequests(niwaHeld{holder})
 	srv.Tasks(context.Background())
 	if rec := postRemove(t, srv, "d-b", "{}"); !strings.Contains(rec.Body.String(), `"removed"`) {
 		t.Fatalf("the removal answered %d %s", rec.Code, rec.Body)
@@ -407,7 +428,7 @@ func TestASessionRemovedElsewhere(t *testing.T) {
 	srv, _ := overlapServer(n)
 	table, holder := &presenceTable{answer: "held"}, &fakeHosted{open: map[string]bool{"d-b": true}}
 	srv.SetPresence(table)
-	srv.SetHosted(holder)
+	srv.SetRequests(niwaHeld{holder})
 	srv.Tasks(context.Background())
 	n.drop("b")
 	answer := func() *httptest.ResponseRecorder {

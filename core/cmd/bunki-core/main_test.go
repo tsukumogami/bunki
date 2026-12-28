@@ -8,11 +8,13 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -47,6 +49,16 @@ func TestMain(m *testing.M) {
 			}
 			makeGrace = d
 		}
+		if os.Getenv(failServerEnv) == "1" {
+			listening = func(ln net.Listener) {
+				fail := make(chan os.Signal, 1)
+				signal.Notify(fail, syscall.SIGUSR1)
+				go func() {
+					<-fail
+					_ = ln.Close()
+				}()
+			}
+		}
 	}
 	if os.Getenv(writerEnv) == "1" {
 		if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), writtenFile), []byte("written\n"), 0o600); err != nil {
@@ -72,10 +84,14 @@ const coreEnv = "BUNKI_CORE_AS_CORE"
 // holds to.
 const standingEnv = "BUNKI_TEST_STANDING_SECONDS"
 
-// makeGraceEnv, read as standingEnv is, shortens how long a make or a retry
+// makeGraceEnv, read as standingEnv is, sets how long a make or a retry
 // gets to clean up to that Go duration, so a test of a niwa that never ends
 // doesn't wait the whole of api.MakeGrace.
 const makeGraceEnv = "BUNKI_TEST_MAKE_GRACE"
+
+// failServerEnv, read as standingEnv is, makes SIGUSR1 close the listener
+// under bunki-core's server, so the server fails while bunki-core runs.
+const failServerEnv = "BUNKI_TEST_FAIL_SERVER"
 
 // setStandingTime sets standingTime from v, a positive number of seconds;
 // an empty v leaves it as it is.

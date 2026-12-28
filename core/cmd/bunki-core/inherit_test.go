@@ -64,7 +64,7 @@ func TestEndToEndInheritedDescriptors(t *testing.T) {
 	// os/exec gives each of these to the child as descriptor 3 onward,
 	// without close-on-exec.
 	cmd.ExtraFiles = []*os.File{held}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownSession(t, cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)

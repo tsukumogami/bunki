@@ -84,13 +84,22 @@ type Declined struct {
 }
 
 // Answer is a state-changing command's result, read by schema and reason
-// word only.
+// word only, but for GateTimedOut.
 type Answer struct {
 	Outcome  Outcome
 	ID       string // a started task's id: niwa's dispatch id, or its session id
 	Reason   string
 	Detail   string
 	Declined []Declined
+
+	// Blockers are the reason words of everything that keeps a refused removal
+	// from going ahead, Reason first.
+	Blockers []string
+
+	// GateTimedOut says that the workspace's own check, removal-gate among
+	// Blockers, ran out of time and found nothing. niwa has no word for it, so
+	// it's read from niwa's text.
+	GateTimedOut bool
 }
 
 // reasonRe is the shape of a niwa reason word.
@@ -128,13 +137,15 @@ func (r Runner) RetaskInterrupt(ctx context.Context, dir string, target Target, 
 	})
 }
 
-// retask runs one retask invocation and reads its answer.
+// retask runs one retask invocation and reads its answer. One that says the
+// message was delivered counts also when the run was cut short (see ifWhole).
 func (r Runner) retask(ctx context.Context, inv invocation) Answer {
+	inv.keepCutShort = true
 	res, err := r.run(ctx, inv)
 	if err != nil {
 		return Answer{Outcome: Unreadable}
 	}
-	return readRetask(res)
+	return res.ifWhole(readRetask(res), Delivered)
 }
 
 // readRetask reads a retask run's output: a niwa.retask/v1 document on exit

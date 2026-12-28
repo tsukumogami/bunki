@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
 
@@ -169,17 +170,38 @@ func TestEntryTypesAreAll(t *testing.T) {
 	}
 }
 
-// A session has the task entry's fields as its own, its held message aside,
-// and no entry holds a task entry or a held message.
+// The names koto may be run with stay in bunki-core: no entry can hold one of
+// kotorun's types, a raiser's name as koto wrote it among them.
+func TestNoEntryHoldsAKotoName(t *testing.T) {
+	kotos := reflect.TypeFor[kotorun.SessionName]().PkgPath()
+	in := func(roots ...reflect.Type) (names []string) {
+		for name, typ := range structsIn(t, roots...) {
+			if typ.PkgPath() == kotos {
+				names = append(names, name)
+			}
+		}
+		return names
+	}
+	if names := in(rootTypes()...); len(names) != 0 {
+		t.Errorf("entries hold %q", names)
+	}
+	type planted struct{ By []kotorun.SessionName }
+	if names := in(reflect.TypeFor[planted]()); !slices.Equal(names, []string{"SessionName"}) {
+		t.Errorf("in an entry with such a name the walk finds %q", names)
+	}
+}
+
+// A session has the task entry's fields as its own, its held message among
+// them, and the message beside that one. No entry holds a task entry, or a held
+// message in the form of the page's list.
 func TestSessionDeclaresItsFields(t *testing.T) {
 	session := jsonFields(reflect.TypeFor[Session]())
+	if beside, ok := session["held_beside"]; !ok || beside.Type != reflect.TypeFor[*pagedata.Held]() {
+		t.Errorf("a session's held_beside is %+v (there: %v), want a held message", beside, ok)
+	}
 	for name, want := range jsonFields(reflect.TypeFor[pagedata.TaskEntry]()) {
 		got, ok := session[name]
 		switch {
-		case name == "held":
-			if ok {
-				t.Error("a session has a held message already")
-			}
 		case !ok:
 			t.Errorf("a session has no %s of its own", name)
 		case got.Type != want.Type || got.Tag != want.Tag:
@@ -188,7 +210,7 @@ func TestSessionDeclaresItsFields(t *testing.T) {
 	}
 	for _, typ := range structsIn(t, rootTypes()...) {
 		switch typ {
-		case reflect.TypeFor[pagedata.TaskEntry](), reflect.TypeFor[pagedata.Held](), reflect.TypeFor[pagedata.HeldTask]():
+		case reflect.TypeFor[pagedata.TaskEntry](), reflect.TypeFor[pagedata.HeldTask]():
 			t.Errorf("an entry holds a %v", typ)
 		}
 	}

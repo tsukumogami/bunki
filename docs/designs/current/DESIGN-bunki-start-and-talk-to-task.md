@@ -93,11 +93,12 @@ consults to refuse busy sessions.
 
 **Holding a message.** "Send when the turn ends" has no niwa support, so
 bunki holds the message, survives its own restart with it, retries no more
-than every 5 seconds and at least every 10 per task, treats `busy` as "not
-yet", and on any other refusal hands the text back to the person. This is
-the first time bunki writes files: the PRD requires one owner-only per-user
-directory and nothing written anywhere else. Where that directory sits is
-settled by the unsigned desktop package feature's design, not here.
+than every 5 seconds and at least every 10 per task, treats `busy` and
+`concurrency` as "not yet", and on any other refusal hands the text back to
+the person. This is the first time bunki writes files: the PRD requires one
+owner-only per-user directory and nothing written anywhere else. Where that
+directory sits is settled by the unsigned desktop package feature's design,
+not here.
 
 **Keeping "looking changes nothing".** Opening, reading and refreshing must
 still change nothing. bunki may run only `niwa sessions --json`, `niwa
@@ -249,18 +250,22 @@ core ticks every second. For each held task it computes the mark through
 `marks` and tries `niwa retask --json` when the mark is Your turn or Not
 running and at least 5 seconds have passed since its last attempt, and
 otherwise once 10 seconds have passed. Before each attempt it writes the
-file's state as `sending`. A `busy` refusal sets it back to `waiting`. A
-delivered answer sets it to `delivered` with niwa's declined calls, so the
-page shows the delivery and any declined permission request or question
-even if it was closed at the time; the page clears that notice once it has
-shown it. Any other refusal sets `returned` with the reason word and detail.
-An answer bunki can't read, or a timeout, sets `returned` with reason
-`unreadable` rather than trying again, because niwa may have delivered it.
-At start the loop reads the directory: a file left in `sending` (a crash
-mid-attempt) becomes `returned` with reason `unreadable` for the same
-reason; files it can't read are reported once and left untouched. A message
-held when the app closed is delivered late rather than lost, and no message
-is sent twice by bunki on its own.
+file's state as `sending`. A `busy` refusal sets it back to `waiting`, and so
+does a `concurrency` one, until niwa has gone on refusing for too long: as
+`busy` once the turn reads as ended (`held.BusyTurnEnded`), or with
+`concurrency` (`held.LockedLimit`). Either time starts again after a spell
+without attempts longer than `held.RefusalGap`. A delivered answer sets it to
+`delivered` with niwa's declined calls, so the page shows the delivery and
+any declined permission request or question even if it was closed at the
+time; the page clears that notice once it has shown it. Any other refusal
+sets `returned` with the reason word and detail. An answer bunki can't read,
+or a timeout, sets `returned` with reason `unreadable` rather than trying
+again, because niwa may have delivered it. At start the loop reads the
+directory: a file left in `sending` (a crash mid-attempt) becomes `returned`
+with reason `unreadable` for the same reason; files it can't read are
+reported once and left untouched. A message held when the app closed is
+delivered late rather than lost, and no message is sent twice by bunki on
+its own.
 
 A file per task makes "one held message per task" structural, keeps each
 append a read-modify-write of one small file, and limits a bad write to one
@@ -414,12 +419,16 @@ The guard becomes:
   the credential and no other page can frame the send controls.
 
 A missing or refused credential gets 403 with reason `credential-refused`;
-the page clears its stored value and shows "Open the link bunki printed when
-it started." That covers a tab opened on the bare address and one left from
-an earlier start, since both values change every start. If the exchange
+the page shows "Open the link bunki printed when it started." It leaves the
+refused value in storage, where it opens nothing, since removing it could remove
+the one another window is just storing. It doesn't try it again until it is
+reloaded; a reloaded page tries what's stored and is refused once more. The next
+link's credential replaces it. That covers a tab opened on the bare address and
+one left from an earlier start, since both values change every start. If the exchange
 answers `link-used` while the page holds no working credential, the page
 says someone else may have used the link and that restarting bunki issues a
-new one.
+new one. It then waits for the credential another window of the browser stores,
+as a page opened without a code does.
 
 Port-scoped browser storage is the only carrier a browser page has that no
 other local user and no other origin can read. The single-use code means a
@@ -547,13 +556,20 @@ niwa's version is checked once per start by running
 `niwa.refusal/v1` document whose reason isn't `usage` means v0.49.0 or later;
 v0.48.2 answers `usage` because its `sessions` takes no arguments.
 
+That probe is replaced (tsukumogami/bunki#370): bunki now needs niwa v0.71.0,
+which no refusal tells from the versions before it, so `Probe` runs
+`niwa --version` from the filesystem root and compares the number, and a
+removal takes a new reading first. `docs/notes/core-sessions.md` has the
+current rule.
+
 #### Alternatives Considered
 
 - **Deciding the platform data directory or a login-shell lookup here.**
   Rejected: owned by the desktop package feature's design.
 - **Computing paths at each use site.** Rejected: adopting that design's
   answer would become a change across packages.
-- **Parsing `niwa version`.** Rejected: that's matching on wording.
+- **Parsing `niwa version`.** Rejected: that's matching on wording. Taken
+  since, for the reason above; only the number is read.
 
 ### Decision 7: How the page learns about changes
 
@@ -607,7 +623,8 @@ niwa's answer to `retask` is the only thing that decides whether a message
 was delivered. A wrong mark can delay a held message by at most the 10-second
 retry. bunki never sends a held message twice on its own: when it can't tell
 whether niwa delivered one (an unreadable answer, a timeout, a crash
-mid-attempt), it hands the text back to the person instead of retrying.
+mid-attempt, or a refusal saying the wake started a copy of the session), it
+hands the text back to the person instead of retrying.
 
 Two things change for the earlier read-only page. Every `/api/*` request,
 reads included, now needs the credential, which supersedes the read-only
@@ -695,7 +712,7 @@ the person's harness home), and parses by `schema` and reason word only:
 |---|---|---|---|
 | `Sessions` | `niwa sessions --json` | as today | 10 s |
 | `Workspaces` | `niwa workspace list --json` | as today | 10 s |
-| `Probe` | `niwa sessions --json bunki-version-probe` | `/` | 10 s |
+| `Probe` | `niwa --version` (at first `niwa sessions --json bunki-version-probe`) | `/` | 10 s |
 | `Dispatch` | `niwa dispatch --detach --json --interactive --keep-alive=false --environment - [--name n] [--skill s] -- <prompt>` | the chosen workspace folder | 10 min |
 | `Retask` | `niwa retask --json [--interrupt] -- <target> <prompt>` | the task's workspace root | 2 min |
 
@@ -714,7 +731,7 @@ open.
 | Route | Purpose |
 |---|---|
 | `POST /api/session` | spends the single-use start code and answers the credential; `link-used` once spent |
-| `GET /api/tasks` | as today, plus per task `mark` (`working`, `your_turn`, `not_running`, `unknown`), `held` (state `waiting`, `sending`, `delivered` with declined calls, or `returned` with reason and detail; absent when none), `can_message` (false after unknown-target, job-entry-gone, instance-gone or transcript-gone) |
+| `GET /api/tasks` | as today, plus per task `mark` (`working`, `your_turn`, `not_running`, `unknown`), `held` (state `waiting`, `sending`, `delivered` with declined calls, or `returned` with reason and detail, and `may_have_arrived` when the message may have arrived; absent when none), `can_message` (false after unknown-target, job-entry-gone, instance-gone or transcript-gone) |
 | `GET /api/tasks/{id}/conversation` | as today; sent messages appear as prompts from the record |
 | `GET /api/workspaces` | rows in state `ok`, deduplicated by folder; or the "no workspace yet" state |
 | `GET /api/run-as` | `Plain request`, then `shirabe:<name>` alphabetically |
@@ -725,7 +742,9 @@ open.
 Each acting answer is a small JSON document: `{"result": "started" |
 "delivered" | "held" | "refused" | "unreadable", "reason", "detail",
 "declined": [...]}`. `declined` carries niwa's declined calls, with "an
-unnamed tool" where niwa gives no name.
+unnamed tool" where niwa gives no name. A refusal that leaves it open whether
+the message arrived also has `"may_have_arrived": true`, and the sessions are
+then listed again, as after a delivery.
 
 **Refusal sentences.** `refusal` maps each dispatch and retask reason word
 in niwa v0.49.0 (dispatch: not-in-workspace, disk-floor,
@@ -733,9 +752,17 @@ environment-unusable, session-unknown, failed, usage, detach-required;
 retask: busy, held-for-person, unknown-target, invalid-record,
 job-entry-gone, instance-gone, transcript-gone, options-drift,
 policy-tightened, concurrency, environment-unusable, build-forks,
-not-in-workspace, usage, failed) to one sentence, and any other word to
+copy-left, copy-started, not-in-workspace, usage, failed), retask's
+copy-kept, which came with niwa v0.71.0, and wake-unconfirmed, woke-with-drift,
+stop-failed, settle-timeout and stray-session as niwa v0.73.0 gives them, to
+one sentence, and any other word to
 "niwa refused this request (reason: `<word>`)." niwa's `detail` is shown
-under the sentence as plain text.
+under the sentence as plain text, except for copy-left, copy-started and
+copy-kept: niwa may have delivered the message, and its detail tells a person
+to remove, stop or wake a session that can be the one the message went to.
+After wake-unconfirmed and woke-with-drift the message may have arrived too,
+and the detail stays. After stop-failed, settle-timeout and stray-session it
+wasn't sent.
 
 **Held file.** `<data dir>/held/<task id>.json`:
 
@@ -788,10 +815,11 @@ held file without running niwa.
 computes the task's mark through `marks` (whether or not a page is open). If
 the mark is Your turn or Not running and 5 seconds have passed since the
 last attempt, or 10 seconds have passed regardless, it writes `sending` and
-runs `Retask`. Delivered sets `delivered` with the declined calls; `busy`
-sets `waiting`; any other refusal, an unreadable answer or a timeout sets
-`returned`. Text the person added meanwhile moves from `pending` as
-described in Decision 2. A task that drops out of the list keeps its file.
+runs `Retask`. Delivered sets `delivered` with the declined calls; `busy` and
+`concurrency` set `waiting`, up to the limits in Decision 2; any other refusal,
+an unreadable answer or a timeout sets `returned`. Text the person added
+meanwhile moves from `pending` as described in Decision 2. A task that drops
+out of the list keeps its file.
 
 **Stopping.** A start's `Dispatch` and a send's `Retask` run apart from the
 request that asked for them, so a page that goes away doesn't cut one short,
@@ -948,7 +976,8 @@ trying whatever the mark, so bunki doesn't skip waiting sessions; instead
 the delivered state keeps niwa's declined calls in the held file until the
 page has shown them, so the person learns what was declined even if they
 weren't watching. bunki never sends a held message twice on its own: an
-unreadable answer, a timeout or a crash mid-attempt hands the text back.
+unreadable answer, a timeout, a crash mid-attempt or a refusal saying the wake
+started a copy of the session hands the text back.
 
 ### Residual risks
 

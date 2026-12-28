@@ -126,6 +126,8 @@ var overrides = map[string]map[string]any{
 	"Need.need_kind": {"enum": pagedata.NeedKinds, "type": "string"},
 	"Need.identity":  {"pattern": pagedata.NeedIdentityPattern, "type": "string"},
 
+	"NeedContent.status": {"enum": pagedata.ContentStatuses, "type": "string"},
+
 	"WaitDoc.status":           {"enum": pagedata.WaitStatuses, "type": "string"},
 	"ModeDoc.status":           {"enum": pagedata.ModeStatuses, "type": "string"},
 	"WaitDoc.reason":           {"enum": pagedata.WaitReasons, "type": "string"},

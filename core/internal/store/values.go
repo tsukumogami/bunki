@@ -40,6 +40,29 @@ type List struct {
 	// read them, or their folder doesn't answer.
 	OutOfDate       *OutOfDate       `json:"out_of_date,omitempty"`
 	StaleWorkspaces []StaleWorkspace `json:"stale_workspaces"`
+
+	// HeldElsewhere are the messages held for sessions whose own entry can't
+	// show them: niwa doesn't list the session, or it's marked gone. A
+	// message is here or in its session's entry, never in both.
+	// HeldUnreadable is set when bunki couldn't read some held messages.
+	HeldElsewhere  []HeldSession `json:"held_elsewhere,omitempty"`
+	HeldUnreadable bool          `json:"held_unreadable,omitempty"`
+
+	// RequestsInTerminal is set when bunki can't receive permission requests,
+	// so each one can only be answered in its session's terminal.
+	RequestsInTerminal bool `json:"requests_in_terminal,omitempty"`
+	// OwnUnread is set when bunki couldn't open the sessions it runs itself, so
+	// it sends no message and removes no session.
+	OwnUnread bool `json:"own_unread,omitempty"`
+}
+
+// HeldSession is what's held for a session with no entry to show it: its id,
+// its last known name, and its messages as in Session.
+type HeldSession struct {
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Held       *pagedata.Held `json:"held,omitempty"`
+	HeldBeside *pagedata.Held `json:"held_beside,omitempty"`
 }
 
 // OutOfDate says since when something is out of date, and why.
@@ -57,8 +80,7 @@ type StaleWorkspace struct {
 
 // Session is the value of a session's key. Its first fields are the ones
 // pagedata.TaskEntry has, declared here and not embedded, so that each has an
-// origin of its own; that type says what each one means. What bunki holds to
-// send to the session isn't here yet.
+// origin of its own; that type says what each one means.
 type Session struct {
 	ID              string         `json:"id"`
 	Name            string         `json:"name"`
@@ -73,6 +95,11 @@ type Session struct {
 	CanMessage      bool           `json:"can_message"`
 	MessageReason   string         `json:"message_reason,omitempty"`
 	MessageSentence string         `json:"message_sentence,omitempty"`
+
+	// Held is the message bunki holds for the session. With two, it's the one
+	// bunki handed back, and HeldBeside the one that waits for the turn's end.
+	Held       *pagedata.Held `json:"held,omitempty"`
+	HeldBeside *pagedata.Held `json:"held_beside,omitempty"`
 
 	// Parent is the id of the listed session that started this one.
 	Parent string `json:"parent,omitempty"`
@@ -162,29 +189,42 @@ const (
 // Needs is the value of the needs key of a tree's top session. Its fields are
 // as in pagedata.Needs.
 type Needs struct {
+	// Status is what the last read said, or NeedsReading.
 	Status       string `json:"status"`
 	Unread       bool   `json:"unread"`
 	FamilyUnread bool   `json:"family_unread,omitempty"`
 
 	// ReadFailed is set when the last read failed and Needs are the ones
-	// read before it.
-	ReadFailed bool   `json:"read_failed,omitempty"`
-	Needs      []Need `json:"needs"`
+	// read before it. Status then says how it failed, or NeedsReading.
+	ReadFailed bool `json:"read_failed,omitempty"`
+
+	// Slow is set when Needs are some time old and the read after them hasn't
+	// answered yet.
+	Slow  bool   `json:"slow,omitempty"`
+	Needs []Need `json:"needs"`
 }
+
+// NeedsReading is the status of a tree whose first read hasn't answered yet:
+// neither a tree without needs nor one that can't be read. A tree that another's
+// session joined has it too until a read from after that has answered, beside the
+// needs it had. The page's own document says so with the response's status code instead.
+const NeedsReading = "reading"
 
 // Need is one open need, as in pagedata.Need but for its age: RaisedAt is the
 // time it was raised, worked out once from the age koto first gave and then
-// kept, so a later answer that differs only in the age is no change.
+// kept, so a later answer that differs only in the age is no change. Content is
+// read apart from the needs, so it can change while nothing else here does.
 type Need struct {
-	Identity   string            `json:"identity"`
-	NeedKind   string            `json:"need_kind"`
-	Text       string            `json:"text"`
-	Shortened  bool              `json:"shortened"`
-	FullText   string            `json:"full_text,omitempty"`
-	NotifyText string            `json:"notify_text"`
-	Choices    []pagedata.Choice `json:"choices"`
-	RaisedBy   NeedRaiser        `json:"raised_by"`
-	RaisedAt   string            `json:"raised_at"`
+	Identity   string               `json:"identity"`
+	NeedKind   string               `json:"need_kind"`
+	Text       string               `json:"text"`
+	Shortened  bool                 `json:"shortened"`
+	FullText   string               `json:"full_text,omitempty"`
+	NotifyText string               `json:"notify_text"`
+	Choices    []pagedata.Choice    `json:"choices"`
+	RaisedBy   NeedRaiser           `json:"raised_by"`
+	RaisedAt   string               `json:"raised_at"`
+	Content    pagedata.NeedContent `json:"content"`
 }
 
 // NeedRaiser is the session that raised a need: its name as the page may show

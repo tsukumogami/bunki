@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -88,7 +89,7 @@ func mustSession(t *testing.T, id string) niwarun.SessionID {
 	return s
 }
 
-// reads are the six ways the package runs koto. Each is given a folder
+// reads are the ways the package runs koto. Each is given a folder
 // to run in, which only the listings use; words gives the arguments koto
 // gets for that folder and dir the folder it runs from, and max is the
 // read's answer cap.
@@ -107,6 +108,12 @@ var reads = []struct {
 	}, func(string) string {
 		return "decisions|open|--person|owner|--at|anchor-" + testSession + "|--format|v1|"
 	}, func(string) string { return "/" }, NeedsMaxAnswer},
+	{"Content", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
+		id, _ := NewNeedID(testNeed)
+		return r.Content(ctx, id)
+	}, func(string) string {
+		return "decisions|content|read|--|" + testNeed + "|"
+	}, func(string) string { return "/" }, ContentMaxAnswer},
 	{"WaitByHarness", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
 		id, _ := niwarun.NewSessionID(testSession)
 		return r.WaitByHarness(ctx, HarnessIDFor(id))
@@ -157,6 +164,10 @@ const (
 	testRoot   = "/home/dev/ws"
 	testHolder = "bunki:225ddb44308fcb62"
 )
+
+// testNeed is the need the content read is run for. It starts with '-', which
+// koto's grammar allows and only the "--" before it keeps from being a flag.
+const testNeed = "-raiser/000000000012"
 
 func same(folder string) string { return folder }
 
@@ -219,6 +230,31 @@ func TestNeedsRefusesAnEmptyAnchorWithoutRunningKoto(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("koto ran for an empty anchor")
+	}
+}
+
+func TestNewNeedIDTakesOnlyKotosGrammar(t *testing.T) {
+	for _, good := range []string{testNeed, "anchor-" + testSession + "/000000000001", "~a.b_c/123456789012", strings.Repeat("a", 128) + "/000000000001"} {
+		if id, err := NewNeedID(good); err != nil || id.Arg() != good {
+			t.Errorf("NewNeedID(%q) = %q, %v; want it accepted unchanged", good, id.Arg(), err)
+		}
+	}
+	for _, bad := range []string{"", "a", "a/1", "/000000000001", "a/0000000000001", "a/00000000000x", "../000000000001", "a/b/000000000001",
+		"a b/000000000001", "a/000000000001\n", "a/000000000001 --person", strings.Repeat("a", 129) + "/000000000001"} {
+		if id, err := NewNeedID(bad); err == nil || id.Arg() != "" {
+			t.Errorf("NewNeedID(%q) = %q, %v; want it refused", bad, id.Arg(), err)
+		}
+	}
+}
+
+func TestContentRefusesAnEmptyNeedIDWithoutRunningKoto(t *testing.T) {
+	ran := filepath.Join(t.TempDir(), "ran")
+	r := Runner{SearchPath: []string{fakeKoto(t, "touch '"+ran+"'\n"), "/usr/bin", "/bin"}}
+	if _, err := r.Content(context.Background(), NeedID{}); !errors.Is(err, ErrNoNeedID) {
+		t.Fatalf("Content of no need = %v, want %v", err, ErrNoNeedID)
+	}
+	if _, err := os.Stat(ran); !os.IsNotExist(err) {
+		t.Fatalf("koto was run for no need (%v)", err)
 	}
 }
 
@@ -421,7 +457,7 @@ func TestEachReadKillsTheGroupAtTheTimeLimit(t *testing.T) {
 			bin := fakeKoto(t, "trap '' TERM\nsleep 30 &\necho $! > "+pidFile+"\nwait\n")
 			began := time.Now()
 			ctx := context.Background()
-			if read.name == "Needs" {
+			if read.name == "Needs" || read.name == "Content" {
 				// Its own limit is too long to wait for, so ctx ends first; the
 				// kill is the same.
 				var cancel context.CancelFunc
@@ -455,8 +491,31 @@ func TestEachReadKillsTheGroupAtTheTimeLimit(t *testing.T) {
 	}
 }
 
-// A run is cut at its own limit, and only the needs read's is longer than
-// Timeout: koto answering just past Timeout is an answer there.
+// Nobody reads what koto prints on standard error, so something koto left
+// running that holds it open costs no answer. Held standard output may lack
+// its end, so that run is still an error.
+func TestEachReadKeepsItsAnswerWithErrorOutputHeldOpen(t *testing.T) {
+	for _, read := range reads {
+		run := func(t *testing.T, sleepOutput string) (Result, error) {
+			bin := fakeKoto(t, "printf '{}'\nsleep 5 </dev/null "+sleepOutput+" &\nexit 0\n")
+			return read.run(Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}, context.Background(), mustDir(t, cleanTemp(t)))
+		}
+		t.Run(read.name+", standard error held open", func(t *testing.T) {
+			if res, err := run(t, ">/dev/null"); err != nil || string(res.Stdout) != "{}" || res.ExitCode != 0 {
+				t.Fatalf("%s = %q, exit %d, %v; want the answer {}", read.name, res.Stdout, res.ExitCode, err)
+			}
+		})
+		t.Run(read.name+", standard output held open", func(t *testing.T) {
+			if res, err := run(t, "2>/dev/null"); !errors.Is(err, exec.ErrWaitDelay) || len(res.Stdout) != 0 {
+				t.Fatalf("%s = %q, %v; want no output and %v", read.name, res.Stdout, err, exec.ErrWaitDelay)
+			}
+		})
+	}
+}
+
+// A run is cut at its own limit, and only the needs read's and the content
+// read's are longer than Timeout: koto answering just past it is an answer
+// there.
 func TestOnlyTheNeedsReadOutlivesTimeout(t *testing.T) {
 	r := Runner{SearchPath: []string{fakeKoto(t, "sleep 30\n"), "/usr/bin", "/bin"}}
 	began := time.Now()
@@ -471,6 +530,13 @@ func TestOnlyTheNeedsReadOutlivesTimeout(t *testing.T) {
 	r.SearchPath[0] = fakeKoto(t, "sleep 3.3\necho late\n")
 	if res, err := r.Needs(context.Background(), AnchorFor(id)); err != nil || string(res.Stdout) != "late\n" {
 		t.Fatalf("a needs read past Timeout = %q, %v; want its answer", res.Stdout, err)
+	}
+	need, err := NewNeedID(testNeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := r.Content(context.Background(), need); err != nil || string(res.Stdout) != "late\n" {
+		t.Fatalf("a content read past Timeout = %q, %v; want its answer", res.Stdout, err)
 	}
 	if NeedsTimeout <= Timeout {
 		t.Fatalf("NeedsTimeout is %s, want it over %s", NeedsTimeout, Timeout)

@@ -14,13 +14,14 @@ import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
 import { readStylesheet, readTokens, type CssNode } from "../scripts/css.mjs";
-import { keepWarnings, keptWarnings, MAKE_POLL_MS, MAX_KEPT_STARTS, START_WARNINGS_KEY, type Fetch } from "../src/api";
+import { keepWarnings, keptWarnings, MAKE_POLL_MS, START_WARNINGS_KEY, UNREADABLE, UNREADABLE_MAKE, type Fetch } from "../src/api";
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
 import { withNeeds } from "./needsfake";
-import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "../src/Band";
+import { BAND_EMPTY, BAND_HEADING, BAND_LOST, BAND_READING, LIST_SHORT } from "../src/Band";
 import { closingLine, countsLine, Home, NEW_SESSION, NO_SESSIONS, OR_PICK } from "../src/Home";
 import { age, type LineageByRoot, type NeedsByTop, type RootLineage } from "../src/lineage";
 import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
+import { UNREADABLE_END } from "../src/NewTask";
 import { TaskList } from "../src/TaskList";
 import type { Card, Item, LineageLink, MakeLast, MakeRecord, MakeRepo, MakeRun, Makes, Need, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
 import { STOP_UNKNOWN } from "../src/NeedItem";
@@ -78,6 +79,11 @@ function noMakes(): Makes {
 // repeating.
 class FakeCore {
   tasks: TaskEntry[] = [];
+  // problems are what the session list says it couldn't read.
+  problems: TaskListDoc["problems"] = [];
+  // While failTasks is set, the list read fails as it does when bunki-core
+  // has gone away.
+  failTasks = false;
   links = new Map<string, LineageLink[]>();
   workspaces: Workspaces = READY;
   makes: Makes[] = [];
@@ -94,6 +100,9 @@ class FakeCore {
   startId: string | undefined = "started-1";
   // startWarned is what a start's answer carries of niwa's warnings.
   startWarned: { warnings?: unknown; warnings_left_out?: unknown; warnings_cut_short?: unknown } = {};
+  // startReply and makeReply, when set, answer a start and a make instead.
+  startReply: (() => Response) | null = null;
+  makeReply: (() => Response) | null = null;
   // slots is how many conversation reads are answered at once; a read that
   // finds them all taken gets 503 at once, as bunki-core's ConversationSlots
   // answers. refused counts those.
@@ -108,9 +117,15 @@ class FakeCore {
       this.bodies.push(String(init?.body));
       this.onStart?.();
       await this.startAnswer;
+      if (this.startReply !== null) {
+        return this.startReply();
+      }
       return reply(200, { result: "started", id: this.startId, ...this.startWarned });
     }
     if (method === "POST" && input === "/api/makes") {
+      if (this.makeReply !== null) {
+        return this.makeReply();
+      }
       return reply(200, { result: "started", id: RECORD_ID });
     }
     if (method === "POST" && input.endsWith("/retry")) {
@@ -124,7 +139,10 @@ class FakeCore {
       return reply(404, {});
     }
     if (input === "/api/tasks") {
-      return reply(200, doc(this.tasks));
+      if (this.failTasks) {
+        throw new TypeError("fetch failed");
+      }
+      return reply(200, { ...doc(this.tasks), problems: this.problems });
     }
     if (input === "/api/workspaces") {
       return reply(200, this.workspaces);
@@ -140,7 +158,7 @@ class FakeCore {
       const root = decodeURIComponent(input.slice("/api/lineage?root=".length));
       return reply(200, { schema: "bunki.lineage/v1", workspace_root: root, status: "ok", links: this.links.get(root) ?? [] });
     }
-    const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
+    const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?questions=1)?$/.exec(input);
     if (m !== null && m[1] !== undefined) {
       if (this.inFlight >= this.slots) {
         this.refused++;
@@ -457,7 +475,8 @@ test("on opening, the main area shows the home view: the counts, who waits, and 
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "turn");
     assert.deepEqual(current(root), ["band:turn", "row:turn"]);
-    assert.equal(core.count("GET /api/tasks/turn/conversation"), readOnHome + 1);
+    assert.equal(core.count("GET /api/tasks/turn/conversation?questions=1"), 1);
+    assert.equal(core.count("GET /api/tasks/turn/conversation"), readOnHome);
   });
 });
 
@@ -556,8 +575,8 @@ test("with nothing waiting the home view says so, and with no sessions it says t
   quiet.tasks = [task("busy"), task("stopped", { mark: "not_running" })];
   await withPage(t, quiet, async (root) => {
     assert.equal(part(home(root), "home-counts"), "1 working · 0 waiting on you");
-    assert.equal(part(home(root), "home-empty"), "Nothing is waiting on you.");
-    assert.equal(BAND_EMPTY, "Nothing is waiting on you.");
+    assert.equal(part(home(root), "home-empty"), "Nothing on this computer is waiting on you.");
+    assert.equal(BAND_EMPTY, "Nothing on this computer is waiting on you.");
     assert.equal(part(home(root), "home-heading"), BAND_HEADING);
     assert.deepEqual(homeEntries(root), []);
     assert.ok(button(home(root), NEW_SESSION));
@@ -582,9 +601,112 @@ test("with nothing waiting the home view says so, and with no sessions it says t
   });
 
   // While the connection is lost nobody is known to be working or waiting.
-  await mounted(<Home list={doc(mixed())} rail={railFor(doc(mixed()), { lost: true })} lost={true} onSelect={noop} onNew={noop} />, async (root) => {
-    assert.equal(part(root, "home-counts"), "0 working · 0 waiting on you");
+  await mounted(<Home list={doc(mixed())} rail={railFor(doc(mixed()), { lost: true })} onSelect={noop} onNew={noop} />, async (root) => {
+    assert.equal(byClass(root, "home-counts").length, 0);
+    assert.equal(part(root, "home-empty"), BAND_LOST);
     assert.equal(byClass(root, "home-entry").length, 0);
+  });
+
+  // Nor before any list was read.
+  await mounted(<Home list={null} rail={railFor(null, { lost: true })} onSelect={noop} onNew={noop} />, async (root) => {
+    assert.equal(byClass(root, "home-counts").length, 0);
+    assert.equal(part(root, "home-empty"), BAND_LOST);
+  });
+});
+
+// saysNothingClean checks a view while what waits can't be known: no figure at
+// all, and never that nothing waits.
+function saysNothingClean(view: FakeElement): void {
+  assert.ok(!view.textContent.includes(BAND_EMPTY), view.textContent);
+  assert.doesNotMatch(view.textContent, /\d/);
+}
+
+for (const { what, tasks, before, counts } of [
+  {
+    what: "a session waiting",
+    tasks: [task("asks", { mark: "waiting", wait: { kind: "question", card: false } }), task("busy")],
+    before: "Waiting on you 1",
+    counts: "1 working · 1 waiting on you",
+  },
+  { what: "nothing ever waiting", tasks: [task("busy")], before: "Waiting on you", counts: "1 working · 0 waiting on you" },
+  { what: "no session", tasks: [], before: "Waiting on you", counts: NO_SESSIONS },
+]) {
+  test(`with the connection lost and ${what}, the list and the home view give no number and say what waits can't be read, until it's back`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = tasks;
+    await withPage(t, core, async (root) => {
+      const band = () => one(byClass(rail(root), "band"), "band");
+      const ordinary = () => {
+        assert.equal(part(band(), "band-heading"), before);
+        assert.equal(part(home(root), "home-counts"), counts);
+        assert.ok(!root.textContent.includes(BAND_LOST), root.textContent);
+      };
+      ordinary();
+
+      core.failTasks = true;
+      await tick(t, POLL_MS);
+      assert.equal(BAND_LOST, "Can't be read: connection lost.");
+      saysNothingClean(band());
+      saysNothingClean(home(root));
+      assert.ok(!root.textContent.includes(NO_SESSIONS), root.textContent);
+      assert.deepEqual([part(band(), "band-heading"), part(band(), "band-empty")], [BAND_HEADING, BAND_LOST]);
+      assert.deepEqual([part(home(root), "home-heading"), part(home(root), "home-empty")], [BAND_HEADING, BAND_LOST]);
+      assert.equal(one(byClass(band(), "band-heading"), "heading").getAttribute("aria-label"), `${BAND_HEADING}. ${BAND_LOST}`);
+      assert.equal(byClass(home(root), "home-counts").length, 0, "no counts line");
+
+      core.failTasks = false;
+      await tick(t, POLL_MS);
+      ordinary();
+    });
+  });
+}
+
+for (const { what, tasks, short, whole } of [
+  {
+    what: "something waiting",
+    tasks: [task("asks", { mark: "waiting", wait: { kind: "question", card: false } }), task("busy")],
+    short: { heading: "Waiting on you 1 · incomplete", sentence: null, counts: "1 working · 1 waiting on you · incomplete" },
+    whole: { heading: "Waiting on you 1", sentence: null, counts: "1 working · 1 waiting on you" },
+  },
+  {
+    what: "nothing waiting",
+    tasks: [task("busy")],
+    short: { heading: "Waiting on you · incomplete", sentence: LIST_SHORT.why, counts: "1 working · incomplete" },
+    whole: { heading: "Waiting on you", sentence: BAND_EMPTY, counts: "1 working · 0 waiting on you" },
+  },
+  {
+    what: "no session listed",
+    tasks: [],
+    short: { heading: "Waiting on you · incomplete", sentence: LIST_SHORT.why, counts: "0 working · incomplete" },
+    whole: { heading: "Waiting on you", sentence: BAND_EMPTY, counts: NO_SESSIONS },
+  },
+]) {
+  test(`a session list with a problem and ${what} says on the list and the home view that it may be short, until the problem goes`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = tasks;
+    core.problems = [{ subject: OTHER, error: "this workspace's sessions are unreadable" }];
+    await withPage(t, core, async (root) => {
+      const band = () => one(byClass(rail(root), "band"), "band");
+      const said = () => ({ heading: part(band(), "band-heading"), sentence: part(band(), "band-empty"), counts: part(home(root), "home-counts") });
+      assert.deepEqual(LIST_SHORT, { ending: "incomplete", why: "Some sessions may be missing." });
+      assert.deepEqual(said(), short);
+      assert.equal(part(home(root), "home-empty"), short.sentence);
+      assert.ok(!root.textContent.includes(BAND_EMPTY), root.textContent);
+      assert.equal(one(byClass(band(), "band-heading"), "heading").getAttribute("title"), LIST_SHORT.why);
+      assert.equal(one(byClass(home(root), "home-counts"), "counts line").getAttribute("title"), LIST_SHORT.why);
+
+      core.problems = [];
+      await tick(t, POLL_MS);
+      assert.deepEqual(said(), whole);
+    });
+  });
+}
+
+test("while the needs are still being read, a list with a problem already ends the working count", async () => {
+  const short = { ...doc([task("busy")]), problems: [{ subject: "niwa", error: "couldn't run niwa" }] };
+  await mounted(<Home list={short} rail={railFor(short, { needs: new Map() })} onSelect={() => {}} />, async (root) => {
+    assert.equal(part(root, "home-counts"), "1 working · incomplete");
+    assert.equal(part(root, "home-empty"), BAND_READING);
   });
 });
 
@@ -609,7 +731,7 @@ test("a session renamed after dispatch shows its current name in the tree row, b
     assert.equal(view(root), "conversation");
     assert.equal(title(root), renamed);
     assert.deepEqual(current(root), [`band:${renamed}`, `row:${renamed}`]);
-    assert.equal(core.count("GET /api/tasks/aaaaaaaa/conversation") >= 1, true, "the conversation is read by id");
+    assert.equal(core.count("GET /api/tasks/aaaaaaaa/conversation?questions=1") >= 1, true, "the conversation is read by id");
   });
 });
 
@@ -677,7 +799,7 @@ test("a second click on the selected session, on its band entry or its row, goes
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "busy");
     assert.deepEqual(current(root), ["row:busy"]);
-    assert.equal(core.count("GET /api/tasks/busy/conversation"), 1);
+    assert.equal(core.count("GET /api/tasks/busy/conversation?questions=1"), 1);
   });
 });
 
@@ -876,7 +998,7 @@ test("a start's Started notice shows in the session it opens until the session's
     assert.equal(title(root), "fresh");
     assert.ok(shownStarted(root), `expected "${STARTED_NOTICE}" over the opened session; saw: ${main(root).textContent}`);
 
-    assert.ok(core.count("GET /api/tasks/started-1/conversation") >= 1, "the first read, holding the prompt, is in");
+    assert.ok(core.count("GET /api/tasks/started-1/conversation?questions=1") >= 1, "the first read, holding the prompt, is in");
 
     // A read with nothing new keeps the notice.
     await tick(t, POLL_MS);
@@ -939,7 +1061,7 @@ test("starting a session closes the form and shows the new session's conversatio
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "fresh");
     assert.deepEqual(current(root), ["row:fresh"]);
-    assert.ok(core.count("GET /api/tasks/started-1/conversation") >= 1);
+    assert.ok(core.count("GET /api/tasks/started-1/conversation?questions=1") >= 1);
     assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
 
     // Opened again, the form is ready for the next session: the request and
@@ -970,6 +1092,19 @@ test("a start whose answer names no session still closes the form, and shows the
     assert.deepEqual(core.changes(), ["POST /api/tasks"]);
     assert.equal(view(root), "home");
     assert.ok(shownStarted(root), `expected "${STARTED_NOTICE}" over the home view; saw: ${main(root).textContent}`);
+    // With no id there's no session to lead to.
+    const inForm = new Set(elements(form(root)));
+    const notice = one(
+      elements(main(root)).filter(
+        (e) => !inForm.has(e) && e.getAttribute("role") === "status" && e.textContent.includes(STARTED_NOTICE),
+      ),
+      "Started notice",
+    );
+    assert.deepEqual(
+      elements(notice).filter((e) => e.localName === "a" || e.localName === "button"),
+      [],
+      "the notice leads to a session it can't name",
+    );
     assert.deepEqual(current(root), []);
     assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
   });
@@ -984,6 +1119,59 @@ async function startOne(root: FakeElement): Promise<void> {
     "form",
   );
   await dispatch(formEl, new FakeEvent("submit"));
+}
+
+// OTHER_ANSWERS are two answers to a start or a make, neither of them niwa's: one
+// the page can't read, and one that says bunki turned the request away.
+const OTHER_ANSWERS: [string, () => Response, "unreadable" | "not-sent"][] = [
+  ["whose answer couldn't be read", () => new Response("<html>", { status: 502 }), "unreadable"],
+  ["bunki turned away before asking niwa", () => reply(400, { reason: "bad-request" }), "not-sent"],
+];
+
+for (const [what, answer, kind] of OTHER_ANSWERS) {
+  test(`a start ${what} says so in the form and keeps what was typed`, async (t) => {
+    const core = new FakeCore();
+    core.startReply = answer;
+    await withPage(t, core, async (root) => {
+      await startOne(root);
+      assert.deepEqual(core.changes(), ["POST /api/tasks"]);
+      assert.equal(view(root), "form");
+      const alert = one(
+        elements(form(root)).filter((e) => e.getAttribute("role") === "alert"),
+        "alert",
+      );
+      assert.equal(alert.textContent, kind === "unreadable" ? UNREADABLE : "bunki didn't start this session.");
+      assert.equal(Reflect.get(byId(root, "new-task-text"), "value"), "Tidy the notes.");
+      assert.ok(!shownStarted(root), "nothing says it started");
+    });
+  });
+
+  test(`a make ${what} says so in its form and keeps what was typed`, async (t) => {
+    const core = new FakeCore();
+    core.makeReply = answer;
+    await withPage(t, core, async (root) => {
+      await click(button(rail(root), NEW_SESSION));
+      await click(button(form(root), "Make a workspace"));
+      await type(byId(root, "make-name"), "acme");
+      await type(byId(root, "make-repos"), "host/acme/api.git");
+      await type(byId(root, "make-folder"), "/ws/acme");
+      const formEl = one(
+        elements(form(root)).filter((e) => e.localName === "form"),
+        "form",
+      );
+      await dispatch(formEl, new FakeEvent("submit"));
+      assert.deepEqual(core.changes(), ["POST /api/makes"]);
+      const alert = one(
+        elements(form(root)).filter((e) => e.getAttribute("role") === "alert"),
+        "alert",
+      );
+      assert.equal(alert.textContent, kind === "unreadable" ? UNREADABLE_MAKE : "bunki didn't make this workspace.");
+      for (const [id, value] of [["make-name", "acme"], ["make-repos", "host/acme/api.git"], ["make-folder", "/ws/acme"]] as const) {
+        assert.equal(Reflect.get(byId(root, id), "value"), value);
+      }
+      assert.ok(!root.textContent.includes(STARTING_SENTENCE), "nothing says it's being made");
+    });
+  });
 }
 
 // startWarnings are the notices of niwa's warnings the main area shows.
@@ -1232,12 +1420,12 @@ test("a start that names no session clears the notice of the one before it, thou
 test("the browser keeps the last 20 starts' warnings, and reads anything malformed as none", (t) => {
   const items = new Map<string, string>();
   withStorage(t, items);
-  for (let i = 0; i <= MAX_KEPT_STARTS; i++) {
+  for (let i = 0; i <= 20; i++) {
     keepWarnings(`s${i}`, { lines: [`niwa: warning: ${i}`], leftOut: 0 });
   }
   const kept = keptWarnings().map((k) => k.id);
-  assert.equal(kept.length, MAX_KEPT_STARTS);
-  assert.equal(kept[0], `s${MAX_KEPT_STARTS}`);
+  assert.equal(kept.length, 20);
+  assert.equal(kept[0], "s20");
   assert.ok(!kept.includes("s0"));
   for (const bad of ["{", "{}", "null", '[null, 1, {"id":""}, {"id":"a"}, {"id":"a","lines":[1],"leftOut":-1}]']) {
     items.set(START_WARNINGS_KEY, bad);
@@ -1311,6 +1499,48 @@ test("what was typed and chosen in the form is still there after going home or s
     await click(button(rail(root), NEW_SESSION));
     kept();
     assert.deepEqual(core.changes(), []);
+  });
+});
+
+test("a make whose end bunki couldn't read brings the form back, saying the workspace may be partly made", async (t) => {
+  const core = new FakeCore();
+  const ended: MakeLast = {
+    id: RECORD_ID,
+    kind: "make",
+    result: "unreadable",
+    reason: "",
+    sentence: "",
+    detail: "",
+    name: "acme",
+    folder: "/ws/acme",
+    repos: [],
+  };
+  core.makes = [running(run()), { schema: "bunki.makes/v1", current: null, last: ended, records: [] }];
+  await withPage(t, core, async (root) => {
+    await click(button(rail(root), NEW_SESSION));
+    await tick(t, MAKE_POLL_MS);
+    assert.ok(form(root).textContent.includes(UNREADABLE_END), form(root).textContent);
+    assert.ok(shown(byId(root, "new-task-text")));
+  });
+});
+
+test("while a workspace is being made the new-session view shows its progress and no form, and a session still opens", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("turn", { mark: "your_turn" })];
+  core.makes = [running(run())];
+  await withPage(t, core, async (root) => {
+    await click(button(rail(root), NEW_SESSION));
+    assert.equal(view(root), "form");
+    assert.ok(form(root).textContent.includes(STARTING_SENTENCE), form(root).textContent);
+    assert.deepEqual(
+      elements(form(root))
+        .filter((e) => ["form", "textarea", "input", "select", "button"].includes(e.localName))
+        .map((e) => e.textContent),
+      [],
+      "nothing to fill in or press",
+    );
+    await click(row(root, "turn"));
+    assert.equal(view(root), "conversation");
   });
 });
 
@@ -1684,12 +1914,12 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   }
 
   // The selected session's title.
-  assert.equal(value(".conversation h2", "font-size"), "var(--t-title)");
-  assert.equal(value(".conversation h2", "line-height"), "var(--lh-title)");
+  assert.equal(value(".conversation h2", "font-size"), "var(--t-name)");
+  assert.equal(value(".conversation h2", "line-height"), "var(--lh-name)");
   const tokens = readTokens(readFileSync("src/tokens.css", "utf8"), "src/tokens.css");
   const token = (name: string) => tokens.light.get(name)?.value;
-  assert.equal(token("--t-title"), "22px");
-  assert.equal(token("--lh-title"), "30px");
+  assert.equal(token("--t-name"), "17px");
+  assert.equal(token("--lh-name"), "24px");
 
   // No gold on the wordmark or on anything of the home view's own. An
   // entry's mark is gold through the mark's own classes, not these.
@@ -1916,7 +2146,7 @@ test("the home view draws each need as a labelled group Tab reaches, with its st
           .split(" ")
           .map((id) => one(elements(root).filter((x) => x.getAttribute("id") === id), id).textContent)
           .join(" ");
-      assert.deepEqual(items.map(name), ["Review Holding up Text held", "Review Not holding up Text free", "Review Text blind"]);
+      assert.deepEqual(items.map(name), ["Review Session is stopped on this Text held", "Review Session isn't stopped on this Text free", "Review Text blind"]);
       for (const item of items) {
         assert.equal(item.getAttribute("role"), "group");
         assert.equal(item.getAttribute("tabindex"), "0");

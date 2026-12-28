@@ -25,10 +25,11 @@ Without the plugin a session started as a skill there records only
 "Unknown command". bunki-core opens no outbound
 connection but the hook's dial of `hook.sock`, and runs no program but niwa
 and koto, both found on the absolute entries of its PATH that exist as
-directories (niwa refuses a search path holding any other). koto runs in nine
+directories (niwa refuses a search path holding any other). koto runs in ten
 shapes only, `koto session list --steps --execution-dir <folder>` and `koto
 session list --execution-dir <folder>`, each run from that folder, and `koto
-decisions open --person owner --at <anchor> --format v1`, `koto wait show
+decisions open --person owner --at <anchor> --format v1`, `koto decisions
+content read -- <identity>`, `koto wait show
 --harness-session <id> --format v1`, `koto wait show <name> --format v1`,
 `koto session mode get <id>`, the presence lease's take and release, `koto
 session mode lease <session-id> --holder <holder> --for 120` and the same
@@ -38,15 +39,20 @@ dispatch`, which nothing calls yet, each run from `/`, with
 niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
 `KOTO_SESSION_` variable. One more package may start a program:
 `core/internal/child`, which starts, feeds, interrupts and ends one Claude
-Code process for a session. Nothing calls it yet, so bunki-core runs no
-claude. It runs the `claude` its launch names (`child.Program`), never one
+Code process for a session. Only `core/internal/hostproc` calls it, for the session
+manager, which bunki-core opens only when it's given niwa's library
+(`core/cmd/bunki-core/ownsessions.go`). `main` gives none, and no flag, setting or
+variable does, so the program runs no claude. It runs the `claude` its launch names (`child.Program`), never one
 from bunki-core's own PATH, in one shape, `claude -p --input-format
 stream-json --output-format stream-json --verbose --permission-prompt-tool
 stdio` and then the launch's own arguments (`child.Args`), which must name the
 session id once and carry no flag the package sets itself. `Start` refuses a
-launch holding this start's API credential or naming a plugin folder that is,
-or is inside, bunki's own, and it sends no message: the caller checks the
-session and then calls `Send`. An exit's reason is a failed turn's error only
+launch holding this start's API credential, `CLAUDECODE` or
+`CLAUDE_CODE_ENTRYPOINT`, or naming a plugin folder that is, or is inside,
+bunki's own, and it sends no message: the caller checks the
+session and then calls `Send`. With no turn running, `Send` returns once the
+message is written to the process, and during a turn once it's queued; it returns
+`ErrEnded` as soon as the process ends or is being ended. An exit's reason is a failed turn's error only
 when the process exits by itself within 2 seconds of it (`failureLasts`) with
 nothing said in between. Everything that decides which program runs, and with
 which arguments, is in `core/internal/child/command.go`, whose exact source
@@ -79,12 +85,13 @@ gives the id and start time to keep for it. Its tests run
 replace the program. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
 `core/internal/fsread` may open files to read, only `core/internal/appdata` may
-write, and only under the data directory, `core/internal/wstrust` aside, only `core/internal/hookclient` may
+write, and only under the data directory (its `cleaning` lock is described in
+[desktop-windows.md](desktop-windows.md)), `core/internal/wstrust` aside, only `core/internal/hookclient` may
 dial, only `core/internal/niwarun` may
 run niwa, only `core/internal/kotorun` may run koto and only
 `core/internal/child` may run claude), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values and koto's to nine exact shapes, the lease's take and release and
+values and koto's to ten exact shapes, the lease's take and release and
 the auto launch among them, each built from a `niwarun.SessionID` and a
 `kotorun.Holder` or `kotorun.LaunchTime` with `dir:` `RootDir`: the two listings, each ending in
 one unchanged `Dir` parameter's `Arg()` with `dir:` that same parameter's
@@ -93,7 +100,11 @@ one unchanged `Dir` parameter's `Arg()` with `dir:` that same parameter's
 needs read, `decisions open --person owner --at`, one unchanged `Anchor`
 parameter's `Arg()` and `--format v1`, with `dir:` the constant `RootDir`,
 `/` (a planted added flag, changed word, unvalidated `--at` value, other run
-folder or added `KOTO_SESSION_` variable fails it), and the wait read,
+folder or added `KOTO_SESSION_` variable fails it), and the content read,
+`decisions content read --` and one unchanged `NeedID` parameter's `Arg()`,
+with `dir:` `RootDir` (a planted flag on either side of the `--`, a missing
+`--`, `content write`, a second identity, plain string, `Anchor` value or other
+run folder fails it), and the wait read,
 `wait show --harness-session`, one unchanged `HarnessID` parameter's `Arg()`
 and `--format v1`, with `dir:` `RootDir` (a planted `--dialog-text`, changed
 word, plain string, `Dir` or `Anchor` value, other run folder or added
@@ -112,10 +123,11 @@ words, can't capture a harness call; the self-test reverses kotorun's
 shapes, so the by-name one is listed first, and checks a harness call with
 an added flag still fails and the real reads still pass. A literal of a
 runner's validated type holding a value, `kotorun.Anchor`, `kotorun.Dir`,
+`kotorun.NeedID`,
 `kotorun.HarnessID`, `kotorun.SessionName`, `kotorun.Holder` and
 `kotorun.LaunchTime`, `niwarun.SessionID` and `niwarun.Folder`,
 `child.Args` and `child.Program`, may appear
-only in that type's constructor, `AnchorFor`, `NewDir`, `HarnessIDFor`,
+only in that type's constructor, `AnchorFor`, `NewDir`, `NewNeedID`, `HarnessIDFor`,
 `NewSessionName`, `HolderFor`, `LaunchTimeOf`, `NewSessionID`, `NewFolder`,
 `NewArgs` or `NewProgram`
 (rule `validated-literal`; the empty literal, the zero value, is allowed),
@@ -125,7 +137,7 @@ outside `core/internal/needs`, kotorun's own besides its declaration
 included, fails rule `ctor-caller`; the self-test plants calls from
 another package, from `core/internal/api` with the request's name, a
 function value and a call inside kotorun, and a call from the needs parse
-as a control. It also holds the hook to one
+as a control. `NewNeedID` is held to the same package the same way. It also holds the hook to one
 `net.DialTimeout("unix", "hook.sock", ...)`, a unix listen to `appdata`, and
 `ApplyAnswer` and `AnswerQuestion`, which answer a permission request or a question,
 to the answer endpoint's handler in `core/internal/api`, and koto's session
@@ -176,6 +188,19 @@ adds them there. Every package under `core/internal` is checked, whether or
 not the binary holds it yet, but `core/internal/lintfixture`. The sentinel runs the built binary and fails if any file under its
 home, harness home or workspace changes. Each guard has a self-test with planted
 violations, so a guard that stops catching things fails CI too.
+
+## The page's address
+
+`GET /` answers the page, with one exception. When its `workspace` is another
+spelling of a workspace niwa lists, one registered through a symbolic link, it
+answers 307 to `/` with the resolved folder in its place, every other parameter kept, and
+`Cache-Control: no-store`. Only a spelling in niwa's last workspace list is sent
+on, to the folder bunki last found it to lead to. Asking for the page looks at
+nothing on disk, and the address sent is on this server whatever the parameter
+holds. It has no fragment, so the browser keeps the one the window
+came with, which holds the start code. The route needs no credential, so all it
+tells is that niwa lists a workspace by a link the asker already named, and where
+that link leads. Before niwa's first list the page waits for it, 5 seconds at most.
 
 ## API requests
 

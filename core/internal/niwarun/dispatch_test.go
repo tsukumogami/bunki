@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 )
 
 // recordingNiwa writes a niwa that records its arguments one per line to
@@ -176,12 +178,20 @@ func TestNewNameAndNewSkill(t *testing.T) {
 }
 
 func TestWorkspacesKeepsOKRowsOncePerFolder(t *testing.T) {
-	real := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, other := filepath.Join(dir, "real"), filepath.Join(dir, "other")
+	for _, d := range []string{real, other} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
 	}
-	other := t.TempDir()
 	doc := `{"schema":"niwa.workspace.list/v1","workspaces":[
 		{"name":"a","root":"` + real + `","state":"ok"},
 		{"name":"b","root":"` + real + `/","state":"ok"},
@@ -197,6 +207,45 @@ func TestWorkspacesKeepsOKRowsOncePerFolder(t *testing.T) {
 	want := []Workspace{{Name: "a", Root: real}, {Name: "f", Root: other}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Workspaces = %+v, want %+v", got, want)
+	}
+}
+
+// A workspace registered through a link is given as the folder the link leads
+// to, which is how niwa names it in its session list. One that isn't ok isn't
+// given, but its spelling is known.
+func TestWorkspacesGoByTheResolvedFolder(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	spelled := map[string]string{}
+	for _, name := range []string{"ok", "aside"} {
+		folder, link := filepath.Join(dir, name), filepath.Join(dir, name+"-link")
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(folder, link); err != nil {
+			t.Fatal(err)
+		}
+		spelled[link] = folder
+	}
+	okLink, asideLink := filepath.Join(dir, "ok-link"), filepath.Join(dir, "aside-link")
+	doc := `{"schema":"niwa.workspace.list/v1","workspaces":[
+		{"name":"a","root":"` + okLink + `","state":"ok"},
+		{"name":"b","root":"` + spelled[okLink] + `","state":"ok"},
+		{"name":"c","root":"` + asideLink + `","state":"mid-refresh"}]}`
+	r := Runner{SearchPath: []string{recordingNiwa(t, doc, 0), "/bin", "/usr/bin"}, Folders: spelling.New()}
+	got, err := r.Workspaces(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Workspace{{Name: "a", Root: spelled[okLink]}}; !slices.Equal(got, want) {
+		t.Errorf("Workspaces = %+v, want %+v", got, want)
+	}
+	for link, folder := range spelled {
+		if at, ok := r.Folders.Workspace(context.Background(), link); at != folder || !ok {
+			t.Errorf("niwa's %s is known as %q, %v, want %s", link, at, ok, folder)
+		}
 	}
 }
 
@@ -218,19 +267,38 @@ func TestWorkspacesErrors(t *testing.T) {
 }
 
 func TestProbe(t *testing.T) {
-	bin := recordingNiwa(t, `{"schema":"niwa.refusal/v1","reason":"unknown-target"}`, 1)
+	bin := recordingNiwa(t, "niwa version "+MinimumVersion, 0)
 	if v := (Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}).Probe(context.Background()); v != VersionReady {
-		t.Fatalf("an unknown-target refusal gave %s, want ready", v)
+		t.Fatalf("the lowest version gave %s, want ready", v)
 	}
-	if args := readBeside(t, bin, "args"); args != "sessions\n--json\nbunki-version-probe\n" {
+	if args := readBeside(t, bin, "args"); args != "--version\n" {
 		t.Fatalf("the probe ran niwa with %q", args)
 	}
 	if dir := strings.TrimSpace(readBeside(t, bin, "dir")); dir != "/" {
 		t.Fatalf("the probe ran in %s, want /", dir)
 	}
-	old := recordingNiwa(t, `{"schema":"niwa.refusal/v1","reason":"usage","detail":"unknown argument"}`, 2)
-	if v := (Runner{SearchPath: []string{old, "/bin", "/usr/bin"}}).Probe(context.Background()); v != VersionTooOld {
-		t.Fatalf("a usage refusal gave %s, want too-old", v)
+	for _, c := range []struct {
+		answer string
+		exit   int
+		want   Version
+	}{
+		{"niwa version 0.70.0", 0, VersionTooOld},
+		{"niwa version 0.70.99", 0, VersionTooOld},
+		{"niwa version v0.9.80", 0, VersionTooOld},
+		{"niwa version 0.71.0-rc.1", 0, VersionReady},
+		{"niwa version 0.71.1", 0, VersionReady},
+		{"niwa version 0.100.0", 0, VersionReady},
+		{"niwa version 1.0.0", 0, VersionReady},
+		{"niwa version dev-1a2b3c4-dirty", 0, VersionUnknown},
+		{"niwa version 0.71", 0, VersionUnknown},
+		{"niwa version 99999999999999999999.0.0", 0, VersionUnknown},
+		{"", 0, VersionUnknown},
+		{"niwa version 0.71.0", 1, VersionUnknown},
+	} {
+		bin := recordingNiwa(t, c.answer, c.exit)
+		if v := (Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}).Probe(context.Background()); v != c.want {
+			t.Errorf("%q with exit %d gave %s, want %s", c.answer, c.exit, v, c.want)
+		}
 	}
 	if v := (Runner{SearchPath: []string{t.TempDir()}}).Probe(context.Background()); v != VersionMissing {
 		t.Fatalf("no niwa gave %s, want missing", v)
@@ -353,28 +421,6 @@ func TestDispatchKeepsNiwasOwnWarnings(t *testing.T) {
 			t.Fatalf("Dispatch = %+v, want a refusal with no warnings", a)
 		}
 	})
-}
-
-// Warnings say that a run was cut short only when it was.
-func TestDispatchSaysWhenWarningsWereCutShort(t *testing.T) {
-	for _, c := range []struct {
-		what, end string
-		lines     []string
-		cutShort  bool
-	}{
-		{"read to the end", "", []string{"niwa: warning: one", "niwa: warning: two"}, false},
-		{"standard error held open", holdsStderr, []string{"niwa: warning: one"}, true},
-		{"standard output held open", holdsStdout, []string{"niwa: warning: one"}, true},
-	} {
-		t.Run(c.what, func(t *testing.T) {
-			bin := endingNiwa(t, started, "niwa: warning: one\nniwa: warning: two", c.end+"exit 0\n")
-			r := Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}
-			a := r.Dispatch(context.Background(), t.TempDir(), DispatchRequest{Prompt: mustPrompt(t, "x")})
-			if a.Outcome != Started || a.Warnings.CutShort != c.cutShort || !slices.Equal(a.Warnings.Lines, c.lines) {
-				t.Fatalf("Dispatch = %+v, want started, cut short %t and lines %q", a, c.cutShort, c.lines)
-			}
-		})
-	}
 }
 
 // An answer larger than bunki reads is unreadable, also when the run is cut

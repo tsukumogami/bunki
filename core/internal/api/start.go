@@ -22,8 +22,8 @@ const (
 
 // The sentences the new-task box shows.
 const (
-	NiwaMissingSentence   = "bunki can't find niwa."
-	NiwaTooOldSentence    = "bunki needs niwa v0.49.0 or later."
+	NiwaMissingSentence   = "bunki can't find niwa. " + niwaUpdate
+	NiwaTooOldSentence    = "bunki needs niwa v" + niwarun.MinimumVersion + " or later. " + niwaUpdate
 	NoWorkspaceSentence   = "niwa has no workspace on this machine yet."
 	WorkspacesUnreadable  = "bunki couldn't read niwa's list of workspaces."
 	NiwaNoAnswer          = "niwa didn't answer in time. Try again in a moment."
@@ -35,6 +35,14 @@ const (
 	// unknown command.
 	SkillUnavailableSentence = "This workspace doesn't enable shirabe, so its sessions can't run that skill. Start a plain request, or add shirabe to the workspace's configuration."
 )
+
+// niwaUpdate says how to get the niwa bunki needs, with the command the
+// desktop app gives (INSTALL_COMMANDS in desktop/src/shared/toolcheck.ts).
+const niwaUpdate = "To install or update it, run this in a terminal: curl -fsSL https://raw.githubusercontent.com/tsukumogami/niwa/main/install.sh | sh"
+
+// NiwaUnknownSentence refuses a removal by a niwa whose version bunki can't
+// read, which may be one that removes too much.
+const NiwaUnknownSentence = "bunki can't read this niwa's version, so it won't remove a session with it. bunki needs niwa v" + niwarun.MinimumVersion + " or later. " + niwaUpdate
 
 // The states of the workspaces document. Only StateReady offers starting a
 // task.
@@ -51,6 +59,7 @@ const (
 	reasonNoWorkspace = "workspace-unknown"
 	reasonStopping    = "stopping"
 	reasonNoSkills    = "skill-unavailable"
+	reasonNiwaUnknown = "version-unknown"
 )
 
 // maxStartBody bounds a start request's body.
@@ -63,10 +72,12 @@ type Starter interface {
 }
 
 // VersionReader says whether niwa is there and new enough. Read returns the
-// reading that holds now, which may take a version probe first, and Doubt has
-// the next Read take it again. niwarun.Versions is the real one.
+// reading that holds now, which may take a version probe first, ReadFresh one
+// taken after the call, and Doubt has the next Read take it again.
+// niwarun.Versions is the real one.
 type VersionReader interface {
 	Read() niwarun.Version
+	ReadFresh() niwarun.Version
 	Doubt()
 }
 
@@ -81,10 +92,14 @@ type Starting struct {
 	// Home is the person's home directory, the default parent of a new
 	// workspace's folder when niwa lists no workspace to take one from.
 	Home string
+	// NiwaConfig is niwa's own configuration, whose changes have the sessions
+	// listed again. It's empty when its place isn't known.
+	NiwaConfig string
 }
 
-// SetStarting lets the server start tasks. Without it, the page is told
-// bunki can't find niwa.
+// SetStarting lets the server start tasks, and gives the version a removal
+// reads first. Without it, the page is told bunki can't find niwa, and no
+// session is removed.
 func (s *Server) SetStarting(st Starting) {
 	s.starting = st
 }
@@ -134,7 +149,9 @@ type RunAsList struct {
 
 // notReady returns the state and sentence that keep the page from offering
 // to start a task because of niwa itself, or "" when niwa is ready. It may
-// wait for a version probe, as long as niwarun.Versions.Read says at most.
+// wait for a version probe, as long as niwarun.Versions.Read says at most. A
+// niwa whose version can't be read counts as ready here: what it can't do,
+// the command that follows reports.
 func (s *Server) notReady() (string, string) {
 	if s.starting.Niwa == nil {
 		return StateMissing, NiwaMissingSentence
@@ -332,10 +349,25 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, StartResult{ActResult: ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}}})
 		return
 	}
-	dir := ""
+	// The page may have the workspace by the link it's registered through, from
+	// a list read before the disk said where that leads. found may too, when the
+	// disk has answered since. Only what niwa lists is compared: no file is
+	// looked at for the path in the request.
+	listedAs := func(root string) string {
+		if s.folders != nil {
+			if folder, ok := s.folders.Workspace(r.Context(), root); ok {
+				return folder
+			}
+		}
+		return root
+	}
+	// bunki may learn where the link leads after the path in the request is
+	// settled and before the link in found is. A start by the link then matches
+	// as given, and one by the folder because its path was settled first.
+	asked, dir := listedAs(body.Workspace), ""
 	for _, ws := range found {
-		if ws.Root == body.Workspace {
-			dir = ws.Root
+		if folder := listedAs(ws.Root); folder == asked || ws.Root == body.Workspace {
+			dir = folder
 			break
 		}
 	}

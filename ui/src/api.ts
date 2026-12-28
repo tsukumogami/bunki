@@ -140,21 +140,28 @@ export async function getChanges(fetchFn: Fetch): Promise<Result<Changes>> {
 // window from that cursor to the record's end (a poll of the window the page
 // holds); with before, the window that ends at that cursor (Earlier
 // messages); with neither, the latest window. The cursors are the start of a
-// window bunki-core answered.
+// window bunki-core answered. open says that the read is the open
+// conversation's own, with or without from, and its address then says that the
+// page draws questions (questions=1): bunki-core holds a session's question
+// only for a page that does. The home view and Earlier messages leave it out.
 export interface ConversationWindow {
   from?: string;
   before?: string;
+  open?: true;
 }
 
 export function conversationPath(id: string, window: ConversationWindow = {}): string {
-  const path = `/api/tasks/${encodeURIComponent(id)}/conversation`;
+  const query: string[] = [];
   if (window.from !== undefined) {
-    return `${path}?from=${encodeURIComponent(window.from)}`;
+    query.push(`from=${encodeURIComponent(window.from)}`);
+  } else if (window.before !== undefined) {
+    query.push(`before=${encodeURIComponent(window.before)}`);
   }
-  if (window.before !== undefined) {
-    return `${path}?before=${encodeURIComponent(window.before)}`;
+  if (window.open) {
+    query.push("questions=1");
   }
-  return path;
+  const path = `/api/tasks/${encodeURIComponent(id)}/conversation`;
+  return query.length === 0 ? path : `${path}?${query.join("&")}`;
 }
 
 export function getConversation(fetchFn: Fetch, id: string, window: ConversationWindow = {}): Promise<Result<Conversation>> {
@@ -291,7 +298,7 @@ export function getRunAs(fetchFn: Fetch): Promise<Result<RunAsList>> {
   return read<RunAsList>(fetchFn, "/api/run-as", "bunki.run-as/v1");
 }
 
-// refusalReason reads the reason word of a 403 or 409 answer, or "" when
+// refusalReason reads the reason word of a 403, 409 or 503 answer, or "" when
 // there's none.
 async function refusalReason(resp: Response, timedOut?: Promise<never>): Promise<string> {
   try {
@@ -318,14 +325,13 @@ export function withCredential(fetchFn: Fetch, credential: string): Fetch {
 export interface CredentialStore {
   get(): string | null;
   set(credential: string): void;
-  clear(): void;
 }
 
 export const CREDENTIAL_KEY = "bunki.credential";
 
 // storedCredentials keeps the credential in storage, such as localStorage.
 // Storage that throws (blocked, full) acts as empty.
-export function storedCredentials(storage: Pick<Storage, "getItem" | "setItem" | "removeItem">): CredentialStore {
+export function storedCredentials(storage: Pick<Storage, "getItem" | "setItem">): CredentialStore {
   return {
     get() {
       try {
@@ -341,13 +347,6 @@ export function storedCredentials(storage: Pick<Storage, "getItem" | "setItem" |
         // The page still works this load; a reload needs the link again.
       }
     },
-    clear() {
-      try {
-        storage.removeItem(CREDENTIAL_KEY);
-      } catch {
-        // Nothing to clear.
-      }
-    },
   };
 }
 
@@ -361,18 +360,25 @@ export function takeCode(hash: string): string | null {
 // StartResult is how the page starts: with a credential, or with the reason
 // it has none. "no-link" means the page was opened without a start code and
 // holds no credential; "link-used" means the code was already spent and no
-// stored credential works; "failed" means the core didn't answer.
-export type StartResult = { ok: true; credential: string } | { ok: false; reason: "no-link" | "link-used" | "failed" };
+// stored credential works; "failed" means the core didn't answer. turnedDown
+// is the stored credential the core refused on the way, if it did.
+export type StartResult =
+  | { ok: true; credential: string }
+  | { ok: false; reason: "no-link" | "link-used" | "failed"; turnedDown?: string };
 
 // startSession gets the page a credential. A start code in the address is
 // always exchanged first, and a credential it brings replaces any stored one,
-// which may be left from an earlier start of bunki on the same port. Only
-// when the code was already spent does a stored credential get used, and
-// only once the core accepts it. Without a code, a stored credential is used
-// as it is; the first read finds out whether the core still takes it.
+// which may be left from an earlier start of bunki on the same port. When the
+// code brings none, the stored credential is used if the core accepts it. It's
+// read after the exchange, since another window may store this start's while
+// the exchange runs. Without a code, a stored credential is used as it is; the
+// first read finds out whether the core still takes it.
+//
+// When this returns no credential, Start waits for a stored one that the page
+// wasn't refused with. That includes one the core couldn't be asked about here.
 export async function startSession(fetchFn: Fetch, store: CredentialStore, code: string | null): Promise<StartResult> {
-  const stored = store.get();
   if (code === null) {
+    const stored = store.get();
     return stored === null ? { ok: false, reason: "no-link" } : { ok: true, credential: stored };
   }
   const exchanged = await exchange(fetchFn, code);
@@ -380,15 +386,14 @@ export async function startSession(fetchFn: Fetch, store: CredentialStore, code:
     store.set(exchanged.credential);
     return exchanged;
   }
+  const stored = store.get();
   if (stored !== null) {
     const r = await getTasks(withCredential(fetchFn, stored));
     if (r.ok) {
       return { ok: true, credential: stored };
     }
-    // Cleared only while it's still the stored one: another window of the
-    // app may have stored a newer one meanwhile.
-    if (r.reason === "refused" && store.get() === stored) {
-      store.clear();
+    if (r.reason === "refused") {
+      return { ok: false, reason: exchanged.reason, turnedDown: stored };
     }
   }
   return { ok: false, reason: exchanged.reason };
@@ -438,13 +443,15 @@ export type SendMode = "now" | "interrupt" | "decline" | "hold";
 // SendResult is what came of a send. "delivered", "held", "refused" and
 // "unreadable" are the core's answers; "credential" means the core didn't
 // take the page's credential, and "not-sent" means the core turned the
-// request down before asking niwa.
+// request down before giving niwa the message.
 // A delivered result's requestDeclined is set when the message ended the
-// permission request bunki held for the task, as declined.
+// permission request bunki held for the task, as declined. A refused one's
+// mayHaveArrived is set when the message may have arrived all the same, which
+// an unreadable answer always leaves open.
 export type SendResult =
   | { result: "delivered"; declined: Declined[]; requestDeclined?: boolean }
   | { result: "held" }
-  | { result: "refused"; reason: string; sentence: string; detail: string }
+  | { result: "refused"; reason: string; sentence: string; detail: string; mayHaveArrived?: boolean }
   | { result: "unreadable"; sentence: string }
   | { result: "credential" }
   | { result: "not-sent" };
@@ -453,7 +460,9 @@ export type SendResult =
 export const UNREADABLE = "bunki couldn't read niwa's answer. Check the session list before trying again.";
 
 // sendMessage sends text to the task in mode, now unless told otherwise. A
-// busy task's answer comes back held. Anything that leaves the page unsure
+// busy task's answer comes back held. A 503 is not-sent only with the reason
+// the core gives when it couldn't read the session list, since it looks there
+// before it sends or holds anything. Anything that leaves the page unsure
 // whether niwa acted, a timeout or a network failure included, is
 // unreadable; the page never sends again on its own.
 export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode: SendMode = "now"): Promise<SendResult> {
@@ -473,6 +482,9 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode
     if (resp.status >= 400 && resp.status < 500) {
       return { result: "not-sent" };
     }
+    if (resp.status === 503 && (await refusalReason(resp)) === "sessions-unreadable") {
+      return { result: "not-sent" };
+    }
     const doc: unknown = resp.ok ? await resp.json() : null;
     const d = (typeof doc === "object" && doc !== null ? doc : {}) as Record<string, unknown>;
     const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -484,7 +496,13 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode
       case "held":
         return { result: "held" };
       case "refused":
-        return { result: "refused", reason: str(d.reason), sentence: str(d.sentence), detail: str(d.detail) };
+        return {
+          result: "refused",
+          reason: str(d.reason),
+          sentence: str(d.sentence),
+          detail: str(d.detail),
+          ...(d.may_have_arrived === true ? { mayHaveArrived: true } : {}),
+        };
     }
     return { result: "unreadable", sentence: UNREADABLE };
   } catch {
@@ -869,8 +887,8 @@ export async function removeSession(fetchFn: Fetch, id: string): Promise<RemoveR
       cache: "no-store",
       signal: controller.signal,
     });
-    if (resp.status === 401 || resp.status === 403) {
-      return { result: "credential" };
+    if (resp.status === 403) {
+      return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "unreadable" };
     }
     if (resp.status !== 200) {
       return { result: "unreadable" };
@@ -893,15 +911,20 @@ export async function removeSession(fetchFn: Fetch, id: string): Promise<RemoveR
 
 // PresenceState is the page's word on whether the person is in the open
 // session: present, away (the window lost focus or went idle) or left (the
-// session was closed, or the page is going away).
-export type PresenceState = "present" | "away" | "left";
+// session was closed, or the page is going away). open says only that the window
+// has the session open: a window that's away repeats it, and any window says it
+// for the next session while the last one's left is unanswered.
+export type PresenceState = "present" | "away" | "left" | "open";
 
 // PresenceWord is one word to POST /api/presence: the window's workspace
-// root, the session it's about, and the state.
+// root, the session it's about, the state, the id of the window that says it,
+// and the word's number, which counts up in each window.
 export interface PresenceWord {
   workspace: string;
   task: string;
   state: PresenceState;
+  window: string;
+  word: number;
 }
 
 // Lease is bunki-core's last known outcome of the lease for the word's
@@ -910,9 +933,9 @@ export interface PresenceWord {
 export type Lease = "held" | "pending" | "failed" | "none";
 
 // PresenceResult is what came of a word: the lease's outcome, a credential
-// the core didn't take (401 or 403), or anything else (a refusal, an answer
-// the page can't read, no answer at all), which tells the page nothing about
-// the lease.
+// the core didn't take, or anything else (another refusal, an answer the page
+// can't read, no answer at all, the 204 to an open), which tells the page
+// nothing about the lease.
 export type PresenceResult = { result: "lease"; lease: Lease } | { result: "credential" } | { result: "unreadable" };
 
 // PRESENCE_TIMEOUT_MS is how long a word waits for the core, which answers at
@@ -933,7 +956,7 @@ export async function postPresence(fetchFn: Fetch, word: PresenceWord, keepalive
     const init: RequestInit = {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ workspace: word.workspace, task: word.task, state: word.state }),
+      body: JSON.stringify({ workspace: word.workspace, task: word.task, state: word.state, window: word.window, word: word.word }),
       cache: "no-store",
       signal: controller.signal,
     };
@@ -941,8 +964,8 @@ export async function postPresence(fetchFn: Fetch, word: PresenceWord, keepalive
       init.keepalive = true;
     }
     const resp = await fetchFn("/api/presence", init);
-    if (resp.status === 401 || resp.status === 403) {
-      return { result: "credential" };
+    if (resp.status === 403) {
+      return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "unreadable" };
     }
     if (resp.status !== 200) {
       return { result: "unreadable" };
@@ -961,14 +984,18 @@ export async function postPresence(fetchFn: Fetch, word: PresenceWord, keepalive
 export type Answer = "allow" | "deny";
 
 // AnswerResult is what came of answering a request: applied, or why not.
-// "ended" means the request was already answered, withdrawn or timed out;
+// "ended" means bunki-core couldn't take an answer to the request just then: it
+// was already answered, withdrawn or timed out, or the session was last seen no
+// longer waiting on it, which a later permission wait can undo;
 // "not_delivered" means the answer didn't reach the session, where the
-// request still stands; "not_shown" means bunki-core refused an allow for a
-// shortened request because the text the page showed wasn't the whole of
-// it, and the request still waits.
+// request may or may not still be open; "not_shown" means bunki-core refused
+// an allow for a shortened request because the text the page showed wasn't the
+// whole of it, and the request still waits; "not_known" means bunki-core has
+// the answer and can't tell yet whether it went to the session, so the request
+// takes no other, and its line in the conversation says what came of it.
 export type AnswerResult =
   | { ok: true }
-  | { ok: false; reason: "ended" | "not_delivered" | "not_shown" | "gone" | "credential" | "failed" };
+  | { ok: false; reason: "ended" | "not_delivered" | "not_shown" | "not_known" | "gone" | "credential" | "failed" };
 
 // sha256Hex is the SHA-256 of text's UTF-8 bytes, in lowercase hex.
 export async function sha256Hex(text: string): Promise<string> {
@@ -989,25 +1016,75 @@ export async function answerRequest(
 ): Promise<AnswerResult> {
   try {
     const body = answer === "allow" && shown !== undefined ? { answer, shown_sha256: await sha256Hex(shown) } : { answer };
-    const resp = await fetchFn(`/api/tasks/${encodeURIComponent(taskId)}/requests/${encodeURIComponent(requestId)}`, {
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
-      cache: "no-store",
-      body: JSON.stringify(body),
-    });
-    if (resp.status === 403) {
-      return { ok: false, reason: (await refusalReason(resp)) === "credential-refused" ? "credential" : "failed" };
-    }
-    if (resp.status === 404) {
-      return { ok: false, reason: "gone" };
-    }
-    if (resp.status === 409) {
-      const why = await refusalReason(resp);
-      return { ok: false, reason: why === "not_delivered" || why === "not_shown" ? why : "ended" };
-    }
-    const doc: unknown = resp.ok ? await resp.json() : null;
-    const applied = typeof doc === "object" && doc !== null ? (doc as { applied?: unknown }).applied : undefined;
-    return applied === true ? { ok: true } : { ok: false, reason: "failed" };
+    const r = await postAnswer(fetchFn, taskId, requestId, body);
+    return r === "applied" ? { ok: true } : { ok: false, reason: r === "not_chosen" ? "ended" : r };
+  } catch {
+    return { ok: false, reason: "failed" };
+  }
+}
+
+// postAnswer posts one answer to a request or a question the task's session
+// raised, and reads what came of it: "applied", or why not. A 409 with a
+// reason the page doesn't know reads "ended". It throws when the core can't be
+// reached or its answer isn't JSON.
+async function postAnswer(
+  fetchFn: Fetch,
+  taskId: string,
+  requestId: string,
+  body: object,
+): Promise<"applied" | "ended" | "not_delivered" | "not_shown" | "not_chosen" | "not_known" | "gone" | "credential" | "failed"> {
+  const resp = await fetchFn(`/api/tasks/${encodeURIComponent(taskId)}/requests/${encodeURIComponent(requestId)}`, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    cache: "no-store",
+    body: JSON.stringify(body),
+  });
+  if (resp.status === 403) {
+    return (await refusalReason(resp)) === "credential-refused" ? "credential" : "failed";
+  }
+  if (resp.status === 404) {
+    return "gone";
+  }
+  if (resp.status === 409) {
+    const why = await refusalReason(resp);
+    return why === "not_delivered" || why === "not_shown" || why === "not_chosen" ? why : "ended";
+  }
+  if (resp.status === 202) {
+    return (await refusalReason(resp)) === "not_known" ? "not_known" : "failed";
+  }
+  const doc: unknown = resp.ok ? await resp.json() : null;
+  const applied = typeof doc === "object" && doc !== null ? (doc as { applied?: unknown }).applied : undefined;
+  return applied === true ? "applied" : "failed";
+}
+
+// QuestionPick is the person's answer to one question of a call: the question's place,
+// the places of the options picked, all from 0, and the text they typed, ""
+// for none. A question the person skipped has no pick.
+export interface QuestionPick {
+  question: number;
+  options: number[];
+  text: string;
+}
+
+// QuestionReply is what the person did with a question: answered it, or
+// closed it with no answer.
+export type QuestionReply = { picks: QuestionPick[] } | "dismiss";
+
+// QuestionResult is what came of a reply, as an AnswerResult is.
+// "not_chosen" means the core read no answer in the picks and the question
+// still waits.
+export type QuestionResult =
+  | { ok: true }
+  | { ok: false; reason: "ended" | "not_delivered" | "not_chosen" | "not_known" | "gone" | "credential" | "failed" };
+
+// answerQuestion posts the person's reply to the question questionId of the
+// task's session. Dismissing posts a deny, which closes the question and
+// carries no answer.
+export async function answerQuestion(fetchFn: Fetch, taskId: string, questionId: string, reply: QuestionReply): Promise<QuestionResult> {
+  try {
+    const body = reply === "dismiss" ? { answer: "deny" } : { answer: "choose", picks: reply.picks };
+    const r = await postAnswer(fetchFn, taskId, questionId, body);
+    return r === "applied" ? { ok: true } : { ok: false, reason: r === "not_shown" ? "ended" : r };
   } catch {
     return { ok: false, reason: "failed" };
   }

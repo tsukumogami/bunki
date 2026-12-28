@@ -25,16 +25,39 @@ ended), take the design's gold left edge over `--rail-waiting-tint` (the
 design's 8% gold over the rail, as a hex per mode), its count the design's
 gold pill, and the permission card the design's surface, border, buttons and
 gold top edge, the card's only gold; `ui/test/cardband.test.ts` compares
-those rules with the design's. The seven `.woff2` files under `ui/src/fonts/` are
+those rules with the design's. The four `.woff2` files under `ui/src/fonts/` are
 committed subsets; `ui/src/fonts/README.md` records each one's source,
 command, SHA-256 and characters, and a page test fails when the page's words
 or bunki-core's sentences use a character a file lacks, so rebuild the
 subsets as the README says when that happens. The build copies them to
-`dist/assets` under hashed names and fetches nothing. Zen Kaku Gothic New
-draws the backtick, U+00A8, U+00B4 and U+00B8 as marks with no width, so
-`ui/src/fonts.css` gives the family a second face per weight, limited by
-`unicode-range` to those four characters and loaded from an M PLUS 1 Code
-file. The agent's text in the conversation goes through `AgentText` in
+`dist/assets` under hashed names and fetches nothing.
+
+The interface is set in the system's own typeface; the page brings only
+M PLUS 1 Code, for machine values, and Shippori Mincho B1, for the wordmark.
+`npm run lint` also fails on a type size under 12px, 12px anywhere, a
+session's name in the list that isn't 14px, conversation text that isn't
+15px, a size without its line height, and a typeface other than the system's
+off the machine values and the wordmark.
+
+One rule at the end of `styles.css` gives every button and row, and a link
+that stands on its own, its look under the pointer and while pressed: the
+fill turns to `--hover`, then `--press`, and nothing else changes. A link in
+running text (`.markdown a`) takes no fill: its underline thickens to 2px
+under the pointer, and it turns to `--ink` while pressed. The selected row in
+the rail has a pair of its own, `--rail-selected-hover` and
+`--rail-selected-press`, so it stays apart from the other rows. Each surface
+names its own pair near the top of the file; a control with a fill of its own
+names one too. Each text or mark colour drawn on those fills needs a pair in
+`ui/contrast.json`. The light `--waiting-mark` is as dark as it is for that
+reason: the gold before it fell under 3 to 1 on `--main-press`. The other inks
+were chosen for the look, not because a pair failed.
+`ui/test/answers.test.tsx` finds every control on the
+views in `ui/test/views.tsx` and reads `ui/src` for one that no view draws, so
+a new control needs a view there. It works the stylesheet out with
+`ui/test/cascade.ts`, which throws on a selector it can't read, so a new kind
+of selector is added there.
+
+The agent's text in the conversation goes through `AgentText` in
 `ui/src/markdown.tsx`, a hand-written reader of the Markdown agents write
 that builds React elements only: a tag in the text stays text, a link is
 an anchor (opening a new window, which the app hands to the browser) only

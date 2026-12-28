@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -29,6 +30,7 @@ type hostedStage struct {
 	list     *listing
 	at       atomic.Int64 // the holder's time of day
 	answerer child.Answerer
+	word     int // of the page's last presence word
 }
 
 func (s *hostedStage) advance(d time.Duration) { s.at.Add(int64(d)) }
@@ -42,6 +44,7 @@ func newHostedStage(t *testing.T) *hostedStage {
 	}
 	s.at.Store(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC).UnixNano())
 	s.hosted = permreq.NewHosted(func() time.Time { return time.Unix(0, s.at.Load()) })
+	s.hosted.Restore("d1", "/ws", nil)
 	s.answerer = s.hosted.Answerer("d1", nil)
 	s.srv = testServer(nil, s.list, &conversations{}, nil)
 	s.srv.SetStarting(Starting{Niwa: &starter{workspaces: []niwarun.Workspace{{Name: "ws", Root: "/ws"}}}, Version: niwarun.VersionReady})
@@ -74,9 +77,15 @@ func bash(command string) child.Request {
 func (s *hostedStage) says(t *testing.T, state, task string) {
 	t.Helper()
 	s.srv.Tasks(context.Background())
-	if rec := postPresence(t, s.srv, `{"workspace":"/ws","task":"`+task+`","state":"`+state+`"}`); rec.Code != 200 {
+	if rec := postPresence(t, s.srv, s.next("/ws", task, state)); rec.Code != 200 {
 		t.Fatalf("%s %s: %d %s", state, task, rec.Code, rec.Body.String())
 	}
+}
+
+// next is the window's next word.
+func (s *hostedStage) next(workspace, task, state string) string {
+	s.word++
+	return fmt.Sprintf(`{"workspace":%q,"task":%q,"state":%q,"window":"w","word":%d}`, workspace, task, state, s.word)
 }
 
 func (s *hostedStage) read(t *testing.T, task string) pagedata.Conversation {
@@ -188,17 +197,45 @@ func (f *fakeHosted) Card(task string) *pagedata.Card {
 func (f *fakeHosted) Question(string) *pagedata.Question { return nil }
 func (f *fakeHosted) Lines(string) []pagedata.Item       { return nil }
 func (f *fakeHosted) Changes() uint64                    { return 0 }
-func (f *fakeHosted) Viewed(string, string, bool)        {}
-func (f *fakeHosted) AnswerQuestion(task, id string, _ []permreq.Pick) string {
-	return f.ApplyAnswer(task, id, true, "")
+func (f *fakeHosted) Viewed(permreq.View)                {}
+func (f *fakeHosted) Spelled(string, string)             {}
+func (f *fakeHosted) AnswerQuestion(ctx context.Context, task, id string, _ []permreq.Pick) string {
+	return f.ApplyAnswer(ctx, task, id, true, "")
 }
-func (f *fakeHosted) ApplyAnswer(task, id string, _ bool, _ string) string {
+func (f *fakeHosted) ApplyAnswer(_ context.Context, task, id string, _ bool, _ string) string {
 	if !f.open[task] || id != "r1" {
 		return permreq.AnswerEnded
 	}
 	f.open[task] = false
 	f.applied = append(f.applied, task)
 	return ""
+}
+
+// niwaHeld is fakeHosted for sessions niwa runs, which alone get a message
+// through niwa: what SetRequests takes.
+type niwaHeld struct{ *fakeHosted }
+
+func (niwaHeld) Viewed(string, string)                 {}
+func (niwaHeld) HandOff(string) string                 { return "" }
+func (niwaHeld) Asked(string) map[string]permreq.Asked { return nil }
+func (n niwaHeld) Pending(task string) string {
+	if !n.open[task] {
+		return ""
+	}
+	return "r1"
+}
+func (n niwaHeld) Decline(task, id string) bool {
+	if n.Pending(task) != id {
+		return false
+	}
+	n.open[task] = false
+	return true
+}
+func (n niwaHeld) ApplyAnswer(task, id string, allow bool, digest string) string {
+	return n.fakeHosted.ApplyAnswer(context.Background(), task, id, allow, digest)
+}
+func (n niwaHeld) AnswerQuestion(task, id string, picks []permreq.Pick) string {
+	return n.fakeHosted.AnswerQuestion(context.Background(), task, id, picks)
 }
 
 // An answer reaches the request of the session it names and no other, though a
@@ -307,8 +344,8 @@ func TestHostedHearsPresenceBeforeTheListings(t *testing.T) {
 	s := newHostedStage(t)
 	s.list.fail(true)
 	for _, body := range []string{
-		`{"workspace":"ws","task":"d1","state":"present"}`,
-		`{"workspace":"/ws","task":"d1","state":"here"}`,
+		s.next("ws", "d1", "present"),
+		s.next("/ws", "d1", "here"),
 	} {
 		if rec := postPresence(t, s.srv, body); rec.Code != 400 {
 			t.Errorf("%s: %d, want 400", body, rec.Code)
@@ -319,7 +356,7 @@ func TestHostedHearsPresenceBeforeTheListings(t *testing.T) {
 	if s.hosted.Card("d1") != nil {
 		t.Fatal("a refused word opened the conversation")
 	}
-	if rec := postPresence(t, s.srv, `{"workspace":"/ws","task":"d1","state":"present"}`); rec.Code != 503 {
+	if rec := postPresence(t, s.srv, s.next("/ws", "d1", "present")); rec.Code != 503 {
 		t.Fatalf("with no listing: %d %s", rec.Code, rec.Body.String())
 	}
 	for end := time.Now().Add(20 * time.Second); s.hosted.Card("d1") == nil; time.Sleep(time.Millisecond) {
@@ -416,7 +453,7 @@ func TestHostedWithoutTheHookSocket(t *testing.T) {
 // A session the holder has is shown only when niwa lists it.
 func TestHostedAddsNoSession(t *testing.T) {
 	s := newHostedStage(t)
-	s.hosted.Restore("d9", nil)
+	s.hosted.Restore("d9", "/ws", nil)
 	var list pagedata.TaskList
 	if err := json.Unmarshal(get(t, s.h, "GET", "/api/tasks", nil).Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
@@ -511,5 +548,66 @@ func TestHostedEarlierPartHasNoSecondList(t *testing.T) {
 	}
 	if doc := s.read(t, "d1"); doc.ItemsWithLines != nil || len(doc.Items) != 1 {
 		t.Errorf("the earlier part has %+v and the second list %+v, want its one item and no list", doc.Items, doc.ItemsWithLines)
+	}
+}
+
+// madeOf answers a read with the items and the calls it has.
+type madeOf struct {
+	*conversations
+	items []pagedata.Item
+	calls []transcript.Call
+}
+
+func (m *madeOf) ConversationWithCalls(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []transcript.Call) {
+	doc, _ := m.conversations.ConversationWithCalls(ctx, t, w)
+	doc.Items = m.items
+	return doc, m.calls
+}
+
+// linedHosted is a fakeHosted whose sessions have lines.
+type linedHosted struct {
+	*fakeHosted
+	lines []pagedata.Item
+}
+
+func (l *linedHosted) Lines(string) []pagedata.Item { return l.lines }
+
+// The lines of a session bunki runs go by their times alone. A line of the
+// record too long to read moves none of them, before it or after it.
+func TestHostedLinesGoByTimeNearALineLeftOut(t *testing.T) {
+	at := func(sec int) string { return time.Date(2026, 1, 2, 3, 4, sec, 0, time.UTC).Format(time.RFC3339) }
+	line := func(id string, sec int) pagedata.Item {
+		return pagedata.Item{ID: id, Kind: pagedata.KindPermission, Tool: "Bash", Text: "make", Outcome: pagedata.OutcomeAllowed, Time: at(sec)}
+	}
+	prompt := pagedata.Item{ID: "p", Kind: pagedata.KindPrompt, Time: at(1)}
+	burst := pagedata.Item{ID: "a", Kind: pagedata.KindBurst, Calls: 2, Tools: []string{"Bash", "Read"}}
+	omitted := pagedata.Item{ID: "o", Kind: pagedata.KindOmitted}
+	message := pagedata.Item{ID: "m", Kind: pagedata.KindMessage, Time: at(20)}
+
+	for name, c := range map[string]struct {
+		items []pagedata.Item
+		want  string
+	}{
+		"nothing left out":     {[]pagedata.Item{prompt, burst, message}, "p a l1 m l2"},
+		"one after the calls":  {[]pagedata.Item{prompt, burst, omitted, message}, "p a o l1 m l2"},
+		"one before the calls": {[]pagedata.Item{prompt, omitted, burst, message}, "p o a l1 m l2"},
+		"one after a message":  {[]pagedata.Item{prompt, burst, message, omitted}, "p a l1 m o l2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newHostedStage(t)
+			// The calls would split the group, if anything went by them.
+			s.srv.conversations = &madeOf{conversations: &conversations{}, items: c.items, calls: []transcript.Call{
+				{Burst: "a", ID: "a", Tool: "Bash", Input: "x"}, {Burst: "a", ID: "b", Tool: "Read", Input: "y"},
+			}}
+			s.srv.SetHosted(&linedHosted{&fakeHosted{open: map[string]bool{"d1": false}}, []pagedata.Item{line("l1", 5), line("l2", 25)}})
+			s.reqs.asked = map[string]permreq.Asked{"l1": {At: time.Date(2026, 1, 2, 3, 4, 4, 0, time.UTC), Input: "x"}}
+			var got []string
+			for _, it := range s.read(t, "d1").Items {
+				got = append(got, it.ID)
+			}
+			if strings.Join(got, " ") != c.want {
+				t.Fatalf("the items are %q, want %q", got, c.want)
+			}
+		})
 	}
 }

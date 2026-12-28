@@ -26,6 +26,7 @@ type requests struct {
 	handOff  map[string]string
 	lost     bool
 	lines    []pagedata.Item
+	asked    map[string]permreq.Asked
 	declined []string
 	changes  uint64
 	question *pagedata.Question
@@ -69,48 +70,13 @@ func (r *requests) Decline(taskID, id string) bool {
 
 func (r *requests) HandOff(sessionID string) string { return r.handOff[sessionID] }
 
-func (r *requests) Asked(string) map[string]permreq.Asked { return nil }
+func (r *requests) Asked(string) map[string]permreq.Asked { return r.asked }
 
 func (r *requests) Lines(taskID string) []pagedata.Item {
 	if taskID != "d1" {
 		return nil
 	}
 	return r.lines
-}
-
-// Lines go among the conversation's items after the item they follow: before
-// the first later item, else before a trailing no_closing item.
-func TestMergeLines(t *testing.T) {
-	item := func(id, kind, at string) pagedata.Item { return pagedata.Item{ID: id, Kind: kind, Time: at} }
-	items := []pagedata.Item{
-		item("p1", pagedata.KindPrompt, "2026-12-01T10:00:00.120Z"),
-		item("b1", pagedata.KindBurst, ""),
-		item("c1", pagedata.KindClosing, "2026-12-01T10:05:00Z"),
-		item("p2", pagedata.KindPrompt, "2026-12-01T10:10:00Z"),
-		item("b2", pagedata.KindBurst, ""),
-		item("n", pagedata.KindNoClosing, ""),
-	}
-	lines := []pagedata.Item{
-		item("l1", pagedata.KindPermission, "2026-12-01T10:01:00Z"),
-		item("l2", pagedata.KindPermission, "2026-12-01T10:11:00Z"),
-	}
-	var got []string
-	for _, it := range mergeLines(items, lines) {
-		got = append(got, it.ID)
-	}
-	if want := "p1,b1,l1,c1,p2,b2,l2,n"; strings.Join(got, ",") != want {
-		t.Fatalf("merged %s, want %s", strings.Join(got, ","), want)
-	}
-	got = got[:0]
-	for _, it := range mergeLines(items[:4], lines) {
-		got = append(got, it.ID)
-	}
-	if want := "p1,b1,l1,c1,p2,l2"; strings.Join(got, ",") != want {
-		t.Fatalf("merged %s, want %s", strings.Join(got, ","), want)
-	}
-	if out := mergeLines(items, nil); len(out) != len(items) {
-		t.Fatal("no lines changed the items")
-	}
 }
 
 // waitingMarker marks every task Waiting on a permission request it holds

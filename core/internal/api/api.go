@@ -13,6 +13,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/conversation"
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
@@ -29,19 +31,21 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/needs"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
-	"github.com/tsukumogami/bunki/core/internal/permreq"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 	"github.com/tsukumogami/bunki/core/internal/steps"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
-	"github.com/tsukumogami/bunki/core/internal/transcript"
 	"github.com/tsukumogami/bunki/core/internal/waits"
 	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
-// ConversationSlots is how many conversation requests may be in flight at
-// once. A conversation request that finds every slot taken gets 503 at once
-// instead of queueing. The task list has no slots: at most one read of it,
+// ConversationSlots is how many conversation reads may be in flight at once,
+// those of requests and those of the watch loop, closing messages included,
+// taken together. A conversation request that finds every slot taken gets 503 at
+// once instead of queueing, though no other request may be in flight; the loop
+// waits for one, and gives a slot back when its read takes 10 seconds. The task
+// list has no slots: at most one read of it,
 // and so one niwa run, is in flight at a time, and a request that needs the
 // list while a read is in flight waits for that read's result, or for the next
 // one's when that read is thrown away (package watch).
@@ -57,14 +61,8 @@ const (
 // couldn't be read, so bunki can't tell whether niwa acted.
 const UnreadableSentence = "bunki couldn't read niwa's answer. Check the session list before trying again."
 
-// ConversationSource reads a window of one task's conversation, and the
-// calls its bursts count. CallsWithLater gives an earlier window's calls again
-// with what the record past its end says of them, in the same order, and then
-// the calls made since, with no Burst.
-type ConversationSource interface {
-	ConversationWithCalls(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []transcript.Call)
-	CallsWithLater(ctx context.Context, t tasks.Task, doc pagedata.Conversation, calls []transcript.Call) ([]transcript.Call, error)
-}
+// ConversationSource reads a window of one task's conversation.
+type ConversationSource = conversation.Source
 
 // Messenger sends a message to a task through niwa, as it is or after
 // stopping the task's turn. niwarun.Runner is the real one.
@@ -94,9 +92,14 @@ type Server struct {
 	// ends, every request and every task-list, steps and needs read in flight is
 	// cancelled, but for the niwa runs that start a task or send a message,
 	// which runs tracks and StopRuns ends. nil means the server never stops
-	// the reads. The task-list and lineage reads are waited for through
-	// WaitReads, and the koto reads by their sharedReads, through StopRuns.
+	// the reads. The task-list and lineage reads and the watch loop's koto
+	// reads are waited for through WaitReads, and the routes' koto reads by
+	// their sharedReads, or needContents for what an ask says, through
+	// StopRuns.
 	life context.Context
+	// log takes what the server has to say and no page is there to be told.
+	// nil says nothing.
+	log io.Writer
 
 	// runs tracks the niwa runs that start a task or send a message.
 	runs runs
@@ -113,11 +116,19 @@ type Server struct {
 	// every session's are requests'.
 	hosted Hosted
 
+	// manager sends to the sessions bunki runs itself; without it, every
+	// message to one is refused.
+	manager Manager
+
 	// requestsInTerminal is set when bunki-core couldn't make its plugin or
 	// its hook socket, so the task list says requests stay in each task's
 	// terminal. It's about the sessions niwa runs: hosted serves its own
 	// without the socket.
 	requestsInTerminal bool
+
+	// ownUnread is set when bunki couldn't open the sessions it runs itself
+	// (SetOwnUnread).
+	ownUnread bool
 
 	// stepsKoto reads a task's workflow steps; without it, every steps read
 	// is unreadable. stepReads shares each instance folder's read among the
@@ -135,6 +146,9 @@ type Server struct {
 	// once, apart from stepReads.
 	needsKoto needs.Reader
 	needReads sharedReads[needs.Answer]
+
+	// contents holds each listed ask's content (contents.go).
+	contents *needContents
 
 	// needJoined, when set, is called each time a request joins a needs
 	// read in flight. Only tests set it, before any request is served.
@@ -220,9 +234,17 @@ type Server struct {
 	mu       sync.Mutex
 	removing map[string]bool
 
+	// folders settles the spelling of a workspace's folder; without it the
+	// page's address and the workspace of a start are taken as they are.
+	folders *spelling.Settler
+
 	// watch asks niwa which sessions there are and who started whom, for
-	// itself and for every request, and keeps the last answers.
-	watch *watch.Loop
+	// itself and for every request, and keeps the last answers. It puts what
+	// it finds in store, and marks sessions by status; without a Mark there,
+	// the store's sessions are all Unknown.
+	watch  *watch.Loop
+	store  *store.Store
+	status watch.Status
 
 	// now is the clock a listing's age is told by; time.Now unless a test
 	// sets it.
@@ -245,22 +267,25 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		convSlots:     make(chan struct{}, ConversationSlots),
 		stepReads:     newSharedReads(StepSlots, steps.Answer{Status: pagedata.StepsUnreadable}),
 		needReads:     newNeedReads(),
+		contents:      newNeedContents(),
 		waitReads:     newSharedReads(WaitSlots, waits.Of(pagedata.WaitUnreadable)),
 		raisers:       newRaiserNames(time.Now),
 		modeReads:     newSharedReads(ModeSlots, pagedata.ModeDoc{Status: pagedata.ModeUnreadable}),
 		lookAt:        fsread.Stat,
 		now:           time.Now,
+		store:         store.New(),
 	}
 	s.watch = watch.New(watch.Config{
 		Roots: roots,
 		List: func(ctx context.Context, roots tasks.Roots) tasks.SourceResult {
 			return ts.Sessions(ctx, roots)
 		},
-		Store: store.New(),
+		Store: s.store,
 		// A test may set the server's clock later.
 		Now:  func() time.Time { return s.now() },
 		Made: s.lastMade,
 	})
+	s.watch.Talks = &watch.Talks{Slots: s.convSlots, Read: s.readTalk, Lines: s.talkLines, Closing: s.readClosing}
 	return s
 }
 
@@ -269,13 +294,25 @@ func (s *Server) SetMarks(m Marker) {
 	s.marker = m
 }
 
+// SetStatus has the watch loop mark each session as st says, from the records
+// it reads itself. The server fills in Own.
+func (s *Server) SetStatus(st watch.Status) {
+	s.status = st
+}
+
+// SetLog has the server write to w what no page is there to be told. Set it before
+// the server is shared.
+func (s *Server) SetLog(w io.Writer) {
+	s.log = w
+}
+
 // HTTPServer wraps the handler with the timeouts the core runs with. Every
-// request, and every task-list and lineage read with the niwa run it holds,
-// is cancelled when ctx ends; WaitReads then waits for those reads to end,
-// so a server told to stop leaves no listing niwa running. A
-// start's dispatch and a send's retask run apart from the request's
-// cancellation, so a page that goes away doesn't cut them short; StopRuns
-// gives them a grace period when the server stops and then ends them.
+// request, every task-list and lineage read with the niwa run it holds, and
+// every koto read of the watch loop's is cancelled when ctx ends; WaitReads then
+// waits for those reads to end, so a server told to stop leaves no niwa or koto
+// of theirs running. A start's dispatch and a send's retask run apart from the
+// request's cancellation, so a page that goes away doesn't cut them short;
+// StopRuns gives them a grace period when the server stops and then ends them.
 // Shutdown closes at once every connection that hasn't sent a request,
 // which it would otherwise wait on past ShutdownLimit (see unusedConns).
 func (s *Server) HTTPServer(ctx context.Context) *http.Server {
@@ -393,7 +430,10 @@ const (
 const unnamedTool = "an unnamed tool"
 
 // ActResult is the answer to an acting request. Sentence is bunki's own,
-// chosen by Reason; Detail is niwa's explanation, shown as plain text.
+// chosen by Reason; Detail is niwa's explanation, shown as plain text,
+// and empty where refusal.Detail leaves it out. MayHaveArrived is set for
+// a refusal that leaves it open whether the message arrived (refusal.Unsure).
+// It stays unset on an unreadable answer, which always leaves that open.
 // RequestDeclined is set when a delivered message ended the permission
 // request bunki held for the task, as declined.
 type ActResult struct {
@@ -402,6 +442,7 @@ type ActResult struct {
 	Sentence        string             `json:"sentence,omitempty"`
 	Detail          string             `json:"detail,omitempty"`
 	Declined        []niwarun.Declined `json:"declined"`
+	MayHaveArrived  bool               `json:"may_have_arrived,omitempty"`
 	RequestDeclined bool               `json:"request_declined,omitempty"`
 }
 
@@ -441,8 +482,18 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if id := r.PathValue("id"); s.RunsItself(id) {
+		// This comes before niwa's listing and the marks: whatever they say
+		// of the session, no message to it may reach niwa.
+		s.messageOwn(w, r, id, body.Text, body.Mode)
+		return
+	}
 	task, ok := s.findToAct(w, r)
 	if !ok {
+		return
+	}
+	if why := s.KeptFromNiwa(task.Entry.ID, task.Session.SessionID); why != "" {
+		writeJSON(w, ActResult{Result: resultRefused, Reason: why, Sentence: refusal.Sentence(why), Declined: []niwarun.Declined{}})
 		return
 	}
 	if s.markOf(task) == pagedata.MarkGone {
@@ -459,7 +510,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if body.Mode == modeHold {
-		s.hold(w, task, body.Text, nil)
+		s.hold(w, r, heldTask(task), body.Text, nil)
 		return
 	}
 	// Once niwa has the message, it finishes whether or not the page waits,
@@ -469,13 +520,13 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		// bunki-core is stopping, so niwa isn't asked. The message waits
 		// for the next start instead, when there's somewhere to keep it.
 		if s.held != nil {
-			s.hold(w, task, body.Text, nil)
+			s.hold(w, r, heldTask(task), body.Text, nil)
 			return
 		}
 		writeJSON(w, ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}})
 		return
 	}
-	release, ok := s.reserve(w, task.Entry.ID, body.Text)
+	release, ok := s.reserve(w, r, task.Entry.ID, body.Text)
 	if !ok {
 		done()
 		return
@@ -496,17 +547,17 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		// not have the message. The page may be gone too, so the text is
 		// handed back as a held message the page shows after the next
 		// start, as a held delivery cut short is.
-		s.handBack(task, body.Text)
+		s.handBack(heldTask(task), body.Text)
 	}
 	done()
-	if answer.Outcome != niwarun.Refused {
+	if answer.Outcome != niwarun.Refused || refusal.Unsure(answer.Reason) {
 		s.watch.Sent()
 	}
 	if answer.Outcome == niwarun.Refused {
 		s.noteRefusal(task.Entry.ID, task.Session.SessionID, answer.Reason)
 	}
 	if answer.Outcome == niwarun.Refused && answer.Reason == reasonBusy && s.held != nil {
-		s.hold(w, task, body.Text, &answer)
+		s.hold(w, r, heldTask(task), body.Text, &answer)
 		return
 	}
 	res := actResult(answer)
@@ -540,18 +591,29 @@ const noSuchSession = "no session with that id is listed"
 // findToAct finds the listed task the request's path names, for a message, a
 // removal or an answer to a request. One bunki already knows is found at once,
 // so a niwa that doesn't answer holds up none of them; one it doesn't know has
-// one fresh listing first, and so has one niwa may have removed. It answers 404
-// itself when there's none, a listing that failed included, as it did before
-// the watch loop, and nothing when the request ended first.
+// one fresh listing first, and so has one niwa may have removed. It answers
+// itself when it finds none: 404 when the session isn't listed and every
+// workspace it may be in was read (watch.WorkspaceUnread), and listUnread's 503
+// when the listing or one of those couldn't be, or the request ended first.
+// Callers do nothing for the session before this, so on that 503 the page tells
+// the person their message wasn't sent.
 func (s *Server) findToAct(w http.ResponseWriter, r *http.Request) (tasks.Task, bool) {
 	t, found := s.watch.ForAct(r.Context(), r.PathValue("id"))
-	if found == watch.Listed {
+	switch found {
+	case watch.Listed:
 		return t, true
-	}
-	if r.Context().Err() == nil {
+	case watch.NotListed:
 		http.Error(w, noSuchSession, http.StatusNotFound)
+	default:
+		listUnread(w)
 	}
 	return tasks.Task{}, false
+}
+
+// listUnread answers a request for a session nobody can say is there or not,
+// because the listing it would be in, or a workspace it may be in, wasn't read.
+func listUnread(w http.ResponseWriter) {
+	writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonTasksUnread})
 }
 
 // findListed finds the listed task for a request that only reads something of
@@ -563,7 +625,9 @@ func (s *Server) findListed(w http.ResponseWriter, r *http.Request) (tasks.Task,
 }
 
 // findIn finds the listed task the request's path names in read, which is nil
-// when the request ended before the listing did.
+// when the request ended before the listing did. It answers 404 after a failed
+// listing too, on purpose: most of its routes use a 503 for "busy, ask again",
+// so the page would have a failing niwa list its sessions once more each time.
 func (s *Server) findIn(w http.ResponseWriter, r *http.Request, read *watch.Listing) (tasks.Task, []tasks.Task, bool) {
 	found, _, _, ok := s.listFrom(read)
 	if !ok {
@@ -594,7 +658,8 @@ func actResult(a niwarun.Answer) ActResult {
 		res.Result = resultRefused
 		res.Reason = a.Reason
 		res.Sentence = refusal.Sentence(a.Reason)
-		res.Detail = a.Detail
+		res.Detail = refusal.Detail(a.Reason, a.Detail)
+		res.MayHaveArrived = refusal.Unsure(a.Reason)
 	default:
 		res.Result = resultUnreadable
 		res.Sentence = UnreadableSentence
@@ -602,7 +667,36 @@ func actResult(a niwarun.Answer) ActResult {
 	return res
 }
 
+// SetFolders gives the server what settles the spelling of a workspace's
+// folder, the one niwa's answers go through. Call it before Watch.
+func (s *Server) SetFolders(f *spelling.Settler) {
+	s.folders, s.watch.Folders = f, f
+}
+
+// firstListWait is how long the page waits for niwa's first list of workspaces.
+const firstListWait = 5 * time.Second
+
+// index serves the page. An address that names a workspace by another spelling
+// than bunki goes by, as a window saved before bunki settled on one does, is
+// sent on to the same address with that spelling. The start code, after the
+// address's #, never reaches bunki-core, and the browser carries it along.
+// Anyone may ask for the page, so the path in the address is only compared with
+// what niwa lists: no file is looked at for it, and it leads nowhere else. A
+// niwa that's slow to give its first list holds the page up for firstListWait
+// and no longer.
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if root, ok := niwarun.CleanRoot(q.Get("workspace")); ok && s.folders != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), firstListWait)
+		defer cancel()
+		if folder, ok := s.folders.Workspace(ctx, root); ok && folder != root {
+			q.Set("workspace", folder)
+			// Where a link leads can change, so the browser asks again.
+			w.Header().Set("Cache-Control", "no-store")
+			http.Redirect(w, r, "/?"+q.Encode(), http.StatusTemporaryRedirect)
+			return
+		}
+	}
 	http.ServeFileFS(w, r, s.page, "index.html")
 }
 
@@ -655,6 +749,7 @@ func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
 	s.addGone(&list, found)
 	s.addHeld(&list)
 	list.RequestsInTerminal = s.requestsInTerminal
+	list.OwnUnread = s.ownUnread
 	writeJSON(w, list)
 }
 
@@ -689,17 +784,25 @@ func (s *Server) noteRefusal(id, session, reason string) {
 // addGone marks each listed task niwa said can't take messages. found are the
 // list's tasks, in its order.
 func (s *Server) addGone(list *pagedata.TaskList, found []tasks.Task) {
+	for i, t := range found {
+		if reason := s.goneReason(t); reason != "" {
+			list.Tasks[i].CanMessage = false
+			list.Tasks[i].MessageReason = reason
+			list.Tasks[i].MessageSentence = refusal.Sentence(reason)
+		}
+	}
+}
+
+// goneReason is why niwa said listed task t can't take messages any more, or
+// "".
+func (s *Server) goneReason(t tasks.Task) string {
 	s.goneMu.Lock()
 	defer s.goneMu.Unlock()
-	for i, t := range found {
-		gone, ok := s.gone[t.Entry.ID]
-		if !ok || gone.session != "" && gone.session != t.Session.SessionID {
-			continue
-		}
-		list.Tasks[i].CanMessage = false
-		list.Tasks[i].MessageReason = gone.reason
-		list.Tasks[i].MessageSentence = refusal.Sentence(gone.reason)
+	gone, ok := s.gone[t.Entry.ID]
+	if !ok || gone.session != "" && gone.session != t.Session.SessionID {
+		return ""
 	}
+	return gone.reason
 }
 
 func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
@@ -714,7 +817,8 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release(s.convSlots)
 
-	found, _, _, ok := s.listFrom(s.lookupRead(r.Context()))
+	read := s.lookupRead(r.Context())
+	found, _, _, ok := s.listFrom(read)
 	if !ok {
 		return
 	}
@@ -722,32 +826,20 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	for _, t := range found {
 		if t.Entry.ID == id {
 			h, owned := s.holder(id)
-			if s.requests != nil && !owned && window.Mode == pagedata.WindowFrom && drawsQuestions(r.URL.Query()) {
-				// Only the conversation on screen is read on from a window
-				// the page holds; the home view reads the latest one. A page
-				// that can't draw a question must not have one held for it.
+			if s.requests != nil && !owned && window.Mode != pagedata.WindowBefore && drawsQuestions(r.URL.Query()) {
+				// The page says so on every read of the conversation on
+				// screen, the first one and a session's with no record yet
+				// included, and on none of the home view's. A page that can't
+				// draw a question must not have one held for it.
 				s.requests.Viewed(t.Entry.ID, t.Session.SessionID)
 			}
 			doc, calls := s.conversations.ConversationWithCalls(r.Context(), t, window)
 			if h != nil {
+				// Before the lines: a request that ends in between then
+				// shows as its line too, and never as neither.
 				doc.Card = h.Card(id)
 				doc.Question = h.Question(id)
-				if doc.Status == pagedata.StatusOK {
-					all := h.Lines(id)
-					lines := linesWithin(all, doc.StartTime, doc.EndTime)
-					if owned {
-						// Hosted doesn't say what its lines' requests
-						// asked, so they go in by time alone. Its times are
-						// to the millisecond for that: in whole seconds, a
-						// line would come before a call of the same second.
-						doc.Items = mergeLines(doc.Items, lines)
-					} else {
-						asked := s.requests.Asked(id)
-						// Before Items gets its lines, which this list places again.
-						doc.ItemsWithLines = s.withLaterLines(r.Context(), t, doc, lines, all, calls, asked)
-						doc.Items = placeLines(doc.Items, lines, calls, asked)
-					}
-				}
+				doc = conversation.Place(r.Context(), s.conversations, t, doc, calls, s.linesOf(h, owned, id))
 			}
 			// A task waiting on something bunki holds no card for gets a
 			// hand-off notice saying where to answer it. A question keeps
@@ -762,26 +854,21 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if s.watch.MayLack(read, id) {
+		listUnread(w)
+		return
+	}
 	http.Error(w, noSuchSession, http.StatusNotFound)
 }
 
-// withLaterLines is placeLater for doc, a window read with calls, whose own
-// lines are lines, out of all the task's. It's nil for a window that runs to
-// the record's end, and when the record past the window can't be read: the page
-// then keeps the line it has.
-func (s *Server) withLaterLines(ctx context.Context, t tasks.Task, doc pagedata.Conversation, lines, all []pagedata.Item, calls []transcript.Call, asked map[string]permreq.Asked) []pagedata.Item {
-	if doc.EndTime == "" {
-		return nil
+// linesOf are the lines of task id's ended requests, which h holds. owned says
+// that h is Hosted.
+func (s *Server) linesOf(h Holder, owned bool, id string) conversation.Lines {
+	lines := conversation.Lines{All: h.Lines(id), ByTime: owned}
+	if !owned {
+		lines.Asked = s.requests.Asked(id)
 	}
-	later := linesWithin(all, doc.EndTime, "")
-	if len(later) == 0 {
-		return nil
-	}
-	withLater, err := s.conversations.CallsWithLater(ctx, t, doc, calls)
-	if err != nil {
-		return nil
-	}
-	return placeLater(doc.Items, lines, later, calls, withLater, asked)
+	return lines
 }
 
 // listFrom shapes a listing (sharedRead, recentRead, lookupRead). unread is its
@@ -793,6 +880,7 @@ func (s *Server) listFrom(read *watch.Listing) (found []tasks.Task, list pagedat
 		return nil, pagedata.TaskList{}, false, false
 	}
 	found, list = tasks.Shape(read.Result, read.Roots)
+	s.spelled(found)
 	return found, list, read.Result.Unread, true
 }
 
@@ -820,11 +908,62 @@ func (s *Server) recentRead(ctx context.Context) *watch.Listing { return s.watch
 func (s *Server) lookupRead(ctx context.Context) *watch.Listing { return s.watch.Newest(ctx) }
 
 // Watch keeps the store right until ctx ends: it notices what changes about
-// the sessions niwa lists and runs niwa only then, or once a minute. Call it
-// once everything has been set.
+// the sessions niwa lists and runs niwa only then, or to try again what niwa
+// couldn't read. Call it once everything has been set.
 func (s *Server) Watch(ctx context.Context) {
 	s.watch.HarnessHome = s.starting.HarnessHome
+	s.watch.NiwaConfig = s.starting.NiwaConfig
+	if s.status.Mark != nil {
+		status := s.status
+		status.Own = s.own
+		s.watch.Status = &status
+	}
 	s.watch.Run(ctx)
+}
+
+// Store is where the watch loop puts what it finds.
+func (s *Server) Store() *store.Store { return s.store }
+
+// Show tells the watch loop what all windows show, which says whose
+// conversations and closing messages it reads, and whose waits and modes.
+func (s *Server) Show(in store.Interest) { s.watch.Show(in) }
+
+// readTalk reads a session's conversation for the watch loop, as the
+// conversation route does, without what the entry of the session itself has:
+// its card, its question and its notice.
+func (s *Server) readTalk(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) pagedata.Conversation {
+	doc, calls := s.conversations.ConversationWithCalls(ctx, t, w)
+	if h, owned := s.holder(t.Entry.ID); h != nil {
+		doc = conversation.Place(ctx, s.conversations, t, doc, calls, s.linesOf(h, owned, t.Entry.ID))
+	}
+	return doc
+}
+
+// talkLines tells the permission lines readTalk would put in a session's
+// conversation from any others.
+func (s *Server) talkLines(t tasks.Task) string {
+	h, owned := s.holder(t.Entry.ID)
+	if h == nil {
+		return ""
+	}
+	// Nothing in them can fail to be written.
+	b, _ := json.Marshal(s.linesOf(h, owned, t.Entry.ID))
+	return string(b)
+}
+
+// readClosing reads how a session's last turn ended, for the watch loop.
+func (s *Server) readClosing(t tasks.Task) watch.Ending {
+	var end watch.Ending
+	// First, so that a turn that ends in between is read again.
+	if kind, err := s.status.LastLine(t); err == nil {
+		end.Ended = kind.TurnEnded()
+	}
+	// The smallest window ends as any other does.
+	doc, _ := s.conversations.ConversationWithCalls(context.Background(), t, pagedata.ConversationWindow{Limit: 1})
+	if n := len(doc.Items); n > 0 && doc.Items[n-1].Kind == pagedata.KindClosing {
+		end.Closing = &store.Closing{Time: doc.Items[n-1].Time, Text: doc.Items[n-1].Text}
+	}
+	return end
 }
 
 // lastMade tells one ended workspace make from the next, since each may have

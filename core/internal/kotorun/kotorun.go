@@ -1,8 +1,9 @@
 // Package kotorun is the only package in bunki-core that starts koto, and it
-// starts it in nine shapes only: `koto session list --steps --execution-dir
+// starts it in ten shapes only: `koto session list --steps --execution-dir
 // <folder>` and `koto session list --execution-dir <folder>`, each run with
 // <folder> as its working folder, and `koto decisions open --person owner
-// --at <anchor> --format v1`, `koto wait show --harness-session <id>
+// --at <anchor> --format v1`, `koto decisions content read -- <identity>`,
+// `koto wait show --harness-session <id>
 // --format v1`, `koto wait show <name> --format v1`, `koto session mode get
 // <id>`, the presence lease's take and release, `koto session mode lease
 // <session id> --holder <holder> --for 120` and `koto session mode lease
@@ -12,7 +13,7 @@
 // absolute directories of the search path the appenv seam resolved, never in
 // the working folder, which the task's agent can write to. Each argument
 // list is built from constants and validated values: a Dir, whose same Arg()
-// is the working folder, or an Anchor, a HarnessID, a SessionName, or a
+// is the working folder, or an Anchor, a NeedID, a HarnessID, a SessionName, or a
 // niwarun.SessionID and a Holder or a LaunchTime, whose run folder is RootDir
 // (core/tools/readonlycheck holds this package to that). Each run gets
 // niwa's environment plus KOTO_SESSION_BACKEND=local, a time limit, a cap on
@@ -28,7 +29,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -39,13 +39,15 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
 
-// Timeout is the longest a koto run may take, but for a needs read's. A run
+// Timeout is the longest a koto run may take, but for a needs or content
+// read, which NeedsTimeout holds. A run
 // still going then is killed with its whole process group.
 const Timeout = 3 * time.Second
 
-// NeedsTimeout is the longest a needs read may take. koto goes through its
+// NeedsTimeout is the longest a needs or content read may take. koto goes through its
 // whole local store for one, and takes 5 seconds or more once the store is
 // large (bunki#358). This is six times that, for a busier machine and a store
 // that keeps growing, and still gives back the slot of a koto that never
@@ -61,6 +63,11 @@ const MaxAnswer = 1 << 20
 // within it. A run that prints more fails with ErrAnswerTooLarge.
 const NeedsMaxAnswer = 4 << 20
 
+// ContentMaxAnswer is the most standard output the core keeps from a content
+// read. koto bounds a need's content at 16 KiB. A run that prints more fails
+// with ErrAnswerTooLarge.
+const ContentMaxAnswer = 64 << 10
+
 // RootDir is the folder a needs read runs from. The read names its anchor
 // and never a folder, so it runs from one no session can write to. NewDir
 // refuses /, so this is a constant of its own.
@@ -70,7 +77,8 @@ const RootDir = "/"
 var ErrNotFound = errors.New(`"koto" not found in any absolute directory of PATH`)
 
 // ErrAnswerTooLarge is returned when koto prints more than the run's cap:
-// MaxAnswer bytes for a listing, NeedsMaxAnswer for a needs read.
+// MaxAnswer bytes for a listing, NeedsMaxAnswer for a needs read,
+// ContentMaxAnswer for a content read.
 var ErrAnswerTooLarge = errors.New("koto printed more than its answer may hold")
 
 // The argument words of the commands.
@@ -81,6 +89,9 @@ const (
 	flagExecutionDir = "--execution-dir"
 	subDecisions     = "decisions"
 	subOpen          = "open"
+	subContent       = "content"
+	subRead          = "read"
+	endOfFlags       = "--"
 	flagPerson       = "--person"
 	personOwner      = "owner"
 	flagAt           = "--at"
@@ -187,6 +198,36 @@ func AnchorSessions(name string) []string {
 // koto.
 var ErrNoAnchor = errors.New("no anchor to read")
 
+// NeedID is a need's identity koto may be given as the content read's value,
+// as koto itself wrote it in a needs answer. It holds koto's grammar for one
+// (pagedata.NeedIdentityPattern), which lets an identity start with '-', so
+// the read passes it after a "--". NewNeedID is the only way to make one that
+// isn't empty (core/tools/readonlycheck refuses a NeedID literal with a value
+// anywhere else, and refuses a call of NewNeedID outside core/internal/needs,
+// so the only contents koto is asked for are those of needs it listed as
+// waiting on the person, never one a page or a session chose), and Content
+// refuses an empty one.
+type NeedID struct{ s string }
+
+// needID is koto's grammar for a need's identity.
+var needID = regexp.MustCompile(pagedata.NeedIdentityPattern)
+
+// NewNeedID is s as a NeedID, or an error when it isn't in koto's form. Only
+// the needs parse calls it, on koto's own identity.
+func NewNeedID(s string) (NeedID, error) {
+	if !needID.MatchString(s) {
+		return NeedID{}, errors.New("the need's identity isn't in koto's form")
+	}
+	return NeedID{s}, nil
+}
+
+// Arg is the identity as koto gets it.
+func (n NeedID) Arg() string { return n.s }
+
+// ErrNoNeedID is returned by Content for an empty NeedID, without running
+// koto.
+var ErrNoNeedID = errors.New("no need to read")
+
 // HarnessID is a harness session id koto may be given as a value: a session
 // id that passed niwarun.SessionID's check and also koto's own token rule,
 // letters, digits, '_' and '-', at most 128 of them, starting with a letter
@@ -276,7 +317,8 @@ type Runner struct {
 
 // invocation is one koto run. args is always a []string literal of
 // constants and validated values' Arg(): for a listing, a Dir's, with
-// dir that same Arg(); for a needs read, an Anchor's, for a harness wait or
+// dir that same Arg(); for a needs read, an Anchor's, for a content read a
+// NeedID's, for a harness wait or
 // mode read a HarnessID's, and for a by-name wait read a SessionName's,
 // each with dir RootDir; for a lease take or release, a niwarun.SessionID's
 // and a Holder's, and for the auto launch a niwarun.SessionID's and a
@@ -319,6 +361,19 @@ func (r Runner) Needs(ctx context.Context, a Anchor) (Result, error) {
 		return Result{}, ErrNoAnchor
 	}
 	return r.run(ctx, invocation{args: []string{subDecisions, subOpen, flagPerson, personOwner, flagAt, a.Arg(), flagFormat, formatV1}, dir: RootDir, max: NeedsMaxAnswer, cut: NeedsTimeout})
+}
+
+// Content runs `koto decisions content read -- <id>` from RootDir: what the
+// session that raised the need wrote about it beside the question. It returns
+// what List does, the same way, capped at ContentMaxAnswer and NeedsTimeout,
+// since koto may look through as much of its store as a needs read does; the
+// caller reads koto's exit code and answer. An empty id returns ErrNoNeedID
+// and starts nothing.
+func (r Runner) Content(ctx context.Context, id NeedID) (Result, error) {
+	if id.Arg() == "" {
+		return Result{}, ErrNoNeedID
+	}
+	return r.run(ctx, invocation{args: []string{subDecisions, subContent, subRead, endOfFlags, id.Arg()}, dir: RootDir, max: ContentMaxAnswer, cut: NeedsTimeout})
 }
 
 // WaitByHarness runs `koto wait show --harness-session <h> --format v1`
@@ -447,8 +502,9 @@ var ErrNoLaunch = errors.New("no session or time to launch")
 // <at> --label dispatch` from RootDir: it records that the person started
 // the session in auto mode at the time at. It returns what List does, the
 // same way, with the answer capped at LeaseMaxAnswer. An empty id or at
-// returns ErrNoLaunch and starts nothing. Nothing in bunki-core calls it
-// yet.
+// returns ErrNoLaunch and starts nothing. An error once koto ran doesn't mean
+// that it recorded nothing: a koto that exited 0 with its standard output held
+// open is an error too. Nothing in bunki-core calls it yet.
 func (r Runner) Launch(ctx context.Context, id niwarun.SessionID, at LaunchTime) (Result, error) {
 	if id.Arg() == "" || at.Arg() == "" {
 		return Result{}, ErrNoLaunch
@@ -519,9 +575,12 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 	}
 	cmd.WaitDelay = niwarun.KillWait
 	out := &cappedBuffer{max: inv.max}
+	// Standard input and standard error stay unset, so koto gets the null
+	// device for both. Standard input is then empty, with no pipe needed for
+	// it. Nobody reads koto's standard error, and a writer here, io.Discard
+	// too, would have exec wait for the end of a pipe that something koto
+	// left running can hold open.
 	cmd.Stdout = out
-	cmd.Stderr = io.Discard
-	cmd.Stdin = bytes.NewReader(nil)
 
 	err = cmd.Run()
 	if ctx.Err() != nil {

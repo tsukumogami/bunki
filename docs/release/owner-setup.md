@@ -95,6 +95,10 @@ each step.
       every prerelease needs its exact version there. A later patch release,
       0.1.1 say, needs no change while the README names an earlier 0.1
       release that isn't a prerelease.
+- [ ] **Check the commit.** The release workflow also refuses a tag, and
+      builds nothing, unless every job of `ci.yml` that `prepare-release.yml`
+      lists is green on the tagged commit and `docs/window-hand-run.md` there
+      holds a current hand run for the version. `docs/notes/releases.md` says how one is made.
 - [ ] **Push the tag** from an up-to-date `main`, for example for 0.1.0:
 
       ```bash

@@ -8,9 +8,13 @@ package listing
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
@@ -41,6 +45,9 @@ type Source struct {
 	// Fallback answers when the installed niwa has no listing. Without one,
 	// that case is a failure naming the missing listing.
 	Fallback tasks.TaskSource
+
+	// Folders settles the spelling of the workspaces niwa names.
+	Folders *spelling.Settler
 }
 
 type sessionList struct {
@@ -128,7 +135,7 @@ func (s Source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceRes
 		if err := json.Unmarshal(res.Stdout, &doc); err != nil {
 			return failed("niwa", "niwa sessions --json printed a listing that doesn't parse: "+err.Error())
 		}
-		return fromListing(doc)
+		return fromListing(doc, s.Folders)
 	case refusalSchema:
 		var r refusal
 		_ = json.Unmarshal(res.Stdout, &r)
@@ -149,16 +156,56 @@ func (s Source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceRes
 	}
 }
 
-func fromListing(doc sessionList) tasks.SourceResult {
+// unreadWords say, for each state in which niwa's listing holds none of a
+// workspace's sessions though they may be there, what's wrong.
+var unreadWords = map[string]string{
+	tasks.WorkspaceRootUnreadable:     "niwa can't open this workspace's folder, so its sessions aren't listed. They're still there.",
+	tasks.WorkspaceMidRefresh:         "niwa's refresh of this workspace stopped partway, so its sessions aren't listed. They're still there.",
+	tasks.WorkspaceSessionsUnreadable: "this workspace's sessions are unreadable: niwa couldn't read its session records",
+}
+
+// settle gives every workspace in doc the one spelling bunki goes by. niwa
+// resolves links itself, except in a folder it can't look into, which it names
+// another way than it did before.
+func (doc *sessionList) settle(f *spelling.Settler) {
+	var named []*string
+	for i := range doc.Workspaces {
+		named = append(named, &doc.Workspaces[i].Root)
+	}
+	for i := range doc.Sessions {
+		named = append(named, &doc.Sessions[i].Session.WorkspaceRoot)
+	}
+	// A root that isn't absolute is left for tasks.Shape to report.
+	named = slices.DeleteFunc(named, func(root *string) bool { return !filepath.IsAbs(*root) })
+	roots := map[string]string{}
+	for _, root := range named {
+		roots[*root] = ""
+	}
+	spelled := slices.Sorted(maps.Keys(roots))
+	for i, got := range f.All(spelled) {
+		roots[spelled[i]] = got.Folder
+	}
+	for _, root := range named {
+		*root = roots[*root]
+	}
+	// A folder niwa read under one spelling lacks nothing for having another it
+	// couldn't follow.
+	read := map[string]bool{}
+	for _, w := range doc.Workspaces {
+		read[w.Root] = read[w.Root] || w.State == tasks.WorkspaceOK
+	}
+	doc.Workspaces = slices.DeleteFunc(doc.Workspaces, func(w workspace) bool {
+		return read[w.Root] && w.State != tasks.WorkspaceOK
+	})
+}
+
+func fromListing(doc sessionList, f *spelling.Settler) tasks.SourceResult {
+	doc.settle(f)
 	out := tasks.SourceResult{Mode: tasks.ModeListing}
 	for _, w := range doc.Workspaces {
 		out.Workspaces = append(out.Workspaces, tasks.Workspace{Root: w.Root, State: w.State})
-		if w.State == tasks.WorkspaceSessionsUnreadable {
-			out.Problems = append(out.Problems, tasks.Problem{
-				Subject:   w.Root,
-				Error:     "this workspace's sessions are unreadable: niwa couldn't read its session records",
-				Workspace: true,
-			})
+		if why := unreadWords[w.State]; why != "" {
+			out.Problems = append(out.Problems, tasks.Problem{Subject: w.Root, Error: why, Workspace: true})
 		}
 	}
 	for _, r := range doc.Sessions {

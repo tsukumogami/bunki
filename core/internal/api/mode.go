@@ -6,6 +6,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/waits"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
 // ModeSlots is how many mode reads may run koto at once, each for its own
@@ -19,6 +20,10 @@ const ModeSlots = 2
 func (s *Server) SetModes(koto waits.ModeReader) {
 	s.modesKoto = koto
 }
+
+// Leases is k for the presence loop, with the watch loop told of each renewal,
+// so that bunki's own lease doesn't have it read a mode again every 40 seconds.
+func (s *Server) Leases(k watch.Leaser) watch.Leaser { return s.watch.Leases(k) }
 
 // taskMode answers the bunki.mode/v1 document of a listed task: whether
 // koto counts the session as interactive, read by the listed task's own

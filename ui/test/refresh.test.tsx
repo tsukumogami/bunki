@@ -27,10 +27,10 @@ function failLines(page: { count(text: string): number }): number {
 }
 
 // Failure is a way the core can fail to answer: the fetch rejects, a server
-// error, the 503 the core sends when its slots are taken, or a body that
-// isn't JSON.
-type Failure = "network" | "server-error" | "busy" | "not-json";
-const FAILURES: Failure[] = ["network", "server-error", "busy", "not-json"];
+// error, the 503 the core sends when its slots are taken, the one it sends when
+// it couldn't read the session list, or a body that isn't JSON.
+type Failure = "network" | "server-error" | "busy" | "list-unread" | "not-json";
+const FAILURES: Failure[] = ["network", "server-error", "busy", "list-unread", "not-json"];
 
 function failed(kind: Failure): Response {
   switch (kind) {
@@ -40,6 +40,8 @@ function failed(kind: Failure): Response {
       return new Response("internal error", { status: 500 });
     case "busy":
       return new Response("busy", { status: 503 });
+    case "list-unread":
+      return new Response('{"reason":"sessions-unreadable"}', { status: 503, headers: { "Content-Type": "application/json" } });
     case "not-json":
       return new Response("<html>not json</html>", { status: 200 });
   }
@@ -50,7 +52,7 @@ function json(doc: unknown): Response {
 }
 
 function conversationPath(id: string): string {
-  return `/api/tasks/${encodeURIComponent(id)}/conversation`;
+  return `/api/tasks/${encodeURIComponent(id)}/conversation?questions=1`;
 }
 
 // LINEAGE is the read a timer tick adds for the one workspace root these
@@ -129,7 +131,7 @@ class FakeCore {
       const doc: TaskListDoc = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks };
       return json(doc);
     }
-    const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(path);
+    const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?questions=1)?$/.exec(path);
     if (m === null || m[1] === undefined) {
       return new Response("not found", { status: 404 });
     }
@@ -394,6 +396,21 @@ test("a failed refresh keeps what the page shows and says bunki isn't responding
       });
     }
   }
+});
+
+test("a conversation whose first read fails with the session list says bunki isn't responding, and the next read shows it", async (t) => {
+  const core = seeded();
+  await withPage(t, core, async (page) => {
+    core.failConversation = "list-unread";
+    await page.select("alpha");
+    assert.equal(page.count(NOT_RESPONDING), 1, page.text());
+    assert.ok(!page.text().includes("no longer listed"), page.text());
+
+    core.failConversation = null;
+    await page.tick(POLL_MS);
+    assert.equal(failLines(page), 0, page.text());
+    assert.ok(page.text().includes("Alpha's first prompt."), page.text());
+  });
 });
 
 test("the line stays until a refresh gets an answer for both the list and the conversation", async (t) => {

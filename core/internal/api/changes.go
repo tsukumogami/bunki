@@ -38,15 +38,31 @@ func (s *Server) changes(w http.ResponseWriter, _ *http.Request) {
 }
 
 // TaskForSession is the id of the listed task whose harness session is
-// sessionID, which the permission hook's request names. One bunki knows is
-// found at once, so a request is held without waiting for niwa; one it
-// doesn't, a session started since the last listing, is looked up in a new
-// one. It returns false when no listed task has the session, or ctx ended
-// first.
+// sessionID. One bunki knows is found at once, without waiting for niwa; one it
+// doesn't is looked up in a new listing. It returns false when no listed task
+// has the session, or ctx ended first. It's the first look of AwaitSession by
+// itself, for the tests of that look's rules.
 func (s *Server) TaskForSession(ctx context.Context, sessionID string) (string, bool) {
 	if sessionID == "" {
 		return "", false
 	}
 	t, found := s.watch.BySession(ctx, sessionID)
+	return t.Entry.ID, found == watch.Listed
+}
+
+// AwaitSession is the id of the listed task whose harness session is sessionID,
+// which the permission hook's request names. niwa may be starting that session
+// just now: it runs, and asks, before niwa has written the record its listing
+// goes by. So one that TaskForSession wouldn't find is looked for again in each
+// later listing until ctx ends. permreq ends it when the hook goes away, when the
+// session asks again, and permreq.LookupLimit after the request came.
+//
+// The page's own lookups (findToAct) don't wait so. The page has a session's id
+// only from a listing or from a start that ended, and then the record is there.
+func (s *Server) AwaitSession(ctx context.Context, sessionID string) (string, bool) {
+	if sessionID == "" {
+		return "", false
+	}
+	t, found := s.watch.AwaitSession(ctx, sessionID)
 	return t.Entry.ID, found == watch.Listed
 }

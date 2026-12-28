@@ -16,8 +16,10 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/appdata"
+	"github.com/tsukumogami/bunki/core/internal/child"
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 )
 
 // program is the name niwa records for whoever holds these sessions and their
@@ -40,6 +42,15 @@ const holdsEvery = 4 * time.Second
 // the process exited.
 const quitRefuses = 100 * time.Millisecond
 
+// turnWait is how long DeclineAndSend waits for a turn it stopped to end. The end
+// follows the interrupt's answer at once unless something is stuck, and then the
+// text is better queued than kept back.
+const turnWait = 5 * time.Second
+
+// stuckAfter is how long the line of an ended request may take to be written
+// before bunki-core's own log says that it hasn't been.
+const stuckAfter = 5 * time.Second
+
 // Config is what a manager works with.
 type Config struct {
 	Dir       *appdata.Dir
@@ -48,6 +59,20 @@ type Config struct {
 	// Requests holds the sessions' permission requests, each session's under
 	// the id niwa dispatched it with, which is its id in the task list too.
 	Requests *permreq.Hosted
+	// Folders settles the spelling of a workspace that's known only by the folder
+	// an instance is in, so that it's the one niwa's answers are given in.
+	Folders *spelling.Settler
+
+	// Unsent, when set, takes the texts a session's process ended without
+	// getting, or may have. bunki told the person they were sent, so they can't
+	// be dropped: an error it returns goes to Log, and quotes none of them.
+	//
+	// It's called once for a process, with no lock held, before the session reads
+	// as stopped and before the Stop, End or Quit that ended the process returns. A
+	// Quit whose ctx ends first doesn't wait for it. It must not call the manager,
+	// which may be waiting for it, and it must return soon: a stop waits for it with
+	// the session's lock in niwa held.
+	Unsent func(Unsent) error
 
 	// CheckTools returns an error when an installed tool is missing or too
 	// old to run a session. It's called before every start and resume.
@@ -62,6 +87,11 @@ type Config struct {
 	// Credential is the credential bunki's API asks for, so the manager can
 	// tell when Env holds it.
 	Credential string
+
+	// Log is bunki-core's own log. A line there names a session and quotes
+	// nothing of that session's log. Several sessions write to it at once, each
+	// line in one call.
+	Log io.Writer
 
 	NiwaPath string // the niwa bunki runs, an absolute path
 	Shell    string // the person's login shell, an absolute path
@@ -80,6 +110,10 @@ type manager struct {
 	// late starts a quit's quitRefuses and gives what says it's over. Tests
 	// decide when that is.
 	late func() <-chan time.Time
+	// turnWait is how long DeclineAndSend waits for the turn it stopped to end.
+	turnWait time.Duration
+	// stuck is stuckAfter; a test's is shorter.
+	stuck time.Duration
 
 	// ctx ends when Quit is called, and with it whatever a start or a resume
 	// is waiting for.
@@ -88,15 +122,19 @@ type manager struct {
 
 	mu       sync.Mutex // guards the fields below
 	sessions map[hostlib.SessionID]*session
+	// ids finds a session by niwa's id without its lock, which a log that can't
+	// be written just now holds. own fills it.
+	ids      map[hostlib.DispatchID]hostlib.SessionID
 	quitting bool
 	acts     sync.WaitGroup // acts under way; none is added once quitting
 }
 
 // session is one session. The library's lock keeps stop, resume and end from
 // overlapping; mu guards the fields and orders the log's lines, and is never
-// held across a call to niwa or to a process. Two are read without mu: the
-// instance, which doesn't change once the session is listed, and the dispatch
-// id, which only the start or the resume that reads it can still set.
+// held across a call to niwa or to a process. Three are read without mu: the
+// workspace and the instance, which don't change once the session is listed, and
+// the dispatch id, which only the start or the resume that reads it can still
+// set. A look by anyone else goes by manager.ids.
 type session struct {
 	id hostlib.SessionID
 	// unreadable is whether its log couldn't be read at open. It's set there
@@ -111,6 +149,8 @@ type session struct {
 	// for it, which a hold found at open overrules.
 	removed bool
 	proc    Process // nil when it has none
+	// handed is closed once proc has exited and Unsent has its texts.
+	handed chan struct{}
 	// confirm ends the wait for proc's hooks. It stays set until they're
 	// confirmed and the first message, if one was due, has gone. Until then
 	// no other message is let through, and a stop needn't wait for a resume
@@ -127,11 +167,24 @@ type session struct {
 	// removing is whether removed is at work on it.
 	removing bool
 
-	// answering is held while the requests of proc are refused and while the
-	// holder is readied for another process, so a refusal meant for one process
-	// can't reach the next one's requests. It's taken before mu, and never by
+	// answering is held while the requests of proc are refused or declined and
+	// while the holder is readied for another process, so what's meant for one
+	// process can't reach the next one's requests. It's taken before mu, and never by
 	// what the holder calls.
 	answering sync.Mutex
+
+	// sending is held while a message goes, so no other message's turn can start
+	// while DeclineAndSend has the turn's late requests declined. It's taken
+	// before answering and mu.
+	sending sync.Mutex
+	// turnOver, while DeclineAndSend waits, is closed when the turn numbered
+	// turnToEnd or the process ends. turnEnded is the number of proc's last turn
+	// to end, as far as its events have been read, and raised is that end's
+	// Event.Raised. mu guards them.
+	turnOver  chan struct{}
+	turnToEnd int
+	turnEnded int
+	raised    int
 }
 
 // reason is why bunki ends a process, or is zero when it doesn't.
@@ -146,7 +199,7 @@ type reason struct {
 // bunki left behind before it returns: their pipes died with that bunki, so
 // nothing could talk to them, and a resume is refused while one lives. With a
 // library that can't list holds, the logs alone say what there is, and only a
-// session whose log already says removed reads so. It resumes nothing. A hold
+// session whose log ends with its removal reads so. It resumes nothing. A hold
 // whose session id isn't one bunki could have made is left out, since the id
 // names a file.
 func Open(ctx context.Context, c Config) (Manager, error) {
@@ -160,11 +213,14 @@ func open(ctx context.Context, c Config, every time.Duration, after func(string)
 	if c.Requests == nil {
 		return nil, errors.New("the session manager needs a holder for its sessions' permission requests")
 	}
+	if c.Log == nil {
+		return nil, errors.New("the session manager needs bunki-core's own log")
+	}
 	copyID, err := c.Dir.CopyID()
 	if err != nil {
 		return nil, err
 	}
-	m := &manager{Config: c, copyID: copyID, every: every, after: after, sessions: map[hostlib.SessionID]*session{}}
+	m := &manager{Config: c, copyID: copyID, every: every, after: after, turnWait: turnWait, stuck: stuckAfter, sessions: map[hostlib.SessionID]*session{}, ids: map[hostlib.DispatchID]hostlib.SessionID{}}
 	m.late = func() <-chan time.Time { return time.After(quitRefuses) }
 	if err := m.load(ctx); err != nil {
 		return nil, err
@@ -191,6 +247,7 @@ func (m *manager) load(ctx context.Context) error {
 
 	var wg sync.WaitGroup
 	requests := map[hostlib.SessionID][]permreq.Line{}
+	skipped := map[hostlib.SessionID]bool{} // the logs with a line skipped
 	for _, name := range names {
 		base, ok := strings.CutSuffix(name, logSuffix)
 		id := hostlib.SessionID(base)
@@ -200,12 +257,17 @@ func (m *manager) load(ctx context.Context) error {
 		s := &session{id: id}
 		if r, err := readLog(m.Dir, id); err == nil {
 			if !r.begun {
-				// bunki was killed as it wrote the first line, so niwa was
-				// never asked for this session.
-				_ = m.Dir.Remove(logPath(id))
+				// The log is empty, or holds the start of a first line, as when
+				// bunki was killed writing it: niwa was never asked for this
+				// session.
+				m.dropLog(id)
 				continue
 			}
 			s.history, requests[id] = r.history, r.requests
+			if r.skipped > 0 {
+				skipped[id] = true
+				fmt.Fprintf(m.Log, "bunki-core: session %s: damaged lines skipped in its log: %d\n", id, r.skipped)
+			}
 		} else {
 			s.unreadable = true
 			s.history.unknown = true
@@ -220,6 +282,7 @@ func (m *manager) load(ctx context.Context) error {
 
 	for _, h := range holds {
 		if !h.SessionID.Valid() {
+			fmt.Fprintf(m.Log, "bunki-core: niwa holds a session under an id that isn't one, for %s; it's left alone\n", h.DispatchID)
 			continue
 		}
 		s := m.sessions[h.SessionID]
@@ -239,6 +302,12 @@ func (m *manager) load(ctx context.Context) error {
 				s.history.left = left // tried again before a resume, or if the hold goes
 			}
 			m.settle(s, unended)
+			// A log that was lost or damaged may not say the workspace, and the
+			// session can still be resumed from niwa's hold. It's then the folder
+			// the instance is in, which is where niwa makes one.
+			if s.history.workspace == "" && filepath.IsAbs(h.Instance) {
+				s.history.workspace = m.Folders.One(filepath.Dir(h.Instance)).Folder
+			}
 		})
 	}
 	for _, s := range m.sessions {
@@ -246,11 +315,12 @@ func (m *manager) load(ctx context.Context) error {
 			continue
 		}
 		// Its hold went while bunki wasn't running, and its process may not
-		// have. It reads removed only once that's gone.
+		// have. It reads removed only once that's gone. A process that only a
+		// damaged line named can't be looked for, and doesn't keep it from that.
 		wg.Go(func() {
 			unended := m.endLeft(ctx, s)
 			s.removed = false // or its log would take no line
-			if unended != "" {
+			if unended != "" && unended != WhyDamaged {
 				m.settle(s, unended)
 				return
 			}
@@ -260,10 +330,11 @@ func (m *manager) load(ctx context.Context) error {
 	}
 	wg.Wait()
 
-	// bunki was killed before niwa registered these, so there's no session.
+	// bunki was killed before niwa registered these, so there's no session. A log
+	// with a line skipped may have lost the one that says there was.
 	for id, s := range m.sessions {
-		if listed && s.removed && s.history.last == eventPrepared {
-			_ = m.Dir.Remove(logPath(id))
+		if listed && s.removed && s.history.last == eventPrepared && !skipped[id] {
+			m.dropLog(id)
 			delete(m.sessions, id)
 			continue
 		}
@@ -272,12 +343,30 @@ func (m *manager) load(ctx context.Context) error {
 	return nil
 }
 
-// own tells the holder of requests that the session is one of the manager's,
-// with the lines its log holds. One whose dispatch id nobody knows yet has had
-// no process, so no request either, and waits for the resume that learns it.
+// dropLog deletes a log that doesn't say its session was made, at open, and says
+// so in bunki-core's own log. One that's still there is found again at the next
+// open.
+func (m *manager) dropLog(id hostlib.SessionID) {
+	did := "is deleted"
+	if m.Dir.Remove(logPath(id)) != nil {
+		did = "couldn't be deleted for certain"
+	}
+	fmt.Fprintf(m.Log, "bunki-core: session %s: its log %s; it doesn't say that the session was made\n", id, did)
+}
+
+// own has the session found by niwa's id for it, and tells the holder of requests
+// that it's one of the manager's, with its workspace and the lines its log holds.
+// The page's words about a session count only with its workspace. One whose
+// dispatch id nobody knows yet has had no process, so no request either, and
+// waits for the resume that learns it. One that lost it to a damaged line is known
+// by its own id alone until then (Has), and shows its past requests again at the
+// open after that resume.
 func (m *manager) own(s *session, lines []permreq.Line) {
 	if s.history.dispatchID != "" {
-		m.Requests.Restore(string(s.history.dispatchID), lines)
+		m.mu.Lock()
+		m.ids[s.history.dispatchID] = s.id
+		m.mu.Unlock()
+		m.Requests.Restore(string(s.history.dispatchID), s.history.workspace, lines)
 	}
 }
 
@@ -293,11 +382,15 @@ func unlisted(err error) bool {
 // two processes off one conversation.
 func (m *manager) endLeft(ctx context.Context, s *session) string {
 	s.mu.Lock()
-	left, unknown := s.history.left, s.history.unknown
+	left, unknown, damaged := s.history.left, s.history.unknown, s.history.damaged
 	s.mu.Unlock()
 	// First, since niwa may have named one that the log couldn't.
 	ended := m.endOrphans(ctx, s.id, left)
 	switch {
+	case damaged && ended:
+		// A line that was skipped may have named another. This comes before
+		// unknown: an end is let past it, and nothing more will be learned.
+		return WhyDamaged
 	case unknown:
 		return WhyUnknown
 	case !ended:
@@ -330,10 +423,15 @@ func (m *manager) endOrphans(ctx context.Context, id hostlib.SessionID, left []h
 // so. A log that can't be read comes before either.
 //
 // Having no log, or such a process with no log or after a logged stop, isn't
-// logged: the next open finds it again.
+// logged: the next open finds it again. Nor is anything about a damaged log, since
+// a stop would hide that where the session stood is lost.
 func (m *manager) settle(s *session, unended string) {
 	if s.unreadable {
 		return // a line added to it couldn't be read either
+	}
+	if s.history.damaged {
+		s.history.why = cmp.Or(unended, WhyDamaged)
+		return
 	}
 	last := s.history.last
 	switch {
@@ -352,7 +450,8 @@ func (m *manager) settle(s *session, unended string) {
 // record logs e and applies it. When the log can't be written, a stop and a
 // sent message are applied all the same, since they happened whatever the disk
 // says; nothing else is. A removed session's log takes no more lines, so none
-// brings back one that was dismissed.
+// brings back one that was dismissed, and a line after a removed one says that
+// the session went on (history.removed).
 func (m *manager) record(s *session, e entry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -408,6 +507,7 @@ func (s *session) view() Session {
 	v := Session{
 		ID:         s.id,
 		DispatchID: s.history.dispatchID,
+		Workspace:  s.history.workspace,
 		State:      s.state(),
 		Working:    s.working,
 		Registered: s.history.registered,
@@ -502,6 +602,22 @@ func (m *manager) List() []Session {
 	return out
 }
 
+func (m *manager) ByDispatch(id hostlib.DispatchID) (Session, bool) {
+	m.mu.Lock()
+	s := m.sessions[m.ids[id]]
+	m.mu.Unlock()
+	if s == nil {
+		return Session{}, false
+	}
+	return s.view(), true
+}
+
+func (m *manager) Has(id hostlib.SessionID) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessions[id] != nil
+}
+
 // ready checks what every start and resume needs before it asks niwa to
 // prepare or compose anything.
 func (m *manager) ready(ctx context.Context) error {
@@ -574,7 +690,7 @@ func (m *manager) register(ctx context.Context, s *session, r StartRequest) (l h
 		}
 	}()
 	s.warnings = slices.Clone(p.Warnings)
-	if err := m.record(s, entry{Event: eventPrepared, SessionID: s.id, Instance: p.Instance, Message: r.Message}); err != nil {
+	if err := m.record(s, entry{Event: eventPrepared, SessionID: s.id, Workspace: r.Workspace, Instance: p.Instance, Message: r.Message}); err != nil {
 		return l, false, err
 	}
 	m.after(stepWritten)
@@ -583,6 +699,9 @@ func (m *manager) register(ctx context.Context, s *session, r StartRequest) (l h
 		return l, false, err
 	}
 	s.history.dispatchID = reg.DispatchID
+	// niwa lists it from here on, and a word the page says of a session the
+	// holder doesn't have is lost.
+	m.own(s, nil)
 	m.after(stepRegistered)
 	l, err = m.Library.ComposeLaunch(ctx, reg)
 	if err == nil {
@@ -615,7 +734,6 @@ func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
 	if !held {
 		return Session{}, composeErr
 	}
-	m.own(s, nil)
 	err = m.record(s, entry{Event: eventRegistered, DispatchID: s.history.dispatchID})
 	if err == nil {
 		m.after(stepLogged)
@@ -648,9 +766,17 @@ func (m *manager) failed(s *session, err error) {
 }
 
 // ended logs how one of the session's permission requests ended. The holder
-// calls it.
+// calls it, and shows the line in the conversation whatever comes of this, so a
+// line that isn't written is missing only once bunki-core has started again.
+// bunki-core's own log says so when the write failed or was stuck for a while.
 func (m *manager) ended(s *session, l permreq.Line) {
-	_ = m.record(s, entry{Time: l.At, Event: eventRequest, Request: l.ID, Tool: l.Tool, Outcome: l.Outcome, Reason: l.Reason})
+	stuck := time.AfterFunc(m.stuck, func() {
+		fmt.Fprintf(m.Log, "bunki-core: session %s: how a request ended isn't in its log after %s; still trying\n", s.id, m.stuck)
+	})
+	defer stuck.Stop()
+	if err := m.record(s, entry{Time: l.At, Event: eventRequest, Request: l.ID, Tool: l.Tool, Outcome: l.Outcome, Reason: l.Reason}); err != nil {
+		fmt.Fprintf(m.Log, "bunki-core: session %s: how a request ended isn't in its log: %v\n", s.id, err)
+	}
 }
 
 // refuse refuses the requests p has open, and with closing every later one too.
@@ -741,14 +867,16 @@ func (m *manager) startProcess(ctx context.Context, s *session, l hostlib.Launch
 	}
 	m.after(stepProcess)
 
-	live := p.Live()
+	live, handed := p.Live(), make(chan struct{})
 	s.mu.Lock()
+	s.handed = handed
 	s.proc, s.confirm, s.ending, s.working = p, cancel, reason{}, true
+	s.turnEnded, s.raised = 0, 0
 	s.warnings = append(s.warnings, l.Warnings...)
-	err = m.recordLocked(s, entry{Event: event, PID: live.PID, Began: live.Started})
+	err = m.recordLocked(s, entry{Event: event, PID: live.PID, Began: live.Started, Program: live.Program})
 	s.mu.Unlock()
 	m.add(s)
-	go m.follow(s, p)
+	go m.follow(s, p, handed)
 	return p, err
 }
 
@@ -823,8 +951,9 @@ func checkLaunch(id hostlib.DispatchID, l hostlib.Launch) error {
 	return nil
 }
 
-// follow reads a process's events until it has exited.
-func (m *manager) follow(s *session, p Process) {
+// follow reads a process's events until it has exited, and closes handed once
+// Unsent has the texts it didn't get.
+func (m *manager) follow(s *session, p Process, handed chan struct{}) {
 	why := ""
 	for e := range p.Events() {
 		switch e.Kind {
@@ -832,12 +961,26 @@ func (m *manager) follow(s *session, p Process) {
 			s.mu.Lock()
 			if s.proc == p { // a resume may have started another
 				s.working = e.Kind == TurnStarted
+				if e.Kind == TurnEnded {
+					s.turnEnded, s.raised = e.Turn, e.Raised
+					if e.Turn >= s.turnToEnd {
+						s.endTurn()
+					}
+				}
 			}
 			s.mu.Unlock()
 		case Exited:
 			why = e.Why
+			// Before gone, which a log that can't be written holds up.
+			if (len(e.Unsent) > 0 || e.Unsure != "") && m.Unsent != nil {
+				u := Unsent{ID: s.id, DispatchID: s.history.dispatchID, Workspace: s.history.workspace, Texts: e.Unsent, Unsure: e.Unsure}
+				if err := m.Unsent(u); err != nil {
+					fmt.Fprintf(m.Log, "bunki-core: session %s: its process ended without getting every message, and they couldn't be saved: %v\n", s.id, err)
+				}
+			}
 		}
 	}
+	close(handed)
 	m.gone(s, p, cmp.Or(why, "the process exited"))
 }
 
@@ -846,6 +989,15 @@ func (m *manager) follow(s *session, p Process) {
 func (s *session) halt() {
 	if s.confirm != nil {
 		s.confirm()
+	}
+}
+
+// endTurn lets a DeclineAndSend that waits for the turn's end go on. The caller
+// holds s.mu.
+func (s *session) endTurn() {
+	if s.turnOver != nil {
+		close(s.turnOver)
+		s.turnOver = nil
 	}
 }
 
@@ -858,6 +1010,7 @@ func (m *manager) gone(s *session, p Process, why string) {
 	}
 	why = cmp.Or(s.ending.log, why)
 	s.halt()
+	s.endTurn()
 	s.proc, s.confirm, s.ending, s.working = nil, nil, reason{}, false
 	_ = m.recordLocked(s, entry{Event: eventStopped, Why: why})
 }
@@ -899,18 +1052,128 @@ func (m *manager) end(ctx context.Context, s *session, p Process, why reason, ho
 		s.mu.Unlock()
 		return fmt.Errorf("the session's process couldn't be ended: %w", err)
 	}
+	s.mu.Lock()
+	handed := s.handed
+	if s.proc != p { // it's gone, and handed may be another process's
+		handed = nil
+	}
+	s.mu.Unlock()
+	if handed != nil {
+		<-handed
+	}
 	m.gone(s, p, why.log)
 	return nil
 }
 
 func (m *manager) Message(_ context.Context, id hostlib.SessionID, text string) error {
-	return m.tell(id, actMessage, func(_ *session, p Process) error { return p.Send(text) })
+	return m.tell(id, actMessage, func(s *session, p Process) error {
+		s.sending.Lock()
+		defer s.sending.Unlock()
+		return p.Send(text)
+	})
+}
+
+func (m *manager) DeclineAndSend(_ context.Context, id hostlib.SessionID, text string) (Sent, error) {
+	return m.sendInstead(id, text, false)
+}
+
+func (m *manager) InterruptAndSend(_ context.Context, id hostlib.SessionID, text string) (Sent, error) {
+	return m.sendInstead(id, text, true)
+}
+
+// sendInstead is DeclineAndSend, and with always InterruptAndSend.
+func (m *manager) sendInstead(id hostlib.SessionID, text string, always bool) (sent Sent, err error) {
+	if text == "" { // before a request is ended for it
+		return Sent{}, &hostlib.Refusal{Reason: ReasonNoMessage}
+	}
+	err = m.tell(id, actMessage, func(s *session, p Process) error {
+		s.sending.Lock()
+		defer s.sending.Unlock()
+		turn := 0
+		if always {
+			turn = p.Turn()
+		}
+		declined, turn, done := m.decline(s, p, turn)
+		if declined || turn > 0 {
+			late := done(m.stopTurn(s, p, turn))
+			declined = declined || late
+		}
+		// Only a message starts a turn, and none goes while s.sending is held. One
+		// that waits in the process may start the next, but with no gap between the
+		// two, so p.Turn() is 0 only once none is left. A turn that ends right after
+		// this look has Behind say that text waits when it no longer does.
+		sent = Sent{Declined: declined, Behind: p.Turn() != 0}
+		err := p.Send(text)
+		if err != nil && declined {
+			return fmt.Errorf("%w: %w", ErrDeclinedNotSent, err)
+		}
+		return err
+	})
+	if err != nil {
+		return Sent{}, err
+	}
+	return sent, nil
+}
+
+// decline is permreq.Hosted.Decline for p's requests. It declines nothing once p
+// has gone or is being ended, which refuses them with its own reason.
+func (m *manager) decline(s *session, p Process, turn int) (declined bool, last int, done func(raised int) (late bool)) {
+	s.answering.Lock()
+	defer s.answering.Unlock()
+	s.mu.Lock()
+	current := s.proc == p && s.ending == (reason{})
+	s.mu.Unlock()
+	if !current {
+		return false, 0, func(int) bool { return false }
+	}
+	return m.Requests.Decline(string(s.history.dispatchID), turn)
+}
+
+// stopTurn interrupts p's turn with this number and returns once it has ended, or
+// p has, or turnWait has passed. An interrupt that fails leaves the turn to end on
+// its own, and stopTurn doesn't wait for that, unless the turn had ended already
+// and only the news of it is still to come. raised is how many requests p had
+// raised when its last turn ended. The caller holds s.sending.
+//
+// Turn 0 is none: the requests came from work that no message's turn was waiting
+// on, and there's nothing to stop.
+func (m *manager) stopTurn(s *session, p Process, turn int) (raised int) {
+	s.mu.Lock()
+	if s.proc != p {
+		s.mu.Unlock()
+		return 0
+	}
+	if turn <= s.turnEnded {
+		defer s.mu.Unlock()
+		return s.raised
+	}
+	ended := make(chan struct{})
+	s.turnOver, s.turnToEnd = ended, turn // before the interrupt, whose turn can end before it returns
+	s.mu.Unlock()
+	if err := p.Interrupt(turn); err == nil || errors.Is(err, child.ErrNoTurn) {
+		limit := time.NewTimer(m.turnWait)
+		defer limit.Stop()
+		select {
+		case <-ended:
+		case <-limit.C:
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.turnOver == ended {
+		s.turnOver = nil
+	}
+	if s.proc != p {
+		return 0
+	}
+	return s.raised
 }
 
 func (m *manager) Interrupt(_ context.Context, id hostlib.SessionID) error {
 	return m.tell(id, "interrupt", func(s *session, p Process) error {
+		turn := p.Turn() // before the refusal, after which a turn can end and another start
 		m.refuse(s, p, permreq.WhyInterrupted, false)
-		return p.Interrupt()
+		return p.Interrupt(turn)
 	})
 }
 
@@ -1004,7 +1267,8 @@ func (s *session) resuming() bool {
 }
 
 func (m *manager) End(ctx context.Context, id hostlib.SessionID) error {
-	return m.locked(ctx, id, []State{Running, Stopped}, func(ctx context.Context, s *session) error {
+	states := []State{Running, Stopped}
+	end := func(ctx context.Context, s *session) error {
 		if s.unreadable {
 			// The ended line would go where no restart can read it.
 			return &hostlib.Refusal{Reason: ReasonLogUnreadable}
@@ -1012,7 +1276,7 @@ func (m *manager) End(ctx context.Context, id hostlib.SessionID) error {
 		p, err := s.running()
 		if err != nil {
 			// A session whose process may be alive isn't finished.
-			if err := m.idle(ctx, s); err != nil {
+			if err := m.idle(ctx, s, true); err != nil {
 				return err
 			}
 		}
@@ -1024,18 +1288,44 @@ func (m *manager) End(ctx context.Context, id hostlib.SessionID) error {
 			}
 		}
 		return m.record(s, entry{Event: eventEnded})
-	})
+	}
+	done, err := m.begin()
+	if err != nil {
+		return err
+	}
+	defer done()
+	if s, err := m.find(id); err == nil && s.nowhere() {
+		if err := s.only(states...); err != nil {
+			return err
+		}
+		ctx, cancel := m.until(ctx)
+		defer cancel()
+		return end(ctx, s)
+	}
+	return m.locked(ctx, id, states, end)
+}
+
+// nowhere reports whether neither the session's log nor a hold names its folder,
+// as when the line that did is damaged. There's no instance to lock then. An end
+// touches only the session's log and a process an earlier bunki left, a resume
+// is refused, and a second end at the same time only logs the end twice.
+func (s *session) nowhere() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.history.instance == ""
 }
 
 // idle refuses unless niwa still holds the session and it has no live process,
 // after one more try at ending one an earlier bunki left. Where niwa lists no
 // holds, only the process can be checked, and one whose id was never logged
-// counts as alive.
-func (m *manager) idle(ctx context.Context, s *session) error {
+// counts as alive. One that a damaged log may have lost counts only for a
+// resume, which could put two on one conversation: such a session could
+// otherwise never be ended.
+func (m *manager) idle(ctx context.Context, s *session, ending bool) error {
 	why := m.endLeft(ctx, s)
 	holds, err := m.Library.OwnHolds(ctx, m.copyID)
 	if unlisted(err) {
-		if why != "" {
+		if why != "" && (!ending || why != WhyDamaged) {
 			return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: why}
 		}
 		return nil
@@ -1050,7 +1340,8 @@ func (m *manager) idle(ctx context.Context, s *session) error {
 	if live := holds[i].Live; live != nil {
 		return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: fmt.Sprintf("process %d", live.PID)}
 	}
-	// WhyUnknown doesn't count here: niwa has just said nothing is alive.
+	// WhyUnknown and WhyDamaged don't count here: niwa has just said nothing is
+	// alive.
 	if why == WhyUnconfirmed {
 		return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: why}
 	}
@@ -1084,7 +1375,7 @@ func (m *manager) resume(ctx context.Context, s *session) error {
 	if err := m.ready(ctx); err != nil {
 		return err
 	}
-	if err := m.idle(ctx, s); err != nil {
+	if err := m.idle(ctx, s, false); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -1147,6 +1438,7 @@ func (m *manager) Dismiss(_ context.Context, id hostlib.SessionID) error {
 	m.Requests.Forget(string(s.history.dispatchID))
 	m.mu.Lock()
 	delete(m.sessions, id)
+	delete(m.ids, s.history.dispatchID)
 	m.mu.Unlock()
 	return nil
 }

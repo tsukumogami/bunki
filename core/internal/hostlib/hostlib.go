@@ -278,6 +278,9 @@ type LiveProcess struct {
 	// 1970 on macOS, clock ticks since boot on Linux. It only tells the
 	// process from a later one with the same id. Zero means nobody knows.
 	Started int64
+	// Program is the absolute path of the program it was started as, or empty
+	// when nobody knows.
+	Program string
 }
 
 // Removal names a session to remove.

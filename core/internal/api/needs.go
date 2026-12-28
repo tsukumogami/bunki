@@ -8,6 +8,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/needs"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 )
 
 // NeedsSlots is how many needs reads may run koto at once, each for its own
@@ -49,6 +50,30 @@ func (s *Server) SetNeeds(koto needs.Reader) {
 	s.needsKoto = koto
 }
 
+// SetContents has the server read what each listed need's raiser wrote about
+// it through koto. Without it every content is unreadable. Call it before
+// any request is served.
+func (s *Server) SetContents(koto needs.ContentReader) {
+	s.contents.koto = koto
+}
+
+// readNeeds is the koto read of the needs under anchor.
+func (s *Server) readNeeds(anchor kotorun.Anchor) func(context.Context) needs.Answer {
+	return func(ctx context.Context) needs.Answer {
+		a := needs.Run(ctx, s.needsKoto, anchor)
+		// Here, once per koto read, and not per request, so no page load or
+		// refresh that shares this read asks for a content.
+		s.contents.heard(s.life, anchor.Arg(), a)
+		return a
+	}
+}
+
+// askNeeds has the watch loop told of a read of the needs under anchor, one of
+// the route's own (sharedReads.ask).
+func (s *Server) askNeeds(life context.Context, anchor kotorun.Anchor, after int, told func(watch.Read[needs.Answer])) (back func() bool) {
+	return s.needReads.ask(life, anchor.Arg(), after, s.readNeeds(anchor), told)
+}
+
 // taskNeeds answers the bunki.needs/v1 document of a listed task: the open
 // needs waiting on the person in the tree under the task's koto anchor,
 // built from the listed task's own harness session id, never from the
@@ -59,7 +84,8 @@ func (s *Server) SetNeeds(koto needs.Reader) {
 // found. A request that goes away stops waiting and writes nothing, and the
 // read goes on for the others. Once a read has run for NeedsWait its requests
 // get 202 with no body, still reading, and a later one gets its answer
-// (sharedReads).
+// (sharedReads). Each need carries its content as it stands when the document
+// is written; the document never waits for one (needContents).
 func (s *Server) taskNeeds(w http.ResponseWriter, r *http.Request) {
 	task, listed, ok := s.findIn(w, r, s.recentRead(r.Context()))
 	if !ok {
@@ -75,9 +101,7 @@ func (s *Server) taskNeeds(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, answer.Doc(id, listed))
 		return
 	}
-	read, ok := s.needReads.get(s.life, anchor.Arg(), s.needJoined, func(ctx context.Context) needs.Answer {
-		return needs.Run(ctx, s.needsKoto, anchor)
-	})
+	read, ok := s.needReads.get(s.life, anchor.Arg(), s.needJoined, s.readNeeds(anchor))
 	if !ok {
 		s.raisers.renew(id)
 		busy(w)
@@ -105,5 +129,7 @@ func (s *Server) taskNeeds(w http.ResponseWriter, r *http.Request) {
 	if read.answer.Status == pagedata.NeedsOK {
 		s.raisers.record(id, read.answer.Raisers)
 	}
-	writeJSON(w, read.answer.Doc(id, listed))
+	doc := read.answer.Doc(id, listed)
+	s.contents.fill(doc.Needs)
+	writeJSON(w, doc)
 }

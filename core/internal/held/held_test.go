@@ -711,6 +711,11 @@ func TestARefusalJoinsTheReturnedMessage(t *testing.T) {
 	}{
 		"after another refusal":   {niwarun.Answer{Outcome: niwarun.Refused, Reason: "unknown-target", Detail: "gone"}, "launch-config", "why"},
 		"after an unreadable one": {niwarun.Answer{Outcome: niwarun.Unreadable}, ReasonUnreadable, ""},
+		"after copy-left":         {niwarun.Answer{Outcome: niwarun.Refused, Reason: "copy-left", Detail: "copy"}, "copy-left", "copy"},
+		"after copy-started":      {niwarun.Answer{Outcome: niwarun.Refused, Reason: "copy-started", Detail: "copy"}, "copy-started", "copy"},
+		"after copy-kept":         {niwarun.Answer{Outcome: niwarun.Refused, Reason: "copy-kept", Detail: "copy"}, "copy-kept", "copy"},
+		"after wake-unconfirmed":  {niwarun.Answer{Outcome: niwarun.Refused, Reason: "wake-unconfirmed", Detail: "woke"}, "wake-unconfirmed", "woke"},
+		"after woke-with-drift":   {niwarun.Answer{Outcome: niwarun.Refused, Reason: "woke-with-drift", Detail: "woke"}, "woke-with-drift", "woke"},
 	} {
 		d, _ := openDir(t)
 		s := newStore(t, d, &clock{})
@@ -1216,7 +1221,8 @@ func TestDelivererRunsEachAttemptUnderBegin(t *testing.T) {
 }
 
 // A delivery niwa took, or one whose answer can't be read, is told to Sent,
-// so the next lookup of a task lists sessions again; a refused one isn't.
+// so the next lookup of a task lists sessions again; a refused one isn't,
+// unless niwa may have handed the message over first.
 func TestDelivererTellsOfADeliveryNiwaDidntRefuse(t *testing.T) {
 	for _, c := range []struct {
 		answer niwarun.Answer
@@ -1225,6 +1231,12 @@ func TestDelivererTellsOfADeliveryNiwaDidntRefuse(t *testing.T) {
 		{niwarun.Answer{Outcome: niwarun.Delivered}, 1},
 		{niwarun.Answer{Outcome: niwarun.Unreadable}, 1},
 		{niwarun.Answer{Outcome: niwarun.Refused, Reason: "unknown-target"}, 0},
+		{niwarun.Answer{Outcome: niwarun.Refused, Reason: "stop-failed"}, 0},
+		{niwarun.Answer{Outcome: niwarun.Refused, Reason: "copy-left"}, 1},
+		{niwarun.Answer{Outcome: niwarun.Refused, Reason: "copy-started"}, 1},
+		{niwarun.Answer{Outcome: niwarun.Refused, Reason: "copy-kept"}, 1},
+		{niwarun.Answer{Outcome: niwarun.Refused, Reason: "wake-unconfirmed"}, 1},
+		{niwarun.Answer{Outcome: niwarun.Refused, Reason: "woke-with-drift"}, 1},
 	} {
 		d, _ := openDir(t)
 		ck := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
@@ -1242,7 +1254,7 @@ func TestDelivererTellsOfADeliveryNiwaDidntRefuse(t *testing.T) {
 		dl.tick(context.Background())
 		dl.wg.Wait()
 		if told != c.want {
-			t.Errorf("%v: told %d times, want %d", c.answer.Outcome, told, c.want)
+			t.Errorf("%v %s: told %d times, want %d", c.answer.Outcome, c.answer.Reason, told, c.want)
 		}
 	}
 }

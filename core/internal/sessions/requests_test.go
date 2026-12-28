@@ -29,7 +29,7 @@ type asked struct {
 // ask has the process raise a permission request, as child does: a reply that
 // comes once the process has exited is dropped.
 func (p *fakeProcess) ask(input string, slow chan struct{}) asked {
-	return p.raise(child.Request{ID: "theirs", Tool: "Bash", Input: json.RawMessage(input)}, slow)
+	return p.raise(child.Request{ID: "theirs", Turn: p.turn, Tool: "Bash", Input: json.RawMessage(input)}, slow)
 }
 
 func (p *fakeProcess) raise(req child.Request, slow chan struct{}) asked {
@@ -73,11 +73,17 @@ func (p *fakeProcess) order() []string {
 	return slices.Clone(p.did)
 }
 
+// says is the word of a window about a session, and later words are newer.
+func (w *world) says(task, workspace string, open bool) {
+	w.word++
+	w.requests.Viewed(permreq.View{Workspace: workspace, Task: task, Window: "w", Word: w.word, Open: open})
+}
+
 // request has the latest process ask, and waits for the card.
 func (w *world) request(s Session, input string) (asked, string) {
 	w.t.Helper()
 	task := string(s.DispatchID)
-	w.requests.Viewed("w", task, true)
+	w.says(task, "/work", true)
 	a := w.procs.latest().ask(input, nil)
 	var c *pagedata.Card
 	eventually(w.t, "the card", func() bool { c = w.requests.Card(task); return c != nil })
@@ -185,7 +191,7 @@ func TestAnActRefusesAnOpenQuestion(t *testing.T) {
 			m := w.open()
 			s := w.start()
 			task := string(s.DispatchID)
-			w.requests.Viewed("w", task, true)
+			w.says(task, "/work", true)
 			q := w.procs.latest().raise(child.Request{ID: "theirs", Tool: "AskUserQuestion", Question: true,
 				Input: json.RawMessage(`{"questions":[{"question":"hunter2?","header":"h","options":[{"label":"yes"},{"label":"no"}]}]}`)}, nil)
 			eventually(t, "the question", func() bool { return w.requests.Question(task) != nil })
@@ -218,7 +224,7 @@ func TestRequestsAfterAnAct(t *testing.T) {
 	}
 	a.get(t)
 	b, id := w.request(s, ls)
-	if got := w.requests.ApplyAnswer(string(s.DispatchID), id, true, ""); got != "" {
+	if got := w.requests.ApplyAnswer(t.Context(), string(s.DispatchID), id, true, ""); got != "" {
 		t.Errorf("the click gave %q", got)
 	}
 	if got := b.get(t); !got.Allow || !got.ByPerson {
@@ -264,7 +270,7 @@ func TestAnAnswerDuringAStop(t *testing.T) {
 		wg.Go(func() {
 			// A stop logs the act, which syncs the disk, before it refuses.
 			time.Sleep(time.Duration(i) * 250 * time.Microsecond)
-			click = w.requests.ApplyAnswer(task, id, true, "")
+			click = w.requests.ApplyAnswer(t.Context(), task, id, true, "")
 		})
 		wg.Go(func() { err = m.Stop(context.Background(), s.ID) })
 		wg.Wait()
@@ -305,14 +311,14 @@ func TestAnAnswerBeforeOrAfterAStop(t *testing.T) {
 			s := w.start()
 			p := w.procs.latest()
 			task := string(s.DispatchID)
-			w.requests.Viewed("w", task, true)
+			w.says(task, "/work", true)
 			slow := make(chan struct{}) // the reply is held up, so the second comes while the first ends it
 			a := p.ask(ls, slow)
 			eventually(t, "the card", func() bool { return w.requests.Card(task) != nil })
 			id := w.requests.Card(task).ID
 
 			click, stop := make(chan string, 1), make(chan error, 1)
-			answer := func() { click <- w.requests.ApplyAnswer(task, id, true, "") }
+			answer := func() { click <- w.requests.ApplyAnswer(t.Context(), task, id, true, "") }
 			halt := func() { stop <- m.Stop(context.Background(), s.ID) }
 			want, gave := "allowed", ""
 			if first == "stop" {
@@ -358,7 +364,7 @@ func TestAQuitDoesntWaitForASlowReply(t *testing.T) {
 	m := w.open()
 	s := w.start()
 	p := w.procs.latest()
-	w.requests.Viewed("w", string(s.DispatchID), true)
+	w.says(string(s.DispatchID), "/work", true)
 	p.ask(ls, p.quit)
 	eventually(t, "the card", func() bool { return w.requests.Card(string(s.DispatchID)) != nil })
 	quit := make(chan error, 1)

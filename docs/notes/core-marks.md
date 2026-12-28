@@ -41,7 +41,8 @@ reason `session-gone` in every mode, hold included, without running niwa;
 the held loop hands a waiting message for it back as `returned` with that
 reason, also without niwa; its held message is listed under
 `held_elsewhere`, not on its entry (with two, one is under `held_beside`); and its conversation shows the
-`cannot-message` paragraph where the message box would be. A record whose `status` is `waiting`
+`cannot-message` paragraph where the message box would be, or, when the box
+holds typed words, that sentence with the words still there to copy. A record whose `status` is `waiting`
 gives `waiting`, and the entry's `wait` names its kind from `waitingFor`:
 `permission prompt` is `permission`, `input needed` is `question`, and any
 other string, an object or none is `dialog` (a number or a list is
@@ -55,8 +56,9 @@ keeping the first 16 distinct ones that match koto's identity grammar
 (`pagedata.NeedIdentityPattern`: the raiser's session id, a slash and a
 12-digit decision id). A line too long to read after that assistant line may be
 the question itself, and nothing says whether it was, so the read gives an
-error whatever the line held and the entry carries no `dialog_needs`: the wait keeps its own row and notice. Only the task list reads them
-(`marks.Marker.ReadWithTags`); the held loop, a send's mark and the
+error whatever the line held and the entry carries no `dialog_needs`: the wait
+keeps its own row and notice. Only the task list (`marks.Marker.ReadWithTags`)
+and the watch loop read them; the held loop, a send's mark and the
 conversation's notice use `Read`, which reads no record for them. A task whose
 permission request bunki holds is `waiting` with kind `permission` and
 `card: true` whatever its record says.
@@ -79,9 +81,39 @@ caller, so the caller does: it calls once with the status records alone, reads
 the idle sessions' job states and transcripts, and calls again with those in and
 the same `At`.
 
-The request table goes by when each look started. The table of idle processes
-doesn't: it follows whichever look reached it last, so an older one can put an
-old idle time back (bunki#329).
+Both tables go by when each look started. A look older than the newest one that
+reached the table of idle processes changes nothing there, so it can't put an old
+idle time back (bunki#329); the marks it gives are still its own. The two calls
+for one look pass the same `At`, so the second is no newer than the first.
+
+## Marks in the watch loop
+
+`core/internal/watch` marks the listed sessions once a second, with a page open
+or not, and puts the marks in the store (`status.go`). It reads the status
+records itself, each only when it changed, and marks from those with
+`MarkRecords`. The page still reads the routes, which read the files at each
+request, so the list's marks are no older than before.
+
+- **Whose marks they are.** Marks, and what bunki itself knows of a session (its
+  request, question, notice, held messages, and niwa's word that it can't be
+  messaged), are kept in the loop, and each entry is written from them. A session
+  niwa listed after the look began, or with another harness session, reads
+  `unknown` until the next look.
+- **A record that can't be read** stands as it was for one look, since the
+  harness may be writing it, and is `unknown` from the second. The same goes for a
+  job state file.
+- **The harness's folder.** While it can't be read, or a look at it hasn't come
+  back for 10 seconds, every workspace is marked out of date and the entries stay.
+  A home folder that can't be worked out counts as that, and never as a folder with
+  no records, which would turn every session Not running.
+- **A slow record** holds up no lookup, message or commit: files are read and
+  sessions marked with the loop's lock released. While a look is out, what bunki
+  itself knows still changes, beside the marks of the last look that came back.
+- **An older mark** can stand in the store for up to a second when a route's read
+  is newer than the look the loop marks from.
+
+Which of its readings reach the request table is under
+[How a request ends](core-permission-requests.md#how-a-request-ends).
 
 ## The hand-off notice, and sending to a waiting session
 
@@ -157,3 +189,11 @@ session manager, [below](core-own-sessions.md#the-session-manager)). The page th
 mark (Instance gone, say), in the list and the conversation header, since
 the harness process may still read idle and the mark alone would say Your
 turn.
+
+## Sessions bunki runs itself
+
+`Marker.SetHeld` is given `Server.WaitsOnPerson`, which goes by whose the session is.
+For one of niwa's it's the permission request bunki holds. For one of bunki's own it's
+an open question too, since nothing else says that such a session waits: it has no
+terminal, and its hand-off notice is never shown. Both read as `waiting` with kind
+`permission` and `card` set.

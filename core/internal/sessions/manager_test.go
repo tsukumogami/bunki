@@ -51,6 +51,7 @@ type fakeProcess struct {
 	answer child.Answerer
 	events chan Event
 	quit   chan struct{} // closed once it has exited
+	turn   int           // of the requests ask raises; 1 unless a test sets it
 
 	mu     sync.Mutex
 	exited bool
@@ -59,6 +60,13 @@ type fakeProcess struct {
 	sent   []string
 	ended  []string // End or EndNow, call by call
 	did    []string // the interrupts, the endings and the replies, in order
+	// interrupt, when set, is what an interrupt does and answers. It's called
+	// without mu.
+	interrupt func() error
+	stopped   []int    // the turns the interrupts named
+	running   int      // the turn in flight; 1 until a test sets another
+	unsent    []string // what its exit says it never got
+	unsure    string   // what its exit says it may not have got
 }
 
 func (f *fakeProcesses) Start(_ context.Context, l hostlib.Launch, id hostlib.SessionID, answer child.Answerer) (Process, error) {
@@ -69,7 +77,7 @@ func (f *fakeProcesses) Start(_ context.Context, l hostlib.Launch, id hostlib.Se
 	}
 	f.pid++
 	f.launches = append(f.launches, l)
-	f.last = &fakeProcess{f: f, pid: f.pid, id: id, answer: answer, events: make(chan Event, 16), quit: make(chan struct{})}
+	f.last = &fakeProcess{f: f, pid: f.pid, id: id, answer: answer, events: make(chan Event, 16), turn: 1, running: 1, quit: make(chan struct{})}
 	f.lib.SetLive(id, &hostlib.LiveProcess{PID: f.pid, Started: began})
 	return f.last, nil
 }
@@ -110,7 +118,7 @@ func (p *fakeProcess) exit(why string) {
 	p.f.gone[p.pid] = true
 	p.f.mu.Unlock()
 	p.f.lib.SetLive(p.id, nil)
-	p.events <- Event{Kind: Exited, Why: why}
+	p.events <- Event{Kind: Exited, Why: why, Unsent: p.unsent, Unsure: p.unsure}
 	close(p.events)
 }
 
@@ -146,11 +154,27 @@ func (p *fakeProcess) EndNow(ctx context.Context) error {
 }
 
 func (p *fakeProcess) Events() <-chan Event { return p.events }
-func (p *fakeProcess) Interrupt() error {
+func (p *fakeProcess) Interrupt(turn int) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.did = append(p.did, "Interrupt")
+	p.stopped = append(p.stopped, turn)
+	if do := p.interrupt; do != nil {
+		p.mu.Unlock()
+		defer p.mu.Lock()
+		return do()
+	}
 	return nil
+}
+func (p *fakeProcess) Turn() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.running
+}
+func (p *fakeProcess) setRunning(turn int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.running = turn
 }
 func (p *fakeProcess) Live() hostlib.LiveProcess {
 	return hostlib.LiveProcess{PID: p.pid, Started: began}
@@ -196,10 +220,32 @@ type world struct {
 	every time.Duration
 	after func(string)
 	late  func() <-chan time.Time
+	own   ownLog // bunki-core's own log
 
 	dir      *appdata.Dir
 	requests *permreq.Hosted
+	word     int64 // of the page's last presence word
 	m        *manager
+}
+
+// ownLog is bunki-core's own log. Requests that end write to it at any time.
+type ownLog struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (l *ownLog) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.Write(b)
+}
+
+func (l *ownLog) Len() int { return len(l.String()) }
+
+func (l *ownLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.String()
 }
 
 func newWorld(t *testing.T) *world {
@@ -224,7 +270,7 @@ func (w *world) open() *manager {
 	}
 	w.requests = permreq.NewHosted(nil)
 	m, err := open(w.t.Context(), Config{
-		Dir: dir, Library: w.lib, Processes: w.procs, Requests: w.requests,
+		Dir: dir, Library: w.lib, Processes: w.procs, Requests: w.requests, Log: &w.own,
 		CheckTools: func(context.Context) error { return w.tools },
 		Env:        w.env, Credential: credential,
 		NiwaPath: "/usr/bin/niwa", Shell: "/bin/zsh",
@@ -733,12 +779,12 @@ func TestHoldsThatArentListed(t *testing.T) {
 	m = w.restart()
 	wantState(t, only(t, m), Removed, "")
 
-	// A log that can't be read can't say what's running, or where.
+	// A log whose only line is lost can't say what's running, or where.
 	if err := os.WriteFile(filepath.Join(w.path, logPath(s.ID)), make([]byte, maxLine+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	m = w.restart()
-	wantState(t, only(t, m), Stopped, WhyUnreadable)
+	wantState(t, only(t, m), Stopped, WhyDamaged)
 	wantRefusal(t, m.Resume(t.Context(), s.ID), ReasonLogUnreadable)
 }
 
@@ -1148,14 +1194,14 @@ func TestNiwaAndTheLogNameDifferentProcesses(t *testing.T) {
 	}
 }
 
-// A log that stops at starting, or can't be read, names no process. niwa may,
+// A log that stops at starting, or has lost its lines, names no process. niwa may,
 // and an act tries again to end that one, without another restart.
 func TestAnActEndsAProcessOnlyNiwaNamed(t *testing.T) {
 	for name, spoil := range map[string]func(*world, hostlib.SessionID) error{
 		"starting": func(w *world, id hostlib.SessionID) error {
 			return w.dir.AppendLine(logPath(id), []byte(`{"event":"starting"}`))
 		},
-		"unreadable": func(w *world, id hostlib.SessionID) error {
+		"damaged": func(w *world, id hostlib.SessionID) error {
 			return os.WriteFile(filepath.Join(w.path, logPath(id)), make([]byte, maxLine+1), 0o600)
 		},
 	} {
@@ -1385,14 +1431,20 @@ func TestALostLogWithALiveProcess(t *testing.T) {
 }
 
 func TestAnUnreadableLog(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
 	w := newWorld(t)
 	w.open()
 	s := w.start()
 	path := filepath.Join(w.path, logPath(s.ID))
-	if err := os.WriteFile(path, make([]byte, maxLine+1), 0o600); err != nil {
+	if err := os.Chmod(path, 0); err != nil {
 		t.Fatal(err)
 	}
 	m := w.restart()
+	if err := os.Chmod(path, 0o600); err != nil { // so that it takes lines again
+		t.Fatal(err)
+	}
 	wantState(t, only(t, m), Stopped, WhyUnreadable)
 	if len(w.procs.orphans) != 1 {
 		t.Error("the process wasn't ended")
@@ -1423,13 +1475,17 @@ func TestOpenFailsWhenTheHoldsCantBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dir.Close()
-	c := Config{Dir: dir, Library: w.lib, Processes: w.procs, Credential: credential}
+	c := Config{Dir: dir, Library: w.lib, Processes: w.procs, Requests: permreq.NewHosted(nil), Log: &w.own, Credential: credential}
 	if _, err := Open(t.Context(), c); err == nil {
 		t.Error("it opened without the holds")
 	}
-	c.Credential = ""
-	if _, err := Open(t.Context(), c); err == nil {
-		t.Error("it opened without a credential to look for")
+	c.Log = nil
+	if _, err := Open(t.Context(), c); err == nil || !strings.Contains(err.Error(), "own log") {
+		t.Errorf("err = %v, want it to ask for bunki-core's own log", err)
+	}
+	c.Log, c.Credential = &w.own, ""
+	if _, err := Open(t.Context(), c); err == nil || !strings.Contains(err.Error(), "credential") {
+		t.Errorf("err = %v, want it to ask for the credential to look for", err)
 	}
 }
 
@@ -1571,7 +1627,7 @@ func TestALateEventOfAnOldProcess(t *testing.T) {
 	late := &fakeProcess{f: w.procs, pid: old.pid, id: id, events: make(chan Event, 1)}
 	late.events <- Event{Kind: TurnEnded}
 	close(late.events)
-	m.follow(m.sessions[id], late)
+	m.follow(m.sessions[id], late, make(chan struct{}))
 	if got := only(t, m); got.State != Running || !got.Working {
 		t.Errorf("session = %+v", got)
 	}

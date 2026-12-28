@@ -413,18 +413,20 @@ count and the tool names in first-use order) and the pending text. A tool event
 turns pending text into a message item, since text followed by more calls was
 said mid-turn, and joins the burst. A text event closes any open burst into a
 burst item, turns any earlier pending text into a message item, and becomes the
-pending text. A prompt, or the end of the record, closes the turn: an
+pending text. A prompt, an unknown command, or the end of the record, closes the turn: an
 open burst becomes an item, then the pending text becomes the closing message, or
-the turn gets a "no closing message yet" item. Events before the first prompt form
-a turn with no prompt. Prompts and closing messages carry the time of the line
+the turn gets a "no closing message yet" item. Events before the first prompt, or after
+an unknown command, form a turn with no prompt, which gets that item only if
+something happened in it. Prompts and closing messages carry the time of the line
 they came from, and so do messages. Every item has a stable id: a prompt's,
 message's or closing message's line
 `uuid`, a burst's first tool line `uuid`, and for a "no closing message yet" item
-the id of its turn's prompt (or `start` for the turn before the first prompt)
-with `:no-closing` appended. A line with no `uuid` is named `line@<offset>`, its
-byte offset, which every window reads the same. The items from a cut to the
+the id of the prompt or unknown command line its turn started at (or `start` for
+the turn before the first of either) with `:no-closing` appended. A line with no
+`uuid` is named `line@<offset>`, its byte offset, which every window reads the
+same. The items from a cut to the
 end are the whole record's items from that line on, but for one: a window that
-opens at a text cut opens in the middle of a turn whose prompt it doesn't hold,
+opens at a text cut opens in the middle of a turn whose first line it doesn't hold,
 so if that turn ends with no closing text its "no closing message yet" item is
 named by the cut line's id instead.
 
@@ -549,7 +551,9 @@ CI keeps the `skeleton` job as it is and adds two jobs on every pull request:
 `ui` (install from the lockfile, type-check, lint, unit tests, build) and `core`
 (format check, lint including the read-only rules, unit and fixture tests, the
 schema check, the response-time benchmark, and a build embedding the `ui` job's
-output). Dependabot gains the core's package ecosystem and npm.
+output). Dependabot gains the core's package ecosystem and npm. These are the
+jobs as first decided: a `page` job builds the page now, and `core` embeds that
+job's output. [The CI notes](../../notes/ci.md) describe today's jobs.
 
 Embedding keeps the one-binary-per-platform property the desktop shell wants and
 keeps the core from opening files the requirements don't name. A page of two
@@ -888,7 +892,8 @@ embedded in the core binary.
 Deliverables:
 - `ui/` (React, TypeScript, esbuild, node:test), types generated from `schema/`
 - `TaskList`, `Conversation`, `ContextPanel` and the named empty slots
-- CI job `ui`; the `core` job builds with the `ui` job's output embedded
+- CI job `ui`; the `core` job builds with the `ui` job's output embedded (the
+  `page` job's today, as [the CI notes](../../notes/ci.md) describe)
 - Dependabot entries for `gomod` and `npm`; README section on starting the core
 
 ### Phase 5: Release

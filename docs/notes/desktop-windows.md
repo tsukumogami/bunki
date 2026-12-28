@@ -6,7 +6,8 @@ Read this before changing the app's windows, navigation, preload bridge, notific
 
 A window with no workspace, or one niwa's ready or empty answer no longer
 lists, shows the chooser (`ui/src/Chooser.tsx`), saying so in the second case;
-a failed read leaves the window on its workspace. A window lists only its
+a failed read leaves the window on its workspace, and so does a workspace niwa
+only can't read right now ([ui-views.md](ui-views.md#a-workspace-niwa-cant-read)). A window lists only its
 workspace's sessions, names it in the top bar, and presets the new-session
 form to it; a session started in another workspace opens or brings forward
 that workspace's window, and the start goes with it: the starting window goes
@@ -16,17 +17,88 @@ workspace's root, the session and the time), and the window on that workspace
 takes it when its page loads or on the storage event, removes it, and opens
 the session with the Started notice, as a start from its own form does. A
 stored start older than a minute (`STARTED_FOR_MS`), for another workspace or
-malformed opens nothing. A window opened without the start code waits for
-another window's credential in `localStorage`, which the windows share, checking every
-500 milliseconds (`CREDENTIAL_WAIT_MS` in `ui/src/Start.tsx`), and a refused
-credential is cleared only while it is still the stored one. Main keeps
+malformed opens nothing. A window with no working credential waits for another
+window's in `localStorage`, which the windows share, checking every
+500 milliseconds (`CREDENTIAL_WAIT_MS` in `ui/src/Start.tsx`), and skips
+every one it was refused with. A refused credential stays in the storage: taking
+it out needs a look and a removal, and another window's new one can land between
+the two and go with it (bunki#404). It opens nothing, since bunki-core makes a
+new one at each start and keeps it in memory only. A refusal of it that arrives
+once the page holds a newer one changes nothing: `refused` in
+`ui/src/Start.tsx` counts only for the credential it was made for. Main keeps
 `windows.json` in the app's own folder, owner-only and written through a
-temporary file: `{version: 1, default, open}`, the workspace the person last
-picked and the windows open (at most 20). Only a pick in a chooser sets
-`default`; a window counts as open for 1.5 seconds after it closes
-(`CLOSE_GRACE_MS`), so closing the last window and quitting keeps it, and a
-quit keeps every window. The next start reopens each open window, or one on
-`default`, or one chooser. The windows have no system title bar
+temporary file: `{version: 1, default, open, places}`, the workspace the person
+last picked, the windows open (at most 20) and where they were. Only a pick in
+a chooser sets `default`; a window counts as open for 1.5 seconds after it
+closes (`CLOSE_GRACE_MS`), so closing the last window and quitting keeps it,
+and a quit keeps every window. The next start reopens each open window, or one
+on `default`, or one chooser.
+
+`places` holds `{root, x, y, width, height, maximized}` for the 20 workspaces
+used last (`MAX_PLACES`), open or not, the last used at the end. `open` holds
+the first 20, so with more windows than that some reopen without a place. The
+box is the unmaximized one, in whole numbers. `parseRecord` drops a place that doesn't
+read, takes the last of two with one root, and reads a `places` that isn't a
+list as empty; none of these costs the open windows. The record stays at
+version 1, so an earlier bunki still opens the same windows, though it writes
+the file without the places.
+
+`watchPlace` takes a window's place half a second after its last move or resize
+(`PLACE_SETTLE_MS`) and on its `close` event, since a closed window's bounds
+can't be read. A quit closes every window before `will-quit`, so the places are
+on disk before the wait for niwa starts. When a window showing a workspace
+loads another it stays where it is, and that place is kept for both. So a
+window saved under a symbolic link to its workspace, which bunki-core sends on
+to the folder's address, opens at the link's place and has it kept for the
+folder. With no window open under the link, its place isn't found when the
+workspace is picked in a chooser. `default` stays the link until the next pick,
+since a load isn't one, so a start with no window to bring back opens on the
+link, at the link's older place, and that becomes the folder's. A
+minimized or full-screen window doesn't say whether it's maximized underneath,
+so the kept value stands. On macOS `getNormalBounds` gives the box a window
+opened with once the person has zoomed it or made it full screen, so `NormalBox`
+remembers the box from while the window is neither. macOS animates both changes,
+and the window says it's normal meanwhile, so a box read in the 1.5 seconds
+before a window turns out changed (`ZOOM_CHANGE_MS`) is dropped for the one
+before it. So a resize followed by a zoom within about two seconds is lost, and
+the size before it kept. A quit during the change itself, or a turn to another
+workspace then, keeps the box the window was at. On the way back nothing is
+read until the window is still and, from full screen, `leave-full-screen` has
+come. Only a window whose address names a workspace is remembered, which
+includes one showing the chooser because niwa no longer lists that workspace. A
+plain chooser, the tool-check page and the stopped-core page aren't: when
+bunki-core stops, the places are taken once more before that page loads, and
+none after.
+
+A chooser whose picked workspace has a kept place goes there, also when the
+window's address still names a workspace niwa no longer lists, fitted as at a
+start (`shows` says so, `moveTo` does it), so New window brings a closed window
+back; with none kept, the chooser's place becomes the workspace's. It goes 700
+milliseconds after the pick (`PICK_SETTLE_MS`, the figure the permission card
+uses), and until then main keeps mouse presses from the page (`afterPick`,
+through `before-mouse-event`). Moved at once, a double click's second click
+would land on whatever came under the pointer: a row, the title bar, which the
+page can't guard, or another window. A full-screen chooser goes once it leaves
+full screen. Its own place isn't kept while it waits. Keys aren't kept from the
+page: they go to what has the focus, wherever the window is.
+
+One workspace can show in two windows, since a pick in a chooser doesn't look
+for another window, unlike `window.open` on a workspace. The chooser then stays
+where it is, and only the window that came to the workspace first has its place
+kept, until it has been closed for `CLOSE_GRACE_MS`. A quit, which closes both,
+therefore keeps the first one's.
+
+`fitPlace` cuts a place to the free area of the display that holds most of it
+and moves it wholly onto that display, or centres it on the main display when
+none holds any of it. The place it's left at then replaces the one it had, so
+plugging a display back in doesn't bring a window back to it. No window is
+under 480 by 320. Wayland neither tells an app where its window is nor lets it
+choose (`systemGivesPlaces`), so there only the size comes back, cut to the
+largest display, and the position kept in an X11 session stays as it was. All of
+this is in `desktop/src/shared/windows.ts` and tested without Electron;
+`desktop/test/installed.test.mjs` checks the real windows under X.
+
+The windows have no system title bar
 (`titleBarStyle: 'hidden'` with the window controls overlay, 44 pixels in the
 top bar's colours, `desktop/src/shared/titlebar.ts`; macOS keeps its traffic
 lights, inset): the top bar is `-webkit-app-region: drag`, its buttons
@@ -115,16 +187,49 @@ second for it (`KillWait` in `core/internal/niwarun/niwarun.go`), so no niwa
 run outlives it; a send cut off that way is kept as a returned held message,
 shown after the next start. A make or a retry in flight gets longer: niwa has
 11 seconds to clean up (`MakeGrace`), and bunki-core stops within 12
-(`MakeShutdownLimit`), sooner when niwa does. bunki-core then prints
-`CleaningLine` on its standard output as the stop begins. Only that line makes
-the app wait longer, up to 12.5 seconds from it (`CLEANING_LINE` and
+(`MakeShutdownLimit`), sooner when niwa does. "Sooner" means niwa and every
+process it started that holds its output: bunki-core reads that output to its
+end and, once it has told niwa to stop, doesn't look for niwa's own exit. So a
+process that ignores SIGTERM
+and keeps the output open makes the quit take the whole 11 seconds, even when
+niwa itself was done at once (measured with a stand-in: 11 seconds, where niwa
+was done in 5 milliseconds), and is then killed with niwa's process group,
+unless it left that group for a session of its own.
+That cost is accepted: what still holds the output may still be cleaning up,
+and ending the wait at niwa's own exit would cut it short. When niwa had
+already ended by itself before the quit, such a process costs at most about 2.5
+seconds. bunki-core prints `CleaningLine` on its standard output as the stop
+begins, on every path where it waits for a make: told to stop, or its own
+server failed, which stops it the same way but exits 1
+(`TestFailedServerSaysNiwaIsCleaningUp`). A make or a retry asked for after the
+stop began is refused with "bunki is stopping." (`makes.ErrStopping`). Only the
+line makes the app wait longer, up to 12.5 seconds from it, or from the quit
+when a failed server's line came first (`CLEANING_LINE` and
 `MAKE_STOP_TIMEOUT_MS` in `core.ts`), and after half a second the app opens the
-stopped-core page saying what it waits for; closing that window ends nothing.
-Without the line the 3.5 seconds stand. An app that dies during a make leaves
-bunki-core holding its data folder for that long, and a bunki opened meanwhile
-says another bunki-core is using it. Tests on both sides
+stopped-core page saying what it waits for; closing that window ends nothing,
+and opening bunki again while the app waits opens it again, without lengthening
+the wait. On macOS that arrives as Electron's `activate`, elsewhere as
+`second-instance`; `onOpenedAgain` in `windows.ts` handles both. A second quit
+(not a second signal, above) while bunki-core stops, before the line or after
+it, waits for the same stop and can't end the app early (`holdQuits` in
+`desktop/src/main/quit.ts`). It lengthens nothing, since the limits don't start
+again, so a bunki-core that never answers is still killed at them. That holds
+for an ordinary stop too: a second quit no longer ends the app before
+bunki-core has stopped. Without the line the 3.5 seconds stand. An app that
+dies during a make leaves bunki-core holding its data folder for that long.
+Before it prints the line,
+bunki-core also locks the folder's `cleaning` file (`Dir.Cleaning` in
+`core/internal/appdata`), and holds that until it exits. A bunki-core refused at
+`lock` looks at that lock: when it's held it ends with `ErrCleaning`, which the
+app knows by its text (`FINISHING_ERROR` in `core.ts`) and shows as "bunki is
+still cleaning up". When it isn't, `lock` is tried once more, since the earlier
+one may just have gone, and only then is the folder said to be in use. The lock
+is the record, not the file, so a killed bunki-core leaves nothing that could
+mislead a later start. A second start in the moment between the stop signal and
+that lock, or beside one still stopping an ordinary start or send (up to 3 seconds), still reads that the
+folder is in use. Tests on both sides
 hold the line and the limits together (`TestMakeStopLimits` and
-`desktop/test/core.test.mjs`). The steps and needs reads in flight are cancelled and
+`desktop/test/core.test.mjs`). The koto reads in flight are cancelled and
 waited for in the same shutdown: the cancel kills each koto's process group
 and `kotorun` stops waiting for it soon after, well inside `ShutdownLimit`,
 so no koto run outlives bunki-core either. The server's drain closes at

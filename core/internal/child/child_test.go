@@ -90,6 +90,14 @@ func begin(t *testing.T, l Launch, answer Answerer) *process {
 	return c.(*process)
 }
 
+// letEnd lets the scripted program of l end on a message it was sent.
+func letEnd(t *testing.T, l Launch) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(l.Folder, "may-end"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // wait returns the next event of a kind, and fails on none in time.
 func wait(t *testing.T, c Child, kind Kind) Event {
 	t.Helper()
@@ -250,19 +258,29 @@ func TestSendWaitsBehindATurn(t *testing.T) {
 func TestInterrupt(t *testing.T) {
 	t.Parallel()
 	c := begin(t, testLaunch(t), nil)
-	if err := c.Interrupt(); !errors.Is(err, ErrNoTurn) {
+	if err := c.Interrupt(1); !errors.Is(err, ErrNoTurn) {
 		t.Errorf("with no turn, Interrupt answers %v", err)
 	}
 	send(t, c, "long", "behind it")
-	wait(t, c, TurnStarted)
-	if err := c.Interrupt(); err != nil {
+	if ev := wait(t, c, TurnStarted); ev.Turn != 1 || c.Turn() != 1 {
+		t.Errorf("the first turn started as %+v, and %d is in flight", ev, c.Turn())
+	}
+	for _, turn := range []int{0, 2} {
+		if err := c.Interrupt(turn); !errors.Is(err, ErrNoTurn) {
+			t.Errorf("Interrupt(%d) in turn 1 answers %v", turn, err)
+		}
+	}
+	if err := c.Interrupt(1); err != nil {
 		t.Fatal(err)
 	}
-	if ev := wait(t, c, TurnEnded); ev.Outcome != Interrupted || ev.Reason != "" {
+	if ev := wait(t, c, TurnEnded); ev.Outcome != Interrupted || ev.Reason != "" || ev.Turn != 1 {
 		t.Errorf("the interrupted turn ended as %+v", ev)
 	}
-	if ev := wait(t, c, TurnEnded); ev.Outcome != Finished {
+	if ev := wait(t, c, TurnEnded); ev.Outcome != Finished || ev.Turn != 2 {
 		t.Errorf("the message behind it ended as %+v", ev)
+	}
+	if turn := c.Turn(); turn != 0 {
+		t.Errorf("turn %d is in flight after the last", turn)
 	}
 	send(t, c, "after")
 	if ev := wait(t, c, TurnEnded); ev.Outcome != Finished {
@@ -274,7 +292,7 @@ func TestInterruptRefused(t *testing.T) {
 	t.Parallel()
 	c := begin(t, testLaunch(t, "--fake-refuse-interrupt"), nil)
 	send(t, c, "long")
-	if err := c.Interrupt(); err == nil || !strings.Contains(err.Error(), "not now") {
+	if err := c.Interrupt(1); err == nil || !strings.Contains(err.Error(), "not now") {
 		t.Errorf("a refused interrupt answers %v", err)
 	}
 	// The turn then fails by itself.
@@ -331,7 +349,7 @@ func TestEndLadder(t *testing.T) {
 			if err := c.Send("late"); !errors.Is(err, ErrEnded) {
 				t.Errorf("Send after the end answers %v", err)
 			}
-			if err := c.Interrupt(); !errors.Is(err, ErrEnded) {
+			if err := c.Interrupt(1); !errors.Is(err, ErrEnded) {
 				t.Errorf("Interrupt after the end answers %v", err)
 			}
 			if err := c.End(context.Background()); err != nil {
@@ -367,15 +385,21 @@ func TestExitByItself(t *testing.T) {
 	} {
 		t.Run(tc.message, func(t *testing.T) {
 			t.Parallel()
-			c := begin(t, testLaunch(t), nil)
+			l := testLaunch(t)
+			c := begin(t, l, nil)
 			send(t, c, tc.message, "never sent")
+			letEnd(t, l)
 			ev := wait(t, c, Exited)
 			if ev.Reason != tc.reason || ev.Status != tc.status || ev.Ended {
 				t.Errorf("exited as %+v", ev)
 			}
 			// After an error result the next message may already have gone.
-			if tc.message != "fail and exit" && (ev.Message != tc.message || !slices.Equal(ev.Unsent, []string{"never sent"})) {
-				t.Errorf("exited while answering %q, with %q unsent", ev.Message, ev.Unsent)
+			if tc.message == "fail and exit" {
+				if back := append(slices.Clone(ev.Unsent), ev.Unsure); !slices.Contains(back, "never sent") {
+					t.Errorf("the message behind it was lost: %+v", ev)
+				}
+			} else if ev.Unsure != tc.message || ev.Message != tc.message || !slices.Equal(ev.Unsent, []string{"never sent"}) { // it exits without a word
+				t.Errorf("exited while answering %q, unsure of %q, with %q unsent", ev.Message, ev.Unsure, ev.Unsent)
 			}
 			gone(t, c)
 		})
@@ -415,8 +439,10 @@ func TestGroupLeft(t *testing.T) {
 
 func TestExitReasonForgetsAnOldFailure(t *testing.T) {
 	t.Parallel()
-	c := begin(t, testLaunch(t), nil)
+	l := testLaunch(t)
+	c := begin(t, l, nil)
 	send(t, c, "fail", "fine", "exit")
+	letEnd(t, l)
 	if ev := wait(t, c, TurnEnded); ev.Outcome != Failed || ev.Reason != "the model is overloaded" {
 		t.Errorf("the failed turn ended as %+v", ev)
 	}
@@ -447,12 +473,14 @@ func TestExitReasonAfterAFailedTurn(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			c := begin(t, testLaunch(t), nil)
+			l := testLaunch(t)
+			c := begin(t, l, nil)
 			send(t, c, "fail")
 			if ev := wait(t, c, TurnEnded); ev.Outcome != Failed {
 				t.Fatalf("the turn ended as %+v", ev)
 			}
 			tc.then(t, c)
+			letEnd(t, l)
 			if ev := wait(t, c, Exited); ev.Reason != tc.reason {
 				t.Errorf("exited for %q, want %q", ev.Reason, tc.reason)
 			}
@@ -462,8 +490,10 @@ func TestExitReasonAfterAFailedTurn(t *testing.T) {
 
 func TestExitLeavesNothingBehind(t *testing.T) {
 	t.Parallel()
-	c := begin(t, testLaunch(t), nil)
+	l := testLaunch(t)
+	c := begin(t, l, nil)
 	send(t, c, "leave", "exit")
+	letEnd(t, l)
 	if ev := wait(t, c, Exited); ev.Status != "exit status 3" || ev.Ended {
 		t.Errorf("exited as %+v", ev)
 	}
@@ -508,6 +538,21 @@ func answered(t *testing.T, message string, answer Answerer) (Request, map[strin
 	}
 	_, lines := readLog(t, log)
 	return req, lines[1]["response"].(map[string]any)["response"].(map[string]any)
+}
+
+// A turn's end says how many requests came before it, those of earlier turns too.
+func TestTurnEndCountsTheRequests(t *testing.T) {
+	t.Parallel()
+	c := begin(t, testLaunch(t), nil)
+	for _, turn := range []struct {
+		message string
+		raised  int
+	}{{"permission", 1}, {"two", 3}} {
+		send(t, c, turn.message)
+		if ev := wait(t, c, TurnEnded); ev.Raised != turn.raised {
+			t.Errorf("after %q the turn's end says %d requests, want %d", turn.message, ev.Raised, turn.raised)
+		}
+	}
 }
 
 func TestRequestsDeniedByDefault(t *testing.T) {
@@ -715,11 +760,13 @@ func TestUnreadableRequestEndsTheSession(t *testing.T) {
 	for _, message := range []string{"no id", "stray", "joined", "long request"} {
 		t.Run(message, func(t *testing.T) {
 			t.Parallel()
-			c := begin(t, testLaunch(t), func(context.Context, Request) Answer {
+			l := testLaunch(t)
+			c := begin(t, l, func(context.Context, Request) Answer {
 				t.Error("it was asked about")
 				return Answer{}
 			})
 			send(t, c, message)
+			letEnd(t, l)
 			if ev := wait(t, c, Exited); ev.Reason != ReasonUnreadable || ev.Dropped != 1 {
 				t.Errorf("exited as %+v", ev)
 			}
@@ -903,5 +950,37 @@ func TestStartCommandNeedsAnEnvironment(t *testing.T) {
 	c, _, err := startCommand(Program{}, []string{"--session-id", testSession}, sessionID(t), place{folder: "/"})
 	if c != nil || err == nil || err.Error() != "no environment was given" {
 		t.Errorf("a start with no environment gave %v", err)
+	}
+}
+
+// A request that comes in with no message's turn running, as from a turn Claude
+// Code started by itself, has no turn's number, and no interrupt can name it.
+func TestARequestOfNoMessagesTurn(t *testing.T) {
+	t.Parallel()
+	c, err := Start(testLaunch(t), sessionID(t), testOwn(t), nil, withProgram(shell(t,
+		`echo '{"type":"control_request","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
+exec sleep 600`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.EndNow(context.Background()) }()
+	if ev := wait(t, c, Requested); ev.Request.Turn != 0 || c.Turn() != 0 {
+		t.Errorf("the request says turn %d, and the process %d, want 0 of both", ev.Request.Turn, c.Turn())
+	}
+	if err := c.Interrupt(0); !errors.Is(err, ErrNoTurn) {
+		t.Errorf("an interrupt of turn 0 gave %v", err)
+	}
+}
+
+// Each request has the number of the turn it came in.
+func TestRequestsHaveTheirTurn(t *testing.T) {
+	t.Parallel()
+	c := begin(t, testLaunch(t), nil)
+	for turn := 1; turn <= 2; turn++ {
+		send(t, c, "permission")
+		if ev := wait(t, c, Requested); ev.Request.Turn != turn {
+			t.Errorf("the request of turn %d says %d", turn, ev.Request.Turn)
+		}
+		wait(t, c, TurnEnded)
 	}
 }

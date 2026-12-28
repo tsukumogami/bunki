@@ -50,6 +50,11 @@ func (s *lineSession) lists(query string) (items, withLines []pagedata.Item, raw
 		}
 		seen[it.ID] = true
 	}
+	var whole pagedata.Conversation
+	if err := json.Unmarshal(rec.Body.Bytes(), &whole); err != nil {
+		s.t.Fatal(err)
+	}
+	sameInStore(s.t, s.srv, s.handler, s.cred, whole)
 	return items, withLines, string(doc["items"])
 }
 

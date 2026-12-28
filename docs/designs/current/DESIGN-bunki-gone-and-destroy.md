@@ -130,7 +130,10 @@ end within `ShutdownLimit` at shutdown (R25); "session" in new page words
   (R20, R21). This is the same rule the make-workspace design followed when
   it widened the list.
 - **Typed answers over free text.** bunki maps niwa's reason words to its
-  own sentences and treats `detail` as text to show, never to parse (R12).
+  own sentences and treats `detail` as text to show, not to parse (R12). One
+  thing has no reason word: that the workspace's check before a removal ran out
+  of time. bunki reads that from niwa's text, and where it doesn't know the
+  text, the sentence goes by the reason words alone.
 - **Gone is derived, not remembered.** The gone mark comes from the listing
   on every read, so it survives a restart and needs no store (R1).
 - **Reuse the existing plumbing.** Marks already reach the task list
@@ -354,7 +357,9 @@ refused, and still requires every other pair to differ.
 When the selected session reads `gone`, the conversation page renders, where
 `MessageBox` would be, one paragraph with the class `cannot-message` and the
 R5 sentence, and no textarea, send controls or `HeldView`. The paragraph has
-no `role="alert"`: it's a standing state, not news.
+no `role="alert"`: it's a standing state, not news. (Since bunki#234, when the
+person had typed words for the session, the box stays with them, read-only, and
+the sentence stands under them in Send's place, as an alert.)
 
 `lineage.ts` gains `goneLast(order)`, which puts every `gone` session after
 every other and falls back to `order` within each group. `arrange` is called
@@ -418,8 +423,8 @@ within `KillWait`, inside `ShutdownLimit` (3 seconds). niwarun's limit for
 the command is a new constant, `RemoveTimeout`, five minutes.
 
 The answer is an `ActResult` with a new result word, `removed`, on niwa's
-success document; `refused` with niwa's reason word, the sentence from a new
-`refusal.RemoveSentence` table and niwa's `detail`; and `unreadable` with
+success document; `refused` with niwa's reason word, the sentence
+`refusal.RemoveBlockedSentence` gives and niwa's `detail`; and `unreadable` with
 the existing sentence otherwise. The removal gets its own sentence table
 because several of its reason words (`unknown-target`, `concurrency`,
 `state-unknown`) already carry message sentences in the shared one.
@@ -581,7 +586,8 @@ command list by that one shape.
   listed nor counted there; a Home test pins that.
 - `ui/src/App.tsx`: for a selected `gone` session, a `<p
   className="cannot-message">` with the R5 sentence where `MessageBox` would
-  be.
+  be. (Since bunki#234, `MessageBox` with that sentence when it holds typed
+  words.)
 - Tests: `ui/test/mark.test.tsx` (seventh state, the one allowed matching
   pair), a lineage ordering test, an App test that a gone session renders no
   textarea or held message.
@@ -592,7 +598,9 @@ command list by that one shape.
   `NewSessionID`, `RemoveTimeout = 5 * time.Minute`, `cleanupSchema =
   "niwa.cleanup/v1"`, a `Removed Outcome = "removed"`, and `Remove(ctx, root
   Folder, id SessionID) Answer`. It reads a `niwa.refusal/v1` document with
-  the same reader and limits retask uses (`reasonRe`, `maxDetail`).
+  the same reader and limits retask uses (`reasonRe`, `maxDetail`), and from
+  its `blockers` the reasons listed and, by niwa's text, whether a
+  `removal-gate` check ran out of time.
 - `core/internal/api/remove.go` (new): the route handler, the `removing` set,
   and `reasonRemovalRunning = "removal-running"`. `api.go` registers `POST
   /api/tasks/{id}/remove`, adds `resultRemoved = "removed"`, gains a
@@ -600,14 +608,17 @@ command list by that one shape.
   niwarun.SessionID) niwarun.Answer`, met by `niwarun.Runner`), and makes
   `sharedRead`'s clear conditional.
 - `core/internal/refusal`: `RemoveSentence(reason string) string` over its
-  own table (below) with a general sentence for any other word.
+  own table (below) with a general sentence for any other word, and
+  `RemoveBlockedSentence(reason string, blockers []string, gateTimedOut bool) string`, which
+  the route uses for niwa's refusals.
 
 **Removal, on the page.**
 
 - `ui/src/api.ts`: `removeSession(fetchFn, id): Promise<RemoveResult>`,
   posting `{}` and reading `removed`, `refused` (sentence, detail) and
   `unreadable`; a network failure or an unreadable body reads as
-  `unreadable`, and a 401 or 403 as the credential refusal.
+  `unreadable`, and a 403 with the reason `credential-refused` as the
+  credential refusal.
 - `ui/src/Conversation.tsx`: the "Remove session" button in the header and
   the `alertdialog`, following `MakeView.tsx`'s confirm, with the state
   `idle | confirming | removing | refused | unknown`.
@@ -664,8 +675,8 @@ shutdown is unreadable.
 | `session-running` | This session is still running, so niwa won't remove it. Stop it first. |
 | `unpushed-work` | This session's instance holds work that isn't pushed, so niwa didn't remove the session. |
 | `instance-shared` | Another session shares this session's instance, so niwa won't remove it. |
-| `instance-in-use` | Something is using this session's instance folder, so niwa didn't remove the session. |
-| `removal-gate` | niwa's removal checks stopped it, so the session wasn't removed. |
+| `instance-in-use` | Something still uses this session's folder, so niwa didn't remove the session. You can try again in a few minutes. |
+| `removal-gate` | A check stopped the removal, so niwa didn't remove the session. |
 | `cleanup-incomplete` | niwa removed only part of this session. Try removing the session again. |
 | `removal-record-unwritten` | niwa couldn't record this session's removal, so nothing was removed. |
 | `short-id-shared` | niwa can't tell this session from another, so it didn't remove the session. |
@@ -680,6 +691,22 @@ shutdown is unreadable.
 | `usage` | bunki asked niwa to remove the session in a way niwa didn't accept. |
 | `failed` | niwa couldn't remove the session. |
 | any other | niwa refused to remove the session. |
+
+A program in the folder and a check that ran out of time can pass by
+themselves, so for a refusal whose first reason is `instance-in-use` or
+`removal-gate`, `RemoveBlockedSentence` goes by everything niwa lists as
+blocking. Besides the two sentences above, it has these:
+
+| What blocks | Sentence |
+|-------------|----------|
+| the check, out of time | A check before the removal ran out of time, so niwa didn't remove the session. You can try again in a few minutes. |
+| a program, and the check out of time | Something still uses this session's folder and a check before the removal ran out of time, so niwa didn't remove the session. You can try again in a few minutes. |
+| a program, and the check for another reason | Something still uses this session's folder and a check stopped the removal, so niwa didn't remove the session. Trying again in a few minutes helps only once the check allows it. |
+| a program and any third reason, with or without the check | Something still uses this session's folder, so niwa didn't remove the session. Trying again in a few minutes helps only once the rest of what niwa names is settled. |
+| the check and any third reason, no program | the `removal-gate` sentence above |
+
+The last two rows leave out whether the check ran out of time: trying again
+wouldn't be enough, and niwa's detail names everything there is to settle.
 
 niwa's `detail` follows each sentence on the page, verbatim and as text.
 
@@ -747,7 +774,7 @@ Depends on phase 3's `Remove`. Adds the end-to-end proof.
 Deliverables:
 - `api/remove.go`, the route, `resultRemoved`, the `Remover` interface,
   conditional `sharedRead` clear
-- `refusal.RemoveSentence`
+- `refusal.RemoveSentence` and `refusal.RemoveBlockedSentence`
 - the fixture's cleanup answers, the removal in `RunScript`, the e2e "niwa
   calls" cleanup branch, the sentinel run
 - route tests: body limits, 404, `removal-running`, shutdown inside

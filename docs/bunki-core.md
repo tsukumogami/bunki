@@ -55,22 +55,27 @@ during, or one it finds still running when it starts, shows as cut off.
 ### Sending a message
 
 A message goes to a session through `niwa retask`. While a session is Working
-you choose between interrupting it and holding the message until its turn
-ends, the default. A send that finds the session still working is held too.
-bunki keeps one held message per session, survives its own restart with it,
-delivers it once the turn ends, and gives the text back whenever niwa refuses
-it or bunki can't tell whether niwa got it. A message it gave back stays, beside
-one you hold after it, until its session is open in the page, which puts it in
-the message box; for a session that was removed or is no longer listed, the
-list of sessions shows it until you remove it. bunki never sends it again by
-itself, and the page shows it first, and the held one once it's gone. bunki
-refuses a new message to a session, without asking niwa, while more than 128
-KiB of text it gave back for that session waits for you. It also refuses one
-sent right away when the messages on their way to the session would come to
-more than 1 MiB.
+you choose between interrupting it and holding the message until its turn ends,
+the default. A send that finds the session still working is held too. bunki
+keeps one held message per session, survives its own restart with it, and
+delivers it once the turn ends. While niwa says that the session is busy or
+that another niwa command has it, bunki keeps the message and tries again. It
+gives the text back when niwa keeps saying so for too long, when niwa refuses
+it for any other reason, or when bunki can't tell whether niwa got it. A
+message it gave back stays, beside one you hold after it, until its session is
+open in the page, which puts it in the message box; for a session that was
+removed or is no longer listed, the list of sessions shows it until you remove
+it. bunki never sends it again by itself, and the page shows it first, and the
+held one once it's gone. bunki refuses a new message to a session, without
+asking niwa, while more than 128 KiB of text it gave back for that session
+waits for you. It also refuses one sent right away when the messages on their
+way to the session would come to more than 1 MiB.
 
 Every refusal reads as a sentence for niwa's reason word, with niwa's own
-detail under it. Once niwa says a session can't take messages any more (it no
+detail under it. When niwa says it started a copy of the session instead of
+continuing it, there's no detail: the sentence says bunki can't tell whether
+your message arrived, and to look at the conversation before sending it again.
+Once niwa says a session can't take messages any more (it no
 longer knows the session, or its harness entry, instance or conversation
 record is gone), the page stops offering to send to it until niwa lists it
 under another session id, as after a resume in a terminal, or bunki restarts.
@@ -105,10 +110,39 @@ sessions load.
 
 It asks niwa for the sessions, and for which session started which, when
 something about them changes, whether or not a page is open. To notice that, it
-looks once a second at the folders niwa keeps its session records in and at
-Claude Code's status records. With no change it asks once a minute, and while a
-page is open it also asks each time the page refreshes its list, every 5
-seconds. When niwa fails to list the sessions, it's asked again 5 seconds later.
+looks once a second at the folders niwa keeps its session records in, at when the
+files that name niwa's workspaces and configure them last changed, and at Claude
+Code's status records. With no change it doesn't ask by itself, but while a page
+is open it asks each time the page refreshes its list, every 5 seconds. When niwa
+fails to list the sessions, it's asked again 5 seconds later, and while a
+workspace can't be read, a workspace you named isn't there, the look at niwa's own
+configuration doesn't come back, or niwa's answer isn't a list, once a minute.
+
+The same look tells it which sessions are working, waiting on you or done, also
+with no page open. A permission request you answered in the session's own terminal
+is let go about 6 to 9 seconds after that, or a little sooner with a page open.
+
+bunki-core can also ask koto about a stopped session only when something says the
+answer may have changed: koto wrote one of its files on it, the session or one it
+waits for did something, a time it waits for came, a window came to show its
+workspace, you opened it, or bunki's own mark that you're there ran out. A question
+koto couldn't answer is asked again after 5, 10, 30 and 60 seconds, then every 5
+minutes until koto answers. For koto's files it looks at when they were last
+written, and opens none of them.
+Nothing turns this on yet: koto is asked when the page asks.
+
+bunki-core can also follow the conversations that are open in a window. It then
+looks at each one's record four times a second and reads it when it changed, and
+reads the last message of each session that's done. No window asks for that yet:
+the page still asks for a conversation itself, and with no window asking, none
+of those records is looked at or read for it.
+
+It can follow what the sessions of a workspace need from you in the same way, and
+the workflow step of each session a window has open, by asking koto every 5 to 7
+seconds. What a session wrote beside its question is asked for once, whether for
+that or for the page: once more after a minute when there was nothing, and 5
+minutes or more after koto couldn't say. The page still asks for all of this
+itself, and no window has bunki-core follow it yet.
 
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
@@ -130,11 +164,16 @@ that read slows down as the store grows. bunki-core lets it run for up to 30
 seconds, two at a time, and the window shows the questions once it ends.
 "Waiting on you" ends with "reading" while a session's first read goes on, and
 with "may be old" when a later one does and the last answer came over 20
-seconds ago; "incomplete" means a read failed. Every other koto read is cut at
-3 seconds.
+seconds ago. "incomplete" means that a read of a session's questions failed or
+left some out, or that the session list itself may be missing some sessions,
+because niwa, the window's workspace or a session's record couldn't be read.
+Every other koto read is cut at 3 seconds.
 
-It needs niwa 0.49.0 or later. With an older niwa, or none on its `PATH`, the
-page says so and doesn't offer to start a session. It needs koto 0.56.0 or
+It needs niwa 0.71.0 or later. With an older niwa, or none on its `PATH`, the
+page says so and doesn't offer to start a session, and bunki-core refuses to
+remove one: a niwa older than that can remove a folder that a koto session still
+needs. It reads niwa's version again before each removal, and also refuses when
+it can't read a version number there, as with a development build of niwa. It needs koto 0.56.0 or
 later, the first with `wait show` and `session mode get`.
 
 ## Build and run it from a clone
@@ -151,9 +190,9 @@ go build -tags embedui -o bunki-core ./core/cmd/bunki-core
 
 bunki-core prints one line, the address to open, on 127.0.0.1 (port 7471
 unless you pass `--port`), ending in a one-time start code after `#`. Opening
-it lets that browser use the page. The page keeps the credential it gets for
-that start, so a reload or a second tab keeps working. Restarting bunki-core
-prints a new link.
+it lets that browser use the page, in a tab that already shows bunki too. The
+page keeps the credential it gets for that start, so a reload or a second tab
+keeps working. Restarting bunki-core prints a new link.
 
 ### The data directory
 
@@ -162,6 +201,8 @@ owner-only if missing, and bunki refuses one that's a symlink, someone else's,
 or readable by others. It holds:
 
 - `lock`, held while bunki-core runs;
+- `cleaning`, an empty file bunki-core also holds locked while it's stopping and
+  waits for niwa to clean up, so another bunki-core started then says that;
 - `held/`, one file per session with a held message or one given back;
 - `makes/`, the record of a workspace make while niwa runs it, kept afterwards
   when the make didn't finish, until a retry clones every repository or you
@@ -211,7 +252,9 @@ seconds and leaves no niwa running. A message cut off that way shows up as
 returned, with its text, the next time bunki-core starts. While niwa is making a
 workspace or retrying a repository, it gets up to 11 seconds to clean up
 instead. bunki-core then prints `bunki-core: waiting for niwa to clean up`, and
-is gone within 12 seconds, or as soon as niwa is done.
+is gone within 12 seconds, or as soon as niwa is done. A bunki-core started on
+the same data directory meanwhile stops, saying that an earlier one is still
+waiting for niwa to clean up.
 
 ## How the app runs it
 

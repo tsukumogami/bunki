@@ -8,7 +8,8 @@ name: CI
 #
 # GitHub doesn't require any job of this workflow, so a skipped macOS job
 # doesn't stop a merge: whoever merges checks that all three ran and passed at
-# the final head.
+# the final head. The last job, macos-ran, goes red when a run skipped them and
+# the pull request is ready by the time every other job has ended.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -45,14 +46,19 @@ jobs:
           for f in LICENSE README.md CLAUDE.md .gitignore .github/dependabot.yml .goreleaser.yaml .github/workflows/release.yml \
             .github/workflows/prepare-release.yml .claude/shirabe-extensions/release.md scripts/release-preflight.sh \
             scripts/check-readme-version.sh scripts/check-readme-version_test.sh docs/bunki-core.md ui/test/readme.test.ts ui/test/readmesteps.test.ts \
-            install.sh packaging/checksums.sh packaging/test-install.sh \
+            install.sh packaging/checksums.sh packaging/test-install.sh packaging/repeat-on-outage.sh packaging/repeat-on-outage_test.sh \
             .github/workflows/published-install.yml packaging/test-published-install.sh packaging/ask-installed-app.mjs \
             packaging/readme-command.sh packaging/test-readme-command.sh \
+            packaging/read-github.sh packaging/read-published-release.sh packaging/read-published-release_test.sh packaging/install-run-issue.sh packaging/install-run-issue_test.sh \
             packaging/homebrew/bunki.rb packaging/homebrew/update-cask.sh packaging/homebrew/test-update-cask.sh \
             packaging/homebrew/publish-cask.sh packaging/homebrew/test-publish-cask.sh packaging/homebrew/test-cask-install.sh \
             packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md \
             .tsuku-recipes/bunki.toml packaging/tsuku/check-recipe.sh packaging/tsuku/test-recipe.sh packaging/tsuku/macos-path_test.sh core/tools/fakegithub/main.go \
             core/tools/wordcheck/check.go core/tools/wordcheck/check_test.go ui/test/words.test.tsx \
+            docs/window-list.md core/tools/windowlist/main.go core/tools/windowlist/windowlist_test.go \
+            scripts/check-window-record.sh scripts/check-window-record_test.sh \
+            scripts/check-ci-green.sh scripts/check-ci-green_test.sh scripts/release-tag-checks_test.sh \
+            scripts/hand-run.sh scripts/hand-run_test.sh core/tools/handrun/main.go core/tools/handrun/run_test.go \
             schema/bunki.lineage.v1.json schema/bunki.steps.v1.json \
             ui/src/tokens.css ui/src/fonts.css ui/src/fonts/README.md ui/contrast.json ui/css-exceptions.json \
             ui/scripts/css.mjs ui/scripts/contrast.mjs ui/scripts/lint-css.mjs \
@@ -111,9 +117,39 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
 
-  # The page: type check, lint (with the lint's own planted-violation
-  # self-test), unit tests and the production build. The build is handed to
-  # the jobs that embed it, core and core-macos among them.
+  # The page's production build and nothing else, handed to the jobs that embed
+  # it, core and core-macos among them. They wait for this job and not for ui,
+  # so they don't wait for the page's tests. When the page doesn't build they're
+  # skipped; when only a check in ui fails they run all the same.
+  page:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.20.0"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Build
+        run: npm run build
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-dist
+          path: ui/dist
+          if-no-files-found: error
+
+  # The page's checks: type check, lint (with the lint's own planted-violation
+  # self-test), unit tests and the production build. No job waits for this one,
+  # and its build goes nowhere: the page job above hands out the page.
   ui:
     runs-on: ubuntu-latest
     defaults:
@@ -150,12 +186,6 @@ jobs:
       - name: Build
         run: npm run build
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ui-dist
-          path: ui/dist
-          if-no-files-found: error
-
   # bunki-core: static checks, the read-only guards with their self-tests,
   # unit tests, the promptness test, then the built binary run end to end
   # against a fake niwa and under the sentinel, which also has to catch a
@@ -163,7 +193,7 @@ jobs:
   # marked Linux-only, each of which says why.
   core:
     name: core (ubuntu-latest)
-    needs: ui
+    needs: page
     runs-on: ubuntu-latest
     # The commands below are the ones CLAUDE.md lists; change both together.
     steps: &core-steps
@@ -209,14 +239,21 @@ jobs:
       - name: Module allowlist self-test
         run: go run ./core/tools/readonlycheck -self-test-deps
 
+      # The script that starts the hand run, with a stand-in command: nothing
+      # here starts a session. The command's own tests are Go tests, below.
+      - name: Hand-run script test
+        run: scripts/hand-run_test.sh
+
       # The advisories are checked against the module graph, which is the
       # same on both OSes; one run is enough.
       - name: govulncheck
         if: runner.os == 'Linux'
         run: go run "golang.org/x/vuln/cmd/govulncheck@v1.1.4" ./...
 
+      # The limit is for each package. core/cmd/bunki-core alone takes over 8
+      # minutes with the race detector, close to Go's own limit of 10.
       - name: Unit tests
-        run: go test -race ./...
+        run: go test -race -timeout 20m ./...
 
       - name: Schemas match the Go types
         run: go run ./core/tools/schemagen -check
@@ -239,6 +276,17 @@ jobs:
       - name: Needs fixtures and route
         run: go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
 
+      # The unit tests above are built with the race detector, which takes
+      # processor time of its own, so there TestIdleCost leaves its limit out.
+      # The last line looks for the figure the test logs when it passes, so a skip,
+      # a rename or a build with the race detector fails the step, and shell: bash
+      # keeps tee from hiding a failed test.
+      - name: Processor time of an idle core
+        shell: bash
+        run: |
+          go test -count=1 -run '^TestIdleCost$' -v ./core/internal/watch | tee "$RUNNER_TEMP/idle.txt"
+          grep -E '[0-9]m?s of processor time$' "$RUNNER_TEMP/idle.txt" || { echo "the processor time of an idle core wasn't measured"; exit 1; }
+
       - name: Build
         run: CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
 
@@ -256,8 +304,8 @@ jobs:
         run: BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
 
       # One page test draws the task list the end-to-end test above was served,
-      # and skips itself without one, as it does in the ui job. It runs here
-      # because core needs ui, so ui can't wait for the list. The last line
+      # and skips itself without one, as it does in the ui job. It runs here,
+      # where the list is, so that ui waits for no other job. The last line
       # looks for the test's title as passed, so a skip or a rename fails the
       # step, and shell: bash keeps tee from hiding a failed npm test. Linux
       # only, since what the page draws doesn't differ by OS.
@@ -319,7 +367,7 @@ jobs:
   # the ready head. That's why any attempt after the first runs it.
   core-macos:
     name: core (macos-latest)
-    needs: ui
+    needs: page
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft || github.run_attempt > 1
     runs-on: macos-latest
     steps: *core-steps
@@ -332,7 +380,7 @@ jobs:
   # this repository; a pull request from a fork runs the same checks and tests
   # but uploads nothing.
   desktop:
-    needs: ui
+    needs: page
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -413,6 +461,12 @@ jobs:
       - name: The deb's version sorts a prerelease below its release
         working-directory: .
         run: packaging/test-deb-version.sh
+
+      # The script install-route's last step runs under, with a stand-in
+      # command and no real pauses.
+      - name: repeat-on-outage.sh repeats a failed download and nothing else
+        working-directory: .
+        run: packaging/repeat-on-outage_test.sh
 
       - name: Package the deb and the tarball
         run: npm run package:linux
@@ -539,6 +593,13 @@ jobs:
         working-directory: .
         run: desktop/scripts/check-dmg_test.sh
 
+      # package-mac.sh, against a stand-in npm and hdiutil, so the second run
+      # after a dmgbuild failure is checked without macOS. The failure's text
+      # comes from the installed electron-builder.
+      - name: package-mac.sh packages once more when dmgbuild fails, and only then
+        working-directory: .
+        run: desktop/scripts/package-mac_test.sh
+
       # The apt repository script, with a signing key made for the test and
       # the deb just built, served over HTTP on 127.0.0.1 and read back by apt
       # as the runner's user. BUNKI_TEST_APT=real also has it add the source
@@ -659,7 +720,7 @@ jobs:
   # in this repository; a pull request from a fork runs the same checks but
   # uploads nothing. A draft skips it, as core-macos says.
   desktop-macos:
-    needs: ui
+    needs: page
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft || github.run_attempt > 1
     runs-on: macos-latest
     defaults:
@@ -743,12 +804,12 @@ jobs:
       - name: Package the Apple Silicon zip and image
         env:
           CSC_FOR_PULL_REQUEST: "true"
-        run: npm run package:mac:arm64
+        run: scripts/package-mac.sh arm64
 
       - name: Package the Intel zip and image
         env:
           CSC_FOR_PULL_REQUEST: "true"
-        run: npm run package:mac:x64
+        run: scripts/package-mac.sh x64
 
       - name: Check the Apple Silicon zip
         run: scripts/check-zip.sh "release/${{ steps.build.outputs.arm64 }}" arm64 "${{ steps.build.outputs.commit }}"
@@ -782,38 +843,49 @@ jobs:
       - name: Check the Intel image
         run: scripts/check-dmg.sh "release/${{ steps.build.outputs.x64_dmg }}" x64 "${{ steps.build.outputs.commit }}"
 
-      # A broken image made from the Apple Silicon one: its app copied out,
-      # the Intel bunki-core swapped in and a script that turns the sandbox
-      # off added, then put in a new image with no Applications link.
+      # A broken image made from the Apple Silicon one: a writable copy,
+      # attached at a path of its own, loses its Applications link and gets
+      # the Intel bunki-core and a script that turns the sandbox off. A copy
+      # needs no hdiutil create, which has failed here for no known reason.
       # check-dmg.sh must fail it on all three and leave nothing attached.
       # The grep that shows nothing is attached is first shown to see the
       # image while it is attached.
       - name: check-dmg.sh fails an image with no Applications link, the other architecture's bunki-core and a file that turns the sandbox off
         run: |
           work=$(mktemp -d)
-          mkdir "$work/mnt" "$work/src"
-          scripts/hdiutil-retry.sh attach -readonly -nobrowse -noautoopen -mountpoint "$work/mnt" "release/${{ steps.build.outputs.arm64_dmg }}" > /dev/null
-          ditto "$work/mnt/bunki.app" "$work/src/bunki.app"
-          scripts/hdiutil-retry.sh detach -quiet "$work/mnt"
-          cp build/core/darwin-x64/bunki-core "$work/src/bunki.app/Contents/Resources/bunki-core"
-          printf '#!/bin/sh\nexec /Applications/bunki.app/Contents/MacOS/bunki --no-sandbox\n' > "$work/src/bunki.app/Contents/Resources/start.sh"
-          scripts/hdiutil-retry.sh create -quiet -ov -volname bunki -srcfolder "$work/src" -format UDZO "$work/broken.dmg"
+          mkdir "$work/mnt"
           # hdiutil info names an image by its resolved path (/private/var
           # for a mktemp folder), so the grep matches on the file name alone.
           # Its output is read into a variable first: piped into grep -q
           # under pipefail, an early grep exit could turn a match into a
           # SIGPIPE status and read as "not attached". Every hdiutil call
           # goes through hdiutil-retry.sh, which tries again while the image
-          # is busy and names the command and its exit code when it fails for
-          # good, so the step never ends without saying what failed.
-          mkdir "$work/probe"
-          scripts/hdiutil-retry.sh attach -readonly -nobrowse -noautoopen -mountpoint "$work/probe" "$work/broken.dmg" > /dev/null
+          # is busy and says which command failed for good and why. -ov lets
+          # a second try of the conversion replace what a busy one left.
+          scripts/hdiutil-retry.sh convert "release/${{ steps.build.outputs.arm64_dmg }}" -format UDRW -ov -o "$work/broken.dmg" > /dev/null
+          scripts/hdiutil-retry.sh attach -readwrite -nobrowse -noautoopen -mountpoint "$work/mnt" "$work/broken.dmg" > /dev/null
           info=$(scripts/hdiutil-retry.sh info)
           if ! grep -qF /broken.dmg <<<"$info"; then
             echo "::error::hdiutil info doesn't name the attached broken image, so the detach check below can't see one"
             exit 1
           fi
-          scripts/hdiutil-retry.sh detach -quiet "$work/probe"
+          rm "$work/mnt/Applications"
+          # The image has only a few MB free and the Intel bunki-core is the
+          # larger one. Dropping Chromium's software graphics library, which
+          # none of the three faults depends on, keeps room for it when the
+          # sizes change. If the library moves, -f lets the step go on, and
+          # the copy says so if it then finds no room.
+          resources="$work/mnt/bunki.app/Contents/Resources"
+          rm -f "$work/mnt/bunki.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libvk_swiftshader.dylib"
+          if ! cp build/core/darwin-x64/bunki-core "$resources/bunki-core" ||
+            ! printf '#!/bin/sh\nexec /Applications/bunki.app/Contents/MacOS/bunki --no-sandbox\n' > "$resources/start.sh"; then
+            echo "::error::the broken image can't take the Intel bunki-core and start.sh; if df shows no room below, the image is full and something else in it has to go first"
+            df -h "$work/mnt"
+            exit 1
+          fi
+          # As in check-dmg.sh, a detach that fails for good is forced, so
+          # the log can show a failed detach in a step that passes.
+          scripts/hdiutil-retry.sh detach "$work/mnt" > /dev/null || scripts/hdiutil-retry.sh detach -force "$work/mnt" > /dev/null
           info=$(scripts/hdiutil-retry.sh info)
           if grep -qF /broken.dmg <<<"$info"; then
             echo "::error::the broken image is still attached before check-dmg.sh runs"
@@ -841,6 +913,11 @@ jobs:
       - name: install.sh installs the zip, uninstalls it and refuses a tampered one
         working-directory: .
         run: packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}"
+
+      # Here too, for macOS's sed, awk and mktemp.
+      - name: repeat-on-outage.sh repeats a failed download and nothing else
+        working-directory: .
+        run: packaging/repeat-on-outage_test.sh
 
       # No install here: Go on macOS trusts only the system's certificates,
       # and this runner refuses to let a job trust the fake GitHub's
@@ -927,7 +1004,7 @@ jobs:
   # prepare-release.yml's required-checks holds both names; keep them.
   install-route:
     name: install-route (ubuntu-24.04)
-    needs: ui
+    needs: page
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -991,7 +1068,7 @@ jobs:
           mkdir -p build/electron
           mv node_modules/electron/dist build/electron/darwin-arm64
           (cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags embedui -o desktop/build/core/darwin-arm64/bunki-core ./core/cmd/bunki-core)
-          npm run package:mac:arm64
+          scripts/package-mac.sh arm64
 
       - name: Refresh apt's package lists
         if: runner.os == 'Linux'
@@ -1001,17 +1078,29 @@ jobs:
       # release lookups: a runner's shared address runs into GitHub's limit
       # for calls without one. The installers aren't pinned, so they get no
       # token that can write. BUNKI_TEST_APT is read on Linux only.
+      #
+      # When nothing is wrong but that a tool's installer couldn't be
+      # downloaded, all of it runs again from a new home: at most 2 repeats,
+      # after pauses of 30 and 60 seconds, so 90 seconds of waiting in total.
+      # Each repeat is a warning on the run's page. Any other failure is red
+      # at once. A try at an installer that hangs is ended after 30 seconds,
+      # and curl starts no more of them after 60, so one installer takes 90 at
+      # most. For three installers in three tries, with the pauses and the rest
+      # of the route, that's at most about 18 minutes. The step's own limit
+      # leaves room for that, and ends whatever else hangs. A good run takes
+      # less than a minute.
       - name: install.sh installs bunki, the real tools and the plugin, and skips them the second time
+        timeout-minutes: 30
         working-directory: .
         env:
           BUNKI_TEST_APT: real
           GITHUB_TOKEN: ${{ github.token }}
-        run: packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}" --real-installers
+        run: packaging/repeat-on-outage.sh packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}" --real-installers
 
   # install-route's steps on macOS. A draft skips it, as core-macos says.
   install-route-macos:
     name: install-route (macos-latest)
-    needs: ui
+    needs: page
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft || github.run_attempt > 1
     runs-on: macos-latest
     permissions:
@@ -1046,6 +1135,13 @@ jobs:
           go-version-file: go.mod
           cache: false
 
+      # Every entry of docs/window-list.md names a check that exists, runs in
+      # this workflow and hasn't changed since the entry was last read against
+      # it. It's here and not in core because this job waits for no other, so
+      # it still runs when the job holding the listed tests is skipped.
+      - name: Window list
+        run: go run ./core/tools/windowlist
+
       - name: goreleaser check
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -1075,3 +1171,31 @@ jobs:
           (cd "$RUNNER_TEMP/assets" && sha256sum --check --strict checksums.txt)
           test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \; | grep -c -e '-tags=embedui$')" -eq 4 || { echo "expected 4 binaries built with -tags=embedui"; exit 1; }
           test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \; | grep -c -e 'CGO_ENABLED=0$')" -eq 4 || { echo "expected 4 binaries built with CGO_ENABLED=0"; exit 1; }
+
+  # Red when the pull request is ready and a job above was skipped, as the macOS
+  # ones are in a run that started for a draft. It asks for the draft state when
+  # every other job has ended, since the event's own is as old as the run. A
+  # draft's skipped jobs leave it green. It waits for every other job, so a new
+  # one goes into its needs. !cancelled() and not always(): it runs after a
+  # failed job, but a run that a newer push cancels doesn't leave a red check.
+  # Without a pull request there's nothing to ask, so main and a release skip it,
+  # and release-unlisted-jobs.txt names it.
+  macos-ran:
+    needs: [skeleton, page, ui, core, core-macos, desktop, desktop-macos, install-route, install-route-macos, snapshot]
+    if: github.event_name == 'pull_request' && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: No job was skipped, unless this is still a draft
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/check-macos-ran.sh

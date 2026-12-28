@@ -20,15 +20,28 @@ import (
 // Limits on the requests Hosted holds.
 const (
 	// MaxHosted is how many requests of one session may be held at once; one
-	// more is refused. One that has ended counts until its line is written.
+	// more is refused. One whose reply was queued or dropped no longer counts,
+	// though its line may still be on its way to the log. So a stuck log lets
+	// more than this pile up, each a request that something ended.
 	MaxHosted = 50
 	// NotOpenWait is how long a request waits for its conversation to open.
 	NotOpenWait = 3 * time.Second
 	// LeftWait is how long requests stay answerable once the person has left
 	// the conversation.
 	LeftWait = time.Minute
+	// WindowWait is how long a window counts after its last word. The page
+	// repeats its word every 10 seconds, but a browser may slow a hidden page's
+	// timers to one a minute.
+	WindowWait = 3 * time.Minute
+	// MaxWindows is how many windows are remembered, so that a page which makes
+	// up a new id for each word can't fill the memory. It's far more than anyone
+	// has open. One more takes the place of the one heard longest ago.
+	MaxWindows = 100
 	// AnswerWait is how long a request stays open in all.
 	AnswerWait = 10 * time.Minute
+	// HandWait is how long a click waits to hear whether its reply was queued
+	// to the process, which takes no time unless something is stuck.
+	HandWait = 5 * time.Second
 	// clockCheck is how often a held request reads the time of day. A timer
 	// stands still while the machine sleeps, so one set for a whole limit
 	// would end the request that much too late.
@@ -57,6 +70,10 @@ const tooMany = "bunki couldn't show this request to a person, since too many of
 // DismissMessage is what the session is told of a question the person closed.
 const DismissMessage = "The person closed this question in bunki without answering it."
 
+// declinedMessage is what the session is told of a request that a message of
+// the person's ended.
+const declinedMessage = "The person sent a message instead of answering this. It comes next."
+
 // refusals is what the session is told, by reason. A process that has exited is
 // told nothing. To the session, bunki closing is a stop like any other; only
 // its line says which it was.
@@ -83,11 +100,11 @@ type Line struct {
 // Hosted holds the permission requests and the questions of the sessions whose
 // process bunki runs itself, where Table holds the permission requests of those
 // niwa runs. child asks it through the Answerer of each process, and each
-// request ends once: by a person's click (ApplyAnswer or AnswerQuestion), by a
-// refusal of bunki's own, or because the session no longer needs an answer. Only
-// a click can allow a call or answer a question. Both kinds are held under the
-// same limits, and a question has a Question where a permission request has a
-// Card.
+// request ends once: by a person's click (ApplyAnswer or AnswerQuestion), by the
+// message they sent instead (Decline), by a refusal of bunki's own, or because the
+// session no longer needs an answer. Only a click can allow a call or answer a
+// question. Both kinds are held under the same limits, and a question has a
+// Question where a permission request has a Card.
 //
 // A request is shown only while a person may see it: one whose conversation
 // nobody has open waits NotOpenWait for it to open and is then refused. The
@@ -97,36 +114,72 @@ type Line struct {
 //
 // The session manager keeps the lines in each session's log and the holder
 // in step with its list, which is what three of the methods are for: Restore
-// hands back a log's lines when bunki opens, Forget drops a session the person
-// dismissed, and Owns tells the API whether a session is held here or in Table.
+// names a session's workspace and hands back its log's lines, Forget drops a
+// session the person dismissed, and Owns tells the API whether a session is
+// held here or in Table. Spelled is for the API, which knows how the session
+// list writes the workspace.
 type Hosted struct {
 	now   func() time.Time
 	check time.Duration // clockCheck; a test with a clock of its own looks more often
+	wait  time.Duration // HandWait; a test's is shorter
 
 	mu       sync.Mutex
 	sessions map[string]*hostedSession // by task id
-	open     map[string]string         // the task whose conversation each workspace has open
+	windows  map[string]*hostedWindow  // by the id each page load gives itself
 	dirs     []string
 	changes  atomic.Uint64
+}
+
+// View is a window's word on whether it has a session's conversation open.
+type View struct {
+	Workspace, Task string
+	Window          string // names one load of the page
+	Word            int64  // counts up with each word of the window
+	Open            bool
+}
+
+// hostedWindow is what a window said last.
+type hostedWindow struct {
+	task  string // the session whose conversation it has open, or ""
+	word  int64
+	heard time.Time
 }
 
 // hostedSession is a session the session manager has, running or not.
 type hostedSession struct {
 	process *hostedProcess
+	// workspaces are the ways the root of the session's workspace was written,
+	// the last one given last, and at most maxSpellings. One folder can be
+	// reached by two paths, and the log and the session list may each have their
+	// own. They all belong to this one session, so a word with any of them is
+	// about it and can't be about another: the word names its task too. With
+	// none, nobody knows the workspace and no word about the session counts.
+	workspaces []string
 	// requests are those whose end hasn't been written down yet, oldest first.
 	requests []*hostedRequest
 	lines    []hostedLine
 	left     time.Time // when its conversation was last closed
+	// silent is left when its last window was dropped without a left, and zero
+	// when a word closed it.
+	silent time.Time
 }
 
 // hostedProcess is one process of a session.
 type hostedProcess struct {
 	ended   func(Line)
 	closing Why // once set, every request is refused for it
+	// declining has every request declined as it comes, unless closing is set or
+	// it's from a turn after declineTo.
+	declining bool
+	declineTo int
+	late      bool       // a request was declined as it came
+	held      int        // how many requests have come
+	came      *sync.Cond // held went up; its lock is the holder's
 }
 
 type hostedRequest struct {
 	id      string
+	turn    int // child.Request's
 	tool    string
 	text    shown.Text
 	touches bool
@@ -141,10 +194,23 @@ type hostedRequest struct {
 	outcome string
 	reason  Why
 
-	// finished is closed once the request's line is written; sent then says
-	// whether the answer was still wanted.
+	// queued is closed once child has queued the answer to the process or
+	// dropped it, which sent then says, and the conversation has the line.
+	queued chan struct{}
+	sent   bool
+	// finished is closed once ended has returned: the line is in the session's
+	// log, or couldn't be written.
 	finished chan struct{}
-	sent     bool
+}
+
+// handedOn reports whether child has queued r's answer or dropped it.
+func (r *hostedRequest) handedOn() bool {
+	select {
+	case <-r.queued:
+		return true
+	default:
+		return false
+	}
 }
 
 func (r *hostedRequest) isOpen() bool {
@@ -167,7 +233,7 @@ func NewHosted(now func() time.Time) *Hosted {
 	if now == nil {
 		now = time.Now
 	}
-	return &Hosted{now: now, check: clockCheck, sessions: map[string]*hostedSession{}, open: map[string]string{}}
+	return &Hosted{now: now, check: clockCheck, wait: HandWait, sessions: map[string]*hostedSession{}, windows: map[string]*hostedWindow{}}
 }
 
 // SetDataDir names bunki's data directory as Table's does. Set it before any
@@ -202,10 +268,11 @@ func (h *Hosted) Owns(taskID string) bool {
 
 // Answerer readies the holder for a new process of the session and returns
 // what answers its requests. ended is called with each request's line, never
-// with the holder's lock held; it may be nil. ApplyAnswer, AnswerQuestion, Refuse
-// and Forget wait for it, so call none of them holding a lock that ended takes.
+// with the holder's lock held; it may be nil. Refuse and Forget wait for it, so
+// call neither holding a lock that ended takes. ApplyAnswer, AnswerQuestion and
+// Decline don't, so a log that can't be written holds up none of the three.
 func (h *Hosted) Answerer(taskID string, ended func(Line)) child.Answerer {
-	p := &hostedProcess{ended: ended}
+	p := &hostedProcess{ended: ended, came: sync.NewCond(&h.mu)}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.session(taskID)
@@ -218,7 +285,7 @@ func (h *Hosted) Answerer(taskID string, ended func(Line)) child.Answerer {
 
 // hold keeps a request until something ends it, and returns the answer.
 func (h *Hosted) hold(ctx context.Context, taskID string, s *hostedSession, p *hostedProcess, req child.Request) child.Answer {
-	r := &hostedRequest{tool: req.Tool, claimed: make(chan struct{}), finished: make(chan struct{})}
+	r := &hostedRequest{turn: req.Turn, tool: req.Tool, claimed: make(chan struct{}), queued: make(chan struct{}), finished: make(chan struct{})}
 	id, err := newID()
 	r.id = id
 	can := err == nil && canShow(req)
@@ -235,11 +302,22 @@ func (h *Hosted) hold(ctx context.Context, taskID string, s *hostedSession, p *h
 	h.mu.Lock()
 	r.raised = h.time()
 	h.expire(taskID, s)
-	full := len(s.requests) >= MaxHosted
+	held := 0
+	for _, o := range s.requests {
+		if !o.handedOn() {
+			held++
+		}
+	}
+	full := held >= MaxHosted
 	s.requests = append(s.requests, r)
+	p.held++
+	p.came.Broadcast()
 	switch {
 	case p.closing != "":
 		r.refuse(p.closing)
+	case p.declining && r.turn <= p.declineTo:
+		p.late = true
+		r.decline()
 	case !can:
 		r.refuse(pagedata.RefusedCannotShow)
 	case full:
@@ -287,7 +365,15 @@ func (r *hostedRequest) refuse(why Why) {
 	r.claim(child.Answer{Message: refusals[why]}, pagedata.OutcomeRefused, why)
 }
 
-// finish writes r's line. An answer child dropped isn't how r ended: its
+// decline claims r for a message of the person's, and reports whether it did. Call
+// it with the holder's lock held.
+func (r *hostedRequest) decline() bool {
+	return r.claim(child.Answer{Message: declinedMessage}, pagedata.OutcomeDeclined, "")
+}
+
+// finish shows r's line, lets a click waiting on r go, and then has the line
+// logged, which can take long. r stays among the session's requests until that's
+// done, so Refuse waits for it. An answer child dropped isn't how r ended: its
 // context says what came first.
 func (h *Hosted) finish(ctx context.Context, s *hostedSession, p *hostedProcess, r *hostedRequest, sent bool) {
 	l := Line{ID: r.id, Tool: cut(r.tool, maxLineTool), Outcome: r.outcome, Reason: r.reason, At: h.time().UTC()}
@@ -298,22 +384,25 @@ func (h *Hosted) finish(ctx context.Context, s *hostedSession, p *hostedProcess,
 		}
 	}
 	h.mu.Lock()
-	s.requests = slices.DeleteFunc(s.requests, func(o *hostedRequest) bool { return o == r })
 	s.lines = lastLines(append(s.lines, hostedLine{l, r.text.Text}))
 	h.changes.Add(1)
 	h.mu.Unlock()
+	r.sent = sent
+	close(r.queued)
 	if p.ended != nil {
 		p.ended(l)
 	}
-	r.sent = sent
+	h.mu.Lock()
+	s.requests = slices.DeleteFunc(s.requests, func(o *hostedRequest) bool { return o == r })
+	h.mu.Unlock()
 	close(r.finished)
 }
 
-// isOpen reports whether some workspace has taskID's conversation open. Call
+// isOpen reports whether some window has taskID's conversation open. Call
 // it with h.mu held.
 func (h *Hosted) isOpen(taskID string) bool {
-	for _, id := range h.open {
-		if id == taskID {
+	for _, w := range h.windows {
+		if w.task == taskID {
 			return true
 		}
 	}
@@ -324,7 +413,13 @@ func (h *Hosted) isOpen(taskID string) bool {
 // for. Call it with h.mu held.
 func (h *Hosted) limit(taskID string, s *hostedSession, r *hostedRequest) (time.Time, Why) {
 	if !r.seen {
-		return r.raised.Add(NotOpenWait), pagedata.RefusedNotOpen
+		end := r.raised.Add(NotOpenWait)
+		// A window that fell silent may be about to speak again, as after the
+		// machine slept, so this waits for it as long as an earlier request does.
+		if back := s.silent.Add(LeftWait); !s.silent.IsZero() && back.After(end) {
+			end = back
+		}
+		return end, pagedata.RefusedNotOpen
 	}
 	end := r.raised.Add(AnswerWait)
 	if left := s.left.Add(LeftWait); !h.isOpen(taskID) && left.Before(end) {
@@ -336,6 +431,7 @@ func (h *Hosted) limit(taskID string, s *hostedSession, r *hostedRequest) (time.
 // expire refuses every request of a session that has run out. Call it with
 // h.mu held, before anything that reads or changes what limit goes by.
 func (h *Hosted) expire(taskID string, s *hostedSession) {
+	h.lapse()
 	now := h.time()
 	for _, r := range s.requests {
 		if limit, why := h.limit(taskID, s, r); !now.Before(limit) {
@@ -344,37 +440,90 @@ func (h *Hosted) expire(taskID string, s *hostedSession) {
 	}
 }
 
-// Viewed says that a workspace's window has taskID's conversation open, in
-// place of any other, or that it no longer has. A word that it closed one it
-// doesn't have open changes nothing.
-func (h *Hosted) Viewed(workspace, taskID string, open bool) {
+// lapse forgets the windows not heard from for WindowWait. A session none has
+// open any more counts as left from now rather than from the window's last
+// word, so a page that comes back, as after the machine slept, still has
+// LeftWait to say so. Call it with h.mu held.
+func (h *Hosted) lapse() {
+	now := h.time()
+	for id, w := range h.windows {
+		if now.Sub(w.heard) >= WindowWait {
+			h.drop(id, now)
+		}
+	}
+}
+
+// drop forgets a window that said nothing of leaving. Call it with h.mu held.
+func (h *Hosted) drop(id string, now time.Time) {
+	was := h.windows[id].task
+	delete(h.windows, id)
+	if s := h.sessions[was]; s != nil && !h.isOpen(was) {
+		s.left, s.silent = now, now
+	}
+}
+
+// Viewed takes a window's word that it has a session's conversation open, in
+// place of any other, or no longer has. The session counts as left once no
+// window has it open.
+//
+// The word counts only when the session is one of the holder's and v names its
+// workspace, character for character in one of the ways the holder was given:
+// nothing has checked v before. It must also be newer than the window's last one, since two of the page's requests can
+// overtake each other. A left for a session the window doesn't have open closes
+// nothing.
+func (h *Hosted) Viewed(v View) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	was := h.open[workspace]
-	if open == (was == taskID) {
+	s := h.sessions[v.Task]
+	if s == nil || !slices.Contains(s.workspaces, v.Workspace) {
 		return
 	}
-	for _, id := range []string{was, taskID} {
-		if s := h.sessions[id]; s != nil {
-			h.expire(id, s)
+	h.expire(v.Task, s)
+	now := h.time()
+	w := h.windows[v.Window]
+	if w == nil {
+		if len(h.windows) >= MaxWindows {
+			h.dropOldest(now)
 		}
+		w = &hostedWindow{}
+		h.windows[v.Window] = w
 	}
-	if !open {
-		delete(h.open, workspace)
-	} else {
-		h.open[workspace] = taskID
-		if s := h.sessions[taskID]; s != nil {
-			for _, r := range s.requests {
-				if r.isOpen() && !r.seen {
-					r.seen = true
-					h.changes.Add(1)
-				}
+	if v.Word <= w.word {
+		return
+	}
+	w.word, w.heard = v.Word, now
+	was := w.task
+	if v.Open == (was == v.Task) {
+		return
+	}
+	if o := h.sessions[was]; o != nil && was != v.Task {
+		h.expire(was, o)
+	}
+	if v.Open {
+		w.task = v.Task
+		for _, r := range s.requests {
+			if r.isOpen() && !r.seen {
+				r.seen = true
+				h.changes.Add(1)
 			}
 		}
+	} else {
+		w.task = ""
 	}
-	if s := h.sessions[was]; s != nil && !h.isOpen(was) {
-		s.left = h.time()
+	if o := h.sessions[was]; o != nil && !h.isOpen(was) {
+		o.left, o.silent = now, time.Time{}
 	}
+}
+
+// dropOldest makes room for one more window. Call it with h.mu held.
+func (h *Hosted) dropOldest(now time.Time) {
+	oldest := ""
+	for id, w := range h.windows {
+		if oldest == "" || w.heard.Before(h.windows[oldest].heard) {
+			oldest = id
+		}
+	}
+	h.drop(oldest, now)
 }
 
 // Refuse refuses every open request of the session, and returns once each has
@@ -402,17 +551,107 @@ func (h *Hosted) Refuse(taskID string, why Why, closing bool) {
 	}
 }
 
-// Restore gives a session the lines its log holds, oldest first. They have no
-// text.
-func (h *Hosted) Restore(taskID string, lines []Line) {
+// Decline ends every open request of the session as declined, for a message the
+// person sends instead of answering, and reports whether the session was told so of
+// any. It returns once each has its reply queued, or was found gone, one that
+// something else has just ended included. That one keeps its end. It doesn't wait
+// for their lines to be logged. The wait has no limit as a click's has (HandWait):
+// the turn's stop mustn't overtake a reply.
+//
+// turn is a turn to decline later requests of whatever is open, or 0 when there's
+// none: then they're declined only when Decline reports true. last is the newest
+// turn that covers, turn itself or one an ended request came in, and so the one to
+// stop.
+//
+// Each request of last or of an earlier turn that comes from then on is declined
+// too, until the caller calls done. One of a later turn isn't: a message that was
+// already waiting may have started it. done first waits until raised of the
+// process's requests have come, counted from its start: one raised before the
+// turn's end can still be on its way here after it. A refusal for a stop or an end
+// wins over it. It reports whether a request was declined as it came. done may be
+// called more than once, and must be called whatever Decline reports.
+func (h *Hosted) Decline(taskID string, turn int) (declined bool, last int, done func(raised int) (late bool)) {
+	last = turn
+	h.mu.Lock()
+	s := h.sessions[taskID]
+	if s == nil || s.process == nil {
+		h.mu.Unlock()
+		return false, 0, func(int) bool { return false }
+	}
+	h.expire(taskID, s)
+	waiting, mine := slices.Clone(s.requests), map[*hostedRequest]bool{}
+	for _, r := range waiting {
+		if r.decline() {
+			mine[r] = true
+			last = max(last, r.turn)
+		}
+	}
+	p := s.process
+	p.declining, p.declineTo, p.late = len(mine) > 0 || turn > 0, last, false
+	h.mu.Unlock()
+	for _, r := range waiting {
+		<-r.queued
+		declined = declined || mine[r] && r.sent
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	declined = declined || p.late
+	if !declined && turn == 0 {
+		p.declining = false
+		return false, 0, func(int) bool { return false }
+	}
+	return declined, last, func(raised int) bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for p.held < raised {
+			p.came.Wait()
+		}
+		p.declining = false
+		return p.late
+	}
+}
+
+// Restore gives a session its workspace and the lines its log holds, oldest
+// first, which is none for one just registered. They have no text.
+func (h *Hosted) Restore(taskID, workspace string, lines []Line) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.session(taskID)
+	s.spelled(workspace)
 	s.lines = nil
 	for _, l := range lines {
 		s.lines = append(s.lines, hostedLine{Line: l})
 	}
 	s.lines = lastLines(s.lines)
+}
+
+// maxSpellings is how many ways to write a session's workspace are kept. The log
+// has one and the session list another, which can change when a link is moved.
+const maxSpellings = 4
+
+// Spelled adds the way the session list writes the root of a session's
+// workspace: the page's words come from there. A word with an earlier one still
+// counts, so a request that's open when it changes stays with its conversation.
+// It says nothing about a session the holder doesn't have.
+func (h *Hosted) Spelled(taskID, workspace string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s := h.sessions[taskID]; s != nil {
+		s.spelled(workspace)
+	}
+}
+
+// spelled puts workspace last, unless it's "", and drops the first when there
+// are too many. Call it with the holder's lock held.
+func (s *hostedSession) spelled(workspace string) {
+	if workspace == "" {
+		return
+	}
+	s.workspaces = slices.DeleteFunc(s.workspaces, func(w string) bool { return w == workspace })
+	s.workspaces = append(s.workspaces, workspace)
+	if n := len(s.workspaces) - maxSpellings; n > 0 {
+		s.workspaces = slices.Delete(s.workspaces, 0, n)
+	}
 }
 
 // Forget drops a session the person dismissed. A request it still has is
@@ -487,12 +726,15 @@ func (h *Hosted) Lines(taskID string) []pagedata.Item {
 }
 
 // ApplyAnswer answers request id of the session with the person's click, and
-// gives "" when the reply is on its way to the session, AnswerEnded when the
+// gives "" when the reply is queued to the session's process, AnswerEnded when the
 // request isn't open and shown, or ended before the reply could go, and
-// AnswerNotShown as Table's does. For a question, a deny closes it, and an allow,
-// which holds no answer, gives AnswerNotChosen. Only this and AnswerQuestion say
-// an answer is a person's, which readonlycheck holds to.
-func (h *Hosted) ApplyAnswer(taskID, id string, allow bool, shown string) string {
+// AnswerNotShown as Table's does. It gives AnswerNotKnown when ctx ends, or
+// HandWait passes, before either is known. The answer counts all the same: it
+// still goes, once, if the session can take it, and the request stays closed. For a
+// question, a deny closes it, and an allow, which holds no answer, gives
+// AnswerNotChosen. Only this and AnswerQuestion say an answer is a person's, which
+// readonlycheck holds to.
+func (h *Hosted) ApplyAnswer(ctx context.Context, taskID, id string, allow bool, shown string) string {
 	h.mu.Lock()
 	r := h.pending(taskID, func(r *hostedRequest) bool { return r.id == id })
 	switch {
@@ -513,14 +755,14 @@ func (h *Hosted) ApplyAnswer(taskID, id string, allow bool, shown string) string
 		r.claim(child.Answer{ByPerson: true, Message: DenyMessage}, pagedata.OutcomeDenied, "")
 	}
 	h.mu.Unlock()
-	return r.handed()
+	return h.handed(ctx, r)
 }
 
 // AnswerQuestion answers question id of the session with what the person
-// picked, and gives "" and AnswerEnded as ApplyAnswer does. It gives
+// picked, and gives "", AnswerEnded and AnswerNotKnown as ApplyAnswer does. It gives
 // AnswerNotChosen, and the question stays open, when the picks aren't an answer
 // to it. A permission request takes no picks, so it gives that too.
-func (h *Hosted) AnswerQuestion(taskID, id string, picks []Pick) string {
+func (h *Hosted) AnswerQuestion(ctx context.Context, taskID, id string, picks []Pick) string {
 	h.mu.Lock()
 	r := h.pending(taskID, func(r *hostedRequest) bool { return r.id == id })
 	if r == nil {
@@ -534,13 +776,24 @@ func (h *Hosted) AnswerQuestion(taskID, id string, picks []Pick) string {
 	}
 	r.claim(child.Answer{Allow: true, ByPerson: true, Answers: answers}, pagedata.OutcomeAnswered, "")
 	h.mu.Unlock()
-	return r.handed()
+	return h.handed(ctx, r)
 }
 
-// handed waits for the end of a request a click claimed: "" when the reply went,
-// or AnswerEnded.
-func (r *hostedRequest) handed() string {
-	<-r.finished
+// handed waits until a request a click claimed has its reply queued or dropped,
+// and gives what the click is told.
+func (h *Hosted) handed(ctx context.Context, r *hostedRequest) string {
+	limit := time.NewTimer(h.wait)
+	defer limit.Stop()
+	select {
+	case <-r.queued:
+	case <-ctx.Done():
+	case <-limit.C:
+	}
+	select {
+	case <-r.queued: // also when it came together with one of the others
+	default:
+		return AnswerNotKnown
+	}
 	if !r.sent {
 		return AnswerEnded
 	}

@@ -21,7 +21,15 @@ import (
 func TestTimeLimitWaitsForNiwasCleanup(t *testing.T) {
 	dir := t.TempDir()
 	cleaned, ready := filepath.Join(dir, "cleaned"), filepath.Join(dir, "ready")
-	script := "#!/bin/sh\ntrap 'sleep 5; echo done > " + cleaned + "; exit 1' TERM\necho ready > " + ready + "\nsleep 60 &\nwait\n"
+	// The long sleep, standing in for git, starts before the handler is set: a
+	// child forked with one set loses a SIGTERM that lands before its exec, and
+	// would then hold niwa's output until the grace is up. The clean-up kills it
+	// first all the same, so one that ignores SIGTERM doesn't hold it either.
+	//
+	// The loop isn't a wait: a SIGTERM that lands around one can go untaken until
+	// the child ends, or crash the shell, in macOS's bash 3.2. It's counted so a
+	// script nobody stops ends by itself, after a minute or so.
+	script := "#!/bin/sh\nsleep 60 &\ntrap 'kill -KILL $! 2>/dev/null; sleep 5; echo done > " + cleaned + "; exit 1' TERM\necho ready > " + ready + "\ni=0; while [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done\n"
 	if err := os.WriteFile(filepath.Join(dir, "niwa"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +88,36 @@ func TestNoRunStartsOnceBunkiIsQuitting(t *testing.T) {
 	m := New(ctx, d, stuck, testGrace)
 	cancel()
 	t.Cleanup(m.Wait)
+	if _, err := m.Start(limitedRequest(t)); !errors.Is(err, ErrStopping) {
+		t.Errorf("a make while bunki quits = %v, want ErrStopping", err)
+	}
+}
+
+// TestQuittingIsSaidBeforeBusy: while bunki quits and a make is still cleaning
+// up, another make or a retry is refused because bunki is quitting, not
+// because a workspace is being made: waiting for that one wouldn't help.
+func TestQuittingIsSaidBeforeBusy(t *testing.T) {
+	stuck, _ := stuckNiwa(t)
+	niwa := holdNiwa(stuck)
+	d, _ := openDir(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	m := New(ctx, d, niwa, testGrace)
+	t.Cleanup(func() { cancel(); niwa.release(); m.Wait() })
+	id, err := m.Start(limitedRequest(t))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := m.Start(limitedRequest(t)); !errors.Is(err, ErrBusy) {
-		t.Errorf("a make while bunki quits = %v, want ErrBusy", err)
+		t.Errorf("a second make = %v, want ErrBusy", err)
+	}
+	cancel()
+	if _, err := m.Start(limitedRequest(t)); !errors.Is(err, ErrStopping) {
+		t.Errorf("a make while bunki quits = %v, want ErrStopping", err)
+	}
+	if err := m.Retry(id, "api"); !errors.Is(err, ErrStopping) {
+		t.Errorf("a retry while bunki quits = %v, want ErrStopping", err)
+	}
+	if m.State().Current == nil {
+		t.Error("the first make had ended, so nothing held the slot")
 	}
 }

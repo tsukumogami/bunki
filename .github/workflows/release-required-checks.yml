@@ -1,14 +1,28 @@
 name: Release required checks
 
 # prepare-release.yml names the checks a release needs green on its commit.
-# A renamed or re-triggered job would refuse every release, so a change to
+# A renamed or re-triggered job would refuse every release, and a job of another
+# workflow with one of those names could be read in its place, so a change to
 # any workflow, or to the release's scripts, runs this first. It also tests
 # release-preflight.sh, the release check the release extension declares, and
 # check-readme-version.sh, which refuses a release the README doesn't cover: a
 # patch release passes on an earlier release of its minor version with no
 # suffix, any other needs its exact version. A README change runs it too, so
 # one that names no release fails its own pull request rather than the next
-# release.
+# release. Then comes check-window-record.sh's test, which refuses a release
+# whose hand-run record is missing, too old, or made for an older minor version
+# of bunki or on an older one of Claude Code. A change to the window's list or
+# to that record runs this too, but the test writes records of its own: the
+# record a pull request changes isn't checked here. prepare-release.yml checks
+# it when a release is cut. The next two tests are for a pushed tag, which
+# release.yml holds to the same checks: check-ci-green.sh's own, and one that
+# shows a refused tag builds and publishes nothing, that a release holds only the
+# files of the commit its tag names, and that no job of release.yml is named like
+# one of ci.yml's, so a job renamed in either file can fail here.
+#
+# One test has nothing to do with a release and is here because it reads ci.yml:
+# check-macos-ran.sh's, which fails when ci.yml's job macos-ran no longer turns a
+# ready pull request red for a macOS job that was skipped.
 
 on:
   pull_request:
@@ -18,6 +32,8 @@ on:
       - 'scripts/**'
       - 'README.md'
       - '.claude/shirabe-extensions/release.md'
+      - 'docs/window-list.md'
+      - 'docs/window-hand-run.md'
 
 permissions:
   contents: read
@@ -57,3 +73,15 @@ jobs:
 
       - name: Test the README's version check
         run: bash scripts/check-readme-version_test.sh
+
+      - name: Test the hand-run record's check
+        run: bash scripts/check-window-record_test.sh
+
+      - name: Test the check that CI is green on a tagged commit
+        run: bash scripts/check-ci-green_test.sh
+
+      - name: Test what release.yml does with a pushed tag
+        run: bash scripts/release-tag-checks_test.sh
+
+      - name: Test the check that a ready pull request's macOS jobs ran
+        run: bash scripts/check-macos-ran_test.sh

@@ -7,8 +7,8 @@ import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { answerRequest, type Fetch } from "../src/api";
-import { Conversation } from "../src/Conversation";
-import { ENDED, NOT_DELIVERED, NOT_SHOWN, PermissionCard, SHOWN_ALL } from "../src/PermissionCard";
+import { Conversation, permissionLine } from "../src/Conversation";
+import { ENDED, NOT_DELIVERED, NOT_KNOWN, NOT_SHOWN, PermissionCard, SHOWN_ALL } from "../src/PermissionCard";
 import type { Card, Conversation as ConversationDoc, PermissionOutcome } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 
@@ -78,6 +78,8 @@ test("answerRequest posts the answer and reads applied, ended and refusals", asy
     reason: "not_delivered",
   });
   assert.deepEqual(await answerRequest(async () => reply(409, {}), "d1", "r1", "allow"), { ok: false, reason: "ended" });
+  assert.deepEqual(await answerRequest(async () => reply(202, { reason: "not_known" }), "d1", "r1", "allow"), { ok: false, reason: "not_known" });
+  assert.deepEqual(await answerRequest(async () => reply(202, { applied: true }), "d1", "r1", "allow"), { ok: false, reason: "failed" });
   assert.deepEqual(await answerRequest(async () => reply(404, {}), "d1", "r1", "allow"), { ok: false, reason: "gone" });
   assert.deepEqual(await answerRequest(async () => reply(403, { reason: "credential-refused" }), "d1", "r1", "allow"), {
     ok: false,
@@ -132,7 +134,7 @@ test("Deny on a request that has ended says so and reads the conversation again"
     <PermissionCard taskId="d1" card={card} fetchFn={async () => reply(409, { applied: false, reason: "ended" })} onAnswered={() => answered++} />,
   );
   await clickButton(container, "Deny");
-  assert.ok(container.textContent.includes("This request has already ended."), container.textContent);
+  assert.ok(container.textContent.includes(ENDED), container.textContent);
   assert.equal(answered, 1);
   await act(() => root.unmount());
 });
@@ -152,6 +154,206 @@ test("an answer that didn't reach the session says so and reads the conversation
     assert.ok(container.textContent.includes(NOT_DELIVERED), container.textContent);
     assert.ok(!container.textContent.includes(ENDED), container.textContent);
     assert.equal(answered, 1);
+    await act(() => root.unmount());
+  }
+});
+
+// PRESS_SENT_NOTHING is the whole of what a refused press says, spelled out so
+// that a change to the words is made here too. bunki-core gives the same refusal
+// for a request that ended and for one that a later permission wait makes
+// answerable again, and doesn't tell the page which, so the words claim neither.
+const PRESS_SENT_NOTHING =
+  "That press sent no answer, because the request couldn't be answered just then. If it's still shown, you can try again.";
+
+const noticeOf = (container: FakeElement) => elements(container).find((e) => e.className === "notice")?.textContent;
+
+test("a request refused as ended and then answerable again never reads as ended, and the next press answers it", async () => {
+  for (const label of ["Allow once", "Deny"]) {
+    const replies = [reply(409, { applied: false, reason: "ended" }), reply(200, { applied: true })];
+    let answered = 0;
+    const node = () => (
+      <PermissionCard taskId="d1" card={{ ...card }} fetchFn={async () => replies.shift() ?? reply(500, {})} onAnswered={() => answered++} />
+    );
+    const { container, root } = await render(node());
+    await clickButton(container, label);
+    assert.equal(noticeOf(container), PRESS_SENT_NOTHING);
+    // The conversation is read again and still has the card.
+    await act(() => root.render(node()));
+    assert.equal(noticeOf(container), PRESS_SENT_NOTHING);
+    await clickButton(container, label);
+    assert.equal(replies.length, 0, "the second press was sent");
+    assert.equal(noticeOf(container), undefined);
+    assert.equal(answered, 2);
+    await act(() => root.unmount());
+  }
+});
+
+test("a second press after an answer that got through speaks of that press only", async () => {
+  // The second press is in another window, whose card is still there and on.
+  const replies = [reply(200, { applied: true }), reply(409, { applied: false, reason: "ended" })];
+  const node = <PermissionCard taskId="d1" card={card} fetchFn={async () => replies.shift() ?? reply(500, {})} onAnswered={() => {}} />;
+  const first = await render(node);
+  const second = await render(node);
+  await clickButton(first.container, "Allow once");
+  assert.equal(noticeOf(first.container), undefined);
+  await clickButton(second.container, "Allow once");
+  assert.equal(noticeOf(second.container), PRESS_SENT_NOTHING);
+  assert.equal(noticeOf(first.container), undefined);
+  await act(() => first.root.unmount());
+  await act(() => second.root.unmount());
+});
+
+test("after an answer that was taken a second press sends and says nothing, and the next request can be answered", async () => {
+  for (const label of ["Allow once", "Deny"]) {
+    for (const again of ["Allow once", "Deny"]) {
+      const asked: string[] = [];
+      // As bunki-core does: a request it no longer holds is refused as ended.
+      const fetchFn: Fetch = async (input) => {
+        const held = !asked.includes(input);
+        asked.push(input);
+        return held ? reply(200, { applied: true }) : reply(409, { applied: false, reason: "ended" });
+      };
+      const node = (id: string) => <PermissionCard taskId="d1" card={{ ...card, id }} fetchFn={fetchFn} onAnswered={() => {}} />;
+      const { container, root } = await render(node("r1"));
+      const off = () => ["Allow once", "Deny"].map((each) => button(container, each)?.hasAttribute("disabled"));
+      await clickButton(container, label);
+      await clickButton(container, again);
+      assert.equal(noticeOf(container), undefined, `${label}, then ${again}: ${noticeOf(container)}`);
+      assert.deepEqual(asked, ["/api/tasks/d1/requests/r1"]);
+      assert.deepEqual(off(), [true, true]);
+      // A read made before the answer still has the card.
+      await act(() => root.render(node("r1")));
+      assert.deepEqual(off(), [true, true]);
+
+      await act(() => root.render(node("r2")));
+      assert.deepEqual(off(), [false, false]);
+      await clickButton(container, again);
+      assert.deepEqual(asked, ["/api/tasks/d1/requests/r1", "/api/tasks/d1/requests/r2"]);
+      assert.equal(noticeOf(container), undefined);
+      await act(() => root.unmount());
+    }
+  }
+});
+
+test("after an answer that didn't reach the session both buttons are on again, and the next press answers", async () => {
+  for (const label of ["Allow once", "Deny"]) {
+    const replies = [reply(409, { applied: false, reason: "not_delivered" }), reply(200, { applied: true })];
+    let posts = 0;
+    const fetchFn: Fetch = async () => replies[posts++]!;
+    const { container, root } = await render(<PermissionCard taskId="d1" card={card} fetchFn={fetchFn} onAnswered={() => {}} />);
+    const off = () => ["Allow once", "Deny"].map((each) => button(container, each)?.hasAttribute("disabled"));
+    await clickButton(container, label);
+    assert.equal(noticeOf(container), NOT_DELIVERED);
+    assert.deepEqual(off(), [false, false], label);
+    await clickButton(container, label);
+    assert.equal(posts, 2);
+    assert.equal(noticeOf(container), undefined);
+    assert.deepEqual(off(), [true, true], label);
+    await act(() => root.unmount());
+  }
+});
+
+test("once an answer was taken the focus goes from the card to the main area, and any other end leaves it", async () => {
+  const taken = () => reply(200, { applied: true });
+  const { body } = dom.document;
+  // at is where the focus is when the reply comes: a button that's switched off
+  // loses it to the page.
+  for (const [what, end, at, moves] of [
+    ["taken, the focus lost with the button", taken, "page", 1],
+    ["taken, the focus still on the button", taken, "button", 1],
+    ["taken, the person in another field by then", taken, "field", 0],
+    ["taken, the card gone by then", taken, "gone", 1],
+    ["ended", () => reply(409, { applied: false, reason: "ended" }), "page", 0],
+    ["not delivered", () => reply(409, { applied: false, reason: "not_delivered" }), "page", 0],
+    ["not known", () => reply(202, { reason: "not_known" }), "page", 0],
+    ["failed", () => reply(503, { reason: "sessions-unreadable" }), "page", 0],
+  ] as const) {
+    let answer = (_: Response) => {};
+    const fetchFn: Fetch = () => new Promise<Response>((resolve) => (answer = resolve));
+    const page = (shown: boolean) => (
+      <main className="column main">
+        {shown && <PermissionCard taskId="d1" card={card} fetchFn={fetchFn} onAnswered={() => {}} />}
+        <textarea />
+      </main>
+    );
+    const { container, root } = await render(page(true));
+    const find = (name: string) => {
+      const found = elements(container).find((e) => e.localName === name);
+      assert.ok(found, name);
+      return found;
+    };
+    let focused = 0;
+    Reflect.set(find("main"), "focus", () => focused++);
+    await clickButton(container, "Allow once");
+    if (at === "gone") {
+      await act(() => root.render(page(false)));
+    }
+    dom.document.activeElement = at === "button" ? find("button") : at === "field" ? find("textarea") : body;
+    try {
+      await act(async () => {
+        answer(end());
+        for (let i = 0; i < 20; i++) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+      });
+      assert.equal(focused, moves, what);
+    } finally {
+      dom.document.activeElement = body;
+      await act(() => root.unmount());
+    }
+  }
+});
+
+test("an answer that didn't reach the session doesn't say the request is still open", async () => {
+  for (const label of ["Allow once", "Deny"]) {
+    const { container, root } = await render(
+      <PermissionCard taskId="d1" card={card} fetchFn={async () => reply(409, { applied: false, reason: "not_delivered" })} onAnswered={() => {}} />,
+    );
+    await clickButton(container, label);
+    assert.equal(
+      noticeOf(container),
+      "Your answer didn't reach the session. A terminal attached to the session shows whether the request is still open.",
+    );
+    await act(() => root.unmount());
+  }
+});
+
+test("an answer bunki couldn't look the session up for asks to try again, and the card stays", async () => {
+  for (const label of ["Allow once", "Deny"]) {
+    const { container, root } = await render(
+      <PermissionCard taskId="d1" card={card} fetchFn={async () => reply(503, { reason: "sessions-unreadable" })} onAnswered={() => {}} />,
+    );
+    await clickButton(container, label);
+    assert.ok(container.textContent.includes("bunki isn't responding. Try again."), container.textContent);
+    assert.ok(!container.textContent.includes("no longer listed"), container.textContent);
+    assert.ok(!button(container, label)?.hasAttribute("disabled"), `${label} can be pressed again`);
+    await act(() => root.unmount());
+  }
+});
+
+test("an answer bunki can't tell the end of says so and takes no second press", async () => {
+  for (const label of ["Allow once", "Deny"]) {
+    let posts = 0;
+    const { container, root } = await render(
+      <PermissionCard
+        taskId="d1"
+        card={card}
+        fetchFn={async () => {
+          posts++;
+          return reply(202, { reason: "not_known" });
+        }}
+        onAnswered={() => {}}
+      />,
+    );
+    await clickButton(container, label);
+    assert.ok(container.textContent.includes(NOT_KNOWN), container.textContent);
+    assert.ok(!container.textContent.includes(ENDED), container.textContent);
+    assert.ok(!container.textContent.includes("Try again"), container.textContent);
+    for (const each of ["Allow once", "Deny"]) {
+      assert.ok(button(container, each)?.hasAttribute("disabled"), `${each} is off after ${label}`);
+      await clickButton(container, each);
+    }
+    assert.equal(posts, 1);
     await act(() => root.unmount());
   }
 });
@@ -348,6 +550,12 @@ test("the card's text renders as text, never HTML", () => {
   );
   assert.ok(html.includes("&lt;b&gt;x&lt;/b&gt;"), html);
   assert.ok(!html.includes("<b>"), html);
+});
+
+test("a question a message ended says that the message closed it", () => {
+  const line = (tool: string) => permissionLine({ id: "q1", kind: "permission", tool, text: "Which <one>?", outcome: "declined" });
+  assert.equal(line("AskUserQuestion"), "Question closed by your message: Which <one>?");
+  assert.equal(line("Bash"), "Bash request declined by your message: Which <one>?");
 });
 
 test("an ended permission request is one line saying how it ended", () => {

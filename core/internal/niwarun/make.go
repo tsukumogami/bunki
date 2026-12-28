@@ -275,9 +275,10 @@ const exitCheck = 20 * time.Millisecond
 const leftoverWait = 2 * time.Second
 
 // stream starts niwa as inv says and hands its standard output back line by
-// line. inv.timeout, inv.max and inv.warnings aren't used: a streaming run
-// ends with its context, its output is bounded per line, and what niwa prints
-// on standard error is drained and shown nowhere. inv.grace is the longest
+// line. inv.timeout, inv.max, inv.warnings and inv.keepCutShort aren't used: a
+// streaming run ends with its context, its output is bounded per line, what
+// niwa prints on standard error is drained and shown nowhere, and the lines
+// read before a cut are handed on in any case. inv.grace is the longest
 // time between SIGTERM and SIGKILL; bunki-core passes api.MakeGrace.
 //
 // niwa runs in its own process group. Ending ctx sends SIGTERM to the group,

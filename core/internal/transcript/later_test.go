@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
 
@@ -68,5 +69,21 @@ func TestCallsWithLaterOfNoRecord(t *testing.T) {
 	task.Session.SessionID = "gone"
 	if _, err := src.CallsWithLater(t.Context(), task, doc, calls); err == nil {
 		t.Error("a record that isn't there gave calls")
+	}
+}
+
+// The reads past a window's two ends aren't told of a line left out of the
+// conversation, one longer than fsread.RecordCaps.MaxLine, which can hold a
+// call. So such a line has to end them, for an Unsure call to stand for it: it
+// has to be longer than all they may read. No shorter line may be skipped
+// either, so one line may take all of the read.
+func TestReadsPastAWindowEndAtALineLeftOut(t *testing.T) {
+	for name, caps := range map[string]fsread.Caps{"earlierCaps": earlierCaps, "laterCaps": laterCaps} {
+		if caps.MaxBytes >= int64(fsread.RecordCaps.MaxLine) {
+			t.Errorf("%s reads %d bytes, want fewer than the %d a line of the record may have", name, caps.MaxBytes, fsread.RecordCaps.MaxLine)
+		}
+		if int64(caps.MaxLine) < caps.MaxBytes {
+			t.Errorf("%s skips a line of more than %d bytes and reads on, up to %d", name, caps.MaxLine, caps.MaxBytes)
+		}
 	}
 }
