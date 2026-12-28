@@ -128,13 +128,14 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 // card's unless another card says which are its own. The rest below calls them
 // the buttons.
 //
-// When the card appears, or a change to the page moves it,
-// and a button would then sit under the resting pointer, it leaves room above
-// the card so the buttons start below the pointer, before the page is drawn.
-// So a click made without moving the pointer, however late, lands on no
-// button. No room is left when the card moves only a little and the pointer is
-// on the same button before and after. The room stays once the pointer has
-// gone, since closing it would move the buttons again.
+// When the card appears, or anything moves it, and a button would then sit
+// under the resting pointer or beside it, it leaves room above the card so the
+// buttons start below the pointer, before the page is drawn. So a click made
+// without moving the pointer, however late, lands on no button. No room is left
+// when the card moves only a little and the pointer is on the same button
+// before and after, or was on a button and is now beside that one alone. The
+// room stays once the pointer has gone, since closing it would move the buttons
+// again.
 //
 // For SETTLE_MS after that, or after a scroll that isn't the wheel's moves it,
 // the card also takes no press: one already on its
@@ -209,9 +210,10 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // pressing is what a press on the card was made with, a key's name or
     // "pointer", until that's let go; another key let go of doesn't end it. from
     // is what had the focus before a pointer's press, which moves it; a key's
-    // doesn't.
+    // doesn't, and null says so. pointerId is the pointer that pressed last.
     let pressing: string | null = null;
     let from: HTMLElement | null = null;
+    let pointerId = -1;
     // settle starts the wait again: the card moved. A press that's under way
     // began on what was there before the move, so the click that ends it is
     // dropped. The focus it brought to the card goes back to the text field it
@@ -301,8 +303,14 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // scroll the wheel's. A busy page hears of a key late and scrolls later
     // still, so the time counts from when it heard.
     let keyed = -Infinity;
-    const key = () => {
+    // Tab moves the focus itself, so where it is from then on isn't a mouse
+    // press's doing, even one the card thinks is still under way. With Ctrl, Alt
+    // or Meta held it may move nothing.
+    const key = (e: KeyboardEvent) => {
       keyed = performance.now();
+      if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        from = null;
+      }
     };
     // look is for a time when the page may have been scrolled. The person sees
     // the card move as they turn the wheel. Any other scroll may be theirs too,
@@ -341,9 +349,19 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       }
       pressing = madeWith(e);
       from = e.type === "pointerdown" ? (document.activeElement as HTMLElement | null) : null;
+      if (e.type === "pointerdown") {
+        pointerId = (e as PointerEvent).pointerId;
+      }
     };
     const ended = (e: Event) => {
       if (pressing === madeWith(e)) {
+        pressing = null;
+      }
+    };
+    // Should the page not hear of a release, the same pointer moving with no
+    // button down has been let go of.
+    const lifted = (e: PointerEvent) => {
+      if (pressing === "pointer" && e.pointerId === pointerId && e.buttons === 0) {
         pressing = null;
       }
     };
@@ -388,6 +406,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     for (const end of ENDS) {
       document.addEventListener(end, ended, true);
     }
+    document.addEventListener("pointermove", lifted, true);
     place.addEventListener("pointerdown", press, true);
     place.addEventListener("keydown", press, true);
     place.addEventListener("mousedown", hold, true);
@@ -404,6 +423,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       for (const end of ENDS) {
         document.removeEventListener(end, ended, true);
       }
+      document.removeEventListener("pointermove", lifted, true);
       place.removeEventListener("pointerdown", press, true);
       place.removeEventListener("keydown", press, true);
       place.removeEventListener("mousedown", hold, true);
