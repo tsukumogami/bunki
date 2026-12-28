@@ -9,8 +9,8 @@ skill reads `.claude/shirabe-extensions/release.md` (its release check,
 `scripts/release-preflight.sh`, and the tsuku update and checks it runs on
 the releaser's machine afterwards), creates a draft release with the notes,
 and dispatches `.github/workflows/prepare-release.yml`. That calls shirabe's
-reusable release workflow, which refuses unless every job of `ci.yml` is
-green on the release commit (the `required-checks` list), then tags the
+reusable release workflow, which refuses unless every job of `ci.yml` on the
+`required-checks` list is green on the release commit, then tags the
 commit `v<version>` with the notes as the tag's message and pushes the tag
 with the secret `RELEASE_PAT` (a tag pushed with github.token starts no
 workflow). Which commit that is, the job `commit` settles once, first: the one
@@ -105,13 +105,27 @@ a workflow, `scripts/`, the README, the release extension, the window's list
 or its hand-run record, so a renamed `ci.yml` job can't silently refuse every
 release, and tests it, the preflight, the job that settles the commit, the
 README's version check, the record's, and the checks `release.yml` makes on a
-pushed tag. The check fails the other way round too, when a job of `ci.yml`
+pushed tag. It also runs `scripts/check-macos-ran_test.sh`, which isn't about a
+release ([CI](ci.md)). `check-release-required-checks.sh` fails the other way round
+too, when a job of `ci.yml`
 isn't in the list. A job that can't be green on a release commit, one that runs
 only on pull requests say, is left out with a line `<job id>: <reason>` in
-`.github/workflows/release-unlisted-jobs.txt`; none is today. A job whose check
+`.github/workflows/release-unlisted-jobs.txt`; `macos-ran` is the one today. A job whose check
 names can't be worked out fails until it gets names that can be, or is left out,
-and one that calls a reusable workflow until it's left out. The tests of the
-record's check write records of their own:
+and one that calls a reusable workflow until it's left out.
+
+Each name on the list also stands for one check only. The release reads the newest
+result of a name on the commit, whichever workflow it came from, and `release.yml`
+runs on the very commit a release checked. So the check fails when a job of
+another workflow has a name on the list, whatever starts that workflow, and names
+the job and its file, or both files when both run on every push to main. A matrix
+job counts under each of its names and under its name without the values, which
+GitHub reports when it skips the job. A job whose name or matrix can't be worked out, or
+that calls a reusable workflow, fails when one of its checks could have a name on
+the list; otherwise a run that passes prints a note about it. The other jobs of
+`ci.yml` are held to the same rule, the ones left out of the list among them.
+
+The tests of the record's check write records of their own:
 a record a pull request changes isn't checked there. The dispatch takes `dry-run: true` to check everything, the README's
 version and the hand-run record included, and tag nothing.
 
@@ -132,13 +146,18 @@ already cut from a later commit is something only `prepare-release.yml` asks.
 `check-ci-green.sh` takes the job names from `prepare-release.yml`'s
 `required-checks`, so there's one list, and their results from `ci.yml`'s own
 newest run for the push of that commit to main; a pull request's run doesn't
-count, since it tests a merge with main. It can't look them up by name among all
-the commit's checks, since another workflow's job can have the same name. It doesn't wait: a release
+count, since it tests a merge with main. It doesn't look them up by name among all
+the commit's checks: `release.yml` had a job named `ui` too until after v0.14.0.
+`check-release-required-checks.sh` now refuses such a name in a pull request, and
+reading `ci.yml`'s own run doesn't depend on that. It doesn't wait: a release
 cut the usual way has its tag on the commit `prepare-release.yml` found green.
 Before pushing a prerelease's tag, wait for `ci.yml` on that commit; a tag refused
 because it was still running passes when the job is re-run after it.
 `scripts/release-tag-checks_test.sh` runs the `version` job's steps with
 stand-ins for the checks, and fails when another job could run after one refused.
+It fails too when a check's step names a variable other than the version and the
+token, when the job or the workflow sets one, or when the job runs in a container,
+which can: such a variable could change what a check reads.
 It also fails when `prepare-release.yml` gains a job, a step or a release input it
 doesn't know: a check added there belongs in the `version` job and in this test too.
 

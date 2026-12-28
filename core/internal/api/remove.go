@@ -167,7 +167,7 @@ func removeResult(a niwarun.Answer) ActResult {
 	case niwarun.Removed:
 		return ActResult{Result: resultRemoved, Declined: []niwarun.Declined{}}
 	case niwarun.Refused:
-		return ActResult{Result: resultRefused, Reason: a.Reason, Sentence: refusal.RemoveSentence(a.Reason),
+		return ActResult{Result: resultRefused, Reason: a.Reason, Sentence: refusal.RemoveBlockedSentence(a.Reason, a.Blockers, a.GateTimedOut),
 			Detail: a.Detail, Declined: []niwarun.Declined{}}
 	default:
 		return ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}}

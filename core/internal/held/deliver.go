@@ -38,12 +38,13 @@ const (
 	// somebody runs in a terminal has no such end and can outlast this: the
 	// message is then handed back, and can be sent again.
 	LockedLimit = niwarun.RetaskTimeout + Retry
-	// LockedGap is the longest time between a concurrency refusal and the next
-	// attempt that still counts as niwa going on refusing. A message that may be
-	// tried is tried by Retry after its last attempt; twice that means the loop
-	// had stopped trying, for a session waiting on a person, a bunki-core that
-	// wasn't running or a computer that slept.
-	LockedGap = 2 * Retry
+	// RefusalGap is the longest time between a refusal that BusyTurnEnded or
+	// LockedLimit counts and the next attempt that still counts as niwa going on
+	// refusing. A message that may be tried is tried by Retry after its last
+	// attempt; twice that means the loop had stopped trying, for a session
+	// waiting on a person, a bunki-core that wasn't running or a computer that
+	// slept.
+	RefusalGap = 2 * Retry
 )
 
 // Retasker sends a prompt to a session. niwarun.Runner is the real one.
@@ -74,8 +75,9 @@ type Deliverer struct {
 	// task id and reason word, so the task list can stop offering to send
 	// to a task that can't take messages.
 	Refused func(id, reason string)
-	// Sent, when set, is told of each delivery niwa didn't refuse, once its
-	// answer is recorded, so the sessions are listed again.
+	// Sent, when set, is told of each delivery niwa took or may have taken
+	// (refusal.Unsure), once its answer is recorded, so the sessions are
+	// listed again.
 	Sent func()
 	// Begin, when set, counts an attempt in with bunki-core's other niwa
 	// runs, as api.Server.BeginRun does, so that shutdown gives its retask
@@ -269,7 +271,7 @@ func (d *Deliverer) attempt(ctx context.Context, id string, read Message, turnEn
 		if answer.Outcome == niwarun.Refused && d.Refused != nil {
 			d.Refused(id, answer.Reason)
 		}
-		if answer.Outcome != niwarun.Refused && d.Sent != nil {
+		if (answer.Outcome != niwarun.Refused || refusal.Unsure(answer.Reason)) && d.Sent != nil {
 			d.Sent()
 		}
 	}()

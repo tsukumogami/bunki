@@ -7,7 +7,4 @@
 #
 # One line per job, the job's id in ci.yml and then why:
 #   <job id>: <reason>
-#
-# No job is left out today. The first one here makes the comment above
-# required-checks, which says the list is every job of ci.yml, untrue: change
-# that comment in the same pull request.
+macos-ran: it runs only on pull requests, to see whether a ready one had its macOS jobs skipped
