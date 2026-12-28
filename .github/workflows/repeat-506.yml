@@ -17,17 +17,9 @@ concurrency:
 
 jobs:
   case:
-    name: the case, ${{ matrix.test }} test, ${{ matrix.how }}
+    name: the new test, with Alt+F4 bound to nothing
     runs-on: ubuntu-latest
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        test: [old, new]
-        how: [alone 1, in order 1, in order 2, in order 3]
-        exclude:
-          - test: new
-            how: in order 3
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: desktop
@@ -61,27 +53,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb openbox xdotool x11-utils
           sudo apt install -y ./release/*.deb
-      # Alone: each run on an X server of its own, where the case's key is the
-      # first one. In order: each run after the cases before it, on one X
-      # server, as the desktop job runs it.
-      - name: Repeat the case
-        env:
-          TEST: ${{ matrix.test }}
-          HOW: ${{ matrix.how }}
-        run: |
-          cp test/installed.test.mjs test/repeated.mjs
-          if [ "$TEST" = old ]; then
-            git show c8fd0821eda701fc4fb87ade25f6817a345ce1e7:desktop/test/installed.test.mjs > /tmp/old.mjs
-            node scripts/repeat/old-case.mjs /tmp/old.mjs test/repeated.mjs
-          fi
-          if [ "$HOW" = "alone 1" ]; then
-            scripts/repeat/repeat-case.sh test/repeated.mjs 240
-          else
-            node scripts/repeat/in-order.mjs test/repeated.mjs test/ordered.mjs
-            WHOLE_FILE=1 scripts/repeat/repeat-case.sh test/ordered.mjs 30
-          fi
       - name: The new test fails when Alt+F4 closes nothing
-        if: matrix.test == 'new' && matrix.how == 'alone 1'
         run: |
           python3 - <<'PY'
           import re
@@ -90,22 +62,5 @@ jobs:
           assert n == 1, n
           open("/tmp/no-alt-f4.xml", "w").write(s)
           PY
-          RESULT_FILE=/tmp/control scripts/repeat/repeat-case.sh test/installed.test.mjs 5 /tmp/no-alt-f4.xml
-          grep -qx 'stayed_open=5 passed=0 other=0' /tmp/control
-
-  plain:
-    name: a plain window, first and later key presses
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Compare
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb openbox xdotool x11-utils
-          for d in 201 202 203; do
-            desktop/scripts/repeat/plain-window.sh "$d" 400 &
-          done
-          wait
+          RESULT_FILE=/tmp/control scripts/repeat/repeat-case.sh test/installed.test.mjs 10 /tmp/no-alt-f4.xml
+          grep -qx 'stayed_open=10 passed=0 other=0' /tmp/control
