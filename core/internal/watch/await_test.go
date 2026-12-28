@@ -61,6 +61,11 @@ func (c *clocked) wantFound(n int, found <-chan Found, want Found) {
 			c.t.Fatalf("a lookup still waits, want it ended with %v", want)
 		}
 	}
+}
+
+// wantNoneLeft is for when each lookup's end has been read.
+func (c *clocked) wantNoneLeft() {
+	c.t.Helper()
 	if left := c.waiting(); left != 0 {
 		c.t.Errorf("%d lookups are left behind, want none", left)
 	}
@@ -84,6 +89,7 @@ func TestAwaitedSessionIsListedLater(t *testing.T) {
 	file(t, filepath.Join(root, ".niwa", "sessions", "b.json"), "{}", c.now())
 	c.step(2*time.Second, false)
 	c.wantFound(20, found, Listed)
+	c.wantNoneLeft()
 	c.wantLists("after the folder changed", 3)
 }
 
@@ -101,11 +107,33 @@ func TestAwaitedSessionWithNoChangeNoticed(t *testing.T) {
 	}
 	c.step(2*Tick, false)
 	c.wantFound(20, found, Listed)
+	c.wantNoneLeft()
 	c.wantLists("after the lookups asked for one", 3)
 
-	if last := waiterAsks + signGap + limit; last >= 30*time.Second {
-		t.Errorf("a listing asked for late can end %v after the request, want under 30 seconds", last)
+	if last := waiterAsks + Tick + signGap + limit; last >= 30*time.Second {
+		t.Errorf("with no other listing in its way, one asked for late can end %v after the request, want under 30 seconds", last)
 	}
+}
+
+// A lookup a few seconds younger than the oldest shares the listing the oldest
+// asks for, and asks for none when its own time comes.
+func TestYoungerLookupSharesTheLateListing(t *testing.T) {
+	c := newClocked(t, listed("/ws:a"))
+	c.step(3*time.Second, false)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	older := c.awaits(ctx, 1, "s-b")
+	c.step(3*time.Second, false)
+	younger := c.awaits(ctx, 1, "s-c")
+	c.wantLists("after both first looks", 3)
+	c.step(waiterAsks-3*time.Second+signGap, false)
+	c.wantLists("after the older one asked", 4)
+	c.step(10*time.Second, false)
+	c.wantLists("after the younger one waited as long", 4)
+	cancel()
+	c.wantFound(1, older, NotListed)
+	c.wantFound(1, younger, NotListed)
+	c.wantNoneLeft()
 }
 
 // A session that's never listed is given up when the lookup's time is over. Over
@@ -131,6 +159,7 @@ func TestAwaitedSessionNeverListed(t *testing.T) {
 	cancel()
 	c.wantFound(5, found, NotListed)
 	c.wantFound(1, late, NotListed)
+	c.wantNoneLeft()
 	c.step(20*time.Second, false)
 	c.wantLists("20 seconds after the last lookup ended", 5)
 }
@@ -154,4 +183,5 @@ func TestAwaitedSessionPastFailures(t *testing.T) {
 	c.niwa.set(func() { c.niwa.result = listed("/ws:a", "/ws:b") })
 	c.step(retryGap+Tick, false)
 	c.wantFound(1, found, Listed)
+	c.wantNoneLeft()
 }

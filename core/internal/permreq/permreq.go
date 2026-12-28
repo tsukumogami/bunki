@@ -5,8 +5,8 @@
 // Each request arrives on its own connection to the hook socket, as one JSON
 // line (hookclient.Request). It's matched to a listed task by its session id
 // and given an id bunki mints, which the card and every answer carry. A
-// request that matches no listed task is closed unanswered, so it stands in
-// the session. An answer is written back down the same connection, and only
+// request that matches no listed task waits for one, LookupLimit at most, and
+// is then closed unanswered, so it stands in the session. An answer is written back down the same connection, and only
 // when its id is the task's current request and the connection is still
 // open; nothing else in bunki-core answers a request, which readonlycheck
 // holds to.
@@ -492,7 +492,9 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 		// its hook lingering; this is the session's next request.
 		t.end(old, pagedata.OutcomeEndedInSession)
 	}
-	r.timer = time.AfterFunc(t.standing, func() { t.expire(r) })
+	// Counted from when the request came, as the hook counts its own, longer
+	// time: the lookup may have taken most of LookupLimit.
+	r.timer = time.AfterFunc(t.standing-time.Since(raised), func() { t.expire(r) })
 	t.bySession[in.SessionID] = r
 	t.changes.Add(1)
 	// A new request held for the session is what the page shows now, so
@@ -536,7 +538,9 @@ func (t *Table) endSearch(session string, s *search) {
 // hook then, so the session's status record has to tell. As for a held request,
 // it takes two readings without the wait, ReadingGap apart, and none counts
 // sooner than ReadingGap after the request came, since the record can trail the
-// hook. After a shorter lookup it's left to the readings that follow the card.
+// hook. After a shorter lookup it's left to the readings that follow the card
+// (Observe). Those count only once the card was handed out, so by themselves
+// they'd show a card for a request that's over, for a few seconds.
 func (t *Table) answeredMeanwhile(ctx context.Context, session string, raised time.Time) bool {
 	if t.movedOn == nil || time.Since(raised) < ReadingGap || !t.movedOn(session) {
 		return false

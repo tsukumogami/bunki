@@ -233,3 +233,25 @@ func TestNewerRequestDuringLookup(t *testing.T) {
 	waitCard(t, u.Table, "d2")
 	_ = other
 }
+
+// The standing time counts from when the request came, not from when its session
+// was found, so bunki always gives up before the hook does.
+func TestStandingTimeCountsTheLookup(t *testing.T) {
+	t.Parallel()
+	const standing, lookedUp = 4 * time.Second, 3 * time.Second
+	u := newUnlisted(t, time.Minute)
+	u.standing = standing
+	conn := raise(t, u.path, "s1", "Bash", `{"command":"ls"}`)
+	u.waitLookups(t, 1)
+	time.Sleep(lookedUp)
+	u.with(func() { u.listed["s1"] = "d1" })
+	waitCard(t, u.Table, "d1")
+	held := time.Now()
+	if got := readAnswer(t, conn); got != "" {
+		t.Errorf("the hook read %q, want nothing", got)
+	}
+	// About a second is left; the full standing time would be four.
+	if took := time.Since(held); took > lookedUp {
+		t.Errorf("the request was held %s after a lookup of %s, want %s in all", took, lookedUp, standing)
+	}
+}

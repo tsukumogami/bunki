@@ -400,7 +400,8 @@ func bySession(session string) func(*known) (tasks.Task, bool, string) {
 const (
 	// waiterAsks is how long the oldest has waited by then. A listing begun
 	// signGap later that takes all of limit still ends within the 30 seconds a
-	// permission request waits (permreq.LookupLimit).
+	// permission request waits (permreq.LookupLimit). One that has to wait for a
+	// slow listing under way, or for retryGap after a failed one, may not.
 	waiterAsks = 15 * time.Second
 	// waiterShares is how long another has to have waited for that listing to
 	// be its own too. One that came later asks again, so lookups that keep

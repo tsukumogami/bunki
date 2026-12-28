@@ -420,6 +420,9 @@ holds one of the 64 connections (`MaxOpen`).
 `Loop.AwaitSession` in `core/internal/watch/listing.go` does the waiting, and
 [core-sessions.md](core-sessions.md) says which listings it goes by.
 
+The 45 minutes a request may stand count from when it came too, so bunki gives up
+before the hook does, however long the lookup took.
+
 Three things end the wait early, each with no card and nothing written to the
 hook:
 
@@ -435,5 +438,8 @@ hook:
   second (`ReadingGap`) or more after it came is checked before its card shows:
   two looks a second apart, both showing the session out of its permission wait,
   give it back. A record that's missing, unreadable, doubled or of no known shape
-  says nothing, and the card shows. One found sooner isn't checked, since the
+  says nothing, and the card shows. The record doesn't say which request a wait
+  is for, so one that shows the session's next request already waiting, before
+  that one's hook connects, reads as this one still waiting: the card then shows
+  for the request that's over, and the next one stands in the session. One found sooner isn't checked, since the
   record can trail the hook, and the readings after its card close it.
