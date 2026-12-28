@@ -51,7 +51,8 @@ name="bunki-${BUNKI_VERSION}-macos-${arch}"
 output=$(mktemp "${TMPDIR:-/tmp}/package-mac.XXXXXX")
 trap 'rm -f "$output"' EXIT
 
-# One run of the package script, its output shown and kept in $output.
+# One run of the package script, its output shown and kept in $output. What it
+# writes to stderr comes out on stdout, so the two stay in order.
 package() {
   local code
   set +e
