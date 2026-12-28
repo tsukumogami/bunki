@@ -62,7 +62,7 @@ class FakeCore {
     if (input === "/api/run-as") {
       return json({ schema: "bunki.run-as/v1", options: [] });
     }
-    const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
+    const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?questions=1)?$/.exec(input);
     if (m !== null && m[1] !== undefined) {
       const id = decodeURIComponent(m[1]);
       return json({ schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: [] });

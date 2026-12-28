@@ -5,8 +5,11 @@
 // nothing changes it runs none. It runs koto for what the stopped sessions some
 // window shows wait for, and for their modes: on a sign, and by the clock to try
 // a failed read again and to read a mode once as a lease of bunki's ends
-// (koto.go). It reads the conversations some window has open and the closing
-// messages of the stopped sessions one shows (talk.go).
+// (koto.go). For the trees some window shows it asks for the needs by the clock,
+// and for the waits of the sessions that raised them (needs.go, raisers.go), and
+// for the workflow step of a session one has open (steps.go). It reads the
+// conversations some window has open and the closing messages of the stopped
+// sessions one shows (talk.go).
 //
 // The Loop also answers bunki-core's own lookups of a session. ForAct and
 // BySession find one the last listing had at once, so a niwa that hangs doesn't
@@ -16,8 +19,12 @@
 // The Loop's lock is held for as long as it takes to compare and commit what's
 // in memory, never while a file is looked at, niwa or koto runs or a session is
 // marked.
-// Only the store's lock and the run counter's are taken under it, and neither
-// takes another.
+// Only four locks are taken under it, and none of them takes another: the
+// store's, the run counter's, that of the reads shared with the page's routes,
+// which is taken to ask for a read of needs or steps and to take an ask back, and
+// that of the reader of what asks say, which is taken to put a need's content in
+// its entry. The shared reads and that reader tell the Loop of an answer with
+// their own lock free.
 package watch
 
 import (

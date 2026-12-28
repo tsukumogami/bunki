@@ -10,9 +10,9 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/permreq"
 )
 
-// The document carries the question beside the hand-off notice. Only a read from
-// a window the page holds that also says the page draws questions counts as an
-// open conversation.
+// The document carries the question beside the hand-off notice. Only a read that
+// says the page draws questions counts as an open conversation, with or without a
+// window the page holds, and never one of earlier messages.
 func TestConversationQuestion(t *testing.T) {
 	reqs := &requests{}
 	srv := testServer(nil, &source{}, &conversations{}, nil)
@@ -38,21 +38,22 @@ func TestConversationQuestion(t *testing.T) {
 	if doc := read(""); doc.Question == nil || doc.Question.AnswerInSession != pagedata.QuestionForRecord || doc.Notice == nil {
 		t.Fatalf("for a record: question %+v, notice %+v", doc.Question, doc.Notice)
 	}
-	for _, query := range []string{"?questions=1", "?before=10&questions=1"} {
-		read(query)
-		if len(reqs.viewed) != 0 {
-			t.Fatalf("%s: viewed %v by a read that doesn't follow the conversation", query, reqs.viewed)
-		}
+	read("?before=10&questions=1")
+	if len(reqs.viewed) != 0 {
+		t.Fatalf("viewed %v by a read of earlier messages", reqs.viewed)
 	}
-	for _, query := range []string{"?from=0", "?from=0&questions=", "?from=0&questions=0", "?from=0&questions=true"} {
+	for _, query := range []string{"", "?questions=", "?questions=0", "?questions=true", "?from=0", "?from=0&questions=", "?from=0&questions=0", "?from=0&questions=true"} {
 		read(query)
 		if len(reqs.viewed) != 0 {
 			t.Fatalf("%s: a question is held whenever any bunki page reads the conversation, though this one can't draw it", query)
 		}
 	}
-	read("?from=0&questions=1")
-	if !reflect.DeepEqual(reqs.viewed, []string{"d1 s1"}) {
-		t.Fatalf("viewed %v, want d1 s1 once", reqs.viewed)
+	for _, query := range []string{"?questions=1", "?from=0&questions=1"} {
+		reqs.viewed = nil
+		read(query)
+		if !reflect.DeepEqual(reqs.viewed, []string{"d1 s1"}) {
+			t.Fatalf("%s: viewed %v, want d1 s1 once", query, reqs.viewed)
+		}
 	}
 }
 

@@ -68,7 +68,7 @@ class FakeCore {
     if (input.startsWith("/api/lineage?root=")) {
       return reply(200, { schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links: [] });
     }
-    if (input === "/api/tasks/t-a/conversation") {
+    if (input === "/api/tasks/t-a/conversation?questions=1") {
       const items = [{ id: "u-1", kind: "prompt", time: "2026-12-01T10:00:00Z", text: "fix the parser" }];
       return reply(200, { schema: "bunki.conversation/v1", task: { id: "t-a", name: "t-a" }, status: "ok", items });
     }

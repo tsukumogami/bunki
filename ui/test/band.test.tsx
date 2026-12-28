@@ -99,7 +99,7 @@ class FakeCore {
         const root = decodeURIComponent(input.slice("/api/lineage?root=".length));
         return reply(200, { schema: "bunki.lineage/v1", workspace_root: root, status: "ok", links: this.links });
       }
-      const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
+      const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?questions=1)?$/.exec(input);
       if (m !== null && m[1] !== undefined) {
         const id = decodeURIComponent(m[1]);
         const card = this.cards.get(id);
