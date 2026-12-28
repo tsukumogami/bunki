@@ -240,6 +240,7 @@ func (s *Server) heldShown() (shown, beside map[string]held.Message) {
 // the sessions ts, marked read. The page's list and conversation answer the
 // same for the same state, by the same functions.
 func (s *Server) own(ts []tasks.Task, read []marks.Mark) watch.Own {
+	s.spelled(ts)
 	out := watch.Own{
 		Sessions:           make(map[string]watch.Fact, len(ts)),
 		Held:               map[string]store.HeldSession{},

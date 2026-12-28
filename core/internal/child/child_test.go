@@ -935,6 +935,25 @@ func TestStartCommandNeedsAnEnvironment(t *testing.T) {
 	}
 }
 
+// A request that comes in with no message's turn running, as from a turn Claude
+// Code started by itself, has no turn's number, and no interrupt can name it.
+func TestARequestOfNoMessagesTurn(t *testing.T) {
+	t.Parallel()
+	c, err := Start(testLaunch(t), sessionID(t), testOwn(t), nil, withProgram(shell(t,
+		`echo '{"type":"control_request","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
+exec sleep 600`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.EndNow(context.Background()) }()
+	if ev := wait(t, c, Requested); ev.Request.Turn != 0 || c.Turn() != 0 {
+		t.Errorf("the request says turn %d, and the process %d, want 0 of both", ev.Request.Turn, c.Turn())
+	}
+	if err := c.Interrupt(0); !errors.Is(err, ErrNoTurn) {
+		t.Errorf("an interrupt of turn 0 gave %v", err)
+	}
+}
+
 // Each request has the number of the turn it came in.
 func TestRequestsHaveTheirTurn(t *testing.T) {
 	t.Parallel()

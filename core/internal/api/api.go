@@ -820,6 +820,7 @@ func (s *Server) listFrom(read *watch.Listing) (found []tasks.Task, list pagedat
 		return nil, pagedata.TaskList{}, false, false
 	}
 	found, list = tasks.Shape(read.Result, read.Roots)
+	s.spelled(found)
 	return found, list, read.Result.Unread, true
 }
 

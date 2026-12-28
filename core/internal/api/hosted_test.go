@@ -198,6 +198,7 @@ func (f *fakeHosted) Question(string) *pagedata.Question { return nil }
 func (f *fakeHosted) Lines(string) []pagedata.Item       { return nil }
 func (f *fakeHosted) Changes() uint64                    { return 0 }
 func (f *fakeHosted) Viewed(permreq.View)                {}
+func (f *fakeHosted) Spelled(string, string)             {}
 func (f *fakeHosted) AnswerQuestion(ctx context.Context, task, id string, _ []permreq.Pick) string {
 	return f.ApplyAnswer(ctx, task, id, true, "")
 }

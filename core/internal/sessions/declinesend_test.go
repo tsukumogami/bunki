@@ -236,6 +236,28 @@ func TestDeclineAndSendAfterAnEarlierTurn(t *testing.T) {
 	w.wantEnded(s, "declined", "declined")
 }
 
+// Declining a request of a turn that Claude Code started by itself, which has no
+// number, stops nothing.
+func TestDeclineAndSendWithARequestOfNoTurn(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	s := w.start()
+	p := w.procs.latest()
+	p.setRunning(0)
+	p.events <- Event{Kind: TurnEnded, Turn: 1}
+	w.says(string(s.DispatchID), "/work", true)
+	a := p.raise(child.Request{ID: "theirs", Tool: "Bash", Input: json.RawMessage(ls)}, nil)
+	eventually(t, "the card", func() bool { return w.requests.Card(string(s.DispatchID)) != nil })
+	sent, err := m.DeclineAndSend(t.Context(), s.ID, text)
+	if err != nil || sent != (Sent{Declined: true}) || len(p.stopped) != 0 {
+		t.Errorf("sent %+v, %v, stopping the turns %v; want a decline and no stop", sent, err, p.stopped)
+	}
+	if got := a.get(t); got.Allow || got.ByPerson {
+		t.Errorf("the session was told %+v", got)
+	}
+	wantMessages(t, p, first, text)
+}
+
 // A process that ends, or is stopped, between the declines and the text: the
 // error says that the requests were ended and the text didn't go.
 func TestDeclineAndSendWhenTheProcessEnds(t *testing.T) {

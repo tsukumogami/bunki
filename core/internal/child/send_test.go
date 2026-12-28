@@ -125,15 +125,21 @@ func TestStartRefusesAnotherSessionsVariables(t *testing.T) {
 // arrived.
 func TestExitRightAfterAWaitingMessagesStart(t *testing.T) {
 	t.Parallel()
-	const working = `echo '{"type":"assistant"}'`
+	const (
+		working = `echo '{"type":"assistant"}'` + "\n"
+		asks    = `echo '{"type":"control_request","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}'`
+		takes   = "read -r line\n"
+	)
 	for _, tc := range []struct {
 		name, first, then string
-		reached           func(second *turn) bool // before the exit; called with mu held
+		reached           func(p *process, second *turn) bool // before the exit; called with mu held
 		unsure            string
 		unsent            []string
 	}{
-		{"its write not begun", strings.Repeat("x", 4<<20), "", func(second *turn) bool { return !second.begun }, "", []string{"one", "two"}},
-		{"written, nothing heard", "first", "", func(second *turn) bool {
+		{"its write not begun", strings.Repeat("x", 4<<20), "", func(_ *process, second *turn) bool { return !second.begun }, "", []string{"one", "two"}},
+		{"its write not begun, with Claude Code at work", strings.Repeat("x", 4<<20), working + asks,
+			func(p *process, second *turn) bool { return !second.begun && p.raised > 0 }, "", []string{"one", "two"}},
+		{"written, nothing heard", "first", "", func(_ *process, second *turn) bool {
 			select {
 			case <-second.written:
 				return true
@@ -141,7 +147,7 @@ func TestExitRightAfterAWaitingMessagesStart(t *testing.T) {
 				return false
 			}
 		}, "one", []string{"two"}},
-		{"Claude Code at work on it", "first", working, func(second *turn) bool { return second.heard }, "", []string{"two"}},
+		{"Claude Code at work on it", "first", takes + takes + working, func(_ *process, second *turn) bool { return second.heard }, "", []string{"two"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -167,7 +173,7 @@ func TestExitRightAfterAWaitingMessagesStart(t *testing.T) {
 			p := c.(*process)
 			for until := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
 				p.mu.Lock()
-				reached := tc.reached(p.open)
+				reached := tc.reached(p, p.open)
 				p.mu.Unlock()
 				if reached {
 					break

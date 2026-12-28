@@ -132,6 +132,40 @@ func TestUnsent(t *testing.T) {
 	}
 }
 
+// The exit gives a message that may have arrived apart from those that never did.
+func TestUnsure(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	l := testLaunch(t)
+	l.Program = filepath.Join(dir, "claude")
+	queued := filepath.Join(dir, "queued")
+	// It takes the second message and exits without a word.
+	script := "#!/bin/sh\nread -r first\nuntil [ -e '" + queued + "' ]; do sleep 0.05; done\n" +
+		`echo '{"type":"result","subtype":"success"}'` + "\nread -r second\n"
+	if err := os.WriteFile(l.Program, []byte(script), 0o700); err != nil { //nolint:gosec // a program has to be executable
+		t.Fatal(err)
+	}
+	p := begin(t, l)
+	for _, message := range []string{"first", "one", "two"} {
+		if err := p.Send(message); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(queued, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		e := next(t, p)
+		if e.Kind != sessions.Exited {
+			continue
+		}
+		if e.Unsure != "one" || !slices.Equal(e.Unsent, []string{"two"}) {
+			t.Errorf("the exit is %+v, want to be unsure of one, with two unsent", e)
+		}
+		return
+	}
+}
+
 // The reason of an exit is logged, so it holds nothing Claude Code printed.
 func TestExitReason(t *testing.T) {
 	t.Parallel()

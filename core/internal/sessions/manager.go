@@ -67,7 +67,8 @@ type Config struct {
 	// It's called once for a process, with no lock held, before the session reads
 	// as stopped and before the Stop, End or Quit that ended the process returns. A
 	// Quit whose ctx ends first doesn't wait for it. It must not call the manager,
-	// which may be waiting for it.
+	// which may be waiting for it, and it must return soon: a stop waits for it with
+	// the session's lock in niwa held.
 	Unsent func(id hostlib.DispatchID, texts []string, unsure string)
 
 	// CheckTools returns an error when an installed tool is missing or too
@@ -1065,7 +1066,10 @@ func (m *manager) sendInstead(id hostlib.SessionID, text string, always bool) (s
 			late := done(m.stopTurn(s, p, turn))
 			declined = declined || late
 		}
-		// Only a message starts a turn, and none goes while s.sending is held.
+		// Only a message starts a turn, and none goes while s.sending is held. One
+		// that waits in the process may start the next, but with no gap between the
+		// two, so p.Turn() is 0 only once none is left. A turn that ends right after
+		// this look has Behind say that text waits when it no longer does.
 		sent = Sent{Declined: declined, Behind: p.Turn() != 0}
 		err := p.Send(text)
 		if err != nil && declined {

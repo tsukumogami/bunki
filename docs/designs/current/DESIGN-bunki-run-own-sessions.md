@@ -93,7 +93,9 @@ In the held-message store, as for niwa's sessions. Two cases still queue in the
 process: a turn that starts between the route's look and the send, and a message
 that declined a request whose turn didn't stop in time. If the process ends
 first, `child` reports the texts it never wrote, and they're handed back as a
-held message. A bunki-core that is killed outright loses those.
+held message. One it had begun to write, with nothing heard from Claude Code since,
+may have arrived: that one is handed back too, says so, and is never sent again
+unasked. A bunki-core that is killed outright loses those.
 
 ### What the send route looks at, in order
 
@@ -133,6 +135,8 @@ by itself has no number, so no interrupt can name it.
 | Declined, the turn not stopped | "The request was declined, but the turn hasn't stopped yet. Your message comes after it." |
 | Declined, the send failed | "The request was declined, but bunki can't tell whether your message arrived. Check the conversation before you send it again." |
 | The send failed, nothing declined | "bunki can't tell whether your message arrived. Check the conversation before you send it again." |
+| The process ended before a queued message was written | the message back, unsent |
+| It ended when a queued message may have arrived | the message back, and that bunki can't tell whether it arrived |
 | The session is working | held |
 | The session can't take a message | why, ending "Nothing was sent." |
 

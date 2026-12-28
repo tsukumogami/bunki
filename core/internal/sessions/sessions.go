@@ -106,7 +106,8 @@ type Manager interface {
 
 // Sent is what came of a DeclineAndSend or an InterruptAndSend whose text went.
 type Sent struct {
-	// Declined is whether an open request was ended as declined.
+	// Declined is whether an open request was ended as declined. The session may
+	// have taken it back, or exited, before it heard.
 	Declined bool
 	// Behind is whether a turn was in flight when the text went, so the text waits
 	// for its end: the turn to stop, or one that a message sent earlier started.
@@ -120,8 +121,9 @@ var ErrDeclinedNotSent = errors.New("the open requests were declined, but the me
 
 // StartRequest is what a person asks for.
 type StartRequest struct {
-	// Workspace is the workspace's root folder, written as the session list
-	// writes it: the page's presence words name it that way.
+	// Workspace is the workspace's root folder, best written as the session list
+	// writes it: until a listing has the session, the page's presence words count
+	// only when they name it that way.
 	Workspace string
 	Message   string // the first message, never empty
 	Name      string // optional

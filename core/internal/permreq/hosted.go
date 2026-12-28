@@ -116,7 +116,8 @@ type Line struct {
 // in step with its list, which is what three of the methods are for: Restore
 // names a session's workspace and hands back its log's lines, Forget drops a
 // session the person dismissed, and Owns tells the API whether a session is
-// held here or in Table.
+// held here or in Table. Spelled is for the API, which knows how the session
+// list writes the workspace.
 type Hosted struct {
 	now   func() time.Time
 	check time.Duration // clockCheck; a test with a clock of its own looks more often
@@ -147,9 +148,13 @@ type hostedWindow struct {
 // hostedSession is a session the session manager has, running or not.
 type hostedSession struct {
 	process *hostedProcess
-	// workspace is the root of the session's workspace, or "" when nobody knows
-	// it, and then no word about the session counts.
-	workspace string
+	// workspaces are the ways the root of the session's workspace was written,
+	// the last one given last, and at most maxSpellings. One folder can be
+	// reached by two paths, and the log and the session list may each have their
+	// own. They all belong to this one session, so a word with any of them is
+	// about it and can't be about another: the word names its task too. With
+	// none, nobody knows the workspace and no word about the session counts.
+	workspaces []string
 	// requests are those whose end hasn't been written down yet, oldest first.
 	requests []*hostedRequest
 	lines    []hostedLine
@@ -462,15 +467,15 @@ func (h *Hosted) drop(id string, now time.Time) {
 // window has it open.
 //
 // The word counts only when the session is one of the holder's and v names its
-// workspace, character for character: nothing has checked v before. It must
-// also be newer than the window's last one, since two of the page's requests can
+// workspace, character for character in one of the ways the holder was given:
+// nothing has checked v before. It must also be newer than the window's last one, since two of the page's requests can
 // overtake each other. A left for a session the window doesn't have open closes
 // nothing.
 func (h *Hosted) Viewed(v View) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.sessions[v.Task]
-	if s == nil || s.workspace == "" || s.workspace != v.Workspace {
+	if s == nil || !slices.Contains(s.workspaces, v.Workspace) {
 		return
 	}
 	h.expire(v.Task, s)
@@ -612,12 +617,41 @@ func (h *Hosted) Restore(taskID, workspace string, lines []Line) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.session(taskID)
-	s.workspace = workspace
+	s.spelled(workspace)
 	s.lines = nil
 	for _, l := range lines {
 		s.lines = append(s.lines, hostedLine{Line: l})
 	}
 	s.lines = lastLines(s.lines)
+}
+
+// maxSpellings is how many ways to write a session's workspace are kept. The log
+// has one and the session list another, which can change when a link is moved.
+const maxSpellings = 4
+
+// Spelled adds the way the session list writes the root of a session's
+// workspace: the page's words come from there. A word with an earlier one still
+// counts, so a request that's open when it changes stays with its conversation.
+// It says nothing about a session the holder doesn't have.
+func (h *Hosted) Spelled(taskID, workspace string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s := h.sessions[taskID]; s != nil {
+		s.spelled(workspace)
+	}
+}
+
+// spelled puts workspace last, unless it's "", and drops the first when there
+// are too many. Call it with the holder's lock held.
+func (s *hostedSession) spelled(workspace string) {
+	if workspace == "" {
+		return
+	}
+	s.workspaces = slices.DeleteFunc(s.workspaces, func(w string) bool { return w == workspace })
+	s.workspaces = append(s.workspaces, workspace)
+	if n := len(s.workspaces) - maxSpellings; n > 0 {
+		s.workspaces = slices.Delete(s.workspaces, 0, n)
+	}
 }
 
 // Forget drops a session the person dismissed. A request it still has is

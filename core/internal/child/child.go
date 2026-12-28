@@ -253,7 +253,7 @@ type turn struct {
 	interrupts int           // sent and not refused; guarded by process.mu
 	queued     bool          // it waited behind another turn, so Send answered before it was written
 	begun      bool          // its message is being written, or has been; guarded by process.mu
-	heard      bool          // Claude Code went to work after the turn's start; guarded by process.mu
+	heard      bool          // Claude Code went to work after begun; guarded by process.mu
 	written    chan struct{} // closed once the message is written
 	ended      chan struct{}
 }
@@ -681,11 +681,11 @@ func (p *process) exited() {
 		ev.Message = t.message
 		// The input is closed, so a message that isn't begun by now never is.
 		switch {
-		case !t.queued || t.heard:
-		case t.begun:
-			ev.Unsure = t.message
-		default:
+		case !t.queued:
+		case !t.begun:
 			ev.Unsent = append([]string{t.message}, p.waiting...)
+		case !t.heard:
+			ev.Unsure = t.message
 		}
 	}
 	// A failure is the reason only of an exit that follows it. A process
@@ -751,11 +751,12 @@ func (p *process) turnEnded(r resultLine) {
 }
 
 // working notes that the process went on after its last failure, which then
-// isn't what ends it, and that it has the message of the turn in flight.
+// isn't what ends it, and that it has the message of the turn in flight, once
+// that has begun to be written.
 func (p *process) working() {
 	p.mu.Lock()
 	p.failure = ""
-	if p.open != nil {
+	if p.open != nil && p.open.begun {
 		p.open.heard = true
 	}
 	p.mu.Unlock()

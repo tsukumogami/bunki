@@ -9,6 +9,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
 // Holder holds permission requests and questions until something answers or
@@ -87,6 +88,10 @@ type Hosted interface {
 	// one that names no session of its own with that session's workspace, and
 	// one older than the window's last.
 	Viewed(permreq.View)
+	// Spelled tells the holder how the session list writes the root of a
+	// session's workspace, which is how the page's words write it. It ignores a
+	// session it doesn't have.
+	Spelled(taskID, workspace string)
 }
 
 // SetRequests has the server show the requests r holds as cards and apply
@@ -99,6 +104,17 @@ func (s *Server) SetRequests(r Requests) {
 // sessions h owns. Set it before the server is shared.
 func (s *Server) SetHosted(h Hosted) {
 	s.hosted = h
+}
+
+// spelled tells Hosted how a listing writes the workspaces of ts, before the page
+// can have read them there.
+func (s *Server) spelled(ts []tasks.Task) {
+	if s.hosted == nil {
+		return
+	}
+	for _, t := range ts {
+		s.hosted.Spelled(t.Entry.ID, t.Entry.WorkspaceRoot)
+	}
 }
 
 // holder is what holds task taskID's requests, nil when nothing does, and

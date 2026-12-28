@@ -77,8 +77,8 @@ texts a process ends without getting go to `Config.Unsent` before the session
 reads as stopped. A message that waited behind a turn and was at least partly
 written when the process ended, with nothing heard from Claude Code since, may have
 arrived or not: that one is given apart, as `unsure`, and mustn't be sent again
-unasked. One that Claude Code had gone to work after counts as arrived.
-At open the manager joins the
+unasked. One that was written and that Claude Code printed something after counts as
+arrived. At open the manager joins the
 logs with niwa's holds and ends every process an earlier bunki left (both, when
 niwa and the log name different ones), which nothing can talk to any more: a
 session the log has as started or starting reads stopped, `app ended`, unless a
@@ -127,7 +127,9 @@ When bunki sends a message during such a turn, the message's own turn is counted
 as started at once. Until Claude Code gets to the message, a request of the other
 turn has the message's number, and an interrupt for that number may stop the other
 turn instead. A result that names no message is taken for the message's
-(`resultLine.answers`), so its turn can read as ended too early. All of this is read
+(`resultLine.answers`), so its turn can read as ended too early. And if the process
+ends then, a message that had waited counts as arrived because the other turn
+printed something, though Claude Code may never have got to it. All of this is read
 from bunki's code, and none of it was tried with a real Claude Code.
 
 ## The processes
@@ -282,10 +284,15 @@ that names a session, a window and its number goes to `Hosted.Viewed` before
 bunki checks its workspace and session with niwa, so also when no listing is in yet and the word is refused:
 `present`, `away` and `open` all mean its conversation is open, and only `left`
 closes it. The holder checks the word itself. It counts only for a session the
-holder has, named with that session's own workspace character for character, which
-the session manager keeps on the log's first line (`prepared`). When the log was
-lost it's the folder the instance is in. `StartRequest.Workspace` must therefore
-be written as the session list writes it, since the page's words come from there.
+holder has, named with that session's own workspace, character for character in one
+of the ways the holder was given. The session manager gives the one on the log's
+first line (`prepared`), or, when the log was lost, the folder the instance is in.
+The API gives the session list's (`Hosted.Spelled`) from each listing it reads,
+before the page can have it from there, since the page's words are written that way
+and one folder can be reached by two paths. The holder keeps the last four. They all belong to
+that one session, so a word with an earlier one counts too, and one that names
+another workspace is still ignored. Until a listing has the session only
+`StartRequest.Workspace` is known, so write that as the session list writes it.
 
 Each page load is a window with an id of its own (`window`), and its words are
 numbered (`word`), so a `present` that arrives after the `left` that followed it
