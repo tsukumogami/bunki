@@ -230,7 +230,7 @@ test("with a failing item, the setup band shows its sentence and its fix as sele
     assert.ok(layout);
     const order = (layout.childNodes as unknown[]).filter((n): n is FakeElement => n instanceof FakeElement).map((e) => e.localName);
     assert.deepEqual(order.slice(0, 4), ["header", "section", "aside", "main"]);
-    assert.equal(found.parentNode, layout);
+    assert.ok(found.parentNode === layout, "the band stands somewhere else");
   });
 });
 
@@ -284,7 +284,7 @@ test("with a failing item, the new-task control and the new-task form aren't in 
     assert.equal(byClass(root, "rail-new").length, 0);
     assert.equal(byClass(root, "home-new").length, 0);
     assert.equal(forms(root).length, 0, "no new-session form, shown or hidden");
-    assert.equal(byId(root, "new-task-text"), undefined);
+    assert.ok(byId(root, "new-task-text") === undefined, "the form's field still shows");
     assert.equal(elements(root).filter((e) => e.localName === "form").length, 0);
     assert.ok(!root.textContent.includes(MAKE_WORKSPACE));
     assert.equal(core.count("POST /api/tasks"), 0);
@@ -415,7 +415,7 @@ for (const [what, setup] of [
     const core = new FakeCore();
     core.workspaces = workspaces(setup);
     await withPage(t, core, async (root) => {
-      assert.equal(band(root), undefined);
+      assert.ok(band(root) === undefined, `the band shows: ${band(root)?.textContent}`);
       assert.equal(byClass(root, "setup-band").length + byClass(root, "setup-fix").length, 0);
       assert.equal(newControls(root).length, 2, "the rail's button and the home view's");
       assert.equal(forms(root).length, 1, "the form is mounted, hidden");
@@ -489,7 +489,7 @@ test("page: a malformed setup draws the setup band for its well-formed items and
   const odd = new FakeCore();
   odd.workspaces = workspaces("failing");
   await mounted(<App fetchFn={withNeeds(odd.fetch)} />, async (root) => {
-    assert.equal(band(root), undefined, "a setup that isn't a list reads as empty: no band");
+    assert.ok(band(root) === undefined, `a setup that isn't a list reads as empty, but the band shows: ${band(root)?.textContent}`);
     assert.equal(rows(root).length, 1);
     assert.equal(newControls(root).length, 2);
   });
@@ -542,7 +542,7 @@ test("page: after a start refused with setup-incomplete the page reads the works
     core.workspaces = workspaces([NO_NIWA]);
   };
   await withPage(t, core, async (root) => {
-    assert.equal(band(root), undefined);
+    assert.ok(band(root) === undefined, `the band shows: ${band(root)?.textContent}`);
     await dispatch(byClass(root, "rail-new")[0], "click");
     const text = byId(root, "new-task-text");
     await type(text, "fix the login redirect");
@@ -618,7 +618,7 @@ test("Check again on the band reads the workspaces again: the band goes, and the
     await act(async () => finish?.());
     await settle();
     assert.equal(core.count("GET /api/workspaces"), reads + 1);
-    assert.equal(band(root), undefined);
+    assert.ok(band(root) === undefined, `the band shows: ${band(root)?.textContent}`);
     assert.equal(newControls(root).length, 2);
     await dispatch(byClass(root, "rail-new")[0], "click");
     const text = byId(root, "new-task-text");

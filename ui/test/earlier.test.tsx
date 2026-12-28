@@ -208,7 +208,7 @@ test("a long conversation opens on its latest window, and Earlier messages walks
     await page.earlier();
     assert.ok(core.calls.includes(`${PATH}?before=15`), core.calls.join(" "));
     assert.deepEqual(page.texts(), range(0, 95), "every item once, in order");
-    assert.equal(page.control(), undefined, "at the record's start there's no control");
+    assert.ok(page.control() === undefined, `the control still shows: ${page.control()?.textContent}`);
   });
 });
 
@@ -219,7 +219,7 @@ test("the Earlier messages control is over the items, at their old end", async (
     assert.ok(page.control() !== undefined && page.controlBeforeItems(), "the control is over the items");
     await page.earlier();
     assert.deepEqual(page.texts(), range(0, 60));
-    assert.equal(page.control(), undefined);
+    assert.ok(page.control() === undefined, `the control still shows: ${page.control()?.textContent}`);
   });
 });
 
@@ -329,7 +329,7 @@ test("Earlier messages keeps the reading position, at the end of the view and sc
     assert.equal(topOf("Item 15"), -60);
     await page.earlier();
     assert.deepEqual(page.texts(), range(0, 95));
-    assert.equal(page.control(), undefined);
+    assert.ok(page.control() === undefined, `the control still shows: ${page.control()?.textContent}`);
     assert.equal(topOf("Item 15"), -60, KEPT);
     assert.equal(region().scrollTop, 1560);
   });

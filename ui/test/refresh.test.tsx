@@ -631,11 +631,11 @@ test("a refresh keeps the reading position and the rows already shown", async (t
 
     // Without new items.
     await page.tick(POLL_MS);
-    assert.strictEqual(columnOf(page.region()), region);
+    assert.ok(columnOf(page.region()) === region, "the column is another node");
     assert.equal(region.scrollTop, 240);
     const same = page.rows();
     assert.equal(same.length, 3);
-    first.forEach((row, i) => assert.strictEqual(same[i], row, `row ${i} is the same node`));
+    first.forEach((row, i) => assert.ok(same[i] === row, `row ${i} is another node: ${same[i]?.textContent}`));
 
     // A closing message arrives where "No closing message yet." stood, at
     // the end as the latest item: that one row is replaced in place.
@@ -645,9 +645,9 @@ test("a refresh keeps the reading position and the rows already shown", async (t
     assert.equal(region.scrollTop, 240);
     const closed = page.rows();
     assert.equal(closed.length, 3);
-    assert.strictEqual(closed[0], first[0]);
-    assert.strictEqual(closed[1], first[1]);
-    assert.notStrictEqual(closed[2], first[2]);
+    assert.ok(closed[0] === first[0], `row 0 is another node: ${closed[0]?.textContent}`);
+    assert.ok(closed[1] === first[1], `row 1 is another node: ${closed[1]?.textContent}`);
+    assert.ok(closed[2] !== first[2], `row 2 is the same node: ${closed[2]?.textContent}`);
     assert.ok(closed[2]?.hasClass("closing"), closed[2]?.className);
     assert.ok(closed[2]?.textContent.includes("Alpha is done."));
 
@@ -666,7 +666,7 @@ test("a refresh keeps the reading position and the rows already shown", async (t
     assert.equal(region.scrollTop, 240);
     const grown = page.rows();
     assert.equal(grown.length, 6);
-    closed.forEach((row, i) => assert.strictEqual(grown[i], row, `row ${i} is the same node`));
+    closed.forEach((row, i) => assert.ok(grown[i] === row, `row ${i} is another node: ${grown[i]?.textContent}`));
     const added = ["Alpha's second prompt.", "2 tool calls: Grep", "No closing message yet."];
     added.forEach((text, i) => {
       const row = grown[3 + i];
@@ -690,7 +690,7 @@ test("switching tasks starts the new conversation in a column of its own and dro
     await page.tick(POLL_MS);
     core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true), prompt("a2", "Alpha's late answer.")]);
     await page.select("beta");
-    assert.notStrictEqual(columnOf(page.region()), region, "the new conversation doesn't take alpha's scroll over");
+    assert.ok(columnOf(page.region()) !== region, "the new conversation took alpha's column over, and its scroll with it");
     assert.equal(columnOf(page.region()).scrollTop, 0);
     assert.ok(page.text().includes("Beta's first prompt."), page.text());
     assert.ok(!page.text().includes("Alpha's"), page.text());
@@ -792,8 +792,8 @@ test("a conversation reads oldest first: the latest item last, the message box u
         grown.map((r) => r.getAttribute("data-item")),
         ["a1", "a2", "a3"],
       );
-      assert.strictEqual(grown[0], first[0], "the rows already shown are kept");
-      assert.strictEqual(grown[1], first[1]);
+      assert.ok(grown[0] === first[0], `row 0, already shown, is another node: ${grown[0]?.textContent}`);
+      assert.ok(grown[1] === first[1], `row 1, already shown, is another node: ${grown[1]?.textContent}`);
     },
   );
 });

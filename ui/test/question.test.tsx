@@ -347,7 +347,7 @@ test("what came of a reply stays once the question is gone, with the focus on it
       assert.equal(focused, 1, "the focus goes to what came of it");
       await m.render(undefined);
       assert.equal(m.text(), words);
-      assert.equal(m.all().find((e) => e.getAttribute("role") === "status"), said, "the same element, so the focus stays on it");
+      assert.ok(m.all().find((e) => e.getAttribute("role") === "status") === said, "another element, so the focus is lost");
       assert.deepEqual(m.controls(), []);
       await m.render(question([database], { id: "q2" }));
       assert.ok(m.text().includes("Which database") && !m.text().includes(words), m.text());

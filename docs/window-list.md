@@ -88,12 +88,12 @@ starts it also says what it found, and once that's fixed, checking again, in eit
 without starting bunki anew, except in an open window when the tool is now in a folder made since
 bunki started.
 
-- test: `ui/test/setup.test.tsx` "with a failing item, the new-task control and the new-task form aren't in the document, in the rail, the home view or the chooser" fa9b6dd6d511
-- test: `ui/test/setup.test.tsx` "Check again on the band reads the workspaces again: the band goes, and the form comes back with what was typed" 196b06886c01
+- test: `ui/test/setup.test.tsx` "with a failing item, the new-task control and the new-task form aren't in the document, in the rail, the home view or the chooser" c7fa7e66b332
+- test: `ui/test/setup.test.tsx` "Check again on the band reads the workspaces again: the band goes, and the form comes back with what was typed" e206ab584c44
 - test: `desktop/test/installed.test.mjs` "with niwa missing and koto too old, the installed app shows the tool check and starts nothing" 88b5756e4a8c
 - test: `desktop/test/installed.test.mjs` "with every tool fine but no shirabe plugin, the installed app names the plugin and starts nothing" 7b77a22b135e
 - test: `desktop/test/installed.test.mjs` "Check again on the tool-check page finds niwa put in ~/.niwa/bin and opens the session list with one bunki-core" e6529b17fc78
-- test: `ui/test/setup.test.tsx` "with a failing item, the setup band shows its sentence and its fix as selectable text, under the top bar" 8f1df57fd47e
+- test: `ui/test/setup.test.tsx` "with a failing item, the setup band shows its sentence and its fix as selectable text, under the top bar" 47e0d522b6d1
 - test: `ui/test/setup.test.tsx` "a window opened later asks for one check as it opens and draws what it found" 03f70d86ea52
 - test: `desktop/test/installed.test.mjs` "Check again on the band says when it found the same answer, and clears the band once Claude Code is signed in, with no restart" ac5d732de044
 - test: `desktop/test/toolcheck.test.mjs` "an unreadable version says why" 44f4e19ecd66
@@ -547,7 +547,7 @@ However long a conversation is, go back through it to the first message, with no
 shown twice. When earlier messages can't be read, the window says so and they can be asked for
 again.
 
-- test: `ui/test/earlier.test.tsx` "a long conversation opens on its latest window, and Earlier messages walks back to its start with no gap or repeat" 6876c8863dbb
+- test: `ui/test/earlier.test.tsx` "a long conversation opens on its latest window, and Earlier messages walks back to its start with no gap or repeat" 8c0cc9facced
 - test: `desktop/test/installed.test.mjs` "a 500-item conversation scrolls from its first item to its last with every item drawn" b69a83fe4fdd
 - test: `ui/test/earlier.test.tsx` "Earlier messages says it's loading while the read runs, and says so when the read fails" 9f2a384cb08f
 
@@ -557,7 +557,7 @@ Read further up in a conversation without being moved as new messages arrive, an
 newest with one button. It says so when something there waits for an answer, and goes to that.
 At the end the conversation goes on with what arrives, and sending a message goes there too.
 
-- test: `ui/test/boxplace.test.tsx` "the button over the column's end shows once the end is out of view, names what waits, and goes to it" 5d65df63c3d5
+- test: `ui/test/boxplace.test.tsx` "the button over the column's end shows once the end is out of view, names what waits, and goes to it" d5a18f38746c
 - test: `ui/test/boxplace.test.tsx` "a message sent while scrolled up takes the view to the end, where it shows; a refused one leaves the view" 4f1e633a65f9
 - test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8421b0f9b1bf
 - test: `desktop/test/installed.test.mjs` "a conversation opens on its last message over the box, which stays put, and scrolled up nothing that arrives moves the line being read" 3fdee4c5e41e
@@ -590,7 +590,7 @@ or with Ctrl+O. A conversation opens with them hidden.
 For a session running a workflow, read which step it's at and every step it went through, with
 the time it entered each, or fold those steps away. When the step can't be read, the window says so.
 
-- test: `ui/test/steps.test.tsx` "a folded history stays folded across polls, and a switch to another session and back opens it again" 4319d50e1e84
+- test: `ui/test/steps.test.tsx` "a folded history stays folded across polls, and a switch to another session and back opens it again" e27c80697b08
 - test: `core/cmd/bunki-core/steps_test.go` "TestStepsRoute" 3bf82bd2d8d7
 - test: `core/cmd/bunki-core/stepsfixtures_test.go` "TestStepsFixtures" 5b05159ac563
 - test: `ui/test/steps.test.tsx` "selecting a task shows its running workflow's line between the header and the items" cf566b026cee
@@ -985,7 +985,7 @@ be read and the session may be there all the same, and the window says which.
 - test: `ui/test/newtask.test.tsx` "a start clears the request and name; a refusal or unreadable answer keeps them" 489e9c13badf
 - test: `ui/test/newtask.test.tsx` "a refusal shows the sentence with niwa's detail as text" ea8af400fb36
 - test: `ui/test/setup.test.tsx` "signed out, the window still offers New session and Make a workspace, and a start that fails shows its own error" 38f374974377
-- test: `ui/test/setup.test.tsx` "Check again on the band reads the workspaces again: the band goes, and the form comes back with what was typed" 196b06886c01
+- test: `ui/test/setup.test.tsx` "Check again on the band reads the workspaces again: the band goes, and the form comes back with what was typed" e206ab584c44
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskShapes" a7dc890e46e7
 - test: `ui/test/home.test.tsx` "a start ${what} says so in the form and keeps what was typed" 3c274d8c49f2
 

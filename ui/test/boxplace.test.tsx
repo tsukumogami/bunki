@@ -295,7 +295,7 @@ for (const [name, shown] of CARDS) {
       const before = places();
       const holds = (when: string) => {
         assert.deepEqual(places(), before, when);
-        assert.equal(page.field(), field, `${when}: the same box, so it keeps the focus`);
+        assert.ok(page.field() === field, `${when}: another box, so the focus is lost`);
         assert.equal(page.typed(), "half a thought", when);
       };
       await page.poll({ items: items(1), ...shown });
@@ -444,7 +444,7 @@ test("a message sent while scrolled up, with a card waiting, shows the end and t
     await page.submit();
     assert.equal(page.fromEnd(), 0);
     assert.ok(page.within(page.shown("permission-card")), "the card is in view");
-    assert.equal(page.newest(), undefined);
+    assert.ok(page.newest() === undefined, `the button over the column's end shows: ${page.newest()?.textContent}`);
   });
 });
 
@@ -490,8 +490,8 @@ test("a card that arrives while the person types leaves the focus, the text and 
       await key("keyup", name);
       await key("keydown", name);
       await key("keyup", name);
-      assert.equal(dom.document.activeElement, field, "the focus stays");
-      assert.equal(page.field(), field, "in the same field");
+      assert.ok(dom.document.activeElement === field, `the focus went to ${dom.document.activeElement?.localName}`);
+      assert.ok(page.field() === field, "the field is another one");
       assert.equal(page.typed(), "half a");
       assert.equal(page.top(field), at);
       assert.deepEqual(page.posted, [], "nothing was answered or sent");
@@ -576,12 +576,12 @@ test("something in the empty place moves no button of a card under it, at the en
 
 test("the button over the column's end shows once the end is out of view, names what waits, and goes to it", async (t) => {
   await withPage(t, { items: items(20) }, async (page) => {
-    assert.equal(page.newest(), undefined, "not at the end");
+    assert.ok(page.newest() === undefined, `the button over the column's end shows: ${page.newest()?.textContent}`);
     await page.scrollTo(300);
     assert.equal(page.newest()?.textContent, NEWEST_MESSAGES);
     await page.fire(page.newest()!, "click");
     assert.equal(page.fromEnd(), 0);
-    assert.equal(page.newest(), undefined);
+    assert.ok(page.newest() === undefined, `the button over the column's end shows: ${page.newest()?.textContent}`);
 
     // A card that comes while the person reads further up moves nothing, and
     // the button takes them to its start.
@@ -684,7 +684,7 @@ test("a notice that comes under the line an answered question left shows whole, 
       } else {
         assert.ok(page.within(page.shown("hand-off")), "the notice shows whole");
         assert.equal(page.fromEnd(), 0);
-        assert.equal(page.newest(), undefined);
+        assert.ok(page.newest() === undefined, `the button over the column's end shows: ${page.newest()?.textContent}`);
       }
     });
     t.mock.timers.reset();

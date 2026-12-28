@@ -893,7 +893,7 @@ test("a folded history stays folded across polls, and a switch to another sessio
     await page.tick(POLL_MS);
     assert.equal(page.line(), "alpha-run next_state last activity 2026-12-13T14:27:37.960Z", "the new answer shows");
     assert.equal(page.lists()[0]?.length, HISTORY.length + 1, "with its new entry");
-    assert.equal(page.details()[0], details, "in the same disclosure");
+    assert.ok(page.details()[0] === details, "it's in another disclosure");
     assert.ok(!details.hasAttribute("open"), "which stays folded across polls");
 
     await page.select("beta");
