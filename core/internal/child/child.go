@@ -256,6 +256,7 @@ type turn struct {
 	begun      bool          // its message is being written, or has been; guarded by process.mu
 	heard      bool          // Claude Code went to work after begun; guarded by process.mu
 	written    chan struct{} // closed once the message is written
+	sent       *bool         // see wasSent; guarded by process.mu
 	ended      chan struct{}
 }
 
@@ -426,16 +427,30 @@ func (p *process) Send(msg string) error {
 
 	select {
 	case <-t.written:
-		return nil
 	case <-p.stopping:
 	}
-	// Both may have come at once, and a written message is a sent one.
-	select {
-	case <-t.written:
-		return nil
-	default:
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !t.wasSent() {
 		return ErrEnded
 	}
+	return nil
+}
+
+// wasSent is what Send answers of t's message, and so whether an exit has to
+// report it. Whoever asks first settles it, Send or exited, so that one of them
+// speaks of the message and never both. The caller holds process.mu.
+func (t *turn) wasSent() bool {
+	if t.sent == nil {
+		sent := t.queued
+		select {
+		case <-t.written: // both may have come at once, and a written message is a sent one
+			sent = true
+		default:
+		}
+		t.sent = &sent
+	}
+	return *t.sent
 }
 
 // next starts the next waiting message's turn when none is running. queued is
@@ -680,15 +695,9 @@ func (p *process) exited() {
 	}
 	if t := p.open; t != nil {
 		ev.Message = t.message
-		sent := t.queued // whether Send answered that it was, or will
-		select {
-		case <-t.written:
-			sent = true
-		default:
-		}
 		// The input is closed, so a message that isn't begun by now never is.
 		switch {
-		case !sent:
+		case !t.wasSent():
 		case !t.begun:
 			ev.Unsent = append([]string{t.message}, p.waiting...)
 		case !t.heard:

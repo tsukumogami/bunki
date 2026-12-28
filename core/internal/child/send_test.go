@@ -218,3 +218,17 @@ func TestExitRightAfterASentMessage(t *testing.T) {
 		})
 	}
 }
+
+// Send and the exit say the same of a message whose write ends just as the process
+// does, whichever of them looks first.
+func TestSendAndTheExitAgree(t *testing.T) {
+	late := &turn{written: make(chan struct{})}
+	first := late.wasSent()
+	close(late.written)
+	if first || late.wasSent() {
+		t.Errorf("a message not written at the first look was %v, then %v", first, late.wasSent())
+	}
+	if !(&turn{written: late.written}).wasSent() || !(&turn{queued: true, written: make(chan struct{})}).wasSent() {
+		t.Error("a written or a queued message doesn't count as sent")
+	}
+}

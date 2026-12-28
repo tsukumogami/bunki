@@ -967,7 +967,7 @@ func (m *manager) follow(s *session, p Process, handed chan struct{}) {
 			if (len(e.Unsent) > 0 || e.Unsure != "") && m.Unsent != nil {
 				u := Unsent{ID: s.id, DispatchID: s.history.dispatchID, Workspace: s.history.root(), Texts: e.Unsent, Unsure: e.Unsure}
 				if err := m.Unsent(u); err != nil {
-					fmt.Fprintf(m.Log, "bunki-core: session %s: its process ended without getting every message, and they couldn't be kept: %v\n", s.id, err)
+					fmt.Fprintf(m.Log, "bunki-core: session %s: its process ended without getting every message, and they couldn't be saved: %v\n", s.id, err)
 				}
 			}
 		}
@@ -1430,6 +1430,7 @@ func (m *manager) Dismiss(_ context.Context, id hostlib.SessionID) error {
 	m.Requests.Forget(string(s.history.dispatchID))
 	m.mu.Lock()
 	delete(m.sessions, id)
+	delete(m.ids, s.history.dispatchID)
 	m.mu.Unlock()
 	return nil
 }

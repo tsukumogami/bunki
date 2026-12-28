@@ -316,8 +316,10 @@ sessions need. A held message goes once:
   goes, so it isn't also said to have arrived. One the process may have got comes
   back as `unreadable`. When their file can't be written they're still shown until
   bunki ends, and bunki-core's log says so.
-- What it can't help: a text that waits in the process behind a turn is lost when
-  bunki-core itself is killed.
+- What it can't help: when bunki-core itself is killed, a text that waits in the
+  process behind a turn is lost, and one the process hasn't read yet reads as sent.
+  A text handed back while the held messages' file is one bunki couldn't read isn't
+  kept either; bunki-core's log says so.
 
 Nothing handed back is ever sent again without a person. The file is written under
 the workspace as niwa's list writes it, since the next start reads back only files of
