@@ -358,7 +358,8 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   );
 }
 
-// HeldView shows a held message waiting or being sent, over the field. Its text is a text child, which React escapes.
+// HeldView shows a held message waiting or being sent, over the field. Its
+// text is a text child, which React escapes.
 export function HeldView({
   held,
   withdrawing,
