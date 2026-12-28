@@ -1,0 +1,111 @@
+# Temporary, for #506: repeats one case of the installed app's test. Leaves the
+# branch again before review.
+name: Repeat the Alt+F4 case
+
+on:
+  push:
+    branches: [fix/506-lost-alt-f4]
+    paths: [.github/workflows/repeat-506.yml, desktop/scripts/repeat/**]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repeat-506
+  cancel-in-progress: true
+
+jobs:
+  case:
+    name: the case, ${{ matrix.test }} test, ${{ matrix.how }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [old, new]
+        how: [alone 1, in order 1, in order 2, in order 3]
+        exclude:
+          - test: new
+            how: in order 3
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      BUNKI_VERSION: "506"
+      DEB_VERSION: 0.0.0~ci.506
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.20.0"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the page
+        working-directory: ui
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+      - name: Build and install the deb
+        run: |
+          npm ci --ignore-scripts
+          node node_modules/electron/install.js
+          npm run build
+          (cd .. && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags embedui -o desktop/build/core/linux-x64/bunki-core ./core/cmd/bunki-core)
+          npm run package:linux
+          sudo apt-get update
+          sudo apt-get install -y xvfb openbox xdotool x11-utils
+          sudo apt install -y ./release/*.deb
+      # Alone: each run on an X server of its own, where the case's key is the
+      # first one. In order: each run after the cases before it, on one X
+      # server, as the desktop job runs it.
+      - name: Repeat the case
+        env:
+          TEST: ${{ matrix.test }}
+          HOW: ${{ matrix.how }}
+        run: |
+          cp test/installed.test.mjs test/repeated.mjs
+          if [ "$TEST" = old ]; then
+            git show c8fd0821eda701fc4fb87ade25f6817a345ce1e7:desktop/test/installed.test.mjs > /tmp/old.mjs
+            node scripts/repeat/old-case.mjs /tmp/old.mjs test/repeated.mjs
+          fi
+          if [ "$HOW" = "alone 1" ]; then
+            scripts/repeat/repeat-case.sh test/repeated.mjs 240
+          else
+            node scripts/repeat/in-order.mjs test/repeated.mjs test/ordered.mjs
+            WHOLE_FILE=1 scripts/repeat/repeat-case.sh test/ordered.mjs 30
+          fi
+      - name: The new test fails when Alt+F4 closes nothing
+        if: matrix.test == 'new' && matrix.how == 'alone 1'
+        run: |
+          python3 - <<'PY'
+          import re
+          s = open("/etc/xdg/openbox/rc.xml").read()
+          s, n = re.subn(r'<keybind key="A-F4">.*?</keybind>', "", s, flags=re.S)
+          assert n == 1, n
+          open("/tmp/no-alt-f4.xml", "w").write(s)
+          PY
+          RESULT_FILE=/tmp/control scripts/repeat/repeat-case.sh test/installed.test.mjs 5 /tmp/no-alt-f4.xml
+          grep -qx 'stayed_open=5 passed=0 other=0' /tmp/control
+
+  plain:
+    name: a plain window, first and later key presses
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb openbox xdotool x11-utils
+          for d in 201 202 203; do
+            desktop/scripts/repeat/plain-window.sh "$d" 400 &
+          done
+          wait
