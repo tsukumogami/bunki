@@ -1,6 +1,7 @@
-// Closing a window with Alt+F4, for the installed app's test. One key press
-// can get lost on its way to the window manager, so the key is pressed again
-// while the window stays open, a fixed number of times.
+// Closing a window with Alt+F4, for the installed app's test. The first key
+// press on an X server now and then goes past openbox to the page, which does
+// nothing with it, so the key is pressed again while the window stays open, a
+// fixed number of times.
 
 /** How often Alt+F4 is pressed before the window counts as one that stays open. */
 export const PRESSES = 3;
