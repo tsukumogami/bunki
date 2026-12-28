@@ -13,11 +13,13 @@ import {
   type StartWarnings,
 } from "./api";
 import { Chooser } from "./Chooser";
-import { ContextPanel } from "./ContextPanel";
 import { CardPlace, usePointer } from "./cardPlace";
+import { useChat } from "./chat";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { Drafts } from "./drafts";
+import { Frame, type FrameStorage } from "./Frame";
 import { HandOffNotice } from "./HandOffNotice";
+import { inHidden } from "./hidden";
 import { Home, NEW_SESSION } from "./Home";
 import { arrange, concerns, lineageRoots, needsBand, needsTops, placementOf, railOrder, shortFor, useLineage, whileChoosing, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
@@ -25,6 +27,7 @@ import { PermissionCard } from "./PermissionCard";
 import { answerable, QuestionSlot } from "./QuestionCard";
 import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
 import { usePresence, type PresenceHost } from "./presence";
+import type { MenuItem } from "./Menu";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
 import { notifyBatch, sameIds, type Bridge } from "./notify";
@@ -91,6 +94,8 @@ export const NEW_WINDOW = "New window";
 export const SESSION_GONE = "This session was removed from Claude Code, so it can't be resumed or messaged.";
 
 interface Props {
+  // frameStorage keeps the list's fold and width for each workspace.
+  frameStorage?: FrameStorage | undefined;
   // fetchFn sends the page's credential with every request.
   fetchFn: Fetch;
   // onRefused is called when the core no longer takes the credential.
@@ -159,20 +164,7 @@ function unasked(conversation: ConversationDoc): ConversationDoc {
   return rest;
 }
 
-// inHidden says whether an element is inside a subtree the hidden attribute
-// takes off the page, as the new-session form is while it's closed. A
-// browser keeps such an element as the focused one until it next draws, and
-// then drops focus to the body.
-function inHidden(element: Element): boolean {
-  for (let n: Node | null = element; n !== null; n = n.parentNode) {
-    if ((n as Partial<Element>).hasAttribute?.("hidden") === true) {
-      return true;
-    }
-  }
-  return false;
-}
-
-export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence, checkOnOpen = false }: Props) {
+export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, bridge, presence, checkOnOpen = false }: Props) {
   usePointer();
   // The last session list and the last workspaces document, with the order they
   // came in: order goes up as a list is asked for and as a document arrives.
@@ -969,6 +961,25 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     }
   }, [selected, formOpen, choosing]);
 
+  const lost = listFailed;
+  // The places the list's menu and its icons lead to.
+  const chat = useChat(selected, lost ? undefined : list?.tasks, root);
+  const items: MenuItem[] = [
+    { name: "new", label: NEW_SESSION, short: "New", tip: NEW_SESSION, onSelect: openForm, current: formOpen, disabled: withheld, barOnly: true },
+    {
+      name: "chat",
+      label: "Chat",
+      short: "Chat",
+      tip: "Back to the conversation",
+      onSelect: () => chat !== null && show(chat.id),
+      current: selected !== null,
+      disabled: chat === null || choosing || (list !== null && !list.tasks.some((t) => t.id === chat.id)),
+      barOnly: true,
+      badge: chat === null || chat.replies === 0 ? undefined : { text: String(chat.replies), says: chat.replies === 1 ? "1 new reply" : `${chat.replies} new replies`, kind: "replies" },
+    },
+    { name: "overview", label: "Overview", short: "Overview", tip: "Overview of the sessions", onSelect: goHome, current: selected === null && !formOpen && !choosing },
+  ];
+
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
   const question = conversation?.question;
   const asking = question !== undefined && answerable(question);
@@ -980,7 +991,6 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     setAskedIn(asked);
   }
   const selectedTask = list?.tasks.find((t) => t.id === selected);
-  const lost = listFailed;
   const noticed = conversation?.card === undefined && !asking && !lost ? conversation?.notice : undefined;
   // With nothing to show, the conversation gets no card at all rather than an
   // empty one: it keeps the reading position by whether there is one. Once the
@@ -1020,8 +1030,13 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
         };
 
   return (
-    <div className="layout">
-      <header className="topbar">
+    <Frame
+      root={root ?? null}
+      storage={frameStorage}
+      main={region}
+      items={items}
+      top={
+        <>
         <h1 className="wordmark-heading">
           <button type="button" className="wordmark" aria-label={WORDMARK_NAME} onClick={goHome}>
             {WORDMARK}
@@ -1041,15 +1056,22 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
         <button type="button" className="refresh" onClick={() => void refresh()}>
           Refresh
         </button>
-      </header>
-      <SetupBand items={setup} onCheckAgain={checkAgain} />
-      <aside className="column tasks">
+        </>
+      }
+      band={<SetupBand items={setup} onCheckAgain={checkAgain} />}
+      list={(picked) => (
         <TaskList
           list={list}
           selected={selected}
           failed={conversationFailed && !workspaceUnread}
           lost={lost}
-          onSelect={select}
+          onSelect={(id) => {
+            // The open session's row, in a list laid over its conversation,
+            // goes back to the conversation.
+            if (!picked() || id !== selected) {
+              select(id);
+            }
+          }}
           fetchFn={fetchFn}
           onRefused={onRefused}
           onChanged={started}
@@ -1058,16 +1080,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
           notificationsOff={notifyOff}
           mayLack={(fullList?.problems.length ?? 0) > 0}
           viewStore={viewStore}
-          top={
-            offerForm !== undefined && (
-              <button type="button" className="rail-new" onClick={offerForm}>
-                {NEW_SESSION}
-              </button>
-            )
-          }
         />
-      </aside>
-      <main className="column main" ref={region} tabIndex={-1}>
+      )}
+    >
         {startedNotice !== null && !formOpen && <StartNoticeView notice={{ kind: "started" }} />}
         {shownWarnings !== undefined && !choosing && !formOpen && (
           <StartWarningsView warnings={shownWarnings} onDismiss={() => setWarnings(shownWarnings.id, null)} />
@@ -1164,11 +1179,6 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             bridge={bridge}
           />
         </div>
-      </main>
-      {/* The third column holds nothing yet and takes no space (styles.css). */}
-      <aside className="column context">
-        <ContextPanel />
-      </aside>
-    </div>
+    </Frame>
   );
 }

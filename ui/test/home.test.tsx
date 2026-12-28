@@ -16,6 +16,7 @@ import { act, type ReactElement } from "react";
 import { readStylesheet, readTokens, type CssNode } from "../scripts/css.mjs";
 import { keepWarnings, keptWarnings, MAKE_POLL_MS, START_WARNINGS_KEY, UNREADABLE, UNREADABLE_MAKE, type Fetch } from "../src/api";
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
+import { frameOf, USUAL } from "../src/frameShape";
 import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING, BAND_LOST, BAND_READING, LIST_SHORT } from "../src/Band";
 import { closingLine, countsLine, Home, NEW_SESSION, NO_SESSIONS, OR_PICK } from "../src/Home";
@@ -904,7 +905,7 @@ test("each New session button shows the form in the main area, never beside a co
       elements(rail(root)).filter((e) => e.localName === "button" && e.textContent === NEW_SESSION),
       "rail's New session button",
     );
-    assert.ok(one(byClass(root, "rail-top"), "rail's top place").contains(railButton));
+    assert.ok(one(byClass(root, "fold-row"), "the row over the list").contains(railButton));
     await click(railButton);
     assert.equal(view(root), "form");
     assert.equal(wrapper.hasAttribute("hidden"), false);
@@ -1714,7 +1715,10 @@ test("Tab goes from the wordmark through the rail's button, the control, the ban
       }
       for (const e of elements(root)) {
         const index = e.getAttribute("tabindex");
-        assert.ok(index === null || (index === "-1" && e === main(root)), `${what}: only the main area carries a tab index, and it's no Tab stop`);
+        assert.ok(
+          index === null || (index === "-1" && e === main(root)) || (index === "0" && e.getAttribute("role") === "separator"),
+          `${what}: only the main area, which is no Tab stop, and the list's edge carry a tab index`,
+        );
       }
     };
     check("home");
@@ -1811,12 +1815,11 @@ test("when a change of view takes the focused control with it, focus goes to the
   });
 });
 
-// A window 480 pixels wide leaves an entry of the home view 136 pixels. The
-// name asks for more than that and its line wraps, so it gets a line of its
-// own there rather than what its neighbours leave. The grid pattern and the
-// 136 below are what the page has today, not a rule: work on the page's
-// layout is expected to change them here.
-test("in a window 480 pixels wide a session's name keeps a line of its own and is never broken inside a word", async (t) => {
+// In a window 480 pixels wide the list is folded into the bar, which leaves an
+// entry of the home view 360 pixels. The name asks for no more than that, and
+// what doesn't fit beside it goes to the next line rather than narrow it. The
+// 360 below is what the page has today, not a rule.
+test("in a window 480 pixels wide a session's name has the width it asks for and is never broken inside a word", async (t) => {
   const WINDOW = 480;
   const REM = 16;
   const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter(
@@ -1828,14 +1831,13 @@ test("in a window 480 pixels wide a session's name keeps a line of its own and i
       .flatMap((r) => r.declarations)
       .filter((d) => d.property === property)
       .at(-1)?.value;
-  const rail = /^minmax\(12rem, (\d+)rem\) minmax\(0, 1fr\)$/.exec(value(".layout", "grid-template-columns") ?? "");
-  assert.ok(rail !== null, "the rail's widest is read from the page's grid");
+  const left = frameOf(WINDOW, USUAL, false).column;
   // The main area's padding is --s-4 and an entry's --s-1, on both sides.
-  const room = WINDOW - Number(rail[1]) * REM - 2 * 16 - 2 * 4;
-  assert.equal(room, 136);
+  const room = WINDOW - left - 2 * 16 - 2 * 4;
+  assert.equal(room, 360);
   const basis = /^1 1 (\d+)rem$/.exec(value(".home-name", "flex") ?? "");
   assert.ok(basis !== null, `the name asks for a width: ${value(".home-name", "flex")}`);
-  assert.ok(Number(basis[1]) * REM >= room, "it's at least the room there is, so nothing shares the name's line");
+  assert.ok(Number(basis[1]) * REM <= room, "the width it asks for is there");
   for (const line of [".home-entry", ".home-tree-heading"]) {
     assert.equal(value(line, "flex-wrap"), "wrap", line);
   }
@@ -1903,7 +1905,7 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
 
   // Two columns: the third takes no space.
   const columns = value(".layout", "grid-template-columns") ?? "";
-  assert.match(columns, /^minmax\([^()]+\) minmax\(0, 1fr\)$/, "the rail, then the main area taking the rest");
+  assert.match(columns, /^\d+px minmax\(0, 1fr\)$/, "the rail, then the main area taking the rest");
   assert.equal(value(".context", "display"), "none");
   // The form's place is hidden by the attribute alone; a display rule on it
   // would show the form beside a conversation.

@@ -14,8 +14,8 @@
 //     mark (mark-stuck). A selector naming a mark must name an allowed
 //     one: the band's class doesn't let gold onto another mark drawn inside
 //     it, and an error's class doesn't let danger onto one.
-//   - text is a size token with its line height: none under 12 pixels, none
-//     at 12 until the bar exists, a session's name in the list 14 and
+//   - text is a size token with its line height: none under 12 pixels, 12
+//     only on the icon bar's words and badges, a session's name in the list 14 and
 //     conversation text 15. Only machine values and the wordmark have a
 //     typeface other than the system's (lintType in css.mjs).
 //   - anything outside the reader's subset of CSS is an error naming the line.

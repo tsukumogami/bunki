@@ -224,8 +224,9 @@ it and it changes again. Nothing moves or resizes meanwhile, and a button that's
 ### get-around-by-keyboard
 
 Reach every control with Tab, always seeing which one has the focus, and use it with Enter or
-Space. Outside a field, Escape goes back to the summary of every session; while bunki asks whether
-to remove a session, Escape cancels that and Tab keeps to its two answers.
+Space. Outside a field, Escape goes back to the summary of every session; a list laid over the page
+is put away first, and while bunki asks whether to remove a session,
+Escape cancels that and Tab keeps to its two answers.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 20de9f8d4a9e
@@ -296,6 +297,31 @@ are below it, how many of those are stuck, and whether the one being read is amo
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" db4c35f9dca7
 - test: `ui/test/modepoll.test.tsx` "the page asks for the mode of an unarmed stop only, and draws its answer" 109faec7d26e
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndMode" fd037f138977
+
+### fold-the-list
+
+Fold the session list into a narrow bar of icons and bring it back with the same button. The bar
+starts a session, goes back to the conversation last open, with the number of replies it has given
+since, and shows the summary of every session. In a window too narrow for both, the list folds by
+itself, and the button lays it over the page until a session is picked, Escape is pressed or the
+page beside it is pressed.
+
+- test: `ui/test/fold.test.tsx` "one button folds the list into the bar and brings it back, in its place in both shapes, and never both are drawn" 000000000000
+- test: `ui/test/fold.test.tsx` "the list folds for want of room and comes back with it, but not when the person folded it" 000000000000
+- test: `ui/test/fold.test.tsx` "each icon shows its screen and leaves the list folded, at 480 and 1200 wide" 000000000000
+- test: `ui/test/fold.test.tsx` "Chat goes back to the conversation left, says how many replies came meanwhile, and is off once its session is gone" 000000000000
+- test: `ui/test/overlist.test.tsx` "the button lays the list over the main area and puts it away, and nothing of it is remembered" 000000000000
+- test: `ui/test/overlist.test.tsx` "a press outside puts the list away, and the layer takes the presses after it for 700 ms" 000000000000
+- test: `ui/test/overlist.test.tsx` "picking a session puts the list away and the focus on the main area, also when it's the open one" 000000000000
+
+### set-the-list-width
+
+Make the session list wider or narrower by dragging its edge or with the arrow keys. Its width, and
+whether it's folded, are the same at the next start, for each workspace.
+
+- test: `ui/test/fold.test.tsx` "the list's edge follows the arrow keys between 240 and 400, and stops where the main area would get too narrow" 000000000000
+- test: `ui/test/fold.test.tsx` "a drag moves the edge as it goes, is written once at its end, and leaves the old width when it's called off" 000000000000
+- test: `ui/test/fold.test.tsx` "a workspace's fold and width come back at the next start, and another's are its own" 000000000000
 
 ### tell-session-state
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BAR, FRAME_KEY, GUTTER, MAIN_LEAST, ROOTS_KEPT, USUAL, frameOf, readFrame, writeFrame, type FrameChoice } from "../src/frame";
+import { BAR, FRAME_KEY, GUTTER, MAIN_LEAST, ROOTS_KEPT, USUAL, frameOf, readFrame, writeFrame, type FrameChoice } from "../src/frameShape";
 
 const open = (width: number): FrameChoice => ({ folded: false, width });
 const folded = (width: number): FrameChoice => ({ folded: true, width });

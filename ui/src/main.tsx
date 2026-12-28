@@ -25,6 +25,7 @@ createRoot(root).render(
       code={code}
       laterCodes={addressCodes(window)}
       viewStore={storedRailView(window.localStorage)}
+      frameStorage={window.localStorage}
       workspace={addressWorkspace(window)}
       bridge={windowBridge(window)}
       presence={browserHost(window)}

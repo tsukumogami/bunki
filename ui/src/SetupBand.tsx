@@ -33,8 +33,8 @@ export function startsWithheld(doc: Workspaces | "failed" | null): boolean {
   return setupItems(doc).some((item) => item.state === "failing");
 }
 
-// SetupBand runs across the page under the top bar, over the rail and the
-// main area alike, whichever view shows: one entry per setup item, its
+// SetupBand runs over the main area under the top bar, whichever view shows
+// and whether the list is open or folded: one entry per setup item, its
 // sentence and then each line of its fix in a block of its own, which can be
 // selected and copied. It draws nothing while the list is empty.
 //

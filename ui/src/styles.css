@@ -121,7 +121,7 @@ time,
  */
 .layout {
   display: grid;
-  grid-template-columns: minmax(12rem, 19rem) minmax(0, 1fr);
+  grid-template-columns: 304px minmax(0, 1fr);
   grid-template-rows: 44px auto minmax(0, 1fr);
   height: 100vh;
 }
@@ -140,11 +140,161 @@ time,
 /* The rail: one panel with the top bar, with no line between them, light in
  * the light setting and deep blue in the dark one. It has its own inks. */
 .tasks {
-  padding-left: var(--s-2);
-  padding-right: var(--s-2);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  grid-row: 2 / -1;
+  grid-column: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
   border-right: 1px solid var(--rail-line);
   background: var(--rail);
   color: var(--rail-ink);
+}
+
+/* With no room beside the main area the list lies over it, from the bar's
+ * own place, so the button that folds it hasn't moved. */
+.tasks.over {
+  z-index: 4;
+}
+
+/* Its shadow shows that it lies on top. */
+.tasks.over::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  box-shadow: 0 0 26px var(--shadow);
+  content: "";
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+/* What the list covered takes no press while the list is there and for a
+ * moment after it has gone: this lies over it, with nothing to see. */
+.veil {
+  z-index: 3;
+  grid-row: 2 / -1;
+  grid-column: 2;
+}
+
+/* The row with the fold button is at the same place over the list and over
+ * the bar, and doesn't scroll. */
+.fold-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-1) var(--s-2);
+}
+
+.rail-fold {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 64px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rail-ink-2);
+}
+
+.rail-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s-1) var(--s-2) var(--s-4);
+}
+
+/* The list's edge, for a drag or the arrow keys. */
+.list-edge {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: -5px;
+  bottom: 0;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--s-2);
+  border: 0;
+  background: none;
+  color: var(--rail-ink);
+  text-align: left;
+}
+
+.menu-label {
+  flex: 1;
+}
+
+.icon-bar {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.icon-item {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: 100%;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rail-ink-2);
+}
+
+.icon-word {
+  font-size: var(--t-bar);
+  line-height: var(--lh-bar);
+}
+
+.menu-item.current,
+.icon-item.current {
+  background: var(--rail-selected);
+  color: var(--rail-ink);
+}
+
+.icon-item:disabled {
+  color: var(--rail-off);
+}
+
+.menu-badge {
+  box-sizing: border-box;
+  min-width: 20px;
+  padding: 0 var(--s-1);
+  border-radius: var(--r-3);
+  font-size: var(--t-bar);
+  font-weight: 700;
+  line-height: var(--lh-bar);
+  text-align: center;
+}
+
+.menu-badge.band-badge {
+  background: var(--waiting-fill);
+  color: var(--on-waiting-fill);
+}
+
+.menu-badge.replies {
+  background: var(--rail-ink);
+  color: var(--rail);
+}
+
+.icon-item .menu-badge {
+  position: absolute;
+  top: 2px;
+  left: 36px;
 }
 
 /* The third column holds nothing yet and takes no space. */
@@ -1789,7 +1939,7 @@ time,
  */
 .setup-band {
   grid-row: 2;
-  grid-column: 1 / -1;
+  grid-column: 2;
   padding: var(--s-2) var(--s-4);
   border-bottom: 1px solid var(--line-strong);
   background: var(--sunken);
@@ -1954,10 +2104,9 @@ time,
   text-align: left;
 }
 
-/* The name asks for 10rem, at least the width an entry has in a window 480
- * pixels wide, and its line wraps, so there it gets a line of its own rather
- * than what its neighbours leave. It wraps between
- * words, and a longer word ends in an ellipsis; its title has all of it. */
+/* The name asks for 10rem and its line wraps, so a neighbour that would leave it
+ * less goes to the next line instead. It wraps between words, and a longer word
+ * ends in an ellipsis; its title has all of it. */
 .home-name {
   flex: 1 1 10rem;
   min-width: 0;

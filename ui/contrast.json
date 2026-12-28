@@ -136,5 +136,5 @@
     { "fg": "--surface", "bg": "--danger-hover", "kind": "text" },
     { "fg": "--surface", "bg": "--danger-press", "kind": "text" }
   ],
-  "decorative": ["--line", "--knock", "--rail-selected-line"]
+  "decorative": ["--line", "--knock", "--rail-selected-line", "--shadow"]
 }
