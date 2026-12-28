@@ -92,6 +92,8 @@ attached() {
   ' <<< "$info"
 }
 
+# Called under `if !`, where set -e is off, so here and in attached() each
+# step that may fail says so itself.
 clean() {
   local devices device
   devices=$(attached) || return 1

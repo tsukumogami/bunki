@@ -81,14 +81,15 @@ case "$outcome" in
 esac
 EOF
 
-# hdiutil info prints $STATE/info; the other commands are logged, and exit
-# with the code in $STATE/detach-code when there is one.
+# hdiutil info prints $STATE/info, or fails when there's none; the other
+# commands are logged, and exit with the code in $STATE/detach-code when there
+# is one.
 cat > "$work/bin/hdiutil" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 if [ "$1" = info ]; then
   cat "$STATE/info"
-  exit 0
+  exit
 fi
 echo "$*" >> "$STATE/hdiutil"
 if [ -s "$STATE/detach-code" ]; then
@@ -210,7 +211,7 @@ if [ "$(cat "$STATE/hdiutil")" != "detach -force /dev/disk6" ]; then
   fail "hdiutil was called with: $(cat "$STATE/hdiutil")"
 fi
 
-# An image that stays attached means no clean start, so no second run.
+# An image that stays attached allows no clean start, so no second run.
 start stays-attached dmgbuild ok
 attach "$desktop/release/.tempabcbunki-abc1234-macos-arm64.dmg"
 echo 1 > "$STATE/detach-code"
@@ -219,6 +220,12 @@ expect 1 1 0
 if ! grep -q "^::error title=dmgbuild failed::What it left couldn't be removed" "$STATE/log"; then
   fail "nothing says why there was no second run"
 fi
+
+# Neither does one that can't be looked for.
+start info-fails dmgbuild ok
+rm "$STATE/info"
+run arm64
+expect 1 1 0
 
 # Refused before anything runs.
 for arguments in "" "arm" "ARM64"; do
