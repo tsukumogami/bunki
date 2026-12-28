@@ -361,12 +361,13 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		}
 		return root
 	}
-	// The two are compared as given first, since a reading that ends between
-	// two calls of listedAs would have them differ.
-	dir := ""
+	// Another reading can end between two calls of listedAs. So the request's
+	// path is settled first: if it's the folder, a link in found settles to it
+	// either way, and if it's still the link, the two are the same as given.
+	asked, dir := listedAs(body.Workspace), ""
 	for _, ws := range found {
-		if ws.Root == body.Workspace || listedAs(ws.Root) == listedAs(body.Workspace) {
-			dir = listedAs(ws.Root)
+		if folder := listedAs(ws.Root); folder == asked || ws.Root == body.Workspace {
+			dir = folder
 			break
 		}
 	}
