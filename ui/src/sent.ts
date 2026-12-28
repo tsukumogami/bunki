@@ -133,8 +133,29 @@ function isSame(p: Prompt, m: SentMessage): boolean {
 // each after a blank line. Each keeps the space at its own ends there, which
 // the record drops at the ends of the whole.
 export function timesIn(joined: string, text: string): number {
-  const one = text.trim().replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
-  return joined.match(new RegExp(`(?<=^|\\n\\n)\\s*${one}\\s*(?=\\n\\n|$)`, "g"))?.length ?? 0;
+  const one = text.trim();
+  if (one === "") {
+    return 0;
+  }
+  const isSpace = (at: number) => /\s/.test(joined.charAt(at));
+  let count = 0;
+  let at = joined.indexOf(one);
+  while (at >= 0) {
+    let [start, end] = [at, at + one.length];
+    while (isSpace(start - 1)) {
+      start--;
+    }
+    while (isSpace(end)) {
+      end++;
+    }
+    const begins = start === 0 || joined.slice(start, at).includes("\n\n");
+    const ends = end === joined.length || joined.slice(at + one.length, end).includes("\n\n");
+    const is = begins && ends;
+    count += is ? 1 : 0;
+    // Two in a row share the blank line between them.
+    at = joined.indexOf(one, is ? at + one.length : at + 1);
+  }
+  return count;
 }
 
 // stripOf is the held message the strip shows; the box tells of a delivered or

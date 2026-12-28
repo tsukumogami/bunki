@@ -249,7 +249,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     // Its turn can come minutes later, after an earlier send. If the session
     // came to wait on the person since the press, or nothing says here whether
     // it did, as while the connection is lost, the message is held: nobody chose
-    // to decline what it waits on.
+    // to decline what it waits on. A press under an unknown mark goes as pressed.
     const pressed = now.current;
     let went = mode;
     const r = await messages.inTurn(taskId, () => {

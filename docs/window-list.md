@@ -652,6 +652,7 @@ session whose conversation the window can't show.
 - test: `core/cmd/bunki-core/send_test.go` "TestSendToASessionNotRunningOrUnknown" 6290e0c16119
 - test: `ui/test/cannotmessage.test.tsx` "a message to a session marked ${mark} goes out at once, with no choice to make, and stands in the conversation" cade690eaf52
 - test: `ui/test/sending.test.tsx` "a message stands in the conversation at the press, and the box is empty and takes the next, which reaches niwa after it" 451850d81a67
+- test: `ui/test/sending.test.tsx` "an answer to an older read of the conversation doesn't take away a message a newer one had" 0b79827f9221
 - test: `ui/test/sending.test.tsx` "the same text sent twice in a row stands twice in every draw, whatever comes when" 40eb7b745632
 - test: `ui/test/sending.test.tsx` "a message stays with its session while another is open, and so does its answer" bd88d79f4a35
 - test: `ui/test/sending.test.tsx` "a message the record has in other words is told in the box once the session is done, until the next press" 86a2bbd08698

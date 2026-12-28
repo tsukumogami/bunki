@@ -496,8 +496,10 @@ leave a draw with both or with neither. Sends of a session go to niwa one after
 the other, so they arrive in the order they were pressed. One still waiting for an
 earlier send is only in the page: loading the page again loses it, as it does a
 draft. By its turn the session may have come to wait on the person, or its box may
-be gone, with nothing to say whether it did; it's then held, since sending it would
-decline what nobody chose to decline.
+be gone or the connection lost, with nothing to say whether it did; it's then held,
+since sending it would decline what nobody chose to decline. An answer to a read of
+the conversation that is older than the one on show is dropped (`loadConversation` in
+`App.tsx`): it would take away an item whose message is already gone.
 
 - An item is a message with exactly its text that was pressed before it, or
   niwa's opening words with that text after them, and no other message's. Of

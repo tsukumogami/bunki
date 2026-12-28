@@ -81,6 +81,8 @@ class Core {
   answers: unknown[] = [DELIVERED];
   wait: (Promise<void> | undefined)[] = [];
   reading: Promise<void> | null = null;
+  // readings holds up the next reads of the conversation on show, one each.
+  readings: Promise<void>[] = [];
   status: ConversationDoc["status"] = "ok";
   down = false;
 
@@ -96,8 +98,8 @@ class Core {
     }
     if (method === "GET" && url.pathname.endsWith("/conversation")) {
       this.reads++;
-      await this.reading;
       const doc: ConversationDoc = { schema: "bunki.conversation/v1", task: { id, name: id }, status: this.status, items: this.items.get(id) ?? [] };
+      await ((url.searchParams.has("questions") ? this.readings.shift() : undefined) ?? this.reading);
       return reply(200, doc);
     }
     if (method === "DELETE" && url.pathname.endsWith("/held")) {
@@ -959,6 +961,25 @@ test("a card that a failed send moves up with the box's edge takes no press mean
   assert.equal(await press(), 1, "a press just before it has settled");
   now += 1;
   assert.equal(await press(), 2, "it takes presses again");
+});
+
+test("an answer to an older read of the conversation doesn't take away a message a newer one had", async (t) => {
+  const core = new Core();
+  const late = heldUp();
+  core.readings = [late.until];
+  await withPage(t, core, async ({ root }) => {
+    await open(root, "a");
+    await send(root, "heron");
+    core.record("a", "p1", "heron");
+    await poll(t);
+    assert.equal(times(root.textContent, "heron"), 1);
+    assert.deepEqual(own(root), []);
+    await late.answer();
+    assert.equal(times(root.textContent, "heron"), 1, "the older answer took the message away");
+    core.record("a", "p2", "wren");
+    await poll(t);
+    assert.equal(times(root.textContent, "wren"), 1, "later reads still show");
+  });
 });
 
 test("a message changing to its item leaves a card in view, or the line being read, where it is, and the end stays the end", async (t) => {

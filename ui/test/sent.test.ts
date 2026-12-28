@@ -556,6 +556,19 @@ test("a text is found among joined ones with the space at its ends, and with any
   }
 });
 
+test("a text as long as the core takes is found, and long white space doesn't slow it", () => {
+  const long = "heron. ".repeat(9000).trim();
+  assert.equal(timesIn(`kestrel\n\n ${long} \n\nwren`, long), 1);
+  assert.equal(timesIn(`x${long}`, long), 0);
+  const breaks = "\n".repeat(64000);
+  const began = performance.now();
+  assert.equal(timesIn(`${breaks}heron${breaks}`, "heron"), 1);
+  assert.equal(timesIn(`x${breaks}y`, "heron"), 0);
+  assert.ok(performance.now() - began < 500, "a second or more with a pattern that starts anew at each break");
+  const sent = heldThen(long, shown([], { held: strip(`kestrel\n\n${long}`) }));
+  assert.deepEqual(texts(sent, shown([], { held: strip(`kestrel\n\n${long}`) })), []);
+});
+
 test("an item with a held text among others isn't the held message while the strip shows that, or when it's another message", () => {
   const interrupted = "stop that\n\ngo on";
   const sent = heldThen("go on", shown([], { held: strip("go on") }));

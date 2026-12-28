@@ -481,14 +481,20 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     setEarlierState("idle");
   }, []);
 
+  // The first read of a session just opened can still run when the next one
+  // starts. An answer older than the one on show is dropped: it would take away
+  // what the newer one had. asked numbers the reads, answered is the newest shown.
+  const reads = useRef({ asked: 0, answered: 0 });
   const loadConversation = useCallback(
     async (id: string, generation: number) => {
+      const read = ++reads.current.asked;
       const from = held.current.generation === generation ? held.current.start : undefined;
       const r = await getConversation(fetchFn, id, from === undefined ? { open: true } : { from, open: true });
-      if (selection.current.generation !== generation) {
+      if (selection.current.generation !== generation || read < reads.current.answered) {
         return;
       }
       if (r.ok) {
+        reads.current.answered = read;
         if (from !== undefined && r.value.start !== from) {
           // The core couldn't read from the window's start (the record was
           // replaced or cut) and answered its latest window: that replaces
