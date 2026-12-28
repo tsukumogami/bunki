@@ -479,19 +479,23 @@ func TestAMessageStillLookingForItsSessionWhenBunkiStops(t *testing.T) {
 			s := newOwnStage(t)
 			s.srv.Tasks(context.Background()) // niwa lists it
 			looking, look := make(chan struct{}, 9), make(chan struct{})
+			found := sync.OnceFunc(func() { close(look) })
+			defer found()
 			s.m.look = func() { looking <- struct{}{}; <-look }
 			post, stop := s.served(t)
 			answer := post(t.Context(), "heron")
 			<-looking
 			stop()
-			<-looking // the request's own time is over
-			if hangs {
-				defer close(look)
-			} else {
+			select {
+			case <-looking: // again, since the request's own time is over
+			case got := <-answer:
+				t.Fatalf("the look ended with the request, and the page is told %q", got)
+			}
+			if !hangs {
 				s.m.mu.Lock()
 				s.m.own.State = sessions.Stopped // as the quit leaves it
 				s.m.mu.Unlock()
-				close(look)
+				found()
 			}
 			if got := <-answer; !strings.Contains(got, `"held"`) {
 				t.Errorf("the page is told %q", got)
