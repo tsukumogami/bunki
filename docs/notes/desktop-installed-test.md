@@ -30,7 +30,7 @@ running Node; a 500-item conversation, from `go run ./core/tools/fixturedir
 -items 500`, scrolled item by item to its last; the Working mark, whose arc
 turns and, under reduced motion, stops but stays drawn; the rail opening as a
 tree, keeping Flat across a reload and reading any other stored value as Tree;
-gold drawn only on Your turn marks, the permission request's Waiting mark, a
+gold drawn only on the permission request's Waiting on you mark, a
 populated band's heading, count and entries and the permission card's edge, checked
 with a session at its turn (under Turn ended, uncounted, the band saying
 nothing waits) and again with a permission request open, on the

@@ -18,10 +18,10 @@
   --idle:#4B5A86; --idle-tint:#E8EBF3;
   --off:#5A667E; --off-tint:#E5E9F0;
   --danger:#A52A22; --danger-tint:#FBE4E1;
-  --rail:#17274D; --rail-selected:#24376A; --rail-ink:#EEF1F8; --rail-ink-2:#B9C4DD; --rail-line:#3A4C7C;
-  --rail-working:#9DB8FF; --rail-waiting:#F6C453; --rail-idle:#C6CFEA; --rail-off:#A3AEC8; --rail-danger:#FF9486;
-  --rail-waiting-tint:#29344D;
-  --main-hover:#E2E8F3; --main-press:#D2DAEA; --rail-hover:#2F4174; --rail-press:#1E305C; --rail-selected-hover:#2E4A9A; --rail-selected-press:#1E3884;
+  --rail:#E8ECF5; --rail-selected:#FFFFFF; --rail-selected-line:#B4BFD6; --rail-ink:#131F3A; --rail-ink-2:#404C66; --rail-line:#C5CEDF;
+  --rail-working:#2B4EAD; --rail-waiting:#704700; --rail-waiting-mark:#A56C00; --rail-idle:#4B5A86; --rail-off:#5A667E; --rail-danger:#A52A22;
+  --rail-waiting-tint:#FCEFCB;
+  --main-hover:#E2E8F3; --main-press:#D2DAEA; --rail-hover:#DAE0EE; --rail-press:#CCD5E7; --rail-selected-hover:#D6E9FF; --rail-selected-press:#C2DAFF;
   --accent-hover:#24439A; --accent-press:#1C3580; --danger-hover:#8F231C; --danger-press:#781C16;
   --knock:var(--surface);
   color-scheme: light;
@@ -35,10 +35,10 @@
   --idle:#C6CFEA; --idle-tint:#1C2640;
   --off:#A3AEC8; --off-tint:#1C2640;
   --danger:#FF9486; --danger-tint:#45201D;
-  --rail:#101831; --rail-selected:#1C2848; --rail-ink:#EEF1F8; --rail-ink-2:#B9C4DD; --rail-line:#33426B;
-  --rail-working:#9DB8FF; --rail-waiting:#F6C453; --rail-idle:#C6CFEA; --rail-off:#A3AEC8; --rail-danger:#FF9486;
+  --rail:#0A1022; --rail-selected:#2B3A6E; --rail-selected-line:#2B3A6E; --rail-ink:#E8ECF5; --rail-ink-2:#B9C4DD; --rail-line:#27335A;
+  --rail-working:#9DB8FF; --rail-waiting:#F6C453; --rail-waiting-mark:#F6C453; --rail-idle:#C6CFEA; --rail-off:#A3AEC8; --rail-danger:#FF9486;
   --rail-waiting-tint:#222634;
-  --main-hover:#232F53; --main-press:#1B2543; --rail-hover:#283660; --rail-press:#162040; --rail-selected-hover:#30498C; --rail-selected-press:#1E3474;
+  --main-hover:#232F53; --main-press:#1B2543; --rail-hover:#182242; --rail-press:#121B38; --rail-selected-hover:#2A3D8C; --rail-selected-press:#243160;
   --accent-hover:#B7CAFF; --accent-press:#85A5F6; --danger-hover:#FFAEA3; --danger-press:#EE7C6D;
   color-scheme: dark;
 }
@@ -103,7 +103,7 @@ code,.mono{font-family:var(--f-mono);font-size:13px;line-height:20px}
 
 /* ---------- app window ---------- */
 .win{border-radius:var(--r-3);overflow:hidden;border:1px solid var(--line);background:var(--surface);box-shadow:0 1px 2px rgba(10,20,50,.08),0 12px 32px rgba(10,20,50,.10);display:grid;grid-template-columns:300px 1fr;grid-template-rows:44px 1fr;height:820px;color:var(--ink)}
-.topbar{grid-column:1 / -1;display:flex;align-items:center;gap:var(--s-4);padding:0 var(--s-4);background:var(--rail);border-bottom:1px solid var(--rail-line);color:var(--rail-ink-2);font-family:var(--f-mono);font-size:12px;--knock:var(--rail)}
+.topbar{grid-column:1 / -1;display:flex;align-items:center;gap:var(--s-4);padding:0 var(--s-4);background:var(--rail);color:var(--rail-ink-2);font-family:var(--f-mono);font-size:12px;--knock:var(--rail)}
 .topbar .wm{font-family:var(--f-display);font-weight:700;font-size:16px;color:var(--rail-ink);display:flex;gap:6px;align-items:baseline;width:268px}
 .topbar .wm .k{color:var(--rail-waiting);font-size:18px}
 .go{flex:0 1 460px;display:flex;align-items:center;gap:10px;border:1px solid var(--rail-line);border-radius:var(--r-2);padding:4px 10px;color:var(--rail-ink-2);background:rgba(255,255,255,.03)}
@@ -132,7 +132,7 @@ code,.mono{font-family:var(--f-mono);font-size:13px;line-height:20px}
 .band{display:flex;justify-content:space-between;align-items:center;padding:var(--s-3) var(--s-4) var(--s-1);font-size:12px;line-height:16px;letter-spacing:.06em;color:var(--rail-ink-2);font-weight:700}
 .band.gold{color:var(--rail-waiting)}
 .rail-scroll{overflow:hidden;flex:1;min-height:0}
-.att{margin:0 var(--s-3) var(--s-2);border-left:3px solid var(--rail-waiting);background:var(--rail-waiting-tint);border-radius:0 var(--r-2) var(--r-2) 0;padding:6px 10px 7px}
+.att{margin:0 var(--s-3) var(--s-2);border-left:3px solid var(--rail-waiting-mark);background:var(--rail-waiting-tint);border-radius:0 var(--r-2) var(--r-2) 0;padding:6px 10px 7px}
 .att .t{display:flex;gap:8px;align-items:center;font-weight:700;font-size:13.5px}
 .att .w{font-size:12px;line-height:16px;color:var(--rail-ink-2);margin-left:24px}
 .att .w code{font-size:11.5px;color:var(--rail-ink)}
@@ -140,11 +140,13 @@ code,.mono{font-family:var(--f-mono);font-size:13px;line-height:20px}
 .att.sel{background:var(--rail-selected)}
 
 .tree{list-style:none;margin:0;padding:0 var(--s-2) 0 var(--s-3)}
-.tree ul{list-style:none;margin:0;padding:0 0 0 15px;position:relative}
-.tree ul > li{position:relative;padding-left:14px}
+.tree ul{list-style:none;margin:0;padding:0 0 0 14px;position:relative}
+.tree ul > li{position:relative;padding-left:8px}
+.tree ul ul ul{padding-left:0}
+.tree ul ul ul ul ul > li{padding-left:0}
 .tree ul > li::before{content:"";position:absolute;left:0;top:0;bottom:0;border-left:1.5px solid var(--rail-line)}
 .tree ul > li:last-child::before{bottom:auto;height:15px}
-.tree ul > li::after{content:"";position:absolute;left:0;top:15px;width:11px;border-top:1.5px solid var(--rail-line)}
+.tree ul > li::after{content:"";position:absolute;left:0;top:14px;width:8px;border-top:1.5px solid var(--rail-line)}
 .node{display:grid;grid-template-columns:16px 1fr auto auto;gap:8px;align-items:center;padding:5px 6px;border-radius:var(--r-1)}
 .node .n{font-size:13.5px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .node .n b{font-weight:700}
@@ -281,14 +283,14 @@ th{color:var(--ink-3);font-weight:700}
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <symbol id="m-working" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2" opacity=".35"/><path class="spin" d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur="1.6s" repeatCount="indefinite"/></path></symbol>
-    <symbol id="m-you" viewBox="0 0 16 16"><path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="currentColor"/></symbol>
-    <symbol id="m-perm" viewBox="0 0 16 16"><path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="currentColor"/><rect x="7" y="4.6" width="2" height="4.6" rx="1" fill="var(--knock)"/><circle cx="8" cy="11" r="1.1" fill="var(--knock)"/></symbol>
+    <symbol id="m-replied" viewBox="0 0 16 16"><path d="M4 2h8a2.5 2.5 0 0 1 2.5 2.5v4A2.5 2.5 0 0 1 12 11H8.2L4.8 14.2V11H4a2.5 2.5 0 0 1-2.5-2.5v-4A2.5 2.5 0 0 1 4 2Z" fill="currentColor"/></symbol>
+    <symbol id="m-perm" viewBox="0 0 16 16"><path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="var(--waiting-fill)" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><rect x="7.1" y="4.6" width="1.8" height="4.4" rx="0.9" fill="var(--on-waiting-fill)"/><circle cx="8" cy="10.9" r="1" fill="var(--on-waiting-fill)"/></symbol>
     <symbol id="m-idle" viewBox="0 0 16 16"><path d="M8 2.6 13.4 8 8 13.4 2.6 8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
     <symbol id="m-off" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="m-wait" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 4.6V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="m-unknown" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="1.2 2.4" stroke-linecap="round"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/></symbol>
     <symbol id="m-gone" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2"/><path d="M4 12 12 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
-    <symbol id="m-unarmed" viewBox="0 0 16 16"><path d="M8 1.8 14.6 13.6H1.4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 6v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.6" r="0.95" fill="currentColor"/></symbol>
+    <symbol id="m-stuck" viewBox="0 0 16 16"><path d="M8 1.8 14.6 13.6H1.4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 6v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.6" r="0.95" fill="currentColor"/></symbol>
     <symbol id="m-holding" viewBox="0 0 16 16"><path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="currentColor"/><rect x="5.7" y="5.2" width="1.6" height="5.6" rx="0.8" fill="var(--knock)"/><rect x="8.7" y="5.2" width="1.6" height="5.6" rx="0.8" fill="var(--knock)"/></symbol>
     <symbol id="m-notholding" viewBox="0 0 16 16"><path d="M8 1.8 14.2 8 8 14.2 1.8 8Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M7.1 6.2 8.9 8 7.1 9.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="m-err" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="3" fill="currentColor"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="var(--knock)" stroke-width="1.8" stroke-linecap="round"/></symbol>
@@ -348,8 +350,8 @@ th{color:var(--ink-3);font-weight:700}
       <tr><td>Role</td><td>director, manager, worker, or none for a session you started for yourself</td><td>The coordinate record and the dispatch lineage. A worker is any session with a parent. <i>Proposal: show it as a chip.</i></td></tr>
       <tr><td>Parent and children</td><td><code>bunki_visual_design</code> is a child of the manager and has three children of its own</td><td><code>niwa lineage</code>. Not yet read by bunki-core.</td></tr>
       <tr><td>Workspace</td><td><code>tsuku</code>, <code>docs-site</code>, <code>homelab</code></td><td><code>workspace_root</code></td></tr>
-      <tr><td>Mark</td><td>Working · Your turn · Not running · Unknown</td><td>The harness's status records plus niwa's <code>exists</code></td></tr>
-      <tr><td>Can't take messages</td><td>Instance gone · Session gone · Record gone · Unknown to niwa</td><td>niwa's refusal reason on a send</td></tr>
+      <tr><td>Mark</td><td>Working · Replied · Not running · Can't tell</td><td>The harness's status records plus niwa's <code>exists</code></td></tr>
+      <tr><td>Can't take messages</td><td>Session gone · Can't tell</td><td>niwa's refusal reason on a send</td></tr>
       <tr><td>Workflow step</td><td><code>coordinate-roadmap-bunki-first-release-20261212T133739Z</code> <code>wait</code> last activity <code>2026-12-13T15:17:26.810Z</code></td><td><code>koto session list --execution-dir</code> (the step line). Shown verbatim, with no counts.</td></tr>
       <tr><td>Conversation</td><td>Requests, one line per burst of tool calls (<code>6 tool calls: ListAgents, Bash</code>), each turn's closing message</td><td>The agent's own transcript</td></tr>
       <tr><td>Who wrote a request</td><td>"I'm the manager of the niwa-sessions lane..." versus the person's own "keep the design session going"</td><td>bunki knows which messages it sent itself. Everything else came from another session. <i>Proposal.</i></td></tr>
@@ -361,21 +363,20 @@ th{color:var(--ink-3);font-weight:700}
 <!-- ================= MARKS ================= -->
 <section class="sheet">
   <header><span class="kicker">Status</span><h2>Marks, by shape, word and colour</h2>
-  <p>Every mark has its own shape and is always followed by its word, so none depends on colour. Diamonds mean a turn is waiting on someone: filled gold means it's waiting on you, hollow means it's waiting on the session above it. The one triangle is a fault. Circles are for everything else. The danger colour is for errors, refusals and that fault, never for another mark.</p></header>
+  <p>Every state has its own shape and its own word, so none depends on colour. Gold means one thing: the session is waiting on you. The one triangle is a fault. The speech bubble says a session answered and nothing is held up. Circles are for everything else. The danger colour is for errors, refusals and that fault, never for another mark.</p></header>
   <div class="legend">
     <div class="item"><svg class="mk c-working"><use href="#m-working"/></svg><b>Working</b><span>A turn is running. The arc turns, and holds still under reduced motion. <code>working</code></span></div>
-    <div class="item"><svg class="mk c-you"><use href="#m-you"/></svg><b>Your turn</b><span>The turn ended and the next message is yours: a session you started, or one you've written to. <code>your_turn</code></span></div>
-    <div class="item"><svg class="mk c-you"><use href="#m-perm"/></svg><b>Asks permission</b><span>A tool call is held on a card for you to allow or deny, however deep the session sits.</span></div>
-    <div class="item"><svg class="mk c-idle"><use href="#m-idle"/></svg><b>Waiting on its manager</b><span>The worker finished its turn and its manager owes the next message, not you: <code>your_turn</code> on a session that has a parent and that you've never written to. <i>Proposal.</i></span></div>
-    <div class="item"><svg class="mk c-idle"><use href="#m-wait"/></svg><b>Waiting</b><span>Stopped on an armed wait that isn't yours to answer: checks, another session, a background task, a time or an event. The line under the name says which. Never gold.</span></div>
-    <div class="item"><svg class="mk c-danger"><use href="#m-unarmed"/></svg><b>Unarmed</b><span>A fault: the session isn't interactive and stopped with nothing that will wake it. The line says why: nothing declared, a wait no signal will settle, or a wait that's over with nothing to wake it. A session whose mode can't be read says it can't tell instead.</span></div>
+    <div class="item"><svg class="mk c-working"><use href="#m-replied"/></svg><b>Replied</b><span>The turn ended with something you can read and answer. Nothing is held up by it. <code>your_turn</code></span></div>
+    <div class="item"><svg class="mk c-you"><use href="#m-perm"/></svg><b>Waiting on you</b><span>The session is stopped on something only you can settle: a permission request, a question or a dialog, however deep it sits. <code>waiting</code></span></div>
+    <div class="item"><svg class="mk c-idle"><use href="#m-wait"/></svg><b>Will resume</b><span>Stopped on an armed wait that isn't yours to answer: checks, another session, a background task, a time or an event. The row's title says which. Never gold.</span></div>
+    <div class="item"><svg class="mk c-danger"><use href="#m-stuck"/></svg><b>Stuck</b><span>A fault: the session isn't interactive and stopped with nothing that will wake it. The row's title says why: nothing declared, a wait no signal will settle, or a wait that's over with nothing to wake it. A session whose mode can't be read says it can't tell instead.</span></div>
     <div class="item"><svg class="mk c-you"><use href="#m-holding"/></svg><b>Session is stopped on this</b><span>On a need: its raiser is stopped on it, so answering it lets the raiser go on. The bars of a pause knocked out of the gold diamond. Needs holding a raiser up come first in their tree.</span></div>
-    <div class="item"><svg class="mk c-you"><use href="#m-notholding"/></svg><b>Session isn't stopped on this</b><span>On a need: its raiser has moved past it, working or stopped on something else. An outlined gold diamond with a chevron, drawn apart from the hollow diamond above. A need whose raiser can't be read has no mark and says it can't tell.</span></div>
+    <div class="item"><svg class="mk c-you"><use href="#m-notholding"/></svg><b>Session isn't stopped on this</b><span>On a need: its raiser has moved past it, working or stopped on something else. An outlined gold diamond with a chevron. A need whose raiser can't be read has no mark and says it can't tell.</span></div>
     <div class="item"><svg class="mk c-off"><use href="#m-off"/></svg><b>Not running</b><span>No process holds the session. It can still be messaged. <code>not_running</code></span></div>
-    <div class="item"><svg class="mk c-off"><use href="#m-unknown"/></svg><b>Unknown</b><span>A read bunki couldn't trust, or lost connection. Never shown as Working. <code>unknown</code></span></div>
-    <div class="item"><svg class="mk c-off"><use href="#m-gone"/></svg><b>Instance gone</b><span>Replaces the mark once niwa says the session can't take messages. The word is niwa's reason: Instance gone, Session gone, Record gone, Unknown to niwa.</span></div>
+    <div class="item"><svg class="mk c-off"><use href="#m-unknown"/></svg><b>Can't tell</b><span>A read bunki couldn't trust, or lost connection. Never shown as Working. <code>unknown</code></span></div>
+    <div class="item"><svg class="mk c-off"><use href="#m-gone"/></svg><b>Session gone</b><span>The session no longer exists, or niwa refused a message because its instance, its job or its record is gone. A refusal for any other reason reads Can't tell. <code>gone</code></span></div>
     <div class="item"><svg class="mk c-danger"><use href="#m-err"/></svg><b>Refused</b><span>Not a session mark. Used for a send niwa refused, a start that failed, or a step that can't be read.</span></div>
-    <div class="item" style="background:var(--rail);border-color:var(--rail);color:var(--rail-ink)"><span class="pill" style="grid-column:1 / 3;justify-self:start"><svg class="mk"><use href="#m-you"/></svg>Waiting on you · 3</span><span style="color:var(--rail-ink-2)">The one gold fill in the window: the count at the top of the rail.</span></div>
+    <div class="item" style="background:var(--rail);border-color:var(--rail);color:var(--rail-ink)"><span class="pill" style="grid-column:1 / 3;justify-self:start"><svg class="mk"><use href="#m-perm"/></svg>Waiting on you · 3</span><span style="color:var(--rail-ink-2)">The one gold fill in the window: the count at the top of the rail.</span></div>
   </div>
 </section>
 
@@ -390,10 +391,10 @@ th{color:var(--ink-3);font-weight:700}
       <div class="rail-top"><button class="btn-new">New session</button></div>
       <div class="rail-tools"><span class="chip">tsuku ▾</span><div class="seg"><span class="on">Tree</span><span>Flat</span></div></div>
       <div class="rail-scroll">
-        <div class="band gold"><span>WAITING ON YOU</span><span class="pill"><svg class="mk"><use href="#m-you"/></svg>3</span></div>
+        <div class="band gold"><span>WAITING ON YOU</span><span class="pill"><svg class="mk"><use href="#m-perm"/></svg>3</span></div>
         <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-perm"/></svg>long hold allow</div><div class="w">Permission · <code>Bash</code> · via route probe · 2m</div></div>
-        <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-you"/></svg>docs refresh <span class="tag" style="margin-left:auto">MGR</span></div><div class="w">Your turn · started by you · 2d</div></div>
-        <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-you"/></svg>install guide</div><div class="w">Your turn · started by you · 6d</div></div>
+        <div class="att"><div class="t"><svg class="mk c-working"><use href="#m-replied"/></svg>docs refresh <span class="tag" style="margin-left:auto">MGR</span></div><div class="w">Replied · started by you · 2d</div></div>
+        <div class="att"><div class="t"><svg class="mk c-working"><use href="#m-replied"/></svg>install guide</div><div class="w">Replied · started by you · 6d</div></div>
         <div class="band"><span>SESSIONS</span><span>14 running</span></div>
         <ul class="tree">
           <li><div class="node sel"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">bunki first release</span><span class="tag">MGR</span><span></span></div>
@@ -410,8 +411,8 @@ th{color:var(--ink-3);font-weight:700}
               <li><div class="node"><svg class="mk c-idle"><use href="#m-idle"/></svg><span class="n">lineage read</span><span></span><span></span></div></li>
             </ul></li>
           <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">release watch</span><span class="tag">MGR</span><span></span></div></li>
-                    <li><div class="node"><svg class="mk c-you"><use href="#m-you"/></svg><span class="n">docs refresh</span><span class="tag">MGR</span><span class="age">2d</span></div></li>
-          <li><div class="node"><svg class="mk c-you"><use href="#m-you"/></svg><span class="n">install guide</span><span></span><span class="age">6d</span></div></li>
+                    <li><div class="node"><svg class="mk c-you"><use href="#m-perm"/></svg><span class="n">docs refresh</span><span class="tag">MGR</span><span class="age">2d</span></div></li>
+          <li><div class="node"><svg class="mk c-you"><use href="#m-perm"/></svg><span class="n">install guide</span><span></span><span class="age">6d</span></div></li>
         </ul>
         <div class="folded"><span><svg class="mk c-off"><use href="#m-off"/></svg>&nbsp; Not running · 12</span><span>Show</span></div>
       </div>
@@ -458,10 +459,10 @@ th{color:var(--ink-3);font-weight:700}
       <div class="rail-top"><button class="btn-new">New session</button></div>
       <div class="rail-tools"><span class="chip">tsuku ▾</span><div class="seg"><span class="on">Tree</span><span>Flat</span></div></div>
       <div class="rail-scroll">
-        <div class="band gold"><span>WAITING ON YOU</span><span class="pill"><svg class="mk"><use href="#m-you"/></svg>3</span></div>
+        <div class="band gold"><span>WAITING ON YOU</span><span class="pill"><svg class="mk"><use href="#m-perm"/></svg>3</span></div>
         <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-perm"/></svg>long hold allow</div><div class="w">Permission · <code>Bash</code> · via route probe · 2m</div></div>
-        <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-you"/></svg>docs refresh <span class="tag" style="margin-left:auto">MGR</span></div><div class="w">Your turn · started by you · 2d</div></div>
-        <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-you"/></svg>install guide</div><div class="w">Your turn · started by you · 6d</div></div>
+        <div class="att"><div class="t"><svg class="mk c-working"><use href="#m-replied"/></svg>docs refresh <span class="tag" style="margin-left:auto">MGR</span></div><div class="w">Replied · started by you · 2d</div></div>
+        <div class="att"><div class="t"><svg class="mk c-working"><use href="#m-replied"/></svg>install guide</div><div class="w">Replied · started by you · 6d</div></div>
         <div class="band"><span>SESSIONS</span><span>14 running</span></div>
         <ul class="tree">
           <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">bunki first release</span><span class="tag">MGR</span><span></span></div>
@@ -478,8 +479,8 @@ th{color:var(--ink-3);font-weight:700}
               <li><div class="node"><svg class="mk c-idle"><use href="#m-idle"/></svg><span class="n">lineage read</span><span></span><span></span></div></li>
             </ul></li>
           <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">release watch</span><span class="tag">MGR</span><span></span></div></li>
-                    <li><div class="node"><svg class="mk c-you"><use href="#m-you"/></svg><span class="n">docs refresh</span><span class="tag">MGR</span><span class="age">2d</span></div></li>
-          <li><div class="node"><svg class="mk c-you"><use href="#m-you"/></svg><span class="n">install guide</span><span></span><span class="age">6d</span></div></li>
+                    <li><div class="node"><svg class="mk c-you"><use href="#m-perm"/></svg><span class="n">docs refresh</span><span class="tag">MGR</span><span class="age">2d</span></div></li>
+          <li><div class="node"><svg class="mk c-you"><use href="#m-perm"/></svg><span class="n">install guide</span><span></span><span class="age">6d</span></div></li>
         </ul>
         <div class="folded"><span><svg class="mk c-off"><use href="#m-off"/></svg>&nbsp; Not running · 12</span><span>Show</span></div>
       </div>
@@ -497,8 +498,8 @@ th{color:var(--ink-3);font-weight:700}
             <code class="cmd" style="margin-top:6px">touch /tmp/probe/markers/allowed</code>
             <div class="acts"><button class="b allow">Allow once</button><button class="b">Deny</button><span class="timer">via permission route probe</span></div>
           </div>
-          <div class="homerow"><svg class="mk c-you"><use href="#m-you"/></svg><div><b>docs refresh</b> <span class="tagl">MGR</span><p>The docs refresh is merged. Two pages still describe the old install script; tell me whether to rewrite them or drop them.</p></div><span class="age">2d</span></div>
-          <div class="homerow"><svg class="mk c-you"><use href="#m-you"/></svg><div><b>install guide</b><p>The first draft is pushed. Tell me which of the three install paths to lead with.</p></div><span class="age">6d</span></div>
+          <div class="homerow"><svg class="mk c-you"><use href="#m-perm"/></svg><div><b>docs refresh</b> <span class="tagl">MGR</span><p>The docs refresh is merged. Two pages still describe the old install script; tell me whether to rewrite them or drop them.</p></div><span class="age">2d</span></div>
+          <div class="homerow"><svg class="mk c-you"><use href="#m-perm"/></svg><div><b>install guide</b><p>The first draft is pushed. Tell me which of the three install paths to lead with.</p></div><span class="age">6d</span></div>
         </div>
         <div>
           <h4 class="h4">MANAGERS</h4>
@@ -524,10 +525,10 @@ th{color:var(--ink-3);font-weight:700}
       <div class="rail-top"><button class="btn-new">New session</button></div>
       <div class="rail-tools"><span class="chip">All workspaces ▾</span><div class="seg"><span>Tree</span><span class="on">Flat</span></div></div>
       <div class="rail-scroll">
-        <div class="band gold"><span>WAITING ON YOU</span><span class="pill"><svg class="mk"><use href="#m-you"/></svg>3</span></div>
+        <div class="band gold"><span>WAITING ON YOU</span><span class="pill"><svg class="mk"><use href="#m-perm"/></svg>3</span></div>
         <div class="att sel"><div class="t"><svg class="mk c-you"><use href="#m-perm"/></svg>long hold allow</div><div class="w">Permission · <code>Bash</code> · via route probe · 2m</div></div>
-        <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-you"/></svg>docs refresh <span class="tag" style="margin-left:auto">MGR</span></div><div class="w">Your turn · started by you · 2d</div></div>
-        <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-you"/></svg>install guide</div><div class="w">Your turn · started by you · 6d</div></div>
+        <div class="att"><div class="t"><svg class="mk c-working"><use href="#m-replied"/></svg>docs refresh <span class="tag" style="margin-left:auto">MGR</span></div><div class="w">Replied · started by you · 2d</div></div>
+        <div class="att"><div class="t"><svg class="mk c-working"><use href="#m-replied"/></svg>install guide</div><div class="w">Replied · started by you · 6d</div></div>
         <div class="band"><span>WORKING</span><span>9</span></div>
         <ul class="tree" style="padding-left:var(--s-3)">
           <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">bunki first release</span><span class="tag">MGR</span><span></span></div></li>
@@ -618,8 +619,8 @@ th{color:var(--ink-3);font-weight:700}
   <p>These are the failure states bunki already handles. The wording is bunki's current copy, with "task" changed to "session".</p></header>
   <div class="two">
     <div class="light frame states">
-      <div class="mini"><h5>LOST CONNECTION</h5><div class="banner err"><svg class="mk"><use href="#m-err"/></svg>Lost connection to bunki.</div><div class="note">Every mark shows Unknown, and nothing starts or sends until bunki answers again.</div></div>
-      <div class="mini"><h5>CAN'T TAKE MESSAGES</h5><div class="meta" style="display:flex;gap:10px;align-items:center"><span class="status c-off"><svg class="mk"><use href="#m-gone"/></svg>Instance gone</span><span style="color:var(--ink-3);font-size:12.5px">niwa no longer has this session's instance. The conversation stays readable, and the message box is replaced by this line.</span></div></div>
+      <div class="mini"><h5>LOST CONNECTION</h5><div class="banner err"><svg class="mk"><use href="#m-err"/></svg>Lost connection to bunki.</div><div class="note">Every mark shows Can't tell, and nothing starts or sends until bunki answers again.</div></div>
+      <div class="mini"><h5>CAN'T TAKE MESSAGES</h5><div class="meta" style="display:flex;gap:10px;align-items:center"><span class="status c-off"><svg class="mk"><use href="#m-gone"/></svg>Session gone</span><span style="color:var(--ink-3);font-size:12.5px">niwa no longer has this session's instance. The conversation stays readable, and the message box is replaced by this line.</span></div></div>
       <div class="mini"><h5>STEP</h5><div class="stepline"><span class="lbl">STEP</span><span>The workflow step can't be read.</span></div></div>
     </div>
     <div class="dark frame states">
@@ -643,7 +644,7 @@ th{color:var(--ink-3);font-weight:700}
     </ul></div>
     <div class="panel"><h4 class="h4">FROM THE CHAT APP, BY DEFAULT</h4><ul class="notes tight">
       <li><b>Two regions open</b>: sessions on the left, the conversation in the middle. Context opens on the right only when asked.</li>
-      <li><b>One line per session</b> in the tree: mark, name, age. The shape says the state; the header and the Flat bands say it in words.</li>
+      <li><b>One line per session</b>, in the tree and in Flat: the state's shape, the name, the state's word. The rest is in the row's title.</li>
       <li><b>Prose in a proportional face</b> at 14/22, so closing messages read like messages.</li>
       <li><b>One urgent colour.</b> Gold means waiting on you, like an unread badge. Everything else stays quiet.</li>
     </ul></div>
@@ -653,7 +654,7 @@ th{color:var(--ink-3);font-weight:700}
 <!-- ================= TOKENS ================= -->
 <section class="sheet">
   <header><span class="kicker">Colour</span><h2>Tokens, and every pair checked</h2>
-  <p>Indigo for the rail and for anything working. Kerria gold appears only where something waits on the person, and only one gold fill shows at a time. Neutrals lean slightly blue so they sit with the indigo. Text pairs need 4.5:1 and marks need 3:1. The ratios are computed below, in this page.</p></header>
+  <p>The list and the top bar are one panel, light in the light setting and deep blue in the dark one, and blue is for anything working or answered. Kerria gold appears only where something waits on the person, and only one gold fill shows at a time. Neutrals lean slightly blue so they sit with the indigo. Text pairs need 4.5:1 and marks need 3:1. The ratios are computed below, in this page.</p></header>
   <div class="two"><div class="panel light"><table id="t-light"></table></div><div class="panel dark" style="background:var(--surface);color:var(--ink)"><table id="t-dark"></table></div></div>
 </section>
 
@@ -667,7 +668,7 @@ th{color:var(--ink-3);font-weight:700}
       <div><small>Session name 17/24</small><span style="font-size:17px;line-height:24px;font-weight:700">bunki first release</span></div>
       <div><small>Conversation 15/24</small><span style="font-size:15px;line-height:24px">All four workers have stopped at a safe point.</span></div>
       <div><small>Row, button 14/20</small><span style="font-size:14px;line-height:20px">long hold allow</span></div>
-      <div><small>State word, note 13/18</small><span style="font-size:13px;line-height:18px">Waiting on its manager</span></div>
+      <div><small>State word, note 13/18</small><span style="font-size:13px;line-height:18px">Will resume</span></div>
       <div><small>Machine value 13/20</small><code>manager_bunki_first_release-767184ac</code></div>
       <div><small>Bar word, badge 12/16</small><span style="font-size:12px;line-height:16px">Sessions</span></div>
       <div><small>Wordmark 16/24</small><span style="font-size:16px;line-height:24px;font-family:var(--f-display);font-weight:700">分岐 bunki</span></div>
@@ -701,8 +702,8 @@ th{color:var(--ink-3);font-weight:700}
 
 <script>
 const T={
- light:{canvas:'#F1F3F7',surface:'#FFFFFF',sunken:'#E5E9F0',line:'#CDD3DE','line-strong':'#7C879B',ink:'#131F3A','ink-2':'#404C66','ink-3':'#55617A',accent:'#2B4EAD','on-accent':'#FFFFFF','accent-tint':'#E3EAFB',working:'#2B4EAD','working-tint':'#E3EAFB',waiting:'#704700','waiting-mark':'#A56C00','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#FCEFCB',idle:'#4B5A86','idle-tint':'#E8EBF3',off:'#5A667E','off-tint':'#E5E9F0',danger:'#A52A22','danger-tint':'#FBE4E1',rail:'#17274D','rail-selected':'#24376A','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#3A4C7C','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-waiting-tint':'#29344D','main-hover':'#E2E8F3','main-press':'#D2DAEA','rail-hover':'#2F4174','rail-press':'#1E305C','rail-selected-hover':'#2E4A9A','rail-selected-press':'#1E3884','accent-hover':'#24439A','accent-press':'#1C3580','danger-hover':'#8F231C','danger-press':'#781C16'},
- dark:{canvas:'#0C1222',surface:'#141C30',sunken:'#090E1A',line:'#2B3756','line-strong':'#6F7DA0',ink:'#E8ECF5','ink-2':'#B9C4DD','ink-3':'#A0ACC8',accent:'#9DB8FF','on-accent':'#0C1222','accent-tint':'#1E2C55',working:'#9DB8FF','working-tint':'#1E2C55',waiting:'#F6C453','waiting-mark':'#F6C453','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#3A2E10',idle:'#C6CFEA','idle-tint':'#1C2640',off:'#A3AEC8','off-tint':'#1C2640',danger:'#FF9486','danger-tint':'#45201D',rail:'#101831','rail-selected':'#1C2848','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#33426B','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-waiting-tint':'#222634','main-hover':'#232F53','main-press':'#1B2543','rail-hover':'#283660','rail-press':'#162040','rail-selected-hover':'#30498C','rail-selected-press':'#1E3474','accent-hover':'#B7CAFF','accent-press':'#85A5F6','danger-hover':'#FFAEA3','danger-press':'#EE7C6D'}
+ light:{canvas:'#F1F3F7',surface:'#FFFFFF',sunken:'#E5E9F0',line:'#CDD3DE','line-strong':'#7C879B',ink:'#131F3A','ink-2':'#404C66','ink-3':'#55617A',accent:'#2B4EAD','on-accent':'#FFFFFF','accent-tint':'#E3EAFB',working:'#2B4EAD','working-tint':'#E3EAFB',waiting:'#704700','waiting-mark':'#A56C00','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#FCEFCB',idle:'#4B5A86','idle-tint':'#E8EBF3',off:'#5A667E','off-tint':'#E5E9F0',danger:'#A52A22','danger-tint':'#FBE4E1',rail:'#E8ECF5','rail-selected':'#FFFFFF','rail-selected-line':'#B4BFD6','rail-ink':'#131F3A','rail-ink-2':'#404C66','rail-line':'#C5CEDF','rail-working':'#2B4EAD','rail-waiting':'#704700','rail-waiting-mark':'#A56C00','rail-idle':'#4B5A86','rail-off':'#5A667E','rail-danger':'#A52A22','rail-waiting-tint':'#FCEFCB','main-hover':'#E2E8F3','main-press':'#D2DAEA','rail-hover':'#DAE0EE','rail-press':'#CCD5E7','rail-selected-hover':'#D6E9FF','rail-selected-press':'#C2DAFF','accent-hover':'#24439A','accent-press':'#1C3580','danger-hover':'#8F231C','danger-press':'#781C16'},
+ dark:{canvas:'#0C1222',surface:'#141C30',sunken:'#090E1A',line:'#2B3756','line-strong':'#6F7DA0',ink:'#E8ECF5','ink-2':'#B9C4DD','ink-3':'#A0ACC8',accent:'#9DB8FF','on-accent':'#0C1222','accent-tint':'#1E2C55',working:'#9DB8FF','working-tint':'#1E2C55',waiting:'#F6C453','waiting-mark':'#F6C453','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#3A2E10',idle:'#C6CFEA','idle-tint':'#1C2640',off:'#A3AEC8','off-tint':'#1C2640',danger:'#FF9486','danger-tint':'#45201D',rail:'#0A1022','rail-selected':'#2B3A6E','rail-selected-line':'#2B3A6E','rail-ink':'#E8ECF5','rail-ink-2':'#B9C4DD','rail-line':'#27335A','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-waiting-mark':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-waiting-tint':'#222634','main-hover':'#232F53','main-press':'#1B2543','rail-hover':'#182242','rail-press':'#121B38','rail-selected-hover':'#2A3D8C','rail-selected-press':'#243160','accent-hover':'#B7CAFF','accent-press':'#85A5F6','danger-hover':'#FFAEA3','danger-press':'#EE7C6D'}
 };
 const PAIRS=[
  ['ink','canvas',4.5],['ink','surface',4.5],['ink','sunken',4.5],['ink-2','surface',4.5],['ink-2','canvas',4.5],['ink-2','sunken',4.5],['ink-3','surface',4.5],['ink-3','canvas',4.5],
@@ -713,16 +714,16 @@ const PAIRS=[
  ['danger','surface',4.5],['danger','danger-tint',4.5],['danger','canvas',4.5],
  ['line-strong','surface',3],
  ['rail-ink','rail',4.5],['rail-ink','rail-selected',4.5],['rail-ink-2','rail',4.5],['rail-ink-2','rail-selected',4.5],
- ['rail-working','rail',3],['rail-waiting','rail',4.5],['rail-waiting','rail-selected',4.5],['rail-idle','rail',3],['rail-off','rail',3],['rail-danger','rail',3],['rail','rail-ink',4.5],['on-waiting-fill','rail-waiting',4.5],
- ['rail-ink','rail-waiting-tint',4.5],['rail-ink-2','rail-waiting-tint',4.5],['rail-waiting','rail-waiting-tint',3],
+ ['rail-working','rail',3],['rail-waiting','rail',4.5],['rail-waiting','rail-selected',4.5],['rail-idle','rail',3],['rail-off','rail',3],['rail-danger','rail',3],['rail','rail-ink',4.5],
+ ['rail-ink','rail-waiting-tint',4.5],['rail-ink-2','rail-waiting-tint',4.5],['rail-waiting-mark','rail-waiting-tint',3],
  ['ink','main-hover',4.5],['ink-2','main-hover',4.5],['accent','main-hover',4.5],['ink','main-press',4.5],['ink-2','main-press',4.5],['accent','main-press',4.5],
  ['rail-ink','rail-hover',4.5],['rail-ink-2','rail-hover',4.5],['rail-ink','rail-press',4.5],['rail-ink-2','rail-press',4.5],['on-accent','accent-hover',4.5],['on-accent','accent-press',4.5],
  ['surface','danger-hover',4.5],['surface','danger-press',4.5],['working','main-hover',3],['waiting-mark','main-hover',3],['idle','main-hover',3],['off','main-hover',3],
  ['danger','main-hover',3],['working','main-press',3],['waiting-mark','main-press',3],['idle','main-press',3],['off','main-press',3],['danger','main-press',3],
- ['rail-working','rail-hover',3],['rail-waiting','rail-hover',3],['rail-idle','rail-hover',3],['rail-off','rail-hover',3],['rail-danger','rail-hover',3],['rail-working','rail-press',3],
- ['rail-waiting','rail-press',3],['rail-idle','rail-press',3],['rail-off','rail-press',3],['rail-danger','rail-press',3],
- ['rail-ink','rail-selected-hover',4.5],['rail-ink-2','rail-selected-hover',4.5],['rail-working','rail-selected-hover',3],['rail-waiting','rail-selected-hover',3],['rail-idle','rail-selected-hover',3],['rail-off','rail-selected-hover',3],['rail-danger','rail-selected-hover',3],
- ['rail-ink','rail-selected-press',4.5],['rail-ink-2','rail-selected-press',4.5],['rail-working','rail-selected-press',3],['rail-waiting','rail-selected-press',3],['rail-idle','rail-selected-press',3],['rail-off','rail-selected-press',3],['rail-danger','rail-selected-press',3]
+ ['rail-working','rail-hover',3],['rail-waiting-mark','rail-hover',3],['rail-idle','rail-hover',3],['rail-off','rail-hover',3],['rail-danger','rail-hover',3],['rail-working','rail-press',3],
+ ['rail-waiting-mark','rail-press',3],['rail-idle','rail-press',3],['rail-off','rail-press',3],['rail-danger','rail-press',3],
+ ['rail-ink','rail-selected-hover',4.5],['rail-ink-2','rail-selected-hover',4.5],['rail-working','rail-selected-hover',3],['rail-waiting-mark','rail-selected-hover',3],['rail-idle','rail-selected-hover',3],['rail-off','rail-selected-hover',3],['rail-danger','rail-selected-hover',3],
+ ['rail-ink','rail-selected-press',4.5],['rail-ink-2','rail-selected-press',4.5],['rail-working','rail-selected-press',3],['rail-waiting-mark','rail-selected-press',3],['rail-idle','rail-selected-press',3],['rail-off','rail-selected-press',3],['rail-danger','rail-selected-press',3]
 ];
 function lum(h){const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4));return .2126*c[0]+.7152*c[1]+.0722*c[2]}
 function ratio(a,b){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}

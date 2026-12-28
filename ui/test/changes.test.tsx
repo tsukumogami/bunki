@@ -146,7 +146,7 @@ test("a session that isn't open reads Waiting on you in its row and the band soo
     const two = row(container, "p1-two").textContent;
     assert.ok(two.includes(WAITING), `p1-two's row reads ${WAITING} within ${LIMIT_MS} ms of asking, with no 5-second refresh: it reads ${two}`);
     assert.ok(bandHeading(container).startsWith(`${WAITING} 1`), `the band counts p1-two: ${bandHeading(container)}`);
-    assert.ok(row(container, "p1-one").textContent.includes("Your turn"), `p1-one is still Your turn: ${row(container, "p1-one").textContent}`);
+    assert.ok(row(container, "p1-one").textContent.includes("Replied"), `p1-one is still Replied: ${row(container, "p1-one").textContent}`);
     // The change's read is answered from the recent list, not a new niwa read.
     assert.ok(core.calls.includes("/api/tasks?recent=1"), `the page read the list from the recent read: ${core.calls.join(", ")}`);
   } finally {

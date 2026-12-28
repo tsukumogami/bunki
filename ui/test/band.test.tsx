@@ -257,7 +257,7 @@ test("three trees, each with one item, show three headings with 1 and the count 
     // The fake core reads no raiser (404), so neither need can tell whether
     // its raiser is stopped on it, and each line says so.
     assert.equal(raiserLine(first), `deep · Working · 1m${STOP_UNKNOWN}`);
-    assert.equal(raiserLine(second), `ender · Your turn · 1m${STOP_UNKNOWN}`);
+    assert.equal(raiserLine(second), `ender · Replied · 1m${STOP_UNKNOWN}`);
 
     // The home view draws the same trees, the permission card in place.
     const h = home(root);
@@ -732,7 +732,7 @@ test("placement is sticky: the same answers draw the same band, and a raiser rea
 
 // Turn ended draws each session's mark as its row does (bunki#213), so a stop
 // with nothing declared doesn't read as a finished turn.
-test("under Turn ended an unarmed stop reads Unarmed and a finished session Your turn, as in the session list", async () => {
+test("under Turn ended an unarmed stop reads Stuck and a finished session Replied, as in the session list", async () => {
   const tasks = [task("finished", { mark: "your_turn", created: ago(1) }), task("silent", { mark: "your_turn", created: ago(2) }), task("unread", { mark: "your_turn", created: ago(3) })];
   const list = doc(tasks);
   const waits = new Map<string, SessionWait>([
@@ -742,12 +742,12 @@ test("under Turn ended an unarmed stop reads Unarmed and a finished session Your
   const rail = railFor(list, { lineage: answered([WS]), waits });
   await mounted(railView(list, rail), async (root) => {
     const words = (where: FakeElement[]) => where.map((e) => part(e, "mark-word"));
-    const want = ["Your turn", "Unarmed", "Your turn"];
-    assert.deepEqual(words(byClass(root, "task")), want, "the session list");
+    const want = ["Replied", "Stuck", "Replied"];
+    assert.deepEqual(byClass(root, "task").map((e) => part(e, "state-word")), want, "the session list");
     const entries = byClass(band(root), "turn-entry");
     assert.deepEqual(entries.map((e) => part(e, "band-name")), ["finished", "silent", "unread"], "the entries and their order");
     assert.deepEqual(entries.map((e) => part(e, "band-lead")?.split(" · ")[0]), want, "the band's second lines");
-    assert.deepEqual(entries.map((e) => byClass(e, "mark-unarmed").length), [0, 1, 0], "the band's shapes");
+    assert.deepEqual(entries.map((e) => byClass(e, "mark-stuck").length), [0, 1, 0], "the band's shapes");
     assert.deepEqual(words(byClass(home(root), "home-turn-entries").flatMap((ul) => byClass(ul, "home-entry"))), want, "the home view");
   });
 });
@@ -759,7 +759,7 @@ test("a tree's heading on the home view carries its top session's wait mark, as 
   const rail = railFor(list, { lineage: answered([WS]), needs, waits });
   await mounted(railView(list, rail), async (root) => {
     const heading = byClass(home(root), "home-tree-heading");
-    assert.deepEqual(heading.map((e) => part(e, "mark-word")), ["Unarmed"]);
+    assert.deepEqual(heading.map((e) => part(e, "mark-word")), ["Stuck"]);
   });
 });
 

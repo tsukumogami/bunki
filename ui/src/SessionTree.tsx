@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Group, Placed, TreeNode } from "./lineage";
-import { UnarmedShape } from "./Mark";
+import { StuckShape } from "./Mark";
 import type { TaskEntry } from "./types";
 import { unarmedHidden, type SessionWaits } from "./waits";
 
@@ -24,7 +24,7 @@ export type RowOf = (task: TaskEntry, workspace?: string, folded?: number, holds
 // asks to change one. A node that isn't in collapsed is expanded, so every
 // node opens expanded. selected is the selected session's id, so a collapsed
 // node that hides it can say so. waits is what each session's wait says, so
-// a collapsed node can count the Unarmed sessions it hides.
+// a collapsed node can count the Stuck sessions it hides.
 export interface Fold {
   collapsed: ReadonlySet<string>;
   onToggle: (id: string) => void;
@@ -32,20 +32,20 @@ export interface Fold {
   waits?: SessionWaits | undefined;
 }
 
-// unarmedLabel is what a collapsed node's unarmed count says to assistive
+// stuckLabel is what a collapsed node's stuck count says to assistive
 // technology.
-export function unarmedLabel(n: number): string {
-  return n === 1 ? "1 unarmed session hidden below" : `${n} unarmed sessions hidden below`;
+export function stuckLabel(n: number): string {
+  return n === 1 ? "1 stuck session hidden below" : `${n} stuck sessions hidden below`;
 }
 
-// UnarmedCount is a collapsed node's small Unarmed mark and the number of
-// Unarmed sessions it hides, beside its toggle, so a fault folded away still
+// StuckCount is a collapsed node's small Stuck mark and the number of
+// Stuck sessions it hides, beside its toggle, so a fault folded away still
 // shows. It's drawn only while the number is above zero.
-function UnarmedCount({ n }: { n: number }) {
+function StuckCount({ n }: { n: number }) {
   return (
-    <span className="tree-unarmed mark-unarmed" role="img" aria-label={unarmedLabel(n)} title={unarmedLabel(n)}>
+    <span className="tree-stuck mark-stuck" role="img" aria-label={stuckLabel(n)} title={stuckLabel(n)}>
       <svg className="mark-shape" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-        <UnarmedShape />
+        <StuckShape />
       </svg>
       <span aria-hidden="true">{n}</span>
     </span>
@@ -94,17 +94,17 @@ function Toggle({ node, open, fold }: { node: TreeNode; open: boolean; fold: Fol
 // nodeRow draws a node's row with its toggle beside it, or the toggle's
 // empty place when it has no children, so every row in the tree ends at the
 // same edge. A collapsed node says how many sessions it hides, whether the
-// selected session is one of them, and how many of them are Unarmed.
+// selected session is one of them, and how many of them are Stuck.
 function nodeRow(node: TreeNode, row: RowOf, fold: Fold): ReactNode {
   const parent = node.children.length > 0;
   const open = !fold.collapsed.has(node.task.id);
   const hidden = parent && !open ? below(node) : undefined;
   const holds = hidden?.some((n) => n.task.id === fold.selected) === true;
-  const unarmed = hidden === undefined || fold.waits === undefined ? 0 : unarmedHidden(hidden.map((n) => n.task.id), fold.waits);
+  const stuck = hidden === undefined || fold.waits === undefined ? 0 : unarmedHidden(hidden.map((n) => n.task.id), fold.waits);
   return (
     <div className="tree-node">
       {row(node.task, undefined, hidden?.length, holds)}
-      {unarmed > 0 && <UnarmedCount n={unarmed} />}
+      {stuck > 0 && <StuckCount n={stuck} />}
       {parent ? <Toggle node={node} open={open} fold={fold} /> : <span className="tree-toggle-place" />}
     </div>
   );

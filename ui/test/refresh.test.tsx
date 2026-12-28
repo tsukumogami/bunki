@@ -567,18 +567,17 @@ test("a refresh keeps the selected task by its identity when the list reorders a
     core.conversations.set("d-2", [prompt("b1", "Beta's first prompt.", true), prompt("b2", "Beta's second prompt.")]);
     await page.tick(POLL_MS);
 
-    // A row also shows the session's age, which depends on the day the test
-    // runs, so a row is read here as its name and its mark.
-    const nameAndMark = (b: FakeElement | undefined) =>
+    // A row is read here as its name and its state's word.
+    const nameAndWord = (b: FakeElement | undefined) =>
       (b?.childNodes ?? [])
-        .filter((c): c is FakeElement => c instanceof FakeElement && (c.hasClass("task-name") || c.hasClass("mark")))
+        .filter((c): c is FakeElement => c instanceof FakeElement && (c.hasClass("task-name") || c.hasClass("state-word")))
         .map((c) => c.textContent)
         .join(" ");
     const buttons = page.byClass("task");
-    assert.deepEqual(buttons.map(nameAndMark), ["Working beta resumed", "Working alpha"]);
+    assert.deepEqual(buttons.map(nameAndWord), ["beta resumed Working", "alpha Working"]);
     const current = page.elements().filter((e) => e.getAttribute("aria-current") === "true");
     assert.equal(current.length, 1);
-    assert.equal(nameAndMark(current[0]), "Working beta resumed");
+    assert.equal(nameAndWord(current[0]), "beta resumed Working");
     assert.ok(page.text().includes("Beta's second prompt."), page.text());
     assert.ok(!page.text().includes("Alpha's first prompt."), page.text());
   });

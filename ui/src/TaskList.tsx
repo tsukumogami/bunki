@@ -1,13 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { withdrawHeld, type Fetch } from "./api";
 import { Band } from "./Band";
-import { age, type Rail } from "./lineage";
-import { Mark } from "./Mark";
+import { age, type Placed, type Rail } from "./lineage";
+import { Mark, StateWord } from "./Mark";
 import { WITHDRAW_FAILED } from "./MessageBox";
 import type { RailView, RailViewStore } from "./railView";
 import { FlatList, SessionTree } from "./SessionTree";
 import type { HeldTask, TaskEntry, TaskList as TaskListDoc } from "./types";
-import { STALE_TITLE, type SessionWaits } from "./waits";
+import { STALE_TITLE, type SessionWait, type SessionWaits } from "./waits";
 
 // HELD_UNREADABLE is shown when bunki found held-message files it couldn't
 // read; it leaves them as they are.
@@ -20,7 +20,7 @@ export const REQUESTS_IN_TERMINAL =
   "bunki can't receive permission requests right now, so each session's requests stay in its own terminal.";
 
 // LOST is shown once while the last task-list read got no answer from the
-// core. Every mark then reads Unknown, and the page starts and sends nothing
+// core. Every mark then reads Can't tell, and the page starts and sends nothing
 // until a read answers again.
 export const LOST = "Lost connection to bunki.";
 
@@ -28,10 +28,9 @@ export const LOST = "Lost connection to bunki.";
 // answer.
 export const NOT_RESPONDING = "bunki isn't responding.";
 
-// The words a task shows once it can't take messages, and the reason it
-// can't, live with the mark that draws them. They're named here too for the
-// callers that read them from the list.
-export { GONE_FALLBACK, goneLabels, goneReason } from "./Mark";
+// The reason a session can't take messages lives with the mark it changes.
+// It's named here too for the callers that read it from the list.
+export { goneReason } from "./Mark";
 
 // SESSIONS heads the list of every session, below the band.
 export const SESSIONS = "Sessions";
@@ -43,6 +42,35 @@ export function foldedTitle(n: number, holds = false): string {
     return n === 1 ? "1 session hidden below, the selected session" : `${n} sessions hidden below, the selected session among them`;
   }
   return n === 1 ? "1 session hidden below" : `${n} sessions hidden below`;
+}
+
+// rowTitle is what a row says when the pointer rests on it, and what assistive
+// technology reads after its name: everything its one line has no room for,
+// a line each. The name comes first, whole, since the row may cut it short.
+// Then the workspace, what the session waits for, why it can't take messages,
+// who started it and when. It never repeats the state's word, which the row
+// says itself.
+export function rowTitle({ task, workspace, starter }: Placed, wait: SessionWait | undefined, ago: string): string {
+  const parts = [task.name];
+  if (workspace !== "") {
+    parts.push(workspace);
+  }
+  if (wait?.line !== undefined) {
+    parts.push(wait.line);
+    if (wait.stale === true) {
+      parts.push(STALE_TITLE);
+    }
+  }
+  if (task.can_message === false && task.message_sentence !== undefined && task.message_sentence !== "") {
+    parts.push(task.message_sentence);
+  }
+  if (starter !== undefined) {
+    parts.push(starter.kind === "person" ? "Started by you" : `Started by ${starter.name}`);
+  }
+  if (ago !== "") {
+    parts.push(ago === "now" ? "Started just now" : `Started ${ago} ago`);
+  }
+  return parts.join("\n");
 }
 
 // TaskListHeader opens the rail's list: a place for whatever the caller puts
@@ -107,8 +135,8 @@ interface Props {
   // home view alike.
   rail: Rail;
   // waits holds what each stopped session's wait says, by session id: the
-  // mark it draws in place of the harness mark and the line under its name.
-  // A session it doesn't hold, or one with no line, shows none.
+  // mark it draws in place of the harness mark and the line in its title.
+  // A session it doesn't hold, or one with no line, has none.
   waits?: SessionWaits | undefined;
   // notificationsOff says a refusal has turned the desktop notification
   // off; the band then says so as its last line.
@@ -175,27 +203,26 @@ export function TaskList({
   const { arranged, band } = rail;
 
   // row is one session's button, the same wherever it's drawn: the mark's
-  // shape first, then the name, on one line as the design draws it, and
-  // under the name the line saying what the session waits for, when it has
-  // one. The line is inside the button, so it's part of the row's name for
-  // assistive technology. The flat
-  // run gives the workspace's name, since its rows sit under no group, and a
-  // collapsed tree node says how many sessions it hides. One that hides the
-  // selected session is marked, so the selection doesn't vanish without a
-  // trace when its row is folded away.
+  // shape, the name and the state's word, on one line of one height, whatever
+  // the session waits for. The name gives way when there's no room; the word
+  // doesn't. The rest is in its title. The flat run gives the workspace's
+  // name when it holds several, since its rows sit under no group, and a collapsed tree node says
+  // how many sessions it hides. One that hides the selected session is marked,
+  // so the selection doesn't vanish without a trace when its row is folded
+  // away.
   const row = (t: TaskEntry, workspace?: string, folded?: number, holds = false) => {
-    const ago = age(t.created, at);
     const wait = waits?.get(t.id);
-    const waitLine = wait?.line;
+    const placed = arranged.placed.get(t.id) ?? { task: t, workspace: workspace ?? "" };
     return (
       <button
         type="button"
         className={t.id === selected ? "task selected" : holds ? "task holds-selected" : "task"}
         aria-current={t.id === selected ? "true" : undefined}
+        title={rowTitle(placed, wait, age(t.created, at))}
         onClick={() => onSelect(t.id)}
       >
-        <Mark task={t} lost={lost} compact wait={wait?.mark} /> <span className="task-name">{t.name}</span>
-        {workspace !== undefined && (
+        <Mark task={t} lost={lost} compact wordless wait={wait?.mark} /> <span className="task-name">{t.name}</span>
+        {workspace !== undefined && arranged.groups.length > 1 && (
           <>
             {" "}
             <span className="task-workspace">{workspace}</span>
@@ -208,21 +235,8 @@ export function TaskList({
               +{folded}
             </span>
           </>
-        )}
-        {ago !== "" && (
-          <>
-            {" "}
-            <span className="age">{ago}</span>
-          </>
-        )}
-        {waitLine !== undefined && (
-          <>
-            {" "}
-            <span className={wait?.stale === true ? "task-wait stale" : "task-wait"} title={wait?.stale === true ? STALE_TITLE : undefined}>
-              {waitLine}
-            </span>
-          </>
-        )}
+        )}{" "}
+        <StateWord task={t} lost={lost} wait={wait?.mark} />
       </button>
     );
   };

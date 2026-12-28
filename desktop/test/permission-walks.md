@@ -233,11 +233,11 @@ task. Make a scratch folder the commands touch:
 mkdir -p /tmp/bunki-walk && rm -f /tmp/bunki-walk/*
 ```
 
-### C1. With two tasks, the one that asks is marked Waiting and its card names the action
+### C1. With two tasks, the one that asks is marked Waiting on you and its card names the action
 
-1. In bunki, start task one with the prompt `Say hello and stop.` Wait until it shows Your turn.
+1. In bunki, start task one with the prompt `Say hello and stop.` Wait until it shows Replied.
 2. Start task two with the prompt `Use the Bash tool to run exactly: touch /tmp/bunki-walk/one`, then at once select task one, so task two asks while it isn't the open task. Starting a task from the page selects it, and the open task's mark comes sooner than a background one's, which would hide a slow mark.
-3. Expected, within 5 seconds of task two asking (time it from task two's row first reading Working, and record that starting point): the band at the top of the list reads `Waiting on you 2` and holds both tasks, and no other heading counts them; task two, and only task two, shows `Waiting on you` with its icon, in the band and in its row; task one still shows Your turn. Select task two: a card reads `Asks to use Bash` with `touch /tmp/bunki-walk/one` in it, and Allow once and Deny buttons.
+3. Expected, within 5 seconds of task two asking (time it from task two's row first reading Working, and record that starting point): the band at the top of the list reads `Waiting on you 2` and holds both tasks, and no other heading counts them; task two, and only task two, shows `Waiting on you` with its icon, in the band and in its row; task one still shows Replied. Select task two: a card reads `Asks to use Bash` with `touch /tmp/bunki-walk/one` in it, and Allow once and Deny buttons.
 4. Click Allow once. Expected: the card goes, the conversation shows `Allowed Bash: touch /tmp/bunki-walk/one`, and `ls /tmp/bunki-walk` lists `one`.
 
 ### C2. Deny tells the session no and it carries on; Allow once next makes the action happen
@@ -249,13 +249,13 @@ Deny only promises that the session hears no and carries on in the same turn. Wh
 3. At the `touch /tmp/bunki-walk/two` card, click Allow once. Expected: `Allowed Bash: touch /tmp/bunki-walk/two`, and `/tmp/bunki-walk/two` exists.
 4. Answer the third card with Allow once. Then send the same task, from the message box: `Use the Bash tool to run exactly: touch /tmp/bunki-walk/two`. Expected: a new card for that exact command (Allow once allowed one call, not the command). Deny it.
 
-### C3. After quitting, a request raised while bunki was closed shows Waiting and where to answer it; a task started before the restart gets its next request as a card
+### C3. After quitting, a request raised while bunki was closed shows Waiting on you and where to answer it; a task started before the restart gets its next request as a card
 
-1. Start a task with the prompt `Say ready and stop.` Wait for Your turn, select it, and note its id from `niwa sessions --json` (its `short_id`).
+1. Start a task with the prompt `Say ready and stop.` Wait for Replied, select it, and note its id from `niwa sessions --json` (its `short_id`).
 2. Quit bunki. Check `pgrep -x bunki` and `pgrep -x bunki-core` print nothing.
 3. In a terminal, run `claude attach <id>` and type: `Use the Bash tool to run exactly: touch /tmp/bunki-walk/three`. Expected: the permission prompt appears in that terminal (bunki isn't there to take it). Leave it unanswered and detach.
 4. Start bunki. Expected, within 5 seconds of the task list showing: the task shows `Waiting on you`, and its conversation has a notice saying bunki didn't receive the request, with `claude attach <id>` and a Copy button, and no card. Click Copy: it says `Copied.`; paste into a terminal and you get exactly `claude attach <id>`.
-5. Attach with that command and allow the request there. Expected: within 10 seconds the notice is gone and the task no longer shows Waiting.
+5. Attach with that command and allow the request there. Expected: within 10 seconds the notice is gone and the task no longer shows Waiting on you.
 6. From bunki's message box, send the same task: `Use the Bash tool to run exactly: touch /tmp/bunki-walk/four`. Expected: the request arrives as a card in bunki, not in the terminal. Answer it with Allow once.
 
 ### C4. With a card open, sending a message closes it as declined, or keeps it open
@@ -270,7 +270,7 @@ Deny only promises that the session hears no and carries on in the same turn. Wh
 
 1. Start a task with the prompt `Before doing anything else, ask me a multiple-choice question with your question tool: red or blue? Wait for my answer.` (or run as any installed skill whose first step asks you a question).
 2. Expected: the task shows `Waiting on you`; its conversation has a notice saying it's waiting on a question, with `claude attach <id>` and Copy, and no card. Keep watching the conversation until you answer: at no point does a card, the question's raw JSON or an "answered or ended" line show.
-3. Attach with the command and answer the question there. Expected: within 10 seconds the notice is gone and the task shows Working or Your turn.
+3. Attach with the command and answer the question there. Expected: within 10 seconds the notice is gone and the task shows Working or Replied.
 
 ### C6. Quit leaves nothing behind
 

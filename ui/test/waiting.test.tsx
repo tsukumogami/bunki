@@ -48,19 +48,19 @@ const mixed = listOf(
   entry("odd", "unknown"),
 );
 
-test("a Waiting task shows Waiting on you with the knocked-out diamond no other mark carries", () => {
+test("a Waiting task shows Waiting on you with the gold diamond no other mark carries", () => {
   const b = buttons(renderToStaticMarkup(<TaskList list={mixed} rail={answeredRail(mixed)} selected={null} failed={false} onSelect={noop} />));
   for (const name of ["asks", "questions"]) {
     const html = b.get(name) ?? "";
     assert.match(html, /Waiting on you<\/span>/, html);
     assert.ok(html.includes("mark-asks"), html);
-    assert.ok(html.includes("mark-knock"), html);
+    assert.ok(html.includes("mark-gold"), html);
     assert.ok(html.includes('aria-hidden="true"'), html);
   }
   for (const name of ["busy", "done", "gone", "odd"]) {
     const html = b.get(name) ?? "";
     assert.ok(!html.includes("mark-asks"), `${name} has the Waiting class`);
-    assert.ok(!html.includes("mark-knock"), `${name} shows the Waiting diamond`);
+    assert.ok(!html.includes("mark-gold"), `${name} shows the Waiting diamond`);
     assert.ok(!html.includes("Waiting on you"), `${name} says Waiting on you`);
   }
 });
@@ -107,7 +107,7 @@ test("the conversation header shows Waiting on you with its diamond", () => {
   const header = /<header[^>]*>.*<\/header>/.exec(html)?.[0] ?? "";
   assert.ok(header.includes("Waiting on you</span>"), header);
   assert.ok(header.includes("mark-asks"), header);
-  assert.ok(header.includes("mark-knock"), header);
+  assert.ok(header.includes("mark-gold"), header);
 });
 
 test("a hand-off notice names the wait, says the page can't answer it and shows the command", () => {

@@ -532,7 +532,7 @@ async function openAskStays(bandOf: (needs: NeedsByTop, lost?: boolean) => React
     assert.equal(unchecked(root), 1);
     assert.ok(root.textContent.includes(BAND_LOST));
     // Nothing tells then what its session does, or how many asks there are.
-    assert.deepEqual(said(root), ["Unknown", false, undefined]);
+    assert.deepEqual(said(root), ["Can't tell", false, undefined]);
     assert.ok(root.textContent.includes(STOP_UNKNOWN));
     // Closed while the connection is lost, it's still there to open again.
     await click(toggle(entry));

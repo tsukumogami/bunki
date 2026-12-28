@@ -436,7 +436,7 @@ test("on opening, the main area shows the home view: the counts, who waits, and 
     const drawn = homeEntries(root).map((e) => [part(e, "mark-word"), part(e, "home-name"), part(e, "home-workspace"), part(e, "home-age")]);
     assert.deepEqual(drawn, [
       ["Waiting on you", "asks", "koto", "1h"],
-      ["Your turn", "turn", "tsuku", "3h"],
+      ["Replied", "turn", "tsuku", "3h"],
     ]);
     assert.equal(age(ago(3), Date.now()), "3h", "the age is the rail's own");
     assert.deepEqual(
@@ -446,11 +446,11 @@ test("on opening, the main area shows the home view: the counts, who waits, and 
     );
     // The mark is the one the rail draws: a shape hidden from assistive
     // technology, then the word. A session with a permission request open
-    // has its own mark, not Your turn's.
+    // has its own mark, not Replied's.
     const [asks, turn] = homeEntries(root);
     assert.ok(asks !== undefined && turn !== undefined);
     assert.equal(one(byClass(asks, "mark"), "mark").className, "mark mark-asks");
-    assert.equal(one(byClass(turn, "mark"), "mark").className, "mark mark-your-turn");
+    assert.equal(one(byClass(turn, "mark"), "mark").className, "mark mark-replied");
     assert.equal(one(byClass(turn, "mark-shape"), "shape").getAttribute("aria-hidden"), "true");
 
     const start = one(

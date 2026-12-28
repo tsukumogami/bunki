@@ -31,6 +31,7 @@ import { RAIL_VIEW_KEY, storedRailView, type RailView, type RailViewStore } from
 import { MAX_NESTING, toggleLabel, TREE_UNREADABLE } from "../src/SessionTree";
 import { foldedTitle, HELD_UNREADABLE, LOST, TaskList } from "../src/TaskList";
 import type { DispatchRole, LineageLink, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
+import { STALE_TITLE, type SessionWaits } from "../src/waits";
 import { answered } from "./answered";
 import { allNeedsRead, railFor } from "./railfor";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -113,6 +114,11 @@ function rows(root: FakeElement): FakeElement[] {
 
 function rowNames(root: FakeElement): string[] {
   return rows(root).map((r) => part(r, "task-name") ?? "");
+}
+
+// title is what a row says when the pointer rests on it, line by line.
+function title(r: FakeElement): string[] {
+  return (r.getAttribute("title") ?? "").split("\n");
 }
 
 function row(root: FakeElement, name: string): FakeElement {
@@ -229,6 +235,7 @@ interface ListProps {
   viewStore?: RailViewStore;
   onSelect?: (id: string) => void;
   top?: ReactElement;
+  waits?: SessionWaits;
 }
 
 function listOf(list: TaskListDoc | null, props: ListProps = {}): ReactElement {
@@ -242,6 +249,7 @@ function listOf(list: TaskListDoc | null, props: ListProps = {}): ReactElement {
       rail={railFor(list, { lineage: props.lineage ?? answered(list), names: props.names ?? NAMES, lost: props.lost ?? false })}
       viewStore={props.viewStore}
       top={props.top}
+      waits={props.waits}
       now={NOW}
     />
   );
@@ -339,9 +347,9 @@ test("a session at its turn under a listed parent stays out of the band; one tha
     assert.equal(byClass(bandOf(root), "band-count").length, 0, "a session at its turn isn't counted");
 
     assert.deepEqual(rowNames(root).sort(), ["alone", "child", "parent", "refused"], "every session has one row below");
-    assert.equal(part(row(root, "child"), "mark"), "Your turn", "the child shows once, below, at its turn");
-    assert.equal(part(row(root, "alone"), "mark"), "Your turn", "the parentless one shows in the band and below");
-    assert.equal(part(row(root, "refused"), "mark"), "Instance gone", "the refused one shows its refused state in its row");
+    assert.equal(part(row(root, "child"), "state-word"), "Replied", "the child shows once, below, at its turn");
+    assert.equal(part(row(root, "alone"), "state-word"), "Replied", "the parentless one shows in the band and below");
+    assert.equal(part(row(root, "refused"), "state-word"), "Session gone", "the refused one shows that it's gone in its row");
     // Created together, so they go by id.
     assert.deepEqual(drawn(root), ["tsuku: alone, parent[child], refused"]);
   });
@@ -417,7 +425,7 @@ test("a session marked Waiting is in the band and its count whatever dispatched 
       assert.equal(one(byClass(band, "band-heading"), "band heading").textContent, `${BAND_HEADING} 2`);
       assert.deepEqual(
         entries(root).map((e) => e.textContent),
-        ["asks tsuku Permission prompt · started by parent · 9m", "questions koto Question · started by you · 2d", "alone koto Your turn · started by you · 3h"],
+        ["asks tsuku Permission prompt · started by parent · 9m", "questions koto Question · started by you · 2d", "alone koto Replied · started by you · 3h"],
         `${view}: a Waiting entry names what it waits on`,
       );
       assert.deepEqual(headings(root), ["parent 1", "questions 1"], `${view}: the Waiting child is under its parent's tree`);
@@ -427,16 +435,16 @@ test("a session marked Waiting is in the band and its count whatever dispatched 
         [true, true, false],
         `${view}: a Waiting entry shows the Waiting mark`,
       );
-      assert.equal(byClass(marks[0] as FakeElement, "mark-knock").length, 2, "the Waiting diamond's knocked-out parts");
+      assert.equal(byClass(marks[0] as FakeElement, "mark-gold").length, 1, "the gold diamond");
 
       // Below the band every session still has exactly one row, the Waiting
       // ones with the same mark and word.
       assert.deepEqual(rowNames(root).sort(), ["alone", "asks", "parent", "questions", "refused", "turn-under"], view);
-      assert.equal(part(row(root, "asks"), "mark"), "Waiting on you", view);
-      assert.equal(one(byClass(row(root, "asks"), "mark-asks"), "Waiting mark in the row").localName, "span");
-      assert.equal(part(row(root, "questions"), "mark"), "Waiting on you", view);
-      assert.equal(part(row(root, "turn-under"), "mark"), "Your turn", `${view}: at its turn under a parent, below only`);
-      assert.equal(part(row(root, "refused"), "mark"), "Instance gone", `${view}: a refused Waiting session reads its refusal`);
+      assert.equal(part(row(root, "asks"), "state-word"), "Waiting on you", view);
+      assert.equal(one(byClass(row(root, "asks"), "mark").filter((e) => e.hasClass("mark-asks")), "Waiting mark in the row").localName, "span");
+      assert.equal(part(row(root, "questions"), "state-word"), "Waiting on you", view);
+      assert.equal(part(row(root, "turn-under"), "state-word"), "Replied", `${view}: at its turn under a parent, below only`);
+      assert.equal(part(row(root, "refused"), "state-word"), "Session gone", `${view}: a refused Waiting session reads its refusal`);
       assert.equal(byClass(row(root, "refused"), "mark-asks").length, 0);
 
       // Nothing outside the band counts what waits.
@@ -452,16 +460,6 @@ test("a session marked Waiting is in the band and its count whatever dispatched 
 
   // While the connection is lost nothing is known to wait, Waiting included.
   assert.deepEqual(banded(arrange(tasks, tree, NAMES, true)), []);
-});
-
-test("the Waiting diamond's knocked-out parts take the selected look's surface in a selected band entry", () => {
-  const STYLES = "src/styles.css";
-  type Rule = Extract<CssNode, { type: "rule" }>;
-  const found = readStylesheet(readFileSync(STYLES, "utf8"), STYLES)
-    .filter((n): n is Rule => n.type === "rule")
-    .flatMap((r) => r.declarations.filter((d) => d.property === "fill").map((d) => `${r.selectors.join(", ")} { fill: ${d.value} }`));
-  assert.ok(found.includes(".tasks .band-entry.selected .mark-knock { fill: var(--rail-selected) }"), found.join("\n"));
-  assert.ok(found.includes(".tasks .task.selected .mark-knock { fill: var(--rail-selected) }"), found.join("\n"));
 });
 
 test("the tree groups sessions by workspace and nests each under the session that dispatched it", async () => {
@@ -819,17 +817,12 @@ test("ages read now, minutes, hours and days, in band entries and rows alike", a
       "band entries",
     );
     assert.deepEqual(rowNames(root), ["s30", "m9", "h3", "d2", "none"]);
-    assert.deepEqual(
-      rows(root).map((r) => part(r, "age")),
-      ages,
-      "rows in the tree",
-    );
+    const started = ["Started just now", "Started 9m ago", "Started 3h ago", "Started 2d ago", undefined];
+    const said = () => rows(root).map((r) => title(r).find((l) => /^Started .*(now|ago)$/.test(l)));
+    assert.deepEqual(said(), started, "the titles of the rows in the tree");
     await click(control(root, "flat"));
-    assert.deepEqual(
-      rows(root).map((r) => part(r, "age")),
-      ages,
-      "rows in the flat run",
-    );
+    assert.deepEqual(said(), started, "the titles of the rows in the flat run");
+    assert.ok(rows(root).every((r) => part(r, "age") === null), "a row itself says no age");
   });
 });
 
@@ -910,13 +903,13 @@ test("the rail keeps its lines: loading, empty, problems, records, held messages
   });
 });
 
-test("while the connection is lost every row reads Unknown and the band holds no entry", async () => {
+test("while the connection is lost every row reads Can't tell and the band holds no entry", async () => {
   const tasks = [task("turn", { mark: "your_turn" }), task("busy"), task("gone", { can_message: false, message_reason: "instance-gone" })];
   await mounted(listOf(doc(tasks), { lost: true }), async (root) => {
     assert.ok(root.textContent.includes(LOST));
     assert.deepEqual(
-      rows(root).map((r) => part(r, "mark")),
-      ["Unknown", "Unknown", "Unknown"],
+      rows(root).map((r) => part(r, "state-word")),
+      ["Can't tell", "Can't tell", "Can't tell"],
     );
     assert.deepEqual(entries(root), []);
     assert.equal(byClass(bandOf(root), "band-count").length, 0);
@@ -986,10 +979,10 @@ test("the page names workspaces from the document the new-session form reads, wi
   });
 });
 
-// The page: a stopped session's row says what it waits for, from the wait
-// read the page makes for it; a Working session's row says nothing and isn't
-// read.
-test("a Your-turn row waiting on checks carries the line in its button; a Working row has none and isn't read", async () => {
+// The page: the title of a stopped session's row says what it waits for, from
+// the wait read the page makes for it; a Working session's says nothing of the
+// kind and isn't read.
+test("a stopped session waiting on checks says so in its row's title and reads Will resume; a Working row's title doesn't and it isn't read", async () => {
   const calls: string[] = [];
   const tasks = [task("turn", { mark: "your_turn" }), task("busy", { mark: "working" })];
   const checks = {
@@ -1020,11 +1013,9 @@ test("a Your-turn row waiting on checks carries the line in its button; a Workin
     });
     assert.ok(Date.now() - started < 5 * SECOND, "within one 5-second cycle");
     const turn = row(root, "turn");
-    assert.equal(part(turn, "task-wait"), "Waiting on checks: build, lint");
-    const spans = turn.childNodes.filter((c): c is FakeElement => c instanceof FakeElement && c.localName === "span");
-    assert.ok(spans.length >= 2, "the line is a second span of the button");
-    assert.ok(turn.textContent.includes("Waiting on checks: build, lint"), `the button's name holds the line: ${turn.textContent}`);
-    assert.equal(part(row(root, "busy"), "task-wait"), null, "a Working row has no line");
+    assert.ok(title(turn).includes("Waiting on checks: build, lint"), `the row's title: ${title(turn).join(" | ")}`);
+    assert.equal(turn.textContent.trim(), "turn Will resume", "the row itself is the name and the word");
+    assert.ok(!title(row(root, "busy")).some((l) => l.startsWith("Waiting")), "a Working row's title has no such line");
     assert.deepEqual(
       calls.filter((c) => c.endsWith("/wait")),
       ["/api/tasks/turn/wait"],
@@ -1055,7 +1046,11 @@ test("a generation of the tree steps in by the design's two lengths and nothing 
   const list = one(designRule(".tree ul"), /(?:^|;)padding:0 0 0 ([0-9.]+px)(?:;|$)/, "nested list's padding");
   const item = one(designRule(".tree ul > li"), /(?:^|;)padding-left:([0-9.]+px)(?:;|$)/, "item's padding");
   const branch = one(designRule(".tree ul > li::after"), /(?:^|;)width:([0-9.]+px)(?:;|$)/, "branch's length");
-  assert.ok(Number.parseFloat(branch) < Number.parseFloat(item), "the branch ends before the row starts");
+  assert.ok(Number.parseFloat(branch) <= Number.parseFloat(item), "the branch ends where the row starts");
+  // From the third nested list on a generation steps in by the item's length
+  // alone, and from the fifth not at all, in the design and the page alike.
+  assert.equal(designRule(".tree ul ul ul"), "padding-left:0");
+  assert.equal(designRule(".tree ul ul ul ul ul > li"), "padding-left:0");
 
   const STYLES = "src/styles.css";
   type Rule = Extract<CssNode, { type: "rule" }>;
@@ -1067,11 +1062,13 @@ test("a generation of the tree steps in by the design's two lengths and nothing 
     .flatMap((r) =>
       r.declarations
         .filter((d) => /^(padding|margin)(-|$)/.test(d.property))
-        .map((d) => `${r.selectors.join(", ")} { ${d.property}: ${d.value} }`),
+        .map((d) => `${r.selectors.join(", ")} { ${d.property}: ${d.value.replace("var(--s-2)", "8px")} }`),
     );
   assert.deepEqual(sideways.sort(), [
+    ".task-children .task-children .task-children .task-children .task-children > li { padding-left: 0 }",
     `.task-children > li { padding-left: ${item} }`,
-    `.task-children { padding-left: ${list} }`,
+    ".task-list .task-children .task-children .task-children { padding-left: 0 }",
+    `.task-list .task-children { padding-left: ${list} }`,
     ".task-list ul, .items { margin: 0 }",
     ".task-list ul, .items { padding: 0 }",
   ]);
@@ -1130,7 +1127,7 @@ function declared(selector: string, property: string): string | undefined {
   return found;
 }
 
-test("a row draws its mark first, as the design's rail does, its word heard but not seen, and stays on one line", async () => {
+test("a row is its mark's shape, its name and its state's word at the end, on one line", async () => {
   const tasks = [
     task("a-session-with-a-name-far-longer-than-the-rail-is-wide", { mark: "your_turn", created: ago(2 * DAY) }),
     task("short", { created: ago(MINUTE), workspace_root: OTHER }),
@@ -1139,33 +1136,78 @@ test("a row draws its mark first, as the design's rail does, its word heard but 
     await mounted(listOf(doc(tasks), { viewStore: { get: () => view, set: () => {} } }), async (root) => {
       for (const r of rows(root)) {
         const parts = r.childNodes.filter((c): c is FakeElement => c instanceof FakeElement);
-        assert.ok(parts[0]?.hasClass("mark") === true, `${view}: the mark is the row's first part in ${r.textContent}`);
+        // The flat run of two workspaces also names each row's own.
+        assert.deepEqual(
+          parts.map((p) => (p.getAttribute("class") ?? "").split(" ")[0]),
+          view === "tree" ? ["mark", "task-name", "state-word"] : ["mark", "task-name", "task-workspace", "state-word"],
+          `${view}: ${r.textContent}`,
+        );
         assert.ok(parts[0]?.hasClass("compact") === true, `${view}: a row's mark is the shape alone`);
-        assert.ok(parts[1]?.hasClass("task-name") === true, `${view}: the name follows the mark`);
-        assert.equal(parts.at(-1)?.hasClass("age"), true, `${view}: the age ends the row`);
-        // The word stays in the row's text, once, for assistive technology.
-        const word = one(byClass(parts[0] as FakeElement, "mark-word"), "mark word").textContent;
-        assert.equal(r.textContent.split(word).length - 1, 1, `${view}: ${r.textContent} holds ${word} once`);
+        assert.equal(parts[0]?.textContent, "", `${view}: the word is said once, at the end`);
       }
     });
   }
 
-  // One line at any width: the row doesn't wrap, the name gives way with an
-  // ellipsis, and the age no longer floats onto a line of its own.
+  // One line, 30 pixels high, whatever the row says: it doesn't wrap, and the
+  // name gives way with an ellipsis before the word does. The workspace gives
+  // way before both.
   assert.equal(declared(".task", "white-space"), "nowrap");
-  assert.equal(declared(".task", "display"), "grid");
-  assert.equal(declared(".task", "grid-template-columns"), "auto minmax(0, 1fr)");
+  assert.equal(declared(".task", "display"), "flex");
+  assert.equal(declared(".task", "height"), "30px");
+  assert.equal(declared(".task", "box-sizing"), "border-box");
+  assert.equal(declared(".task", "padding"), "0 var(--s-2)");
   assert.equal(declared(".task-name", "text-overflow"), "ellipsis");
   assert.equal(declared(".task-name", "overflow"), "hidden");
-  assert.equal(declared(".tasks .age", "float"), undefined, "the age isn't floated");
-  // The word is out of sight, not out of the text.
-  assert.equal(declared(".mark.compact .mark-word", "position"), "absolute");
-  assert.equal(declared(".mark.compact .mark-word", "clip-path"), "inset(50%)");
+  // The name starts from no width and takes what's left, so a long one can't
+  // push the word out; the word starts from its own.
+  assert.equal(declared(".task-name", "flex"), "1 1 0");
+  assert.equal(declared(".state-word", "flex"), "0 1 auto");
+  assert.equal(declared(".task .task-workspace", "flex"), "0 1000 auto");
+  // No other rule gives a row a height or lets it wrap, one for a session that
+  // asks something or one for a selected row included.
+  for (const r of RAIL_RULES.filter((r) => r.selectors.some((s) => /\.task(\.[a-z-]+|:[a-z-]+)*$/.test(s) && s !== ".task"))) {
+    for (const d of r.declarations) {
+      assert.ok(!/^(height|min-height|max-height|padding|white-space|display|flex-wrap|line-height|border-width)/.test(d.property), `${r.selectors.join(", ")} sets ${d.property}`);
+    }
+  }
   // A branch meets its row at the design's height.
   const design = readFileSync("../docs/wireframes/visual-design/index.html", "utf8");
   const top = /\n\.tree ul > li::after\{[^}]*(?:^|;)top:([0-9.]+px)/.exec(design)?.[1];
   assert.equal(declared(".task-children > li::after", "top"), top, "the branch is drawn at the design's height");
-  assert.equal(declared(".task-children > li:last-child::before", "height"), top, "the last child's line stops at its branch");
+  const end = /\n\.tree ul > li:last-child::before\{[^}]*(?:^|;)height:([0-9.]+px)/.exec(design)?.[1];
+  assert.equal(declared(".task-children > li:last-child::before", "height"), end, "the last child's line ends at the design's height");
+  // The branch is a line 1.5 pixels thick, so the line down reaches into it
+  // and stops before its lower edge.
+  const [from, to] = [Number.parseFloat(top ?? ""), Number.parseFloat(end ?? "")];
+  assert.ok(to > from && to <= from + 1.5, `the line down ends at ${to}, its branch runs from ${from}`);
+});
+
+test("a row's title says in full what its line has no room for", async () => {
+  const sentence = "This session's niwa instance is gone, so it can't take messages.";
+  const tasks = [
+    task("manager", { created: ago(3 * HOUR) }),
+    task("checks", { mark: "your_turn", created: ago(9 * MINUTE) }),
+    task("refused", { mark: "your_turn", created: ago(MINUTE), can_message: false, message_reason: "instance-gone", message_sentence: sentence }),
+    task("elsewhere", { created: null, workspace_root: OTHER }),
+  ];
+  const tree = lineage([WS, links(link("checks", "manager"))], [OTHER, { state: "unreadable" }]);
+  const line = "Waiting on checks: build, lint and a third whose name is far too long for the row";
+  const fresh: SessionWaits = new Map([["checks", { kind: "other", mark: "wait", line }]]);
+  await mounted(listOf(doc(tasks), { lineage: tree, waits: fresh }), async (root, redraw) => {
+    assert.deepEqual(title(row(root, "manager")), ["manager", "tsuku", "Started by you", "Started 3h ago"]);
+    assert.deepEqual(title(row(root, "checks")), ["checks", "tsuku", line, "Started by manager", "Started 9m ago"]);
+    assert.deepEqual(title(row(root, "refused")), ["refused", "tsuku", sentence, "Started by you", "Started 1m ago"]);
+    // With its workspace's lineage unreadable the title doesn't say who
+    // started it; with no creation time, it doesn't say when.
+    assert.deepEqual(title(row(root, "elsewhere")), ["elsewhere", "koto"]);
+    for (const r of rows(root)) {
+      assert.ok(!r.textContent.includes("Waiting on checks"), `the row draws the wait: ${r.textContent}`);
+    }
+    // A wait line kept from before a read that failed says so.
+    const stale: SessionWaits = new Map([["checks", { kind: "other", mark: "wait", line, stale: true }]]);
+    await redraw(listOf(doc(tasks), { lineage: tree, waits: stale }));
+    assert.deepEqual(title(row(root, "checks")), ["checks", "tsuku", line, STALE_TITLE, "Started by manager", "Started 9m ago"]);
+  });
 });
 
 test("a band entry carries the design's second line: its state, who started it and its age", async () => {
@@ -1180,10 +1222,10 @@ test("a band entry carries the design's second line: its state, who started it a
     const lines = entries(root).map((e) => one(byClass(e, "band-line"), "second line").textContent);
     assert.deepEqual(lines, [
       "Permission prompt · started by manager · 9m",
-      "Your turn · started by you · 2d",
+      "Replied · started by you · 2d",
       // With its workspace's lineage unreadable, the band doesn't say who
       // started it; with no creation time, it says no age.
-      "Your turn",
+      "Replied",
     ]);
     for (const e of entries(root)) {
       const title = one(byClass(e, "band-title"), "first line");
@@ -1384,8 +1426,8 @@ test("a gone session sorts after every live sibling, newest first within each, i
       "gone last at every level, and a gone parent keeps its children under it",
     );
     assert.deepEqual(entryNames(root), ["live-new"], "no gone session in the band");
-    assert.equal(part(row(root, "gone-new"), "mark"), "Session gone");
-    assert.equal(one(byClass(row(root, "gone-new"), "mark-gone"), "gone mark").localName, "span");
+    assert.equal(part(row(root, "gone-new"), "state-word"), "Session gone");
+    assert.equal(one(byClass(row(root, "gone-new"), "mark").filter((m) => m.hasClass("mark-gone")), "gone mark").localName, "span");
 
     await click(control(root, "flat"));
     // live-old and k-live were created together, so they go by id.

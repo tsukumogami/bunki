@@ -1085,7 +1085,7 @@ test("a niwa run holds none of the window's descriptors, and the app starts agai
 
 test("SIGTERM during a send quits as closing the window does: the send's niwa gets its grace, then ends with bunki-core", async (t) => {
   const { home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
-  // An idle record marks the session Your turn once it has read idle for 3
+  // An idle record marks the session Replied once it has read idle for 3
   // seconds, and from then the message box sends at once; the retask then
   // hangs, as a send waiting on niwa does. Before that the session reads
   // Working and the box would hold the message, whose delivery bunki-core
@@ -1100,7 +1100,7 @@ test("SIGTERM during a send quits as closing the window does: the send's niwa ge
   const win = await app.firstWindow();
   const task = win.locator(".task-list li button.task").first();
   await task.waitFor({ state: "visible", timeout: 10_000 });
-  await win.locator(".task-list .mark-your-turn").first().waitFor({ state: "attached", timeout: 15_000 });
+  await win.locator(".task-list .mark-replied").first().waitFor({ state: "attached", timeout: 15_000 });
   await task.click();
   const box = win.locator("form.message-box");
   await box.locator("textarea#message-text").fill("Wrap up and push.");
@@ -1870,7 +1870,8 @@ test("a permission request shows as a card in the window and Allow once, Deny an
 
   const card = win.locator(".permission-card");
   const lines = win.locator(".conversation .permission-line");
-  const waitingMark = win.locator(".task-list li button.task .mark-asks");
+  const waitingMark = win.locator(".task-list li button.task .mark.mark-asks");
+  const waitingWord = win.locator(".task-list li button.task .state-word.mark-asks");
 
   // Allow once: the hook prints the allow line and exits 0, the card goes
   // and the conversation gains an allowed line.
@@ -1880,7 +1881,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   await card.waitFor({ state: "visible", timeout: 10_000 });
   await waitingMark.waitFor({ state: "visible", timeout: 5_000 });
   t.diagnostic(`the card and the Waiting mark showed ${Date.now() - raisedAt} ms after the request was raised`);
-  assert.match((await waitingMark.innerText()).trim(), /Waiting on you/);
+  assert.equal((await waitingWord.innerText()).trim(), "Waiting on you");
   // A session waiting on the person is in the band, with the same mark, as
   // its tree's one item, and the band's count is the one count of what
   // waits: no other heading says how many.
@@ -2058,7 +2059,7 @@ test("a task waiting on a question shows the hand-off notice, and Copy puts exac
   const win = await app.firstWindow();
   const task = win.locator(".task-list li button.task").first();
   await task.waitFor({ state: "visible", timeout: 10_000 });
-  await win.locator(".task-list li button.task .mark-asks").waitFor({ state: "visible", timeout: 10_000 });
+  await win.locator(".task-list li button.task .mark.mark-asks").waitFor({ state: "visible", timeout: 10_000 });
   await task.click();
 
   const notice = win.locator("section.hand-off");
@@ -2148,9 +2149,9 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
     window.bunkiLookTest = "kept";
   });
   for (const [colorScheme, canvas, rail] of [
-    ["light", "#F1F3F7", "#17274D"],
-    ["dark", "#0C1222", "#101831"],
-    ["light", "#F1F3F7", "#17274D"],
+    ["light", "#F1F3F7", "#E8ECF5"],
+    ["dark", "#0C1222", "#0A1022"],
+    ["light", "#F1F3F7", "#E8ECF5"],
   ]) {
     await win.emulateMedia({ colorScheme });
     assert.deepEqual(await colours(), { canvas: rgb(canvas), rail: rgb(rail), kept: true }, `the ${colorScheme} colours`);
@@ -2222,8 +2223,8 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
 
   // The type scale: body text, a rail row's name, a mark's word, a band
   // heading, conversation text and the selected session's name, as the window
-  // computes them. The word is the conversation header's: a rail row's is
-  // hidden from sight.
+  // computes them. The word is the conversation header's: a rail row's
+  // stands away from its shape, in a size of its own.
   const sizes = await win.evaluate(() =>
     Object.fromEntries(
       [
@@ -2355,7 +2356,7 @@ test("the Working mark's arc turns, stops but stays drawn under reduced motion, 
   const record = join(layout.ClaudeHome, "sessions", "4100.json");
   writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), status: "busy" }));
   await task.click();
-  const rail = ".tasks button.task .mark-working";
+  const rail = ".tasks button.task .mark.mark-working";
   const header = ".conversation header .mark-working";
   await win.locator(`${rail} .mark-arc`).waitFor({ state: "attached", timeout: 15_000 });
   await win.locator(`${header} .mark-arc`).waitFor({ state: "attached", timeout: 15_000 });
@@ -2488,14 +2489,15 @@ test("the rail opens as a tree, keeps Flat across a reload, and reads any other 
 });
 
 // Gold means "waiting on you" and nothing else. In the window, with a
-// session at its turn, the only gold is its Your turn marks: it sits under
-// the band's Turn ended, uncounted, and the band says nothing waits, so its
+// session at its turn, nothing is gold: it reads Replied and sits under the
+// band's Turn ended, uncounted, and the band says nothing waits, so its
 // heading and count aren't gold. With a permission request open, the only
-// elements that compute to a gold token are the marks, the band's heading,
+// elements that compute to a gold token are the Waiting on you marks and the
+// row's word for it, the band's heading,
 // count and entry (its left edge and fill), and the permission card's edge;
 // the home view's heading and the wordmark are never gold. Once nothing
 // waits, nothing is gold.
-test("gold is drawn only on Your turn and Waiting marks, a populated band's heading, count and entries and the permission card's edge", async (t) => {
+test("gold is drawn only on Waiting on you marks and their row's word, a populated band's heading, count and entries and the permission card's edge", async (t) => {
   const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
@@ -2504,7 +2506,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
 
   // gold lists every element with a colour, background or border that
   // computes to one of the gold tokens, as "where it is" strings: "mark"
-  // for anything in a Your turn mark or a permission request's mark,
+  // for anything in a Waiting on you mark or a row's word for it,
   // "heading" and "count" for the band's, "entry" for a band entry, "card"
   // for the permission card
   // itself, and otherwise the element's own tag and class. One in the band
@@ -2514,7 +2516,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
       const root = getComputedStyle(document.documentElement);
       const probe = document.createElement("span");
       document.body.appendChild(probe);
-      const tokens = ["--waiting", "--waiting-mark", "--waiting-fill", "--on-waiting-fill", "--waiting-tint", "--rail-waiting", "--rail-waiting-tint"];
+      const tokens = ["--waiting", "--waiting-mark", "--waiting-fill", "--on-waiting-fill", "--waiting-tint", "--rail-waiting", "--rail-waiting-mark", "--rail-waiting-tint"];
       const values = new Set(
         tokens.map((name) => {
           probe.style.color = root.getPropertyValue(name).trim();
@@ -2541,7 +2543,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
         }
         const place = el.closest(".band") !== null ? "band " : el.closest(".home") !== null ? "home " : "";
         let where = `${el.localName}.${el.getAttribute("class") ?? ""}`;
-        if (el.closest(".mark-your-turn, .mark-asks") !== null) {
+        if (el.closest(".mark-asks") !== null) {
           where = "mark";
         } else if (el.matches(".band-waiting > .band-heading")) {
           where = "heading";
@@ -2565,7 +2567,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
         homeEmpty: document.querySelector(".home .home-empty")?.textContent ?? "",
       };
     });
-  // What may be gold: a mark wherever it's drawn, the band's heading, count
+  // What may be gold, once the band holds an entry: a mark wherever it's drawn, the band's heading, count
   // and entries, and the permission card.
   const allowed = (where) =>
     /^(band |home )?mark$/.test(where) || where === "band heading" || where === "band count" || where === "band entry" || /^(home )?card$/.test(where);
@@ -2584,7 +2586,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
       assert.equal(full.heading, band.heading, `${what}, ${colorScheme}: the band's heading and count`);
       assert.equal(full.empty, band.empty, `${what}, ${colorScheme}: the band's empty line`);
       assert.deepEqual(
-        full.found.filter((where) => !allowed(where)),
+        full.found.filter((where) => band.entries === 0 || !allowed(where)),
         [],
         `${what}, ${colorScheme}: something other than a mark, the band's heading, count and entries or the permission card is gold`,
       );
@@ -2596,19 +2598,17 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
 
   // The fixture's session is idle, so it's at its turn: once its needs read
   // has answered it's under the band's Turn ended and the home view's, the
-  // view the window opens on, uncounted. Its marks are the only gold: the
-  // band's heading isn't, and neither is the home view's.
+  // view the window opens on, uncounted. It waits on nothing, so nothing is
+  // gold: not its marks, nor the band's heading, nor the home view's.
   await win.locator(".band .turn-entry").first().waitFor({ state: "visible", timeout: 10_000 });
-  await win.locator(".home .home-entry .mark-your-turn").waitFor({ state: "visible", timeout: 10_000 });
-  await onlyAllowed("the home view at a session's turn", atTurn, ["band mark", "home mark"]);
+  await win.locator(".home .home-entry .mark-replied").waitFor({ state: "visible", timeout: 10_000 });
+  await onlyAllowed("the home view at a session's turn", atTurn, []);
   assert.equal((await gold()).homeHeading, "Waiting on you", "the home view's heading");
   assert.equal((await gold()).homeEmpty, "Nothing in this workspace is waiting on you on this computer.", "the home view's line at a session's turn");
 
-  // At 1440 pixels wide, in light and dark, each rail row draws its mark
-  // first and its first line stays one line: the shape, the name and the age
-  // share a line, the shape left of the name, and that line is one line
-  // tall. A stopped session's wait line is the row's second line, wholly
-  // under the name.
+  // At 1440 pixels wide, in light and dark, each rail row is one line 30
+  // pixels high, a stopped session's included: the shape, the name and the
+  // state's word share a line, in that order, and the word is shown whole.
   const metrics = await win.context().newCDPSession(win);
   await metrics.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   for (const colorScheme of ["light", "dark"]) {
@@ -2618,34 +2618,33 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
         const box = (el) => (el === null ? null : el.getBoundingClientRect());
         const shape = box(row.querySelector(".mark-shape"));
         const name = box(row.querySelector(".task-name"));
-        const age = box(row.querySelector(".age"));
-        const wait = box(row.querySelector(".task-wait"));
-        const style = getComputedStyle(row);
-        const top = row.getBoundingClientRect().top + Number.parseFloat(style.paddingTop) + Number.parseFloat(style.borderTopWidth);
-        const bottom = row.getBoundingClientRect().bottom - Number.parseFloat(style.paddingBottom) - Number.parseFloat(style.borderBottomWidth);
-        const inner = (wait === null ? bottom : wait.top) - top;
+        const state = row.querySelector(".state-word");
+        const word = box(state);
+        const whole = row.getBoundingClientRect();
         const middle = (b) => (b === null ? null : b.top + b.height / 2);
         return {
           width: window.innerWidth,
           markFirst: shape !== null && name !== null && shape.right <= name.left,
-          oneLine: name !== null && inner < name.height * 1.5 && (wait === null || wait.top >= name.bottom - 1),
-          level: [middle(shape), middle(name), middle(age)].filter((m) => m !== null).every((m, _, all) => Math.abs(m - all[0]) <= 2),
+          wordLast: name !== null && word !== null && name.right <= word.left && word.right <= whole.right,
+          wordWhole: state !== null && state.textContent !== "" && state.scrollWidth <= state.clientWidth,
+          height: whole.height,
+          level: shape !== null && [middle(name), middle(word)].every((m) => m !== null && Math.abs(m - middle(shape)) <= 2),
         };
       }),
     );
     assert.ok(rows.length >= 1, `${colorScheme}: no rail row drawn`);
     for (const row of rows) {
-      assert.deepEqual(row, { width: 1440, markFirst: true, oneLine: true, level: true }, `${colorScheme}: a rail row at 1440 pixels`);
+      assert.deepEqual(row, { width: 1440, markFirst: true, wordLast: true, wordWhole: true, height: 30, level: true }, `${colorScheme}: a rail row at 1440 pixels`);
     }
   }
   await metrics.send("Emulation.clearDeviceMetricsOverride");
   await metrics.detach();
   await win.emulateMedia({ colorScheme: "light" });
 
-  // Its conversation: the header's mark is gold too.
+  // Its conversation: the header's mark isn't gold either.
   await row.click();
-  await win.locator(".conversation header .mark-your-turn").waitFor({ state: "attached", timeout: 15_000 });
-  await onlyAllowed("the conversation at a session's turn", atTurn, ["band mark", "mark"]);
+  await win.locator(".conversation header .mark-replied").waitFor({ state: "attached", timeout: 15_000 });
+  await onlyAllowed("the conversation at a session's turn", atTurn, []);
 
   // A permission request: the session is Waiting on you, with its card in
   // the conversation, and it's the band's one counted item, so the band's
@@ -2745,7 +2744,7 @@ test("the window opens on the home view, the keyboard reaches every control with
   assert.equal(await entry.count(), 1, "the home view's entries");
   assert.equal(await home.locator(".home-turn-entries button.home-entry").count(), 1, "the session at its turn isn't under Turn ended");
   assert.equal((await entry.locator(".home-name").innerText()).trim(), layout.TaskName);
-  assert.equal((await entry.locator(".mark-your-turn .mark-word").innerText()).trim(), "Your turn");
+  assert.equal((await entry.locator(".mark-replied .mark-word").innerText()).trim(), "Replied");
   assert.notEqual((await entry.locator(".home-workspace").innerText()).trim(), "", "the entry names no workspace");
   assert.equal((await home.locator("button.primary").innerText()).trim(), "New session");
   assert.equal((await home.locator(".home-or").innerText()).trim(), "or pick a session on the left to read its conversation");

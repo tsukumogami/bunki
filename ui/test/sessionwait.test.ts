@@ -185,7 +185,7 @@ test("a line past 120 code points is cut to exactly 120 ending ..., never inside
   assert.equal(cutLine("x".repeat(111) + "\\U0001f600" + "y".repeat(10)), "x".repeat(111) + "...", "a long escape too");
 });
 
-test("the mark follows the lead: need is Waiting on you, next instruction Your turn, any other armed lead Waiting", () => {
+test("the mark follows the lead: need is Waiting on you, next instruction Replied, any other armed lead Will resume", () => {
   const kind = (items: WaitItem[]) => {
     const w = sessionWait(task("a"), armed(items), ctx);
     return [w.kind, w.mark];

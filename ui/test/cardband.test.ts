@@ -50,9 +50,6 @@ test("a band entry takes the design's gold left edge, its fill, its corners and 
   same(".band-entry", att, ["border-left", "background", "border-radius", "padding"]);
   assert.equal(ours(".band-entry").get("border"), "0", "an entry has no edge but the gold one");
   same(".band-entry.selected", designRule(".att.sel"), ["background"]);
-  // The Waiting diamond's knocked-out parts take the fill they sit on.
-  assert.equal(ours(".tasks .band-entry .mark-knock").get("fill"), "var(--rail-waiting-tint)");
-  assert.equal(ours(".tasks .band-entry.selected .mark-knock").get("fill"), "var(--rail-selected)");
 });
 
 test("the band's count is the design's gold pill", () => {

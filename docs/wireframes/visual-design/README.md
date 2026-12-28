@@ -38,20 +38,23 @@ and machine values (addresses, workflow ids, commands, times) in mono,
 exactly as niwa and koto report them.
 
 **Marks.** Each has its own shape and is always followed by its word, so
-none depends on colour. Diamonds mean a turn is waiting on someone; circles
-are everything else.
+none depends on colour. Gold means the session is waiting on you, and nothing
+else; the one triangle is a fault.
 
 | Mark | Shape | Comes from |
 |------|-------|------------|
 | Working | ring with a turning arc, still under reduced motion | `working` |
-| Your turn | filled gold diamond | `your_turn`, on a session that's yours |
-| Asks permission | filled gold diamond with a knocked-out bar | the permission card |
-| Waiting on its manager | hollow diamond | `your_turn`, on a session whose manager owes the next message (proposed) |
+| Replied | blue speech bubble | `your_turn` |
+| Waiting on you | filled gold diamond with an exclamation mark | `waiting`, or a need the session raised |
+| Will resume | ring with a clock hand | an armed wait on something other than the person |
+| Stuck | triangle in the danger colour | stopped with nothing that will wake it |
 | Not running | hollow circle | `not_running` |
-| Unknown | dotted circle | `unknown` |
-| Instance gone, Session gone, Record gone, Unknown to niwa | dashed circle with a slash; the word is niwa's reason | a send niwa refused |
+| Can't tell | dotted circle | `unknown`, a lost connection, or a send niwa refused for a reason that doesn't say the session is gone |
+| Session gone | dashed circle with a slash | `gone`, or a send niwa refused because a part of the session is gone |
 
-A red square is kept for refusals and errors, never for a session's mark.
+A red square is kept for refusals and errors, never for a session's mark. The
+screens on the page still draw a hollow diamond where a session's manager owes
+the next message, which is proposed and not built.
 
 **Type.** The computer's own typeface for every word a person reads, Shippori
 Mincho B1 for the wordmark alone, and M PLUS 1 Code for machine values. The
