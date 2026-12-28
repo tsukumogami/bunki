@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { act, Component, memo, type ReactNode } from "react";
 import ts from "typescript";
-import { share, Store, StoreContext, useDerived, useEntry, type Derived, type Get, type Key, type Line, type Session, type Tail, type Talk, type TalkItem } from "../src/store";
+import { share, Store, StoreContext, useDerived, useEntry, type Derived, type Get, type Key, type Line, type Needs, type Session, type Tail, type Talk, type TalkItem } from "../src/store";
 import { installDom, type FakeElement } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -104,11 +104,14 @@ test("the feed's lines and entries have the names bunki-core gives them", () => 
   for (const inside of ["Window", "Reader", "coverage"]) {
     assert.ok(store.delete(inside), inside);
   }
+  // The one status of the needs that the page's own document doesn't have.
+  const reading: Needs["status"] = "reading";
+  assert.ok(goSource("store/values.go").includes(`const NeedsReading = "${reading}"`));
   // The item's place is beside the fields of the page's Item.
   assert.deepEqual(store.get("TalkItem"), ["...Item", "at?"]);
   store.set("TalkItem", ["at?"]);
   const page = pageTypes("types.ts");
-  for (const type of ["Item", "Question", "QuestionPart", "QuestionOption"]) {
+  for (const type of ["Card", "ContentOption", "Held", "Item", "ModeDoc", "NeedContent", "Problem", "Question", "QuestionOption", "QuestionPart", "ShownText", "StepEntry", "StepRun", "Wait", "WaitDoc"]) {
     assert.deepEqual(page.get(type)?.sort(), pagedata.get(type)?.sort(), type);
   }
   // A Talk's items come in its tail, and the store always has the list.

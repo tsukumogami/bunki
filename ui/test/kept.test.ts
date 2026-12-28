@@ -82,17 +82,18 @@ test("a handed-back message is in the draft before bunki-core is asked to take i
   assert.deepEqual(there, { text: "typed\n\nhanded back", sending: false, warnings: [WARNING], heldWarnings: [] });
 });
 
-test("a handed-back message brings the warnings the draft held about its text", () => {
+test("a handed-back message brings the warnings held about its text, after the draft's own", () => {
   const kept = new Kept();
   const arrived = { kind: "refused", sentence: "It may have arrived.", detail: "", mayHaveArrived: true } as const;
   const about = (text: string, warning: Notice) => ({ text, warning });
-  kept.changeDraft("a", () => ({ heldWarnings: [about("one", arrived), about("one", WARNING), about("other", arrived)] }));
+  const own = { kind: "not-sent" } as const;
+  kept.changeDraft("a", () => ({ text: "other", warnings: [own], heldWarnings: [about("one", arrived), about("one", WARNING), about("other", arrived)] }));
   kept.takeBack("a", { ...handedBack("m1", "one\n\ntwo"), may_have_arrived: true }, () => {});
   // The message's own sentence isn't said twice, and what's about another text stays held.
   assert.deepEqual(kept.draft("a"), {
-    text: "one\n\ntwo",
+    text: "other\n\none\n\ntwo",
     sending: false,
-    warnings: [arrived, { ...WARNING, mayHaveArrived: true }],
+    warnings: [own, arrived, { ...WARNING, mayHaveArrived: true }],
     heldWarnings: [about("other", arrived)],
   });
 });
