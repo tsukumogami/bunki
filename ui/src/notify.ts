@@ -27,6 +27,23 @@ export const BRIDGE_NAME = "bunki";
 // notification: none shows again until bunki restarts.
 export const NOTIFICATIONS_OFF = "Notifications are off";
 
+// notifyLines are the sentences the band can end with, by the word the app's
+// main process sends (NotifyLine in desktop/src/shared/permission.ts). All
+// but the last are for macOS, which doesn't tell bunki why it isn't showing
+// notifications, so none says who turned them off.
+const notifyLines: ReadonlyMap<unknown, string> = new Map([
+  ["asking", "macOS is asking whether bunki may show notifications. bunki uses them to tell you when a session stops on a question."],
+  ["not_shown", "macOS isn't showing bunki's notifications. You can change that in System Settings."],
+  ["cant_tell", "bunki can't tell whether macOS shows its notifications. You can check in System Settings."],
+  ["off", NOTIFICATIONS_OFF],
+]);
+
+// notifySentence is what the band says for the main process's word, or
+// undefined when there's nothing to say or the page doesn't know the word.
+export function notifySentence(word: unknown): string | undefined {
+  return notifyLines.get(word);
+}
+
 // Observation is one need the band drew with a stop mark that could tell:
 // koto's identity for it, stopped_on (holding) or moved_past
 // (not_holding), when the raiser answer the mark came from arrived, the
@@ -54,17 +71,17 @@ export interface Batch {
 
 // Bridge is what the desktop app's preload exposes: observe and listed
 // send, onSelect hears a task to select after a click on a notification,
-// notificationsOff asks whether a refusal has turned them off and
-// onNotificationsOff hears when one does. Each on function answers one that
-// stops it. recheck has the app check the machine's setup again, and settles
+// notifyLine asks for the word for the window's line about notifications and
+// onNotifyLine hears each new one (notifySentence). Each on function answers
+// one that stops it. recheck has the app check the machine's setup again, and settles
 // once bunki-core has been sent the result. githubSignIn answers with one word
 // about gh's sign-in, which askGithub in GithubNotice.tsx reads.
 export interface Bridge {
   observe(batch: Batch): void;
   listed(ids: string[]): void;
   onSelect(fn: (id: string) => void): () => void;
-  notificationsOff(): Promise<boolean>;
-  onNotificationsOff(fn: () => void): () => void;
+  notifyLine(): Promise<unknown>;
+  onNotifyLine(fn: (word: string) => void): () => void;
   recheck(): Promise<void>;
   githubSignIn(): Promise<unknown>;
 }
@@ -129,6 +146,6 @@ export function windowBridge(win: Window): Bridge | undefined {
     return undefined;
   }
   const fns = b as Record<string, unknown>;
-  const names = ["observe", "listed", "onSelect", "notificationsOff", "onNotificationsOff", "recheck", "githubSignIn"];
+  const names = ["observe", "listed", "onSelect", "notifyLine", "onNotifyLine", "recheck", "githubSignIn"];
   return names.every((n) => typeof fns[n] === "function") ? (b as Bridge) : undefined;
 }

@@ -26,11 +26,13 @@ import { join } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, session, type WebContents, type WebFrameMain } from "electron";
 import { startCore, CoreStartError, type RunningCore } from "./core.ts";
 import { asksFromPage, checkGithub, checkSetup, type GithubSignIn, Rechecker, type SetupCheck } from "./setup.ts";
+import { loadMacNotify } from "./macnotify.ts";
 import { originOf, permissionGranted } from "./navigation.ts";
 import { desktopNotifier } from "./notifier.ts";
 import { holdQuits } from "./quit.ts";
-import { ASK_OFF, GITHUB_SIGN_IN, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../shared/channels.ts";
-import { clickWindow, NotifyState, type Shown } from "../shared/notify.ts";
+import { ASK_NOTIFY_LINE, GITHUB_SIGN_IN, LISTED, NOTIFY_LINE, OBSERVE, RECHECK, SELECT, SETUP_RECHECK } from "../shared/channels.ts";
+import { clickWindow, NotifyState, type NotifyClock, type Shown } from "../shared/notify.ts";
+import { MacPermission, type NotifyLine } from "../shared/permission.ts";
 import {
   afterPick,
   CLOSE_GRACE_MS,
@@ -402,6 +404,7 @@ function openCoreWindow(address: string, origin: string): number | undefined {
       takePlace(win);
     }
     saveRecord();
+    beginPermission(id);
     if (goes) {
       afterPick(win, () => {
         const place = tracked.arrives(id);
@@ -468,6 +471,9 @@ function openOwn(address: string, origin: string): void {
 // notify decides the notification once bunki-core runs. pendingSelect holds,
 // for a window a click opened, the task to select once its page lists it.
 let notify: NotifyState | null = null;
+// permission is what bunki knows of macOS's permission to show them, on macOS
+// only, once bunki-core runs.
+let permission: MacPermission | undefined;
 const pendingSelect = new Map<number, string>();
 
 /**
@@ -535,24 +541,55 @@ function onClick(n: Shown, origin: string): void {
   }
 }
 
-/** Starts the notification rule and the page's channels to it. */
+/**
+ * Has bunki look at macOS's permission once window id is on a workspace and
+ * its page has listed its sessions. Either can come last: a page on the
+ * chooser lists the sessions too, and doesn't again once one is picked.
+ */
+function beginPermission(id: number): void {
+  if (typeof windows?.rootOf(id) === "string" && notify?.listing(id) !== undefined) {
+    permission?.begin();
+  }
+}
+
+/**
+ * Starts the notification rule and the page's channels to it. On macOS bunki
+ * reads whether macOS shows its notifications once the first page on a
+ * workspace has listed its sessions, asking for the permission then if macOS
+ * was never asked, and reads again whenever one of its windows comes to the
+ * front, so a switch changed in System Settings shows without a restart.
+ */
 function startNotify(origin: string): void {
-  const state = new NotifyState({
+  const clock: NotifyClock = {
+    now: () => Date.now(),
+    set: (fn, ms) => setTimeout(fn, ms),
+    clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  };
+  const line = (): NotifyLine => (state.off ? "off" : (permission?.line ?? ""));
+  const sendLine = (): void => {
+    for (const win of workspaceWindows()) {
+      win.webContents.send(NOTIFY_LINE, line());
+    }
+  };
+  permission =
+    process.platform === "darwin"
+      ? new MacPermission({
+          mac: loadMacNotify(join(process.resourcesPath, "mac-notify.node")),
+          clock,
+          onLine: sendLine,
+          onAnswer: (show) => state.answered(show),
+        })
+      : undefined;
+  app.on("browser-window-focus", () => permission?.look());
+  const state: NotifyState = new NotifyState({
     notifier: desktopNotifier(
       (n) => onClick(n, origin),
       () => state.refused(),
     ),
     focused: () => BrowserWindow.getFocusedWindow() !== null,
-    clock: {
-      now: () => Date.now(),
-      set: (fn, ms) => setTimeout(fn, ms),
-      clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-    },
-    onOff: () => {
-      for (const win of workspaceWindows()) {
-        win.webContents.send(OFF);
-      }
-    },
+    clock,
+    onOff: sendLine,
+    gate: permission,
   });
   notify = state;
   ipcMain.on(OBSERVE, (event, raw: unknown) => {
@@ -564,10 +601,11 @@ function startNotify(origin: string): void {
   ipcMain.on(LISTED, (event, raw: unknown) => {
     const id = fromPage(event);
     if (id !== null && state.listed(id, raw)) {
+      beginPermission(id);
       deliverPending(id);
     }
   });
-  ipcMain.handle(ASK_OFF, (event) => fromPage(event) !== null && state.off);
+  ipcMain.handle(ASK_NOTIFY_LINE, (event): NotifyLine => (fromPage(event) === null ? "" : line()));
 }
 
 // The single-instance lock is taken before the toolkit check starts, so a

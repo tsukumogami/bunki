@@ -2,8 +2,8 @@
 # Checks a built bunki macOS zip before anyone downloads it. It unpacks the
 # zip with ditto, as install.sh does, and checks the bunki.app inside: the
 # zip holds bunki.app and nothing else, the signature verifies and is ad-hoc,
-# the app, its Electron framework and the bundled bunki-core are all built
-# for the given architecture, bunki-core has the page embedded and was built
+# the app, its Electron framework, the bundled bunki-core and mac-notify.node
+# are all built for the given architecture, bunki-core has the page embedded and was built
 # from the given commit, Info.plist names the bundle id and macOS 15.0 as the
 # minimum, the app archive holds the tool-check and stopped-core pages, the
 # toolkit-minimums file is there, the icon Info.plist names is byte for
@@ -90,25 +90,27 @@ fi
 exe="$app/Contents/MacOS/bunki"
 framework="$app/Contents/Frameworks/Electron Framework.framework/Electron Framework"
 core="$app/Contents/Resources/bunki-core"
+native="$app/Contents/Resources/mac-notify.node"
 plist="$app/Contents/Info.plist"
-for path in "$exe" "$framework" "$core" "$plist" "$app/Contents/Resources/app.asar" "$app/Contents/Resources/toolkit-minimums"; do
+for path in "$exe" "$framework" "$core" "$native" "$plist" "$app/Contents/Resources/app.asar" "$app/Contents/Resources/toolkit-minimums"; do
   [ -e "$path" ] || fail "bunki.app doesn't hold ${path#"$app"/}"
 done
 
-# The signature: the whole bundle, nested code included, and bunki-core on
-# its own, each verified strictly and each ad-hoc. A zip that lost the
+# The signature: the whole bundle, nested code included, and bunki-core and
+# mac-notify.node on their own, each verified strictly and each ad-hoc. A zip that lost the
 # framework's symbolic links fails here.
 codesign --verify --deep --strict "$app" || fail "the signature of bunki.app doesn't verify"
 details=$(codesign -dv "$app" 2>&1 || true)
 grep -qx 'Signature=adhoc' <<<"$details" || fail "bunki.app isn't ad-hoc signed"
-if [ -f "$core" ]; then
-  codesign --verify --strict "$core" || fail "the signature of bunki-core doesn't verify"
-  details=$(codesign -dv "$core" 2>&1 || true)
-  grep -qx 'Signature=adhoc' <<<"$details" || fail "bunki-core isn't ad-hoc signed"
-fi
+for path in "$core" "$native"; do
+  [ -f "$path" ] || continue
+  codesign --verify --strict "$path" || fail "the signature of ${path##*/} doesn't verify"
+  details=$(codesign -dv "$path" 2>&1 || true)
+  grep -qx 'Signature=adhoc' <<<"$details" || fail "${path##*/} isn't ad-hoc signed"
+done
 
 # Each binary holds exactly the zip's architecture.
-for path in "$exe" "$framework" "$core"; do
+for path in "$exe" "$framework" "$core" "$native"; do
   [ -f "$path" ] || continue
   got=$(lipo -archs "$path" 2>/dev/null || echo unreadable)
   [ "$got" = "$mach" ] || fail "${path#"$app"/} is $got, not $mach"

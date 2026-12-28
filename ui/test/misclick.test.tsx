@@ -1578,8 +1578,8 @@ for (const name of BUTTONS) {
       observe: () => {},
       listed: () => {},
       onSelect: () => () => {},
-      notificationsOff: async () => false,
-      onNotificationsOff: () => () => {},
+      notifyLine: async () => "",
+      onNotifyLine: () => () => {},
       recheck: async () => {},
       githubSignIn: async () => "signed-in" as const,
     };

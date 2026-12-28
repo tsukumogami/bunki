@@ -100,7 +100,7 @@ bunki started.
 - test: `desktop/test/toolcheck.test.mjs` "the setup line names each failing item by one of the six item ids, none twice, inside bunki-core's limits" 8a1881747fae
 - test: `core/cmd/bunki-core/setup_test.go` "TestSetupSecondLineTurnsARefusedStartIntoAnAcceptedOne" 0ddffdf93bb7
 - test: `core/internal/appenv/appenv_test.go` "TestResolveKeepsOnlyExistingDirectories" 6461f866cfcb
-- test: `ui/test/handedon.test.tsx` "a page opened with no start code asks the app for one check as it opens, and one opened with the code asks for none" ba542a576cf7
+- test: `ui/test/handedon.test.tsx` "a page opened with no start code asks the app for one check as it opens, and one opened with the code asks for none" 61e6ff639d7e
 
 ### told-to-sign-in
 
@@ -476,16 +476,29 @@ from a session that was already listed when bunki started, or one raised before 
 bunki doesn't list. Questions that arrive close together make one notification, and at most one
 shows every 30 seconds. When the system refuses notifications, the window says they're off.
 
+On macOS bunki asks for the permission itself, once, when its first window on a workspace has
+listed its sessions. The window says so while macOS is asking, says when macOS isn't showing
+bunki's notifications, and says when bunki can't tell; the line goes once they're allowed, in
+System Settings too, with no restart. A notification due while macOS is asking shows after Allow,
+the newest for each session, if the session still waits on it and no bunki window has the focus.
+
 - test: `ui/test/notifybatch.test.ts` "notifyBatch gives the contract's batches, which the desktop app's rule takes" 918e028a0662
 - test: `desktop/test/notify.test.mjs` "the contract's batches, taken in order, show the one notification it names" 53e32e5d8c2a
 - test: `desktop/test/notify.test.mjs` "a need that becomes stopped-on raises one notification, a second after" 182be09dc44c
 - test: `desktop/test/notify.test.mjs` "a need bunki found already there is a baseline: never notified until it moves past and back" fdedda7b06be
 - test: `desktop/test/notify.test.mjs` "while a bunki window has the focus the group counts as notified and nothing shows" d0d9d3f21542
-- test: `ui/test/bridge.test.tsx` "the band's last line says notifications are off once a refusal turns them off, and a page opened later asks" 2a94ee6193a0
+- test: `ui/test/bridge.test.tsx` "the band's last line says notifications are off once a refusal turns them off, and a page opened later asks" e1ffe8cc4ace
 - test: `ui/test/bridge.test.tsx` "at the end of each wait cycle the page sends a snapshot of the band it drew, never before" 977e9c2ba304
 - test: `ui/test/bridge.test.tsx` "the page sends the unfiltered ids after each task list whose ids changed, and only then" 3f0c0b1809ae
-- test: `desktop/test/bridge.test.mjs` "the page's batches and listings go on their channels as they are" 0c6d778d2abb
+- test: `desktop/test/bridge.test.mjs` "the page's batches and listings go on their channels as they are" 3d7ea62dd176
 - test: `desktop/test/notify.test.mjs` "a refusal turns notifications off once, until the app restarts" c7cbfcd95d63
+- test: `ui/test/bridge.test.tsx` "on macOS the band's last line follows what the main process knows, and goes once notifications are allowed" d4b76dbc831a
+- test: `desktop/test/permission.test.mjs` "macOS is asked once, and while its question is open the window says so and a due notification is kept" 7ea7f58c689d
+- test: `desktop/test/permission.test.mjs` "Allow takes the line away and lets what was kept show" c61f3080e437
+- test: `desktop/test/permission.test.mjs` "Don't Allow changes the line and drops what is due, until System Settings allows it" 9f1cd1ac415f
+- test: `desktop/test/permission.test.mjs` "without the native part the window says bunki can't tell, and notifications go on as they did" bb3918695373
+- test: `desktop/test/notifygate.test.mjs` "a notification due while macOS is asking shows after Allow, if its session still waits on it" f2003fddf928
+- test: `desktop/test/notifygate.test.mjs` "after Allow at most one question per session shows, its newest" c76835c4a418
 - test: `desktop/test/installed.test.mjs` "Check again on the band says when it found the same answer, and clears the band once Claude Code is signed in, with no restart" ac5d732de044
 - test: `desktop/test/notify.test.mjs` "transitions within a second make one notification naming the oldest, ending \" and 1 more\"" 06279fba95e3
 - test: `desktop/test/notify.test.mjs` "at most one notification every 30 seconds: a group closing sooner waits it out, taking in what arrives" dcd7ff4e9d1f
@@ -500,7 +513,7 @@ Click a notification, and the window it came from comes forward with the session
 
 - test: `desktop/test/notify.test.mjs` "a click goes to the window that sent it while it still shows that workspace, else the one on it, else a new one" eac0bae7eb50
 - test: `ui/test/bridge.test.tsx` "a click on a notification selects the session it names" a07640127d58
-- test: `desktop/test/bridge.test.mjs` "a listener hears only what it expects, never the IPC event, and unsubscribes" a17fc88ef8bd
+- test: `desktop/test/bridge.test.mjs` "a listener hears only what it expects, never the IPC event, and unsubscribes" 680c84e3f813
 - eye: Only a person can click a notification on a real desktop. No test runs what the app does
   with the click, so look for all of it: the window comes forward, out of minimized too, and the
   session the notification named opens in it. The tests hold only which window is chosen and what

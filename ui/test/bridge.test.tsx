@@ -2,8 +2,8 @@
 // fake bridge against fake needs and wait answers sends the unfiltered ids
 // after each task list whose ids changed, a snapshot of the band at the end
 // of each wait cycle, selects the session a click on a notification names,
-// and says "Notifications are off" as the band's last line once a refusal
-// turns them off, asking as it mounts. notifybatch.test.ts covers the
+// and says what the main process has to say about notifications as the band's
+// last line, asking as it mounts. notifybatch.test.ts covers the
 // snapshot on its own.
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
@@ -11,7 +11,7 @@ import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
 import { NEEDS_CYCLE_MAX_MS } from "../src/needsPoll";
-import { NOTIFICATIONS_OFF, type Batch, type Bridge } from "../src/notify";
+import { NOTIFICATIONS_OFF, notifySentence, type Batch, type Bridge } from "../src/notify";
 import type { Need, TaskEntry, WaitDoc } from "../src/types";
 import { WAIT_CYCLE_MS } from "../src/waits";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -55,9 +55,9 @@ const WAIT: WaitDoc = {
 class FakeBridge implements Bridge {
   observed: Batch[] = [];
   listings: string[][] = [];
-  off = false;
+  line: Promise<unknown> = Promise.resolve("");
   private select = new Set<(id: string) => void>();
-  private offs = new Set<() => void>();
+  private lines = new Set<(word: string) => void>();
   observe(batch: Batch): void {
     this.observed.push(batch);
   }
@@ -68,8 +68,8 @@ class FakeBridge implements Bridge {
     this.select.add(fn);
     return () => this.select.delete(fn);
   }
-  notificationsOff(): Promise<boolean> {
-    return Promise.resolve(this.off);
+  notifyLine(): Promise<unknown> {
+    return this.line;
   }
   recheck(): Promise<void> {
     return Promise.resolve();
@@ -78,18 +78,18 @@ class FakeBridge implements Bridge {
     return Promise.resolve("signed-in");
   }
 
-  onNotificationsOff(fn: () => void): () => void {
-    this.offs.add(fn);
-    return () => this.offs.delete(fn);
+  onNotifyLine(fn: (word: string) => void): () => void {
+    this.lines.add(fn);
+    return () => this.lines.delete(fn);
   }
   sendSelect(id: string): void {
     for (const fn of this.select) {
       fn(id);
     }
   }
-  turnOff(): void {
-    for (const fn of this.offs) {
-      fn();
+  say(word: string): void {
+    for (const fn of this.lines) {
+      fn(word);
     }
   }
 }
@@ -272,14 +272,53 @@ test("the band's last line says notifications are off once a refusal turns them 
   await withPage(t, new FakeBridge(), async (page) => {
     assert.ok(!page.lines().includes(NOTIFICATIONS_OFF));
     await act(async () => {
-      page.bridge.turnOff();
+      page.bridge.say("off");
     });
     await settle();
     assert.equal(page.lines().at(-1), NOTIFICATIONS_OFF);
   });
   const later = new FakeBridge();
-  later.off = true;
+  later.line = Promise.resolve("off");
   await withPage(t, later, async (page) => {
     assert.equal(page.lines().at(-1), NOTIFICATIONS_OFF, "a window opened after the refusal says so as it mounts");
   });
+});
+
+test("on macOS the band's last line follows what the main process knows, and goes once notifications are allowed", async (t) => {
+  const sentences: [string, string][] = [
+    ["asking", "macOS is asking whether bunki may show notifications. bunki uses them to tell you when a session stops on a question."],
+    ["not_shown", "macOS isn't showing bunki's notifications. You can change that in System Settings."],
+    ["cant_tell", "bunki can't tell whether macOS shows its notifications. You can check in System Settings."],
+  ];
+  mockTimers(t);
+  await withPage(t, new FakeBridge(), async (page) => {
+    const before = page.lines();
+    for (const [word, sentence] of sentences) {
+      await act(async () => page.bridge.say(word));
+      assert.deepEqual(page.lines(), [...before, sentence], word);
+    }
+    await act(async () => page.bridge.say(""));
+    assert.deepEqual(page.lines(), before);
+  });
+});
+
+test("the answer to what the window asked as it mounted doesn't replace a newer word", async (t) => {
+  mockTimers(t);
+  const bridge = new FakeBridge();
+  let answer = (_word: unknown): void => {};
+  bridge.line = new Promise((resolve) => {
+    answer = resolve;
+  });
+  await withPage(t, bridge, async (page) => {
+    await act(async () => page.bridge.say("not_shown"));
+    answer("asking");
+    await settle();
+    assert.equal(page.lines().at(-1), notifySentence("not_shown"));
+  });
+});
+
+test("a word the page doesn't know says nothing", () => {
+  for (const word of ["", "constructor", "refused", true, undefined, null, 1]) {
+    assert.equal(notifySentence(word), undefined, String(word));
+  }
 });

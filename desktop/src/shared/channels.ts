@@ -1,7 +1,7 @@
 // The channels between bunki-core's page, through the preload, and the main
 // process. The page sends its batches and listings; the main process sends
-// a selection after a click and says when notifications are off; the page
-// asks, as it mounts, whether they already are. A page also asks for a new
+// a selection after a click and says what the window's line about
+// notifications is; the page asks for it as it mounts. A page also asks for a new
 // setup check: bunki-core's page on RECHECK, the first-run (tool-check) page,
 // through a preload of its own, on SETUP_RECHECK. bunki-core's page asks on
 // GITHUB_SIGN_IN whether gh is signed in. None of the three sends anything
@@ -13,8 +13,9 @@ export const BRIDGE_NAME = "bunki";
 export const OBSERVE = "bunki:observe";
 export const LISTED = "bunki:listed";
 export const SELECT = "bunki:select";
-export const OFF = "bunki:off";
-export const ASK_OFF = "bunki:ask-off";
+/** What the window says about notifications: one word of NotifyLine (shared/permission.ts). */
+export const NOTIFY_LINE = "bunki:notify-line";
+export const ASK_NOTIFY_LINE = "bunki:ask-notify-line";
 
 /** bunki-core's page asks for a new setup check; answered with nothing once bunki-core has been told the result. */
 export const RECHECK = "bunki:recheck";
@@ -25,4 +26,4 @@ export const SETUP_RECHECK = "bunki:setup-recheck";
 export const GITHUB_SIGN_IN = "bunki:github-sign-in";
 
 /** The functions the bridge exposes, and nothing else. */
-export const BRIDGE_KEYS = ["githubSignIn", "listed", "notificationsOff", "observe", "onNotificationsOff", "onSelect", "recheck"] as const;
+export const BRIDGE_KEYS = ["githubSignIn", "listed", "notifyLine", "observe", "onNotifyLine", "onSelect", "recheck"] as const;

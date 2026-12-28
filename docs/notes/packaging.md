@@ -44,6 +44,13 @@ whose bunki can run as Node, and that `check-tar.sh` fails a tarball without
 
 ## The macOS packages
 
+The `package:mac:*` scripts first build bunki's native part,
+`native/mac-notify.m`, with `scripts/build-native.sh <arch>` into
+`build/native/<arch>/mac-notify.node`, which ships in the app's resources
+folder (what it's for is in `desktop-windows.md`). It takes clang from Apple's
+command line tools and the headers that come with the Node running it, so it
+downloads nothing; electron-builder signs it with the rest of the app.
+
 The electron
 package's script fetches only one architecture into
 `node_modules/electron/dist`, so it runs once per architecture and each
@@ -69,7 +76,7 @@ installed electron-builder, so an upgrade that words it another way fails
 there.
 
 `scripts/check-zip.sh` unpacks a zip with `ditto` and checks the signature,
-each binary's architecture, bunki-core's build settings and commit, the
+each binary's architecture, `mac-notify.node` included, bunki-core's build settings and commit, the
 minimum macOS version, the bundled pages, `toolkit-minimums`, the fuses and
 that no file but a Mach-O binary holds `no-sandbox` or
 `ELECTRON_DISABLE_SANDBOX`; with `--app <bunki.app>` it checks an app folder

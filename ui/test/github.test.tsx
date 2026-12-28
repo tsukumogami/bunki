@@ -99,8 +99,8 @@ function whole(github: FakeGithub): Bridge {
     observe: () => {},
     listed: () => {},
     onSelect: () => () => {},
-    notificationsOff: async () => false,
-    onNotificationsOff: () => () => {},
+    notifyLine: async () => "",
+    onNotifyLine: () => () => {},
     recheck: async () => {},
     githubSignIn: () => github.githubSignIn(),
   };

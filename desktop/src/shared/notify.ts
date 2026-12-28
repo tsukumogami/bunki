@@ -9,7 +9,9 @@
 // while no bunki window has the system's focus raises one notification. Its
 // memory lasts until the app quits: when it started, the first listing it
 // heard, the raisers it has seen read, each need's last state and when that
-// was read, and an off latch that the first refusal sets.
+// was read, and an off latch that the first refusal sets. On macOS a gate
+// (shared/permission.ts) says first whether macOS shows bunki's
+// notifications, and the latch is set only when that can't be told.
 
 /** The batch version the page sends. */
 export const BATCH_VERSION = 1;
@@ -189,6 +191,20 @@ export interface Notifier {
   show(n: Shown): boolean;
 }
 
+/**
+ * What a due notification does: "show" it, "drop" it because the system
+ * wouldn't show it, or "keep" it while the system's own question is open.
+ */
+export type Verdict = "show" | "drop" | "keep";
+
+/** Knows whether the system shows bunki's notifications, on macOS. */
+export interface Gate {
+  /** Finds out and answers, now or later, always once. */
+  check(fn: (verdict: Verdict) => void): void;
+  /** Whether it takes care of a failed notification, so nothing is turned off. */
+  failed(): boolean;
+}
+
 /** Tells the time and sets and clears timers, so tests can run them by hand. */
 export interface NotifyClock {
   now(): number;
@@ -203,6 +219,8 @@ export interface NotifyDeps {
   clock: NotifyClock;
   /** Called once, when the first refusal sets the off latch. */
   onOff: () => void;
+  /** Asked before each notification; none on Linux, where each one is shown. */
+  gate?: Gate | undefined;
 }
 
 interface NeedRecord {
@@ -235,6 +253,11 @@ interface Transition {
  * taking in what arrives meanwhile, and shows then if no bunki window has
  * the focus. A refusal sets the off latch: nothing
  * shows again until the app restarts.
+ *
+ * With a gate, a group that would show is first put to it. One it drops is
+ * gone, and nothing is latched. One it keeps waits for answered, which takes
+ * each session's newest need that a read of the last STALE_MS still found
+ * stopped-on, and closes them as one group.
  */
 export class NotifyState {
   private readonly deps: NotifyDeps;
@@ -245,6 +268,8 @@ export class NotifyState {
   private readonly needs = new Map<string, NeedRecord>();
   private readonly lastBatch = new Map<number, number>();
   private group: Transition[] = [];
+  private readonly kept = new Map<string, Transition>();
+  private checking = false;
   private timer: unknown = undefined;
   private lastShown: number | undefined;
   private latch = false;
@@ -328,16 +353,40 @@ export class NotifyState {
     return true;
   }
 
-  /** The system refused a notification: nothing shows again. */
+  /**
+   * The system refused a notification: nothing shows again, unless the gate
+   * takes care of it.
+   */
   refused(): void {
-    if (this.latch) {
+    if (this.latch || this.deps.gate?.failed() === true) {
       return;
     }
     this.latch = true;
     this.group = [];
+    this.kept.clear();
     this.deps.clock.clear(this.timer);
     this.timer = undefined;
     this.deps.onOff();
+  }
+
+  /** The system's question ended: what was kept for it shows, or is dropped. */
+  answered(show: boolean): void {
+    const now = this.deps.clock.now();
+    const newest = new Map<string, Transition>();
+    for (const t of this.kept.values()) {
+      const need = this.needs.get(t.o.identity);
+      if (!show || need?.stop !== "stopped_on" || now - need.readAt > STALE_MS) {
+        continue;
+      }
+      const other = newest.get(t.o.raiser);
+      if (other === undefined || raisedAt(t.o) >= raisedAt(other.o)) {
+        newest.set(t.o.raiser, t);
+      }
+    }
+    this.kept.clear();
+    for (const t of newest.values()) {
+      this.transition(t);
+    }
   }
 
   // baseline says a raiser's first observation is one bunki found already
@@ -355,7 +404,7 @@ export class NotifyState {
       return;
     }
     this.group.push(t);
-    if (this.timer === undefined) {
+    if (this.timer === undefined && !this.checking) {
       this.timer = this.deps.clock.set(() => this.close(false), GROUP_MS);
     }
   }
@@ -377,6 +426,36 @@ export class NotifyState {
       this.timer = this.deps.clock.set(() => this.close(true), this.lastShown + FLOOR_MS - now);
       return;
     }
+    const gate = this.deps.gate;
+    if (gate === undefined) {
+      this.show();
+      return;
+    }
+    this.checking = true;
+    gate.check((verdict) => this.told(verdict));
+  }
+
+  // told ends a group the gate was asked about. The focus is read again when
+  // it shows, since the answer may have taken a moment.
+  private told(verdict: Verdict): void {
+    this.checking = false;
+    if (this.latch) {
+      return;
+    }
+    if (verdict === "show" && !this.deps.focused()) {
+      this.show();
+      return;
+    }
+    if (verdict === "keep") {
+      for (const t of this.group) {
+        this.kept.set(t.o.identity, t);
+      }
+    }
+    this.group = [];
+  }
+
+  // show shows the group as one notification.
+  private show(): void {
     // A need that moved past while the group was open, or held, no longer
     // waits on anyone: it drops out.
     const group = this.group.filter((t) => this.needs.get(t.o.identity)?.stop === "stopped_on");
@@ -404,7 +483,7 @@ export class NotifyState {
       this.refused();
       return;
     }
-    this.lastShown = now;
+    this.lastShown = this.deps.clock.now();
   }
 }
 
