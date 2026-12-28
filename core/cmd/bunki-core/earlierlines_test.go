@@ -49,6 +49,11 @@ func (s *lineSession) lists(query string) (items, withLines []pagedata.Item, raw
 			s.t.Fatalf("two items have the id %q:\n  %s", it.ID, strings.Join(drawn(withLines), "\n  "))
 		}
 		seen[it.ID] = true
+		// Joined again, the parts of a split group don't show a call listed in
+		// the wrong one.
+		if it.Kind == pagedata.KindBurst && len(it.List)+it.More != it.Calls {
+			s.t.Fatalf("the group %q has %d calls and lists %d, with %d before them", it.ID, it.Calls, len(it.List), it.More)
+		}
 	}
 	var whole pagedata.Conversation
 	if err := json.Unmarshal(rec.Body.Bytes(), &whole); err != nil {
@@ -158,6 +163,15 @@ func TestEarlierPartKeepsItsItems(t *testing.T) {
 	// A second line cuts the first part again, and every id stays.
 	held := withLines
 	s.result("c2")
+	// The result shows in its call's facts, and nothing else of the items changes.
+	ended, _, before := s.lists("?before=" + start)
+	if c2 := ended[3].List[1]; c2.State != pagedata.CallDone {
+		t.Fatalf("the call with a result is %+v, want it done", c2)
+	}
+	if got, want := withoutLists(ended), withoutLists(items); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after a result the items are:\n  %+v\nthey were:\n  %+v", got, want)
+	}
+	items = ended
 	s.raise("Bash", bash("make one"))
 	s.deny()
 	_, withLines, after = s.lists("?before=" + start)
@@ -182,8 +196,18 @@ func TestEarlierPartKeepsItsItems(t *testing.T) {
 	}
 }
 
+// withoutLists is items without the facts of their calls.
+func withoutLists(items []pagedata.Item) []pagedata.Item {
+	out := slices.Clone(items)
+	for i := range out {
+		out[i].List, out[i].More = nil, 0
+	}
+	return out
+}
+
 // without is withLines with the lines items doesn't have taken out, and the
-// groups each stood between joined under the first one's id.
+// groups each stood between joined under the first one's id, their lists of calls
+// too.
 func without(items, withLines []pagedata.Item) []pagedata.Item {
 	has := map[string]bool{}
 	for _, it := range items {
@@ -199,6 +223,7 @@ func without(items, withLines []pagedata.Item) []pagedata.Item {
 		if join && it.Kind == pagedata.KindBurst {
 			first := &out[len(out)-1]
 			first.Calls += it.Calls
+			first.List = slices.Concat(first.List, it.List)
 			for _, tool := range it.Tools {
 				if !slices.Contains(first.Tools, tool) {
 					first.Tools = append(slices.Clone(first.Tools), tool)
