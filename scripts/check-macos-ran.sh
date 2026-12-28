@@ -58,7 +58,7 @@ case "$draft" in
     ;;
   false)
     also=
-    [ -z "$failed" ] || also=" A job is skipped too when one it waits for fails: $failed failed."
+    [ -z "$failed" ] || also=" A job is skipped too when one it waits for fails: $failed failed, so fix that first."
     echo "::error::Pull request #$PR is ready, and this run skipped $skipped.$also Run '$rerun', which starts the whole run again with every job. Re-running this job alone, or only the failed ones, can leave them skipped."
     exit 1
     ;;
