@@ -14,7 +14,7 @@ const dom = installDom();
 const { createRoot } = await import("react-dom/client");
 
 const PRESSED = Date.parse("2026-12-01T10:00:00Z");
-const NOTHING: Shown = { items: [], earlier: false, working: false, held: undefined };
+const NOTHING: Shown = { items: [], earlier: false, task: { mark: "working" } };
 
 function item(id: string, text: string): Item {
   return { id, kind: "prompt", text, time: "2026-12-01T10:00:02Z" };
@@ -36,7 +36,7 @@ async function page(t: TestContext, sent: SentMessages) {
             ))}
             <SentList sent={sent} session={session} shown={shown} />
           </ol>
-          {shown.held !== undefined && <p>strip: {shown.held.text}</p>}
+          {shown.task?.held !== undefined && <p>strip: {shown.task.held.text}</p>}
         </Profiler>,
       ),
     );
@@ -96,7 +96,7 @@ test("the held strip takes the message's place in one draw", async (t) => {
   await act(async () => sent.answered("a", id, "held"));
   assert.deepEqual(draws(), [`${SENDING}then deploy`, `${SENT_HELD}then deploy`]);
   const held: Held = { id: "m1", state: "waiting", text: "then deploy", declined: [], created: "2026-12-01T10:00:01Z" };
-  await show({ ...NOTHING, held });
+  await show({ ...NOTHING, task: { mark: "working", held } });
   assert.deepEqual([...new Set(draws())], ["strip: then deploy"]);
 });
 
