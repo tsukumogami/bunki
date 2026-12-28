@@ -55,10 +55,10 @@ const CleaningLine = "bunki-core: waiting for niwa to clean up"
 // drain, the end of the sessions bunki runs itself, and the wait for the reads,
 // which are those of the task list and lineage and the watch loop's of koto's
 // waits and modes. The end-to-end test and the sentinel check the whole stop
-// against it. The desktop app waits longer than this for bunki-core to exit before killing it (STOP_TIMEOUT_MS in desktop/src/main/core.ts, copied
-// as stopTimeout in core/cmd/bunki-core/e2e_test.go), and all of it fits
-// inside the 5 seconds a quit has to end every bunki process; change them
-// together.
+// against it. The desktop app waits longer than this for bunki-core to exit
+// before killing it (STOP_TIMEOUT_MS in desktop/src/main/core.ts, copied as
+// stopTimeout in core/cmd/bunki-core/e2e_test.go), and all of it fits inside
+// the 5 seconds a quit has to end every bunki process; change them together.
 const ShutdownLimit = 3 * time.Second
 
 // runs tracks the niwa runs that start a task or send a message, a held
