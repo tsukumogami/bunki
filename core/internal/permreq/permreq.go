@@ -105,7 +105,7 @@ const (
 	// session it started, and takes the start back after that. Past the limit
 	// the request is left to the session, where its dialog stood all along.
 	// watch.waiterAsks is chosen so that a listing asked for late still ends
-	// within it.
+	// within it, unless a slow or failed one is in its way.
 	LookupLimit = 30 * time.Second
 	// answerWait bounds writing an answer to the hook.
 	answerWait = 2 * time.Second
