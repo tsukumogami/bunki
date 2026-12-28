@@ -21,8 +21,9 @@ const (
 // does: niwa's list also holds files, stashes and files outside any repository.
 const KeptSentence = "This session's instance holds work that may be saved nowhere else, so niwa didn't remove the session."
 
-// The notes that follow the list when it isn't all there is: niwa couldn't
-// check some of what's there, or named work of a kind bunki doesn't know.
+// The notes that follow the list: niwa couldn't check some of what's there, so
+// the list may not be all of it, or a listed piece is of a kind bunki doesn't
+// know and has no step.
 const (
 	UncheckedNote   = "niwa couldn't check everything here, so there may be more."
 	UnexplainedNote = "bunki can't explain all of what niwa names here. Look at it before you remove anything."
@@ -47,8 +48,9 @@ type Loss struct {
 }
 
 // Kept is the work a refused removal left in place, as the page lists it:
-// where each piece is, how many more there are, a note when that isn't all
-// there is, and what to do about them.
+// where each piece is, how many more there are, a note when there may be work
+// niwa didn't name or a piece has no step, and what to do about them. With work
+// in Found there's always a step or a note: the page counts on it.
 type Kept struct {
 	Found []string `json:"found"`
 	More  int      `json:"more"`
@@ -76,7 +78,7 @@ const (
 	stepNew        = "Commit and push the new files, or copy them somewhere else and then delete them from the repository's folder."
 	stepStash      = "Apply each stash, commit and push the work, then drop the stash: niwa keeps the session while one is left."
 	stepWorktree   = "Push what the worktree outside the instance holds and copy the ignored files you need from it. Then remove it with git worktree remove, or move it into the instance with git worktree move."
-	stepRepository = "Look first at what niwa names in the repository. Then push a commit, a branch or a tag; copy a file somewhere else and delete it from the repository's folder; clear an index flag with git update-index --no-skip-worktree or --no-assume-unchanged, and commit and push the change it hid, or copy the file somewhere else and restore the committed version; unlock a worktree, or copy what you need from it and remove it with git worktree remove."
+	stepRepository = "Look first at what niwa names in the repository. Then push a commit, a branch or a tag; copy a new or ignored file somewhere else and delete it from the repository's folder; end a sparse checkout with git sparse-checkout disable and delete info/sparse-checkout from its git folder; clear another index flag with git update-index --no-skip-worktree or --no-assume-unchanged, and commit and push the change it hid, or copy the file somewhere else and restore the committed version; unlock a worktree, or copy what you need from it and remove it with git worktree remove."
 	stepOutside    = "Copy the files that are in no repository out of the instance, then delete them there."
 	stepJobWork    = "Look first at what niwa names in the session's job folder. Then push it, or copy its repository somewhere else and delete it there."
 	stepJobFiles   = "Copy the files that niwa names in the session's job folder somewhere else, then delete them there."

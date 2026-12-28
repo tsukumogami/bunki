@@ -9,6 +9,10 @@
 // A removal refused with instance-in-use or removal-gate has a sentence that
 // goes by everything niwa lists as blocking, and by whether niwarun found that
 // the workspace's check ran out of time (RemoveBlockedSentence).
+//
+// For a removal refused over work that would be lost, the package also words
+// the list of that work and what to do about it (Keep). Loss, niwa's form of one
+// piece, is here and not in niwarun, which imports this package.
 package refusal
 
 // sentences maps each documented reason word to its sentence.

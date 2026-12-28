@@ -287,6 +287,7 @@ if the lookup was cut short. niwa's detail is where ending a program is spoken o
 For `unpushed-work`, `readLosses` in `core/internal/niwarun/remove.go` reads the `losses`
 niwa gives, and `refusal.Keep` turns them into the answer's `kept`: where each piece of
 work is, at most eight, with how many more there are, and one step for each sort of work.
+With such a list the sentence is `refusal.KeptSentence`, not the reason's own.
 A step goes by a loss's `kind`, `check` and `paths` only, never by its `detail` or
 `evidence`: niwa's guide has those shown to a person and never parsed. The branch is read
 from the start of `detail`, for showing alone, since niwa has no field for it

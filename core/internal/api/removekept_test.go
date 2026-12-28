@@ -65,7 +65,7 @@ func TestARefusedRemovalNamesTheWork(t *testing.T) {
 
 // The work bunki knows is listed also beside checks niwa couldn't make, which
 // its document keeps apart from the losses, and beside a kind bunki doesn't know.
-func TestARefusedRemovalNotesWhatItLeavesOut(t *testing.T) {
+func TestARefusedRemovalNotesWhatItCannotExplain(t *testing.T) {
 	unchecked := strings.Replace(unpushedAnswer, `"removal_answer":"held"`, `"removal_answer":"held-and-could-not-check",
 "checks":[{"check":"repository","attempted":"compare branch a in public/koto with its remote","reason":"the remote didn't answer"}]`, 1)
 	unknown := strings.Replace(unpushedAnswer, `"losses":[`, `"losses":[{"repo":"public/koto","kind":"made-up","detail":"x"},`, 1)

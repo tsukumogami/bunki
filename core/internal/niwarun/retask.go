@@ -85,8 +85,8 @@ type Declined struct {
 	Label string `json:"label"`
 }
 
-// Answer is a state-changing command's result, read by schema and reason
-// word only, but for GateTimedOut.
+// Answer is a state-changing command's result. Its Outcome is read by schema
+// and reason word only.
 type Answer struct {
 	Outcome  Outcome
 	ID       string // a started task's id: niwa's dispatch id, or its session id

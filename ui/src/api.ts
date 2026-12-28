@@ -874,6 +874,7 @@ export interface KeptWork {
 }
 
 // readKept reads the core's kept work, as no field when there is none to show.
+// The core sends a step or a note with every list, so one with neither is broken.
 function readKept(value: unknown): { kept?: KeptWork } {
   const k = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && s !== "") : []);
