@@ -131,8 +131,9 @@ func Keep(losses []Loss, unchecked bool) *Kept {
 		if p.step != "" && !slices.Contains(k.Steps, p.step) {
 			k.Steps = append(k.Steps, p.step)
 		}
-		// Two pieces that read alike are both listed. niwa merges true repeats itself,
-		// and keeps apart those whose repo or detail it had to leave out.
+		// Two pieces that read alike are both listed. niwa merges true repeats among
+		// what its scan for unpushed work finds, and keeps apart those whose repo or
+		// detail it had to leave out. It merges none of the kind held.
 		if text := shown.Line(p.text, maxPiece); ok {
 			known = append(known, text)
 		} else {
