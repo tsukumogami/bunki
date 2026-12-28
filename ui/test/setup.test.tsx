@@ -24,6 +24,7 @@ import { afterStart, NewTask, SETUP_INCOMPLETE, type Form } from "../src/NewTask
 import type { Bridge } from "../src/notify";
 import { CHECK_AGAIN, CHECK_UNFINISHED, checkedSentence, SETUP_LABEL, SetupBand, setupItems, startsWithheld } from "../src/SetupBand";
 import type { SetupItem, TaskEntry } from "../src/types";
+import { columnOf, HEIGHTS, layOut } from "./column";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -867,35 +868,25 @@ test("the Started notice of a start that names no session leaves the item being 
     /^\/api\/tasks\/t-a\/conversation/.test(input)
       ? reply(200, { schema: "bunki.conversation/v1", task: { id: "t-a", name: "t-a" }, status: "ok", items })
       : held.fetch(input, init);
-  // Items are 100 pixels tall from 200 into the region, and a notice over the
-  // conversation pushes them all down by 60, as a browser's layout would.
-  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: () => { top: number; bottom: number } };
-  t.after(() => {
-    delete proto.getBoundingClientRect;
-  });
+  // A notice over the conversation takes 60 pixels of its height.
+  const layout = layOut(HEIGHTS, { over: 60 });
+  t.after(layout.remove);
   t.mock.timers.enable({ apis: ["setInterval"] });
   await mounted(<App fetchFn={withNeeds(fetch)} />, async (root) => {
     const main = byClass(root, "main")[0];
     assert.ok(main);
     const notices = () => main.childNodes.filter((n) => n instanceof FakeElement && n.hasClass("notice")).length;
-    proto.getBoundingClientRect = function (this: FakeElement) {
-      if (this === main) {
-        return { top: 0, bottom: 900 };
-      }
-      const index = (this.parentNode?.childNodes ?? []).filter((n) => n instanceof FakeElement).indexOf(this);
-      const top = 200 + 60 * notices() + 100 * index - main.scrollTop;
-      return { top, bottom: top + 100 };
-    };
     await dispatch(byClass(root, "rail-new")[0], "click");
     await type(byId(root, "new-task-text"), "fix the login redirect");
     await submitForm(root, byId(root, "new-task-text"));
     await dispatch(rows(root)[0], "click");
-    main.scrollTop = 500;
-    await dispatch(main, "scroll");
+    const column = columnOf(root);
+    column.scrollTop = 150;
+    await dispatch(column, "scroll");
     assert.equal(notices(), 0);
 
     await held.answer();
     assert.equal(notices(), 1, "the notice shows over the conversation");
-    assert.equal(main.scrollTop, 560, "scrolled by the notice's height, so the item stays put");
+    assert.equal(column.scrollTop, 210, "scrolled by the notice's height, so the item stays put");
   });
 });

@@ -27,7 +27,11 @@ stand-in `xdg-open`, which must see the launcher's XDG data and cache
 folders, not bunki's, while refused navigations leave the window put; every
 permission denied but the clipboard write; `ELECTRON_RUN_AS_NODE=1` not
 running Node; a 500-item conversation, from `go run ./core/tools/fixturedir
--items 500`, scrolled item by item to its last; the Working mark, whose arc
+-items 500`, scrolled item by item to its last; one of 25 turns, opened on its
+last message with the box's field and Send at the same place at five scroll
+positions and as items, a request, a question and a notice arrive, then scrolled
+up, with the line being read measured on every frame while ten items, a request
+and a question arrive, and the button that goes to the end; the Working mark, whose arc
 turns and, under reduced motion, stops but stays drawn; the rail opening as a
 tree, keeping Flat across a reload and reading any other stored value as Tree;
 gold drawn only on Your turn marks, the permission request's Waiting mark, a

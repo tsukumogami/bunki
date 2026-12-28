@@ -11,7 +11,7 @@ import { NOT_OPEN } from "./QuestionCard";
 // (data-item in Conversation.tsx), so the same item is found after a redraw.
 export const ITEM_ATTRIBUTE = "data-item";
 
-// Box is where an item or a card sits, from the conversation's top edge. key
+// Box is where an item or a card sits on the screen. key
 // is an item's id, or a card's element: another request is another card.
 export interface Box {
   key: string | Element;
@@ -75,14 +75,13 @@ function reach(card: Element): number {
 }
 
 // look measures the column; null under a DOM that lays nothing out.
-function look(section: HTMLElement | null, column: HTMLElement | null, cards: HTMLElement | null): Seen | null {
-  if (section === null || column === null || typeof column.getBoundingClientRect !== "function" || !(column.scrollHeight >= 0)) {
+function look(column: HTMLElement | null, cards: HTMLElement | null): Seen | null {
+  if (column === null || typeof column.getBoundingClientRect !== "function" || !(column.scrollHeight >= 0)) {
     return null;
   }
-  const from = section.getBoundingClientRect().top;
   const box = (key: string | Element, el: Element): Box => {
     const r = el.getBoundingClientRect();
-    return { key, top: r.top - from, bottom: r.bottom - from };
+    return { key, top: r.top, bottom: r.bottom };
   };
   const { top, bottom } = box("", column);
   const items = Array.from(column.querySelectorAll("li")).flatMap((el) => {
@@ -100,7 +99,7 @@ function look(section: HTMLElement | null, column: HTMLElement | null, cards: HT
     bottom,
     boxes: [...items, ...shown],
     card,
-    reached: card === undefined ? 0 : reach(card.key as Element) - from,
+    reached: card === undefined ? 0 : reach(card.key as Element),
     cards: shown.map((b) => b.key as Element),
   };
 }
@@ -147,7 +146,6 @@ export interface ReadingPlace {
 // with overflow-anchor: none), so the rule is written here and the page's tests
 // hold it, and nothing moves the view a second time.
 export function useReadingPlace(
-  section: RefObject<HTMLElement | null>,
   column: RefObject<HTMLElement | null>,
   cards: RefObject<HTMLElement | null>,
 ): ReadingPlace {
@@ -157,7 +155,7 @@ export function useReadingPlace(
 
   const note = useCallback(() => {
     const el = column.current;
-    const now = look(section.current, el, cards.current);
+    const now = look(el, cards.current);
     seen.current = now;
     if (el === null || now === null) {
       return;
@@ -170,7 +168,7 @@ export function useReadingPlace(
     } else {
       setButton(all.some((card) => waits(card) && reach(card) > edge) ? "waiting" : "newest");
     }
-  }, [section, column, cards]);
+  }, [column, cards]);
 
   // goToEnd shows the end, or the first card's start when the cards don't fit.
   const goToEnd = useCallback(() => {
@@ -190,22 +188,25 @@ export function useReadingPlace(
   // nothing changed it does nothing, so it can't cut a smooth scroll short.
   const hold = useCallback(() => {
     const el = column.current;
-    const now = look(section.current, el, cards.current);
+    const now = look(el, cards.current);
     if (el === null || now === null) {
       return;
     }
     const was = seen.current;
-    // The browser itself scrolls back a column that got too short, so only a
-    // scroll above that is the person's.
-    if (endOf(el) - now.scrollTop <= AT_END) {
+    // The browser itself scrolls back a column that got too short. That isn't
+    // the person's doing: it neither takes them to the end nor away from it, and
+    // from is where it left them.
+    const from = was === null ? 0 : Math.min(was.scrollTop, endOf(el));
+    const cut = was !== null && from < was.scrollTop - 1;
+    if (!cut && endOf(el) - now.scrollTop <= AT_END) {
       following.current = true;
-    } else if (was !== null && now.scrollTop < Math.min(was.scrollTop, endOf(el)) - 1) {
+    } else if (now.scrollTop < from - 1) {
       following.current = false;
     }
     if (was === null) {
       goToEnd();
     } else if (!following.current) {
-      const shift = shiftOf(inView(was.boxes, was.top), now.boxes, now.scrollTop - was.scrollTop);
+      const shift = shiftOf(inView(was.boxes, was.top), now.boxes, now.scrollTop - from);
       if (Math.abs(shift) >= 1) {
         el.scrollTop += shift;
       }
@@ -224,7 +225,7 @@ export function useReadingPlace(
       } else {
         const scrolled = Math.max(0, now.scrollTop - was.scrollTop);
         const answerable = was.reached <= was.bottom + 1;
-        const reached = reach(card.key as Element) - (section.current?.getBoundingClientRect().top ?? 0);
+        const reached = reach(card.key as Element);
         const shift = (answerable ? reached - was.reached : at.top - card.top) - (now.bottom - was.bottom) + scrolled;
         // A card that showed from its start goes on doing so, until the person
         // scrolls down it.
@@ -235,7 +236,7 @@ export function useReadingPlace(
       }
     }
     note();
-  }, [section, column, cards, note, goToEnd]);
+  }, [column, cards, note, goToEnd]);
 
   // Runs after every commit: no dependency list.
   useLayoutEffect(hold);

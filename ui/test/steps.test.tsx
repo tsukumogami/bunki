@@ -105,7 +105,8 @@ async function settle(): Promise<void> {
 }
 
 // selected renders the page against fake, selects the fixture's task and
-// returns the conversation section's child elements, in order.
+// returns the parts of the conversation's top, in order, and then the other
+// parts of the section.
 async function selected(fake: { fetch: Fetch }, body: (section: FakeElement[], text: string) => void): Promise<void> {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
@@ -123,7 +124,8 @@ async function selected(fake: { fetch: Fetch }, body: (section: FakeElement[], t
     await settle();
     const section = elements(container).find((e) => e.hasClass("conversation"));
     assert.ok(section !== undefined, container.textContent);
-    const children = section.childNodes.filter((n): n is FakeElement => n instanceof FakeElement);
+    const kids = (el: FakeElement) => el.childNodes.filter((n): n is FakeElement => n instanceof FakeElement);
+    const children = kids(section).flatMap((el) => (el.hasClass("conversation-top") ? kids(el) : [el]));
     body(children, container.textContent);
   } finally {
     await act(async () => {
@@ -136,14 +138,14 @@ async function selected(fake: { fetch: Fetch }, body: (section: FakeElement[], t
 test("selecting a task shows its running workflow's line between the header and the items", async () => {
   const fake = core(running);
   await selected(fake, (children, text) => {
-    const kinds = children.map((c) => c.localName + (c.hasClass("step-line") ? ".step-line" : c.hasClass("items") ? ".items" : ""));
+    const kinds = children.map((c) => (c.localName === "div" ? c.className : c.localName + (c.hasClass("step-line") ? ".step-line" : "")));
     const header = kinds.indexOf("header");
     assert.ok(header >= 0, `a header: ${kinds.join(",")}`);
     assert.equal(kinds[header + 1], "ul.step-line", `the step line comes right after the header: ${kinds.join(",")}`);
     assert.deepEqual(
       kinds.slice(header, header + 4),
-      ["header", "ul.step-line", "form", "ol.items"],
-      `newest first, the message box sits between the step line and the first item, and nothing else does: ${kinds.join(",")}`,
+      ["header", "ul.step-line", "conversation-view", "conversation-foot"],
+      `the items' column comes after the step line, then the message box, and nothing else does: ${kinds.join(",")}`,
     );
     const line = children[header + 1] as FakeElement;
     assert.deepEqual(runLines(line), [LINE]);

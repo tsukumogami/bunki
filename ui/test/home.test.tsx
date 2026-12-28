@@ -1714,7 +1714,9 @@ test("Tab goes from the wordmark through the rail's button, the control, the ban
       }
       for (const e of elements(root)) {
         const index = e.getAttribute("tabindex");
-        assert.ok(index === null || (index === "-1" && e === main(root)), `${what}: only the main area carries a tab index, and it's no Tab stop`);
+        // A conversation's column is a stop, so the keys can scroll it.
+        const column = index === "0" && what === "a conversation" && e.hasClass("conversation-column");
+        assert.ok(index === null || (index === "-1" && e === main(root)) || column, `${what}: only the main area and a conversation's column carry a tab index, and the main area is no Tab stop`);
       }
     };
     check("home");
