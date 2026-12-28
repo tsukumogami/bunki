@@ -138,7 +138,7 @@ const niwaLine = "This turn resumes your session to deliver a new message:"
 // firstPrompt tells the session how to act on cue for the whole run. It opens
 // with what a person who finds the session has to know.
 func (h *hand) firstPrompt() string {
-	return `This is a throwaway session, started by an automated check of a desktop app, which removes it at the end. The check itself answers every permission request and question here, so nobody else should approve or answer one.
+	return `This is a throwaway session, started by an automated check of a desktop app, which tries to remove it at the end. The check itself answers every permission request and question here, so nobody else should approve or answer one.
 
 Follow these rules in every turn, and use no tool except where they say so.
 

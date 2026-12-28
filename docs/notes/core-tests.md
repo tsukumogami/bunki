@@ -516,11 +516,11 @@ go through bunki. What came of it is the record's `removal` line, which
 
 The session's name says that its prompts aren't for a person to answer: until the
 run answers them they stand in the machine's lists beside real ones. niwa cuts a
-name at 40 characters and this one has 39, so a longer purpose than `handrun`
-doesn't fit. `TestSessionName` holds that. A record from before the change names the
-session `bunki-release-check-<8 hex digits>`, and the check takes that name too.
-It takes each name with hyphens or with underscores between its words, and no
-mixture. `namePrefix` and `removal_form` change together.
+name at 40 characters and this one has 39, so a purpose can be one character
+longer than `handrun` and no more. `TestSessionName` holds that. A record from
+before the change names the session `bunki-release-check-<8 hex digits>`, and the
+check takes that name too. It takes each name with hyphens or with underscores
+between its words, and no mixture. `namePrefix` and `removal_form` change together.
 
 Once niwa answers that it removed the session, `gone` looks: niwa's list may not
 hold the id under any name, and the folder niwa named at the start has to be
