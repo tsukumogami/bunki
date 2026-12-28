@@ -112,6 +112,10 @@ mac:
   extraResources:
     - from: build/core/darwin-${arch}/bunki-core
       to: bunki-core
+    # The native part that reads and asks for macOS's notification
+    # permission; the package:mac:* scripts build it (scripts/build-native.sh).
+    - from: build/native/${arch}/mac-notify.node
+      to: mac-notify.node
     - from: dist/toolkit-minimums
       to: toolkit-minimums
   artifactName: bunki-${env.BUNKI_VERSION}-macos-${arch}.${ext}

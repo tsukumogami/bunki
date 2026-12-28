@@ -184,7 +184,8 @@ invisible characters removed. Choosing it brings the window showing the
 need's tree forward with the raiser selected, or the top session when the
 raiser isn't listed (R18). When the system refuses the first notification,
 bunki sends no more until it restarts, and the band's last line reads
-"Notifications are off" (R19).
+"Notifications are off" (R19). On macOS bunki reads whether its notifications
+are shown and says that instead (see *Refusal*).
 
 **The count and the band.** The count stays items only; waits, marks and
 stops add nothing (R20). "Turn ended" lists only top sessions with no item
@@ -682,8 +683,9 @@ Key assumptions:
   `contextBridge`, and `webContents.send`. If not, only the thin adapter and
   the preload change.
 - On Linux and macOS a refusal often comes with no `failed` event and no
-  throw. bunki then can't see it, keeps sending, and never shows
-  "Notifications are off". This holds wherever the decision lives.
+  throw. On Linux bunki then can't see it, keeps sending, and never shows
+  "Notifications are off". This holds wherever the decision lives. On macOS it
+  reads the permission instead.
 - The requirements' first-cycle rule covers raisers listed in bunki's first
   cycle. A raiser that is never listed counts as already there when bunki
   started if its need was raised before the main process started. AC20
@@ -723,8 +725,8 @@ the raw text. The kind words stay on the page.
 *The channel.* A sandboxed preload, attached only to windows showing
 bunki-core's page and never to the tool-check or stopped-core pages, exposes
 five functions through `contextBridge` and nothing else: `observe(batch)`,
-`listed(ids)`, `onSelect(fn)` (a string only) and `notificationsOff()` with
-`onNotificationsOff(fn)`. It never exposes `ipcRenderer`. Each handler first
+`listed(ids)`, `onSelect(fn)` (a string only) and `notifyLine()` with
+`onNotifyLine(fn)` (a string only). It never exposes `ipcRenderer`. Each handler first
 checks the sender is a tracked window's main frame at bunki-core's origin,
 takes the root from the main process's own record of that window, and checks
 `v`, a closed set of fields, character classes, lengths (at most 200 needs,
@@ -768,6 +770,14 @@ showing it throws, or `failed` fires. A missing `show` event isn't counted:
 a wrong guess there would silence notifications until restart. On refusal the
 off latch sets and every window is told; a window opened later asks when it
 mounts, and the band's last line reads "Notifications are off" (R19).
+
+On macOS none of those signs is reliable, so a native part in the app's own
+process reads the permission and makes the request for it, and the adapter is
+reached only once macOS has said allowed. The band's last line says whether
+macOS is asking, isn't showing bunki's notifications, or can't be asked. A
+notification due while the question is open is kept, one due while they aren't
+shown is dropped, and neither sets the latch, which stays for an app whose
+native part didn't load. `docs/notes/desktop-windows.md` has the rule.
 
 *The click.* The adapter keeps each live notification referenced until it
 closes. On click it brings forward the window that sent the transition if it
@@ -926,7 +936,7 @@ drew.
   count, the header's full list, the stop marks and "Notifications are off".
 - `ui/src/App.tsx`: the rail memo `{arranged, waits, band}`, the pollers,
   and an optional `bridge` prop (injected as `workspace` is) that sends
-  `observe` and `listed` and takes `onSelect` and `onNotificationsOff`. With
+  `observe` and `listed` and takes `onSelect` and `onNotifyLine`. With
   no bridge, as in a plain browser tab, the page works as now and nothing
   notifies.
 - `ui/scripts/css.mjs` and `contrast.json`: the gold and danger classes, the
@@ -935,8 +945,8 @@ drew.
 **Desktop**
 
 - `desktop/src/preload/bridge.ts` (new): the sandboxed preload, exposing
-  only `observe`, `listed`, `onSelect`, `notificationsOff` and
-  `onNotificationsOff`.
+  only `observe`, `listed`, `onSelect`, `notifyLine` and
+  `onNotifyLine`.
 - `desktop/src/shared/notify.ts` (new): the pure state machine, with
   notifier, focus and clock injected.
 - `desktop/src/main/notifier.ts` (new): the one `new Notification`, the
@@ -988,8 +998,8 @@ observe({v: 1, needs: [{identity, mark: "stopped_on" | "moved_past",
   readAt, raiser, raiserTask?, ageSeconds, title, body, select}]})
 listed(ids: string[])
 onSelect((id: string) => void)
-notificationsOff(): Promise<boolean>
-onNotificationsOff(() => void)
+notifyLine(): Promise<string>
+onNotifyLine((word: string) => void)
 ```
 
 The main process takes a window's root from its own record, never from a
@@ -1202,9 +1212,9 @@ runtime bunki already packages.
 - The desktop app gains its first preload and IPC, and windows run without
   background throttling, costing some battery while bunki sits behind other
   windows.
-- On Linux and macOS a refusal can arrive silently; bunki then keeps
-  sending and never shows "Notifications are off". Whether the unsigned
-  macOS build can post notifications at all is unverified.
+- On Linux a refusal can arrive silently; bunki then keeps sending and never
+  shows "Notifications are off".
+- The macOS app carries a native part of its own, built for each architecture.
 - "Same cycle" is read as a 1-second window across all windows, not one
   page's 5-second cycle, so two stops a few seconds apart give two
   notifications.

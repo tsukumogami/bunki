@@ -110,9 +110,9 @@ interface Props {
   // mark it draws in place of the harness mark and the line under its name.
   // A session it doesn't hold, or one with no line, shows none.
   waits?: SessionWaits | undefined;
-  // notificationsOff says a refusal has turned the desktop notification
-  // off; the band then says so as its last line.
-  notificationsOff?: boolean | undefined;
+  // notifyLine is what the band says about notifications as its last line,
+  // when there's something to say.
+  notifyLine?: string | undefined;
   // mayLack says the whole list came with a problem, this window's or another
   // workspace's, so a session that isn't in it may still be there.
   mayLack?: boolean | undefined;
@@ -143,7 +143,7 @@ export function TaskList({
   onChanged,
   rail,
   waits,
-  notificationsOff,
+  notifyLine,
   mayLack = false,
   viewStore,
   top,
@@ -251,7 +251,7 @@ export function TaskList({
       {list !== null && !lost && band.choosing !== true && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No sessions yet.</p>
       )}
-      {list !== null && <Band band={band} waits={waits} selected={selected} onSelect={onSelect} now={at} notificationsOff={notificationsOff} />}
+      {list !== null && <Band band={band} waits={waits} selected={selected} onSelect={onSelect} now={at} notifyLine={notifyLine} />}
       {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
       {view === "tree" ? <SessionTree groups={arranged.groups} row={row} fold={fold} /> : <FlatList entries={arranged.flat} row={row} />}
       {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (

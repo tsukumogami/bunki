@@ -572,8 +572,8 @@ function appBridge(recheck: () => Promise<void>): { bridge: Bridge; asked: numbe
     observe: () => {},
     listed: () => {},
     onSelect: () => () => {},
-    notificationsOff: async () => false,
-    onNotificationsOff: () => () => {},
+    notifyLine: async () => "",
+    onNotifyLine: () => () => {},
     recheck: (...args: unknown[]) => {
       asked.push(args.length);
       return recheck();

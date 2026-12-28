@@ -131,7 +131,7 @@ the hand-off notice's Copy needs.
 A window showing bunki-core's page has a
 sandboxed preload (`desktop/src/preload/`, built to `dist/preload.js`) that,
 only on an `http:` page, exposes `window.bunki`: seven functions (`observe`,
-`listed`, `onSelect`, `notificationsOff`, `onNotificationsOff`, `recheck`,
+`listed`, `onSelect`, `notifyLine`, `onNotifyLine`, `recheck`,
 `githubSignIn`) and never the IPC, which `desktop/test/bridge.test.mjs` checks; that holds only while
 every window is sandboxed, isolated and without Node, which
 `desktop/test/webprefs.test.mjs` holds each `new BrowserWindow` in `src` to,
@@ -156,6 +156,37 @@ characters and cut at 100. A click brings forward the window that sent it
 (else the one on that workspace, else a new one) and selects the session.
 The first refusal turns notifications off until the app restarts, and the
 band's last line then says "Notifications are off".
+
+On macOS bunki also knows whether macOS shows its notifications.
+`desktop/native/mac-notify.m` is a native part loaded into bunki's own
+process (`desktop/src/main/macnotify.ts`), since macOS answers only bunki
+itself about bunki. It has two calls, one that reads the state and one that
+asks for the permission, and each answers later or never, so nothing waits on
+it: a reading that takes over 2 seconds is gone on without.
+`MacPermission` in `desktop/src/shared/permission.ts` (pure, tested in
+`desktop/test/permission.test.mjs`) decides the rest:
+
+- It reads when the first workspace page has listed its sessions, when a
+  bunki window comes to the front and just before a notification, and asks
+  only when macOS says it was never asked.
+- While macOS's question is open a reading says refused, as after Don't
+  Allow. So only the answer to bunki's own request, or a reading that says
+  allowed, ends it. After five minutes with no answer the window stops saying
+  macOS is asking; a later answer still counts.
+- Its word goes to the page, which holds the sentences (`notifySentence` in
+  `ui/src/notify.ts`). None says who turned notifications off, since bunki
+  can't know.
+- A due notification shows when allowed, is dropped when not, with nothing
+  latched, and is kept while the question is open. After Allow the newest kept
+  one of each session shows, under the rule above, if a read of the last 10
+  seconds still found the session stopped on it.
+
+Electron asks macOS for the permission itself the first time the app touches
+its `Notification`, `isSupported()` included, and tells nobody the answer. So
+`notifier.ts` isn't reached before macOS has said allowed. When the native part
+doesn't load, bunki works as on Linux, latch included, and the window says it
+can't tell. macOS also gives each notification its default sound, which
+Electron asks for.
 
 ## Links and menus
 

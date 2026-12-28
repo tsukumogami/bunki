@@ -1,12 +1,19 @@
 // The one place the app shows a desktop notification (NotifyState in
 // shared/notify.ts decides when). A notification carries a title and a body
-// and nothing else: no sound, no actions, no reply. The notifications test
-// holds the app to that.
+// and nothing else: bunki names no sound, no actions and no reply, and the
+// notifications test holds the app to that. On macOS Electron gives each one
+// the system's default sound.
+//
+// On macOS the first use of Notification here, isSupported() included, makes
+// Electron ask macOS for the permission. So nothing gets here before bunki's
+// own request has its answer (shared/permission.ts), unless the native part
+// that makes it is missing.
 //
 // A notification counts as refused when the system says it can't show
 // them, when building or showing one throws, or when it reports failed. A
 // missing show event isn't counted: a wrong guess there would silence
-// notifications until the app restarts.
+// notifications until the app restarts. On macOS that's only so while bunki
+// can't read whether macOS shows them.
 import { Notification } from "electron";
 import type { Notifier, Shown } from "../shared/notify.ts";
 

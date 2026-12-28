@@ -167,7 +167,9 @@ Once you've chosen a workspace, the window shows its session list. Starting the
 first session in a workspace you've just made opens a window on that workspace,
 with the session listed.
 
-bunki itself asks for no camera, microphone, notification or location
+The first time the list shows, macOS asks whether bunki may show notifications.
+bunki uses them to tell you when a session stops on a question. You can change
+your answer in System Settings. bunki asks for no camera, microphone or location
 permission.
 
 ## Upgrade

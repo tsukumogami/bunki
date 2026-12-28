@@ -27,7 +27,7 @@ import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
 import { usePresence, type PresenceHost } from "./presence";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
-import { notifyBatch, sameIds, type Bridge } from "./notify";
+import { notifyBatch, notifySentence, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
@@ -897,21 +897,25 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   }, [workspace, root, openStarted]);
 
   // A click on a notification selects the session it names, which the main
-  // process checked is in this window's latest list. Notifications turned
-  // off by a refusal say so as the band's last line; a window opened after
-  // the refusal asks as it mounts.
-  const [notifyOff, setNotifyOff] = useState(false);
+  // process checked is in this window's latest list. What the main process
+  // has to say about notifications is the band's last line: asked for as the
+  // window mounts, and replaced by each word that comes after.
+  const [notifyLine, setNotifyLine] = useState<string | undefined>(undefined);
   useEffect(() => {
     if (bridge === undefined) {
       return;
     }
     let mounted = true;
     const offSelect = bridge.onSelect((id) => show(id));
-    const offOff = bridge.onNotificationsOff(() => setNotifyOff(true));
-    bridge.notificationsOff().then(
-      (off) => {
-        if (off && mounted) {
-          setNotifyOff(true);
+    let heard = false;
+    const offLine = bridge.onNotifyLine((word) => {
+      heard = true;
+      setNotifyLine(notifySentence(word));
+    });
+    bridge.notifyLine().then(
+      (word) => {
+        if (mounted && !heard) {
+          setNotifyLine(notifySentence(word));
         }
       },
       () => {},
@@ -919,7 +923,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     return () => {
       mounted = false;
       offSelect();
-      offOff();
+      offLine();
     };
   }, [bridge, show]);
 
@@ -1055,7 +1059,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
           onChanged={started}
           rail={rail}
           waits={shownWaits}
-          notificationsOff={notifyOff}
+          notifyLine={notifyLine}
           mayLack={(fullList?.problems.length ?? 0) > 0}
           viewStore={viewStore}
           top={

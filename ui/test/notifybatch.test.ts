@@ -142,7 +142,7 @@ test("the body is the kind word, a space and the text, at most 100 characters; t
 
 test("windowBridge takes the preload's bridge only when it's the seven functions", () => {
   const fn = () => () => {};
-  const seven = { observe: fn, listed: fn, onSelect: fn, notificationsOff: fn, onNotificationsOff: fn, recheck: fn, githubSignIn: fn };
+  const seven = { observe: fn, listed: fn, onSelect: fn, notifyLine: fn, onNotifyLine: fn, recheck: fn, githubSignIn: fn };
   assert.equal(windowBridge({ bunki: seven } as unknown as Window), seven);
   assert.equal(windowBridge({} as unknown as Window), undefined, "a plain browser tab has none");
   assert.equal(windowBridge({ bunki: { ...seven, observe: "no" } } as unknown as Window), undefined);

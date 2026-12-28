@@ -11,13 +11,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { makeBridge, makeSetupBridge } from "../src/preload/api.ts";
-import { ASK_OFF, BRIDGE_KEYS, BRIDGE_NAME, GITHUB_SIGN_IN, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../src/shared/channels.ts";
+import { ASK_NOTIFY_LINE, BRIDGE_KEYS, BRIDGE_NAME, GITHUB_SIGN_IN, LISTED, NOTIFY_LINE, OBSERVE, RECHECK, SELECT, SETUP_RECHECK } from "../src/shared/channels.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 // fakeIpc records what the bridge sends and lets the test play the main
 // process.
-function fakeIpc(off = false) {
+function fakeIpc(line = "") {
   const sent = [];
   const listeners = new Map();
   return {
@@ -28,7 +28,7 @@ function fakeIpc(off = false) {
     },
     async invoke(...args) {
       sent.push(args);
-      return args[0] === ASK_OFF ? off : { answer: args[0] };
+      return args[0] === ASK_NOTIFY_LINE ? line : { answer: args[0] };
     },
     on(channel, fn) {
       listeners.set(channel, [...(listeners.get(channel) ?? []), fn]);
@@ -64,13 +64,12 @@ test("the bridge is exactly seven functions", () => {
 });
 
 test("the page's batches and listings go on their channels as they are", async () => {
-  const ipc = fakeIpc(true);
+  const ipc = fakeIpc("off");
   const bridge = makeBridge(ipc);
   bridge.observe({ v: 1, needs: [] });
   bridge.listed(["a"]);
-  assert.equal(await bridge.notificationsOff(), true);
-  assert.equal(await makeBridge(fakeIpc("yes")).notificationsOff(), false, "only true is off");
-  assert.deepEqual(ipc.sent, [[OBSERVE, { v: 1, needs: [] }], [LISTED, ["a"]], [ASK_OFF]]);
+  assert.equal(await bridge.notifyLine(), "off");
+  assert.deepEqual(ipc.sent, [[OBSERVE, { v: 1, needs: [] }], [LISTED, ["a"]], [ASK_NOTIFY_LINE]]);
 });
 
 test("a listener hears only what it expects, never the IPC event, and unsubscribes", () => {
@@ -78,17 +77,18 @@ test("a listener hears only what it expects, never the IPC event, and unsubscrib
   const bridge = makeBridge(ipc);
   const heard = [];
   const stopSelect = bridge.onSelect((...args) => heard.push(["select", ...args]));
-  const stopOff = bridge.onNotificationsOff((...args) => heard.push(["off", ...args]));
+  const stopLine = bridge.onNotifyLine((...args) => heard.push(["line", ...args]));
   ipc.emit(SELECT, "r");
   ipc.emit(SELECT, { id: "r" });
-  ipc.emit(OFF, "extra");
-  assert.deepEqual(heard, [["select", "r"], ["off"]]);
+  ipc.emit(NOTIFY_LINE, "asking", "extra");
+  ipc.emit(NOTIFY_LINE, true);
+  assert.deepEqual(heard, [["select", "r"], ["line", "asking"]]);
   stopSelect();
-  stopOff();
+  stopLine();
   ipc.emit(SELECT, "q");
-  ipc.emit(OFF);
+  ipc.emit(NOTIFY_LINE, "off");
   assert.equal(heard.length, 2);
-  assert.equal(ipc.listeners.get(SELECT).length + ipc.listeners.get(OFF).length, 0);
+  assert.equal(ipc.listeners.get(SELECT).length + ipc.listeners.get(NOTIFY_LINE).length, 0);
 });
 
 // exposures lists each exposeInMainWorld call in a preload source as

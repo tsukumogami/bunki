@@ -219,8 +219,8 @@ test("a page opened with no start code asks the app for one check as it opens, a
       observe: () => {},
       listed: () => {},
       onSelect: () => () => {},
-      notificationsOff: async () => false,
-      onNotificationsOff: () => () => {},
+      notifyLine: async () => "",
+      onNotifyLine: () => () => {},
       recheck: async () => {
         asked++;
       },
