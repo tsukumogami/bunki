@@ -27,18 +27,21 @@ const addr = "127.0.0.1:7471"
 
 // linkedNiwa is a fake niwa that lists one workspace, registered through link,
 // which is settled as niwarun.Workspaces does it. It keeps the folders it
-// started sessions in. later, when it's set, is what happens between niwa's
-// answer and the caller having it.
+// started sessions in. When they're set, earlier is what happens while niwa is
+// being asked, and later what happens between its answer and the caller having it.
 type linkedNiwa struct {
-	folders *spelling.Settler
-	link    string
-	later   func()
-	dirs    []string
+	folders        *spelling.Settler
+	link           string
+	earlier, later func()
+	dirs           []string
 }
 
 func (n *linkedNiwa) Workspaces(context.Context) ([]niwarun.Workspace, error) {
 	reading := n.folders.Read()
 	defer reading.End()
+	if n.earlier != nil {
+		n.earlier()
+	}
 	found := []niwarun.Workspace{{Name: "w", Root: reading.Listed([]string{n.link})[0].Folder}}
 	if n.later != nil {
 		n.later()
@@ -184,6 +187,34 @@ func TestStartWhileAnotherListLearnsTheFolder(t *testing.T) {
 					if got := other.Listed([]string{link})[0].Folder; got != folder {
 						t.Fatalf("the other window's list names the workspace by %s, want the folder %s", got, folder)
 					}
+				}
+				if res := open(t, niwa).start(c.sent); res.Result != "started" || !slices.Equal(niwa.dirs, []string{folder}) {
+					t.Errorf("a start in %s = %+v, in %q, want one started in %s", c.sent, res, niwa.dirs, folder)
+				}
+			})
+		})
+	}
+}
+
+// Another window's list may also be begun after the start's and end before it,
+// while the disk still doesn't answer. If the disk answers then, the start's own
+// list names the folder, and the newer list was given the link.
+func TestStartWhileAnotherListMissesTheFolder(t *testing.T) {
+	folder, link := linkedFolder(t)
+	for _, c := range []struct{ what, sent string }{{"the link", link}, {"the folder", folder}} {
+		t.Run(c.what, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				folders, answers := spelling.New(), make(chan struct{})
+				folders.SlowLooks(answers)
+				niwa := &linkedNiwa{folders: folders, link: link}
+				niwa.earlier = func() {
+					other := folders.Read()
+					defer other.End()
+					if got := other.Listed([]string{link})[0].Folder; got != link {
+						t.Fatalf("the other window's list names the workspace by %s, want the link %s", got, link)
+					}
+					close(answers)
+					synctest.Wait()
 				}
 				if res := open(t, niwa).start(c.sent); res.Result != "started" || !slices.Equal(niwa.dirs, []string{folder}) {
 					t.Errorf("a start in %s = %+v, in %q, want one started in %s", c.sent, res, niwa.dirs, folder)

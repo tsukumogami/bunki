@@ -350,9 +350,9 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The page may have the workspace by the link it's registered through, from
-	// a list read before the disk said where that leads. found may too, when a
-	// reading begun after it has learned the folder. Only what niwa lists is
-	// compared: no file is looked at for the path in the request.
+	// a list read before the disk said where that leads. found may too, when the
+	// disk has answered since. Only what niwa lists is compared: no file is
+	// looked at for the path in the request.
 	listedAs := func(root string) string {
 		if s.folders != nil {
 			if folder, ok := s.folders.Workspace(r.Context(), root); ok {
@@ -361,9 +361,9 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		}
 		return root
 	}
-	// Another reading can end between two calls of listedAs. So the request's
-	// path is settled first: if it's the folder, a link in found settles to it
-	// either way, and if it's still the link, the two are the same as given.
+	// bunki may learn where the link leads between two calls of listedAs. A
+	// start by the link then matches as given, and one by the folder because
+	// the path in the request is settled before the ones in found.
 	asked, dir := listedAs(body.Workspace), ""
 	for _, ws := range found {
 		if folder := listedAs(ws.Root); folder == asked || ws.Root == body.Workspace {
