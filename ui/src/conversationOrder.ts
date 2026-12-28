@@ -212,10 +212,11 @@ export function useReadingPlace(
     // from is where it left them.
     const from = was === null ? 0 : Math.min(was.scrollTop, endOf(el));
     const cut = was !== null && from < was.scrollTop - 1;
-    // However little the person scrolls up, it stands. Where the column's size
-    // changed too, a pixel can be the browser's rounding.
+    // However little the person scrolls up, it stands. Less than a pixel from the
+    // end, or where the column's size changed too, it can be the browser's
+    // rounding: the heights are whole pixels, and scrollTop isn't.
     const sized = was !== null && (now.scrollHeight !== was.scrollHeight || now.bottom - now.top !== was.bottom - was.top);
-    if (now.scrollTop < from - (sized ? 1 : 0.4)) {
+    if (now.scrollTop < from - (sized || endOf(el) - now.scrollTop < 1 ? 1 : 0.4)) {
       following.current = false;
     } else if (endOf(el) === 0 || (!cut && now.scrollTop > from && endOf(el) - now.scrollTop <= AT_END)) {
       following.current = true;

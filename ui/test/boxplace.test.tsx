@@ -671,6 +671,22 @@ test("the browser scrolling a shortened conversation back to its end isn't the p
   });
 });
 
+test("a rounding of half a pixel at the end isn't a scroll up, and half pixels that add up are", async (t) => {
+  for (const [steps, follows] of [
+    [1, true],
+    [4, false],
+  ] as const) {
+    await withPage(t, { items: items(12) }, async (page) => {
+      for (let i = 0; i < steps; i++) {
+        await page.scrollTo(page.column().scrollTop - 0.5);
+      }
+      await page.poll({ items: items(13) });
+      assert.equal(page.fromEnd() === 0, follows, `${steps} steps`);
+    });
+    t.mock.timers.reset();
+  }
+});
+
 test("the conversation's column, a Tab stop, is named by the session's name", async (t) => {
   await withPage(t, { items: items(2) }, async (page) => {
     const column = page.column();
