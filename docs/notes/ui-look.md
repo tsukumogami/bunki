@@ -82,10 +82,15 @@ need's stop mark (`mark-knock`) take the surface the mark sits on.
 
 A row of the list is one line, 30 pixels high whatever its session waits for:
 the shape, the name and the state's word (`StateWord`), so its mark is
-`compact` and `wordless`. The name gives way first when there's no room.
+`compact` and `wordless`. The name gives way first when there's no room. For
+its sake a row with no children has no empty place for a toggle, and from the
+tree's third level down Waiting on you shows as "Waiting", its last two words
+(`word-rest`) hidden from sight alone, and the row's parts stand 4 pixels apart,
+not 8. The installed test measures that such a row shows at least 12 characters
+of a long name, and all of a 20-character one before niwa's ending.
 Everything else about the session is in the row's title (`rowTitle` in
-`ui/src/TaskList.tsx`), which never repeats the state's word, since a screen
-reader reads both. A band entry, whose second line says the state, draws its
+`ui/src/TaskList.tsx`). It leaves the state's word to the row, since a screen
+reader reads both, but for Waiting on you, which it says once. A band entry, whose second line says the state, draws its
 mark `wordless` too; a band heading's keeps its word for screen readers only.
 The list and the top bar are one panel (`--rail`) with no line between them;
 `desktop/src/shared/titlebar.ts` holds the same colours for the window's own

@@ -129,6 +129,7 @@ import { chromium } from "playwright-core";
 import { START_TIMEOUT_MS } from "../src/main/core.ts";
 // So does toolcheck.ts, which has the sentences the app writes on the setup line.
 import { INSTALL_COMMANDS, SIGN_IN_FAILING_SENTENCE, SIGN_IN_FIX, SIGN_IN_UNKNOWN_SENTENCE } from "../src/shared/toolcheck.ts";
+import { answerWithTree, DEEP_NAMES, deepRows, mustShow } from "./deepnames.mjs";
 import { pressUntilClosed } from "./pressclose.mjs";
 import { waitOrReport, watchListReads, windowReport } from "./windowreport.mjs";
 
@@ -2287,8 +2288,8 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   const pressed = await look();
   await win.mouse.move(0, 0);
   await win.mouse.up();
-  assert.notEqual(atRest.fill, rgb("#2F4174"), "New session has the pointer's fill with no pointer on it");
-  assert.deepEqual([under.fill, pressed.fill], [rgb("#2F4174"), rgb("#1E305C")], "New session's fill under the pointer, then pressed");
+  assert.notEqual(atRest.fill, rgb("#DAE0EE"), "New session has the pointer's fill with no pointer on it");
+  assert.deepEqual([under.fill, pressed.fill], [rgb("#DAE0EE"), rgb("#CCD5E7")], "New session's fill under the pointer, then pressed");
   assert.deepEqual([under.box, pressed.box], [atRest.box, atRest.box], "New session moved or resized under the pointer");
   assert.deepEqual(await look(), atRest, "New session doesn't go back once the pointer leaves");
 
@@ -2373,8 +2374,10 @@ test("the Working mark's arc turns, stops but stays drawn under reduced motion, 
           const ring = el.querySelector(".mark-ring");
           const box = stroke.getBoundingClientRect();
           const size = shape.getBoundingClientRect();
+          // A row's mark has no word of its own: the row says it at its end.
+          const said = el.closest("button.task")?.querySelector(".state-word") ?? el;
           return {
-            word: el.textContent,
+            word: said.textContent,
             size: `${size.width}x${size.height}`,
             colour: getComputedStyle(shape).color,
             stroke: getComputedStyle(stroke).stroke,
@@ -2422,10 +2425,6 @@ test("the Working mark's arc turns, stops but stays drawn under reduced motion, 
       assert.equal(mark.ringAnimation, "none", `${where}: the ring has an animation`);
       assert.equal(mark.ringRunning, 0, `${where}: the ring is turning`);
       assert.ok(mark.arcDrawn, `${where}: the arc isn't drawn`);
-    }
-    // In dark the two tokens hold one value, so only light tells them apart.
-    if (colorScheme === "light") {
-      assert.notEqual(moving.rail.colour, moving.header.colour, "the rail's mark and the header's are one colour in light");
     }
 
     await win.emulateMedia({ colorScheme, reducedMotion: "reduce" });
@@ -2485,6 +2484,39 @@ test("the rail opens as a tree, keeps Flat across a reload, and reads any other 
     assert.deepEqual(await shown(), tree(value), `with ${JSON.stringify(value)} stored`);
   }
 
+  await closeAndCheckGone(t, app, exited);
+});
+
+// Sessions often have long names that begin alike, and the ones that wait are
+// often deep in the tree. The page's reads of the list and of who started whom
+// get a made-up tree for an answer; the row drawn is the page's own.
+test("three levels deep, a Waiting on you row shows at least 12 characters of a long name, and its title all of it", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  await win.evaluate(answerWithTree, DEEP_NAMES);
+  await win.locator('.task-list li[aria-level="3"] button.task').first().waitFor({ state: "visible", timeout: 20_000 });
+  if (process.platform !== "darwin") {
+    // A runner's own font can be far wider than any a person reads bunki in,
+    // so there the rows are measured in the font bunki ships.
+    await win.evaluate(async () => {
+      document.documentElement.style.setProperty("--f-ui", '"M PLUS 1 Code"');
+      await document.fonts.load('14px "M PLUS 1 Code"');
+    });
+  }
+  const rows = await win.evaluate(deepRows);
+  assert.deepEqual(rows.map((r) => r.name).sort(), DEEP_NAMES.map((n) => n.name).sort(), "the third level's rows");
+  for (const { name, shown, wordWhole, word, title, height } of rows) {
+    assert.ok(shown >= mustShow(name), `${name}: ${shown} characters show, not ${mustShow(name)}`);
+    assert.ok(wordWhole, `${name}: its state's word is cut`);
+    assert.equal(height, 30, `${name}: the row's height`);
+    assert.equal(title[0], name, `${name}: the title's first line`);
+    if (DEEP_NAMES.find((n) => n.name === name).mark === "waiting") {
+      assert.equal(word, "Waiting on you", `${name}: the word in the row's text`);
+      assert.ok(title.some((line) => line.startsWith("Waiting on you")), `${name}: the title doesn't say Waiting on you`);
+    }
+  }
   await closeAndCheckGone(t, app, exited);
 });
 

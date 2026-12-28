@@ -31,7 +31,7 @@ import { RAIL_VIEW_KEY, storedRailView, type RailView, type RailViewStore } from
 import { MAX_NESTING, toggleLabel, TREE_UNREADABLE } from "../src/SessionTree";
 import { foldedTitle, HELD_UNREADABLE, LOST, TaskList } from "../src/TaskList";
 import type { DispatchRole, LineageLink, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
-import { STALE_TITLE, type SessionWaits } from "../src/waits";
+import { STALE_TITLE, WAITING_ON_YOU, type SessionWaits } from "../src/waits";
 import { answered } from "./answered";
 import { allNeedsRead, railFor } from "./railfor";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -1162,6 +1162,8 @@ test("a row is its mark's shape, its name and its state's word at the end, on on
   // push the word out; the word starts from its own.
   assert.equal(declared(".task-name", "flex"), "1 1 0");
   assert.equal(declared(".state-word", "flex"), "0 1 auto");
+  // A selected row's weight is its name's alone, so its word takes no more room.
+  assert.equal(declared(".state-word", "font-weight"), "400");
   assert.equal(declared(".task .task-workspace", "flex"), "0 1000 auto");
   // No other rule gives a row a height or lets it wrap, one for a session that
   // asks something or one for a selected row included.
@@ -1180,6 +1182,42 @@ test("a row is its mark's shape, its name and its state's word at the end, on on
   // and stops before its lower edge.
   const [from, to] = [Number.parseFloat(top ?? ""), Number.parseFloat(end ?? "")];
   assert.ok(to > from && to <= from + 1.5, `the line down ends at ${to}, its branch runs from ${from}`);
+});
+
+test("a Waiting on you row says the whole word in its text and its title, and a deep one shows its beginning", async () => {
+  const asks = { mark: "waiting" as const, created: null, wait: { kind: "question" as const, card: false } };
+  const tasks = [task("lead", { created: null }), task("middle", { created: null }), task("deep", asks), task("told", asks)];
+  const tree = lineage([WS, links(link("middle", "lead"), link("deep", "middle"), link("told", "middle"))]);
+  const line = `${WAITING_ON_YOU}: Question`;
+  const waits: SessionWaits = new Map([["told", { kind: "other", mark: "waiting", line }]]);
+  await mounted(listOf(doc(tasks), { lineage: tree, waits }), async (root) => {
+    for (const name of ["deep", "told"]) {
+      const word = one(byClass(row(root, name), "state-word"), `${name}'s word`);
+      assert.equal(word.textContent, WAITING_ON_YOU, `${name}: the row's text`);
+      assert.equal(one(byClass(word, "word-rest"), `${name}'s hidden part`).textContent, " on you", name);
+    }
+    // Once: in a line of its own, or in the wait's line when that says it.
+    assert.deepEqual(title(row(root, "deep")).slice(0, 3), ["deep", "tsuku", WAITING_ON_YOU]);
+    assert.deepEqual(title(row(root, "told")).filter((l) => l.startsWith(WAITING_ON_YOU)), [line]);
+    assert.equal(byClass(row(root, "lead"), "word-rest").length, 0, "another state's word has no part to hide");
+    // Only a row with children gives up room to a toggle.
+    for (const r of rows(root)) {
+      const beside = (r.parentNode?.childNodes ?? []).filter((c): c is FakeElement => c instanceof FakeElement && c !== r);
+      assert.equal(beside.length, ["lead", "middle"].some((n) => title(r)[0] === n) ? 1 : 0, `${title(r)[0]}: what stands beside the row`);
+    }
+  });
+  // It's hidden from the third level on, from sight alone.
+  const hiding = RAIL_RULES.filter((r) => r.selectors.some((s) => s.includes(".word-rest")));
+  assert.deepEqual(hiding.map((r) => r.selectors), [[".task-children .task-children .word-rest"]]);
+  assert.ok(!hiding.some((r) => r.declarations.some((d) => d.property === "display" || d.property === "visibility")), "assistive technology hears it");
+});
+
+test("nothing draws a line between the title bar and the list", () => {
+  for (const r of RAIL_RULES.filter((r) => r.selectors.some((s) => s === ".topbar" || s === ".tasks" || s === ".column.tasks"))) {
+    for (const d of r.declarations) {
+      assert.ok(!/^(border(-top|-bottom)?|box-shadow|outline)$/.test(d.property) || d.value === "0" || d.value === "none", `${r.selectors.join(", ")} sets ${d.property}: ${d.value}`);
+    }
+  }
 });
 
 test("a row's title says in full what its line has no room for", async () => {

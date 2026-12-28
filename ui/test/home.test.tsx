@@ -1811,10 +1811,10 @@ test("when a change of view takes the focused control with it, focus goes to the
   });
 });
 
-// A window 480 pixels wide leaves an entry of the home view 152 pixels. The
+// A window 480 pixels wide leaves an entry of the home view 136 pixels. The
 // name asks for more than that and its line wraps, so it gets a line of its
 // own there rather than what its neighbours leave. The grid pattern and the
-// 152 below are what the page has today, not a rule: work on the page's
+// 136 below are what the page has today, not a rule: work on the page's
 // layout is expected to change them here.
 test("in a window 480 pixels wide a session's name keeps a line of its own and is never broken inside a word", async (t) => {
   const WINDOW = 480;
@@ -1832,7 +1832,7 @@ test("in a window 480 pixels wide a session's name keeps a line of its own and i
   assert.ok(rail !== null, "the rail's widest is read from the page's grid");
   // The main area's padding is --s-4 and an entry's --s-1, on both sides.
   const room = WINDOW - Number(rail[1]) * REM - 2 * 16 - 2 * 4;
-  assert.equal(room, 152);
+  assert.equal(room, 136);
   const basis = /^1 1 (\d+)rem$/.exec(value(".home-name", "flex") ?? "");
   assert.ok(basis !== null, `the name asks for a width: ${value(".home-name", "flex")}`);
   assert.ok(Number(basis[1]) * REM >= room, "it's at least the room there is, so nothing shares the name's line");

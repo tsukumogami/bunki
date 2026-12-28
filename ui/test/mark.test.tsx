@@ -75,15 +75,16 @@ function drawn(html: string): Drawn {
 }
 
 // rowDrawn reads a list row: its mark, a shape with no word beside it, and the
-// state's word at the row's end, both in the state's class.
+// state's word at the row's end, both in the state's class. Waiting on you comes
+// in two parts, since a deep row shows its beginning alone.
 function rowDrawn(html: string): Drawn {
   const marks = [...html.matchAll(/<span class="mark compact (mark-[a-z-]+)"><svg ([^>]*)>(.*?)<\/svg><\/span>/g)];
   assert.equal(marks.length, 1, `expected one mark, a shape alone, in: ${html}`);
-  const word = /<span class="state-word (mark-[a-z-]+)">([^<]*)<\/span><\/button>$/.exec(html);
+  const word = /<span class="state-word (mark-[a-z-]+)">([^<]*)(?:<span class="word-rest">([^<]*)<\/span>)?<\/span><\/button>$/.exec(html);
   assert.ok(word !== null, `the state's word doesn't end the row: ${html}`);
   const m = marks[0] as RegExpMatchArray;
   assert.equal(word[1], m[1], "the shape and the word are one state's");
-  return { className: m[1] ?? "", svg: m[2] ?? "", shape: m[3] ?? "", word: (word[2] ?? "").replace("&#x27;", "'") };
+  return { className: m[1] ?? "", svg: m[2] ?? "", shape: m[3] ?? "", word: `${word[2] ?? ""}${word[3] ?? ""}`.replace("&#x27;", "'") };
 }
 
 // rows splits the list's markup into each session's button.

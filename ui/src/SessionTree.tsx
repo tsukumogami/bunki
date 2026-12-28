@@ -91,9 +91,9 @@ function Toggle({ node, open, fold }: { node: TreeNode; open: boolean; fold: Fol
   );
 }
 
-// nodeRow draws a node's row with its toggle beside it, or the toggle's
-// empty place when it has no children, so every row in the tree ends at the
-// same edge. A collapsed node says how many sessions it hides, whether the
+// nodeRow draws a node's row with its toggle beside it when it has children.
+// A row with none runs to the list's edge, where the toggles end, so its name
+// gets the room. A collapsed node says how many sessions it hides, whether the
 // selected session is one of them, and how many of them are Stuck.
 function nodeRow(node: TreeNode, row: RowOf, fold: Fold): ReactNode {
   const parent = node.children.length > 0;
@@ -105,7 +105,7 @@ function nodeRow(node: TreeNode, row: RowOf, fold: Fold): ReactNode {
     <div className="tree-node">
       {row(node.task, undefined, hidden?.length, holds)}
       {stuck > 0 && <StuckCount n={stuck} />}
-      {parent ? <Toggle node={node} open={open} fold={fold} /> : <span className="tree-toggle-place" />}
+      {parent && <Toggle node={node} open={open} fold={fold} />}
     </div>
   );
 }
@@ -152,8 +152,9 @@ export function SessionTree({ groups, row, fold }: { groups: Group[]; row: RowOf
   );
 }
 
-// FlatList draws every session in one run, each row with its workspace's
-// name, with no group, nesting or level.
+// FlatList draws every session in one run, with no group, nesting or level.
+// Each row is given its workspace's name, which it shows when the list holds
+// several.
 export function FlatList({ entries, row }: { entries: Placed[]; row: RowOf }) {
   return (
     <ul className="flat">

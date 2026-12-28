@@ -121,7 +121,7 @@ time,
  */
 .layout {
   display: grid;
-  grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+  grid-template-columns: minmax(12rem, 19rem) minmax(0, 1fr);
   grid-template-rows: 44px auto minmax(0, 1fr);
   height: 100vh;
 }
@@ -225,7 +225,28 @@ time,
   text-overflow: ellipsis;
   color: var(--rail-ink-2);
   font-size: var(--t-word);
+  font-weight: 400;
   line-height: var(--lh-word);
+}
+
+/*
+ * From the third level down a name has little room beside the longest word,
+ * Waiting on you, so its last two words are hidden from sight there. The gold
+ * sign says the same, assistive technology still hears the whole of it, and
+ * the row's title says it in full.
+ */
+.task-children .task-children .word-rest {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Its parts stand closer there too, which gives the name 8px more. */
+.task-children .task-children .task {
+  column-gap: var(--s-1);
 }
 
 /* The two states that need someone stand out by their words too. */
@@ -261,18 +282,17 @@ time,
 }
 
 /*
- * A tree row with its collapse toggle, or the toggle's empty place, after it.
- * A collapsed node that hides Stuck sessions has their count between the
- * two.
+ * A tree row, then its collapse toggle when it has children. One with none
+ * runs to the list's edge, so its name has the toggle's room. A collapsed node
+ * that hides Stuck sessions has their count between the two.
  */
 .tree-node {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 20px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
 }
 
-.tree-node > .tree-toggle,
-.tree-node > .tree-toggle-place {
+.tree-node > .tree-toggle {
   grid-column: 3;
 }
 

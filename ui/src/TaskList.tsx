@@ -2,12 +2,12 @@ import { useState, type ReactNode } from "react";
 import { withdrawHeld, type Fetch } from "./api";
 import { Band } from "./Band";
 import { age, type Placed, type Rail } from "./lineage";
-import { Mark, StateWord } from "./Mark";
+import { Mark, StateWord, markWord } from "./Mark";
 import { WITHDRAW_FAILED } from "./MessageBox";
 import type { RailView, RailViewStore } from "./railView";
 import { FlatList, SessionTree } from "./SessionTree";
 import type { HeldTask, TaskEntry, TaskList as TaskListDoc } from "./types";
-import { STALE_TITLE, type SessionWait, type SessionWaits } from "./waits";
+import { STALE_TITLE, WAITING_ON_YOU, type SessionWait, type SessionWaits } from "./waits";
 
 // HELD_UNREADABLE is shown when bunki found held-message files it couldn't
 // read; it leaves them as they are.
@@ -48,12 +48,17 @@ export function foldedTitle(n: number, holds = false): string {
 // technology reads after its name: everything its one line has no room for,
 // a line each. The name comes first, whole, since the row may cut it short.
 // Then the workspace, what the session waits for, why it can't take messages,
-// who started it and when. It never repeats the state's word, which the row
-// says itself.
-export function rowTitle({ task, workspace, starter }: Placed, wait: SessionWait | undefined, ago: string): string {
+// who started it and when. It leaves the state's word to the row, but for
+// Waiting on you, which a deep row cuts short: onYou says the session is in
+// that state, and the title then says so once, in the wait's own line when
+// that begins with it.
+export function rowTitle({ task, workspace, starter }: Placed, wait: SessionWait | undefined, ago: string, onYou: boolean): string {
   const parts = [task.name];
   if (workspace !== "") {
     parts.push(workspace);
+  }
+  if (onYou && wait?.line?.startsWith(WAITING_ON_YOU) !== true) {
+    parts.push(WAITING_ON_YOU);
   }
   if (wait?.line !== undefined) {
     parts.push(wait.line);
@@ -206,8 +211,8 @@ export function TaskList({
   // shape, the name and the state's word, on one line of one height, whatever
   // the session waits for. The name gives way when there's no room; the word
   // doesn't. The rest is in its title. The flat run gives the workspace's
-  // name when it holds several, since its rows sit under no group, and a collapsed tree node says
-  // how many sessions it hides. One that hides the selected session is marked,
+  // name when it holds several, since its rows sit under no group, and a
+  // collapsed tree node says how many sessions it hides. One that hides the selected session is marked,
   // so the selection doesn't vanish without a trace when its row is folded
   // away.
   const row = (t: TaskEntry, workspace?: string, folded?: number, holds = false) => {
@@ -218,7 +223,7 @@ export function TaskList({
         type="button"
         className={t.id === selected ? "task selected" : holds ? "task holds-selected" : "task"}
         aria-current={t.id === selected ? "true" : undefined}
-        title={rowTitle(placed, wait, age(t.created, at))}
+        title={rowTitle(placed, wait, age(t.created, at), markWord(t, lost, wait?.mark) === WAITING_ON_YOU)}
         onClick={() => onSelect(t.id)}
       >
         <Mark task={t} lost={lost} compact wordless wait={wait?.mark} /> <span className="task-name">{t.name}</span>

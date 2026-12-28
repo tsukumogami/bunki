@@ -159,8 +159,8 @@ run `claude auth login` in a terminal.
 
 A window for your workspace opens on the session. The word at the top of its
 conversation is Working until the answer is in, then Replied, with the
-answer below it. The list shows the same state as a shape. Closing the window
-doesn't stop the session.
+answer below it. The list shows the same word beside the session's name.
+Closing the window doesn't stop the session.
 
 The other choices in **Run as** are shirabe's skills. Some of them finish by
 opening a pull request, and for those bunki shows a notice when GitHub's `gh`

@@ -210,7 +210,7 @@ has been picked once.
 
 Switch the system between light and dark, and bunki follows, with nothing to set in bunki itself.
 
-- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 298d52f5fc82
+- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 2489bca78d50
 - test: `desktop/test/windows.test.mjs` "the window controls take the top bar's colours from the page's tokens" 7d7071216808
 
 ### see-what-a-click-lands-on
@@ -219,7 +219,7 @@ Point at a button, a row or a link and it changes, so it's clear what a click wo
 it and it changes again. Nothing moves or resizes meanwhile, and a button that's off stays as it is.
 
 - test: `ui/test/answers.test.tsx` "every button, row and link on every view changes its fill under the pointer and again while pressed, and nothing else" f43d4ba057f6
-- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 298d52f5fc82
+- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 2489bca78d50
 
 ### get-around-by-keyboard
 
@@ -301,13 +301,15 @@ are below it, how many of those are stuck, and whether the one being read is amo
 
 Tell, for each session, which of eight states it's in, by a shape and a word on its line of the
 list: Working, Waiting on you, Replied, Will resume, Stuck, Not running, Session gone or Can't
-tell. The word shows whole however long the session's name is, and the line keeps its height when
-what the session waits for changes.
+tell. However long the session's name is, the word shows whole, but for Waiting on you, which reads
+Waiting deep in the tree. The line keeps its height when what the session waits for changes.
 
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 - test: `ui/test/mark.test.tsx` "each state shows the same shape and word in the rail's rows and in the conversation's header" 6a30321536d8
-- test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 1030467be381
+- test: `desktop/test/installed.test.mjs` "three levels deep, a Waiting on you row shows at least 12 characters of a long name, and its title all of it" 7db558f3f829
+- test: `ui/test/rail.test.tsx` "a Waiting on you row says the whole word in its text and its title, and a deep one shows its beginning" 600baceb5d95
+- test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 89e48d212162
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 9f68e35c2f8f
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Can't tell and stops sends until a poll answers" 74cea5844c00
 - test: `ui/test/lost.test.tsx` "a task whose instance is gone reads Session gone in the list and the header, never Replied" b4bdd9511332

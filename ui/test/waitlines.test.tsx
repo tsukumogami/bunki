@@ -107,10 +107,11 @@ function text(html: string | undefined): string | undefined {
 }
 
 // line is what a row's title says its session waits for: the one line of it
-// that isn't the name, the workspace, who started it or when.
+// that isn't the name, the workspace, who started it or when, nor the state's
+// word, which a waiting row's title says whole on a line of its own.
 function line(rowHtml: string): string | undefined {
   const said = (text(/ title="([^"]*)"/.exec(rowHtml)?.[1]) ?? "").split("\n");
-  const rest = said.slice(1).filter((l) => l !== "ws" && !l.startsWith("Started "));
+  const rest = said.slice(1).filter((l) => l !== "ws" && l !== "Waiting on you" && !l.startsWith("Started "));
   assert.ok(rest.length <= 1, `more than one line about the wait: ${rest.join(" | ")}`);
   // The row itself has no room for it, so it doesn't draw it.
   assert.ok(rest[0] === undefined || !(text(rowHtml.replace(/ title="[^"]*"/g, "")) ?? "").includes(rest[0]), `the row draws ${rest[0]}`);

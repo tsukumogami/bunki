@@ -32,7 +32,7 @@ bar, the band at the top of the rail, the permission card's top edge.
 **Density.** Between a trading terminal and a chat app, much nearer the
 chat app. Two regions are open by default, the rail and the conversation;
 context opens on the right only when asked. Each session in the tree is one
-line: mark, name, tag, age. The terminal shows up in four places only: a
+line: mark, name, tag, the state's word. The terminal shows up in four places only: a
 `GO` command line, a short live line in the top bar, the mono role tags,
 and machine values (addresses, workflow ids, commands, times) in mono,
 exactly as niwa and koto report them.
@@ -54,7 +54,8 @@ else; the one triangle is a fault.
 
 A red square is kept for refusals and errors, never for a session's mark. The
 screens on the page still draw a hollow diamond where a session's manager owes
-the next message, which is proposed and not built.
+the next message, which is proposed and not built, and an age at the end of
+a list row, where the built row has the state's word.
 
 **Type.** The computer's own typeface for every word a person reads, Shippori
 Mincho B1 for the wordmark alone, and M PLUS 1 Code for machine values. The

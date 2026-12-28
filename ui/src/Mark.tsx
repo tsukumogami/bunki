@@ -12,6 +12,8 @@ import type { Mark as MarkValue, TaskEntry } from "./types";
 // class the stylesheet colours it by.
 interface Row {
   word: string;
+  // short is what a row deep in the tree shows of a long word, its beginning.
+  short?: string;
   className: string;
   shape: ReactNode;
 }
@@ -53,6 +55,7 @@ const marks: Record<MarkValue, Row> = {
   // depends on what the mark sits on.
   waiting: {
     word: "Waiting on you",
+    short: "Waiting",
     className: "mark-asks",
     shape: (
       <>
@@ -183,10 +186,22 @@ export function markWord(task: Marked, lost = false, wait?: WaitMarkValue): stri
 // StateWord is the state's word at the end of a list row, away from its shape,
 // which the row's wordless Mark draws at the start. It carries the state's
 // class, so the stylesheet can make the two states that need someone, Waiting
-// on you and Stuck, stand out from the rest.
+// on you and Stuck, stand out from the rest. The part a deep row hides
+// (word-rest) is in the text all the same.
 export function StateWord({ task, lost = false, wait }: { task: Marked; lost?: boolean; wait?: WaitMarkValue | undefined }) {
-  const { className, word } = rowFor(task, lost, wait);
-  return <span className={`state-word ${className}`}>{word}</span>;
+  const { className, word, short } = rowFor(task, lost, wait);
+  return (
+    <span className={`state-word ${className}`}>
+      {short === undefined ? (
+        word
+      ) : (
+        <>
+          {short}
+          <span className="word-rest">{word.slice(short.length)}</span>
+        </>
+      )}
+    </span>
+  );
 }
 
 // Mark draws a session's state: its shape, then its word. The shape is

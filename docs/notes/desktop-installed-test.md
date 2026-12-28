@@ -35,8 +35,12 @@ populated band's heading, count and entries and the permission card's edge, chec
 with a session at its turn (under Turn ended, uncounted, the band saying
 nothing waits) and again with a permission request open, on the
 home view, where the card shows in place, and in the conversation; rail
-rows drawn mark first with their first line one line tall at 1440 pixels,
-light and dark, a stopped session's wait line wholly under it; the home
+rows one line of 30 pixels at 1440 pixels, light and dark, a stopped
+session's included, the mark first and the state's word last and whole; a
+Waiting on you row at the tree's third level showing at least 12 characters
+of a long name, and the whole of one before an ending of a dash and eight
+characters, over made-up answers to the page's reads (`deepnames.mjs`; off
+macOS in the font bunki ships, since a runner's own can be far wider); the home
 view on opening, with the main
 area's right edge at the window's, Tab reaching the wordmark, the rail's
 controls and rows and the home view's with a 2 pixel outline of `--rail-ink`

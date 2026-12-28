@@ -23,8 +23,8 @@ record reads `working` instead while the session's job state,
 whether a session is busy, at most 256 KiB, its `sessionId` matching), reads
 `tempo` `active` or lists work in flight other than an armed self-wake
 (`session_cron`), counted as niwa's `jobActivityFromState` counts it, and
-nothing in it waits on a person (`state` or `tempo` `blocked`, a `block` or `needs`): Your
-turn means the session finished what it was doing. This follows niwa's busy
+nothing in it waits on a person (`state` or `tempo` `blocked`, a `block` or `needs`):
+Replied means the session finished what it was doing. This follows niwa's busy
 rule, and is a guard: Claude Code's process record already reads `busy` while a
 background subagent runs and `shell` while a background shell or Monitor runs.
 The job state's `state:

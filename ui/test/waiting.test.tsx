@@ -52,7 +52,7 @@ test("a Waiting task shows Waiting on you with the gold diamond no other mark ca
   const b = buttons(renderToStaticMarkup(<TaskList list={mixed} rail={answeredRail(mixed)} selected={null} failed={false} onSelect={noop} />));
   for (const name of ["asks", "questions"]) {
     const html = b.get(name) ?? "";
-    assert.match(html, /Waiting on you<\/span>/, html);
+    assert.match(html, /Waiting<span class="word-rest"> on you<\/span><\/span>/, html);
     assert.ok(html.includes("mark-asks"), html);
     assert.ok(html.includes("mark-gold"), html);
     assert.ok(html.includes('aria-hidden="true"'), html);
