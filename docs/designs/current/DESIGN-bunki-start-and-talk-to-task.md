@@ -253,7 +253,8 @@ otherwise once 10 seconds have passed. Before each attempt it writes the
 file's state as `sending`. A `busy` refusal sets it back to `waiting`, and so
 does a `concurrency` one, until niwa has gone on refusing for too long: as
 `busy` once the turn reads as ended (`held.BusyTurnEnded`), or with
-`concurrency` (`held.LockedLimit`). A delivered answer sets it to
+`concurrency` (`held.LockedLimit`). Either time starts again after a spell
+without attempts longer than `held.RefusalGap`. A delivered answer sets it to
 `delivered` with niwa's declined calls, so the page shows the delivery and
 any declined permission request or question even if it was closed at the
 time; the page clears that notice once it has shown it. Any other refusal
