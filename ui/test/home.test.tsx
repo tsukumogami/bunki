@@ -1903,7 +1903,7 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
 
   // Two columns: the third takes no space.
   const columns = value(".layout", "grid-template-columns") ?? "";
-  assert.match(columns, /^minmax\([^()]+\) minmax\(0, 1fr\)$/, "the rail, then the main area taking the rest");
+  assert.match(columns, /^\d+rem minmax\(0, 1fr\)$/, "the rail, then the main area taking the rest");
   assert.equal(value(".context", "display"), "none");
   // The form's place is hidden by the attribute alone; a display rule on it
   // would show the form beside a conversation.
