@@ -372,10 +372,10 @@ A permission card or a question never takes a click or a key press meant for
 what was there before (`CardPlace` in `ui/src/cardPlace.tsx`, around a
 permission card in the conversation and the home view alike, and around each
 question card, whose choices, answer field and buttons its `controls` name).
-When the card appears, or anything moves it, so that Allow once or Deny, or one
-of a question's controls, would sit under the resting pointer, it leaves room
-above the card before the page is drawn, which stays, but for a question's,
-which goes once it's answered and gone. For 700 milliseconds
+When the card appears, or anything but a scroll moves it, so that Allow once or
+Deny, or one of a question's controls, would sit under the resting pointer, it
+leaves room above the card before the page is drawn, which stays, but for a
+question's, which goes once it's answered and gone. For 700 milliseconds
 (`SETTLE_MS`) after that, and after a scroll that isn't the wheel's moves the
 card, it drops every click on the card, one a key makes included, judged by the
 time the press was made. A mouse press or a tap it drops doesn't move the focus

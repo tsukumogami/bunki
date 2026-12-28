@@ -209,8 +209,9 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     let arrowed = -Infinity;
     // pressing is what a press on the card was made with, a key's name or
     // "pointer", until that's let go; another key let go of doesn't end it. from
-    // is what had the focus before a pointer's press, which moves it; a key's
-    // doesn't, and null says so. pointerId is the pointer that pressed last.
+    // is what had the focus before a pointer's press, which moves it. It's null
+    // when the focus isn't the press's doing: a key's press doesn't move it, and
+    // Tab moves it itself. pointerId is the pointer that pressed last.
     let pressing: string | null = null;
     let from: HTMLElement | null = null;
     let pointerId = -1;
