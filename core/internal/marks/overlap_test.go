@@ -100,7 +100,7 @@ func TestOverlapIdleTable(t *testing.T) {
 }
 
 // A session that worked between two looks, and is idle again, has been idle since
-// the later time in its record. An older record read late leaves that as it is,
+// the later time in its record. An older time read after that leaves it as it is,
 // and so does a clock that catches up with a time that was ahead of it.
 func TestIdleAgainBetweenTwoLooks(t *testing.T) {
 	const s = time.Second
@@ -124,6 +124,29 @@ func TestIdleAgainBetweenTwoLooks(t *testing.T) {
 		o.record(t, "idle", T.Add(-s))
 		if got := o.settles(T.Add(s)); got != IdleSettle {
 			t.Errorf("settles %v after the second idle began, want %v", got, IdleSettle)
+		}
+	})
+	t.Run("an earlier time after none", func(t *testing.T) {
+		o := newOverlap(t, T)
+		o.record(t, "idle", time.Time{})
+		o.read()
+		o.record(t, "idle", T.Add(-10*s))
+		if got := o.settles(T); got != IdleSettle {
+			t.Errorf("settles %v after it was first seen idle, want %v", got, IdleSettle)
+		}
+	})
+	t.Run("a later time only a late look read", func(t *testing.T) {
+		m := lookless(t, "", nil)
+		p := process{session: "s1", file: "101.json"}
+		m.idleSince[p] = idleEntry{since: T, told: T.UnixMilli()}
+		later := T.Add(10 * s)
+		r := reading{bySession: map[string][]live{"s1": {{file: p.file, known: true, status: statusIdle, since: later.UnixMilli()}}}}
+		_, since := m.status(task("s1", "yes"), r, later.Add(s), true)
+		if since == nil || !since.Equal(later) {
+			t.Errorf("the late look counts from %v, want %v", since, later)
+		}
+		if got := m.idleSince[p].since; !got.Equal(T) {
+			t.Errorf("the late look moved the table to %v", got)
 		}
 	})
 	t.Run("a time ahead of the clock", func(t *testing.T) {
