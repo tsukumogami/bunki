@@ -128,14 +128,14 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 // card's unless another card says which are its own. The rest below calls them
 // the buttons.
 //
-// When the card appears, or anything moves it, and a button would then sit
-// under the resting pointer or beside it, it leaves room above the card so the
-// buttons start below the pointer, before the page is drawn. So a click made
-// without moving the pointer, however late, lands on no button. No room is left
-// when the card moves only a little and the pointer is on the same button
-// before and after, or was on a button and is now beside that one alone. The
-// room stays once the pointer has gone, since closing it would move the buttons
-// again.
+// When the card appears, or anything but a scroll moves it, and a button would
+// then sit under the resting pointer or beside it, it leaves room above the
+// card so the buttons start below the pointer, before the page is drawn. So a
+// click made without moving the pointer, however late, lands on no button. No
+// room is left when the card moves only a little and the pointer is on the same
+// button before and after, or was on a button and is now beside that one alone.
+// The room stays once the pointer has gone, since closing it would move the
+// buttons again.
 //
 // For SETTLE_MS after that, or after a scroll that isn't the wheel's moves it,
 // the card also takes no press: one already on its

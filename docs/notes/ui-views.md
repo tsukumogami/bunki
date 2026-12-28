@@ -387,8 +387,8 @@ press that's under way as the card moves is dropped too: the focus it brought to
 the button goes back to the text field it came from, or to nothing when it came
 from anywhere else. A key's press leaves the focus alone. A press ends when it's
 let go of, or, should the page not hear of that, when the same pointer moves
-with no button down. Once Tab is pressed the focus isn't the press's doing, so
-the card leaves it where Tab brings it.
+with no button down. Once Tab is pressed, without Ctrl, Alt or Meta, the focus
+isn't the press's doing, so the card leaves it where Tab brings it.
 For half a second (`WHEEL_MS`) after a key press anywhere on the page no scroll
 counts as the wheel's, so one that Tab or PageDown makes right after a turn of
 the wheel starts the 700 milliseconds again, even while a trackpad still sends
