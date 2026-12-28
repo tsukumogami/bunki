@@ -258,6 +258,27 @@ func TestContentsOwedAsTheLastWindowLeaves(t *testing.T) {
 	}
 }
 
+// A content that's read after the last feed has ended is put in the entry with no feed
+// there, and is in the first commit of the next one. No second needs answer comes.
+func TestTheNextFeedHasAContentReadWithoutOne(t *testing.T) {
+	koto := &contentKoto{answers: []any{saysSomething}, hold: make(chan struct{})}
+	w := newSaidByLoop(t, koto, never, func(w *saidByLoop) { w.needs.once = true })
+	f := newFeeding(t, w.srv, nil)
+	w.saysOf(pagedata.ContentReading)
+	w.srv.watch.EndFeed("f")
+	close(koto.hold)
+	w.saysOf(pagedata.ContentRead)
+
+	var e store.Needs
+	first := f.feed(`[{"workspace":"/ws"}]`).commit("the first commit")
+	if err := json.Unmarshal(first.Put[string(store.NeedsKey("d1"))], &e); err != nil || !first.Whole {
+		t.Fatalf("the next feed begins with %+v: %v", first, err)
+	}
+	if len(e.Needs) != 1 || e.Needs[0].Content.Status != pagedata.ContentRead || e.Needs[0].Content.Needed == nil || e.Needs[0].Content.Needed.Text != "Merge it" {
+		t.Errorf("the next feed begins with the needs %+v, want the content read in between", e)
+	}
+}
+
 // The end of bunki-core waits until the loop has been told of a content just read,
 // so nothing is put after it, and what tells the loop holds no lock the loop wants.
 func TestStopWaitsForTheLoopToBeToldOfAContent(t *testing.T) {
