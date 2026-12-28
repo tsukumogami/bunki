@@ -307,8 +307,8 @@ jobs:
 
       - name: Package the zips and images
         run: |
-          npm run package:mac:arm64 -- -c.extraMetadata.version="$BUNKI_VERSION"
-          npm run package:mac:x64 -- -c.extraMetadata.version="$BUNKI_VERSION"
+          scripts/package-mac.sh arm64 -c.extraMetadata.version="$BUNKI_VERSION"
+          scripts/package-mac.sh x64 -c.extraMetadata.version="$BUNKI_VERSION"
 
       - name: Check the zips and images
         run: |
