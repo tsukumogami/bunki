@@ -14,7 +14,11 @@ only to its first user or assistant line); any read it can't trust gives
 transcript's last turn-bearing line ends the turn or the process has been idle
 3 seconds, counted from the record's `statusUpdatedAt` (or from when
 bunki-core first saw it idle, when that time is missing or later than now), so
-the first list read after a cold start marks it as later reads do. When a
+the first list read after a cold start marks it as later reads do. A later time in
+the record starts the 3 seconds again, since the session worked in between though
+no look saw it, and an earlier one never moves them back (`idleEntry`). How soon
+the harness writes the turn-end line after the idle record, and how many turns
+get one, isn't established. When a
 line too long to read (over 16 MiB) comes after that last turn-bearing line,
 `transcript.LastTurnLine` gives an error, not the earlier line, so the mark
 waits for the 3 seconds. An `idle`
