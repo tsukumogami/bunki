@@ -38,7 +38,13 @@ var documented = []struct{ word, sentence string }{
 	{"stray-session", "Another session is using this session's niwa instance, so your message wasn't sent."},
 	{"session-gone", "This session was removed from Claude Code, so it can't be resumed or messaged."},
 	// bunki's own, for a session it runs itself.
-	{"own-session", "bunki can't send messages to this session yet. Nothing was sent."},
+	{"own-session", "bunki can't reach this session. Nothing was sent."},
+	{"own-unplaced", "bunki couldn't open the sessions it runs itself, and this may be one of them. Nothing was sent."},
+	{"own-command", "A message can't start with /compact or /clear. Nothing was sent."},
+	{"own-stopped", "This session isn't running, so it can't take messages. Nothing was sent."},
+	{"own-finished", "This session has ended, so it can't take messages. Nothing was sent."},
+	{"own-removed", "This session was removed, so it can't take messages. Nothing was sent."},
+	{"own-not-got", "This session stopped before it got your message. Nothing was sent."},
 	// bunki's own, for a held message niwa kept refusing as busy at the turn's end.
 	{"busy-at-turn-end", "niwa still reads this session as working though its turn has ended, so bunki stopped holding this message."},
 }

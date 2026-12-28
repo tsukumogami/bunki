@@ -74,11 +74,11 @@ func TestDeclineAndSend(t *testing.T) {
 			}
 			time.Sleep(50 * time.Millisecond) // for a message that wouldn't wait
 			wantMessages(t, p, first)
-			p.events <- Event{Kind: TurnEnded}
+			p.events <- Event{Kind: TurnEnded, Turn: 1}
 		}()
 		return nil
 	}
-	if err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil {
+	if _, err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-other; err != nil {
@@ -107,7 +107,7 @@ func TestDeclineAndSend(t *testing.T) {
 // declined too, and the text waits for it. That holds for a turn that ended by
 // itself before the interrupt too, whether the manager has read its end or not.
 func TestDeclineAndSendWithARequestOnItsWay(t *testing.T) {
-	over := Event{Kind: TurnEnded, Raised: 2}
+	over := Event{Kind: TurnEnded, Turn: 1, Raised: 2}
 	for _, c := range []struct {
 		name      string
 		interrupt func(*manager, *fakeProcess) error
@@ -139,7 +139,7 @@ func TestDeclineAndSendWithARequestOnItsWay(t *testing.T) {
 				}()
 				return err
 			}
-			if err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil {
+			if _, err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil {
 				t.Fatal(err)
 			}
 			if got := (<-late).get(t); got.Message != told {
@@ -161,7 +161,7 @@ func TestDeclineAndSendWithNothingOpen(t *testing.T) {
 	s := w.start()
 	p := w.procs.latest()
 	w.nextIsOpen(s)
-	if err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil {
+	if _, err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil {
 		t.Fatal(err)
 	}
 	wantMessages(t, p, first, text)
@@ -172,7 +172,8 @@ func TestDeclineAndSendWithNothingOpen(t *testing.T) {
 	w.wantEnded(s, "allowed", "allowed")
 
 	w.request(s, ls)
-	wantRefusal(t, m.DeclineAndSend(t.Context(), s.ID, ""), ReasonNoMessage)
+	_, err := m.DeclineAndSend(t.Context(), s.ID, "")
+	wantRefusal(t, err, ReasonNoMessage)
 	w.wantEnded(s, "allowed", "allowed") // an empty text ends nothing
 }
 
@@ -191,7 +192,7 @@ func TestDeclineAndSendWhenTheTurnGoesOn(t *testing.T) {
 			p := w.procs.latest()
 			p.interrupt = func() error { return answer }
 			w.request(s, ls)
-			if err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil {
+			if _, err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil {
 				t.Fatal(err)
 			}
 			wantMessages(t, p, first, text)
@@ -209,7 +210,7 @@ func TestDeclineAndSendAfterAnEarlierTurn(t *testing.T) {
 	m.turnWait = time.Hour
 	s := w.start()
 	old := w.procs.latest()
-	old.events <- Event{Kind: TurnEnded, Raised: 9}
+	old.events <- Event{Kind: TurnEnded, Turn: 1, Raised: 9}
 	eventually(t, "the turn's end", func() bool { return !only(t, m).Working })
 	if err := errors.Join(m.Stop(t.Context(), s.ID), m.Resume(t.Context(), s.ID)); err != nil {
 		t.Fatal(err)
@@ -217,19 +218,44 @@ func TestDeclineAndSendAfterAnEarlierTurn(t *testing.T) {
 	p := w.procs.latest()
 	p.interrupt = func() error { return errors.New("not now") }
 	w.request(s, ls)
-	if err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil {
+	if _, err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil {
 		t.Fatal(err)
 	}
 
-	p.events <- Event{Kind: TurnEnded, Raised: 1}
+	p.events <- Event{Kind: TurnEnded, Turn: 1, Raised: 1}
 	eventually(t, "the turn's end", func() bool { return !only(t, m).Working })
-	p.interrupt = func() error { return child.ErrNoTurn }
-	w.request(s, ls) // from work it left running after its turn
-	if err := m.DeclineAndSend(t.Context(), s.ID, "another"); err != nil {
+	p.interrupt = func() error { return child.ErrNoTurn } // waits for an end that never comes
+	w.request(s, ls)                                      // from work it left running after its turn
+	if _, err := m.DeclineAndSend(t.Context(), s.ID, "another"); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(p.stopped, []int{1}) {
+		t.Errorf("the interrupts named the turns %v, want only the first act's, 1", p.stopped)
 	}
 	wantMessages(t, p, text, "another")
 	w.wantEnded(s, "declined", "declined")
+}
+
+// Declining a request of a turn that Claude Code started by itself, which has no
+// number, stops nothing.
+func TestDeclineAndSendWithARequestOfNoTurn(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	s := w.start()
+	p := w.procs.latest()
+	p.setRunning(0)
+	p.events <- Event{Kind: TurnEnded, Turn: 1}
+	w.says(string(s.DispatchID), "/work", true)
+	a := p.raise(child.Request{ID: "theirs", Tool: "Bash", Input: json.RawMessage(ls)}, nil)
+	eventually(t, "the card", func() bool { return w.requests.Card(string(s.DispatchID)) != nil })
+	sent, err := m.DeclineAndSend(t.Context(), s.ID, text)
+	if err != nil || sent != (Sent{Declined: true}) || len(p.stopped) != 0 {
+		t.Errorf("sent %+v, %v, stopping the turns %v; want a decline and no stop", sent, err, p.stopped)
+	}
+	if got := a.get(t); got.Allow || got.ByPerson {
+		t.Errorf("the session was told %+v", got)
+	}
+	wantMessages(t, p, first, text)
 }
 
 // A process that ends, or is stopped, between the declines and the text: the
@@ -251,7 +277,7 @@ func TestDeclineAndSendWhenTheProcessEnds(t *testing.T) {
 			w.procs.sendErr = child.ErrEnded // from here on
 			p.interrupt = func() error { return c.end(m, p, s.ID) }
 			w.request(s, ls)
-			err := m.DeclineAndSend(t.Context(), s.ID, text)
+			_, err := m.DeclineAndSend(t.Context(), s.ID, text)
 			if !errors.Is(err, ErrDeclinedNotSent) || !errors.Is(err, child.ErrEnded) {
 				t.Errorf("err = %v", err)
 			}
@@ -276,7 +302,7 @@ func TestDeclineAndSendDuringAStop(t *testing.T) {
 	in.mu.Lock()
 	in.ending = reason{WhyAppQuit, permreq.WhyStopped}
 	in.mu.Unlock()
-	if err := m.DeclineAndSend(t.Context(), s.ID, text); err == nil || errors.Is(err, ErrDeclinedNotSent) {
+	if _, err := m.DeclineAndSend(t.Context(), s.ID, text); err == nil || errors.Is(err, ErrDeclinedNotSent) {
 		t.Errorf("err = %v", err)
 	}
 	if err := m.Stop(t.Context(), s.ID); err != nil {
@@ -304,7 +330,7 @@ func (c scriptedChild) Events() <-chan Event {
 		defer close(out)
 		for e := range c.Child.Events() {
 			if kind, ok := map[child.Kind]EventKind{child.TurnStarted: TurnStarted, child.TurnEnded: TurnEnded, child.Exited: Exited}[e.Kind]; ok {
-				out <- Event{Kind: kind, Why: e.Status, Raised: e.Raised}
+				out <- Event{Kind: kind, Turn: e.Turn, Why: e.Status, Raised: e.Raised}
 			}
 		}
 	}()
@@ -372,7 +398,7 @@ func TestDeclineAndSendToTheScriptedChild(t *testing.T) {
 	task := string(s.DispatchID)
 	requests.Viewed(permreq.View{Workspace: "/work", Task: task, Window: "w", Word: 1, Open: true})
 	eventually(t, "the first request", func() bool { return requests.Card(task) != nil })
-	if err := m.DeclineAndSend(t.Context(), s.ID, "permission"); err != nil {
+	if _, err := m.DeclineAndSend(t.Context(), s.ID, "permission"); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the text's request", func() bool { return requests.Card(task) != nil })
@@ -388,6 +414,11 @@ func TestDeclineAndSendToTheScriptedChild(t *testing.T) {
 	if got := requests.ApplyAnswer(t.Context(), task, requests.Card(task).ID, true, ""); got != "" {
 		t.Errorf("the click gave %q", got)
 	}
+	// The session can look idle before the manager has seen the second turn start.
+	eventually(t, "the process reading the click", func() bool {
+		data, err := os.ReadFile(procs.log)
+		return err == nil && bytes.Contains(data, []byte(`"allow"`))
+	})
 	eventually(t, "the turn's end", func() bool { return !only(t, m).Working })
 
 	data, err := os.ReadFile(procs.log)
@@ -415,5 +446,191 @@ func TestDeclineAndSendToTheScriptedChild(t *testing.T) {
 	}
 	if want := []string{"again", "deny " + told, "interrupt", "permission", "allow"}; !slices.Equal(read, want) {
 		t.Errorf("the process read %q, want %q", read, want)
+	}
+}
+
+// An interrupt with nothing open stops the turn in flight, by its number, and
+// declines what that turn still asks. With no turn in flight it's a message.
+func TestInterruptAndSend(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	s := w.start()
+	p := w.procs.latest()
+	p.turn = 3
+	p.setRunning(3) // whose start the manager hasn't read
+	late := make(chan asked, 1)
+	p.interrupt = func() error {
+		late <- p.ask(ls, nil)
+		p.setRunning(0)
+		p.events <- Event{Kind: TurnEnded, Turn: 3, Raised: 1}
+		return nil
+	}
+	sent, err := m.InterruptAndSend(t.Context(), s.ID, text)
+	if err != nil || sent != (Sent{Declined: true}) { // the late request
+		t.Fatalf("sent = %+v, err = %v", sent, err)
+	}
+	if got := (<-late).get(t); got.Message != told {
+		t.Errorf("the turn's request was told %+v", got)
+	}
+	if !slices.Equal(p.stopped, []int{3}) {
+		t.Errorf("the interrupts named the turns %v, want 3", p.stopped)
+	}
+	w.nextIsOpen(s)
+
+	if sent, err := m.InterruptAndSend(t.Context(), s.ID, "another"); err != nil || sent != (Sent{}) {
+		t.Errorf("with no turn in flight: sent = %+v, err = %v", sent, err)
+	}
+	wantMessages(t, p, first, text, "another")
+	if len(p.stopped) != 1 {
+		t.Errorf("the interrupts named the turns %v, want one", p.stopped)
+	}
+}
+
+// The answer says when the text waits behind a turn that hasn't ended.
+func TestSentBehindATurn(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	m.turnWait = time.Millisecond
+	s := w.start()
+	w.request(s, ls)
+	if sent, err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil || sent != (Sent{Declined: true, Behind: true}) {
+		t.Errorf("sent = %+v, err = %v", sent, err)
+	}
+}
+
+// A message that was already waiting has its turn left alone when the turn of
+// the declined request ended by itself: its request stays open, and nothing
+// interrupts it.
+func TestDeclineAndSendLeavesAWaitingMessagesTurn(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	m.turnWait = time.Hour
+	s := w.start()
+	p := w.procs.latest()
+	a, _ := w.request(s, ls)
+	theirs := make(chan asked, 1)
+	p.interrupt = func() error { // of turn 1, which has just ended
+		p.turn = 2
+		theirs <- p.ask(ls, nil)
+		time.Sleep(20 * time.Millisecond) // for a request that would be declined
+		p.setRunning(2)
+		p.events <- Event{Kind: TurnEnded, Turn: 1, Raised: 1}
+		p.events <- Event{Kind: TurnStarted, Turn: 2}
+		return child.ErrNoTurn
+	}
+	sent, err := m.DeclineAndSend(t.Context(), s.ID, text)
+	if err != nil || sent != (Sent{Declined: true, Behind: true}) {
+		t.Fatalf("sent = %+v, err = %v", sent, err)
+	}
+	if got := a.get(t); got.Message != told {
+		t.Errorf("the open request was told %+v", got)
+	}
+	if !slices.Equal(p.stopped, []int{1}) {
+		t.Errorf("the interrupts named the turns %v, want 1", p.stopped)
+	}
+	eventually(t, "the waiting message's request", func() bool { return w.requests.Card(string(s.DispatchID)) != nil })
+	if got := w.requests.ApplyAnswer(t.Context(), string(s.DispatchID), w.requests.Card(string(s.DispatchID)).ID, true, ""); got != "" {
+		t.Errorf("the click gave %q", got)
+	}
+	if got := (<-theirs).get(t); !got.Allow {
+		t.Errorf("the waiting message's request was told %+v", got)
+	}
+}
+
+// The end of an earlier turn, read only now, isn't taken for the end of the one
+// being stopped: a request of that one still on its way is declined too.
+func TestDeclineAndSendAfterAnUnreadEnd(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	m.turnWait = time.Hour
+	s := w.start()
+	p := w.procs.latest()
+	p.turn = 2
+	w.request(s, ls)
+	late := make(chan asked, 1)
+	p.interrupt = func() error {
+		p.events <- Event{Kind: TurnEnded, Turn: 1}
+		go func() {
+			time.Sleep(50 * time.Millisecond) // for a text that wouldn't wait
+			wantMessages(t, p, first)
+			late <- p.ask(ls, nil)
+			p.setRunning(0)
+			p.events <- Event{Kind: TurnEnded, Turn: 2, Raised: 2}
+		}()
+		return nil
+	}
+	if sent, err := m.DeclineAndSend(t.Context(), s.ID, text); err != nil || sent.Behind {
+		t.Fatalf("sent = %+v, err = %v", sent, err)
+	}
+	if got := (<-late).get(t); got.Message != told {
+		t.Errorf("the late request was told %+v", got)
+	}
+}
+
+// The texts a process ends without getting are handed on, once, before the
+// session reads as stopped and before the act that ended it returns.
+func TestUnsentTexts(t *testing.T) {
+	for name, end := range map[string]func(*manager, *fakeProcess) error{
+		"it exits": func(m *manager, p *fakeProcess) error {
+			p.exit("exit status 1")
+			return m.Quit(context.Background())
+		},
+		"a stop ends it": func(m *manager, _ *fakeProcess) error {
+			return m.Stop(context.Background(), m.List()[0].ID)
+		},
+		"a quit ends it": func(m *manager, _ *fakeProcess) error { return m.Quit(context.Background()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			m := w.open()
+			var got []string // only the act's wait orders it before the read below
+			var s Session
+			var log strings.Builder
+			m.Log = &log
+			m.Unsent = func(u Unsent) error {
+				time.Sleep(20 * time.Millisecond)
+				if _, err := m.sessions[s.ID].running(); err != nil {
+					t.Errorf("the session reads as stopped first: %v", err)
+				}
+				if u.ID != s.ID || u.Workspace != s.Workspace {
+					t.Errorf("handed on for session %q in %q, want %q in %q", u.ID, u.Workspace, s.ID, s.Workspace)
+				}
+				got = append(append(got, string(u.DispatchID), u.Unsure), u.Texts...)
+				return errors.New("the disk is full")
+			}
+			s = w.start()
+			if one, ok := m.ByDispatch(s.DispatchID); !ok || one.ID != s.ID || one.Workspace == "" {
+				t.Errorf("the session by niwa's id is %+v, %v", one, ok)
+			}
+			if one, ok := m.ByDispatch("none"); ok {
+				t.Errorf("an id of no session gives %+v", one)
+			}
+			p := w.procs.latest()
+			p.unsure, p.unsent = "perhaps", []string{"one", "two"}
+			if err := end(m, p); err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{string(s.DispatchID), "perhaps", "one", "two"}; !slices.Equal(got, want) {
+				t.Errorf("handed on %q, want %q", got, want)
+			}
+			if said := log.String(); !strings.Contains(said, string(s.ID)) || !strings.Contains(said, "the disk is full") || strings.Contains(said, "perhaps") {
+				t.Errorf("bunki-core's log says %q", said)
+			}
+		})
+	}
+}
+
+// Interrupt names the turn in flight, which the manager may not have read of.
+func TestInterruptNamesTheTurn(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	s := w.start()
+	p := w.procs.latest()
+	p.setRunning(4)
+	if err := m.Interrupt(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.stopped, []int{4}) {
+		t.Errorf("the interrupts named the turns %v, want 4", p.stopped)
 	}
 }

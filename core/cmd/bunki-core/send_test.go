@@ -41,6 +41,13 @@ func start(t *testing.T, l fixture.Layout, path string) started {
 // its command line.
 func startIn(t *testing.T, l fixture.Layout, path, data string, options ...string) (s started, stop func()) {
 	t.Helper()
+	return startOwn(t, l, path, data, run, options...)
+}
+
+// startOwn is startIn with run as given, so a test can pass runWith a library.
+func startOwn(t *testing.T, l fixture.Layout, path, data string,
+	run func(context.Context, []string, io.Reader, io.Writer, io.Writer) int, options ...string) (s started, stop func()) {
+	t.Helper()
 	t.Setenv("PATH", path)
 	t.Setenv("HOME", l.Home)
 	t.Setenv("CLAUDE_CONFIG_DIR", l.ClaudeHome)

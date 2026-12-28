@@ -88,6 +88,59 @@ func TestAWordBeforeTheProcessStarts(t *testing.T) {
 	}
 }
 
+// A lookup by niwa's id takes no lock of a session's, and needs none while a resume
+// learns that session's id. It's found by it from then on.
+func TestALookupDuringAResume(t *testing.T) {
+	w := newWorld(t)
+	w.unlisted()
+	w.killAt(stepRegistered)
+	m := w.open()
+	s := only(t, m)
+	if s.DispatchID != "" {
+		t.Fatalf("the id is known already: %+v", s)
+	}
+	// Nothing but time orders the two, so the race detector sees a lookup that
+	// reads what the resume writes.
+	go m.ByDispatch("another")
+	time.Sleep(50 * time.Millisecond)
+	if err := m.Resume(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := m.ByDispatch(only(t, m).DispatchID); !ok || got.ID != s.ID {
+		t.Errorf("found %+v, %v by its new id", got, ok)
+	}
+}
+
+// A session whose log is lost has the folder its instance is in for a workspace,
+// also where its messages are kept.
+func TestTheWorkspaceOfALostLog(t *testing.T) {
+	w := newWorld(t)
+	w.open()
+	s := w.start()
+	w.kill()
+	if err := os.Remove(filepath.Join(w.path, logPath(s.ID))); err != nil {
+		t.Fatal(err)
+	}
+	m := w.open()
+	var handed string
+	m.Unsent = func(u Unsent) error { handed = u.Workspace; return nil }
+	want := filepath.Dir(s.Instance)
+	if got, ok := m.ByDispatch(s.DispatchID); !ok || got.Workspace != want {
+		t.Errorf("the session is %+v, %v, want workspace %q", got, ok, want)
+	}
+	if err := m.Resume(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	p := w.procs.latest()
+	p.unsent = []string{"one"}
+	if err := m.Stop(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if handed != want {
+		t.Errorf("its texts are kept under %q, want %q", handed, want)
+	}
+}
+
 // The workspace the log names counts before the folder the instance is in.
 func TestTheHolderGetsTheLogsWorkspace(t *testing.T) {
 	w := newWorld(t)

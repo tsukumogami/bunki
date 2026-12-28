@@ -70,6 +70,11 @@ type TaskList struct {
 	// the plugin and each task's permission requests stay in its own
 	// terminal.
 	RequestsInTerminal bool `json:"requests_in_terminal"`
+
+	// OwnUnread is set when bunki couldn't open the sessions it runs itself. It
+	// can't tell which ones those are, so until its next start it sends no
+	// message and removes no session. Its log says why.
+	OwnUnread bool `json:"own_unread,omitempty"`
 }
 
 // HeldTask is a held message with the task it's for: its id, and the name
@@ -98,6 +103,10 @@ type Held struct {
 	Declined       []Declined `json:"declined"`
 	Created        string     `json:"created"`
 	LastAttempt    string     `json:"last_attempt,omitempty"`
+
+	// Unsaved is set on a returned message bunki couldn't write to its file: the
+	// text is lost once bunki ends.
+	Unsaved bool `json:"unsaved,omitempty"`
 }
 
 // Declined is one call niwa declined while delivering a message.
