@@ -590,6 +590,13 @@ jobs:
         working-directory: .
         run: desktop/scripts/check-dmg_test.sh
 
+      # package-mac.sh, against a stand-in npm and hdiutil, so the second run
+      # after a dmgbuild failure is checked without macOS. The failure's text
+      # comes from the installed electron-builder.
+      - name: package-mac.sh packages once more when dmgbuild fails, and only then
+        working-directory: .
+        run: desktop/scripts/package-mac_test.sh
+
       # The apt repository script, with a signing key made for the test and
       # the deb just built, served over HTTP on 127.0.0.1 and read back by apt
       # as the runner's user. BUNKI_TEST_APT=real also has it add the source
@@ -794,12 +801,12 @@ jobs:
       - name: Package the Apple Silicon zip and image
         env:
           CSC_FOR_PULL_REQUEST: "true"
-        run: npm run package:mac:arm64
+        run: scripts/package-mac.sh arm64
 
       - name: Package the Intel zip and image
         env:
           CSC_FOR_PULL_REQUEST: "true"
-        run: npm run package:mac:x64
+        run: scripts/package-mac.sh x64
 
       - name: Check the Apple Silicon zip
         run: scripts/check-zip.sh "release/${{ steps.build.outputs.arm64 }}" arm64 "${{ steps.build.outputs.commit }}"
@@ -1058,7 +1065,7 @@ jobs:
           mkdir -p build/electron
           mv node_modules/electron/dist build/electron/darwin-arm64
           (cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags embedui -o desktop/build/core/darwin-arm64/bunki-core ./core/cmd/bunki-core)
-          npm run package:mac:arm64
+          scripts/package-mac.sh arm64
 
       - name: Refresh apt's package lists
         if: runner.os == 'Linux'

@@ -50,6 +50,24 @@ package's script fetches only one architecture into
 runtime moves to `build/electron/darwin-<arch>`, which the `package:mac:*`
 scripts name. The apps are ad-hoc signed; electron-builder skips signing on a
 pull request unless `CSC_FOR_PULL_REQUEST` is `true`, which CI sets.
+
+CI and a release run those scripts through `scripts/package-mac.sh <arch>`,
+which runs the whole command once more when dmgbuild failed. dmgbuild is the
+tool electron-builder makes the disk image with. It calls `/usr/bin/hdiutil`
+itself, tries only a detach again, and loses hdiutil's exit code: whatever
+hdiutil says, dmgbuild ends with 1. So a busy image can't be told from any
+other dmgbuild failure, each of them gets the second run, and one that lasts
+ends one run later. Any other failure ends at once, with its own exit code.
+The script knows dmgbuild's failure by electron-builder's line
+`<path>/dmgbuild process failed <code>`. Before the second run it detaches
+that build's image if it's still attached and removes its app folder, zip and
+images; if it can't, there's no second run. A second run is a
+warning on the job with dmgbuild's last lines: when it shows up often, look
+for the cause. `scripts/package-mac_test.sh` checks this in the Linux job
+against a stand-in npm and hdiutil, with the failure's line made by the
+installed electron-builder, so an upgrade that words it another way fails
+there.
+
 `scripts/check-zip.sh` unpacks a zip with `ditto` and checks the signature,
 each binary's architecture, bunki-core's build settings and commit, the
 minimum macOS version, the bundled pages, `toolkit-minimums`, the fuses and
