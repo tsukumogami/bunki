@@ -64,6 +64,10 @@ const LAST = "the last line";
 const WHOLE = 400;
 // OVER_HEIGHT is a question card's height once only typed words are left.
 const OVER_HEIGHT = 150;
+// PART is in an item that's a part of a pixel taller, so the conversation ends
+// between two pixels.
+const PART = "part of a pixel";
+const PART_HEIGHT = 0.4375;
 
 function heightOf(el: FakeElement): number | undefined {
   const height = new Map(HEIGHTS).get(kindOf(el));
@@ -72,6 +76,9 @@ function heightOf(el: FakeElement): number | undefined {
   }
   if (kindOf(el) === "question-card" && el.textContent.includes(NOT_OPEN)) {
     return OVER_HEIGHT;
+  }
+  if (kindOf(el) === "item" && el.textContent.includes(PART)) {
+    return height + PART_HEIGHT;
   }
   return height + (kindOf(el) === "permission-card" && el.textContent.includes(LAST) ? WHOLE : 0);
 }
@@ -686,6 +693,22 @@ test("a rounding of half a pixel at the end isn't a scroll up, and half pixels t
     t.mock.timers.reset();
   }
 });
+
+for (const [name, shown] of CARDS) {
+  test(`a slow scroll up from an end between two pixels isn't undone, with a ${name} in view`, async (t) => {
+    const parted = items(12).map((item, i) => (i === 0 ? { ...item, text: PART } : item));
+    await withPage(t, { items: parted, ...shown }, async (page) => {
+      // The page goes to a whole pixel; the person scrolls on to the very end.
+      await page.scrollTo(page.column().scrollTop + 10);
+      const from = page.column().scrollTop;
+      assert.equal(from % 1, PART_HEIGHT);
+      for (let i = 1; i <= 4; i++) {
+        await page.scrollTo(page.column().scrollTop - 1);
+        assert.equal(page.column().scrollTop, from - i);
+      }
+    });
+  });
+}
 
 test("the conversation's column, a Tab stop, is named by the session's name", async (t) => {
   await withPage(t, { items: items(2) }, async (page) => {

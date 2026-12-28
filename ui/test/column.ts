@@ -142,8 +142,9 @@ export function layOut(heights: Heights = HEIGHTS, { view = VIEW, over = 0 }: Wi
         return { left: 0, right: 800, ...rect(this) };
       },
     },
-    clientHeight: measured(clientHeight),
-    scrollHeight: measured((el) => Math.max(clientHeight(el), height(el))),
+    // A browser gives these two in whole pixels, though a box can end between them.
+    clientHeight: measured((el) => Math.round(clientHeight(el))),
+    scrollHeight: measured((el) => Math.round(Math.max(clientHeight(el), height(el)))),
   });
   return {
     rect,
