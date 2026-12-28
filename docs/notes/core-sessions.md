@@ -396,6 +396,9 @@ too.
   the window says that niwa doesn't list its workspace, until it's loaded again or the
   workspace is picked again. A window isn't sent on to a folder bunki has never
   been able to resolve.
+- A start goes by niwa's list in the same way (`start` in `api/start.go`). When the disk
+  is slow at bunki's first look at a link, the page is given the workspace by the link, and
+  a form opened then still names it so once the folder is known.
 - Somebody who had saved a window under each spelling gets two windows on the one
   workspace.
 - The app's record keeps the last pick (`default`) under the old spelling until the
