@@ -1,0 +1,86 @@
+# A one-off walk on GitHub's hosted Macs for bunki#531 and bunki#486: the
+# packaged app, macOS's question about its notifications, the switch in System
+# Settings, and what bunki's window says at each step. It lives on
+# trial/mac-notify-walk only and is never merged. It publishes nothing and uses
+# no secret.
+name: Mac notification walk
+
+on:
+  push:
+    branches: [trial/mac-notify-walk]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-notify-walk
+  cancel-in-progress: true
+
+jobs:
+  walk:
+    name: walk (${{ matrix.road }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each answer to macOS's one question needs a Mac that was never asked.
+        road: [allow, refuse]
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Stop unless this is one of GitHub's own runners
+        working-directory: .
+        run: test "$RUNNER_ENVIRONMENT" = "github-hosted"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.20.0"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build the page
+        working-directory: ui
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Install, and fetch the Electron runtime
+        run: |
+          npm ci --ignore-scripts
+          mkdir -p build/electron
+          npm_config_arch=arm64 node node_modules/electron/install.js
+          mv node_modules/electron/dist build/electron/darwin-arm64
+
+      - name: Build the app
+        run: |
+          npm run build
+          scripts/build-native.sh arm64
+          (cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags embedui -o desktop/build/core/darwin-arm64/bunki-core ./core/cmd/bunki-core)
+
+      - name: Package the zip as a release does, and check it
+        run: |
+          BUNKI_VERSION=walk node_modules/.bin/electron-builder --mac zip --arm64 --publish never -c.electronDist=build/electron/darwin-arm64
+          scripts/check-zip.sh release/bunki-walk-macos-arm64.zip arm64 "$GITHUB_SHA"
+          ditto -x -k release/bunki-walk-macos-arm64.zip /Applications
+
+      # The walk ends itself after 18 minutes; this limit is for one that hangs.
+      - name: Walk
+        timeout-minutes: 20
+        run: node trial/walk.mjs "${{ matrix.road }}"
+
+      - name: Keep the log and the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots-${{ matrix.road }}
+          path: desktop/shots/
+          if-no-files-found: warn
