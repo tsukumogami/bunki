@@ -3,7 +3,10 @@
 // nothing with it, so the key is pressed again while the window stays open, a
 // fixed number of times.
 
-/** How often Alt+F4 is pressed before the window counts as one that stays open. */
+/**
+ * How often Alt+F4 is pressed before the window counts as one that stays open.
+ * No measured run needed more than two presses; the third is a spare.
+ */
 export const PRESSES = 3;
 
 /** How long the window gets to close after each press. */
@@ -13,7 +16,7 @@ export const CLOSE_MS = 2_000;
  * Presses Alt+F4 until the window has closed and returns how many presses it
  * took; throws when the window is still open after the last one. The key goes
  * to whichever window is active, so each press needs the window under test to
- * be open and active right before it: a press never reaches another window.
+ * be open and active right before it, to keep a press from another window.
  *
  * closed() says whether the window has closed, active() whether it's the
  * active one, press() presses the key once, and waitFor(check, ms) waits until

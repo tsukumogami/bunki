@@ -1206,13 +1206,13 @@ test("a quit during niwa's clean-up says what bunki waits for, and closing that 
   // the window's close event, when the app reads the place checked below.
   const [xwin] = await shownWindows(proc.pid, 1);
   xdo("windowactivate", "--sync", xwin);
-  const closedAt = Date.now();
   const presses = await pressUntilClosed({
     closed: () => win.isClosed(),
     active: () => activeWindow() === xwin,
     press: () => xdo("key", "alt+F4"),
     waitFor,
   });
+  const closedAt = Date.now();
   t.diagnostic(`the window closed after ${presses} Alt+F4`);
   const waiting = () => app.pages().find((p) => p.url().includes("/pages/core-stopped.html?"));
   assert.ok(await waitFor(() => waiting() !== undefined, 4_000), "no window says what bunki is waiting for");
