@@ -71,9 +71,8 @@
 // enters at the time the marker first saw it idle. A later time in the record of
 // a process that's in the table moves it on: the session worked in between, and
 // went idle again before any look. An earlier one never moves it back. Looks
-// overlap, so the table
-// follows the one that started last: one that started before it reads the
-// table and changes nothing in it.
+// overlap, so the table follows the one that started last: one that started
+// before it reads the table and changes nothing in it.
 //
 // There are two ways in. Read, ReadWithTags and Marks read the harness's
 // files themselves. MarkRecords takes records its caller has read, opens
