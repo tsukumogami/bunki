@@ -22,11 +22,16 @@ import (
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
 
-// makePauses is how the fake niwa paces the recorded make stream: a long
-// pause before the first line, as niwa v0.49.0 prints nothing until its fill
-// of the host mirror ends, then gaps longer than the 2-second bound, so each
-// line's state can be told apart from the next.
-const makePauses = "4s 2500ms"
+// makePauses is how the fake niwa paces the recorded make stream, a pause
+// before each line. The first is long, as niwa v0.49.0 prints nothing until its
+// fill of the host mirror ends. Three more are longer than the 2-second bound:
+// after the first line, after a repository's line and before niwa's answer. A
+// state shown only once the next line comes misses the bound there, and in a
+// short gap it wouldn't. That each line gives exactly its own state is checked in
+// core/internal/makes (TestEachRecordedLineShowsBeforeTheNext), without a wait.
+const makePauses = "4s 2500ms" +
+	" 500ms 500ms 500ms 500ms 500ms 2500ms" +
+	" 500ms 500ms 500ms 500ms 500ms 2500ms"
 
 // makeStates is the state the page should be shown after each line of the
 // recorded stream, written out by hand: the steps, then the repositories.
