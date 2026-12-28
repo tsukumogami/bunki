@@ -551,12 +551,15 @@ func TestRun(t *testing.T) {
 		clock.still = true
 		b.clock = clock
 		b.answer("dispatch.sleep.txt", "600")
-		b.play(&standIn{})
+		s := b.play(&standIn{})
 		code := make(chan int, 1)
 		go func() { code <- b.run(context.Background()) }()
-		waitFor(t, "the session to be listed", func() bool {
-			data, _ := os.ReadFile(filepath.Join(b.l.NiwaDir, "stdout.txt"))
-			return strings.Contains(string(data), "bunki_release_check_")
+		// It's listed before that. The first turn needs the run's folder, which
+		// is gone once the run has stopped.
+		waitFor(t, "the session's first request", func() bool {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return s.hook != nil
 		})
 		clock.Advance(10*time.Minute - rollback - time.Second)
 		select {

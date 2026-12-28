@@ -371,13 +371,15 @@ func (s *standIn) called(c fixture.Call) {
 				s.script = script + "hold.sh"
 			}
 		}
+		// The usual order, though niwa promises none: it starts a session before
+		// it lists it, and a real one takes longer than that to ask for anything.
+		s.b.list(s.name)
 		s.prompt(last)
 		if s.first != nil {
 			s.first(s)
 		} else {
 			s.asIsTold()
 		}
-		s.b.list(s.name)
 	case "retask":
 		line := wokenLine
 		if s.hook != nil || s.command != nil {
