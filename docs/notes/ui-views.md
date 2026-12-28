@@ -382,9 +382,13 @@ time the press was made. A mouse press or a tap it drops doesn't move the focus
 either, or the next space typed would press the button.
 It looks for a move when the page's elements change, when the window is resized,
 when the card or anything around it changes size (a font that arrives), once all
-the fonts are there, when the page is scrolled, and as each press begins. A press that's under way as the card moves is dropped too: the
-focus it brought to the button goes back to the text field it came from, or to
-nothing when it came from anywhere else. A key's press leaves the focus alone.
+the fonts are there, when the page is scrolled, and as each press begins. A
+press that's under way as the card moves is dropped too: the focus it brought to
+the button goes back to the text field it came from, or to nothing when it came
+from anywhere else. A key's press leaves the focus alone. A press ends when it's
+let go of, or, should the page not hear of that, when the same pointer moves
+with no button down. Once Tab is pressed the focus isn't the press's doing, so
+the card leaves it where Tab brings it.
 For half a second (`WHEEL_MS`) after a key press anywhere on the page no scroll
 counts as the wheel's, so one that Tab or PageDown makes right after a turn of
 the wheel starts the 700 milliseconds again, even while a trackpad still sends
@@ -395,10 +399,12 @@ Near the end of a page, less room above the card can make the page too short to
 stay where it was, so the buttons are measured again after the room changes. A
 finger's place is kept once it lifts, a mouse's only while it's on the page, and
 the buttons keep further from it (`TOUCH_CLEAR`), since Chrome gives a tap to a
-button less than 16 pixels away; the tests' tap does the same. The
-home view turns the browser's own scroll anchoring off, as the conversation does,
-since that could bring a button under a still pointer; so there the view moves as
-something arrives above what the person reads.
+button less than 16 pixels away; the tests' tap does the same. A mouse that a
+move leaves resting between Allow once and Deny is beside both, so it gets the
+room too, even if it was on one of them before; a click there hits neither. The
+home view turns the browser's own scroll anchoring off, as the conversation
+does, since that could bring a button under a still pointer; so there the view
+moves as something arrives above what the person reads.
 A question card sets `CardPlace`'s `arrows`, which the permission card leaves
 off and which changes two things for an arrow key on a choice. One that comes in
 the 700 milliseconds is dropped whole, so the focus and the choice never part.
@@ -406,8 +412,9 @@ And a scroll that one made holds up no further arrow key on a choice, though a
 click, Enter and Space still wait; a card that comes or changes holds up all of
 them.
 When the card moves, the conversation notes its reading position again, so a
-refresh doesn't undo the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
-covers it with a small layout of its own, since the tests' DOM has none.
+refresh doesn't undo the move or scroll back past text Show all opened.
+`ui/test/misclick.test.tsx` covers it with a small layout of its own, since the
+tests' DOM has none.
 The Remove prompt's cover relies on `CardPlace` dropping presses for the first
 700 milliseconds with no buttons inside, so it must hold no button whose class
 starts with `permission-`, which would be measured as a card's.
