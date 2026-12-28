@@ -123,7 +123,7 @@ short, and starting bunki again opens it again. bunki closes by itself once niwa
 about 12 seconds if niwa still isn't.
 
 - test: `desktop/test/quit.test.mjs` "a second and a third quit end at the clean-up's limit when bunki-core says ${when} that it waits for niwa, and never exits" fabf55607f0a
-- test: `desktop/test/installed.test.mjs` "a quit during niwa's clean-up says what bunki waits for, and closing that window doesn't cut it short" 7049bef17bd9
+- test: `desktop/test/installed.test.mjs` "a quit during niwa's clean-up says what bunki waits for, and closing that window doesn't cut it short" 233a03aa7636
 - test: `desktop/test/installed.test.mjs` "a second launch during niwa's clean-up opens the closed waiting window again, starts no second bunki-core and doesn't hold up the quit" 164a58f340dd
 - test: `desktop/test/core.test.mjs` "a bunki-core still waiting for niwa at the clean-up's limit is killed, and no sooner" 38a989ac6b34
 

@@ -1205,11 +1205,16 @@ test("a quit during niwa's clean-up says what bunki waits for, and closing that 
   // Closed as a person does, through the window manager: closeWindow() may skip
   // the window's close event, when the app reads the place checked below.
   const [xwin] = await shownWindows(proc.pid, 1);
+  await win.evaluate(() => {
+    window.heardF4 = 0;
+    window.addEventListener("keydown", (e) => { window.heardF4 += e.key === "F4" && !e.repeat ? 1 : 0; }, true);
+  });
   xdo("windowactivate", "--sync", xwin);
   const presses = await pressUntilClosed({
     closed: () => win.isClosed(),
     active: () => activeWindow() === xwin,
     press: () => xdo("key", "alt+F4"),
+    heard: () => win.evaluate(() => window.heardF4),
     waitFor,
   });
   const closedAt = Date.now();

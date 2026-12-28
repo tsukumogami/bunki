@@ -1,7 +1,7 @@
 // Closing a window with Alt+F4, for the installed app's test. The first key
 // press on an X server now and then goes past openbox to the page, which does
-// nothing with it, so the key is pressed again while the window stays open, a
-// fixed number of times.
+// nothing with it. Only such a lost key is pressed again: a window that stays
+// open after a key its page never heard fails at once.
 
 /**
  * How often Alt+F4 is pressed before the window counts as one that stays open.
@@ -15,28 +15,29 @@ export const CLOSE_MS = 2_000;
 
 /**
  * Presses Alt+F4 until the window has closed and returns how many presses it
- * took; throws when the window is still open after the last one. The key goes
- * to whichever window is active, so each press needs the window under test to
- * be open and active right before it, to keep a press from another window.
+ * took; throws when the window stays open. The key goes to whichever window is
+ * active, so each press needs the window under test to be the active one right
+ * before it, to keep a press from another window.
  *
  * closed() says whether the window has closed, active() whether it's the
- * active one, press() presses the key once, and waitFor(check, ms) waits until
- * check() is true and returns whether it was.
+ * active one, press() presses the key once, heard() resolves to how many of
+ * the presses the page has heard, and waitFor(check, ms) waits until check()
+ * is true and returns whether it was.
  */
-export async function pressUntilClosed({ closed, active, press, waitFor }) {
+export async function pressUntilClosed({ closed, active, press, heard, waitFor }) {
   for (let n = 1; n <= PRESSES; n++) {
     if (!active()) {
-      // The window may have closed since the last look; if not, the key would
-      // go elsewhere.
-      if (await waitFor(closed, CLOSE_MS)) {
-        return n - 1;
-      }
-      throw new Error(`the window under test is open but not the active one, after ${n - 1} Alt+F4`);
+      throw new Error(`the window under test isn't the active one, after ${n - 1} Alt+F4`);
     }
     press();
     if (await waitFor(closed, CLOSE_MS)) {
       return n;
     }
+    // Asked only now, so that a slow event isn't taken for a key the page
+    // never heard.
+    if ((await heard()) < n) {
+      throw new Error(`the window was still open ${CLOSE_MS} ms after Alt+F4 number ${n}, and its page never heard that key, so the key wasn't lost to the page`);
+    }
   }
-  throw new Error(`Alt+F4 didn't close the window, pressed ${PRESSES} times`);
+  throw new Error(`Alt+F4 didn't close the window, pressed ${PRESSES} times, and its page heard every one`);
 }
