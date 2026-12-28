@@ -319,7 +319,7 @@ page beside it is pressed.
 Make the session list wider or narrower by dragging its edge or with the arrow keys. Its width, and
 whether it's folded, are the same at the next start, for each workspace.
 
-- test: `ui/test/fold.test.tsx` "the list's edge follows the arrow keys between 240 and 400, and stops where the main area would get too narrow" 000000000000
+- test: `ui/test/fold.test.tsx` "the list's edge follows the arrow keys between 248 and 400, and stops where the main area would get too narrow" 000000000000
 - test: `ui/test/fold.test.tsx` "a drag moves the edge as it goes, is written once at its end, and leaves the old width when it's called off" 000000000000
 - test: `ui/test/fold.test.tsx` "a workspace's fold and width come back at the next start, and another's are its own" 000000000000
 

@@ -152,7 +152,7 @@ test("the folded list stays there, hidden, so it's unfolded as it was", async ()
   });
 });
 
-test("the list's edge follows the arrow keys between 240 and 400, and stops where the main area would get too narrow", async () => {
+test("the list's edge follows the arrow keys between 248 and 400, and stops where the main area would get too narrow", async () => {
   await withPage({ width: 1600 }, async (page) => {
     const grip = edge(page);
     assert.ok(grip !== undefined);
@@ -165,8 +165,8 @@ test("the list's edge follows the arrow keys between 240 and 400, and stops wher
     assert.equal(await press("End"), "400px");
     assert.equal(await press("ArrowRight"), "400px");
     assert.equal(grip.getAttribute("aria-valuenow"), "400");
-    assert.equal(await press("Home"), "240px");
-    assert.equal(await press("ArrowLeft"), "240px");
+    assert.equal(await press("Home"), "248px");
+    assert.equal(await press("ArrowLeft"), "248px");
     await page.resize(720);
     assert.equal(await press("End"), "312px");
     assert.equal(page.left, "list");
