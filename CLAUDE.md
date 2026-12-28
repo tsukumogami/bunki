@@ -140,9 +140,9 @@ grep -q -e '^--- PASS: TestPullRequestKindsAreSkills' "$RUNNER_TEMP/kinds.txt" |
 The last two need `BUNKI_TEST_SHIRABE` to name a checkout of
 `tsukumogami/shirabe` at v0.75.0, which CI fetches into `_shirabe`; nothing
 from it is run. Without the variable the test says it's skipped, and the
-`grep` then fails.
+`grep` fails.
 
-Set `RUNNER_TEMP` to any scratch directory when running these locally.
+Locally, set `RUNNER_TEMP` to any scratch directory.
 
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's
@@ -231,8 +231,8 @@ Afterwards `node_modules/electron/dist` is gone; `node node_modules/electron/ins
 puts the host's runtime back.
 
 The window list's check, then the release configuration, from the repository
-root with goreleaser v2 (Node 22 and Go as above). The snapshot build runs the page's install and build itself,
-then builds the four embedded binaries into `dist/`. goreleaser writes no
+root with goreleaser v2 (Node 22 and Go as above). The snapshot build installs and builds the page itself,
+then the four embedded binaries into `dist/`. goreleaser writes no
 checksums file: `packaging/checksums.sh` writes one `checksums.txt` over a
 folder of assets, as the release does over all of them. The checks after it
 use `sha256sum`, as on Linux, and need `RUNNER_TEMP` set as for the core:

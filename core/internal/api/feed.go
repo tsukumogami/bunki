@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -84,6 +85,12 @@ type feed struct {
 	// only as openFeed returns. No line is written with it held.
 	mu    sync.Mutex
 	ended bool
+
+	// said is what the page last said the windows show, at the time at, and
+	// shown is that with its workspaces settled, as the reader and the loop have
+	// it. openFeed sets the first ones without mu, before anyone else has f.
+	said, shown store.Interest
+	at          time.Time
 }
 
 // add takes a place for f, and says whether there was one.
@@ -181,14 +188,15 @@ func (s *Server) openFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	out := http.NewResponseController(w)
 	// The id lets nobody in: every request needs the credential.
-	id, f := rand.Text(), &feed{reader: s.store.Reader(in)}
+	shown := s.settled(in)
+	id, f := rand.Text(), &feed{reader: s.store.Reader(shown), said: in, shown: shown, at: time.Now()}
 	if !s.feeds.add(id, f) {
 		writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonTooMany})
 		return
 	}
 	// Also when something below panics.
 	defer s.endFeed(id, f)
-	s.watch.SetFeed(id, in)
+	s.watch.SetFeed(id, shown)
 
 	// A stop, or a page that went away, cuts short a write that's stuck. out
 	// mustn't be used once this has returned, so a cut that has begun is
@@ -214,6 +222,7 @@ func (s *Server) openFeed(w http.ResponseWriter, r *http.Request) {
 		if !s.untilBeat(ctx, f, send) || !send(store.Line{Kind: store.LineBeat}) {
 			return
 		}
+		s.settleAgain(id, f)
 	}
 }
 
@@ -297,9 +306,57 @@ func (s *Server) setInterest(id string, f *feed, in store.Interest) bool {
 	if f.ended {
 		return false
 	}
+	f.said, f.at = in, time.Now()
+	s.show(id, f, s.settled(in))
+	return true
+}
+
+// show passes on what f's windows show. f.mu is held.
+func (s *Server) show(id string, f *feed, in store.Interest) {
+	f.shown = in
 	s.watch.SetFeed(id, in)
 	f.reader.SetInterest(in)
-	return true
+}
+
+// settled is in with each workspace named by its folder, which is how the store
+// and the watch loop name it: a window may have it by the link niwa was given. One
+// niwa hasn't listed yet stays as the page spelled it.
+func (s *Server) settled(in store.Interest) store.Interest {
+	out := store.Interest{Windows: slices.Clone(in.Windows)}
+	for i := range out.Windows {
+		out.Windows[i].Workspace = s.settledRoot(out.Windows[i].Workspace)
+	}
+	return out
+}
+
+// settledRoot looks at nothing on disk and waits for nothing, since any path may
+// come here.
+func (s *Server) settledRoot(root string) string {
+	if s.folders != nil {
+		if folder, ok := s.folders.WorkspaceNow(root); ok {
+			return folder
+		}
+	}
+	return root
+}
+
+// settleAgain settles what f's windows show once more, after each beat: niwa may
+// have listed a workspace since, or its link may lead elsewhere by now.
+func (s *Server) settleAgain(id string, f *feed) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	in := s.settled(f.said)
+	if slices.EqualFunc(in.Windows, f.shown.Windows, func(a, b store.Window) bool { return a.Workspace == b.Workspace }) {
+		return
+	}
+	// The page said how long a window had been silent when it sent this.
+	for i := range in.Windows {
+		if w := &in.Windows[i]; w.Silent > 0 {
+			// The page can send any number, so the sum may overflow.
+			w.Silent = max(w.Silent, w.Silent+int(time.Since(f.at)/time.Second))
+		}
+	}
+	s.show(id, f, in)
 }
 
 // refresh answers POST /api/refresh, {"workspace": <root>, "open": <session id,
@@ -313,6 +370,6 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, maxRefreshBody, &body) {
 		return
 	}
-	s.watch.Refresh(body.Workspace, body.Open)
+	s.watch.Refresh(s.settledRoot(body.Workspace), body.Open)
 	w.WriteHeader(http.StatusNoContent)
 }

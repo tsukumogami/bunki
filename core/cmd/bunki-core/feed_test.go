@@ -469,7 +469,7 @@ func TestFeedSchema(t *testing.T) {
 		Command: "c", CommandWithheld: true, Standing: true, Waiting: []pagedata.ShownText{shown, {Text: text}},
 		Options: []pagedata.ContentOption{{Label: shown, Reason: &shown, Description: &shown, Rule: &shown, Standing: true}, {Label: shown}}}
 	held := &pagedata.Held{ID: "h", State: pagedata.HeldWaiting, Text: text, Reason: "r", Sentence: "s", Detail: "d",
-		Declined: []pagedata.Declined{{Tool: "Bash", Label: "l"}}, Created: at, LastAttempt: at}
+		Declined: []pagedata.Declined{{Tool: "Bash", Label: "l"}}, Created: at, LastAttempt: at, MayHaveArrived: true, Unsaved: true}
 	wait := pagedata.WaitDoc{Status: pagedata.WaitOK, Armed: &armed, Reason: "koto", Session: &text,
 		Needs: []pagedata.WaitNeed{{Identity: need, NeedKind: "ask", Blocking: true}},
 		Wait: &pagedata.WaitRecord{RecordedAt: at, ActivityHook: pagedata.HookSeen, Items: []pagedata.WaitItem{
@@ -481,7 +481,7 @@ func TestFeedSchema(t *testing.T) {
 		store.ListKey: store.List{Sessions: []string{"x"}, Mode: "listing", Problems: []pagedata.Problem{{Subject: "niwa", Error: "e"}}, Waiting: true,
 			OutOfDate:       &store.OutOfDate{Since: at, Reason: "r"},
 			StaleWorkspaces: []store.StaleWorkspace{{Root: "/ws", Since: at, Reason: "r"}},
-			HeldElsewhere:   []store.HeldSession{{ID: "z", Name: "z", Held: held, HeldBeside: held}}, HeldUnreadable: true, RequestsInTerminal: true},
+			HeldElsewhere:   []store.HeldSession{{ID: "z", Name: "z", Held: held, HeldBeside: held}}, HeldUnreadable: true, RequestsInTerminal: true, OwnUnread: true},
 		store.SessionKey("x"): store.Session{ID: "x", Name: "x", Created: &created, Agent: "claude", WorkspaceRoot: "/ws", CurrentName: "c",
 			DispatchRole: pagedata.DispatchRoles[0], Mark: pagedata.MarkYourTurn, Wait: &pagedata.Wait{Kind: pagedata.WaitPermission, Card: true}, DialogNeeds: []string{need},
 			CanMessage: true, MessageReason: "r", MessageSentence: "s", Held: held, HeldBeside: held, Parent: "y",

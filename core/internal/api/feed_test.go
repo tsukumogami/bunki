@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
@@ -689,6 +691,61 @@ func TestInterestCoversMore(t *testing.T) {
 	s.interest(`[{"workspace":"/other"}]`)
 	if line := s.commit("the drops"); line.Whole || !slices.Equal(line.Drop, []string{"session/x", "talk/y"}) || len(line.Put) != 0 {
 		t.Errorf("the line after the smaller interest is %+v, want x and the conversation dropped", line)
+	}
+}
+
+// A window that names its workspace by a link gets the sessions of the folder it
+// leads to. One opened before niwa listed the workspace gets them at a beat after
+// niwa has, and an interest sent later is settled too.
+func TestFeedSettlesTheWorkspace(t *testing.T) {
+	folder, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(folder, "link")
+	if err := os.Symlink(folder, link); err != nil {
+		t.Fatal(err)
+	}
+	folders := spelling.New()
+	srv := testServer(nil, &source{}, &conversations{}, nil)
+	srv.SetFolders(folders)
+	f := newFeeding(t, srv, nil)
+	f.commits(nil, store.ListKey)
+	f.session("x", folder, "one")
+	f.session("y", "/other", "two")
+	linked := `[{"workspace":` + strconv.Quote(link) + `}]`
+
+	s := f.feed(linked)
+	if line := s.commit("the first commit"); len(line.Put) != 0 {
+		t.Errorf("before niwa listed the workspace came %+v", line)
+	}
+	r := folders.Read()
+	r.Listed([]string{link})
+	r.End()
+	f.beat()
+	if line := s.next("the beat"); line.Kind != store.LineBeat {
+		t.Errorf("instead of the beat came %+v", line)
+	}
+	if line := s.commit("the workspace's session"); !slices.Equal(keysOf(line.Put), []string{"session/x"}) {
+		t.Errorf("once niwa listed the workspace came %+v, want x", line)
+	}
+	// Nothing is new at the next one, so nothing is sent again.
+	f.until("the next beat to be waited for", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.due) > 0 })
+	f.beat()
+	if line := s.next("a beat"); line.Kind != store.LineBeat {
+		t.Errorf("with nothing new came %+v", line)
+	}
+	s.interest(`[{"workspace":"/other"}]`)
+	if line := s.commit("the other workspace"); !slices.Equal(keysOf(line.Put), []string{"session/y"}) {
+		t.Errorf("the other workspace came as %+v", line)
+	}
+	s.interest(linked)
+	if line := s.commit("the first one again"); !slices.Equal(keysOf(line.Put), []string{"session/x"}) {
+		t.Errorf("an interest with the link brought %+v, want x", line)
+	}
+
+	if line := f.feed(linked).commit("a new feed's first commit"); !slices.Equal(keysOf(line.Put), []string{"session/x"}) {
+		t.Errorf("a feed opened with the link has %+v, want x", line)
 	}
 }
 

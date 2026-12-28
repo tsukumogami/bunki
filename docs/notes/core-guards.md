@@ -221,6 +221,8 @@ end. What the page says its windows show decides what the watch loop reads
   `schema/bunki.feed.v1.json`, and `TestFeedSchema` holds each kind to it.
 - `PUT /api/feed/{feed}/interest` takes the same body and answers 204, or 404 once
   the feed has ended.
+- A window's `workspace`, and a refresh's, may be another spelling of one niwa lists.
+  The server settles it (`core-sessions.md`, "One spelling for a workspace's folder").
 - `POST /api/refresh` with `{"workspace", "open"}`, `open` optional, answers 204 at
   once. What it finds comes over the feeds.
 - A refused credential is 403 with `credential-refused` before anything else is

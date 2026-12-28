@@ -410,6 +410,11 @@ too.
   the window says that niwa doesn't list its workspace, until it's loaded again or the
   workspace is picked again. A window isn't sent on to a folder bunki has never
   been able to resolve.
+- What a window tells its feed it shows, and `POST /api/refresh`, go by the same list
+  without waiting for it (`Settler.WorkspaceNow`), so an old spelling gets the
+  workspace's sessions over the feed too. The feed keeps what the page said and settles
+  it again after each beat: a workspace niwa lists only later is right within 5
+  seconds. The store and the watch loop compare plain text and are given the folder.
 - A start goes by niwa's list in the same way (`start` in `api/start.go`). When the disk
   is slow at bunki's first look at a link, the page is given the workspace by the link, and
   a form opened then still names it so once the folder is known.
