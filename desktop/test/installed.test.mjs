@@ -129,6 +129,7 @@ import { chromium } from "playwright-core";
 import { START_TIMEOUT_MS } from "../src/main/core.ts";
 // So does toolcheck.ts, which has the sentences the app writes on the setup line.
 import { INSTALL_COMMANDS, SIGN_IN_FAILING_SENTENCE, SIGN_IN_FIX, SIGN_IN_UNKNOWN_SENTENCE } from "../src/shared/toolcheck.ts";
+import { pressUntilClosed } from "./pressclose.mjs";
 import { waitOrReport, watchListReads, windowReport } from "./windowreport.mjs";
 
 /** The start limit as the stopped-core page says it. */
@@ -1204,10 +1205,20 @@ test("a quit during niwa's clean-up says what bunki waits for, and closing that 
   // Closed as a person does, through the window manager: closeWindow() may skip
   // the window's close event, when the app reads the place checked below.
   const [xwin] = await shownWindows(proc.pid, 1);
+  await win.evaluate(() => {
+    window.heardF4 = 0;
+    window.addEventListener("keydown", (e) => { window.heardF4 += e.key === "F4" && !e.repeat ? 1 : 0; }, true);
+  });
   xdo("windowactivate", "--sync", xwin);
+  const presses = await pressUntilClosed({
+    closed: () => win.isClosed(),
+    active: () => activeWindow() === xwin,
+    press: () => xdo("key", "alt+F4"),
+    heard: () => win.evaluate(() => window.heardF4),
+    waitFor,
+  });
   const closedAt = Date.now();
-  xdo("key", "alt+F4");
-  assert.ok(await waitFor(() => win.isClosed(), 2_000), "Alt+F4 didn't close the window");
+  t.diagnostic(`the window closed after ${presses} Alt+F4`);
   const waiting = () => app.pages().find((p) => p.url().includes("/pages/core-stopped.html?"));
   assert.ok(await waitFor(() => waiting() !== undefined, 4_000), "no window says what bunki is waiting for");
   const text = await stoppedPageText(waiting());
@@ -3255,6 +3266,11 @@ function maximized(id) {
 
 function xdo(...args) {
   execFileSync("xdotool", args.map(String));
+}
+
+/** The X id of the window the window manager says is active, or "" when there's none. */
+function activeWindow() {
+  return spawnSync("xdotool", ["getactivewindow"], { encoding: "utf8" }).stdout.trim();
 }
 
 /** Presses at from, moves to to in steps, and lets go, as a hand would. */

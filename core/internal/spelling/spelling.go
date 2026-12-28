@@ -4,7 +4,9 @@
 // link: `niwa workspace list` prints the folder as it was registered, and
 // `niwa sessions` prints it with every link resolved. bunki goes by the
 // resolved folder everywhere, and gets it here, where each of niwa's answers is
-// read, so that nothing past that has to tell two spellings apart.
+// read, so that little past that has to tell two spellings apart. Two requests
+// do, since the page may still have the other one: the address of a window, and
+// a start, which settles its own list again too. Both ask Workspace.
 package spelling
 
 import (
@@ -52,8 +54,8 @@ type Settler struct {
 
 	// niwa's list of workspaces: the readings begun, the newest whose answer
 	// was taken, how many are under way, and the folder of each root in that
-	// answer, by the spelling niwa gave. ended is closed, and made anew, each
-	// time a reading ends.
+	// answer, by the spelling niwa gave, empty for one that wasn't known then.
+	// ended is closed, and made anew, each time a reading ends.
 	begun, taken, reading int
 	listed                map[string]string
 	ended                 chan struct{}
@@ -213,17 +215,18 @@ func (s *Settler) Read() Reading {
 }
 
 // Listed settles the roots niwa listed, as it spelled them. A reading begun
-// before one that was already taken doesn't change what niwa lists. A root bunki
-// has never been able to resolve is left out of that until a later reading: a
-// window sent on to the part of it that resolves would match nothing niwa names
-// afterwards.
+// before one that was already taken doesn't change what niwa lists. Workspace
+// gives no folder for a root bunki has never been able to resolve: a window sent
+// on to the part of it that resolves would match nothing niwa names afterwards.
 func (r Reading) Listed(roots []string) []Settled {
 	got := r.s.All(roots)
 	listed := make(map[string]string, len(roots))
 	for i, root := range roots {
+		folder := ""
 		if got[i].Known {
-			listed[filepath.Clean(root)] = got[i].Folder
+			folder = got[i].Folder
 		}
+		listed[filepath.Clean(root)] = folder
 	}
 	r.s.mu.Lock()
 	defer r.s.mu.Unlock()
@@ -243,16 +246,22 @@ func (r Reading) End() {
 }
 
 // Workspace is the folder of the workspace niwa lists under spelling, and
-// whether it lists one. It looks at nothing on disk, so it can be asked about a
-// path anyone gave. Before niwa's first list it waits for a reading under way.
+// whether it lists one whose folder is known. That may have been learned since
+// niwa gave the list. Workspace looks at nothing on disk, so it can be asked
+// about a path anyone gave. Before niwa's first list it waits for a reading
+// under way.
 func (s *Settler) Workspace(ctx context.Context, spelling string) (string, bool) {
+	root := filepath.Clean(spelling)
 	for {
 		s.mu.Lock()
-		folder, ok := s.listed[filepath.Clean(spelling)]
+		folder, ok := s.listed[root]
+		if ok && s.places[root].folder != "" {
+			folder = s.places[root].folder
+		}
 		wait, ended := s.taken == 0 && s.reading > 0, s.ended
 		s.mu.Unlock()
 		if !wait {
-			return folder, ok
+			return folder, folder != ""
 		}
 		select {
 		case <-ended:

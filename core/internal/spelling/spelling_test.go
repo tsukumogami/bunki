@@ -205,8 +205,8 @@ func TestAWorkspaceBunkiCouldntFollow(t *testing.T) {
 	}
 }
 
-// Workspace answers from niwa's list alone, waits for the first one, and looks
-// at nothing on disk.
+// Workspace knows only the workspaces in niwa's list, waits for the first one,
+// and looks at nothing on disk.
 func TestWorkspace(t *testing.T) {
 	link, folder, _ := linked(t)
 	s := New()
