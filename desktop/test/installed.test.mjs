@@ -2507,8 +2507,8 @@ test("three levels deep, a Waiting on you row shows at least 12 characters of a 
   }
   const rows = await win.evaluate(deepRows);
   assert.deepEqual(rows.map((r) => r.name).sort(), DEEP_NAMES.map((n) => n.name).sort(), "the third level's rows");
-  for (const { name, shown, wordWhole, word, title, height } of rows) {
-    assert.ok(shown >= mustShow(name), `${name}: ${shown} characters show, not ${mustShow(name)}`);
+  for (const { name, shown, wordWhole, word, title, height, list } of rows) {
+    assert.ok(shown >= mustShow(name), `${name}: ${shown} characters show, not ${mustShow(name)}, in a list ${list} pixels wide inside`);
     assert.ok(wordWhole, `${name}: its state's word is cut`);
     assert.equal(height, 30, `${name}: the row's height`);
     assert.equal(title[0], name, `${name}: the title's first line`);

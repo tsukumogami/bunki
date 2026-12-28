@@ -132,9 +132,10 @@ takes as its `order` argument (`newestFirst`), so a sort key can replace it
 without touching the tree; the band stays newest first whatever the order. A
 link counts only between two listed sessions of one workspace root, lists
 nest at most 100 deep (`MAX_NESTING`), and deeper rows stay in the hundredth
-list with their true `aria-level`. A generation steps in by the design's two
-lengths, 15px on `.task-children` and 14px on its items, both in
-`ui/css-exceptions.json`; the test fails if another rule adds to them. The
+list with their true `aria-level`. A generation steps in by 14px on `.task-children`
+and 8px on its items; from the third nested list on only by the 8px, and from
+the fifth not at all, so a deep name keeps its room. The test fails if another
+rule adds to them. The
 Tree or Flat choice is kept in the
 window's `localStorage` under `bunki.rail.view` (`ui/src/railView.ts`); only
 the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.

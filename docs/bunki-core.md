@@ -22,7 +22,8 @@ Each session in the list carries a mark:
 | Session gone | it no longer exists |
 | Can't tell | bunki can't tell what it's doing, or can't reach it |
 
-Each session takes one line: its mark, its name and that word. The rest is in
+Each session takes one line: its mark, its name and that word. From the tree's
+third level down Waiting on you is shortened to Waiting. The rest is in
 the text the line shows when the pointer rests on it: the whole name, what the
 session waits for, who started it and when. A session niwa refused a message
 to reads Session gone when a part of it no longer exists, and Can't tell for
