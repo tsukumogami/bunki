@@ -26,7 +26,8 @@ const MaxWorkspaces = 512
 var ErrUnreadable = errors.New("bunki couldn't read niwa's answer")
 
 // Workspace is one workspace a task can be started in: its registered name
-// and its root folder, absolute and with every link resolved.
+// and its root folder, absolute, and with every link resolved once bunki was able
+// to follow them.
 type Workspace struct {
 	Name string `json:"name"`
 	Root string `json:"root"`

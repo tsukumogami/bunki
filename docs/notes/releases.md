@@ -9,8 +9,8 @@ skill reads `.claude/shirabe-extensions/release.md` (its release check,
 `scripts/release-preflight.sh`, and the tsuku update and checks it runs on
 the releaser's machine afterwards), creates a draft release with the notes,
 and dispatches `.github/workflows/prepare-release.yml`. That calls shirabe's
-reusable release workflow, which refuses unless every job of `ci.yml` is
-green on the release commit (the `required-checks` list), then tags the
+reusable release workflow, which refuses unless every job of `ci.yml` on the
+`required-checks` list is green on the release commit, then tags the
 commit `v<version>` with the notes as the tag's message and pushes the tag
 with the secret `RELEASE_PAT` (a tag pushed with github.token starts no
 workflow). Which commit that is, the job `commit` settles once, first: the one
@@ -105,10 +105,12 @@ a workflow, `scripts/`, the README, the release extension, the window's list
 or its hand-run record, so a renamed `ci.yml` job can't silently refuse every
 release, and tests it, the preflight, the job that settles the commit, the
 README's version check, the record's, and the checks `release.yml` makes on a
-pushed tag. The check fails the other way round too, when a job of `ci.yml`
+pushed tag. It also runs `scripts/check-macos-ran_test.sh`, which isn't about a
+release ([CI](ci.md)). `check-release-required-checks.sh` fails the other way round
+too, when a job of `ci.yml`
 isn't in the list. A job that can't be green on a release commit, one that runs
 only on pull requests say, is left out with a line `<job id>: <reason>` in
-`.github/workflows/release-unlisted-jobs.txt`; none is today. A job whose check
+`.github/workflows/release-unlisted-jobs.txt`; `macos-ran` is the one today. A job whose check
 names can't be worked out fails until it gets names that can be, or is left out,
 and one that calls a reusable workflow until it's left out.
 

@@ -8,7 +8,8 @@ name: CI
 #
 # GitHub doesn't require any job of this workflow, so a skipped macOS job
 # doesn't stop a merge: whoever merges checks that all three ran and passed at
-# the final head.
+# the final head. The last job, macos-ran, goes red when a run skipped them and
+# the pull request is ready by the time every other job has ended.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -1170,3 +1171,31 @@ jobs:
           (cd "$RUNNER_TEMP/assets" && sha256sum --check --strict checksums.txt)
           test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \; | grep -c -e '-tags=embedui$')" -eq 4 || { echo "expected 4 binaries built with -tags=embedui"; exit 1; }
           test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \; | grep -c -e 'CGO_ENABLED=0$')" -eq 4 || { echo "expected 4 binaries built with CGO_ENABLED=0"; exit 1; }
+
+  # Red when the pull request is ready and a job above was skipped, as the macOS
+  # ones are in a run that started for a draft. It asks for the draft state when
+  # every other job has ended, since the event's own is as old as the run. A
+  # draft's skipped jobs leave it green. It waits for every other job, so a new
+  # one goes into its needs. !cancelled() and not always(): it runs after a
+  # failed job, but a run that a newer push cancels doesn't leave a red check.
+  # Without a pull request there's nothing to ask, so main and a release skip it,
+  # and release-unlisted-jobs.txt names it.
+  macos-ran:
+    needs: [skeleton, page, ui, core, core-macos, desktop, desktop-macos, install-route, install-route-macos, snapshot]
+    if: github.event_name == 'pull_request' && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: No job was skipped, unless this is still a draft
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/check-macos-ran.sh

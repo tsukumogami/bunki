@@ -235,7 +235,7 @@ type Server struct {
 	removing map[string]bool
 
 	// folders settles the spelling of a workspace's folder; without it the
-	// page's address is taken as it is.
+	// page's address and the workspace of a start are taken as they are.
 	folders *spelling.Settler
 
 	// watch asks niwa which sessions there are and who started whom, for

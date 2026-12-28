@@ -67,7 +67,7 @@ while read -r name; do
 done <<<"$names"
 
 if [ "$refused" -ne 0 ]; then
-  echo "check-ci-green: see https://github.com/$GITHUB_REPOSITORY/actions/runs/$run; once every job there is green, re-run this one" >&2
+  echo "check-ci-green: see https://github.com/$GITHUB_REPOSITORY/actions/runs/$run; once every listed job there is green, re-run this one" >&2
   exit 1
 fi
 echo "check-ci-green: every required job of ci.yml is green on $commit"

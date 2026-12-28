@@ -410,12 +410,16 @@ too.
   the window says that niwa doesn't list its workspace, until it's loaded again or the
   workspace is picked again. A window isn't sent on to a folder bunki has never
   been able to resolve.
+- A start goes by niwa's list in the same way (`start` in `api/start.go`). When the disk
+  is slow at bunki's first look at a link, the page is given the workspace by the link, and
+  a form opened then still names it so once the folder is known.
 - Somebody who had saved a window under each spelling gets two windows on the one
   workspace.
 - The app's record keeps the last pick (`default`) under the old spelling until the
   next pick, and is sent on each time.
-- niwa runs in the resolved folder for a start, and in it for `lineage`. It finds
-  the workspace from its working directory, so either spelling works there.
+- niwa runs in the resolved folder for a start, as soon as bunki knows it, and in
+  it for `lineage`. It finds the workspace from its working directory, so either
+  spelling works there.
 
 Letter case isn't covered. On a Mac's disk, which ignores case, a workspace
 registered as `/Users/me/Work` in a folder stored as `work` has the same fault:

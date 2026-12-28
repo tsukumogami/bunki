@@ -9,10 +9,25 @@ marked ready, which starts a new run of every job at the same head and cancels
 one still going. Re-running all of a draft's run includes them too; re-running
 only its failed jobs can leave them skipped. A run on `main` is always complete
 and never cancelled. Branch protection requires none of these jobs today, so a
-skipped or unfinished macOS job doesn't stop a merge: before merging, check that
-all three ran and passed at the final head.
+skipped or unfinished macOS job doesn't stop a merge: before each merge, check
+that all three ran and passed at exactly the final head.
 
-A release waits for every one of these jobs, so a new job goes into the
+When a draft is marked ready seconds after a push, GitHub may start no second
+run, and the only run skipped the macOS jobs. The pull request then shows
+`macos-ran` red, with a message that names the skipped jobs. Run the command it
+gives, `gh run rerun <run id>`: it starts the whole run again, the macOS jobs
+included, and `macos-ran` with it. Re-running `macos-ran` alone, or only the
+failed jobs, can leave them skipped. When the message says the draft state
+couldn't be read, do the same if the pull request is ready; if it's a draft,
+re-run `macos-ran` alone. A job is skipped too when one it waits for doesn't
+pass. On a ready pull request the message names those jobs: fix them first, and
+when the fix is a push, its own run is enough.
+
+One case shows nothing red: the pull request is marked ready after `macos-ran`
+has looked, and GitHub starts no new run. The check before each merge is all that
+finds that one, so a green `macos-ran` doesn't replace it. The way out is the same.
+
+A release waits for these jobs, except the ones it leaves out, so a new job goes into the
 `required-checks` list of `prepare-release.yml` in the same pull request, or into
 `.github/workflows/release-unlisted-jobs.txt` with the reason a release doesn't
 wait for it. `release-required-checks.yml` fails until it's in one of them, and
@@ -89,6 +104,13 @@ also when a job of another workflow takes a name on the list
 - `snapshot` runs the release configuration's commands above on Linux, with the
   workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
   is pushed.
+- `macos-ran` runs last, on pull requests only, and fails when a job was skipped
+  and the pull request isn't a draft. It asks GitHub for the draft state at that
+  moment, since the one in the run's event can be out of date, and fails too when
+  it can't read it. On a draft it's green. A failed job doesn't stop it, and in a
+  cancelled run it doesn't run. A new job goes into its `needs`, or
+  `scripts/check-macos-ran_test.sh` fails. A job that a ready pull request skips
+  on purpose has to be named in `scripts/check-macos-ran.sh`; there is none today.
 
 `.github/workflows/published-install.yml` checks what a person gets today. On a
 clean `ubuntu-24.04` and a clean `macos-latest` runner it runs the README's
