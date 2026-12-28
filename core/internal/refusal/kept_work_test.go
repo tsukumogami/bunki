@@ -103,8 +103,8 @@ func TestWithoutAListTheSentenceSaysToLook(t *testing.T) {
 	}
 }
 
-// What bunki doesn't know is listed in niwa's words, with a note to look at it
-// and no step. What niwa couldn't check has a note alone. Work bunki knows keeps
+// What bunki doesn't know is listed first, in niwa's words, with a note to look
+// at it and no step. What niwa couldn't check has a note alone. Work bunki knows keeps
 // its step beside either.
 func TestKeepNotesWhatHasNoStep(t *testing.T) {
 	const stash = "public/bunki: stashed changes"
@@ -122,8 +122,8 @@ func TestKeepNotesWhatHasNoStep(t *testing.T) {
 		{"unverified", Keep([]Loss{{Repo: "public/koto", Kind: "unverified", Detail: "branch a: x"}, known}, false), []string{stash}, UncheckedNote, []string{stepStash}},
 		{"scan-error", Keep([]Loss{known, {Repo: "public/koto", Kind: "scan-error", Detail: "x"}}, false), []string{stash}, UncheckedNote, []string{stepStash}},
 		{"an unknown kind first", Keep([]Loss{kind, known}, false), []string{"In niwa's words: public/koto: made-up: x", stash}, UnexplainedNote, []string{stepStash}},
-		{"an unknown check last", Keep([]Loss{known, check}, false), []string{stash, "In niwa's words: held: made-up: y"}, UnexplainedNote, []string{stepStash}},
-		{"both", Keep([]Loss{known, kind}, true), []string{stash, "In niwa's words: public/koto: made-up: x"}, UncheckedNote + " " + UnexplainedNote, []string{stepStash}},
+		{"an unknown check named last", Keep([]Loss{known, check}, false), []string{"In niwa's words: held: made-up: y", stash}, UnexplainedNote, []string{stepStash}},
+		{"both", Keep([]Loss{known, kind}, true), []string{"In niwa's words: public/koto: made-up: x", stash}, UncheckedNote + " " + UnexplainedNote, []string{stepStash}},
 		{"nothing but unknown ones", Keep([]Loss{kind, {}}, false), []string{"In niwa's words: public/koto: made-up: x", "Work niwa doesn't describe"}, UnexplainedNote, []string{}},
 	} {
 		if k := c.k; k == nil || !slices.Equal(k.Found, c.found) || k.More != 0 || k.Note != c.note || k.Steps == nil || !slices.Equal(k.Steps, c.steps) {
@@ -163,6 +163,18 @@ func TestKeepCutsALongList(t *testing.T) {
 	}
 	if k := Keep(losses[:2*maxFound], false); k.More != 0 || len(k.Found) != maxFound {
 		t.Errorf("a list that fits: %+v", k)
+	}
+
+	// Two long names alike up to the cut are two pieces of work.
+	long := strings.Repeat("x", 2*maxPiece)
+	if k := Keep([]Loss{{Repo: long + "a", Kind: "stash"}, {Repo: long + "b", Kind: "stash"}}, false); len(k.Found) != 2 {
+		t.Errorf("two pieces with long names: %+v", k)
+	}
+
+	// The note sends the person to work bunki can't explain, so the cut keeps it.
+	k = Keep(append(losses, Loss{Repo: "public/new", Kind: "later-kind"}), false)
+	if want := niwasWords + "public/new: later-kind"; k.Found[0] != want || k.More != 6 || k.Note != UnexplainedNote {
+		t.Errorf("got %+v, want %q first, 6 more and the note", k, want)
 	}
 }
 

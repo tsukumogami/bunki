@@ -294,7 +294,7 @@ from the start of `detail`, for showing alone, since niwa has no field for it
 (tsukumogami/niwa#2123). A step asks only for what niwa's rule accepts (`judgeTip` and
 `vouch` in its `internal/workspace/durable.go`, `handNextSteps` in its
 `internal/cli/hand_refusal.go`) and never promises a removal. bunki never
-guesses: a kind or check it doesn't know is listed in niwa's words, with a note to look at it
+guesses: a kind or check it doesn't know is listed first, in niwa's words, with a note to look at it
 and no step. Work niwa couldn't check comes in the document's `checks`, or as the kinds
 `unverified` and `scan-error`, and adds a note that there may be more. When niwa names no
 work, `kept` is left out and `refusal.Look` adds to the sentence that the person should look

@@ -108,13 +108,14 @@ type piece struct{ text, step string }
 
 // Keep says what the work of a refused removal is and what to do about it, or
 // nothing when niwa named none. Work of a kind or check bunki doesn't know is
-// listed in niwa's words, with a note to look at it and no step. unchecked is
+// listed first, in niwa's words, with a note to look at it and no step: a long
+// list that left it out would send the person to nothing. unchecked is
 // whether niwa names checks it couldn't make. The kinds unverified and
 // scan-error say the same: no work was found, so they give a note only.
 func Keep(losses []Loss, unchecked bool) *Kept {
 	k := &Kept{Steps: []string{}}
 	seen := map[string]bool{}
-	unexplained := false
+	var known, unexplained []string
 	for _, l := range losses {
 		if l.Kind == "unverified" || l.Kind == "scan-error" {
 			unchecked = true
@@ -125,31 +126,34 @@ func Keep(losses []Loss, unchecked bool) *Kept {
 			p, ok = held(l)
 		}
 		if !ok {
-			unexplained = true
 			p = piece{text: inNiwasWords(l)}
 		}
 		// Work bunki knows has its step, also where the list has no room for it.
 		if p.step != "" && !slices.Contains(k.Steps, p.step) {
 			k.Steps = append(k.Steps, p.step)
 		}
-		text := shown.Line(p.text, maxPiece)
-		switch {
-		case seen[text]:
-		case len(k.Found) < maxFound:
-			k.Found = append(k.Found, text)
-		default:
-			k.More++
+		// A repeat goes by the whole text: two long names can be alike up to the cut.
+		if seen[p.text] {
+			continue
 		}
-		seen[text] = true
+		seen[p.text] = true
+		if text := shown.Line(p.text, maxPiece); ok {
+			known = append(known, text)
+		} else {
+			unexplained = append(unexplained, text)
+		}
 	}
-	if len(k.Found) == 0 {
+	found := slices.Concat(unexplained, known)
+	if len(found) == 0 {
 		return nil
 	}
+	k.Found = found[:min(len(found), maxFound)]
+	k.More = len(found) - len(k.Found)
 	var notes []string
 	if unchecked {
 		notes = append(notes, UncheckedNote)
 	}
-	if unexplained {
+	if len(unexplained) > 0 {
 		notes = append(notes, UnexplainedNote)
 	}
 	k.Note = strings.Join(notes, " ")
