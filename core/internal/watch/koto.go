@@ -173,7 +173,8 @@ type stop struct {
 	record said
 	job    job
 
-	// mark is what the last look found it with, and since when the first did.
+	// mark is what the last look found it with, a held stop as one at its turn, and
+	// since when the first did.
 	mark  string
 	since time.Time
 
@@ -620,9 +621,9 @@ type owed struct {
 
 // startReads starts the reads that are owed for what a window shows, as far as
 // there are slots: the stopped sessions' and then the raisers', each in its own
-// order. An urgent one goes before all others. After those comes one that has waited
-// for turnAfter, the longest wait first, or sessions whose logs keep moving would have every slot of a slow
-// koto. The Loop's lock is held.
+// order. An urgent one goes before all others. After those comes one that has
+// waited for turnAfter, the longest wait first, or sessions whose logs keep moving
+// would have every slot of a slow koto. The Loop's lock is held.
 func (l *Loop) startReads(now time.Time) {
 	order := append(l.owedStops(now), l.owedRaisers(now)...)
 	late := func(r owed) bool { return now.Sub(r.since) >= turnAfter }

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -94,6 +95,8 @@ func (c *heldStops) goes(d time.Duration) {
 	m.t.Helper()
 	for ; d > 0; d -= Tick {
 		now := m.now()
+		// Before any run is let go of: its answer can be taken in at once.
+		was, entry := c.commits(), c.a()
 		var left []slowRun
 		for _, r := range c.runs {
 			if r.ends.After(now) {
@@ -111,7 +114,6 @@ func (c *heldStops) goes(d time.Duration) {
 		if c.lists > 0 {
 			c.runs = append(c.runs, slowRun{now.Add(c.lists), m.niwa.hold()})
 		}
-		was, entry := c.commits(), c.a()
 		m.tick()
 		m.until("all but the slow runs to end", c.quiet)
 		if n := c.commits() - was; n > 0 && entryText(c.a()) != entryText(entry) {
@@ -165,7 +167,8 @@ func (c *heldStops) quiet() bool {
 	for _, n := range m.niwa.held {
 		held += n
 	}
-	return m.list.running.started && m.list.out == held
+	// One that has come back is no longer out shortly before it's taken in.
+	return m.list.running.started && held > 0 && m.list.out == held
 }
 
 // eachPhase runs a test with a stop at each place between two slow looks.
@@ -570,8 +573,11 @@ func TestAStopGoesByARecentListing(t *testing.T) {
 			if n, _ := c.marks().niwa.counts("/ws"); n-lists != row.runs {
 				t.Errorf("the stop ran %d listings, want %d", n-lists, row.runs)
 			}
-			if len(c.seen) != 1 || c.a().ModeAnswer == nil || c.a().ModeAnswer.Status != pagedata.ModeNotInteractive {
+			if len(c.seen) != 1 || c.seen[0].commits != 1 || c.a().ModeAnswer == nil || c.a().ModeAnswer.Status != pagedata.ModeNotInteractive {
 				t.Errorf("the stop came as %+v", c.seen)
+			}
+			if e := c.a(); e.Mark != pagedata.MarkYourTurn || e.WaitAnswer == nil || e.Closing == nil {
+				t.Errorf("it left the mark %q, the wait %+v and the closing message %+v", e.Mark, e.WaitAnswer, e.Closing)
 			}
 		})
 	}
@@ -905,7 +911,7 @@ func TestAStopAfterAHeldOne(t *testing.T) {
 		c.ended()
 		c.goes(5 * time.Second)
 		if len(c.seen) != 1 || c.seen[0].at > 2*time.Second || c.a().WaitAnswer == nil {
-			t.Errorf("the second stop came as %+v, want one commit within 2 seconds", c.seen)
+			t.Errorf("the second stop came as %+v, want one commit within 2 seconds; the entry is %s", c.seen, entryText(c.a()))
 		}
 	})
 }
@@ -972,6 +978,86 @@ func TestAStopNoWindowShows(t *testing.T) {
 		}
 		c.goes(5 * time.Second)
 	})
+	t.Run("the last one goes before it's settled", func(t *testing.T) {
+		c := newHeldStops(t)
+		c.goes(5 * time.Second)
+		c.takes[waitRead] = 10 * time.Second
+		c.stop(0)
+		c.goes(time.Second)
+		c.shows()
+		c.goes(7 * time.Second)
+		if len(c.seen) != 1 || c.seen[0].commits != 1 || c.a().Mark != pagedata.MarkYourTurn {
+			t.Fatalf("the stop came as %+v, want one commit", c.seen)
+		}
+		// With no window, only the slow looks see that the 3 seconds are up.
+		if at := c.seen[0].at; at < 3*time.Second || at > 4*time.Second {
+			t.Errorf("it came after %v, want 3 to 4 seconds", at)
+		}
+		for _, r := range c.runs {
+			r.release()
+		}
+	})
+}
+
+// Two entries can name one session, and only one of them can show what it's asked:
+// a request stands with the entry it was made for. The other's stop stays shown.
+func TestASessionListedTwice(t *testing.T) {
+	c := newHeldStops(t)
+	m := c.marks()
+	m.niwa.result.Sessions[1].SessionID = "s-a"
+	asks, mark := false, m.Status.Mark
+	m.Status.Mark = func(ts []tasks.Task, recs marks.Records, now time.Time) []marks.Marked {
+		out := mark(ts, recs, now)
+		m.set(func() {
+			for i, t := range ts {
+				if asks && t.Entry.ID == "d-b" {
+					out[i] = marks.Marked{Mark: marks.Mark{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: pagedata.WaitPermission}}}
+				}
+			}
+		})
+		return out
+	}
+	c.goes(5 * time.Second)
+	c.stop(0)
+	c.ended()
+	c.goes(5 * time.Second)
+	m.wantMark("once it stopped", "d-a", pagedata.MarkYourTurn)
+	waits, _ := c.koto.counts("s-a")
+	c.seen = nil
+	m.set(func() { asks = true })
+	c.goes(6 * time.Second)
+	m.wantMark("with a request", "d-b", pagedata.MarkWaiting)
+	m.set(func() { asks = false })
+	c.goes(6 * time.Second)
+	if len(c.seen) != 0 {
+		t.Errorf("the entry with no request changed: %+v", c.seen)
+	}
+	if n, _ := c.koto.counts("s-a"); n > waits+2 {
+		t.Errorf("the wait was read %d times more, want one for each move at most", n-waits)
+	}
+}
+
+// Once niwa lists another harness session for an entry, a stop held for the one
+// before says nothing of it.
+func TestAHeldStopOfAnotherSession(t *testing.T) {
+	c := newHeldStops(t)
+	c.goes(5 * time.Second)
+	c.stop(0)
+	c.goes(time.Second)
+	l := c.marks().Loop
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	was := l.known.byID["d-a"]
+	if l.held("d-a") == nil {
+		t.Fatal("the stop isn't held")
+	}
+	now := was
+	now.Session.SessionID = "s-new"
+	l.known.byID["d-a"] = now
+	defer func() { l.known.byID["d-a"] = was }()
+	if l.held("d-a") != nil {
+		t.Error("the stop is held for the new session")
+	}
 }
 
 // The needs of a stop's tree are read as its mark shows, ahead of the cycle, so

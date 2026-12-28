@@ -194,9 +194,11 @@ type Loop struct {
 	statuses map[string]status
 	own      Own
 
-	// phases are how each harness session was last found, and left when it last
-	// left a request, a question or a dialog. holds are the stops that aren't
-	// shown whole, by the page's id, and opened is set when one was just found.
+	// phases are how each entry's session was last found, by the page's id: two
+	// entries can name one session, and their marks can differ. left is when a
+	// harness session last left a request, a question or a dialog. holds are the
+	// stops that aren't shown whole, by the page's id, and opened is set when one
+	// was just found.
 	phases map[string]phase
 	left   map[string]time.Time
 	holds  map[string]*hold

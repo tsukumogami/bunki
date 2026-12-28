@@ -20,11 +20,12 @@ const niwaAuto = "auto"
 
 // hold is one stop that isn't shown yet, or not whole. It begins with the look
 // that finds the session idle with no work running, and the session's entry goes
-// on saying what it did, Working or what the session waited on. The stop is settled once the marker says it's the person's
-// turn: with the turn-end line, or marks.IdleSettle after the session went idle.
-// It's answered once every read asked for it is back or has failed. When it's both,
-// the mark, the wait, the mode and the closing message go into one commit. A
-// session that works again first never shows the stop.
+// on saying what it did, Working or what the session waited on. The stop is settled
+// once the marker says it's the person's turn: with the turn-end line, or
+// marks.IdleSettle after the session went idle. It's answered once every read asked
+// for it is back or has failed. When it's both, the mark, the wait, the mode and
+// the closing message go into one commit. A session that works again first never
+// shows the stop.
 //
 // A question, a dialog and a permission request aren't held: the record that
 // tells of one is all its line needs.
@@ -43,16 +44,18 @@ type hold struct {
 	// marked is set once the mark shows without koto's answers.
 	marked bool
 
-	// before is the entry whose mark, and what goes with it, is told until then: the
-	// last one, with what the session waited on, when no look saw it work since, and
-	// otherwise one that only says it works.
+	// before is the entry whose mark, and what goes with it, is told until then:
+	// the last one, with what the session waited on, when no look saw it work
+	// since, and otherwise one that only says it works.
 	before store.Session
 }
 
-// phase is how a look last found a session, one that couldn't tell left out.
+// phase is how a look last found the session of an entry, one that couldn't tell
+// left out.
 type phase struct {
-	mark string
-	busy bool // Working, and not merely idle for too short a time or with work running
+	session string
+	mark    string
+	busy    bool // Working, and not merely idle for too short a time or with work running
 }
 
 // followStops opens and drops holds by the statuses just worked out, and finds the
@@ -60,23 +63,27 @@ type phase struct {
 // startHeld after that. The Loop's lock is held.
 func (l *Loop) followStops() {
 	now := l.now()
-	phases := map[string]phase{}
+	phases, listed := map[string]phase{}, map[string]bool{}
 	for _, t := range l.known.tasks {
 		id, session := t.Entry.ID, t.Session.SessionID
+		listed[session] = true
 		h := l.holds[id]
 		if h != nil && h.session != session {
 			delete(l.holds, id)
 			h = nil
 		}
-		before := l.phases[session]
+		before := l.phases[id]
+		if before.session != session {
+			before = phase{session: session}
+		}
 		st, ok := l.statuses[id]
 		if !ok || st.session != session || st.mark.Mark == pagedata.MarkUnknown {
-			phases[session] = before
+			phases[id] = before
 			continue
 		}
 		mark, idle := st.mark.Mark, st.idle
-		is := phase{mark: mark, busy: mark == pagedata.MarkWorking && idle == nil}
-		phases[session] = is
+		is := phase{session: session, mark: mark, busy: mark == pagedata.MarkWorking && idle == nil}
+		phases[id] = is
 		left := before.mark == pagedata.MarkWaiting && mark != pagedata.MarkWaiting
 		if left {
 			l.left[session] = now
@@ -107,12 +114,12 @@ func (l *Loop) followStops() {
 		}
 	}
 	for session := range l.left {
-		if _, listed := phases[session]; !listed {
+		if !listed[session] {
 			delete(l.left, session)
 		}
 	}
 	for session := range l.koto.modes {
-		if _, listed := phases[session]; !listed {
+		if !listed[session] {
 			delete(l.koto.modes, session)
 		}
 	}
@@ -125,7 +132,7 @@ func (l *Loop) hold(t tasks.Task, st status, now time.Time) {
 	h := &hold{session: st.session, opened: now, before: store.Session{Mark: pagedata.MarkWorking}}
 	if was := l.holds[id]; was != nil && !was.marked {
 		h.before = was.before
-	} else if l.phases[st.session].mark == pagedata.MarkWaiting {
+	} else if was := l.phases[id]; was.session == st.session && was.mark == pagedata.MarkWaiting {
 		v, _ := l.cfg.Store.Get(store.SessionKey(id))
 		if e, _ := v.(store.Session); e.Mark == pagedata.MarkWaiting {
 			h.before = e
@@ -158,11 +165,11 @@ func (l *Loop) signTurn(t tasks.Task, now time.Time) {
 }
 
 // held is the hold of the session's stop, nil when its entry shows all there is.
-// While the session's record can't be read, the entry says that. The Loop's lock is
-// held.
+// While the session's record can't be read, or once niwa lists another harness
+// session there, the entry says that. The Loop's lock is held.
 func (l *Loop) held(id string) *hold {
 	h := l.holds[id]
-	if h == nil || l.statuses[id].session != h.session || l.statuses[id].mark.Mark == pagedata.MarkUnknown {
+	if h == nil || l.known.byID[id].Session.SessionID != h.session || l.statuses[id].session != h.session || l.statuses[id].mark.Mark == pagedata.MarkUnknown {
 		return nil
 	}
 	return h

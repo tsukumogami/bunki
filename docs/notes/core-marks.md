@@ -120,15 +120,17 @@ request, so the list's marks are no older than before.
   is newer than the look the loop marks from. A turn's end can stand back longer
   there, while its stop is held.
 
+Which of its readings reach the request table is under
+[How a request ends](core-permission-requests.md#how-a-request-ends).
+
 ## A stop is shown whole
 
 When a session's turn ends, the loop holds the stop (`hold` in
 `core/internal/watch/stops.go`). The session's entry goes on saying Working, or what
 the session waited on when no look saw it work since (its hand-off notice and koto's
 last answer too, but no card or question to answer), until the marker says it's the
-person's turn, koto has answered or failed, and the closing
-message is read. Then the mark, the wait, the mode and the closing message go into
-one commit.
+person's turn, koto has answered or failed, and the closing message is read. Then
+the mark, the wait, the mode and the closing message go into one commit.
 
 - **A limit.** 1.5 seconds (`answerWait`) after a look found the stop, the mark
   no longer waits for the answers: it's committed as soon as the marker has settled
@@ -150,9 +152,6 @@ one commit.
 
 This makes no claim on how soon an ordinary turn's end shows with a real harness,
 since that rests on the turn-end line's timing.
-
-Which of its readings reach the request table is under
-[How a request ends](core-permission-requests.md#how-a-request-ends).
 
 ## The hand-off notice, and sending to a waiting session
 

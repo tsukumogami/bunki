@@ -345,8 +345,8 @@ func (l *Loop) commitTalk(t *talk) {
 
 // lookTalks has the record of every open conversation looked at, and of every
 // session whose stop is held, and with the slow looks that of every stopped
-// session whose turn may not be written yet. It gives up on reads that are late and starts the ones that are due. The
-// Loop's lock is held.
+// session whose turn may not be written yet. It gives up on reads that are late and
+// starts the ones that are due. The Loop's lock is held.
 func (l *Loop) lookTalks(now time.Time, slow bool) {
 	if l.Talks == nil {
 		return

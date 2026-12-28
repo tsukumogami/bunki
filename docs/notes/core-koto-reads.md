@@ -355,10 +355,11 @@ of a path only in koto's own form (`waits.Answer.Session`).
   for a new stop. What a session is owed as a person opens it goes before both.
   Retries come last, in the order they fell due, so each gets its turn however
   many there are. The first wait of a new stop, and all a held one still waits for,
-  goes before every other read (`urgent` in `stops.go`). The rest goes newest stop first, but any read that has waited 10
-  seconds (`turnAfter`) goes before all others, the longest wait first, and one let
-  go of for a sign goes on waiting from when it first did. Otherwise
-  a few sessions whose logs move every second would keep a slow koto to themselves.
+  goes before every other read (`urgent` in `stops.go`). The rest goes newest stop
+  first, but any read that has waited 10 seconds (`turnAfter`) goes before all but
+  those, the longest wait first, and one let go of for a sign goes on waiting from
+  when it first did. Otherwise a few sessions whose logs move every second would keep
+  a slow koto to themselves.
   A read given up on keeps its slot until koto is gone.
 - What a window showed is kept 30 seconds after it left (`lingers`), so a reload
   asks nothing. Meanwhile signs are noted and no read is run.
