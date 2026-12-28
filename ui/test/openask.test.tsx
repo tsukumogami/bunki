@@ -464,6 +464,33 @@ test("a press within 700 ms of an ask's buttons moving does nothing, and one aft
   }
 });
 
+test("a button that comes back to where it was as an ask opens again waits like one that moved, and so does the button that closed it", async () => {
+  // Nothing moves here: buttons only go and come back.
+  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => unknown };
+  proto.getBoundingClientRect = () => ({ top: 10, bottom: 30, left: 0, right: 100 });
+  const clipboard = new FakeClipboard();
+  try {
+    await drawn(<Asks entries={[{ need: need("a") }]} clipboard={clipboard} />, async ({ root }) => {
+      const entry = askOf(root, 0);
+      await click(toggle(entry));
+      const closed = performance.now();
+      await click(toggle(entry));
+      assert.ok(!entry.hasClass("ask-open"));
+      await click(toggle(entry), closed + SETTLE_MS - 1);
+      assert.ok(!entry.hasClass("ask-open"), "a second click so soon doesn't open it again");
+      const opened = performance.now();
+      await click(toggle(entry));
+      assert.ok(entry.hasClass("ask-open"));
+      await click(named(entry, "Copy the command"), opened + SETTLE_MS - 1);
+      assert.deepEqual(clipboard.texts, []);
+      await click(named(entry, "Copy the command"));
+      assert.deepEqual(clipboard.texts, [COMMAND]);
+    });
+  } finally {
+    delete proto.getBoundingClientRect;
+  }
+});
+
 test("an ask that comes under a resting pointer gets no room above it, which would move the others", async () => {
   const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => unknown };
   proto.getBoundingClientRect = () => ({ top: 0, bottom: 20, left: 0, right: 100 });
