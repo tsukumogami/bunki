@@ -762,8 +762,8 @@ request bunki holds and a hand-off notice for any other wait.
   request line must arrive within 5 seconds and fit in 1 MiB, so held
   input never passes 64 MiB), matches the hook's `session_id` to the `session_id` field of niwa's
   session rows, refuses a request that matches no listed task within 30
-  seconds (closing it unanswered), applies answers, closes requests at 45 minutes and on
-  shutdown, and keeps the answered lines (decision 7). A request it stopped
+  seconds (closing it unanswered), applies answers, closes requests at 45
+  minutes and on shutdown, and keeps the answered lines (decision 7). A request it stopped
   holding at 45 minutes is remembered for its session until the record
   stops showing the wait, so the notice can say why (`stood_too_long`). A
   connection that closes before an answer gives one line, "answered or

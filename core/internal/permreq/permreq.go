@@ -6,10 +6,10 @@
 // line (hookclient.Request). It's matched to a listed task by its session id
 // and given an id bunki mints, which the card and every answer carry. A
 // request that matches no listed task waits for one, LookupLimit at most, and
-// is then closed unanswered, so it stands in the session. An answer is written back down the same connection, and only
-// when its id is the task's current request and the connection is still
-// open; nothing else in bunki-core answers a request, which readonlycheck
-// holds to.
+// is then closed unanswered, so it stands in the session. An answer is
+// written back down the same connection, and only when its id is the task's
+// current request and the connection is still open; nothing else in
+// bunki-core answers a request, which readonlycheck holds to.
 //
 // The harness doesn't end a hook whose request was answered in the session,
 // so the session's status record says when a held request ended there. A
@@ -92,8 +92,8 @@ const (
 	RequestWait = 5 * time.Second
 	// MaxRequest is the longest request line read, its newline included.
 	MaxRequest = hookclient.MaxInput + 4<<10
-	// StandingTime is how long a request is held before bunki stops
-	// holding it and leaves it to the session.
+	// StandingTime is how long after a request came, its lookup included,
+	// bunki stops holding it and leaves it to the session.
 	StandingTime = 45 * time.Minute
 	// maxStood bounds how many sessions the table remembers a request
 	// handed back to; past it, the oldest is forgotten, so sessions that
@@ -272,8 +272,8 @@ type Table struct {
 }
 
 // New returns an empty table that matches requests to tasks through lookup
-// and holds each request for standing, StandingTime when standing isn't
-// positive.
+// and holds each request until standing after it came, StandingTime when
+// standing isn't positive.
 func New(lookup Lookup, standing time.Duration) *Table {
 	if standing <= 0 {
 		standing = StandingTime

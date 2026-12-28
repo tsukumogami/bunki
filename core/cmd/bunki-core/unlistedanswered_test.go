@@ -25,6 +25,23 @@ func TestRequestAnsweredBeforeItsSessionIsListed(t *testing.T) {
 	core := startTestCore(t, l, data, "")
 	c := fixture.Client{Base: core.s.base, Origin: core.s.origin, Credential: core.s.exchange(t)}
 
+	// bunki lists once as it starts, and next only for the request.
+	listings := func() int {
+		runs, err := l.NiwaRuns()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return runs["listing"]
+	}
+	waitListings := func(n int) {
+		t.Helper()
+		for until := time.Now().Add(fixture.CardLimit); listings() < n; time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(until) {
+				t.Fatalf("niwa has listed %d times within %s, want %d", listings(), fixture.CardLimit, n)
+			}
+		}
+	}
+	waitListings(1)
 	if err := fixture.SetPermissionPrompt(l); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +49,9 @@ func TestRequestAnsweredBeforeItsSessionIsListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A request found sooner than this isn't checked against the record.
+	// The request has reached bunki once niwa is run for it. One found sooner
+	// than ReadingGap after that isn't checked against the record.
+	waitListings(2)
 	time.Sleep(permreq.ReadingGap + time.Second)
 	if err := fixture.SetIdle(l); err != nil {
 		t.Fatal(err)

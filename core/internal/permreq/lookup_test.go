@@ -2,6 +2,7 @@ package permreq
 
 import (
 	"context"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -238,7 +239,7 @@ func TestNewerRequestDuringLookup(t *testing.T) {
 // was found, so bunki always gives up before the hook does.
 func TestStandingTimeCountsTheLookup(t *testing.T) {
 	t.Parallel()
-	const standing, lookedUp = 4 * time.Second, 3 * time.Second
+	const standing, lookedUp = 8 * time.Second, 4 * time.Second
 	u := newUnlisted(t, time.Minute)
 	u.standing = standing
 	conn := raise(t, u.path, "s1", "Bash", `{"command":"ls"}`)
@@ -247,11 +248,12 @@ func TestStandingTimeCountsTheLookup(t *testing.T) {
 	u.with(func() { u.listed["s1"] = "d1" })
 	waitCard(t, u.Table, "d1")
 	held := time.Now()
-	if got := readAnswer(t, conn); got != "" {
-		t.Errorf("the hook read %q, want nothing", got)
+	_ = conn.SetReadDeadline(held.Add(2 * standing))
+	if got, err := io.ReadAll(conn); err != nil || len(got) != 0 {
+		t.Errorf("the hook read %q (%v), want nothing", got, err)
 	}
-	// About a second is left; the full standing time would be four.
-	if took := time.Since(held); took > lookedUp {
+	// 4 seconds are left at most; the full standing time would be 8.
+	if took := time.Since(held); took > standing-time.Second {
 		t.Errorf("the request was held %s after a lookup of %s, want %s in all", took, lookedUp, standing)
 	}
 }

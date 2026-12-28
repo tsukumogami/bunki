@@ -441,5 +441,6 @@ hook:
   says nothing, and the card shows. The record doesn't say which request a wait
   is for, so one that shows the session's next request already waiting, before
   that one's hook connects, reads as this one still waiting: the card then shows
-  for the request that's over, and the next one stands in the session. One found sooner isn't checked, since the
-  record can trail the hook, and the readings after its card close it.
+  for the request that's over, and the next one stands in the session. One
+  found sooner isn't checked, since the record can trail the hook, and the
+  readings after its card close it.

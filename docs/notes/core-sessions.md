@@ -511,8 +511,9 @@ Who looks a session up decides how long it may wait:
   share one listing of their own (`askForWaiters`), asked for when the oldest has
   waited 15 seconds, so that even one that takes its full 10 seconds ends within
   the 30. One that has to wait first, for a slow listing under way or for the 5
-  seconds after a failed one, may come too late, and the request goes back. It counts for every lookup that has waited 10 seconds by then; a later
-  one asks again. So a request costs at most two niwa runs of its own, the first
+  seconds after a failed one, may come too late, and the request goes back. It
+  counts for every lookup that has waited 10 seconds by then; a later one asks
+  again. So a request costs at most two niwa runs of its own, the first
   look's among them, and a group of them shares both. The page's own acts
   (`ForAct`) don't wait: the page has a session's id only from a listing or a
   start that ended, and by then the record is there.
