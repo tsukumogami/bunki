@@ -392,6 +392,22 @@ func (m *Marker) IsWaiting(t tasks.Task) bool {
 	return m.pending != nil && m.pending(t.Entry.ID) != ""
 }
 
+// MovedOn reports whether the harness session's status record shows it doing
+// something other than wait on a permission now: it works, is idle or waits on
+// another dialog. The request table asks it before it shows a card for a request
+// whose session niwa listed late (SetMovedOn). It isn't one of the readings that
+// close a card already shown, and hands Observe nothing.
+//
+// It's false whenever the records don't say so plainly: with none for the
+// session, several, one that can't be read or one of no known shape.
+func (m *Marker) MovedOn(session string) bool {
+	recs := m.read().bySession[session]
+	if len(recs) != 1 || !recs[0].known || !slices.Contains(statusWords, recs[0].status) {
+		return false
+	}
+	return recs[0].status != statusWaiting || recs[0].wait != pagedata.WaitPermission
+}
+
 // KeepsRecords reports whether t's agent is one whose processes keep status
 // records. One niwa doesn't name is taken for it.
 func KeepsRecords(t tasks.Task) bool {
