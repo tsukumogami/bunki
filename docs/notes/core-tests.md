@@ -89,11 +89,18 @@ own program. So nothing may start a process while a program is being written:
 no parallel test, and no bunki-core running in the test's own process.
 
 - A session of the test's own is a plain file that `core/tools/fakeclaude`,
-  built before the tests, runs with `--fake-script <file>`. A file that isn't
-  there ends it with status 6 and a sentence that says so.
-- A fake niwa or koto is written before the first `t.Parallel` subtest runs and
-  before bunki-core starts. So is one that takes its place later: it's written
-  beside the first and only renamed then, as `stageNiwa` and `replaceNiwa` do.
+  built in the package's `TestMain`, runs with `--fake-script <file>`. `/bin/sh`
+  runs it in the launch's folder and with its input and output, but it gets none
+  of the launch's flags. A file that isn't there ends it with status 6 and a
+  sentence that says so.
+- A test that isn't parallel itself writes its fake niwa or koto before its first
+  `t.Parallel` subtest runs and before bunki-core starts. That goes for one that
+  takes its place later too: it's written beside the first and only renamed then,
+  as `stageNiwa` and `replaceNiwa` do.
+- Inside a test that calls `t.Parallel` no moment is safe, since any other test
+  may be starting a process. The program it needs is written or built in
+  `TestMain`, and what differs between tests goes in as a plain file, a flag or
+  a variable.
 
 Don't try the start again on that error: it would also hide one from bunki-core.
 
