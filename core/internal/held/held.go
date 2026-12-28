@@ -26,9 +26,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -64,7 +66,8 @@ const MaxOnTheWay = 1 << 20
 // message of maxReturned, one held message that joined it or is beside it, and
 // every send on its way: under 1.25 MiB of text. JSON writes a byte of text in
 // at most six, which makes 7.5 MiB, and the rest is room for separators,
-// niwa's detail and declined calls.
+// niwa's detail, declined calls and refused texts whose page had gone
+// (HandBackRefused), which nothing counts.
 const maxFile = 16 << 20
 
 // separator joins appended text.
@@ -143,6 +146,9 @@ type Message struct {
 	// LockedSince holds, and empty when both are. When the next attempt begins
 	// more than RefusalGap later, a refusal of it sets that start anew.
 	RefusedLast string `json:"refused_last,omitempty"`
+	// Unsaved is set on a returned message whose text is only in memory, its
+	// file unreadable or not written, so a restart loses it.
+	Unsaved bool `json:"-"`
 }
 
 // There reports whether m is a message and not the empty value that stands
@@ -373,24 +379,34 @@ func (s *Store) write(id string, k Kept) error {
 
 // put replaces what's kept for task id with k, in its file and then in
 // memory, or removes both when k has no message. The caller holds the task's
-// mutex.
+// mutex. A file bunki couldn't read stays as it is, so what's kept for such a
+// task is only in memory.
 func (s *Store) put(id string, k Kept) error {
+	if _, bad := s.get(id); bad {
+		s.remember(id, k)
+		return nil
+	}
+	k.Returned.Unsaved = false
 	if !k.Held.There() && !k.Returned.There() {
 		if err := s.dir.Remove(path(id)); err != nil {
 			return err
 		}
-		s.mu.Lock()
-		delete(s.msgs, id)
-		s.mu.Unlock()
-		return nil
-	}
-	if err := s.write(id, k); err != nil {
+	} else if err := s.write(id, k); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	s.msgs[id] = k
-	s.mu.Unlock()
+	s.remember(id, k)
 	return nil
+}
+
+// remember has k in memory for task id, or nothing when it has no message.
+func (s *Store) remember(id string, k Kept) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !k.Held.There() && !k.Returned.There() {
+		delete(s.msgs, id)
+		return
+	}
+	s.msgs[id] = k
 }
 
 // lock takes task id's mutex and returns its unlock.
@@ -506,20 +522,32 @@ func (s *Store) hold(t Task, text string, stopping bool) (Message, error) {
 // added to a delivery in flight the same way, so that isn't sent if the
 // delivery succeeds; if the delivery is returned instead, its own text comes
 // after both. A delivered notice is dropped. Text is kept whatever its length:
-// its sender is gone, so there's nobody to refuse it to.
+// its sender is gone, so there's nobody to refuse it to. For the same reason it's
+// kept in memory when its file can't be, as keepBack says. The text that would have
+// gone with it then stays where the file has it: the next start may send that, so it
+// mustn't read as handed back.
 func (s *Store) HandBack(t Task, text string) (Message, error) {
+	return s.handBack(t, text, ReasonUnreadable)
+}
+
+// HandBackRefused is HandBack for a text bunki turned away with reason, a word
+// refusal.Sentence knows, when there may be nobody to tell. Unlike HandBackNotGot's
+// texts, it's never the held message itself.
+func (s *Store) HandBackRefused(t Task, text, reason string) error {
+	_, err := s.handBack(t, text, reason)
+	return err
+}
+
+func (s *Store) handBack(t Task, text, reason string) (Message, error) {
 	if !t.valid() {
 		return Message{}, errBadTask
 	}
 	unlock := s.lock(t.ID)
 	defer unlock()
 	k, bad := s.get(t.ID)
-	if bad {
-		return Message{}, ErrUnreadable
-	}
-
 	m := s.newMessage(t, text, pagedata.HeldReturned)
-	m.Reason = ReasonUnreadable
+	m.Reason = reason
+	unwritten := Kept{Held: k.Held, Returned: joinReturned(k.Returned, m)}
 	switch {
 	case k.Held.State == pagedata.HeldSending && k.Held.Pending != "":
 		added := k.Held
@@ -533,10 +561,67 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 		k.Held = Message{}
 	}
 	k.Returned = joinReturned(k.Returned, m)
-	if err := s.put(t.ID, k); err != nil {
+	if err := s.keepBack(t.ID, k, unwritten, bad); err != nil {
 		return Message{}, err
 	}
 	return k.Returned, nil
+}
+
+// keepBack writes k, whose returned message has text that's nowhere else. So when
+// the file can't be written, or is bad, one bunki couldn't read and so leaves alone,
+// unwritten is kept in memory all the same. The returned message is then Unsaved, and
+// the error says that a restart loses it. The caller holds the task's lock.
+func (s *Store) keepBack(id string, k, unwritten Kept, bad bool) error {
+	err := ErrUnreadable
+	if !bad {
+		err = s.put(id, k)
+	}
+	if err != nil {
+		unwritten.Returned.Unsaved = true
+		s.remember(id, unwritten)
+		return fmt.Errorf("the text is shown until bunki ends, but isn't saved: %w", err)
+	}
+	return nil
+}
+
+// HandBackNotGot hands back what t's process, which bunki held itself, ended
+// without getting: texts, oldest first, with reason refusal.OwnNotGot, and before
+// them unsure, when there is one, with reason unreadable. They join a message
+// returned before, and none is ever sent again on its own.
+//
+// One of them may be the held message itself, taken by the process a moment ago:
+// it's then no longer sending or delivered here, so it's kept once. Text that was
+// added to it meanwhile waits on, as does any other held message, since those were
+// to come after these anyway.
+//
+// They're kept in memory when their file can't be, as keepBack says.
+func (s *Store) HandBackNotGot(t Task, texts []string, unsure string) error {
+	if !t.valid() {
+		return errBadTask
+	}
+	unlock := s.lock(t.ID)
+	defer unlock()
+	k, bad := s.get(t.ID)
+	sent := k.Held.State == pagedata.HeldSending || k.Held.State == pagedata.HeldDelivered
+	if sent && (k.Held.Text == unsure || slices.Contains(texts, k.Held.Text)) {
+		added := k.Held.Pending
+		k.Held = Message{}
+		if added != "" {
+			k.Held = s.newMessage(t, added, pagedata.HeldWaiting)
+		}
+	}
+	back := func(text, reason string) {
+		m := s.newMessage(t, text, pagedata.HeldReturned)
+		m.Reason = reason
+		k.Returned = joinReturned(k.Returned, m)
+	}
+	if unsure != "" {
+		back(unsure, ReasonUnreadable)
+	}
+	for _, text := range texts {
+		back(text, refusal.OwnNotGot)
+	}
+	return s.keepBack(t.ID, k, k, bad)
 }
 
 // joinReturned is the returned message m makes, joined to returned when
@@ -602,7 +687,8 @@ func (s *Store) Reserve(id string, n int) (func(), error) {
 // returned one when there is one, as in the field the page reads, and
 // otherwise the held one. A waiting message is withdrawn, a returned one
 // taken back, and a delivered one's notice cleared, answering no text. A
-// message being sent can't be withdrawn.
+// message being sent can't be withdrawn. Of a task whose file bunki couldn't read
+// there's only what was handed back since, which is Unsaved.
 func (s *Store) Withdraw(id string) (string, error) {
 	text, err := s.withdraw(id, func(Message) bool { return true })
 	if errors.Is(err, ErrNoSuch) {
@@ -626,7 +712,7 @@ func (s *Store) withdraw(id string, wanted func(Message) bool) (string, error) {
 	k, bad := s.get(id)
 	var m Message
 	switch {
-	case bad:
+	case bad && !k.Returned.There():
 		return "", ErrUnreadable
 	case k.Returned.There() && wanted(k.Returned):
 		m, k.Returned = k.Returned, Message{}
@@ -781,10 +867,19 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 		m.Reason = ReasonUnreadable
 	}
 	k.Held = settle(m)
+	unsaved := k.Returned.Unsaved
 	if m.State == pagedata.HeldReturned {
 		k.Held, k.Returned = Message{}, joinReturned(k.Returned, m)
 	}
-	return s.put(id, k)
+	err := s.put(id, k)
+	if err != nil {
+		// The file still says it's being sent, so a next start can't tell whether
+		// it arrived. Until then the answer counts: nothing would end the sending,
+		// and later messages would wait behind it. What was unsaved before still is.
+		k.Returned.Unsaved = unsaved && k.Returned.There()
+		s.remember(id, k)
+	}
+	return err
 }
 
 // refusedSince is when niwa began to refuse a message as it refuses it now:

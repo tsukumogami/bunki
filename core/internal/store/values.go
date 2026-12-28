@@ -51,6 +51,9 @@ type List struct {
 	// RequestsInTerminal is set when bunki can't receive permission requests,
 	// so each one can only be answered in its session's terminal.
 	RequestsInTerminal bool `json:"requests_in_terminal,omitempty"`
+	// OwnUnread is set when bunki couldn't open the sessions it runs itself, so
+	// it sends no message and removes no session.
+	OwnUnread bool `json:"own_unread,omitempty"`
 }
 
 // HeldSession is what's held for a session with no entry to show it: its id,

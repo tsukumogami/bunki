@@ -69,7 +69,7 @@ var words atomic.Int64
 // So it can't show what a word for a session the holder doesn't have does.
 func says(h *Hosted, window, task string, open bool) {
 	h.mu.Lock()
-	h.session(task).workspace = "/w"
+	h.session(task).workspaces = []string{"/w"}
 	h.mu.Unlock()
 	h.Viewed(View{Workspace: "/w", Task: task, Window: window, Word: words.Add(1), Open: open})
 }

@@ -48,6 +48,7 @@ type Own struct {
 	Held               map[string]store.HeldSession
 	HeldUnreadable     bool
 	RequestsInTerminal bool
+	OwnUnread          bool
 
 	// Changed is set when a request came or went after the marks it was asked
 	// with were worked out, so that they don't fit the cards.
@@ -434,4 +435,5 @@ func (l *Loop) placeHeld(put map[store.Key]store.Value, list *store.List) {
 	slices.SortFunc(list.HeldElsewhere, func(a, b store.HeldSession) int { return strings.Compare(a.ID, b.ID) })
 	list.HeldUnreadable = l.own.HeldUnreadable
 	list.RequestsInTerminal = l.own.RequestsInTerminal
+	list.OwnUnread = l.own.OwnUnread
 }

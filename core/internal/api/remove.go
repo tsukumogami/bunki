@@ -43,6 +43,9 @@ func (s *Server) SetRemover(r Remover) {
 // be new enough removes anything: an older one can take a folder a koto
 // session still needs. That reading is part of the running removal, so a second
 // one is refused without waiting for it.
+//
+// A session bunki runs itself, or may, is refused before any of that: niwa's
+// cleanup knows nothing of its process.
 func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	if !emptyBody(w, r) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
@@ -50,6 +53,14 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	}
 	task, ok := s.findToAct(w, r)
 	if !ok {
+		return
+	}
+	if why := s.KeptFromNiwa(task.Entry.ID, task.Session.SessionID); why != "" {
+		sentence := OwnNotRemovedSentence
+		if why == refusal.OwnUnplaced {
+			sentence = OwnUnplacedNotRemovedSentence
+		}
+		writeJSON(w, refused(why, sentence).ActResult)
 		return
 	}
 	unreadable := ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}}
@@ -105,6 +116,14 @@ func (s *Server) cannotRemove() (string, string) {
 	}
 	return reasonNiwaUnknown, NiwaUnknownSentence
 }
+
+// Sentences for a removal niwa isn't asked for.
+const (
+	// OwnNotRemovedSentence is shown for a session bunki runs itself.
+	OwnNotRemovedSentence = "bunki runs this session itself and can't remove it yet. Nothing was removed."
+	// OwnUnplacedNotRemovedSentence is shown while bunki couldn't open its own.
+	OwnUnplacedNotRemovedSentence = "bunki couldn't open the sessions it runs itself, and this may be one of them. Nothing was removed."
+)
 
 // emptyBody reads the request's body and reports whether it's empty or a
 // JSON object with no members, white space aside, within maxRemoveBody.
