@@ -2,6 +2,7 @@ package fixture
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -376,6 +377,39 @@ func TestReadCallsUnfinishedLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantError("a broken line before the last, a fake writing")
+}
+
+// checkScriptCalls reads the log as ReadCalls does: it leaves out a last line a
+// fake is still writing, and one that nothing is writing any more is an error.
+// A missing log, which ReadCalls takes for no calls, is an error here too.
+func TestScriptCallsUnfinishedLine(t *testing.T) {
+	l, err := Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScriptCalls(l); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("no log: %v, want it missing", err)
+	}
+	writer, err := os.OpenFile(l.CallsLog(), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if err := syscall.Flock(int(writer.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.WriteString(`{"args":["sessions","--json"],"env":["PA`); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScriptCalls(l); err == nil || !strings.Contains(err.Error(), "niwa ran 0 dispatches") {
+		t.Errorf("a line half written: %v, want only the missing dispatch reported", err)
+	}
+	if err := syscall.Flock(int(writer.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScriptCalls(l); err == nil || !strings.Contains(err.Error(), "nothing is writing any more") {
+		t.Errorf("a half line and nothing writing it: %v, want it reported", err)
+	}
 }
 
 // A fake waits for the lock on its log before it writes a line, and has let go
