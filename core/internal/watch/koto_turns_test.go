@@ -182,7 +182,11 @@ func TestOrderOfReads(t *testing.T) {
 		c.Loop.koto.WaitSlots <- struct{}{}
 	}
 	for _, id := range []string{"d-c", "d-e", "d-b"} {
+		// Until every read has had its try, koto doesn't answer: a slot that came
+		// free meanwhile would rightly go to the next.
+		answer := c.koto.hold(waitRead)
 		c.startReads(now)
+		answer()
 		if wait(id).run == nil || !wait(id).since.IsZero() {
 			t.Fatalf("%s has no read under way, or still waits", id)
 		}
