@@ -5,7 +5,8 @@
 
 /**
  * How often Alt+F4 is pressed before the window counts as one that stays open.
- * No measured run needed more than two presses; the third is a spare.
+ * In all 11 failures measured for #506 a second press closed the window; the
+ * third is a spare.
  */
 export const PRESSES = 3;
 
