@@ -110,8 +110,10 @@ time,
 
 /*
  * The window (App.tsx): a top bar over two regions, the rail and the main
- * area. The main area takes all the width the rail leaves, up to the
- * window's right edge. Each region scrolls on its own under the bar.
+ * area. The rail keeps its width in every window, since a narrower one has no
+ * room for a row's name and the whole of its state's word. The main area takes
+ * all the width the rail leaves, up to the window's right edge. Each region
+ * scrolls on its own under the bar.
  *
  * A region is positioned so it holds every box drawn in it, the
  * absolutely positioned ones too (the band's hidden mark words). A box laid
@@ -121,7 +123,7 @@ time,
  */
 .layout {
   display: grid;
-  grid-template-columns: minmax(12rem, 19rem) minmax(0, 1fr);
+  grid-template-columns: 19rem minmax(0, 1fr);
   grid-template-rows: 44px auto minmax(0, 1fr);
   height: 100vh;
 }

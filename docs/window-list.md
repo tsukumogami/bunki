@@ -309,7 +309,7 @@ Waiting deep in the tree. The line keeps its height when what the session waits 
 - test: `ui/test/mark.test.tsx` "each state shows the same shape and word in the rail's rows and in the conversation's header" 6a30321536d8
 - test: `desktop/test/installed.test.mjs` "three levels deep, a Waiting on you row shows at least 12 characters of a long name, and its title all of it" 2ca85eaa01c9
 - test: `ui/test/rail.test.tsx` "a Waiting on you row says the whole word in its text and its title, and a deep one shows its beginning" 600baceb5d95
-- test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 89e48d212162
+- test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 8c1e2ee825fe
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 9f68e35c2f8f
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Can't tell and stops sends until a poll answers" 74cea5844c00
 - test: `ui/test/lost.test.tsx` "a task whose instance is gone reads Session gone in the list and the header, never Replied" b4bdd9511332

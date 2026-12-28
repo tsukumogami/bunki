@@ -1828,8 +1828,8 @@ test("in a window 480 pixels wide a session's name keeps a line of its own and i
       .flatMap((r) => r.declarations)
       .filter((d) => d.property === property)
       .at(-1)?.value;
-  const rail = /^minmax\(12rem, (\d+)rem\) minmax\(0, 1fr\)$/.exec(value(".layout", "grid-template-columns") ?? "");
-  assert.ok(rail !== null, "the rail's widest is read from the page's grid");
+  const rail = /^(\d+)rem minmax\(0, 1fr\)$/.exec(value(".layout", "grid-template-columns") ?? "");
+  assert.ok(rail !== null, "the rail's width is read from the page's grid");
   // The main area's padding is --s-4 and an entry's --s-1, on both sides.
   const room = WINDOW - Number(rail[1]) * REM - 2 * 16 - 2 * 4;
   assert.equal(room, 136);

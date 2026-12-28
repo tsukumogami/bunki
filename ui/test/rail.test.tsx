@@ -1162,6 +1162,9 @@ test("a row is its mark's shape, its name and its state's word at the end, on on
   // push the word out; the word starts from its own.
   assert.equal(declared(".task-name", "flex"), "1 1 0");
   assert.equal(declared(".state-word", "flex"), "0 1 auto");
+  // So the word is whole only while the row has room for it, which the rail's
+  // one width gives: it doesn't shrink with the window.
+  assert.match(declared(".layout", "grid-template-columns") ?? "", /^19rem /);
   // A selected row's weight is its name's alone, so its word takes no more room.
   assert.equal(declared(".state-word", "font-weight"), "400");
   assert.equal(declared(".task .task-workspace", "flex"), "0 1000 auto");
