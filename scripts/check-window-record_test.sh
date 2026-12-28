@@ -285,7 +285,7 @@ removal() {
   edit "$d" "s|^- removal: .*|- removal: $1|"
   echo "$d"
 }
-left='not removed, session bunki-release-check-0123abcd'
+left='not removed, session throwaway_dont_approve_handrun_0123abcd'
 d=$(removal removed)
 expect "a session that was removed" 0 "$covers" "$d" 0.12.0
 lacks "nothing is said of its removal" 'the removal of its own session'
@@ -293,7 +293,10 @@ for said in \
   "removed (bunki's list still holds the session niwa removed)" \
   "$left (removal-gate, instance-in-use)" \
   "$left (cleanup-incomplete)" \
-  "$left (the removal didn't finish in the time kept for it)"; do
+  "$left (the removal didn't finish in the time kept for it)" \
+  "not removed, session throwaway-dont-approve-handrun-0123abcd (instance-in-use)" \
+  "not removed, session bunki-release-check-0123abcd (instance-in-use)" \
+  "not removed, session bunki_release_check_0123abcd (instance-in-use)"; do
   d=$(removal "$said")
   form=${said//(/\\(}
   expect "a pass prints $said" 0 "the removal of its own session, which stops nothing: ${form//)/\\)}$" "$d" 0.12.0
@@ -312,10 +315,21 @@ for bad in \
   "$left (removal-gate: a question is open)" \
   "not removed (instance-in-use)" \
   "not removed, session my-work (instance-in-use)" \
+  "$left-9f (instance-in-use)" \
+  "$left-4e870084 (instance-in-use)" \
+  "${left}_more (instance-in-use)" \
+  "${left}e (instance-in-use)" \
+  "${left%d} (instance-in-use)" \
+  "not removed, session throwaway_dont_approve_0123abcd (instance-in-use)" \
+  "not removed, session throwaway_dont_approve_held_0123abcd (instance-in-use)" \
+  "not removed, session throwaway_dont-approve_handrun_0123abcd (instance-in-use)" \
+  "not removed, session throwaway_dont_approve_handrun-0123abcd (instance-in-use)" \
+  "not removed, session my_throwaway_dont_approve_handrun_0123abcd (instance-in-use)" \
   "not removed, session bunki-release-check-0123abcd-9f (instance-in-use)" \
+  "not removed, session bunki-release_check-0123abcd (instance-in-use)" \
   "removed ()" \
   "removed (from /home/someone/work)" \
-  "removed, session bunki-release-check-0123abcd" \
+  "removed, session throwaway_dont_approve_handrun_0123abcd" \
   "removed (session 01234567-89ab-cdef-0123-456789abcdef)" \
   "$left (session 01234567-89AB-CDEF-0123-456789ABCDEF)" \
   "Removed"; do
@@ -423,6 +437,16 @@ done <<'EOF'
 2027-03-04T23:59:30Z 2027-03-05T00:00:30Z 2027-02-25T23:59:30Z
 2028-03-04T23:59:30Z 2028-03-05T00:00:30Z 2028-02-26T23:59:30Z
 EOF
+# A record that names its session as runs did before the name changed is good for
+# as long as any other.
+for name in bunki-release-check-0123abcd bunki_release_check_0123abcd; do
+  d=$(removal "not removed, session $name (instance-in-use)")
+  edit "$d" 's/^- date: .*/- date: 2026-12-26T09:30:00Z/'
+  now 2027-01-02T09:30:00Z
+  expect "7 days old, with $name" 0 "$covers" "$d" 0.12.0
+  now 2027-01-02T09:31:00Z
+  expect "7 days and a minute old, with $name" 1 "more than 7 days ago" "$d" 0.12.0
+done
 d=$(fresh)
 now 2026-12-20T09:25:00Z
 expect "a record 5 minutes ahead of the clock" 0 "$covers" "$d" 0.12.0
@@ -628,6 +652,16 @@ path="$work/bin:$PATH"
 export GIT_DIR="$work/none"
 expect "a folder that's no clone" 1 "git can't tell which commit this is" "$d" 0.12.0
 unset GIT_DIR
+
+# This repository's own record, whichever run wrote it, is in the form the check
+# reads. Its age and versions aren't looked at here.
+d=$(fresh)
+cp "$here/../docs/window-list.md" "$here/../docs/window-hand-run.md" "$d/docs/"
+(cd "$d" && PATH="$path" GH_DATA="$work/data" "$bash" "$check" 0.12.0) >"$work/own" 2>&1
+out=$(<"$work/own")
+if grep -q '^check-window-record: ' <<<"$out"; then pass "this repository's record is read"
+else fail "this repository's record isn't read: $out"; fi
+lacks "this repository's record is in its form" "isn't in its form"
 
 # This repository's own list: with a record that has no results, every hand
 # line it holds is asked for, and nothing else.

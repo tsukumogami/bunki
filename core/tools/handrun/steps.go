@@ -107,9 +107,11 @@ done
 if [ -d "$dir" ]; then : >"$dir/ended-$1"; fi
 `
 
-// namePrefix starts the name the session is dispatched as. With eight digits
-// after it the name is 28 characters, and niwa cuts one at 40.
-const namePrefix = "bunki-release-check-"
+// namePrefix starts the name the session is dispatched as. The session waits at
+// prompts that this run answers, so its name tells whoever finds it in a list to
+// leave them alone. With eight digits after it the name is 39 characters, and
+// niwa cuts one at 40. scripts/check-window-record.sh knows the prefix too.
+const namePrefix = "throwaway_dont_approve_handrun_"
 
 // newHand makes a run, whose limits count from now, bunki-core's start
 // included.
@@ -133,9 +135,12 @@ func newHand(t *tool) (*hand, error) {
 // empty line between the two.
 const niwaLine = "This turn resumes your session to deliver a new message:"
 
-// firstPrompt tells the session how to act on cue for the whole run.
+// firstPrompt tells the session how to act on cue for the whole run. It opens
+// with what a person who finds the session has to know.
 func (h *hand) firstPrompt() string {
-	return `This session is an automated check of a desktop app. Follow these rules in every turn, and use no tool except where they say so.
+	return `This is a throwaway session, started by an automated check of a desktop app, which removes it at the end. The check itself answers every permission request and question here, so nobody else should approve or answer one.
+
+Follow these rules in every turn, and use no tool except where they say so.
 
 A line that starts with "` + niwaLine + `" can stand ahead of a message, with an empty line after it. It isn't part of the message and changes nothing about how you answer: act on the message below it, and never repeat the line.
 

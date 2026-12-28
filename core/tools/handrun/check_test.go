@@ -593,6 +593,47 @@ func TestRecordedRemoval(t *testing.T) {
 	}
 }
 
+// TestSessionName holds the name the session is dispatched as to one niwa takes
+// whole. niwa makes a slug of it, which leaves lower-case letters, digits and
+// single underscores between them as they are, and cuts that at 40 characters
+// (Slug and MaxSlugRunes in niwa's internal/provision).
+func TestSessionName(t *testing.T) {
+	h, _ := newTalk(t)
+	if !regexp.MustCompile(`^throwaway_dont_approve(_[a-z0-9]+)+_[0-9a-f]{8}$`).MatchString(h.name) {
+		t.Errorf("the session is named %q, want throwaway_dont_approve_, what it's for and eight digits", h.name)
+	}
+	if len(h.name) > 40 {
+		t.Errorf("the name %q has %d characters, and niwa cuts one at 40", h.name, len(h.name))
+	}
+}
+
+// TestListedAs holds what the removal takes for this run's session, by its name,
+// to that session alone.
+func TestListedAs(t *testing.T) {
+	const listed = "throwaway_dont_approve_handrun_0123abcd"
+	for _, name := range []string{namePrefix + "0123abcd", "throwaway-dont-approve-handrun-0123abcd"} {
+		if !listedAs(name, listed+"-"+suffix) {
+			t.Errorf("%s isn't found under %s", name, listed+"-"+suffix)
+		}
+		for what, other := range map[string]string{
+			"other digits":                  "throwaway_dont_approve_handrun_0123abce-" + suffix,
+			"another purpose":               "throwaway_dont_approve_held_0123abcd-" + suffix,
+			"the name before this one":      "bunki_release_check_0123abcd-" + suffix,
+			"a longer name":                 listed + "_more-" + suffix,
+			"a longer name, with no break":  listed + "e-" + suffix,
+			"a name with something ahead":   "my_" + listed + "-" + suffix,
+			"a name niwa has shortened":     "throwaway_dont_approve_handrun_0123abc-" + suffix,
+			"no suffix":                     listed,
+			"an empty suffix":               listed + "-",
+			"a suffix with a second hyphen": listed + "-more-" + suffix,
+		} {
+			if listedAs(name, other) {
+				t.Errorf("%s: %s is taken for %s", what, other, name)
+			}
+		}
+	}
+}
+
 // TestRemoval removes, or gives up on, a session already started.
 func TestRemoval(t *testing.T) {
 	started := func(t *testing.T) (*bench, *hand, *handClock) {

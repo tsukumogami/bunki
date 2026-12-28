@@ -83,8 +83,11 @@ session_form='[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-'
 # run's stand in the brackets, with no slash, and so no folder, in them. Where
 # it's read, session_form keeps a session's full id, as niwa writes it, out of
 # them too.
+# The name is the hand run's (namePrefix in core/tools/handrun) or the one it had
+# before that, each with its words joined by hyphens or by underscores, as niwa
+# lists them, and never by both.
 # removeRecorded in core/tools/handrun reads this line.
-removal_form="^(removed( \([A-Za-z0-9][A-Za-z0-9', -]*\))?|not removed, session bunki-release-check-[0-9a-f]{8} \([A-Za-z0-9][A-Za-z0-9', -]*\))\$"
+removal_form="^(removed( \([A-Za-z0-9][A-Za-z0-9', -]*\))?|not removed, session (throwaway_dont_approve_handrun_|throwaway-dont-approve-handrun-|bunki-release-check-|bunki_release_check_)[0-9a-f]{8} \([A-Za-z0-9][A-Za-z0-9', -]*\))\$"
 
 usage() {
   printf 'check-window-record: %s\n' "$1" >&2
