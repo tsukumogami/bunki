@@ -411,6 +411,15 @@ covers it with a small layout of its own, since the tests' DOM has none.
 The Remove prompt's cover relies on `CardPlace` dropping presses for the first
 700 milliseconds with no buttons inside, so it must hold no button whose class
 starts with `permission-`, which would be measured as a card's.
+Once an answer to a permission request was taken, or bunki-core can't tell yet
+whether it went, Allow once and Deny stay off for that request until its card is
+gone. bunki-core would refuse a second press as `ended`, and the card would say
+that no answer was sent. `PermissionCard` keeps this by the request's id, so the
+next request's card has its buttons on. After any other reply the card can be
+answered again. A button that's switched off loses the focus, so once an answer
+was taken the focus goes to the main area, where another Enter answers nothing,
+unless the person has moved it off the card. `ui/test/permission.test.tsx`
+covers it.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click
