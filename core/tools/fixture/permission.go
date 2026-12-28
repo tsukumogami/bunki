@@ -65,6 +65,10 @@ const OtherDispatchID = "dispatch-other-task"
 // end.
 const CardLimit = 10 * time.Second
 
+// UnlistedLimit is how long it waits for the hook of a session that's never
+// listed to end: bunki waits for the listing first.
+const UnlistedLimit = permreq.LookupLimit + CardLimit
+
 // ScriptCard is the part of the conversation document's card the script
 // reads.
 type ScriptCard struct {
@@ -284,8 +288,9 @@ const (
 // task's id, which applies nothing, and by posts the guard refuses, then
 // denied; the second is allowed. Each answer must reach the hook as exactly
 // the line the harness reads, and an answer posted again finds the request
-// ended. Last, a request from a session no task is listed for gets no card
-// and the hook prints nothing.
+// ended. A request from a session no task is listed for, raised before all of
+// them since bunki waits for that listing, gets no card, and the hook prints
+// nothing.
 func permissionRoundTrip(l Layout, c Client, id string, logf func(format string, args ...any)) error {
 	if err := checkHookFiles(l); err != nil {
 		return err
@@ -302,6 +307,11 @@ func permissionRoundTrip(l Layout, c Client, id string, logf func(format string,
 		return err
 	}
 	defer func() { _ = os.WriteFile(filepath.Join(l.NiwaDir, "stdout.txt"), original, 0o600) }()
+
+	unlisted, err := RunHook(l.DataDir(), l.Root, HookInput("no-such-session-0000", DeniedCommand))
+	if err != nil {
+		return err
+	}
 
 	// The harness marks the session waiting on a permission prompt while
 	// its dialog stands, and idle again once it's answered.
@@ -435,11 +445,7 @@ func permissionRoundTrip(l Layout, c Client, id string, logf func(format string,
 	}
 	logf("the conversation holds a line for each ended request: denied, allowed, two answered or ended in the session, the replacing one denied, one declined by a message and one allowed with a message behind it")
 
-	hook, err = RunHook(l.DataDir(), l.Root, HookInput("no-such-session-0000", DeniedCommand))
-	if err != nil {
-		return err
-	}
-	if out, err = hook.Wait(CardLimit); err != nil {
+	if out, err = unlisted.Wait(UnlistedLimit); err != nil {
 		return err
 	}
 	if out != "" {

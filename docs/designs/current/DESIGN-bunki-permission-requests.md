@@ -443,6 +443,14 @@ that press sent no answer and that the person can try again if the request is
 still shown; it doesn't say the request has ended, since the mark can clear.
 When the write to the hook fails, it says the answer didn't reach the session.
 
+A request can come before niwa lists its session, since niwa starts the
+session first and writes its record afterwards. It then waits for a listing
+that has the session, 30 seconds from its arrival at most, with no card, and
+goes back unanswered after that (bunki#496). Until it has a card, a newer
+connection for the same session does replace it: nothing the person can see
+goes away. One answered in the session during that wait gets no card, by two
+looks at the status record a second apart.
+
 A card ends when:
 
 1. the person answers it in the page;

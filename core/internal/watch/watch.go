@@ -10,7 +10,8 @@
 //
 // The Loop also answers bunki-core's own lookups of a session. ForAct and
 // BySession find one the last listing had at once, so a niwa that hangs doesn't
-// hold them up. Everything that needs a listing, the page's requests included,
+// hold them up. AwaitSession goes on looking for one niwa hasn't listed yet.
+// Everything that needs a listing, the page's requests included,
 // gets it from the Loop's one runner.
 //
 // The Loop's lock is held for as long as it takes to compare and commit what's
@@ -161,6 +162,11 @@ type Loop struct {
 	foreign map[string]bool
 	missed  map[string]bool
 
+	// waiters are the lookups of AwaitSession under way. stood is closed, and
+	// another put in its place, when a listing that worked stands.
+	waiters map[*waiter]struct{}
+	stood   chan struct{}
+
 	// lastLook is the last look at the harness's records that came back, and
 	// statuses, by the page's id, and own are what was last worked out from
 	// one. They're kept here and not only in the entries, so an entry a
@@ -199,6 +205,8 @@ func New(cfg Config) *Loop {
 		places:       map[string]*place{},
 		foreign:      map[string]bool{},
 		missed:       map[string]bool{},
+		waiters:      map[*waiter]struct{}{},
+		stood:        make(chan struct{}),
 		put:          map[store.Key]bool{},
 	}
 	l.list = &runner[Listing]{l: l, read: l.readList, failed: unread, took: l.tookList, retry: retryGap, joined: func() {
@@ -295,6 +303,7 @@ func (l *Loop) tick() {
 	if cur := l.list.running; cur != nil && now.Sub(cur.at) >= limit {
 		l.list.giveUp("niwa didn't answer in 10 seconds")
 	}
+	l.askForWaiters(now)
 	if l.list.due(now) || l.list.idle(now) && l.unsighted() {
 		l.list.start(false)
 	}

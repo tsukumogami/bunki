@@ -99,8 +99,12 @@ const (
 	// handed back to; past it, the oldest is forgotten, so sessions that
 	// leave the listing can't grow the memory.
 	maxStood = MaxOpen * 4
-	// lookupLimit bounds matching a request to a listed task.
-	lookupLimit = 30 * time.Second
+	// LookupLimit is how long after a request came its session is looked for
+	// among the listed ones. niwa starts a session before it lists it, so a
+	// request can come first. niwa itself gives a start 30 seconds to find the
+	// session it started, and takes the start back after that. Past the limit
+	// the request is left to the session, where its dialog stood all along.
+	LookupLimit = 30 * time.Second
 	// answerWait bounds writing an answer to the hook.
 	answerWait = 2 * time.Second
 	// maxLines bounds the lines kept per task, and maxLineTasks the tasks
@@ -166,7 +170,8 @@ func ShownDigest(text string) string {
 }
 
 // Lookup finds the listed task whose session is sessionID and returns the
-// task's id.
+// task's id. While there's none it may wait for one, until ctx ends: at
+// LookupLimit, when the hook goes away, or when the session asks again.
 type Lookup func(ctx context.Context, sessionID string) (taskID string, ok bool)
 
 // request is one held request.
@@ -227,17 +232,24 @@ type Asked struct {
 	Input string
 }
 
+// search is the lookup of one request.
+type search struct{ cancel context.CancelFunc }
+
 // Table is the set of held requests.
 type Table struct {
 	lookup   Lookup
+	movedOn  func(sessionID string) bool
 	standing time.Duration
-	// viewedFor and questionTime are ViewedFor and QuestionTime, which tests
-	// shorten.
-	viewedFor, questionTime time.Duration
-	slots                   chan struct{}
+	// viewedFor, questionTime and lookupLimit are ViewedFor, QuestionTime and
+	// LookupLimit, which tests shorten.
+	viewedFor, questionTime, lookupLimit time.Duration
+	slots                                chan struct{}
 
 	mu        sync.Mutex
 	bySession map[string]*request
+	// searches holds the lookup of each session's newest request, until that
+	// request is over. Once it's held, ending its lookup does nothing.
+	searches map[string]*search
 	// asked holds the question shown for each session, and views the
 	// sessions whose conversation a page has open (asked.go).
 	asked  map[string]*asked
@@ -271,8 +283,10 @@ func New(lookup Lookup, standing time.Duration) *Table {
 		standing:     standing,
 		viewedFor:    ViewedFor,
 		questionTime: QuestionTime,
+		lookupLimit:  LookupLimit,
 		slots:        make(chan struct{}, MaxOpen),
 		bySession:    map[string]*request{},
+		searches:     map[string]*search{},
 		asked:        map[string]*asked{},
 		views:        map[string]view{},
 		conns:        map[net.Conn]struct{}{},
@@ -291,6 +305,12 @@ func New(lookup Lookup, standing time.Duration) *Table {
 // and starts again from zero when it starts.
 func (t *Table) Changes() uint64 {
 	return t.changes.Load()
+}
+
+// SetMovedOn gives the table the way to ask whether a session's status record
+// shows it out of its permission wait. Set it before serving.
+func (t *Table) SetMovedOn(movedOn func(sessionID string) bool) {
+	t.movedOn = movedOn
 }
 
 // SetDataDir names bunki's data directory, in each spelling a request might
@@ -412,17 +432,31 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 	// Taken before the lookup, which can take a while: the call was still
 	// waiting then.
 	raised := time.Now().UTC()
-	lookupCtx, cancel := context.WithTimeout(ctx, lookupLimit)
-	task, ok := t.lookup(lookupCtx, in.SessionID)
-	cancel()
-	if !ok {
+	if err := conn.SetReadDeadline(time.Time{}); err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, t.lookupLimit)
+	defer cancel()
+	// The hook sends nothing more; the read ends when it closes the
+	// connection, or when an answer, a reading, a replacement or shutdown
+	// closes it here. A lookup under way ends with it.
+	gone := make(chan struct{})
+	go func() {
+		defer close(gone)
+		_, _ = io.Copy(io.Discard, conn)
+		cancel()
+	}()
+	defer func() {
+		_ = conn.Close()
+		<-gone
+	}()
+	defer t.endSearch(in.SessionID, t.beginSearch(in.SessionID, cancel))
+	task, ok := t.lookup(ctx, in.SessionID)
+	if !ok || t.answeredMeanwhile(ctx, in.SessionID, raised) {
 		return
 	}
 	id, err := newID()
 	if err != nil {
-		return
-	}
-	if err := conn.SetReadDeadline(time.Time{}); err != nil {
 		return
 	}
 	text, touches := cardFor(in.ToolName, in.ToolInput, t.dirs)
@@ -438,7 +472,9 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 		conn:    conn,
 	}
 	t.mu.Lock()
-	if t.closed {
+	if t.closed || ctx.Err() != nil {
+		// The hook went away, the session asked again or the time ran out
+		// while this one was looked up.
 		t.mu.Unlock()
 		return
 	}
@@ -467,11 +503,50 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 		_ = old.conn.Close()
 	}
 
-	// The hook sends nothing more; a read ends when it closes the
-	// connection, or when an answer, a reading, a replacement or shutdown
-	// closes it here.
-	_, _ = io.Copy(io.Discard, conn)
+	<-gone
 	t.drop(r)
+}
+
+// beginSearch notes that session's newest request is being looked up, and ends
+// the lookup of the one before. The harness asks one request at a time, and
+// doesn't end the hook of one answered in the terminal, so the one before is
+// over. It has no card yet that this could take away.
+func (t *Table) beginSearch(session string, cancel context.CancelFunc) *search {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if before := t.searches[session]; before != nil {
+		before.cancel()
+	}
+	s := &search{cancel}
+	t.searches[session] = s
+	return s
+}
+
+// endSearch forgets s, a lookup of session's.
+func (t *Table) endSearch(session string, s *search) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.searches[session] == s {
+		delete(t.searches, session)
+	}
+}
+
+// answeredMeanwhile says whether session's request, which came at raised, was
+// answered in the terminal while it was looked up. The harness doesn't end the
+// hook then, so the session's status record has to tell. As for a held request,
+// it takes two readings without the wait, ReadingGap apart, and none counts
+// sooner than ReadingGap after the request came, since the record can trail the
+// hook. After a shorter lookup it's left to the readings that follow the card.
+func (t *Table) answeredMeanwhile(ctx context.Context, session string, raised time.Time) bool {
+	if t.movedOn == nil || time.Since(raised) < ReadingGap || !t.movedOn(session) {
+		return false
+	}
+	select {
+	case <-time.After(ReadingGap):
+	case <-ctx.Done():
+		return true
+	}
+	return t.movedOn(session)
 }
 
 // end stops holding r, which must be held, and leaves its line with
