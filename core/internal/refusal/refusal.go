@@ -4,8 +4,11 @@
 // repository that didn't clone, and for each make form field bunki refuses
 // before niwa runs. Six retask words come from newer versions: copy-kept from
 // v0.71.0, and the five around the hand-over of a message, read in v0.73.0. A
-// sentence is chosen by the reason word alone, never by niwa's wording; niwa's
+// sentence is chosen by the reason word, never by niwa's wording; niwa's
 // detail is shown beneath it as plain text, except for the three copy words.
+// A removal refused with instance-in-use or removal-gate has a sentence that
+// goes by everything niwa lists as blocking, and by whether niwarun found that
+// the workspace's check ran out of time (RemoveBlockedSentence).
 package refusal
 
 // sentences maps each documented reason word to its sentence.
@@ -269,6 +272,16 @@ func CloneSentence(reason string) string {
 // already removing: the second request is turned away and niwa isn't run.
 const RemovalRunning = "removal-running"
 
+// The two reason words of a refused removal that can pass by themselves:
+// something still uses the session's folder, and the workspace's own check
+// before a removal stopped it.
+const (
+	InstanceInUse = "instance-in-use"
+	RemovalGate   = "removal-gate"
+)
+
+const tryAgainSoon = "You can try again in a few minutes."
+
 // removeSentences maps each reason word a `niwa cleanup` refusal can carry,
 // and bunki's own removal-running, to its sentence. The removal has its own
 // table because several of its words (unknown-target, concurrency,
@@ -278,8 +291,8 @@ var removeSentences = map[string]string{
 	"session-running":          "This session is still running, so niwa won't remove it. Stop it first.",
 	"unpushed-work":            "This session's instance holds work that isn't pushed, so niwa didn't remove the session.",
 	"instance-shared":          "Another session shares this session's instance, so niwa won't remove it.",
-	"instance-in-use":          "Something is using this session's instance folder, so niwa didn't remove the session.",
-	"removal-gate":             "niwa's removal checks stopped it, so the session wasn't removed.",
+	InstanceInUse:              "Something still uses this session's folder, so niwa didn't remove the session. " + tryAgainSoon,
+	RemovalGate:                "A check stopped the removal, so niwa didn't remove the session.",
 	"cleanup-incomplete":       "niwa removed only part of this session. Try removing the session again.",
 	"removal-record-unwritten": "niwa couldn't record this session's removal, so nothing was removed.",
 	"short-id-shared":          "niwa can't tell this session from another, so it didn't remove the session.",
@@ -306,4 +319,42 @@ func RemoveSentence(reason string) string {
 		return s
 	}
 	return RemoveGeneral
+}
+
+// RemoveBlockedSentence returns the sentence for a refused removal. For
+// InstanceInUse and RemovalGate, which can pass by themselves, it goes by all
+// that keeps the removal from going ahead, blockers, or reason alone when
+// there's no list, and says to try again only as far as that helps. The check
+// passes by itself only when its time ran out, gateTimedOut. Any other reason
+// has the sentence RemoveSentence gives.
+func RemoveBlockedSentence(reason string, blockers []string, gateTimedOut bool) string {
+	used, gate, more := reason == InstanceInUse, reason == RemovalGate, false
+	for _, b := range blockers {
+		switch b {
+		case InstanceInUse:
+			used = true
+		case RemovalGate:
+			gate = true
+		default:
+			more = true
+		}
+	}
+	if reason != InstanceInUse && reason != RemovalGate {
+		return RemoveSentence(reason)
+	}
+	const (
+		inUse = "Something still uses this session's folder"
+		kept  = ", so niwa didn't remove the session. "
+	)
+	switch {
+	case used && more:
+		return inUse + kept + "Trying again in a few minutes helps only once the rest of what niwa names is settled."
+	case used && gate && !gateTimedOut:
+		return inUse + " and a check stopped the removal" + kept + "Trying again in a few minutes helps only once the check allows it."
+	case used && gate:
+		return inUse + " and a check before the removal ran out of time" + kept + tryAgainSoon
+	case gate && gateTimedOut && !more:
+		return "A check before the removal ran out of time" + kept + tryAgainSoon
+	}
+	return RemoveSentence(reason)
 }

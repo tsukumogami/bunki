@@ -343,6 +343,16 @@ export class FakeElement extends FakeNode {
     return this.className.split(/\s+/).includes(name);
   }
 
+  // closest finds the nearest element, this one included, with the one class the
+  // selector names, which is all the page asks for.
+  closest(selector: string): FakeElement | null {
+    let e: FakeNode | null = this;
+    while (e !== null && !(e instanceof FakeElement && e.hasClass(selector.slice(1)))) {
+      e = e.parentNode;
+    }
+    return e;
+  }
+
   focus(): void {}
 
   blur(): void {}
