@@ -206,11 +206,15 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // whether it's early. An early press began before the card had settled, or
     // was under way as it moved, or came from a key that repeats, which was held
     // since before focus got here. The click it makes is dropped, however long it
-    // was held and whatever was pressed since. A press that was let go of stays
-    // until its click, or until the card next moves.
+    // was held and whatever was pressed since. A pointer or a space that was let go
+    // of stays known, since its click comes after that, and a click on a choice's
+    // label makes a second one, on the choice. It goes as the card next moves, and
+    // a space also at the next press. Enter and an arrow key click as they go
+    // down, so they go as they're let go of.
     const marks = new Map<string, { held: boolean; early: boolean }>();
-    // typed is the key that went down or up last, of those that click. pointed is
-    // the pointer that pressed last.
+    // typed is the key that last came to where it clicks, since a pointer last
+    // pressed: a space let go of, or Enter or an arrow key gone down. pointed is
+    // that pointer.
     let typed = "";
     let pointed = "";
     // byArrow says the last press was an arrow key on a choice, and arrowed when
@@ -362,13 +366,19 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       }
       const by = madeWith(e);
       from = null;
+      if (marks.get(" ")?.held === false) {
+        marks.delete(" ");
+      }
+      // Typed in a text box, Enter and a space click nothing.
+      const clicks = byArrow || ((by === "Enter" || by === " ") && (e.target as HTMLElement).localName !== "textarea");
       if (e.type === "pointerdown") {
         pointed = by;
+        typed = "";
         from = document.activeElement as HTMLElement | null;
-      } else if (by === "Enter" || by === " " || byArrow) {
-        typed = by;
-      } else {
+      } else if (!clicks) {
         return;
+      } else if (by !== " ") {
+        typed = by;
       }
       marks.set(by, { held: true, early });
     };
@@ -379,8 +389,10 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
         return;
       }
       mark.held = false;
-      if (e.type === "keyup") {
+      if (by === " ") {
         typed = by;
+      } else if (e.type === "keyup") {
+        marks.delete(by);
       }
     };
     // Should the page not hear of a release, the same pointer moving with no
@@ -415,12 +427,10 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
         look();
       }
       for (const [by, mark] of maybe) {
-        if (!mark.held) {
-          marks.delete(by);
-        } else if (by === own || !isPointer(by)) {
-          // The next click from the same press, as with a second mouse button
-          // still down, is a new one. Any other pointer still held stays as
-          // early as it was.
+        // The next click from the same press, as with a second mouse button
+        // still down, is a new one. Any other pointer still held stays as early
+        // as it was.
+        if (!mark.held || by === own || !isPointer(by)) {
           mark.early = false;
         }
       }
