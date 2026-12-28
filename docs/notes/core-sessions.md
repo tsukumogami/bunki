@@ -319,10 +319,10 @@ burst split by a permission request gives each part its own calls. All of it is 
 | State | What the record says |
 |-------|----------------------|
 | `running` | no result, and no later turn |
-| `background` | the result says it was sent there, and no notice of its end has come |
+| `background` | the result says it was sent there, and no notice of its end was read |
 | `done`, `failed` | a result without or with `is_error`, or a notice that says `completed` or `failed` |
-| `denied` | an error with a `toolDenialKind` other than `interrupted`, and none of the marks of `stopped` |
-| `stopped` | an error that says it was interrupted, or a notice that says `stopped` or `killed` |
+| `denied` | an error with a `toolDenialKind` other than `interrupted` and `cancelled`, and none of the marks of `stopped` |
+| `stopped` | an error that says it was interrupted or cancelled, or a notice that says `stopped` or `killed` |
 | `unknown` | a later turn began, or a part of the record that could hold the result couldn't be read; or the harness says it doesn't know |
 
 A result or a notice wins over `unknown` whenever it comes. `Call.Done`, which
