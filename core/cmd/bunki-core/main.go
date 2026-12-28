@@ -441,6 +441,13 @@ func runWith(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		fmt.Fprintln(stdout, g.Link())
 	}
 
+	// The desktop app may be gone by the time bunki-core stops, and its end of
+	// both pipes with it. A line written then, about a message that couldn't be
+	// saved or a make's clean-up, would end bunki-core in the middle of its stop,
+	// so it asks for niwarun.BrokenPipe. It does so before it takes any request,
+	// since one can write such a line the moment ctx ends.
+	signal.Notify(make(chan os.Signal, 1), niwarun.BrokenPipe)
+
 	served := make(chan error, 1)
 	listening(ln)
 	go func() { served <- srv.Serve(ln) }()
@@ -458,15 +465,10 @@ func runWith(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 
 	// A make or a retry in flight may keep this stop going for up to
 	// api.MakeShutdownLimit, so the desktop app is told to wait for it. The
-	// app may be gone, and its end of both pipes with it, so asking for
-	// niwarun.BrokenPipe, before any write, keeps one from ending
-	// bunki-core here. The data directory records the clean-up before the
-	// line is printed, so a bunki-core started from then on says that this
-	// one is cleaning up, not that it's in use.
+	// data directory records the clean-up before the line is printed, so a
+	// bunki-core started from then on says that this one is cleaning up, not
+	// that it's in use.
 	making := maker.State().Current != nil
-	if making {
-		signal.Notify(make(chan os.Signal, 1), niwarun.BrokenPipe)
-	}
 	if failure != nil {
 		fmt.Fprintf(stderr, "bunki-core: %v\n", failure)
 	}
