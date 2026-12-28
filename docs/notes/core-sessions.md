@@ -219,9 +219,9 @@ an id that's neither's is 404 and changes nothing. Without a query, as a page
 from before messages had ids asks, it takes the one handed back, else the held
 one, and any other query is 400 rather than a guess.
 
-The loop first hands back a message for a session bunki runs itself
-(`Deliverer.RunsItself`, [core-own-sessions.md](core-own-sessions.md)): niwa must
-never get one.
+The loop first sorts out a message for a session bunki runs itself
+(`Deliverer.RunsItself`): niwa must never get one. It goes by rules of its own, in
+[core-own-sessions.md](core-own-sessions.md#messages-from-the-window).
 
 niwa answers `concurrency` when another niwa command has the session's lock,
 such as bunki's own retask for a message sent with an interrupt, and it
@@ -284,6 +284,8 @@ niwa has no word for a check that ran out of time, so `gateTimedOutRe` in
 another way, the window only says that a check stopped the removal. It says the same
 when niwa writes that the check "was not started" for lack of a setting or secret, even
 if the lookup was cut short. niwa's detail is where ending a program is spoken of, never bunki's sentence.
+A session bunki runs itself is refused before any of this
+([core-own-sessions.md](core-own-sessions.md#whose-a-session-is)).
 Before each removal `cannotRemove` takes a version probe that began after the
 request (`Versions.ReadFresh`, which no rest between probes holds back), and only
 `ready` goes on. A `ready` about a niwa whose file changed while that probe ran is probed again.

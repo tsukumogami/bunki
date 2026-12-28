@@ -105,7 +105,15 @@ func serve(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // With --exit-with-stdin it also stops, as on an interrupt, when stdin
 // reaches end of file; with --setup-on-stdin as well, the lines read until
 // then set the server's setup state. It returns the process exit code.
+//
+// It has no library to run sessions through, so bunki runs none itself: only a
+// test calls runWith with one (ownsessions.go).
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return runWith(ctx, args, stdin, stdout, stderr, ownSessions{})
+}
+
+// runWith is run with own, which may let bunki run sessions itself.
+func runWith(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, own ownSessions) int {
 	flags := flag.NewFlagSet("bunki-core", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	port := flags.Int("port", DefaultPort, "loopback port to listen on (0 picks a free one)")
@@ -276,6 +284,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return 1
 	}
 	server, deliverer, marker := newServer(g, roots, niwa, versions, store)
+	server.SetLog(stderr)
 	if requestsInTerminal {
 		server.SetRequestsInTerminal()
 	}
@@ -302,6 +311,18 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintf(stderr, "bunki-core: can't read or recover the make records in %s: %v\n", env.DataDir, err)
 	}
 	server.SetMakes(maker)
+
+	// The sessions bunki runs itself are read back before anything asks the
+	// server about a session. Their processes end with bunki-core, below. When
+	// they can't be read, it can't tell them from niwa's, and a message to one
+	// would have niwa start it a second time. So it goes on, but sends no message
+	// and removes no session.
+	manager, err := own.open(ctx, server, g, data, env, niwa, versions, stderr)
+	if err != nil {
+		server.SetOwnUnread()
+		fmt.Fprintf(stderr, "bunki-core: can't open the sessions bunki runs itself, which it keeps in %s: %v. "+
+			"It sends no message and removes no session until it can. Look at that folder, then start bunki again.\n", env.DataDir, err)
+	}
 
 	// Permission requests are held until the person answers, the hook goes
 	// away, the standing time runs out, or bunki-core stops, which closes
@@ -420,6 +441,13 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintln(stdout, g.Link())
 	}
 
+	// The desktop app may be gone by the time bunki-core stops, and its end of
+	// both pipes with it. A line written then, about a message that couldn't be
+	// saved or a make's clean-up, would end bunki-core in the middle of its stop,
+	// so it asks for niwarun.BrokenPipe. It does so before it takes any request,
+	// since one can write such a line the moment ctx ends.
+	signal.Notify(make(chan os.Signal, 1), niwarun.BrokenPipe)
+
 	served := make(chan error, 1)
 	listening(ln)
 	go func() { served <- srv.Serve(ln) }()
@@ -437,15 +465,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	// A make or a retry in flight may keep this stop going for up to
 	// api.MakeShutdownLimit, so the desktop app is told to wait for it. The
-	// app may be gone, and its end of both pipes with it, so asking for
-	// niwarun.BrokenPipe, before any write, keeps one from ending
-	// bunki-core here. The data directory records the clean-up before the
-	// line is printed, so a bunki-core started from then on says that this
-	// one is cleaning up, not that it's in use.
+	// data directory records the clean-up before the line is printed, so a
+	// bunki-core started from then on says that this one is cleaning up, not
+	// that it's in use.
 	making := maker.State().Current != nil
-	if making {
-		signal.Notify(make(chan os.Signal, 1), niwarun.BrokenPipe)
-	}
 	if failure != nil {
 		fmt.Fprintf(stderr, "bunki-core: %v\n", failure)
 	}
@@ -455,6 +478,25 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 		fmt.Fprintln(stdout, api.CleaningLine)
 	}
+
+	// The processes of the sessions bunki runs itself end meanwhile, and what
+	// they never got is kept for the next start, so the data directory, closed
+	// as run returns, has to stay open until Quit has. Quit needn't wait for the
+	// sends and the delivery loop: a message that comes too late is kept waiting
+	// (api's stoppedByQuit, and sessions.ReasonQuitting). It takes child.Grace
+	// and child.DrainWait and a moment more, inside api.ShutdownLimit.
+	sessionsEnded := make(chan struct{})
+	go func() {
+		defer close(sessionsEnded)
+		if manager == nil {
+			return
+		}
+		quitting, cancelQuit := context.WithTimeout(context.Background(), api.ShutdownLimit)
+		defer cancelQuit()
+		if err := manager.Quit(quitting); err != nil {
+			fmt.Fprintf(stderr, "bunki-core: %v\n", err)
+		}
+	}()
 
 	// The server drains while StopRuns gives a task start or a send in
 	// flight, a held message's delivery among them, up to api.RunGrace to
@@ -495,10 +537,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	err = srv.Shutdown(shutdown)
 	<-runsStopped
 	<-readsEnded
+	<-sessionsEnded
 	if failure != nil {
 		// A drain that ran out of time isn't said: the desktop app shows the
 		// last error line, and that would hide why the server failed. The
-		// two faults said above, which are rarer, still can.
+		// faults said above, which are rarer, still can.
 		return 1
 	}
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -511,10 +554,6 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 // holdRequests has the server and its marker go by the request table.
 func holdRequests(server *api.Server, marker *marks.Marker, requests *permreq.Table) {
 	server.SetRequests(requests)
-	// A held request marks its task Waiting, in the list and for the
-	// delivery loop alike. The loop asks for one again right before a
-	// send, since the mark may be out of date by then.
-	marker.SetHeld(requests.Card)
 	// Each reading of a session's status record goes to the table. One
 	// out of waiting that started since its request was handed back
 	// forgets why it was. For a held request, only readings started since
@@ -550,7 +589,12 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		DialogTags: conv.DialogTags,
 	})
 	// The marker asks the server, not the request table, for a held request:
-	// the table is only made after this, and the server knows it by then.
+	// the table is only made after this, if at all, and the server knows it by
+	// then, as it does the holder of the sessions bunki runs itself. A held
+	// request marks its task Waiting, in the list and for the delivery loop
+	// alike. The loop asks for one again right before a send, since the mark
+	// may be out of date by then.
+	marker.SetHeld(srv.WaitsOnPerson)
 	marker.SetPending(srv.PendingRequest)
 	srv.SetLineage(niwa)
 	srv.SetRemover(niwa)
@@ -576,8 +620,13 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		// The session may start waiting on a person while its mark is
 		// worked out, so this is asked again right before a send.
 		Waiting: marker.IsWaiting,
-		// A session bunki runs itself is none of niwa's.
+		// A session bunki runs itself is none of niwa's: its message goes
+		// through the session manager, which the server asks.
 		RunsItself: srv.RunsItself,
+		Own:        srv,
+		// Nor may one go to niwa for a session that is bunki's, or may be, but
+		// that it can't reach.
+		Kept: srv.KeptFromNiwa,
 		// A delivery refused because the task can't take messages any more
 		// takes the message box away, as a refused send does.
 		Refused: srv.NoteRefusal,

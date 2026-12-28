@@ -30,7 +30,7 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 | [core-marks.md](docs/notes/core-marks.md) | a session's mark, the hand-off notice, sending to a waiting session, signals that leave the window; `core/internal/marks` |
 | [core-koto-reads.md](docs/notes/core-koto-reads.md) | the steps, needs, wait, raiser and mode routes, the schemas; `core/internal/kotorun`, `steps`, `needs`, `waits`, `pagedata` |
 | [core-permission-requests.md](docs/notes/core-permission-requests.md) | the plugin, `bunki-core hook`, the permission card, the change count; `core/internal/permreq`, `hookclient`, `shown` |
-| [core-own-sessions.md](docs/notes/core-own-sessions.md) | `core/internal/sessions`, `core/internal/hostlib`, `permreq.Hosted` |
+| [core-own-sessions.md](docs/notes/core-own-sessions.md) | `core/internal/sessions`, `core/internal/hostlib`, `core/internal/hostproc`, `permreq.Hosted` |
 | [core-guards.md](docs/notes/core-guards.md) | anything bunki-core writes, dials, imports or runs, an API route, `core/internal/api`, `guard`, `appdata`, `appenv`, `fsread`, `child`, `wstrust`, `presence`, `readonlycheck`, `.golangci.yml` |
 | [core-tests.md](docs/notes/core-tests.md) | a new Go test package, a test that needs a `HOME` or `PATH`, the scripted session, the fake niwa and koto, the sentinel, the strace allow-list, the timed tests, the hand run (`core/tools/handrun`) |
 | [ui-look.md](docs/notes/ui-look.md) | the page's styles, tokens, contrast, fonts, Markdown reader and mark drawings |

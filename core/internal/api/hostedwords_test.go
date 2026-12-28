@@ -3,13 +3,16 @@ package api
 import (
 	"context"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/child"
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
 // A word for a session bunki doesn't know keeps no request open, nor does one
@@ -34,6 +37,51 @@ func TestAWordForAnotherSession(t *testing.T) {
 	s.advance(permreq.LeftWait)
 	if a := answered(t, answer); a.Allow {
 		t.Error("the request was allowed")
+	}
+}
+
+// The page writes a session's workspace as the list it was served does. When that
+// changes with a request open, the holder has heard so before the page can say a
+// word with it, from the list and from the watch loop alike.
+func TestAWordAsTheListWritesTheWorkspace(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		read func(*hostedStage)
+	}{
+		{"the list", func(s *hostedStage) {
+			if rec := get(t, s.h, "GET", "/api/tasks", nil); !strings.Contains(rec.Body.String(), `"/disk/ws"`) {
+				t.Fatalf("the list is %d %s", rec.Code, rec.Body.String())
+			}
+		}},
+		{"the watch loop", func(s *hostedStage) {
+			ts, _ := tasks.Shape(s.list.Sessions(context.Background(), tasks.Roots{}), tasks.Roots{})
+			s.srv.own(ts, make([]marks.Mark, len(ts)))
+		}},
+	} {
+		s := newHostedStage(t)
+		s.says(t, "present", "d1")
+		answer := s.ask(bash("make"))
+		card := s.card(t)
+		s.list.mu.Lock()
+		for i := range s.list.sessions {
+			s.list.sessions[i].WorkspaceRoot = "/disk/ws"
+		}
+		s.list.mu.Unlock()
+		c.read(s)
+		post := func(workspace, state string) {
+			t.Helper()
+			if rec := postPresence(t, s.srv, s.next(workspace, "d1", state)); rec.Code != 200 && rec.Code != 204 && state != presenceLeft {
+				t.Fatalf("%s, %s in %s: %d %s", c.name, state, workspace, rec.Code, rec.Body.String())
+			}
+		}
+		post("/ws", "left")
+		post("/disk/ws", "open")
+		s.advance(permreq.LeftWait)
+		if got := s.hosted.Card("d1"); got == nil || got.ID != card.ID {
+			t.Fatalf("%s: the card is %+v, want the request still open", c.name, got)
+		}
+		s.answer(t, "d1", card.ID, `{"answer":"deny"}`, 200, `{"applied":true}`)
+		answered(t, answer)
 	}
 }
 

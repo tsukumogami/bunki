@@ -66,6 +66,64 @@ func TestHostedWordNamesASession(t *testing.T) {
 	}
 }
 
+// One folder can be reached by two paths. When the session list comes to write
+// a session's workspace another way while a request is open, words with either
+// are about that session, and one that names another workspace still isn't.
+func TestHostedWordInEitherSpelling(t *testing.T) {
+	t.Parallel()
+	h, clock := hosted()
+	h.Restore("d1", "/link/w", nil)
+	var n int64
+	word := func(workspace string, open bool) {
+		n++
+		h.Viewed(View{Workspace: workspace, Task: "d1", Window: "a", Word: n, Open: open})
+	}
+	word("/disk/w", true)
+	if openIn(h) {
+		t.Fatal("a spelling nobody gave the holder counted")
+	}
+	word("/link/w", true)
+	a := ask(t, h, "d1", h.Answerer("d1", nil), "Bash", ls)
+	until(t, "the request", func() bool { return len(openIDs(h, "d1")) == 1 })
+
+	h.Spelled("d1", "/disk/w")
+	word("/elsewhere", false)
+	if !openIn(h) {
+		t.Fatal("a left that names another workspace counted")
+	}
+	word("/disk/w", false)
+	if openIn(h) {
+		t.Fatal("a left in the list's spelling didn't count")
+	}
+	word("/link/w", true)
+	if !openIn(h) {
+		t.Fatal("an open in the log's spelling no longer counts")
+	}
+	clock.advance(LeftWait)
+	stays(t, h, "opened again")
+	word("/link/w", false)
+	clock.advance(LeftWait)
+	refusedFor(t, a, pagedata.RefusedLeft)
+}
+
+// The holder keeps the last four spellings, one given again among them, and none
+// for a session it doesn't have.
+func TestHostedSpellings(t *testing.T) {
+	t.Parallel()
+	h, _ := hosted()
+	h.Spelled("unknown", "/w")
+	if h.Owns("unknown") {
+		t.Error("the holder took a session from a spelling")
+	}
+	h.Restore("d1", "/1", nil)
+	for _, w := range []string{"/2", "/3", "", "/4", "/1", "/5"} {
+		h.Spelled("d1", w)
+	}
+	if got := h.sessions["d1"].workspaces; !slices.Equal(got, []string{"/3", "/4", "/1", "/5"}) {
+		t.Errorf("kept %q", got)
+	}
+}
+
 // An older word, whichever it is, can't undo a newer one.
 func TestHostedOldWord(t *testing.T) {
 	t.Parallel()

@@ -63,6 +63,9 @@
               },
               "text": {
                 "type": "string"
+              },
+              "unsaved": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -150,6 +153,9 @@
               },
               "text": {
                 "type": "string"
+              },
+              "unsaved": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -186,6 +192,9 @@
         "records"
       ],
       "type": "string"
+    },
+    "own_unread": {
+      "type": "boolean"
     },
     "problems": {
       "items": {
@@ -308,6 +317,9 @@
               },
               "text": {
                 "type": "string"
+              },
+              "unsaved": {
+                "type": "boolean"
               }
             },
             "required": [
