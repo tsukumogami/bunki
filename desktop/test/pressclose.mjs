@@ -8,7 +8,7 @@
  * In all 11 failures measured for #506 a second press closed the window; the
  * third is a spare.
  */
-export const PRESSES = 3;
+const PRESSES = 3;
 
 /** How long the window gets to close after each press. */
 export const CLOSE_MS = 2_000;
@@ -31,7 +31,7 @@ export async function pressUntilClosed({ closed, active, press, waitFor }) {
       if (await waitFor(closed, CLOSE_MS)) {
         return n - 1;
       }
-      throw new Error("the window under test is open but not the active one, so Alt+F4 wasn't pressed");
+      throw new Error(`the window under test is open but not the active one, after ${n - 1} Alt+F4`);
     }
     press();
     if (await waitFor(closed, CLOSE_MS)) {

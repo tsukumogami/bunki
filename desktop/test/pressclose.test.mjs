@@ -2,7 +2,7 @@
 // window: nothing opens here.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CLOSE_MS, PRESSES, pressUntilClosed } from "./pressclose.mjs";
+import { CLOSE_MS, pressUntilClosed } from "./pressclose.mjs";
 
 /**
  * A window that closes on press number closesOn, after ms; activeFor(n) says
@@ -48,12 +48,18 @@ test("a lost Alt+F4 is pressed again", async () => {
 test("a window that stays open fails after a fixed number of Alt+F4s", async () => {
   const win = standIn({ closesOn: Infinity });
   await assert.rejects(pressUntilClosed(win), /Alt\+F4 didn't close the window, pressed 3 times/);
-  assert.equal(win.presses, PRESSES);
+  assert.equal(win.presses, 3);
 });
 
-test("no second Alt+F4 is pressed while another window is the active one", async () => {
+test("no Alt+F4 is pressed while another window is the active one", async () => {
+  const win = standIn({ closesOn: 1, activeFor: () => false });
+  await assert.rejects(pressUntilClosed(win), /not the active one, after 0 Alt\+F4/);
+  assert.equal(win.presses, 0);
+});
+
+test("no second Alt+F4 is pressed once another window is the active one", async () => {
   const win = standIn({ closesOn: Infinity, activeFor: (n) => n === 0 });
-  await assert.rejects(pressUntilClosed(win), /not the active one/);
+  await assert.rejects(pressUntilClosed(win), /not the active one, after 1 Alt\+F4/);
   assert.equal(win.presses, 1);
 });
 
