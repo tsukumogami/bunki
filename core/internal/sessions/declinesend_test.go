@@ -580,7 +580,9 @@ func TestUnsentTexts(t *testing.T) {
 			m := w.open()
 			var got []string // only the act's wait orders it before the read below
 			var s Session
-			m.Unsent = func(u Unsent) {
+			var log strings.Builder
+			m.Log = &log
+			m.Unsent = func(u Unsent) error {
 				time.Sleep(20 * time.Millisecond)
 				if _, err := m.sessions[s.ID].running(); err != nil {
 					t.Errorf("the session reads as stopped first: %v", err)
@@ -589,6 +591,7 @@ func TestUnsentTexts(t *testing.T) {
 					t.Errorf("handed on for session %q in %q, want %q in %q", u.ID, u.Workspace, s.ID, s.Workspace)
 				}
 				got = append(append(got, string(u.DispatchID), u.Unsure), u.Texts...)
+				return errors.New("the disk is full")
 			}
 			s = w.start()
 			if one, ok := m.ByDispatch(s.DispatchID); !ok || one.ID != s.ID || one.Workspace == "" {
@@ -604,6 +607,9 @@ func TestUnsentTexts(t *testing.T) {
 			}
 			if want := []string{string(s.DispatchID), "perhaps", "one", "two"}; !slices.Equal(got, want) {
 				t.Errorf("handed on %q, want %q", got, want)
+			}
+			if said := log.String(); !strings.Contains(said, string(s.ID)) || !strings.Contains(said, "the disk is full") || strings.Contains(said, "perhaps") {
+				t.Errorf("bunki-core's log says %q", said)
 			}
 		})
 	}

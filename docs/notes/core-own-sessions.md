@@ -74,10 +74,11 @@ same act for a person who wants the turn stopped either way. What came of it
 behind the turn. When the text can't go after the declines, the error is
 `ErrDeclinedNotSent`. Which turn these stop is in "Turn numbers", below. The
 texts a process ends without getting go to `Config.Unsent` before the session
-reads as stopped. A message that waited behind a turn and was at least partly
-written when the process ended, with nothing heard from Claude Code since, may have
+reads as stopped. A message that was written, in whole or, when it had waited behind
+a turn, in part, and after which nothing was heard from Claude Code, may have
 arrived or not: that one is given apart, as `unsure`, and mustn't be sent again
-unasked. One that was written and that Claude Code printed something after counts as
+unasked. The session's first message is no exception. One whose send failed isn't
+among them, since whoever sent it was told. One that was written and that Claude Code printed something after counts as
 arrived. At open the manager joins the
 logs with niwa's holds and ends every process an earlier bunki left (both, when
 niwa and the log name different ones), which nothing can talk to any more: a
@@ -288,6 +289,10 @@ A message that goes now while an earlier one is held leaves that one held, and i
 goes after this one's turn. The line before the last is the one difference from
 niwa's sessions, where a plain send overtakes the held message.
 
+Whoever opens the manager keeps the held messages' store open until `Quit` has
+returned, and ends the held messages' loop before it, or the loop would hand back
+as `own-stopped` what should wait for the next start.
+
 Look a session up with `Manager.ByDispatch`, never through `Manager.List`: `List`
 waits for every session, and one whose log can't be written just now makes it wait
 as long as that takes. A click on another session must not wait for that. The
@@ -309,7 +314,10 @@ sessions need. A held message goes once:
   `Server.HandBackUnsent` takes), and `held.Store.HandBackNotGot` keeps it with
   `own-not-got`. When that text is the held message, its `sending` or `delivered`
   goes, so it isn't also said to have arrived. One the process may have got comes
-  back as `unreadable`.
+  back as `unreadable`. When their file can't be written they're still shown until
+  bunki ends, and bunki-core's log says so.
+- What it can't help: a text that waits in the process behind a turn is lost when
+  bunki-core itself is killed.
 
 Nothing handed back is ever sent again without a person. The file is written under
 the workspace as niwa's list writes it, since the next start reads back only files of

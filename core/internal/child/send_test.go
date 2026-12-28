@@ -191,3 +191,30 @@ func TestExitRightAfterAWaitingMessagesStart(t *testing.T) {
 		})
 	}
 }
+
+// A message sent while no turn ran may have arrived or not when the process exits
+// without a word after it, and Send had answered by then.
+func TestExitRightAfterASentMessage(t *testing.T) {
+	t.Parallel()
+	const long = 4 << 20 // more than a pipe holds
+	for _, tc := range []struct{ name, program, message, unsure string }{
+		{"nothing heard", "read -r line", "hello", "hello"},
+		{"it went to work", "read -r line\n" + `echo '{"type":"assistant"}'`, "hello", ""},
+		{"Send failed", "read -r line </dev/null", strings.Repeat("x", long), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c, err := Start(testLaunch(t), sessionID(t), testOwn(t), nil, withProgram(shell(t, tc.program)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = c.EndNow(context.Background()) }()
+			if err := c.Send(tc.message); (err != nil) != (len(tc.message) == long) {
+				t.Fatalf("the send gave %v", err)
+			}
+			if ev := wait(t, c, Exited); ev.Unsure != tc.unsure || len(ev.Unsent) != 0 {
+				t.Errorf("unsure of %.20q, with %d unsent; want %q and none", ev.Unsure, len(ev.Unsent), tc.unsure)
+			}
+		})
+	}
+}

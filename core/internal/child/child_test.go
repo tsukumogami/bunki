@@ -388,8 +388,8 @@ func TestExitByItself(t *testing.T) {
 				if back := append(slices.Clone(ev.Unsent), ev.Unsure); !slices.Contains(back, "never sent") {
 					t.Errorf("the message behind it was lost: %+v", ev)
 				}
-			} else if ev.Unsure != "" || (ev.Message != tc.message || !slices.Equal(ev.Unsent, []string{"never sent"})) {
-				t.Errorf("exited while answering %q, with %q unsent", ev.Message, ev.Unsent)
+			} else if ev.Unsure != tc.message || ev.Message != tc.message || !slices.Equal(ev.Unsent, []string{"never sent"}) { // it exits without a word
+				t.Errorf("exited while answering %q, unsure of %q, with %q unsent", ev.Message, ev.Unsure, ev.Unsent)
 			}
 			gone(t, c)
 		})

@@ -1,7 +1,10 @@
 package held
 
 import (
+	"cmp"
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -150,7 +153,7 @@ func TestAHeldMessageGoesOnce(t *testing.T) {
 	check := func(t *testing.T, s *Store, o *ownSender, pass func(), reason, waiting string) {
 		t.Helper()
 		k := s.Both()["d1"]
-		if k.Returned.Text != "heron" || k.Returned.Reason != reason || k.Held.Text != waiting {
+		if k.Returned.Text != "heron" || k.Returned.Reason != reason || k.Held.Text != waiting || waiting != "" && k.Held.State != pagedata.HeldWaiting {
 			t.Errorf("returned %+v, held %+v, want heron back as %s and %q waiting", k.Returned, k.Held, reason, waiting)
 		}
 		o.during = nil
@@ -158,6 +161,9 @@ func TestAHeldMessageGoesOnce(t *testing.T) {
 		pass()
 		if n := len(slices.DeleteFunc(slices.Clone(o.texts), func(s string) bool { return s != "heron" })); n != 1 {
 			t.Errorf("the session was sent %q, want heron once", o.texts)
+		}
+		if n := len(o.texts); n != 1+min(len(waiting), 1) || o.texts[n-1] != cmp.Or(waiting, "heron") {
+			t.Errorf("the session was sent %q, want heron and then what waited, %q", o.texts, waiting)
 		}
 	}
 	for _, c := range []struct {
@@ -205,6 +211,28 @@ func TestAHeldMessageGoesOnce(t *testing.T) {
 		pass()
 		check(t, next, o, ownPass(t, next, o), ReasonUnreadable, "")
 	})
+}
+
+// Texts that nothing else has are shown even when their file can't be written, and
+// what the file still says of the held one is no longer what's shown.
+func TestHandBackNotGotUnwritten(t *testing.T) {
+	d, dir := openDir(t)
+	s := newStore(t, d, &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)})
+	if _, err := s.Hold(task1, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	ownPass(t, s, &ownSender{ready: true, answer: niwarun.Answer{Outcome: niwarun.Delivered}})()
+	folder := filepath.Join(dir, "held")
+	if err := os.Chmod(folder, 0o500); err != nil { //nolint:gosec // a folder
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(folder, 0o700) }() //nolint:gosec // a folder
+	if err := s.HandBackNotGot(task1, []string{"egret"}, "heron"); err == nil {
+		t.Error("nothing said that the texts aren't in a file")
+	}
+	if k := s.Both()["d1"]; k.Held.There() || k.Returned.Text != "heron\n\negret" {
+		t.Errorf("held %+v, returned %+v", k.Held, k.Returned)
+	}
 }
 
 // Texts a process ended without getting go after the one it may have got, and the

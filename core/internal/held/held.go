@@ -26,6 +26,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"path/filepath"
 	"regexp"
@@ -547,6 +548,9 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 // it's then no longer sending or delivered here, so it's kept once. Text that was
 // added to it meanwhile waits on, as does any other held message, since those were
 // to come after these anyway.
+//
+// These texts are nowhere else, so when the file can't be written they're kept in
+// memory all the same, and the error says that a restart loses them.
 func (s *Store) HandBackNotGot(t Task, texts []string, unsure string) error {
 	if !t.valid() {
 		return errBadTask
@@ -576,7 +580,14 @@ func (s *Store) HandBackNotGot(t Task, texts []string, unsure string) error {
 	for _, text := range texts {
 		back(text, refusal.OwnNotGot)
 	}
-	return s.put(t.ID, k)
+	err := s.put(t.ID, k)
+	if err != nil {
+		s.mu.Lock()
+		s.msgs[t.ID] = k
+		s.mu.Unlock()
+		return fmt.Errorf("they're shown until bunki ends, but can't be written: %w", err)
+	}
+	return nil
 }
 
 // joinReturned is the returned message m makes, joined to returned when

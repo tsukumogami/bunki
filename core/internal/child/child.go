@@ -112,9 +112,10 @@ type Event struct {
 	// Unsent are the messages Send queued behind a turn that were never written
 	// to the process, oldest first.
 	Unsent []string
-	// Unsure is a message Send queued whose turn had started when the process
-	// exited, with some or all of it written and nothing heard since. Whether
-	// Claude Code got it can't be known. It's older than any in Unsent.
+	// Unsure is the message whose turn was open when the process exited, with
+	// nothing heard since it was written, or since a part of it was. Whether
+	// Claude Code got it can't be known. It's older than any in Unsent. One that
+	// Send answered with an error isn't here, since that said it already.
 	Unsure string
 
 	// Dropped is how many lines have been dropped so far, each too long or
@@ -679,9 +680,15 @@ func (p *process) exited() {
 	}
 	if t := p.open; t != nil {
 		ev.Message = t.message
+		sent := t.queued // whether Send answered that it was, or will
+		select {
+		case <-t.written:
+			sent = true
+		default:
+		}
 		// The input is closed, so a message that isn't begun by now never is.
 		switch {
-		case !t.queued:
+		case !sent:
 		case !t.begun:
 			ev.Unsent = append([]string{t.message}, p.waiting...)
 		case !t.heard:

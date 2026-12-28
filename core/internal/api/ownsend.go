@@ -289,9 +289,9 @@ func (s *Server) SendOwn(ctx context.Context, id, text string) niwarun.Answer {
 // HandBackUnsent is sessions.Config's Unsent: it keeps what a session's process
 // ended without getting as a message handed back. It asks the manager nothing,
 // which waits for it.
-func (s *Server) HandBackUnsent(u sessions.Unsent) {
+func (s *Server) HandBackUnsent(u sessions.Unsent) error {
 	if s.held == nil {
-		return
+		return errors.New("bunki keeps no messages")
 	}
-	_ = s.held.HandBackNotGot(s.ownTask(u.DispatchID, u.ID, u.Workspace), u.Texts, u.Unsure)
+	return s.held.HandBackNotGot(s.ownTask(u.DispatchID, u.ID, u.Workspace), u.Texts, u.Unsure)
 }

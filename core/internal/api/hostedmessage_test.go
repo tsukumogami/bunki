@@ -354,9 +354,14 @@ func TestSendOwn(t *testing.T) {
 func TestHandBackUnsent(t *testing.T) {
 	s := newOwnStage(t)
 	s.srv.Tasks(context.Background())
-	s.srv.HandBackUnsent(sessions.Unsent{ID: "s1", DispatchID: "d1", Workspace: "/link/ws", Texts: []string{"heron"}})
+	if err := s.srv.HandBackUnsent(sessions.Unsent{ID: "s1", DispatchID: "d1", Workspace: "/link/ws", Texts: []string{"heron"}}); err != nil {
+		t.Error(err)
+	}
 	if m := s.st.All()["d1"]; m.Text != "heron" || m.Reason != refusal.OwnNotGot || m.Workspace != "/ws" || m.Name != "d1" {
 		t.Errorf("kept %+v", m)
+	}
+	if err := s.srv.HandBackUnsent(sessions.Unsent{ID: "s2", DispatchID: "d-unlisted", Texts: []string{"heron"}}); err == nil {
+		t.Error("a text that can't be kept went without a word")
 	}
 }
 

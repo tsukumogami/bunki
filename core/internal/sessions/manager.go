@@ -60,14 +60,15 @@ type Config struct {
 	Requests *permreq.Hosted
 
 	// Unsent, when set, takes the texts a session's process ended without
-	// getting. bunki told the person they were sent, so they can't be dropped.
+	// getting, or may have. bunki told the person they were sent, so they can't
+	// be dropped: an error it returns goes to Log, and quotes none of them.
 	//
 	// It's called once for a process, with no lock held, before the session reads
 	// as stopped and before the Stop, End or Quit that ended the process returns. A
 	// Quit whose ctx ends first doesn't wait for it. It must not call the manager,
 	// which may be waiting for it, and it must return soon: a stop waits for it with
 	// the session's lock in niwa held.
-	Unsent func(Unsent)
+	Unsent func(Unsent) error
 
 	// CheckTools returns an error when an installed tool is missing or too
 	// old to run a session. It's called before every start and resume.
@@ -117,15 +118,19 @@ type manager struct {
 
 	mu       sync.Mutex // guards the fields below
 	sessions map[hostlib.SessionID]*session
+	// ids finds a session by niwa's id without its lock, which a log that can't
+	// be written just now holds. own fills it.
+	ids      map[hostlib.DispatchID]hostlib.SessionID
 	quitting bool
 	acts     sync.WaitGroup // acts under way; none is added once quitting
 }
 
 // session is one session. The library's lock keeps stop, resume and end from
 // overlapping; mu guards the fields and orders the log's lines, and is never
-// held across a call to niwa or to a process. Two are read without mu: the
-// instance, which doesn't change once the session is listed, and the dispatch
-// id, which only the start or the resume that reads it can still set.
+// held across a call to niwa or to a process. Three are read without mu: the
+// workspace and the instance, which don't change once the session is listed, and
+// the dispatch id, which only the start or the resume that reads it can still
+// set. A look by anyone else goes by manager.ids.
 type session struct {
 	id hostlib.SessionID
 	// unreadable is whether its log couldn't be read at open. It's set there
@@ -211,7 +216,7 @@ func open(ctx context.Context, c Config, every time.Duration, after func(string)
 	if err != nil {
 		return nil, err
 	}
-	m := &manager{Config: c, copyID: copyID, every: every, after: after, turnWait: turnWait, stuck: stuckAfter, sessions: map[hostlib.SessionID]*session{}}
+	m := &manager{Config: c, copyID: copyID, every: every, after: after, turnWait: turnWait, stuck: stuckAfter, sessions: map[hostlib.SessionID]*session{}, ids: map[hostlib.DispatchID]hostlib.SessionID{}}
 	m.late = func() <-chan time.Time { return time.After(quitRefuses) }
 	if err := m.load(ctx); err != nil {
 		return nil, err
@@ -338,21 +343,28 @@ func (m *manager) dropLog(id hostlib.SessionID) {
 	fmt.Fprintf(m.Log, "bunki-core: session %s: its log %s; it doesn't say that the session was made\n", id, did)
 }
 
-// own tells the holder of requests that the session is one of the manager's,
-// with its workspace and the lines its log holds. The page's words about a
-// session count only with its workspace. A log that was lost or damaged may not
-// say it, and the session can still be resumed from niwa's hold, so it's then
-// the folder the instance is in, which is where niwa makes one. One whose
+// root is the session's workspace. A log that was lost or damaged may not say it,
+// and the session can still be resumed from niwa's hold, so it's then the folder
+// the instance is in, which is where niwa makes one.
+func (h *history) root() string {
+	if h.workspace == "" && h.instance != "" {
+		return filepath.Dir(h.instance)
+	}
+	return h.workspace
+}
+
+// own has the session found by niwa's id for it, and tells the holder of requests
+// that it's one of the manager's, with its workspace and the lines its log holds.
+// The page's words about a session count only with its workspace. One whose
 // dispatch id nobody knows yet has had no process, so no request either, and
 // waits for the resume that learns it. One that lost it to a damaged line shows
 // its past requests again at the open after that resume.
 func (m *manager) own(s *session, lines []permreq.Line) {
 	if s.history.dispatchID != "" {
-		workspace := s.history.workspace
-		if workspace == "" && s.history.instance != "" {
-			workspace = filepath.Dir(s.history.instance)
-		}
-		m.Requests.Restore(string(s.history.dispatchID), workspace, lines)
+		m.mu.Lock()
+		m.ids[s.history.dispatchID] = s.id
+		m.mu.Unlock()
+		m.Requests.Restore(string(s.history.dispatchID), s.history.root(), lines)
 	}
 }
 
@@ -493,7 +505,7 @@ func (s *session) view() Session {
 	v := Session{
 		ID:         s.id,
 		DispatchID: s.history.dispatchID,
-		Workspace:  s.history.workspace,
+		Workspace:  s.history.root(),
 		State:      s.state(),
 		Working:    s.working,
 		Registered: s.history.registered,
@@ -589,12 +601,13 @@ func (m *manager) List() []Session {
 }
 
 func (m *manager) ByDispatch(id hostlib.DispatchID) (Session, bool) {
-	for _, s := range m.all() {
-		if s.history.dispatchID == id { // it never changes, so it needs no lock
-			return s.view(), true
-		}
+	m.mu.Lock()
+	s := m.sessions[m.ids[id]]
+	m.mu.Unlock()
+	if s == nil {
+		return Session{}, false
 	}
-	return Session{}, false
+	return s.view(), true
 }
 
 // ready checks what every start and resume needs before it asks niwa to
@@ -952,7 +965,10 @@ func (m *manager) follow(s *session, p Process, handed chan struct{}) {
 			why = e.Why
 			// Before gone, which a log that can't be written holds up.
 			if (len(e.Unsent) > 0 || e.Unsure != "") && m.Unsent != nil {
-				m.Unsent(Unsent{ID: s.id, DispatchID: s.history.dispatchID, Workspace: s.history.workspace, Texts: e.Unsent, Unsure: e.Unsure})
+				u := Unsent{ID: s.id, DispatchID: s.history.dispatchID, Workspace: s.history.root(), Texts: e.Unsent, Unsure: e.Unsure}
+				if err := m.Unsent(u); err != nil {
+					fmt.Fprintf(m.Log, "bunki-core: session %s: its process ended without getting every message, and they couldn't be kept: %v\n", s.id, err)
+				}
 			}
 		}
 	}
