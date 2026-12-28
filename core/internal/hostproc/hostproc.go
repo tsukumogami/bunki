@@ -94,11 +94,11 @@ func (p *process) passOn() {
 	for e := range p.Child.Events() {
 		switch e.Kind {
 		case child.TurnStarted:
-			p.events <- sessions.Event{Kind: sessions.TurnStarted}
+			p.events <- sessions.Event{Kind: sessions.TurnStarted, Turn: e.Turn}
 		case child.TurnEnded:
-			p.events <- sessions.Event{Kind: sessions.TurnEnded, Raised: e.Raised}
+			p.events <- sessions.Event{Kind: sessions.TurnEnded, Turn: e.Turn, Raised: e.Raised}
 		case child.Exited:
-			p.events <- sessions.Event{Kind: sessions.Exited, Why: why(e)}
+			p.events <- sessions.Event{Kind: sessions.Exited, Why: why(e), Unsent: e.Unsent}
 		case child.Requested:
 		}
 	}

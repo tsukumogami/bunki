@@ -61,21 +61,22 @@ type Manager interface {
 	// to end.
 	//
 	// It sends text too when the turn can't be stopped, or hasn't ended after
-	// turnWait. A request that turn raises later is open like any other, and text
-	// waits behind it. The answer is nil then as well. It can take turnWait and
-	// the time Process.Interrupt has, and a Message sent meanwhile waits for it.
+	// turnWait: Sent.Behind says so. A request that turn raises later is open like
+	// any other, and text waits behind it. It can take turnWait and the time
+	// Process.Interrupt has, and a Message sent meanwhile waits for it.
+	//
+	// The turn it stops is the newest one that an ended request came in, by its
+	// number. When that turn has ended by itself, a message sent earlier may have
+	// started another: that one goes on, its requests stay open, and text comes
+	// after it.
 	//
 	// An error that is ErrDeclinedNotSent says the requests were ended but text
 	// couldn't be sent. After any other error no request was declined.
-	//
-	// A message sent before this one can be waiting in the process. Its turn
-	// starts as soon as the stopped one ends, so text comes after it, and a
-	// request it raises at once may be declined. And the turn this stops is the
-	// one in flight when it gets there: when the turn the requests were raised in
-	// ends on its own first, the waiting message's turn is stopped instead.
-	// Nothing here can name the turn to stop. bunki#233, which gives this its
-	// caller, has to settle both.
-	DeclineAndSend(ctx context.Context, id hostlib.SessionID, text string) error
+	DeclineAndSend(ctx context.Context, id hostlib.SessionID, text string) (Sent, error)
+
+	// InterruptAndSend is DeclineAndSend, but it stops the turn in flight with
+	// nothing open too. With no turn in flight it does what DeclineAndSend does.
+	InterruptAndSend(ctx context.Context, id hostlib.SessionID, text string) (Sent, error)
 
 	// Interrupt stops the turn in flight, once the permission requests the
 	// session has open are refused. The session keeps running.
@@ -101,6 +102,15 @@ type Manager interface {
 	// Quit refuses every open permission request, ends every process at once
 	// and refuses every later act. It returns when they're gone or ctx ends.
 	Quit(ctx context.Context) error
+}
+
+// Sent is what came of a DeclineAndSend or an InterruptAndSend whose text went.
+type Sent struct {
+	// Declined is whether an open request was ended as declined.
+	Declined bool
+	// Behind is whether the turn to stop hadn't ended when the text went, so the
+	// text waits for it.
+	Behind bool
 }
 
 // ErrDeclinedNotSent is DeclineAndSend's when the open requests were ended and
@@ -221,9 +231,10 @@ type Process interface {
 	// not. It returns an error at once when the process exits or is being
 	// ended, however far it got: nothing else ends a send that is stuck.
 	Send(text string) error
-	// Interrupt stops the turn in flight and leaves the process running. With no
-	// turn in flight the error is child.ErrNoTurn.
-	Interrupt() error
+	// Interrupt stops the turn with this number (Event.Turn) and leaves the
+	// process running. When that turn isn't in flight it stops nothing, and the
+	// error is child.ErrNoTurn.
+	Interrupt(turn int) error
 	// Events reports what happens to it. The last event is Exited, and then
 	// the channel closes.
 	Events() <-chan Event
@@ -240,6 +251,8 @@ type Process interface {
 // Event is one thing that happened to a process.
 type Event struct {
 	Kind EventKind
+	// Turn is child.Event's, for a turn that started or ended.
+	Turn int
 	// Why says why the process exited, as an exit status or a signal. It's
 	// logged and shown, so it holds nothing the process printed.
 	Why string
@@ -247,6 +260,9 @@ type Event struct {
 	// to pass it on: without it DeclineAndSend can leave a request open that the
 	// turn raised right before its end.
 	Raised int
+	// Unsent is child.Event's, for an exit: the texts Send took that the process
+	// never got, oldest first.
+	Unsent []string
 }
 
 // EventKind is what happened.

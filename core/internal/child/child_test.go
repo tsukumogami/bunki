@@ -250,18 +250,25 @@ func TestSendWaitsBehindATurn(t *testing.T) {
 func TestInterrupt(t *testing.T) {
 	t.Parallel()
 	c := begin(t, testLaunch(t), nil)
-	if err := c.Interrupt(); !errors.Is(err, ErrNoTurn) {
+	if err := c.Interrupt(1); !errors.Is(err, ErrNoTurn) {
 		t.Errorf("with no turn, Interrupt answers %v", err)
 	}
 	send(t, c, "long", "behind it")
-	wait(t, c, TurnStarted)
-	if err := c.Interrupt(); err != nil {
+	if ev := wait(t, c, TurnStarted); ev.Turn != 1 {
+		t.Errorf("the first turn started as %+v", ev)
+	}
+	for _, turn := range []int{0, 2} {
+		if err := c.Interrupt(turn); !errors.Is(err, ErrNoTurn) {
+			t.Errorf("Interrupt(%d) in turn 1 answers %v", turn, err)
+		}
+	}
+	if err := c.Interrupt(1); err != nil {
 		t.Fatal(err)
 	}
-	if ev := wait(t, c, TurnEnded); ev.Outcome != Interrupted || ev.Reason != "" {
+	if ev := wait(t, c, TurnEnded); ev.Outcome != Interrupted || ev.Reason != "" || ev.Turn != 1 {
 		t.Errorf("the interrupted turn ended as %+v", ev)
 	}
-	if ev := wait(t, c, TurnEnded); ev.Outcome != Finished {
+	if ev := wait(t, c, TurnEnded); ev.Outcome != Finished || ev.Turn != 2 {
 		t.Errorf("the message behind it ended as %+v", ev)
 	}
 	send(t, c, "after")
@@ -274,7 +281,7 @@ func TestInterruptRefused(t *testing.T) {
 	t.Parallel()
 	c := begin(t, testLaunch(t, "--fake-refuse-interrupt"), nil)
 	send(t, c, "long")
-	if err := c.Interrupt(); err == nil || !strings.Contains(err.Error(), "not now") {
+	if err := c.Interrupt(1); err == nil || !strings.Contains(err.Error(), "not now") {
 		t.Errorf("a refused interrupt answers %v", err)
 	}
 	// The turn then fails by itself.
@@ -331,7 +338,7 @@ func TestEndLadder(t *testing.T) {
 			if err := c.Send("late"); !errors.Is(err, ErrEnded) {
 				t.Errorf("Send after the end answers %v", err)
 			}
-			if err := c.Interrupt(); !errors.Is(err, ErrEnded) {
+			if err := c.Interrupt(1); !errors.Is(err, ErrEnded) {
 				t.Errorf("Interrupt after the end answers %v", err)
 			}
 			if err := c.End(context.Background()); err != nil {
@@ -918,5 +925,18 @@ func TestStartCommandNeedsAnEnvironment(t *testing.T) {
 	c, _, err := startCommand(Program{}, []string{"--session-id", testSession}, sessionID(t), place{folder: "/"})
 	if c != nil || err == nil || err.Error() != "no environment was given" {
 		t.Errorf("a start with no environment gave %v", err)
+	}
+}
+
+// Each request has the number of the turn it came in.
+func TestRequestsHaveTheirTurn(t *testing.T) {
+	t.Parallel()
+	c := begin(t, testLaunch(t), nil)
+	for turn := 1; turn <= 2; turn++ {
+		send(t, c, "permission")
+		if ev := wait(t, c, Requested); ev.Request.Turn != turn {
+			t.Errorf("the request of turn %d says %d", turn, ev.Request.Turn)
+		}
+		wait(t, c, TurnEnded)
 	}
 }

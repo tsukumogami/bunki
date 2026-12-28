@@ -68,9 +68,12 @@ request the turn raised before that is declined too, one still on its way to the
 holder included: the turn's end carries how many were raised (`Event.Raised`), and
 `Decline`'s `done` waits for them before it stops the declining and the text goes.
 So the text's own turn keeps its requests, and a lock keeps any other message back
-meanwhile. With nothing open it stops nothing. When the text
-can't go after the declines, the error is `ErrDeclinedNotSent`. Nothing calls it
-yet (bunki#233).
+meanwhile. With nothing open it stops nothing; `Manager.InterruptAndSend` is the
+same act for a person who wants the turn stopped either way. What came of it
+(`Sent`) says whether a request was declined and whether the text still waits
+behind the turn. When the text can't go after the declines, the error is
+`ErrDeclinedNotSent`. Which turn these stop is in "Turn numbers", below. The
+texts a process ends without getting go to `Config.Unsent`.
 At open the manager joins the
 logs with niwa's holds and ends every process an earlier bunki left (both, when
 niwa and the log name different ones), which nothing can talk to any more: a
@@ -94,6 +97,34 @@ manager reads the holds again, and a session whose hold is gone has its process
 ended before it reads removed, within ten seconds. Its tests start no process
 (`TestKilledAfterEachStep` ends a manager after each step of a start and opens
 another, with holds listed and not).
+
+## Turn numbers
+
+`core/internal/child` counts a process's turns from 1, one for each message sent
+to it, and starts again at 1 with the next process. The number is on each turn's
+start and end (`Event.Turn`) and on each request (`child.Request.Turn`), and
+`Interrupt` names the turn it's for: for any other it stops nothing and answers
+`child.ErrNoTurn`. `DeclineAndSend` stops the newest turn that a declined request
+came in, and declines what that turn or an earlier one still asks. A message that
+was already waiting in the process may have started a later turn by then, which
+goes on, with its requests open. The manager also goes by the number to tell the
+end it waits for from an earlier turn's end that it reads only then.
+
+Claude Code can start a turn by itself, as after a notice from work it left in
+the background. bunki sees no message for it, so that turn has no number:
+
+- It gives no `TurnStarted` or `TurnEnded`, and the session doesn't read as working.
+- A request it makes has turn 0. It gets a card like any other, and declining it
+  stops nothing.
+- No interrupt can name it, so `Interrupt` answers `child.ErrNoTurn` and the turn
+  goes on.
+
+When bunki sends a message during such a turn, the message's own turn is counted
+as started at once. Until Claude Code gets to the message, a request of the other
+turn has the message's number, and an interrupt for that number may stop the other
+turn instead. A result that names no message is taken for the message's
+(`resultLine.answers`), so its turn can read as ended too early. All of this is read
+from bunki's code, and none of it was tried with a real Claude Code.
 
 ## The processes
 

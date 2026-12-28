@@ -121,7 +121,8 @@ the window are joined, never one from a program.
 `TurnEnded` event and on each request. An interrupt names the turn it's for, and
 is refused for any other. Declining covers the requests of turns up to the one
 being stopped. So a message that was already queued in the process keeps its
-place, and its turn's requests open cards of their own.
+place, and its turn's requests open cards of their own. A turn Claude Code starts
+by itself has no number, so no interrupt can name it.
 
 ### What the person is told
 

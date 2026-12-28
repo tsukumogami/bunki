@@ -93,13 +93,13 @@ func next(t *testing.T, p sessions.Process) sessions.Event {
 func TestEvents(t *testing.T) {
 	t.Parallel()
 	p := begin(t, testLaunch(t))
-	for _, message := range []string{"hello", "permission"} { // the request is no event
+	for i, message := range []string{"hello", "permission"} { // the request is no event
 		if err := p.Send(message); err != nil {
 			t.Fatal(err)
 		}
 		for _, want := range []sessions.EventKind{sessions.TurnStarted, sessions.TurnEnded} {
-			if e := next(t, p); e.Kind != want {
-				t.Fatalf("%q gave event %d, want %d", message, e.Kind, want)
+			if e := next(t, p); e.Kind != want || e.Turn != i+1 {
+				t.Fatalf("%q gave event %+v, want kind %d of turn %d", message, e, want, i+1)
 			}
 		}
 	}
@@ -111,6 +111,24 @@ func TestEvents(t *testing.T) {
 	}
 	if _, more := <-p.Events(); more {
 		t.Error("an event came after the exit")
+	}
+}
+
+// The exit says which texts the process never got.
+func TestUnsent(t *testing.T) {
+	t.Parallel()
+	p := begin(t, testLaunch(t))
+	for _, message := range []string{"long", "one", "two"} {
+		if err := p.Send(message); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e := next(t, p); e.Kind != sessions.TurnStarted {
+		t.Fatalf("the first event is %+v", e)
+	}
+	go func() { _ = p.EndNow(context.Background()) }()
+	if e := next(t, p); e.Kind != sessions.Exited || !slices.Equal(e.Unsent, []string{"one", "two"}) {
+		t.Errorf("the exit is %+v, want the two texts behind the turn", e)
 	}
 }
 

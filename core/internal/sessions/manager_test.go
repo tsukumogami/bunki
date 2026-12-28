@@ -51,6 +51,7 @@ type fakeProcess struct {
 	answer child.Answerer
 	events chan Event
 	quit   chan struct{} // closed once it has exited
+	turn   int           // of the requests ask raises; 1 unless a test sets it
 
 	mu     sync.Mutex
 	exited bool
@@ -62,6 +63,8 @@ type fakeProcess struct {
 	// interrupt, when set, is what an interrupt does and answers. It's called
 	// without mu.
 	interrupt func() error
+	stopped   []int    // the turns the interrupts named
+	unsent    []string // what its exit says it never got
 }
 
 func (f *fakeProcesses) Start(_ context.Context, l hostlib.Launch, id hostlib.SessionID, answer child.Answerer) (Process, error) {
@@ -72,7 +75,7 @@ func (f *fakeProcesses) Start(_ context.Context, l hostlib.Launch, id hostlib.Se
 	}
 	f.pid++
 	f.launches = append(f.launches, l)
-	f.last = &fakeProcess{f: f, pid: f.pid, id: id, answer: answer, events: make(chan Event, 16), quit: make(chan struct{})}
+	f.last = &fakeProcess{f: f, pid: f.pid, id: id, answer: answer, events: make(chan Event, 16), turn: 1, quit: make(chan struct{})}
 	f.lib.SetLive(id, &hostlib.LiveProcess{PID: f.pid, Started: began})
 	return f.last, nil
 }
@@ -113,7 +116,7 @@ func (p *fakeProcess) exit(why string) {
 	p.f.gone[p.pid] = true
 	p.f.mu.Unlock()
 	p.f.lib.SetLive(p.id, nil)
-	p.events <- Event{Kind: Exited, Why: why}
+	p.events <- Event{Kind: Exited, Why: why, Unsent: p.unsent}
 	close(p.events)
 }
 
@@ -149,10 +152,11 @@ func (p *fakeProcess) EndNow(ctx context.Context) error {
 }
 
 func (p *fakeProcess) Events() <-chan Event { return p.events }
-func (p *fakeProcess) Interrupt() error {
+func (p *fakeProcess) Interrupt(turn int) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.did = append(p.did, "Interrupt")
+	p.stopped = append(p.stopped, turn)
 	if do := p.interrupt; do != nil {
 		p.mu.Unlock()
 		defer p.mu.Lock()

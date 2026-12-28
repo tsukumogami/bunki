@@ -163,8 +163,10 @@ type hostedSession struct {
 type hostedProcess struct {
 	ended   func(Line)
 	closing Why // once set, every request is refused for it
-	// declining has every request declined as it comes, unless closing is set.
+	// declining has every request declined as it comes, unless closing is set or
+	// it's from a turn after declineTo.
 	declining bool
+	declineTo int
 	late      bool       // a request was declined as it came
 	held      int        // how many requests have come
 	came      *sync.Cond // held went up; its lock is the holder's
@@ -172,6 +174,7 @@ type hostedProcess struct {
 
 type hostedRequest struct {
 	id      string
+	turn    int // child.Request's
 	tool    string
 	text    shown.Text
 	touches bool
@@ -277,7 +280,7 @@ func (h *Hosted) Answerer(taskID string, ended func(Line)) child.Answerer {
 
 // hold keeps a request until something ends it, and returns the answer.
 func (h *Hosted) hold(ctx context.Context, taskID string, s *hostedSession, p *hostedProcess, req child.Request) child.Answer {
-	r := &hostedRequest{tool: req.Tool, claimed: make(chan struct{}), queued: make(chan struct{}), finished: make(chan struct{})}
+	r := &hostedRequest{turn: req.Turn, tool: req.Tool, claimed: make(chan struct{}), queued: make(chan struct{}), finished: make(chan struct{})}
 	id, err := newID()
 	r.id = id
 	can := err == nil && canShow(req)
@@ -307,7 +310,7 @@ func (h *Hosted) hold(ctx context.Context, taskID string, s *hostedSession, p *h
 	switch {
 	case p.closing != "":
 		r.refuse(p.closing)
-	case p.declining:
+	case p.declining && r.turn <= p.declineTo:
 		p.late = true
 		r.decline()
 	case !can:
@@ -550,28 +553,36 @@ func (h *Hosted) Refuse(taskID string, why Why, closing bool) {
 // for their lines to be logged. The wait has no limit as a click's has (HandWait):
 // the turn's stop mustn't overtake a reply.
 //
-// When it reports true, each request the process raises from then on is declined
-// too, until the caller calls done: before the text goes, or a request of the
-// text's own turn would be declined with them. done first waits until raised of
-// the process's requests have come, counted from its start: one raised before the
+// turn is a turn to decline later requests of whatever is open, or 0 when there's
+// none: then they're declined only when Decline reports true. last is the newest
+// turn that covers, turn itself or one an ended request came in, and so the one to
+// stop.
+//
+// Each request of last or of an earlier turn that comes from then on is declined
+// too, until the caller calls done. One of a later turn isn't: a message that was
+// already waiting may have started it. done first waits until raised of the
+// process's requests have come, counted from its start: one raised before the
 // turn's end can still be on its way here after it. A refusal for a stop or an end
-// wins over it. done may be called more than once, and does nothing after false.
-func (h *Hosted) Decline(taskID string) (declined bool, done func(raised int)) {
+// wins over it. done may be called more than once, and must be called whatever
+// Decline reports.
+func (h *Hosted) Decline(taskID string, turn int) (declined bool, last int, done func(raised int)) {
+	last = turn
 	h.mu.Lock()
 	s := h.sessions[taskID]
 	if s == nil || s.process == nil {
 		h.mu.Unlock()
-		return false, func(int) {}
+		return false, 0, func(int) {}
 	}
 	h.expire(taskID, s)
 	waiting, mine := slices.Clone(s.requests), map[*hostedRequest]bool{}
 	for _, r := range waiting {
 		if r.decline() {
 			mine[r] = true
+			last = max(last, r.turn)
 		}
 	}
 	p := s.process
-	p.declining, p.late = len(mine) > 0, false
+	p.declining, p.declineTo, p.late = len(mine) > 0 || turn > 0, last, false
 	h.mu.Unlock()
 	for _, r := range waiting {
 		<-r.queued
@@ -579,11 +590,12 @@ func (h *Hosted) Decline(taskID string) (declined bool, done func(raised int)) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !declined && !p.late {
+	declined = declined || p.late
+	if !declined && turn == 0 {
 		p.declining = false
-		return false, func(int) {}
+		return false, 0, func(int) {}
 	}
-	return true, func(raised int) {
+	return declined, last, func(raised int) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		for p.held < raised {

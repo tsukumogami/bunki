@@ -40,10 +40,12 @@ type Child interface {
 	// that was already waiting for its message to be written then can't say
 	// whether the message arrived.
 	Send(msg string) error
-	// Interrupt stops the turn in flight and leaves the process running. It
-	// returns once Claude Code has taken the interrupt; the turn's end comes
-	// as an event. Messages waiting behind the turn are sent after it.
-	Interrupt() error
+	// Interrupt stops the turn with this number (Event.Turn) and leaves the
+	// process running. It returns once Claude Code has taken the interrupt; the
+	// turn's end comes as an event. Messages waiting behind the turn are sent
+	// after it. When that turn isn't the one in flight it stops nothing and
+	// returns ErrNoTurn.
+	Interrupt(turn int) error
 	// Events carries what happens, in order. It ends with one Exited event
 	// and is then closed. Read it until then.
 	Events() <-chan Event
@@ -82,6 +84,10 @@ const (
 type Event struct {
 	Kind Kind
 
+	// Turn is the number of the turn that started or ended. The turns of a
+	// process count from 1, one for each message sent to it. A turn Claude Code
+	// starts by itself has none, and no event.
+	Turn int
 	// Message is the message a started turn answers, or, for an exit, the
 	// one whose turn was running. It may not have reached Claude Code.
 	Message string
@@ -110,7 +116,11 @@ type Event struct {
 
 // Request is a permission request, or a question for the person.
 type Request struct {
-	ID       string
+	ID string
+	// Turn is the number of the turn in flight when the request came, or 0 when
+	// no message's turn was: work a turn left running can ask later, and so can a
+	// turn Claude Code started by itself.
+	Turn     int
 	Tool     string
 	Question bool
 	Input    json.RawMessage // the tool's input
@@ -205,7 +215,7 @@ const maxLine = 16 << 20
 // Errors a Child's methods return.
 var (
 	ErrEnded  = errors.New("the session's process has ended or is ending")
-	ErrNoTurn = errors.New("no turn is running")
+	ErrNoTurn = errors.New("that turn isn't running")
 )
 
 // rung is a step of the end ladder.
@@ -229,6 +239,7 @@ type demand struct {
 
 // turn is one message Claude Code is working on.
 type turn struct {
+	number     int // as Event.Turn has it
 	uuid       string
 	message    string
 	interrupts int           // sent and not refused; guarded by process.mu
@@ -260,6 +271,7 @@ type process struct {
 	ending     bool // no more messages or answers are taken
 	byUs       bool // End or EndNow was called before it exited
 	open       *turn
+	turns      int // how many turns have started
 	waiting    []string
 	unreadable bool // it asked for something that couldn't be read
 	raised     int  // how many requests were handed to the Answerer
@@ -408,19 +420,20 @@ func (p *process) next() {
 	}
 	msg := p.waiting[0]
 	p.waiting = p.waiting[1:]
-	p.open = &turn{uuid: newUUID(), message: msg, written: make(chan struct{}), ended: make(chan struct{})}
+	p.turns++
+	p.open = &turn{number: p.turns, uuid: newUUID(), message: msg, written: make(chan struct{}), ended: make(chan struct{})}
 	p.lines.put(messageLine{p.open})
-	p.events.put(Event{Kind: TurnStarted, Message: msg, Dropped: p.dropped})
+	p.events.put(Event{Kind: TurnStarted, Turn: p.turns, Message: msg, Dropped: p.dropped})
 }
 
-func (p *process) Interrupt() error {
+func (p *process) Interrupt(turn int) error {
 	p.mu.Lock()
 	if p.ending {
 		p.mu.Unlock()
 		return ErrEnded
 	}
 	t := p.open
-	if t == nil {
+	if t == nil || t.number != turn {
 		p.mu.Unlock()
 		return ErrNoTurn
 	}
@@ -687,6 +700,7 @@ func (p *process) turnEnded(r resultLine) {
 	if t == nil || !r.answers(t.uuid) {
 		return
 	}
+	ev.Turn = t.number
 	p.open = nil
 	maps.DeleteFunc(p.interrupts, func(_ string, i interrupt) bool { return i.turn == t })
 	close(t.ended)
@@ -714,6 +728,9 @@ func (p *process) asked(req Request) {
 	ctx, end := context.WithCancelCause(context.Background())
 	p.requests[req.ID] = end
 	p.raised++
+	if p.open != nil {
+		req.Turn = p.open.number
+	}
 	p.events.put(Event{Kind: Requested, Request: &req, Dropped: p.dropped})
 	go func() {
 		a := p.answer(ctx, req)
