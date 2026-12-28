@@ -519,7 +519,8 @@ func (s *Store) hold(t Task, text string, stopping bool) (Message, error) {
 // added to a delivery in flight the same way, so that isn't sent if the
 // delivery succeeds; if the delivery is returned instead, its own text comes
 // after both. A delivered notice is dropped. Text is kept whatever its length:
-// its sender is gone, so there's nobody to refuse it to.
+// its sender is gone, so there's nobody to refuse it to. For the same reason it's
+// kept in memory when its file can't be, as keepBack says.
 func (s *Store) HandBack(t Task, text string) (Message, error) {
 	if !t.valid() {
 		return Message{}, errBadTask
@@ -527,10 +528,6 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 	unlock := s.lock(t.ID)
 	defer unlock()
 	k, bad := s.get(t.ID)
-	if bad {
-		return Message{}, ErrUnreadable
-	}
-
 	m := s.newMessage(t, text, pagedata.HeldReturned)
 	m.Reason = ReasonUnreadable
 	switch {
@@ -546,10 +543,27 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 		k.Held = Message{}
 	}
 	k.Returned = joinReturned(k.Returned, m)
-	if err := s.put(t.ID, k); err != nil {
+	if err := s.keepBack(t.ID, k, bad); err != nil {
 		return Message{}, err
 	}
 	return k.Returned, nil
+}
+
+// keepBack writes k, whose returned message has text that's nowhere else. So when
+// the file can't be written, or is bad, one bunki couldn't read and so leaves alone,
+// k is kept in memory all the same. The returned message is then Unsaved, and the
+// error says that a restart loses it. The caller holds the task's lock.
+func (s *Store) keepBack(id string, k Kept, bad bool) error {
+	err := ErrUnreadable
+	if !bad {
+		err = s.put(id, k)
+	}
+	if err != nil {
+		k.Returned.Unsaved = true
+		s.remember(id, k)
+		return fmt.Errorf("the text is shown until bunki ends, but isn't saved: %w", err)
+	}
+	return nil
 }
 
 // HandBackNotGot hands back what t's process, which bunki held itself, ended
@@ -562,9 +576,7 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 // added to it meanwhile waits on, as does any other held message, since those were
 // to come after these anyway.
 //
-// These texts are nowhere else, so when the file can't be written, or bunki
-// couldn't read it and so leaves it alone, they're kept in memory all the same. The
-// returned message is then Unsaved, and the error says that a restart loses it.
+// They're kept in memory when their file can't be, as keepBack says.
 func (s *Store) HandBackNotGot(t Task, texts []string, unsure string) error {
 	if !t.valid() {
 		return errBadTask
@@ -591,16 +603,7 @@ func (s *Store) HandBackNotGot(t Task, texts []string, unsure string) error {
 	for _, text := range texts {
 		back(text, refusal.OwnNotGot)
 	}
-	err := ErrUnreadable
-	if !bad {
-		err = s.put(t.ID, k)
-	}
-	if err != nil {
-		k.Returned.Unsaved = true
-		s.remember(t.ID, k)
-		return fmt.Errorf("they're shown until bunki ends, but aren't saved: %w", err)
-	}
-	return nil
+	return s.keepBack(t.ID, k, bad)
 }
 
 // joinReturned is the returned message m makes, joined to returned when
@@ -854,6 +857,7 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 		m.Reason = ReasonUnreadable
 	}
 	k.Held = settle(m)
+	unsaved := k.Returned.Unsaved
 	if m.State == pagedata.HeldReturned {
 		k.Held, k.Returned = Message{}, joinReturned(k.Returned, m)
 	}
@@ -861,7 +865,8 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 	if err != nil {
 		// The file still says it's being sent, so a next start can't tell whether
 		// it arrived. Until then the answer counts: nothing would end the sending,
-		// and later messages would wait behind it.
+		// and later messages would wait behind it. What was unsaved before still is.
+		k.Returned.Unsaved = unsaved && k.Returned.There()
 		s.remember(id, k)
 	}
 	return err

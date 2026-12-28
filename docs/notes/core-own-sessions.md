@@ -286,10 +286,12 @@ and niwa's listing may then carry either.
 
 So a session can still be taken for niwa's in three cases, all with no hold listed:
 its log lost the dispatch id and it was cleared, its whole log file is gone, or this
-bunki was built without niwa's library and an earlier one with it. There's a moment at
-a start too, between niwa's registering a session and the manager's telling `Hosted`,
-when niwa already lists it. No route starts one yet; the one that does has to close
-that moment first.
+bunki was built without niwa's library and an earlier one with it. A fourth has a hold,
+but one with a session id that isn't valid, which bunki never makes: `open` logs it
+and leaves it alone. There's a moment at a start too, between niwa's registering a
+session and the manager's telling `Hosted`, when niwa already lists it and a message
+or a removal would go to niwa. No route starts one yet; the one that does has to close
+that moment first, as by having `Manager.Has` know the id before it's registered.
 
 A removal is refused for every session of bunki's own, since `niwa cleanup` knows
 nothing of its process.
@@ -322,8 +324,10 @@ niwa's sessions, where a plain send overtakes the held message.
 A request's context ends when bunki-core is told to stop, as it does when the page
 goes away. Neither may lose the text, so the look for the session then gets a second
 of its own (`lookUp`), and a text whose session still isn't found is held. A send that
-ends unsure with the request's context over is handed back. The log names the session
-when even that can't be kept.
+ends unsure with the request's context over is handed back, and so is a text refused
+because its session's process is gone (`turnAway`); one refused because of the stop
+itself is held. The log names the session, not the text, when even that can't be kept
+or can't be saved.
 
 Whoever opens the manager keeps the held messages' store open until `Quit` has
 returned. The held messages' loop may still run beside it; `stoppedByQuit`, below, is
@@ -357,7 +361,10 @@ sessions need. A held message goes once:
 - What it can't help: when bunki-core itself is killed, a text that waits in the
   process behind a turn is lost, and one the process hasn't read yet reads as sent.
   A text that is `unsaved` when bunki ends is lost too, and so is one handed back
-  as bunki ends whose file can't be written: only the log says that one.
+  as bunki ends whose file can't be written: only the log says that one. A disk that
+  hangs at a stop, rather than fails, can lose what waits in a process and what's
+  just being held, with no word in the log: `Quit` waits for a session's log no longer
+  than its limit.
 
 Nothing handed back is ever sent again without a person. The file is written under
 the workspace as niwa's list writes it, since the next start reads back only files of

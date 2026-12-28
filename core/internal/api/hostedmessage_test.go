@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -44,7 +45,10 @@ func (m *fakeManager) ByDispatch(id hostlib.DispatchID) (sessions.Session, bool)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.own, id == m.own.DispatchID
+	if id != m.own.DispatchID {
+		return sessions.Session{}, false
+	}
+	return m.own, true
 }
 
 func (m *fakeManager) Has(id hostlib.SessionID) bool {
@@ -207,6 +211,14 @@ func TestAMessageToASessionBunkiRunsItself(t *testing.T) {
 	t.Run("niwa doesn't list it", func(t *testing.T) {
 		s := newOwnStage(t)
 		s.list.sessions = nil
+		if got := s.post(t, modeNow, "heron"); got.Result != resultDelivered || !slices.Equal(s.m.asked(), []string{"message s1 heron"}) {
+			t.Errorf("answer %+v, and the manager was asked %q", got, s.m.asked())
+		}
+	})
+
+	t.Run("it's marked as gone", func(t *testing.T) {
+		s := newOwnStage(t)
+		s.srv.SetMarks(markedAs(pagedata.MarkGone))
 		if got := s.post(t, modeNow, "heron"); got.Result != resultDelivered || !slices.Equal(s.m.asked(), []string{"message s1 heron"}) {
 			t.Errorf("answer %+v, and the manager was asked %q", got, s.m.asked())
 		}
@@ -535,15 +547,96 @@ func TestAnUnsureSendNobodyWaitsFor(t *testing.T) {
 	}
 }
 
+// postLeft is post by a page that has gone by the time d1 is looked for.
+func (s *ownStage) postLeft(t *testing.T, mode, text string) {
+	t.Helper()
+	page, leave := context.WithCancel(t.Context())
+	defer leave()
+	s.m.look = leave
+	req := httptest.NewRequestWithContext(page, "POST", "/api/tasks/d1/messages", strings.NewReader(fmt.Sprintf(`{"text":%q,"mode":%q}`, text, mode)))
+	req.Host = addr
+	req.Header.Set("Origin", "http://"+addr)
+	req.Header.Set(guard.CredentialHeader, cred)
+	s.h.ServeHTTP(httptest.NewRecorder(), req)
+}
+
+// A refusal nobody may read hands the text back, whether the session's process was
+// gone when it was looked up or went after that. One whose process bunki's stop ended
+// waits for the next start. A page that's there keeps its text itself.
+func TestARefusalNobodyReads(t *testing.T) {
+	notRunning := &hostlib.Refusal{Reason: sessions.ReasonNotRunning}
+	for _, c := range []struct {
+		name        string
+		state       sessions.State
+		err         error
+		stops, left bool
+		want        held.Kept // by state and reason
+	}{
+		{name: "gone before, the page left", state: sessions.Stopped, left: true,
+			want: held.Kept{Returned: held.Message{Reason: refusal.OwnNotGot}}},
+		{name: "gone since, the page left", state: sessions.Running, err: notRunning, left: true,
+			want: held.Kept{Returned: held.Message{Reason: refusal.OwnNotGot}}},
+		{name: "gone since, bunki stops", state: sessions.Running, err: notRunning, stops: true,
+			want: held.Kept{Held: held.Message{State: pagedata.HeldWaiting}}},
+		{name: "gone since, the page is there", state: sessions.Running, err: notRunning},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newOwnStage(t)
+			life, stop := context.WithCancel(context.Background())
+			defer stop()
+			s.srv.HTTPServer(life)
+			s.m.own.State, s.m.err = c.state, c.err
+			if c.stops {
+				stop()
+			}
+			if c.left {
+				s.postLeft(t, modeNow, "heron")
+			} else {
+				s.post(t, modeNow, "heron")
+			}
+			got := s.st.Both()["d1"]
+			if got.Held.State != c.want.Held.State || got.Returned.Reason != c.want.Returned.Reason {
+				t.Errorf("kept %+v", got)
+			}
+			if text := got.Held.Text + got.Returned.Text; (got.Held.There() || got.Returned.There()) && text != "heron" {
+				t.Errorf("the text is %q", text)
+			}
+		})
+	}
+}
+
 // A text that can't be kept when no page may be left is in the log, by its session
 // and without its words.
 func TestALostTextIsLogged(t *testing.T) {
-	s := newOwnStage(t)
-	var log strings.Builder
-	s.srv.SetLog(&log)
-	s.srv.handBack(held.Task{ID: "d-unlisted"}, "heron")
-	if got := log.String(); !strings.Contains(got, "d-unlisted") || strings.Contains(got, "heron") {
-		t.Errorf("the log says %q", got)
+	for name, lose := range map[string]func(*ownStage){
+		"it can't be handed back": func(s *ownStage) { s.srv.handBack(held.Task{ID: "d1"}, "heron") },
+		"it can't be held": func(s *ownStage) {
+			s.list.sessions, s.m.own.Workspace = nil, "" // nobody knows its workspace
+			s.postLeft(t, modeHold, "heron")
+		},
+		"it's refused, and can't be handed back": func(s *ownStage) {
+			s.list.sessions = nil
+			s.m.own.DispatchID = "d-other" // the manager doesn't have d1
+			s.postLeft(t, modeHold, "heron")
+		},
+		"there's no room for it": func(s *ownStage) {
+			release, err := s.st.Reserve("d1", held.MaxOnTheWay)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			s.postLeft(t, modeNow, "heron")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newOwnStage(t)
+			var log strings.Builder
+			s.srv.SetLog(&log)
+			lose(s)
+			if got := log.String(); !strings.Contains(got, "session d1 ") || strings.Contains(got, "heron") {
+				t.Errorf("the log says %q", got)
+			}
+		})
 	}
 }
 

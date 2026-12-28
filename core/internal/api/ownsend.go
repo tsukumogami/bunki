@@ -115,6 +115,12 @@ func (s *Server) stopping() bool {
 	return s.life != nil && s.life.Err() != nil
 }
 
+// unread reports whether the answer to r may reach no page: bunki-core is stopping,
+// or the page went away. The first ends r's context too, a moment before StopRuns.
+func (s *Server) unread(r *http.Request) bool {
+	return s.stopping() || s.runs.isStopping() || r.Context().Err() != nil
+}
+
 // stoppedByQuit reports whether refused may only say that bunki-core is stopping,
 // which ends every session's process once the server's context has ended. The text
 // then waits for the next start.
@@ -170,17 +176,16 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 			refuseOwn(w, refusal.OwnSession)
 			return
 		}
-		s.hold(w, s.ownTask(hostlib.DispatchID(id), "", ""), text, nil)
+		s.hold(w, r, s.ownTask(hostlib.DispatchID(id), "", ""), text, nil)
 		return
 	}
-	quit := s.held != nil && s.stoppedByQuit(refused)
-	if refused != "" && !quit {
-		refuseOwn(w, refused)
+	task := s.ownTask(hostlib.DispatchID(id), own.ID, own.Workspace) // the manager may not know it
+	if refused != "" {
+		s.turnAway(w, r, task, text, refused)
 		return
 	}
-	task := s.ownTask(own.DispatchID, own.ID, own.Workspace)
-	if mode == modeHold || quit {
-		s.hold(w, task, text, nil)
+	if mode == modeHold {
+		s.hold(w, r, task, text, nil)
 		return
 	}
 	ctx, done, ok := s.runs.begin()
@@ -190,11 +195,11 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 			refuseOwn(w, refusal.OwnStopped)
 			return
 		}
-		s.hold(w, task, text, nil)
+		s.hold(w, r, task, text, nil)
 		return
 	}
 	defer done()
-	release, ok := s.reserve(w, id, text)
+	release, ok := s.reserve(w, r, id, text)
 	if !ok {
 		return
 	}
@@ -207,7 +212,7 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 	case mode == modeInterrupt:
 		send = s.manager.InterruptAndSend
 	case own.Working || mode == modeNow && s.isHolding(id):
-		s.holdBusy(w, task, text)
+		s.holdBusy(w, r, task, text)
 		return
 	default:
 		send = s.plain
@@ -225,13 +230,11 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 		}
 		writeJSON(w, res)
 	case errors.As(err, &no) && passes(no.Reason):
-		s.holdBusy(w, task, text)
+		s.holdBusy(w, r, task, text)
 	case errors.As(err, &no):
-		refuseOwn(w, ownRefusal(no.Reason))
+		s.turnAway(w, r, task, text, ownRefusal(no.Reason))
 	default:
-		if s.runs.isStopping() || r.Context().Err() != nil {
-			// The page may be gone, by itself or with bunki-core, which ends the
-			// request's context before it calls StopRuns. So the text is kept.
+		if s.unread(r) {
 			s.handBack(task, text)
 		}
 		res := ActResult{Result: resultUnreadable, Sentence: OwnUnsureSentence, Declined: []niwarun.Declined{}}
@@ -240,6 +243,23 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 		}
 		writeJSON(w, res)
 	}
+}
+
+// turnAway refuses text, a message to t, whose session can't take one for reason.
+// The page keeps the text of a message it's told was refused. Where it may not be
+// told, bunki keeps it: held when only bunki-core's stop ended the session's process,
+// and otherwise as one that the session never got.
+func (s *Server) turnAway(w http.ResponseWriter, r *http.Request, t held.Task, text, reason string) {
+	if s.held != nil && s.stoppedByQuit(reason) {
+		s.hold(w, r, t, text, nil)
+		return
+	}
+	if s.held != nil && s.unread(r) {
+		if err := s.held.HandBackNotGot(t, []string{text}, ""); err != nil {
+			s.logLost(t.ID, err)
+		}
+	}
+	refuseOwn(w, reason)
 }
 
 // opensWithCommand reports whether text is one niwa retask refuses for its first
@@ -272,13 +292,13 @@ func (s *Server) tellOwn(ctx context.Context, id hostlib.SessionID, text string,
 
 // holdBusy holds text for a session that's working. Where it can't be held, the
 // answer is that the session is working.
-func (s *Server) holdBusy(w http.ResponseWriter, t held.Task, text string) {
+func (s *Server) holdBusy(w http.ResponseWriter, r *http.Request, t held.Task, text string) {
 	busy := niwarun.Answer{Outcome: niwarun.Refused, Reason: reasonBusy}
 	if s.held == nil {
 		writeJSON(w, actResult(busy))
 		return
 	}
-	s.hold(w, t, text, &busy)
+	s.hold(w, r, t, text, &busy)
 }
 
 // isHolding reports whether a message for task id waits for a turn's end, or is

@@ -175,7 +175,8 @@ niwa must never get a message or a removal for a session bunki runs: it would st
 second process on the same conversation, or remove a session that's running. One
 function decides whose a session is, and every route that acts on one asks it. It goes
 by niwa's id and then by the session's own, so a log that lost niwa's id is still
-found.
+found. The few cases it still gets wrong are in
+`docs/notes/core-own-sessions.md`.
 
 When the manager can't be opened, bunki goes on without it. Reading, starting and
 answering niwa's sessions work as before. Nobody can say then which sessions are

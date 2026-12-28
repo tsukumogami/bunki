@@ -283,6 +283,58 @@ func TestHandBackNotGotUnwritten(t *testing.T) {
 	}
 }
 
+// A send that ended unsure is handed back in the same way: in memory when its file
+// can't be written, or is one bunki couldn't read, and taken back from there. It stays
+// unsaved when another message's result can't be written either.
+func TestHandBackUnwritten(t *testing.T) {
+	d, dir := openDir(t)
+	s := newStore(t, d, &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)})
+	folder := filepath.Join(dir, "held")
+	if err := d.MakeDir(Dir); err != nil {
+		t.Fatal(err)
+	}
+	mode := func(m os.FileMode) {
+		if err := os.Chmod(folder, m); err != nil {
+			t.Error(err)
+		}
+	}
+	defer mode(0o700)
+	mode(0o500)
+	if _, err := s.HandBack(task1, "heron"); err == nil {
+		t.Error("nothing said that the text isn't in a file")
+	}
+	check := func(when string) {
+		t.Helper()
+		if m := s.Both()["d1"].Returned; m.Text != "heron" || m.Reason != ReasonUnreadable || !m.Unsaved {
+			t.Errorf("%s, returned %+v", when, m)
+		}
+	}
+	check("unwritten")
+
+	s.mu.Lock()
+	k := s.msgs["d1"]
+	k.Held = s.newMessage(task1, "egret", pagedata.HeldSending)
+	s.msgs["d1"] = k
+	s.mu.Unlock()
+	if err := s.finish("d1", niwarun.Answer{Outcome: niwarun.Delivered}); err == nil {
+		t.Error("nothing said that the result isn't in a file")
+	}
+	check("beside a delivery that's unwritten too")
+
+	mode(0o700)
+	if err := os.WriteFile(filepath.Join(folder, "d1.json"), []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s = newStore(t, d, &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)})
+	if _, err := s.HandBack(task1, "heron"); !errors.Is(err, ErrUnreadable) {
+		t.Errorf("handing back over an unreadable file = %v", err)
+	}
+	check("over an unreadable file")
+	if text, err := s.Withdraw("d1"); err != nil || text != "heron" {
+		t.Errorf("taken back %q, %v", text, err)
+	}
+}
+
 // When the disk refuses what came of a delivery, the message doesn't stay on its way,
 // where every later one would wait behind it. A next start can't tell and hands it
 // back.

@@ -106,13 +106,13 @@ func (s *Server) WaitsOnPerson(taskID string) *pagedata.Card {
 // hold holds text for t. busy is niwa's answer when a send met a busy task:
 // if the message can't be held, that answer goes back as it is. Once
 // bunki-core is stopping, the store's HoldStopping says where the text goes.
-func (s *Server) hold(w http.ResponseWriter, t held.Task, text string, busy *niwarun.Answer) {
+func (s *Server) hold(w http.ResponseWriter, r *http.Request, t held.Task, text string, busy *niwarun.Answer) {
 	keep := s.held.Hold
 	if s.runs.isStopping() || s.stopping() {
 		keep = s.held.HoldStopping
 	}
 	_, err := keep(t, text)
-	if err != nil && s.stopping() {
+	if err != nil && s.unread(r) {
 		s.logLost(t.ID, err)
 	}
 	switch {
@@ -133,12 +133,15 @@ func (s *Server) hold(w http.ResponseWriter, t held.Task, text string, busy *niw
 // the function that counts it out. It returns false, with w answered, when
 // the task's text already handed back or on its way leaves no room for it.
 // Without a held store nothing is kept of a send, so nothing is counted.
-func (s *Server) reserve(w http.ResponseWriter, id, text string) (func(), bool) {
+func (s *Server) reserve(w http.ResponseWriter, r *http.Request, id, text string) (func(), bool) {
 	if s.held == nil {
 		return func() {}, true
 	}
 	release, err := s.held.Reserve(id, len(text))
 	if err != nil {
+		if s.unread(r) {
+			s.logLost(id, err)
+		}
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request", "detail": err.Error()})
 		return nil, false
 	}
@@ -170,10 +173,10 @@ func (s *Server) handBack(t held.Task, text string) {
 }
 
 // logLost says in the log, without the text, that a message to session id couldn't
-// be kept when no page may be left to be told.
+// be kept, or not beyond bunki-core's end, when no page may be left to be told.
 func (s *Server) logLost(id string, err error) {
 	if s.log != nil {
-		fmt.Fprintf(s.log, "bunki-core: a message to session %s couldn't be kept: %v\n", id, err)
+		fmt.Fprintf(s.log, "bunki-core: a message to session %s couldn't be saved: %v\n", id, err)
 	}
 }
 

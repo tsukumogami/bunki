@@ -502,7 +502,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if body.Mode == modeHold {
-		s.hold(w, heldTask(task), body.Text, nil)
+		s.hold(w, r, heldTask(task), body.Text, nil)
 		return
 	}
 	// Once niwa has the message, it finishes whether or not the page waits,
@@ -512,13 +512,13 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		// bunki-core is stopping, so niwa isn't asked. The message waits
 		// for the next start instead, when there's somewhere to keep it.
 		if s.held != nil {
-			s.hold(w, heldTask(task), body.Text, nil)
+			s.hold(w, r, heldTask(task), body.Text, nil)
 			return
 		}
 		writeJSON(w, ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}})
 		return
 	}
-	release, ok := s.reserve(w, task.Entry.ID, body.Text)
+	release, ok := s.reserve(w, r, task.Entry.ID, body.Text)
 	if !ok {
 		done()
 		return
@@ -549,7 +549,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		s.noteRefusal(task.Entry.ID, task.Session.SessionID, answer.Reason)
 	}
 	if answer.Outcome == niwarun.Refused && answer.Reason == reasonBusy && s.held != nil {
-		s.hold(w, heldTask(task), body.Text, &answer)
+		s.hold(w, r, heldTask(task), body.Text, &answer)
 		return
 	}
 	res := actResult(answer)
