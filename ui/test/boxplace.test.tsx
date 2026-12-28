@@ -671,6 +671,16 @@ test("the browser scrolling a shortened conversation back to its end isn't the p
   });
 });
 
+test("the conversation's column, a Tab stop, is named by the session's name", async (t) => {
+  await withPage(t, { items: items(2) }, async (page) => {
+    const column = page.column();
+    assert.equal(column.getAttribute("tabindex"), "0");
+    assert.equal(column.getAttribute("role"), "group");
+    const by = page.all().filter((e) => e.getAttribute("id") === column.getAttribute("aria-labelledby"));
+    assert.deepEqual(by.map((e) => [e.localName, e.textContent]), [["h2", "alpha"]]);
+  });
+});
+
 test("the box growing and shrinking keeps the end at its upper edge, and the line being read where it is", async (t) => {
   await withPage(t, { items: items(20) }, async (page) => {
     page.mark = "your_turn";

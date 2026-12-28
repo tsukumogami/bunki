@@ -353,7 +353,8 @@ hand-off notice, and a conversation opened again starts hidden; `ui/test/tools.t
 A conversation reads oldest first, as a chat does, with no setting and no other
 order. The header, its notices and the tool-call control stay at the top and the
 message box at the bottom. Between them a column scrolls by itself
-(`.conversation-column`, a Tab stop, so the keys that scroll reach it): Earlier
+(`.conversation-column`, a Tab stop named by the session's name, so the keys that
+scroll reach it): Earlier
 messages, the items with the latest last, an empty place for messages the page
 draws itself (`.conversation-own`), then the permission card, the question card
 or the hand-off notice. The main region doesn't scroll while a conversation

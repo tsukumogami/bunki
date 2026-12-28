@@ -2761,6 +2761,10 @@ test("a click or a key press 650 milliseconds after a question arrives or moves 
     assert.notEqual(page.layout.rect(dismiss()).top, before, "the card above moved it");
     await early("just moved");
     // The line being read stayed, which left Send answer under the column's edge.
+    // The question shows cut off there, and the button says that it waits.
+    const [asked, column] = [page.layout.rect(page.all((e) => e.hasClass("question-card"), "question card")), page.layout.rect(page.layout.region)];
+    assert.ok(asked.top < column.bottom && page.layout.rect(page.button("Send answer")).bottom > column.bottom);
+    assert.equal(page.all((e) => e.hasClass("to-newest"), "newest button").textContent, "Waiting on you");
     await page.turned(100);
     page.now += LATER;
     await pickAt(page, page.middle(page.all((e) => e.localName === "label" && e.textContent === "Choice 1", "Choice 1"), 50));

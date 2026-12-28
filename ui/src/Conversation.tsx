@@ -519,7 +519,7 @@ export function Conversation({
       </div>
       {removing.below}
       <div className="conversation-view">
-        <div className="conversation-column" ref={column} tabIndex={0}>
+        <div className="conversation-column" ref={column} role="group" aria-labelledby={`${id}title`} tabIndex={0}>
           <div className="conversation-flow">
             {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} earlier={earlier} />}
             {/* The page's own messages go here, after the last item and before
