@@ -29,6 +29,7 @@ import { asksFromPage, checkGithub, checkSetup, type GithubSignIn, Rechecker, ty
 import { originOf, permissionGranted } from "./navigation.ts";
 import { desktopNotifier } from "./notifier.ts";
 import { holdQuits } from "./quit.ts";
+import { startTrial } from "./trial.ts";
 import { ASK_OFF, GITHUB_SIGN_IN, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../shared/channels.ts";
 import { clickWindow, NotifyState, type Shown } from "../shared/notify.ts";
 import {
@@ -175,6 +176,7 @@ async function start(setupPromise: Promise<SetupCheck>): Promise<void> {
   followTheme(nativeTheme.shouldUseDarkColors);
   nativeTheme.on("updated", () => followTheme(nativeTheme.shouldUseDarkColors));
   denyPermissions();
+  startTrial();
   let setup: SetupCheck;
   try {
     setup = await setupPromise;

@@ -1,0 +1,93 @@
+# A one-off trial on GitHub's hosted Macs for bunki#531 and bunki#486: can an
+# add-on in bunki's own process read what macOS answers about bunki's
+# notifications? It lives on trial/mac-notify-status only and is never merged.
+# It publishes nothing and uses no secret.
+name: Mac notify status trial
+
+on:
+  push:
+    branches: [trial/mac-notify-status]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-notify-status
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    name: trial (${{ matrix.road }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each answer to macOS's one question needs a Mac that was never asked.
+        road: [allow, refuse]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Stop unless this is one of GitHub's own runners
+        working-directory: .
+        run: test "$RUNNER_ENVIRONMENT" = "github-hosted"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.20.0"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Install, and fetch the Electron runtime
+        run: |
+          npm ci --ignore-scripts
+          mkdir -p build/electron
+          npm_config_arch=arm64 node node_modules/electron/install.js
+          mv node_modules/electron/dist build/electron/darwin-arm64
+
+      - name: Build the add-on for both architectures
+        run: |
+          trial/build-native.sh arm64
+          trial/build-native.sh x64
+
+      # The trial never gets past the tool-check page, so bunki-core is built
+      # without the page.
+      - name: Build the app
+        run: |
+          npm run typecheck
+          npm run build
+          (cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o desktop/build/core/darwin-arm64/bunki-core ./core/cmd/bunki-core)
+
+      - name: Package the app as a release does, the zip alone
+        run: BUNKI_VERSION=trial node_modules/.bin/electron-builder --mac zip --arm64 --publish never -c.electronDist=build/electron/darwin-arm64
+
+      - name: Unpack it and say how its parts are signed
+        run: |
+          ditto -x -k release/bunki-trial-macos-arm64.zip /Applications
+          codesign --verify --deep --strict /Applications/bunki.app
+          for part in Contents/Resources/notify-status.node Contents/MacOS/notify-status-helper; do
+            codesign --verify --strict "/Applications/bunki.app/$part"
+            codesign -dv "/Applications/bunki.app/$part" 2>&1 | grep -e '^Identifier=' -e '^Signature='
+            lipo -archs "/Applications/bunki.app/$part"
+          done
+
+      # The walk ends itself after 13 minutes; this limit is for one that hangs.
+      - name: Walk
+        timeout-minutes: 15
+        run: node trial/walk.mjs "${{ matrix.road }}"
+
+      - name: Keep the log and the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots-${{ matrix.road }}
+          path: desktop/shots/
+          if-no-files-found: warn

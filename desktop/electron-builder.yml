@@ -114,6 +114,12 @@ mac:
       to: bunki-core
     - from: dist/toolkit-minimums
       to: toolkit-minimums
+    # Trial only: the add-on, and the same read as a program of its own.
+    - from: build/trial/${arch}/notify-status.node
+      to: notify-status.node
+  extraFiles:
+    - from: build/trial/${arch}/notify-status-helper
+      to: MacOS/notify-status-helper
   artifactName: bunki-${env.BUNKI_VERSION}-macos-${arch}.${ext}
 
 # The image's name, the zip's with .dmg, and its contents left at
