@@ -84,6 +84,9 @@ type Event struct {
 	Reason string
 	// Request is what was asked, already on its way to the Answerer.
 	Request *Request
+	// Raised is how many requests the process had raised when a turn ended.
+	// Each is handed to the Answerer on its own, so one may still be on its way.
+	Raised int
 
 	// Status is how the process ended, as "exit status 1" or "signal: killed".
 	Status string
@@ -249,6 +252,7 @@ type process struct {
 	open       *turn
 	waiting    []string
 	unreadable bool // it asked for something that couldn't be read
+	raised     int  // how many requests were handed to the Answerer
 	requests   map[string]context.CancelCauseFunc
 	interrupts map[string]interrupt
 	failure    string    // the reason of the last result, when that was an error
@@ -633,7 +637,7 @@ func (p *process) turnEnded(r resultLine) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	t := p.open
-	ev := Event{Kind: TurnEnded, Outcome: Finished, Dropped: p.dropped}
+	ev := Event{Kind: TurnEnded, Outcome: Finished, Raised: p.raised, Dropped: p.dropped}
 	switch {
 	case r.interrupted(t != nil && t.interrupts > 0):
 		ev.Outcome = Interrupted
@@ -670,6 +674,7 @@ func (p *process) asked(req Request) {
 	}
 	ctx, end := context.WithCancelCause(context.Background())
 	p.requests[req.ID] = end
+	p.raised++
 	p.events.put(Event{Kind: Requested, Request: &req, Dropped: p.dropped})
 	go func() {
 		a := p.answer(ctx, req)

@@ -87,7 +87,7 @@
 // `workspace make ...`), standard output is replayed one line at a time: it
 // waits the i-th Go duration listed there before the i-th line, the last
 // duration repeating, and after each line appends {"line":i,"at":<time>} to
-// stream.log beside the executable, so a test knows when each line was
+// stream.log beside the executable, the time taken just before the line was
 // printed.
 //
 // When an ignore-term.txt is found the same way, it ignores SIGTERM, as a
@@ -170,16 +170,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	log, err := os.OpenFile(filepath.Join(dir, logName), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		fail(err)
-	}
-	if _, err := log.Write(append(call, '\n')); err != nil {
-		fail(err)
-	}
-	if err := log.Close(); err != nil {
-		fail(err)
-	}
+	appendLine(filepath.Join(dir, logName), call)
 	if code, ended := meetTrouble(dir, kind); ended {
 		if logName == "koto-calls.log" {
 			logEnd(filepath.Join(dir, logName))
@@ -497,11 +488,21 @@ func logEnd(path string) {
 	if err != nil {
 		fail(err)
 	}
+	appendLine(path, end)
+}
+
+// appendLine appends line and a newline to the log at path, holding a lock on
+// the log until both are there: a reader can see the first part of a long line
+// before the rest, and tells by the lock whether the rest is still to come.
+func appendLine(path string, line []byte) {
 	log, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		fail(err)
 	}
-	if _, err := log.Write(append(end, '\n')); err != nil {
+	if err := syscall.Flock(int(log.Fd()), syscall.LOCK_EX); err != nil {
+		fail(err)
+	}
+	if _, err := log.Write(append(line, '\n')); err != nil {
 		fail(err)
 	}
 	if err := log.Close(); err != nil {
@@ -522,7 +523,8 @@ func lineageDir(dir, cwd string) string {
 }
 
 // replay prints out line by line, waiting the listed pause before each, and
-// logs when each line was printed.
+// logs for each line the time just before it was printed, so nothing can have
+// read the line before that time.
 func replay(out, pauses []byte, logPath string) {
 	var waits []time.Duration
 	for _, f := range strings.Fields(string(pauses)) {
@@ -540,26 +542,18 @@ func replay(out, pauses []byte, logPath string) {
 		if len(waits) > 0 {
 			time.Sleep(waits[min(i, len(waits)-1)])
 		}
+		at := time.Now()
 		if _, err := os.Stdout.WriteString(line); err != nil {
 			fail(err)
 		}
 		entry, err := json.Marshal(struct {
 			Line int       `json:"line"`
 			At   time.Time `json:"at"`
-		}{i, time.Now()})
+		}{i, at})
 		if err != nil {
 			fail(err)
 		}
-		log, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-		if err != nil {
-			fail(err)
-		}
-		if _, err := log.Write(append(entry, '\n')); err != nil {
-			fail(err)
-		}
-		if err := log.Close(); err != nil {
-			fail(err)
-		}
+		appendLine(logPath, entry)
 	}
 }
 

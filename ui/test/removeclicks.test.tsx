@@ -239,7 +239,7 @@ class Core {
           return json({ reason: "credential-refused" }, 403);
       }
     }
-    const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
+    const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?questions=1)?$/.exec(input);
     if (m?.[1] !== undefined) {
       const items = Array.from({ length: 12 }, (_, i) => ({ id: `m${i}`, kind: "message", time: "2026-11-30T10:01:00Z", text: `Part ${i} is done.` }));
       const card = { id: "r1", tool: "Bash", text: "echo one", raised_at: "2026-11-30T10:05:00Z", shortened: false, touches_bunki: false };

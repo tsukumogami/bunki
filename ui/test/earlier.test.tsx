@@ -196,7 +196,7 @@ test("a long conversation opens on its latest window, and Earlier messages walks
   const core = new WindowCore(95, 40);
   await withPage(t, core, async (page) => {
     assert.deepEqual(page.texts(), range(55, 95), "only the latest window is shown");
-    assert.ok(core.calls.includes(PATH), "the first read names no cursor");
+    assert.ok(core.calls.includes(`${PATH}?questions=1`), "the first read names no cursor");
     assert.ok(page.control() !== undefined && !page.controlBeforeItems(), "the control is under the items");
     assert.ok(page.text().includes(EARLIER_MESSAGES));
 

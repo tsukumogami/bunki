@@ -345,6 +345,8 @@ func TestSendMessage(t *testing.T) {
 			ActResult{Result: "delivered", Declined: []niwarun.Declined{{Tool: "Bash", Label: "run"}, {Tool: "an unnamed tool", Label: "ask"}}}},
 		{"refused", niwarun.Answer{Outcome: niwarun.Refused, Reason: "busy", Detail: "<b>working</b>"},
 			ActResult{Result: "refused", Reason: "busy", Sentence: "This session is still working.", Detail: "<b>working</b>", Declined: []niwarun.Declined{}}},
+		{"refused while another niwa command has the lock", niwarun.Answer{Outcome: niwarun.Refused, Reason: "concurrency", Detail: "niwa retask holds the instance lock"},
+			ActResult{Result: "refused", Reason: "concurrency", Sentence: "Another niwa command is acting on this session right now. Try again in a moment.", Detail: "niwa retask holds the instance lock", Declined: []niwarun.Declined{}}},
 		{"refused with an unknown word", niwarun.Answer{Outcome: niwarun.Refused, Reason: "new-word"},
 			ActResult{Result: "refused", Reason: "new-word", Sentence: "niwa refused this request (reason: `new-word`).", Declined: []niwarun.Declined{}}},
 		{"unreadable", niwarun.Answer{Outcome: niwarun.Unreadable},

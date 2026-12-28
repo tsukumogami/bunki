@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -125,6 +126,8 @@ func newBench(t *testing.T) *bench {
 	}
 	b.lim.poll = 50 * time.Millisecond
 	b.lim.reply = 20 * time.Second
+	// One run in TestRun has the real lapse, and a short stand that isn't 0.
+	b.lim.stand, b.lim.refresh, b.lim.lapse = 0, 50*time.Millisecond, 0
 	return b
 }
 
@@ -299,14 +302,17 @@ type standIn struct {
 	seen int
 	stop chan struct{}
 	done chan struct{}
-	// first is what the session does in its first turn; nil has it put its
-	// question there.
+	// first is what the session does in its first turn; nil has it do as the
+	// first prompt says.
 	first func(s *standIn)
 	// takes, when set, is asked first about each message; true means it has
 	// dealt with it.
 	takes func(s *standIn, text string) bool
 	// ask is the command a RUN message has it ask for; nil for the right one.
 	ask func(n string) string
+	// choice is the command it goes on with after the answer to its first
+	// question; nil for the one that goes with the option it was given.
+	choice func(option string) int
 	// late is how long after niwa's answer the session takes to write a
 	// message down; until then it reads as it did before.
 	late func(text string) time.Duration
@@ -318,6 +324,7 @@ type standIn struct {
 	hook    *fixture.Hook
 	command *exec.Cmd
 	answers []string // what each hook that was answered printed
+	left    []string // what each hook of its second question printed
 	lines   int
 }
 
@@ -364,13 +371,16 @@ func (s *standIn) called(c fixture.Call) {
 				s.script = script + "hold.sh"
 			}
 		}
+		// The session is listed before its first turn. That turn mostly starts with
+		// a request for a permission, and bunki-core leaves a request to the terminal
+		// when it finds no listed session for it, which these tests don't expect.
+		s.b.list(s.name)
 		s.prompt(last)
 		if s.first != nil {
 			s.first(s)
 		} else {
-			s.question()
+			s.asIsTold()
 		}
-		s.b.list(s.name)
 	case "retask":
 		line := wokenLine
 		if s.hook != nil || s.command != nil {
@@ -386,7 +396,7 @@ func (s *standIn) called(c fixture.Call) {
 		}
 		n, run := strings.CutPrefix(last, "RUN ")
 		if run {
-			s.request(n)
+			s.request(n, s.ended)
 		} else {
 			s.reply("GOT " + last)
 		}
@@ -408,9 +418,88 @@ func (s *standIn) drop() {
 	}
 }
 
+// asIsTold takes the first turn as the first prompt says: a command, a question,
+// the command that goes with the answer, and a question more.
+func (s *standIn) asIsTold() {
+	s.request(strconv.Itoa(beforeCard), func() {
+		s.asks(`{"question":"Which one?","header":"Pick","multiSelect":false,"options":[{"label":"FIRST"},{"label":"SECOND"}]}`, func(out string) {
+			if out == "" {
+				return // it stands in the terminal
+			}
+			option := pickedIn(out)
+			n := map[string]int{otherOption: notPicked, pickedOption: picked}[option]
+			if s.choice != nil {
+				n = s.choice(option)
+			}
+			if n == 0 {
+				s.reply("REFUSED")
+				return
+			}
+			s.request(strconv.Itoa(n), func() {
+				if s.b.lim.lapse == 0 {
+					// bunki would still hold it for the card. A run that doesn't
+					// wait that out gets it where it would be after the wait.
+					s.status("waiting", "input needed")
+					return
+				}
+				s.asks(`{"question":"And now?","header":"Then","multiSelect":false,"options":[{"label":"A"},{"label":"B"}]}`, func(out string) {
+					s.left = append(s.left, out)
+				})
+			})
+		})
+	})
+}
+
+// pickedIn is the option a hook's output gives as the answer to the first
+// question, or "".
+func pickedIn(out string) string {
+	var got struct {
+		HookSpecificOutput struct {
+			Decision struct {
+				UpdatedInput struct{ Answers map[string]string }
+			}
+		}
+	}
+	_ = json.Unmarshal([]byte(out), &got)
+	return got.HookSpecificOutput.Decision.UpdatedInput.Answers["Which one?"]
+}
+
+// asks has the session wait for the answer to a question, which its hook gives
+// to then: "" when bunki leaves the question to the terminal.
+func (s *standIn) asks(question string, then func(out string)) {
+	s.status("waiting", "input needed")
+	hook, err := fixture.RunHook(filepath.Join(filepath.Dir(s.script), "data"), s.b.l.Root, []byte(`{"session_id":"`+sessionID+
+		`","hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{"questions":[`+question+`]}}`))
+	if err != nil {
+		s.b.t.Errorf("the hook didn't start: %v", err)
+		return
+	}
+	s.hook = hook
+	go func() {
+		out, err := hook.Wait(30 * time.Second)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.hook != hook {
+			return // dropped
+		}
+		if err != nil {
+			s.hook = nil
+			return
+		}
+		if out != "" {
+			s.hook = nil
+			s.status("busy", nil)
+		}
+		then(out)
+	}()
+}
+
+// ended ends the turn of a command that has ended.
+func (s *standIn) ended() { s.reply("DONE") }
+
 // request asks permission for the command, runs it if the answer allows it,
-// and ends the turn once the command or the refusal does.
-func (s *standIn) request(n string) {
+// and goes on with then once the command has ended. A refusal ends the turn.
+func (s *standIn) request(n string, then func()) {
 	command := s.script + " " + n
 	if s.ask != nil {
 		command = s.ask(n)
@@ -439,12 +528,12 @@ func (s *standIn) request(n string) {
 			s.reply("REFUSED")
 			return
 		}
-		s.run(command)
+		s.run(command, then)
 	}()
 }
 
-// run runs the command, and ends the turn when it does.
-func (s *standIn) run(command string) {
+// run runs the command, and goes on with then when it has ended.
+func (s *standIn) run(command string, then func()) {
 	s.status("busy", nil)
 	cmd := exec.Command("sh", "-c", command)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -459,13 +548,10 @@ func (s *standIn) run(command string) {
 		defer s.mu.Unlock()
 		if s.command == cmd {
 			s.command = nil
-			s.reply("DONE")
+			then()
 		}
 	}()
 }
-
-// question has the session wait for an answer to a question.
-func (s *standIn) question() { s.status("waiting", "input needed") }
 
 func (s *standIn) status(status string, waitingFor any) {
 	if err := fixture.ProcessRecord(s.b.l.ClaudeHome, sessionPID, sessionID, status, waitingFor); err != nil {

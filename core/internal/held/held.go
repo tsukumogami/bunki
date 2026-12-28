@@ -135,6 +135,12 @@ type Message struct {
 	// read the session's turn as ended, kept through every such refusal
 	// since. It's empty when the last answer wasn't one.
 	BusySince string `json:"busy_since,omitempty"`
+	// LockedSince is when niwa first refused the message with concurrency,
+	// kept through every such refusal since, and LockedLast when it last did.
+	// They're empty when the last answer wasn't one. An attempt made more than
+	// LockedGap after LockedLast starts LockedSince again.
+	LockedSince string `json:"locked_since,omitempty"`
+	LockedLast  string `json:"locked_last,omitempty"`
 }
 
 // There reports whether m is a message and not the empty value that stands
@@ -539,7 +545,7 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 // returned's, so the person is still told to look before sending it again.
 func joinReturned(returned, m Message) Message {
 	m = settle(m)
-	m.State, m.BusySince = pagedata.HeldReturned, ""
+	m.State, m.BusySince, m.LockedSince, m.LockedLast = pagedata.HeldReturned, "", "", ""
 	if !returned.There() {
 		return m
 	}
@@ -689,7 +695,8 @@ func (s *Store) beginAsRead(id string, read Message) (Message, bool, error) {
 
 // finish records what came of an attempt on task id. A delivery sets
 // delivered with niwa's declined calls or, with pending text, leaves that text
-// waiting under a new id. A busy refusal sets waiting again. Any other refusal
+// waiting under a new id. A busy refusal sets waiting again, and so does a
+// concurrency one until LockedLimit is up (see finishAt). Any other refusal
 // returns the message with its reason, and anything else returns it as
 // unreadable; either way it joins one returned before, and joinReturned says
 // whose reason is kept. Pending text is appended after any answer but a
@@ -705,6 +712,18 @@ func (s *Store) finish(id string, a niwarun.Answer) error {
 // niwa's detail, or joins one returned before as finish says, so the message
 // isn't held without end. A busy refusal while the turn reads as running, and
 // any other answer, clear BusySince.
+//
+// A concurrency refusal says another niwa command has the session's lock, and
+// that nothing was sent. That passes by itself, so the message waits, whatever
+// the turn reads as: the first one starts LockedSince, and one LockedLimit or
+// more after it returns the message with niwa's reason and detail. Any other
+// answer clears LockedSince, and so does a spell without attempts longer than
+// LockedGap, as when the session waits on a person: niwa refused nothing then,
+// and the lock met after it can be another command's.
+//
+// A busy and a concurrency refusal each clear the other's time on purpose, so
+// answers that take turns between the two have no limit together: the message
+// waits, shown as held, and can be taken back.
 func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 	unlock := s.lock(id)
 	defer unlock()
@@ -715,7 +734,8 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 	m := k.Held
 	m.Reason, m.Detail = "", ""
 	busySince := m.BusySince
-	m.BusySince = ""
+	lockedSince, lockedLast := m.LockedSince, m.LockedLast
+	m.BusySince, m.LockedSince, m.LockedLast = "", "", ""
 	switch {
 	case a.Outcome == niwarun.Delivered:
 		m.State = pagedata.HeldDelivered
@@ -742,6 +762,23 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 		m.BusySince = since.UTC().Format(time.RFC3339Nano)
 	case a.Outcome == niwarun.Refused && a.Reason == "busy":
 		m.State = pagedata.HeldWaiting
+	case a.Outcome == niwarun.Refused && a.Reason == "concurrency":
+		now := s.now()
+		since, ok := parse(lockedSince)
+		last, _ := parse(lockedLast)
+		// LastAttempt is when this attempt began, so the time niwa took to
+		// answer isn't counted as a spell without attempts.
+		if began, tried := parse(m.LastAttempt); !ok || tried && began.Sub(last) > LockedGap {
+			since = now
+		}
+		if now.Sub(since) >= LockedLimit {
+			m.State = pagedata.HeldReturned
+			m.Reason, m.Detail = a.Reason, a.Detail
+			break
+		}
+		m.State = pagedata.HeldWaiting
+		m.LockedSince = since.UTC().Format(time.RFC3339Nano)
+		m.LockedLast = now.UTC().Format(time.RFC3339Nano)
 	case a.Outcome == niwarun.Refused:
 		m.State = pagedata.HeldReturned
 		m.Reason, m.Detail = a.Reason, a.Detail

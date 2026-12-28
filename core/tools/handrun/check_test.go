@@ -440,12 +440,12 @@ func TestListIsCovered(t *testing.T) {
 
 	// An entry two steps cover passes only when both did.
 	const both = "answer-a-permission-request"
-	for _, results := range []map[int]fault{{4: "no"}, {6: "no"}} {
+	for _, results := range []map[int]fault{{5: "no"}, {7: "no"}} {
 		if entryFault(results, both) != "no" {
 			t.Errorf("with %v, %s passed", results, both)
 		}
 	}
-	if f := entryFault(map[int]fault{5: "no"}, both); f != "" {
+	if f := entryFault(map[int]fault{6: "no"}, both); f != "" {
 		t.Errorf("%s failed over a step that doesn't cover it: %s", both, f)
 	}
 }
