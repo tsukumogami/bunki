@@ -102,7 +102,7 @@ class FakeCore {
       const root = decodeURIComponent(input.slice("/api/lineage?root=".length));
       return reply(200, { schema: "bunki.lineage/v1", workspace_root: root, status: "ok", links: [] });
     }
-    const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
+    const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?questions=1)?$/.exec(input);
     if (m !== null && m[1] !== undefined) {
       const id = decodeURIComponent(m[1]);
       return reply(200, { schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: [] });
@@ -318,7 +318,7 @@ test("with a failing item, the session list still shows, a session's conversatio
     await dispatch(rows(root)[0], "click");
     const conversation = elements(root).find((e) => e.localName === "section" && e.hasClass("conversation"));
     assert.ok(conversation, root.textContent);
-    assert.equal(core.count("GET /api/tasks/t-a/conversation") > 0, true);
+    assert.equal(core.count("GET /api/tasks/t-a/conversation?questions=1") > 0, true);
     assert.ok(band(root), "the band shows over a conversation too");
 
     const box = byId(root, "message-text");

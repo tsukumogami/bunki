@@ -165,7 +165,13 @@ type stopping struct {
 
 func newStopping(t *testing.T, sessions ...string) *stopping {
 	t.Helper()
-	c := &stopping{marking: newMarking(t, sessions...), koto: &fakeKoto{
+	return asksKoto(t, newMarking(t, sessions...))
+}
+
+// asksKoto has the Loop of m also ask koto.
+func asksKoto(t *testing.T, m *marking) *stopping {
+	t.Helper()
+	c := &stopping{marking: m, koto: &fakeKoto{
 		wait: map[string]func(int) string{}, mode: map[string]func(int) string{}, waits: map[string]int{}, modes: map[string]int{},
 	}}
 	c.GlanceWait = patience // A slow machine isn't a folder that hangs.
@@ -607,7 +613,8 @@ func TestModeTurns(t *testing.T) {
 		c.wantMode("at first", pagedata.ModeInteractive)
 		moved := used.Add(2*time.Minute + 10*time.Second)
 		active(moved)
-		c.step(70*time.Second, false) // A listing a minute.
+		c.Sent() // Has the sessions listed again.
+		c.step(70*time.Second, false)
 		turnsAt(c, moved.Add(15*time.Minute), 1)
 	})
 }
@@ -854,7 +861,8 @@ func TestNamesOffForm(t *testing.T) {
 			mu.Lock()
 			defer mu.Unlock()
 			for path := range looked {
-				if strings.HasPrefix(path, c.HarnessHome) || strings.HasPrefix(path, "/ws") || strings.HasPrefix(path, filepath.Join(c.dir, "anchor-s-a")) {
+				// The root is looked at because there's no /ws in it.
+				if path == "/" || strings.HasPrefix(path, c.HarnessHome) || strings.HasPrefix(path, "/ws") || strings.HasPrefix(path, filepath.Join(c.dir, "anchor-s-a")) {
 					delete(looked, path)
 				}
 			}

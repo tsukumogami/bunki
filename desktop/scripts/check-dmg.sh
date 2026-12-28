@@ -9,8 +9,8 @@
 # --app mode. The image is detached however the script ends, so a failed
 # check leaves nothing attached. Every failure is reported, not only the
 # first. The attach and detach go through hdiutil-retry.sh, which tries again
-# while hdiutil says the image is busy and names any hdiutil command that
-# fails for good.
+# while hdiutil says the image is busy and says which hdiutil command failed
+# for good and why.
 #
 # Runs on macOS (hdiutil, and what check-zip.sh needs), from any directory,
 # with Go and the desktop app's node_modules installed.
@@ -52,7 +52,7 @@ attached=0
 # shellcheck disable=SC2317,SC2329 # the EXIT trap below runs it (older shellcheck says SC2317, newer SC2329)
 detach() {
   if [ "$attached" -eq 1 ]; then
-    if ! "$scripts/hdiutil-retry.sh" detach -quiet "$mount" && ! "$scripts/hdiutil-retry.sh" detach -quiet -force "$mount"; then
+    if ! "$scripts/hdiutil-retry.sh" detach "$mount" > /dev/null && ! "$scripts/hdiutil-retry.sh" detach -force "$mount" > /dev/null; then
       echo "check-dmg: $dmg is still attached at $mount" >&2
       exit 1
     fi

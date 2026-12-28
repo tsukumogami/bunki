@@ -41,7 +41,7 @@ func TestTheWorkspaceOutlivesARestart(t *testing.T) {
 		}
 		w.says(task, "/work", true)
 		eventually(t, "the card", func() bool { return w.requests.Card(task) != nil })
-		if got := w.requests.ApplyAnswer(task, w.requests.Card(task).ID, true, ""); got != "" {
+		if got := w.requests.ApplyAnswer(t.Context(), task, w.requests.Card(task).ID, true, ""); got != "" {
 			t.Errorf("%s lost: the click gave %q", lost, got)
 		}
 		a.get(t)

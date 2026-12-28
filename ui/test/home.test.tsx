@@ -14,13 +14,14 @@ import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
 import { readStylesheet, readTokens, type CssNode } from "../scripts/css.mjs";
-import { keepWarnings, keptWarnings, MAKE_POLL_MS, MAX_KEPT_STARTS, START_WARNINGS_KEY, type Fetch } from "../src/api";
+import { keepWarnings, keptWarnings, MAKE_POLL_MS, START_WARNINGS_KEY, UNREADABLE, UNREADABLE_MAKE, type Fetch } from "../src/api";
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING, BAND_LOST, BAND_READING, LIST_SHORT } from "../src/Band";
 import { closingLine, countsLine, Home, NEW_SESSION, NO_SESSIONS, OR_PICK } from "../src/Home";
 import { age, type LineageByRoot, type NeedsByTop, type RootLineage } from "../src/lineage";
 import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
+import { UNREADABLE_END } from "../src/NewTask";
 import { TaskList } from "../src/TaskList";
 import type { Card, Item, LineageLink, MakeLast, MakeRecord, MakeRepo, MakeRun, Makes, Need, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
 import { STOP_UNKNOWN } from "../src/NeedItem";
@@ -99,6 +100,9 @@ class FakeCore {
   startId: string | undefined = "started-1";
   // startWarned is what a start's answer carries of niwa's warnings.
   startWarned: { warnings?: unknown; warnings_left_out?: unknown; warnings_cut_short?: unknown } = {};
+  // startReply and makeReply, when set, answer a start and a make instead.
+  startReply: (() => Response) | null = null;
+  makeReply: (() => Response) | null = null;
   // slots is how many conversation reads are answered at once; a read that
   // finds them all taken gets 503 at once, as bunki-core's ConversationSlots
   // answers. refused counts those.
@@ -113,9 +117,15 @@ class FakeCore {
       this.bodies.push(String(init?.body));
       this.onStart?.();
       await this.startAnswer;
+      if (this.startReply !== null) {
+        return this.startReply();
+      }
       return reply(200, { result: "started", id: this.startId, ...this.startWarned });
     }
     if (method === "POST" && input === "/api/makes") {
+      if (this.makeReply !== null) {
+        return this.makeReply();
+      }
       return reply(200, { result: "started", id: RECORD_ID });
     }
     if (method === "POST" && input.endsWith("/retry")) {
@@ -148,7 +158,7 @@ class FakeCore {
       const root = decodeURIComponent(input.slice("/api/lineage?root=".length));
       return reply(200, { schema: "bunki.lineage/v1", workspace_root: root, status: "ok", links: this.links.get(root) ?? [] });
     }
-    const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
+    const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?questions=1)?$/.exec(input);
     if (m !== null && m[1] !== undefined) {
       if (this.inFlight >= this.slots) {
         this.refused++;
@@ -465,7 +475,8 @@ test("on opening, the main area shows the home view: the counts, who waits, and 
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "turn");
     assert.deepEqual(current(root), ["band:turn", "row:turn"]);
-    assert.equal(core.count("GET /api/tasks/turn/conversation"), readOnHome + 1);
+    assert.equal(core.count("GET /api/tasks/turn/conversation?questions=1"), 1);
+    assert.equal(core.count("GET /api/tasks/turn/conversation"), readOnHome);
   });
 });
 
@@ -720,7 +731,7 @@ test("a session renamed after dispatch shows its current name in the tree row, b
     assert.equal(view(root), "conversation");
     assert.equal(title(root), renamed);
     assert.deepEqual(current(root), [`band:${renamed}`, `row:${renamed}`]);
-    assert.equal(core.count("GET /api/tasks/aaaaaaaa/conversation") >= 1, true, "the conversation is read by id");
+    assert.equal(core.count("GET /api/tasks/aaaaaaaa/conversation?questions=1") >= 1, true, "the conversation is read by id");
   });
 });
 
@@ -788,7 +799,7 @@ test("a second click on the selected session, on its band entry or its row, goes
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "busy");
     assert.deepEqual(current(root), ["row:busy"]);
-    assert.equal(core.count("GET /api/tasks/busy/conversation"), 1);
+    assert.equal(core.count("GET /api/tasks/busy/conversation?questions=1"), 1);
   });
 });
 
@@ -987,7 +998,7 @@ test("a start's Started notice shows in the session it opens until the session's
     assert.equal(title(root), "fresh");
     assert.ok(shownStarted(root), `expected "${STARTED_NOTICE}" over the opened session; saw: ${main(root).textContent}`);
 
-    assert.ok(core.count("GET /api/tasks/started-1/conversation") >= 1, "the first read, holding the prompt, is in");
+    assert.ok(core.count("GET /api/tasks/started-1/conversation?questions=1") >= 1, "the first read, holding the prompt, is in");
 
     // A read with nothing new keeps the notice.
     await tick(t, POLL_MS);
@@ -1050,7 +1061,7 @@ test("starting a session closes the form and shows the new session's conversatio
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "fresh");
     assert.deepEqual(current(root), ["row:fresh"]);
-    assert.ok(core.count("GET /api/tasks/started-1/conversation") >= 1);
+    assert.ok(core.count("GET /api/tasks/started-1/conversation?questions=1") >= 1);
     assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
 
     // Opened again, the form is ready for the next session: the request and
@@ -1108,6 +1119,59 @@ async function startOne(root: FakeElement): Promise<void> {
     "form",
   );
   await dispatch(formEl, new FakeEvent("submit"));
+}
+
+// OTHER_ANSWERS are two answers to a start or a make, neither of them niwa's: one
+// the page can't read, and one that says bunki turned the request away.
+const OTHER_ANSWERS: [string, () => Response, "unreadable" | "not-sent"][] = [
+  ["whose answer couldn't be read", () => new Response("<html>", { status: 502 }), "unreadable"],
+  ["bunki turned away before asking niwa", () => reply(400, { reason: "bad-request" }), "not-sent"],
+];
+
+for (const [what, answer, kind] of OTHER_ANSWERS) {
+  test(`a start ${what} says so in the form and keeps what was typed`, async (t) => {
+    const core = new FakeCore();
+    core.startReply = answer;
+    await withPage(t, core, async (root) => {
+      await startOne(root);
+      assert.deepEqual(core.changes(), ["POST /api/tasks"]);
+      assert.equal(view(root), "form");
+      const alert = one(
+        elements(form(root)).filter((e) => e.getAttribute("role") === "alert"),
+        "alert",
+      );
+      assert.equal(alert.textContent, kind === "unreadable" ? UNREADABLE : "bunki didn't start this session.");
+      assert.equal(Reflect.get(byId(root, "new-task-text"), "value"), "Tidy the notes.");
+      assert.ok(!shownStarted(root), "nothing says it started");
+    });
+  });
+
+  test(`a make ${what} says so in its form and keeps what was typed`, async (t) => {
+    const core = new FakeCore();
+    core.makeReply = answer;
+    await withPage(t, core, async (root) => {
+      await click(button(rail(root), NEW_SESSION));
+      await click(button(form(root), "Make a workspace"));
+      await type(byId(root, "make-name"), "acme");
+      await type(byId(root, "make-repos"), "host/acme/api.git");
+      await type(byId(root, "make-folder"), "/ws/acme");
+      const formEl = one(
+        elements(form(root)).filter((e) => e.localName === "form"),
+        "form",
+      );
+      await dispatch(formEl, new FakeEvent("submit"));
+      assert.deepEqual(core.changes(), ["POST /api/makes"]);
+      const alert = one(
+        elements(form(root)).filter((e) => e.getAttribute("role") === "alert"),
+        "alert",
+      );
+      assert.equal(alert.textContent, kind === "unreadable" ? UNREADABLE_MAKE : "bunki didn't make this workspace.");
+      for (const [id, value] of [["make-name", "acme"], ["make-repos", "host/acme/api.git"], ["make-folder", "/ws/acme"]] as const) {
+        assert.equal(Reflect.get(byId(root, id), "value"), value);
+      }
+      assert.ok(!root.textContent.includes(STARTING_SENTENCE), "nothing says it's being made");
+    });
+  });
 }
 
 // startWarnings are the notices of niwa's warnings the main area shows.
@@ -1356,12 +1420,12 @@ test("a start that names no session clears the notice of the one before it, thou
 test("the browser keeps the last 20 starts' warnings, and reads anything malformed as none", (t) => {
   const items = new Map<string, string>();
   withStorage(t, items);
-  for (let i = 0; i <= MAX_KEPT_STARTS; i++) {
+  for (let i = 0; i <= 20; i++) {
     keepWarnings(`s${i}`, { lines: [`niwa: warning: ${i}`], leftOut: 0 });
   }
   const kept = keptWarnings().map((k) => k.id);
-  assert.equal(kept.length, MAX_KEPT_STARTS);
-  assert.equal(kept[0], `s${MAX_KEPT_STARTS}`);
+  assert.equal(kept.length, 20);
+  assert.equal(kept[0], "s20");
   assert.ok(!kept.includes("s0"));
   for (const bad of ["{", "{}", "null", '[null, 1, {"id":""}, {"id":"a"}, {"id":"a","lines":[1],"leftOut":-1}]']) {
     items.set(START_WARNINGS_KEY, bad);
@@ -1435,6 +1499,48 @@ test("what was typed and chosen in the form is still there after going home or s
     await click(button(rail(root), NEW_SESSION));
     kept();
     assert.deepEqual(core.changes(), []);
+  });
+});
+
+test("a make whose end bunki couldn't read brings the form back, saying the workspace may be partly made", async (t) => {
+  const core = new FakeCore();
+  const ended: MakeLast = {
+    id: RECORD_ID,
+    kind: "make",
+    result: "unreadable",
+    reason: "",
+    sentence: "",
+    detail: "",
+    name: "acme",
+    folder: "/ws/acme",
+    repos: [],
+  };
+  core.makes = [running(run()), { schema: "bunki.makes/v1", current: null, last: ended, records: [] }];
+  await withPage(t, core, async (root) => {
+    await click(button(rail(root), NEW_SESSION));
+    await tick(t, MAKE_POLL_MS);
+    assert.ok(form(root).textContent.includes(UNREADABLE_END), form(root).textContent);
+    assert.ok(shown(byId(root, "new-task-text")));
+  });
+});
+
+test("while a workspace is being made the new-session view shows its progress and no form, and a session still opens", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("turn", { mark: "your_turn" })];
+  core.makes = [running(run())];
+  await withPage(t, core, async (root) => {
+    await click(button(rail(root), NEW_SESSION));
+    assert.equal(view(root), "form");
+    assert.ok(form(root).textContent.includes(STARTING_SENTENCE), form(root).textContent);
+    assert.deepEqual(
+      elements(form(root))
+        .filter((e) => ["form", "textarea", "input", "select", "button"].includes(e.localName))
+        .map((e) => e.textContent),
+      [],
+      "nothing to fill in or press",
+    );
+    await click(row(root, "turn"));
+    assert.equal(view(root), "conversation");
   });
 });
 
@@ -1808,12 +1914,12 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   }
 
   // The selected session's title.
-  assert.equal(value(".conversation h2", "font-size"), "var(--t-title)");
-  assert.equal(value(".conversation h2", "line-height"), "var(--lh-title)");
+  assert.equal(value(".conversation h2", "font-size"), "var(--t-name)");
+  assert.equal(value(".conversation h2", "line-height"), "var(--lh-name)");
   const tokens = readTokens(readFileSync("src/tokens.css", "utf8"), "src/tokens.css");
   const token = (name: string) => tokens.light.get(name)?.value;
-  assert.equal(token("--t-title"), "22px");
-  assert.equal(token("--lh-title"), "30px");
+  assert.equal(token("--t-name"), "17px");
+  assert.equal(token("--lh-name"), "24px");
 
   // No gold on the wordmark or on anything of the home view's own. An
   // entry's mark is gold through the mark's own classes, not these.

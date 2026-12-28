@@ -25,12 +25,101 @@ runs it before it pushes a tag, a dry run included, and `release.yml` runs it
 on the tagged commit before it builds anything. The link opens once the
 release it names is published.
 
-A prerelease tag, which is pushed by hand, needs the README of the commit it
-tags to name that prerelease (`/releases/tag/v0.11.0-rc.1`, say).
+A prerelease tag is pushed by hand, so `prepare-release.yml` never sees it.
+`release.yml` checks the tagged commit itself, for every tag, before it builds
+anything:
+
+- the README names that prerelease (`/releases/tag/v0.11.0-rc.1`, say);
+- every job of `ci.yml` that `prepare-release.yml` lists is green in its run for
+  the push to main. The check doesn't wait for that run, so wait for it before
+  you push the tag; a tag refused for it needs the job re-run once CI is green;
+- the hand-run record below covers the version and is current. The hand run needs
+  no tag, so make it and merge its record before you push one. A record made for
+  0.11.0-rc.1 covers 0.11.0 too while it's current, unless it rests on a waiver,
+  which is for the one version it names.
+
+Once all three hold, tag the commit of main you checked and push the tag:
+
+```bash
+git fetch origin main
+git tag -a v0.11.0-rc.1 -m "bunki 0.11.0-rc.1" <commit>
+git push origin v0.11.0-rc.1
+```
+
+A tag it refuses builds and publishes nothing, and the failed step says what to
+do next. When that's to delete the tag, and the version was never released,
+delete it on GitHub and in your checkout, then tag the right commit as above:
+
+```bash
+git push origin --delete v0.11.0-rc.1
+git tag -d v0.11.0-rc.1
+```
+
+Don't re-run the refused run after that: it's for the first commit, and it stops
+because the tag now names another. If the version has a draft release, keep it,
+since it can hold the notes.
+
+A tag runs the `release.yml` of its own commit, so one on an older commit, or on a
+branch cut before these checks, isn't held to them all: commits up to v0.9.9 check
+none of the three, and those from v0.10.0 to v0.14.0 only the README. Tag a current
+commit of main. Where the checks are there, a tag on any other branch is refused, a
+maintenance branch for an older version included, since only `ci.yml`'s runs for
+main count.
+
+What hosted tests can't show has to have been tried by hand in the last 7 days,
+for this minor version of bunki and on Claude Code's newest one. A dispatched
+agent session does that, not the owner. The run uses the niwa, koto, shirabe and
+Claude Code that are installed and doesn't ask whether they're the newest, so
+have them up to date first. The session runs this from the repository root, in
+the background, on the code to be released:
+
+```bash
+scripts/hand-run.sh <version>
+```
+
+When the checkout is in another niwa instance than the session's own, add
+`--instance <folder>` with a folder in the session's. The command starts one
+real session, takes it through every `hand:` line of `docs/window-list.md`,
+removes it and writes `docs/window-hand-run.md`. Its exit status says what came
+of it:
+
+- 0: every step passed. Merge the record.
+- 1: a step failed, and the record says which.
+- 2: no record was written, and the earlier one is left as it was. It couldn't
+  run the steps, a signal ended them, it can't tell which Claude Code ran the
+  session, or it couldn't write the record. It prints which.
+
+A session it couldn't remove changes none of these and stops no release. The
+record's `removal` line and the output name it. The output also has the commands
+that remove it or, when niwa never gave that session's id, the name to look for
+in niwa's list.
+
+The record has to be merged and the release cut within 7 days of the run. When
+`prepare-release.yml`'s `release` job fails, start a new dispatch rather than
+re-running the failed job, which would keep the record check's earlier result.
+When its `window-record` job refuses, merge a new record, or the waiver below,
+and start a new dispatch too: a re-run reads the same commit again, so it only
+helps when Claude Code's newest version couldn't be read. A failed step blocks
+the release unless the owner waives it, for that one version of bunki. The
+waiver is five lines under the step's result in the record, and the next version
+needs a new one:
+
+```markdown
+- interrupt-a-session: fail (no reply to PING3 within 60 seconds)
+  - waived for bunki: <version>
+  - fails: <what doesn't work>
+  - means: <what that means for a person using the window>
+  - waived by: <who>
+  - waived on: <yyyy-mm-dd>
+```
 
 ## Release checks
 
-- `scripts/release-preflight.sh`: fail when the repository has no
+- `scripts/release-preflight.sh`: fail when `scripts/check-window-record.sh`
+  refuses the record of the hand part for `RELEASE_VERSION` on the commit being
+  released, `RELEASE_COMMIT` or else `HEAD` (prepare-release.yml asks it again
+  before it tags; with `RELEASE_VERSION` unset the record isn't checked, and a
+  note says so); when the repository has no
   `RELEASE_PAT` secret (prepare-release.yml pushes the tag with it, since a
   tag pushed with github.token starts no workflow), or when
   `.release/set-version.sh` exists (the release would then push a version

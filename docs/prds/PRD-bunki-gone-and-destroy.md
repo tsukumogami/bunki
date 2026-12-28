@@ -169,7 +169,8 @@ and finished sessions crowd out the ones the person is still working with.
 - **R5. No message box.** A gone session's page shows no message box, no send
   controls and no held message; in their place it shows the sentence "This
   session was removed from Claude Code, so it can't be resumed or messaged."
-  The conversation itself shows as before.
+  The conversation itself shows as before. (Since bunki#234, words the person
+  had typed for the session stay above that sentence, read-only.)
 - **R6. Refused server-side too.** bunki-core refuses a message or a held
   message sent to a gone session with reason `session-gone` and the sentence
   in R5, without running niwa, so a page opened before the session went gone,
@@ -300,7 +301,9 @@ and finished sessions crowd out the ones the person is still working with.
       child is shown with the child under it. (R4)
 - [ ] Opening a gone session shows its conversation, the gone mark in the
       header and exactly the R5 sentence, and no textarea, send button or held
-      message; opening a `not_running` session shows its message box. (R5)
+      message; opening a `not_running` session shows its message box. (R5;
+      since bunki#234, words already typed for the gone session stay, in a
+      read-only textarea)
 - [ ] A message and a held message sent to a gone session's routes are
       refused with reason `session-gone` and the R5 sentence, and the fake
       niwa's call log shows no retask. (R6)

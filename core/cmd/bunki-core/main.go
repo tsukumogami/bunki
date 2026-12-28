@@ -541,7 +541,10 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 	// for the person to fill.
 	home, _ := os.UserHomeDir()
 	srv.WatchKoto(home, niwa.SearchPath)
-	srv.SetStarting(api.Starting{Niwa: niwa, Version: versions, HarnessHome: conv.Home, Home: home})
+	srv.SetStarting(api.Starting{
+		Niwa: niwa, Version: versions, HarnessHome: conv.Home, Home: home,
+		NiwaConfig: niwarun.ConfigFile(os.Getenv("XDG_CONFIG_HOME"), home),
+	})
 	d := &held.Deliverer{
 		Store: store,
 		Niwa:  niwa,
@@ -550,6 +553,8 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		// The session may start waiting on a person while its mark is
 		// worked out, so this is asked again right before a send.
 		Waiting: marker.IsWaiting,
+		// A session bunki runs itself is none of niwa's.
+		RunsItself: srv.RunsItself,
 		// A delivery refused because the task can't take messages any more
 		// takes the message box away, as a refused send does.
 		Refused: srv.NoteRefusal,

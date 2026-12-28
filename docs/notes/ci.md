@@ -12,12 +12,24 @@ and never cancelled. Branch protection requires none of these jobs today, so a
 skipped or unfinished macOS job doesn't stop a merge: before merging, check that
 all three ran and passed at the final head.
 
+A release waits for every one of these jobs, so a new job goes into the
+`required-checks` list of `prepare-release.yml` in the same pull request, or into
+`.github/workflows/release-unlisted-jobs.txt` with the reason a release doesn't
+wait for it. `release-required-checks.yml` fails until it's in one of them
+([releases](releases.md)).
+
 - `skeleton` checks that the required files exist and aren't empty, that
   `LICENSE` is the unmodified Apache-2.0 text, that every YAML file parses, and
   runs actionlint on the workflows. Keep its name, since branch protection may
   require it by name.
-- `ui` runs the page's commands above and uploads `ui/dist` as the `ui-dist`
-  artifact.
+- `page` installs the page's packages, builds the page and uploads `ui/dist` as
+  the `ui-dist` artifact. Every job below that downloads `ui-dist` waits for this
+  one, so a page that doesn't build skips them all.
+- `ui` runs the page's commands above. No job waits for it, so the long jobs
+  don't wait for the page's tests. When one of its checks fails, the run is red
+  and the long jobs still run. A failing page test turns `core` on Linux red
+  too, about a quarter of an hour in: its step that draws the served task list
+  runs all the page's tests, and the steps after that one don't run.
 - `core` downloads `ui-dist` and runs the core's commands above on Linux, and
   `core-macos` runs the same steps on macOS through a YAML alias, so a step is
   written once. The two checks are named `core (ubuntu-latest)` and
@@ -62,9 +74,17 @@ all three ran and passed at the final head.
   with `--real-installers`: `install.sh` with the real install scripts of
   niwa, koto and shirabe and a stand-in `claude`, in a fresh home. They fail on
   a changed file the guide or the README doesn't name, on a tool or plugin the app's own
-  check refuses, and on a second run that doesn't skip them all. They have the
-  read-only token and upload nothing. Only they and `published-install.yml`
-  run those installers. `prepare-release.yml`'s `required-checks` names both runs.
+  check refuses, and on a second run that doesn't skip them all. When the only
+  thing wrong is a tool's installer that couldn't be downloaded, because its
+  server was out of reach, `packaging/repeat-on-outage.sh` runs the whole check
+  again from a new home, twice at most, after 30 and then 60 seconds. Each
+  repeat is a warning on the run's page that names the file, so a green run can
+  still show an outage. Every other failure is red at once, and so is one beside
+  a failed download, a 404, and an installer that arrives and then fails.
+  `failed_downloads` in `packaging/test-install.sh` lists curl's errors that
+  count. Both jobs have the read-only token and upload nothing. Only they and
+  `published-install.yml` run those installers. `prepare-release.yml`'s
+  `required-checks` names both runs.
 - `snapshot` runs the release configuration's commands above on Linux, with the
   workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
   is pushed.

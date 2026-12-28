@@ -31,6 +31,8 @@ var documented = []struct{ word, sentence string }{
 	{"copy-started", "niwa reported that a copy of this session started and was removed, so bunki can't tell whether your message arrived. Look at the conversation before sending it again."},
 	{"copy-kept", "niwa reported that it stopped a copy of this session and kept its files, so bunki can't tell whether your message arrived. Look at the conversation before sending it again."},
 	{"session-gone", "This session was removed from Claude Code, so it can't be resumed or messaged."},
+	// bunki's own, for a session it runs itself.
+	{"own-session", "bunki can't send messages to this session yet. Nothing was sent."},
 	// bunki's own, for a held message niwa kept refusing as busy at the turn's end.
 	{"busy-at-turn-end", "niwa still reads this session as working though its turn has ended, so bunki stopped holding this message."},
 }

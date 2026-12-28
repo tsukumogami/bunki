@@ -11,6 +11,7 @@ import { App, NEW_WINDOW } from "../src/App";
 import { BAND_CHOOSE, BAND_EMPTY, BAND_EMPTY_HERE, LIST_SHORT } from "../src/Band";
 import { withNeeds } from "./needsfake";
 import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
+import type { PresenceHost } from "../src/presence";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
 import type { Problem, TaskEntry, Workspaces } from "../src/types";
 import { addressWorkspace, handedTo, handOff, rootFrom, STARTED_FOR_MS, STARTED_KEY, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
@@ -507,6 +508,182 @@ test("two refused credentials the storage shows in turn aren't tried again, and 
   });
 });
 
+// STILL_HERE is a person at a window that never changes: it has focus, no
+// input comes and no timer runs out.
+const STILL_HERE: PresenceHost = {
+  addEventListener() {},
+  removeEventListener() {},
+  hasFocus: () => true,
+  hidden: () => false,
+  now: () => 0,
+  setTimeout: () => null,
+  clearTimeout() {},
+};
+
+// The list read calls the onRefused it was asked with. The presence word looks
+// up the latest one when its answer comes, and the page says one last word,
+// with the old credential, as it goes.
+for (const { what, path } of [
+  { what: "list read", path: "/api/tasks" },
+  { what: "presence word", path: "/api/presence" },
+]) {
+  test(`a ${what} refused with the old credential after the page took the new one changes nothing`, async (t) => {
+    const core = new FakeCore();
+    core.credential = "old";
+    const storage = new SharedStorage("old");
+    // Once bunki-core has restarted, its refusals of path wait to be let go.
+    let held = 0;
+    let letGo = () => {};
+    const late = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let asked = 0;
+    const slow: Fetch = async (input, init) => {
+      asked++;
+      if (asked > MANY) {
+        return new Promise<Response>(() => {});
+      }
+      const resp = await core.fetch(input, init);
+      const sent = new Headers(init?.headers).get("X-Bunki-Credential");
+      if (resp.status === 403 && sent === "old" && input === path) {
+        held++;
+        await late;
+      }
+      return resp;
+    };
+    await mounted(
+      t,
+      <Start fetchFn={slow} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} presence={STILL_HERE} />,
+      async (root) => {
+        await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
+        assert.ok(openedSession(root), "no session is open");
+        core.credential = "fresh";
+        storage.value = "fresh";
+        await click(button(root, "Refresh"));
+        assert.ok(!openedSession(root), "the page kept the old credential");
+        assert.deepEqual(rowNames(root), ["in-ws"], root.textContent);
+
+        await click(button(root, "New session"));
+        const text = elements(root).find((e) => e.getAttribute("id") === "new-task-text");
+        assert.ok(text);
+        await act(async () => {
+          Reflect.set(text, "value", "do the thing");
+          text.dispatchEvent(new FakeEvent("input"));
+        });
+
+        assert.ok(held > 0, `no refusal of ${path} was held`);
+        letGo();
+        await settle();
+        assert.ok(elements(root).includes(text), "what the window showed in it is lost");
+        assert.equal(Reflect.get(text, "value"), "do the thing");
+
+        // A refusal of the credential the page does hold still counts.
+        core.credential = "next";
+        await click(button(root, "Refresh"));
+        assert.ok(root.textContent.includes(OPEN_THE_LINK), root.textContent);
+      },
+    );
+  });
+}
+
+test("a session opened with the new credential stays open when a read with the old one is refused late", async (t) => {
+  const core = new FakeCore();
+  core.credential = "old";
+  const storage = new SharedStorage("old");
+  let held = 0;
+  let letGo = () => {};
+  const late = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  const slow: Fetch = async (input, init) => {
+    const resp = await core.fetch(input, init);
+    if (resp.status === 403 && new Headers(init?.headers).get("X-Bunki-Credential") === "old" && input === "/api/tasks") {
+      held++;
+      await late;
+    }
+    return resp;
+  };
+  await mounted(
+    t,
+    <Start fetchFn={slow} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} presence={STILL_HERE} />,
+    async (root) => {
+      await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
+      core.credential = "fresh";
+      storage.value = "fresh";
+      await click(button(root, "Refresh"));
+      assert.ok(!openedSession(root), "the page kept the old credential");
+      await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
+      const conversation = elements(root).find((e) => e.localName === "section" && e.hasClass("conversation"));
+      assert.ok(conversation, "no session is open");
+
+      assert.ok(held > 0, "no refusal was held");
+      letGo();
+      await settle();
+      assert.ok(elements(root).includes(conversation), `the open session was closed: ${root.textContent}`);
+      assert.deepEqual(rowNames(root), ["in-ws"]);
+    },
+  );
+});
+
+// The page's look for another window's credential can run once more before React
+// stops it, so a newer one can take the place of the one it just gave the page.
+test("a look that runs late swaps the credential, and a refusal of the one before it doesn't count against the new one", async (t) => {
+  const core = new FakeCore();
+  core.credential = "first";
+  const storage = new SharedStorage(null);
+  let held = 0;
+  let letGo = () => {};
+  const late = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  let asked = 0;
+  const slow: Fetch = async (input, init) => {
+    asked++;
+    if (asked > MANY) {
+      return new Promise<Response>(() => {});
+    }
+    const resp = await core.fetch(input, init);
+    if (resp.status === 403 && new Headers(init?.headers).get("X-Bunki-Credential") === "first") {
+      held++;
+      await late;
+    }
+    return resp;
+  };
+  await mounted(
+    t,
+    <Start fetchFn={slow} store={storedCredentials(storage)} code={null} workspace={new FakeWorkspace(WS)} presence={STILL_HERE} />,
+    async (root) => {
+      // A credential the core refuses has the page start its look again, which
+      // this keeps.
+      let look: (() => void) | undefined;
+      const every = globalThis.setInterval;
+      Reflect.set(globalThis, "setInterval", (fn: () => void, ms: number) => {
+        if (ms === CREDENTIAL_WAIT_MS) {
+          look = fn;
+        }
+        return every(fn, ms);
+      });
+      storage.value = "stale";
+      await waitLooks(t, 1);
+      Reflect.set(globalThis, "setInterval", every);
+      assert.ok(look, "the page doesn't look again");
+      storage.value = "first";
+      await waitLooks(t, 1);
+      assert.deepEqual(rowNames(root), ["in-ws"], root.textContent);
+
+      core.credential = "second";
+      await click(byClass(root, "task").find((e) => e.textContent.includes("in-ws")));
+      assert.ok(held > 0, "no refusal was held");
+      storage.value = "second";
+      await act(async () => look?.());
+      await settle();
+      letGo();
+      await settle();
+      assert.deepEqual(rowNames(root), ["in-ws"], `what the window showed in it is lost: ${root.textContent}`);
+    },
+  );
+});
+
 // FakeBrowser stands for the app's windows: they share one origin's
 // storage, a write in one window fires the storage event in every other
 // window, as a browser does, and window.open is recorded.
@@ -599,7 +776,7 @@ class StartingCore extends FakeCore {
       if (method === "POST" && input === "/api/tasks") {
         this.tasks = [...this.tasks, { ...task("started-1", WS), name: "fresh" }];
       }
-      if (method === "GET" && input === "/api/tasks/started-1/conversation") {
+      if (method === "GET" && input === "/api/tasks/started-1/conversation?questions=1") {
         return reply(200, {
           schema: "bunki.conversation/v1",
           task: { id: "started-1", name: "fresh" },

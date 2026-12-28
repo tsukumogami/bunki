@@ -96,7 +96,7 @@ func (p *process) passOn() {
 		case child.TurnStarted:
 			p.events <- sessions.Event{Kind: sessions.TurnStarted}
 		case child.TurnEnded:
-			p.events <- sessions.Event{Kind: sessions.TurnEnded}
+			p.events <- sessions.Event{Kind: sessions.TurnEnded, Raised: e.Raised}
 		case child.Exited:
 			p.events <- sessions.Event{Kind: sessions.Exited, Why: why(e)}
 		case child.Requested:

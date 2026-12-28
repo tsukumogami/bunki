@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net"
@@ -183,28 +184,43 @@ func TestMakeWorkspace(t *testing.T) {
 		polls = append(polls, poll{time.Now(), doc})
 		if doc.Current != nil {
 			recs := makeRecords(t, data)
-			if len(recs) != 1 {
-				t.Fatalf("while the make runs, %s holds %d records, want 1", filepath.Join(data, makes.Dir), len(recs))
+			var path string
+			var info os.FileInfo
+			var b []byte
+			var err error
+			for path, info = range recs {
+				b, err = os.ReadFile(path)
 			}
-			for path, info := range recs {
+			// niwa may print a line, or end, between the state's answer and the
+			// record's read. bunki-core changes both under one lock, so the state
+			// asked for again, now that the record is read, says what the record
+			// had to be: there while a make is still current, and without lines
+			// while that make has no steps.
+			again := s.makes(t, cred)
+			gone := len(recs) == 0 || errors.Is(err, os.ErrNotExist)
+			switch {
+			case gone && again.Current == nil:
+				// The make ended in between and took its record with it.
+			case len(recs) != 1:
+				t.Fatalf("while the make runs, %s holds %d records, want 1", filepath.Join(data, makes.Dir), len(recs))
+			default:
 				if info.Mode().Perm() != 0o600 {
 					t.Errorf("record %s has mode %o, want 600", path, info.Mode().Perm())
 				}
 				var rec makes.Record
-				b, err := os.ReadFile(path)
 				if err != nil || json.Unmarshal(b, &rec) != nil {
 					t.Fatalf("record %s doesn't read: %v %s", path, err, b)
 				}
 				if rec.Running != "make" || rec.ID != res.ID || rec.Folder != folder || rec.Name != fixture.MakeWorkspaceName {
 					t.Errorf("record = %+v, want running make for this make", rec)
 				}
-				if len(doc.Current.Steps) == 0 {
+				if len(doc.Current.Steps) > 0 {
+					sawRecordAfter = true
+				} else if again.Current != nil && len(again.Current.Steps) == 0 {
 					sawRecordBefore = true
 					if len(rec.Lines) != 0 {
 						t.Errorf("before niwa's first line the record holds lines %q, want none", rec.Lines)
 					}
-				} else {
-					sawRecordAfter = true
 				}
 			}
 		}
@@ -931,9 +947,8 @@ func callCount(t *testing.T, l fixture.Layout) int {
 
 // waitStartReads waits until niwa has begun the last of the reads bunki-core
 // makes by itself as it starts: a listing and, once that has named the fixture's
-// one workspace, its lineage. After them bunki-core runs niwa only when asked, on
-// a sign that something changed, or a minute later, so a test can count runs from
-// here.
+// one workspace, its lineage. After them bunki-core runs niwa only when asked or on
+// a sign that something changed, so a test can count runs from here.
 func waitStartReads(t *testing.T, l fixture.Layout) {
 	t.Helper()
 	waitFor(t, "the reads at start", time.Now(), 20*time.Second, func() bool {

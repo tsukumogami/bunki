@@ -59,6 +59,18 @@ process, since one that has gone can't be told why; a stop and an end share one
 reason. A quit waits at most 100 milliseconds (`quitRefuses`) for that before it
 ends the process, and for the lines before it returns. `Refuse` waits for the
 lines, which take the session's lock, so it's never called with that lock held.
+Text sent with `Manager.Message` waits in the process for the turn to end, and an
+open request holds its turn. So
+"Decline and send" is an act of its own, `Manager.DeclineAndSend`:
+`Hosted.Decline` ends every open request as declined, `Interrupt` stops the turn,
+and the text goes once the turn has ended (`turnWait`, 5 seconds at most). A
+request the turn raised before that is declined too, one still on its way to the
+holder included: the turn's end carries how many were raised (`Event.Raised`), and
+`Decline`'s `done` waits for them before it stops the declining and the text goes.
+So the text's own turn keeps its requests, and a lock keeps any other message back
+meanwhile. With nothing open it stops nothing. When the text
+can't go after the declines, the error is `ErrDeclinedNotSent`. Nothing calls it
+yet (bunki#233).
 At open the manager joins the
 logs with niwa's holds and ends every process an earlier bunki left (both, when
 niwa and the log name different ones), which nothing can talk to any more: a
@@ -73,8 +85,8 @@ and which is dropped; a hold with no log reads stopped, and says bunki has no
 log for it; a log that can't be read at all, as when bunki may not open it, reads
 stopped and says so, and can't be ended; an ended one reads finished. A library that can't list
 holds refuses `OwnHolds` as `holds-not-listed`: the logs alone then say what
-there is, nothing new is taken for removed, so only a session whose log already
-says `removed` can be dismissed, and the process a log names is ended before a
+there is, nothing new is taken for removed, so only a session whose log ends with
+`removed` can be dismissed, and the process a log names is ended before a
 resume, which is refused when that can't be confirmed or when the log stops at
 `starting` with no process id. niwa composes a resume while a process lives, so
 this check is all that keeps two off one conversation. Every 4 seconds the
@@ -112,6 +124,22 @@ niwa composes the final environment and may set `NIWA_CALLER_KEY` itself, so
 Never change bunki-core's own environment, with `os.Unsetenv` or otherwise: niwa's
 library reads it to tell whether an agent's session is behind a launch. Filter
 only the list that's handed over.
+
+## A line after `removed`
+
+niwa can list a hold again after bunki logged its session as `removed`, and the
+session then goes on. Where niwa lists holds, an open goes by them, whatever the
+log says of a removal. Where it lists none, the log decides: a session reads
+removed only when `removed` is the last line of its log. Any line after it takes
+it back, whatever it says, and so does one that can't be read or was cut short.
+The session then reads as the rest of its log has it, and a dismiss is refused.
+
+That rests on `recordLocked`, which writes nothing more to the log of a session
+that reads removed, not even a request that ends late, so a later line can only
+come from a bunki that found the hold again
+(`TestARemovedSessionsLogTakesNoLine`). A session whose hold came back and that
+got no line since still reads removed where niwa lists none, and can be dismissed:
+its log is the same as that of a session that's really gone.
 
 ## A damaged log
 
@@ -156,9 +184,24 @@ mostly a `starting`, or a `stopped` that left no process, which settles the log.
 Since the cut line can no longer be told from other damage, a first message that
 hadn't gone reads unsure from then on, and a session whose process wasn't known to
 be gone at that first open reads damaged. Where niwa lists no holds, that one can
-be ended but not resumed. A log under 1 MiB with no newline at all is deleted at
-open, whatever it holds, since niwa is asked for a session only once its first
-line is written whole.
+be ended but not resumed. What an open does when that line is the log's
+only one is next.
+
+A log with no newline at all is read by what it holds, since niwa is asked for a
+session only once its first line and that line's newline are written:
+
+- Nothing, or what can be the start of a first line cut short: an unfinished object
+  with nothing but a time before its event, which is `prepared` as far as it goes
+  (`startsFirstLine`). An open deletes the log.
+- A `prepared` line that lacks only its newline. It's read as if it had one, since
+  it may have lost it after niwa was asked. The next line written starts on a line
+  of its own.
+- Anything else has lost its line breaks. The log is kept and counts as one skipped
+  line, and its session is a damaged one.
+
+Each time an open deletes a log, bunki-core's own log says so with the session's
+name and none of the log's text (`dropLog`). That covers the first of these three,
+and, where niwa lists holds and has none for it, a log that stops at `prepared`.
 
 ## How long an open takes
 
@@ -195,7 +238,10 @@ the API serves it once `Server.SetHosted` is called, which bunki-core doesn't do
 yet, so nothing on the page comes from it. For a session it owns (`Hosted.Owns`,
 by the id niwa dispatched it with), the conversation document's `card`,
 `question` and lines and the answer route go to it and never to `permreq.Table`,
-with no hand-off notice, since the session has no terminal. Its lines say nothing
+with no hand-off notice, since the session has no terminal. A message to one is
+refused with `own-session` in every mode, before niwa's listing and the marks are
+read, and one held for it is handed back with that reason (`Server.RunsItself`),
+so neither reaches niwa; the request it has open stays open. Its lines say nothing
 of their calls, so they go among the messages by time alone. Every presence word
 that names a session, a window and its number goes to `Hosted.Viewed` before
 bunki checks its workspace and session with niwa, so also when no listing is in yet and the word is refused:
@@ -241,10 +287,31 @@ person leaves the conversation, and for 10 minutes in all. `Viewed` keeps the on
 conversation each window has open. The limits go by the time of day, which each
 held request reads again every second, and whatever shows, answers or refuses one
 reads first, so one that passed while the machine slept can't be answered. Whatever ends a request first claims it under the
-holder's lock; its line is written, and the click answered, only once `child`
-says whether the reply was still wanted. `Refuse` refuses every open request and
-returns when each reply is queued and each line written; the caller then ends or
-interrupts the process. A line (`Line`) holds none of the call's text, and no
-answer. Both holders build a card's text with `cardFor`. Only
+holder's lock; its line is shown, and the click answered, only once `child`
+says whether the reply was still wanted. The line is written to the session's log
+after that, so a log that's stuck holds up no click, nor `Hosted.Decline`.
+`Manager.DeclineAndSend` can still wait for it, as an interrupt and a stop do, since
+the write holds the session's lock (bunki#484). `Refuse` refuses every open request
+and returns when each reply is queued and each line written; the caller then ends
+or interrupts the process.
+
+For these sessions `applied: true` means that the reply was queued to the
+session's process, not that the process has read it. A click waits to hear that for
+as long as its HTTP request lasts, and at most 5 seconds (`permreq.HandWait`).
+After that the answer is 202 with `{"reason":"not_known"}` and no `applied`: bunki
+has the answer and can't tell yet whether it went. The answer counts all the same.
+It goes once, when it can, and the request takes no other: the card or question is
+gone for every window, and a second press is `ended`. The page reads the conversation
+every 5 seconds too, so a permission card has mostly gone before the 202 comes, and its
+sentence for it shows only when that read is slow or fails. The question card stays, so
+it shows its sentence on every 202 unless a newer question has come. The conversation gets
+the line however it ends, and the change count moves with it. It has the line even when
+the log can't be written, but only until bunki-core starts again, since the lines are
+then read from the log. bunki-core's own log says when a line failed to be written, or
+isn't there after 5 seconds, with the session and nothing of the request. A restart
+sooner than that, or while the reply is still stuck, leaves no word.
+
+A line (`Line`) holds none of the call's text, and no answer. Both holders build a
+card's text with `cardFor`. Only
 `Hosted.ApplyAnswer` and `Hosted.AnswerQuestion` may set `ByPerson` (rule
 `by-person`).

@@ -271,7 +271,7 @@ func TestSessionThroughTheManager(t *testing.T) {
 	task := string(s.DispatchID)
 	requests.Viewed(permreq.View{Workspace: workspace, Task: task, Window: "w", Word: 1, Open: true})
 	until(t, "the request is shown", func() bool { return requests.Card(task) != nil })
-	if why := requests.ApplyAnswer(task, requests.Card(task).ID, false, ""); why != "" {
+	if why := requests.ApplyAnswer(t.Context(), task, requests.Card(task).ID, false, ""); why != "" {
 		t.Fatalf("the answer gave %q", why)
 	}
 	idle := func() bool { l := m.List(); return len(l) == 1 && !l[0].Working }

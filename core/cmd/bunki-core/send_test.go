@@ -118,21 +118,16 @@ func (s started) taskID(t *testing.T, cred string) string {
 // listing, the version probe and the workspace list.
 func retaskCalls(t *testing.T, l fixture.Layout) []fixture.Call {
 	t.Helper()
-	data, err := os.ReadFile(l.CallsLog())
+	// ReadCalls takes a missing log for no calls. Here bunki-core has run niwa
+	// before, so a missing one means the test is looking in the wrong place.
+	if _, err := os.Stat(l.CallsLog()); err != nil {
+		t.Fatal(err)
+	}
+	all, err := fixture.ReadCalls(l.CallsLog())
 	if err != nil {
 		t.Fatal(err)
 	}
-	var calls []fixture.Call
-	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		var c fixture.Call
-		if err := json.Unmarshal([]byte(line), &c); err != nil {
-			t.Fatal(err)
-		}
-		if !isRead(c.Args) {
-			calls = append(calls, c)
-		}
-	}
-	return calls
+	return slices.DeleteFunc(all, func(c fixture.Call) bool { return isRead(c.Args) })
 }
 
 // isRead reports whether args are one of the niwa reads bunki-core runs.
@@ -210,6 +205,43 @@ func TestSendMessage(t *testing.T) {
 	wantReason(t, "the replayed code", status, body, guard.ReasonLinkUsed)
 	status, body = do(t, "POST", s.base+"api/session", `{"code":"unknown"}`, map[string]string{"Origin": s.origin})
 	wantReason(t, "an unknown code", status, body, guard.ReasonLinkUsed)
+}
+
+// A session needn't have finished a turn to take a message: one with no live
+// process, and one whose state bunki can't read, get it from niwa at once.
+func TestSendToASessionNotRunningOrUnknown(t *testing.T) {
+	for _, c := range []struct {
+		mark string
+		set  func(l fixture.Layout) error
+	}{
+		{pagedata.MarkNotRunning, func(l fixture.Layout) error { return os.RemoveAll(filepath.Join(l.ClaudeHome, "sessions")) }},
+		{pagedata.MarkUnknown, func(l fixture.Layout) error {
+			return fixture.ProcessRecord(l.ClaudeHome, fixture.FixturePID, fixture.SessionID, "a-word-bunki-does-not-know", nil)
+		}},
+	} {
+		t.Run(c.mark, func(t *testing.T) {
+			l, err := fixture.Create(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.set(l); err != nil {
+				t.Fatal(err)
+			}
+			s := start(t, l, l.NiwaDir)
+			cred := s.exchange(t)
+			id := s.taskID(t, cred)
+			if got := s.marksByName(t, cred)[fixture.TaskName]; got != c.mark {
+				t.Fatalf("the session is marked %q, want %q", got, c.mark)
+			}
+			if got := s.message(t, cred, id, "heron", "now"); got["result"] != "delivered" {
+				t.Fatalf("the send answered %v, want delivered", got)
+			}
+			want := []string{"retask", "--json", "--", fixture.SessionID, "heron"}
+			if calls := retaskCalls(t, l); len(calls) != 1 || !slices.Equal(calls[0].Args, want) {
+				t.Fatalf("niwa calls %+v, want exactly %q", calls, want)
+			}
+		})
+	}
 }
 
 // A refusal comes back as the sentence for its reason word, with niwa's
