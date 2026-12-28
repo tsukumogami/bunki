@@ -96,8 +96,8 @@ for one look pass the same `At`, so the second is no newer than the first.
 ## Marks in the watch loop
 
 `core/internal/watch` marks the listed sessions once a second, with a page open
-or not, and puts the marks in the store (`status.go`). It reads the status
-records itself, each only when it changed, and marks from those with
+or not, and more often while a stop waits to be settled (see below). It puts the
+marks in the store (`status.go`). It reads the status records itself, each only when it changed, and marks from those with
 `MarkRecords`. The page still reads the routes, which read the files at each
 request, so the list's marks are no older than before.
 

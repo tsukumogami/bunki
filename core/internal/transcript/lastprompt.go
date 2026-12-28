@@ -11,11 +11,10 @@ import (
 )
 
 // LastPrompt returns when the newest prompt in the record of the session t points
-// at was sent, zero when it holds none. It reads back from the record's end to
-// that prompt, within the read cap: a turn longer than that holds none for it. An
-// error says the newest prompt can't be told:
-// the record can't be read, or a line too long to read comes after the last one
-// that can, and may have been one.
+// at was sent, zero when it finds none. It reads back from the record's end to that
+// prompt, but no further than the read cap, so it finds none before a longer turn.
+// An error says the newest prompt can't be told: the record can't be read, or a line
+// too long to read comes after the last one that can, and may have been one.
 func (s Source) LastPrompt(t tasks.Task) (time.Time, error) {
 	if s.HomeErr != nil {
 		return time.Time{}, s.HomeErr

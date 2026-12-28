@@ -360,7 +360,8 @@ of a path only in koto's own form (`waits.Answer.Session`).
   those, the longest wait first, and one let go of for a sign goes on waiting from
   when it first did. Otherwise a few sessions whose logs move every second would keep
   a slow koto to themselves.
-  A read given up on keeps its slot until koto is gone.
+  A read given up on keeps its slot until koto is gone. A mode's read keeps it until
+  the transcript is read for the newest prompt as well.
 - What a window showed is kept 30 seconds after it left (`lingers`), so a reload
   asks nothing. Meanwhile signs are noted and no read is run.
 

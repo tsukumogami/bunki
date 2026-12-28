@@ -983,15 +983,17 @@ func TestAStopNoWindowShows(t *testing.T) {
 		c.goes(5 * time.Second)
 		c.takes[waitRead] = 10 * time.Second
 		c.stop(0)
-		c.goes(time.Second)
+		c.goes(500 * time.Millisecond)
 		c.shows()
+		c.ended()
 		c.goes(7 * time.Second)
 		if len(c.seen) != 1 || c.seen[0].commits != 1 || c.a().Mark != pagedata.MarkYourTurn {
 			t.Fatalf("the stop came as %+v, want one commit", c.seen)
 		}
-		// With no window, only the slow looks see that the 3 seconds are up.
-		if at := c.seen[0].at; at < 3*time.Second || at > 4*time.Second {
-			t.Errorf("it came after %v, want 3 to 4 seconds", at)
+		// The next slow look sees the turn-end line. The mark doesn't wait for koto
+		// as long as it would with a window.
+		if at := c.seen[0].at; at > answerWait-2*Tick {
+			t.Errorf("it came after %v, want it at the slow look a second after the stop", at)
 		}
 		for _, r := range c.runs {
 			r.release()

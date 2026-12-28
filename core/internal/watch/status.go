@@ -92,8 +92,8 @@ type status struct {
 // refreshes (POLL_MS in ui/src/App.tsx), and changes with it. The table closes a
 // request after two readings without a wait, a rule made for the page's: with one
 // window reading, the record had to be without the wait for 5 seconds at least.
-// The loop looks every second, and a record that's out of waiting for two of its
-// looks may belong to a request that's still open.
+// The loop looks every second or more often, and a record that's out of waiting for
+// two of its looks may belong to a request that's still open.
 const lullLasts = 5 * time.Second
 
 // asking is the request or question bunki holds for a session, by its id.
