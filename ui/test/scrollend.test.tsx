@@ -35,11 +35,13 @@ const STYLES = "src/styles.css";
 const sheet = readStylesheet(readFileSync(new URL(`../${STYLES}`, import.meta.url), "utf8"), STYLES) as CssNode[];
 
 // A simple selector's parts: a tag and classes. The page's rules that set
-// position or overflow use nothing else, joined by descendant and child
-// combinators, with ::before or ::after on the last part.
+// position or overflow use nothing else but :has() of one class, joined by
+// descendant and child combinators, with ::before or ::after on the last part.
 interface Compound {
   tag: string | null;
   classes: string[];
+  // has is a class of something the element has to hold, at any depth.
+  has: string | null;
 }
 
 interface Step {
@@ -57,7 +59,7 @@ interface Rule {
   generated: boolean;
 }
 
-const COMPOUND = /^([a-z][a-z0-9]*)?((?:\.[a-zA-Z0-9_-]+)*)(::before|::after)?$/;
+const COMPOUND = /^([a-z][a-z0-9]*)?((?:\.[a-zA-Z0-9_-]+)*)(?::has\(\.([a-zA-Z0-9_-]+)\))?(::before|::after)?$/;
 
 // parse reads one selector. Anything outside the forms above throws, so a
 // rule this test can't read fails it instead of being skipped.
@@ -72,12 +74,12 @@ function parse(selector: string): Rule {
       return;
     }
     const m = COMPOUND.exec(token);
-    if (m === null || token === "" || (m[3] !== undefined && i !== tokens.length - 1)) {
+    if (m === null || token === "" || (m[4] !== undefined && i !== tokens.length - 1)) {
       throw new Error(`${STYLES}: the selector "${selector}" is outside what this test reads`);
     }
-    generated = m[3] !== undefined;
+    generated = m[4] !== undefined;
     steps.push({
-      compound: { tag: m[1] ?? null, classes: [...(m[2] ?? "").matchAll(/\.([a-zA-Z0-9_-]+)/g)].map((c) => c[1] as string) },
+      compound: { tag: m[1] ?? null, classes: [...(m[2] ?? "").matchAll(/\.([a-zA-Z0-9_-]+)/g)].map((c) => c[1] as string), has: m[3] ?? null },
       combinator,
     });
     combinator = " ";
@@ -86,7 +88,12 @@ function parse(selector: string): Rule {
 }
 
 function fits(e: FakeElement, c: Compound): boolean {
-  return (c.tag === null || e.localName === c.tag) && c.classes.every((name) => e.hasClass(name));
+  const { has } = c;
+  return (
+    (c.tag === null || e.localName === c.tag) &&
+    c.classes.every((name) => e.hasClass(name)) &&
+    (has === null || elements(e).some((inside) => inside !== e && inside.hasClass(has)))
+  );
 }
 
 function parentElement(e: FakeElement): FakeElement | null {

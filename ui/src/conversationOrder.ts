@@ -45,6 +45,10 @@ export function shiftOf(noted: readonly Box[], boxes: readonly Box[], scrolled =
 // page's scroll offsets are rounded.
 const AT_END = 4;
 
+// LOW is the height, in pixels, under which a column has no room for the button
+// beside a card in view: three lines of the card and the button.
+const LOW = 128;
+
 // NewestButton is what the button over the column's lower edge says: nothing,
 // that newer messages are below, or that what waits on the person is.
 export type NewestButton = "newest" | "waiting" | null;
@@ -163,7 +167,14 @@ export function useReadingPlace(
     const edge = el.getBoundingClientRect().bottom + 1;
     const all = Array.from(cards.current?.querySelectorAll("section") ?? []);
     const last = all.at(-1);
-    if (last === undefined ? endOf(el) - now.scrollTop <= AT_END : reach(last) <= edge) {
+    // In a low column the button would lie over the words of the card it leads
+    // to. One whose start only shows at the lower edge still gets the button.
+    const covers =
+      now.bottom - now.top < LOW &&
+      now.card !== undefined &&
+      now.card.top < (now.top + now.bottom) / 2 &&
+      waits(now.card.key as Element);
+    if (covers || (last === undefined ? endOf(el) - now.scrollTop <= AT_END : reach(last) <= edge)) {
       setButton(null);
     } else {
       setButton(all.some((card) => waits(card) && reach(card) > edge) ? "waiting" : "newest");

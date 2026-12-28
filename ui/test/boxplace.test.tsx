@@ -588,6 +588,35 @@ test("the button over the column's end shows once the end is out of view, names 
   });
 });
 
+// long is a question with enough options to keep its buttons well under its start.
+const long: Question = {
+  ...question,
+  questions: [{ header: "Port", text: "Which port?", multiple: false, options: Array.from({ length: 12 }, (_, i) => ({ label: `Port ${i}`, description: "Free" })) }],
+};
+
+for (const [view, over] of [
+  [320, undefined],
+  [440, WAITING_ON_YOU],
+] as const) {
+  test(`a card whose buttons are further down shows from its start, ${over === undefined ? "with no button over its words on a low window" : "with the button where there's room for both"}`, async (t) => {
+    await withPage(
+      t,
+      { items: items(20) },
+      async (page) => {
+        await page.scrollTo(300);
+        await page.poll({ items: items(20), question: long });
+        assert.equal(page.newest()?.textContent, WAITING_ON_YOU, "the card isn't in view yet");
+        await page.fire(page.newest()!, "click");
+        const column = page.layout.rect(page.column());
+        assert.equal(page.top(page.shown("question-card")), column.top);
+        assert.ok(page.layout.rect(page.shown("question-card")).bottom > column.bottom, "it goes on below");
+        assert.equal(page.newest()?.textContent, over);
+      },
+      view,
+    );
+  });
+}
+
 test("the box growing and shrinking keeps the end at its upper edge, and the line being read where it is", async (t) => {
   await withPage(t, { items: items(20) }, async (page) => {
     page.mark = "your_turn";

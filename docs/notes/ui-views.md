@@ -368,8 +368,10 @@ loads or goes above or below it. A scroll back to the end starts it again, and s
 do a message that leaves the box and the button that shows over the column's lower
 edge while the end is out of view. That button says "Newest messages", or
 "Waiting on you" while a card there waits for an answer, and then goes to the
-start of a card the person hasn't seen yet. A column the browser itself scrolled
-back, since what it holds got shorter, counts as neither.
+start of a card the person hasn't seen yet. In a column too low for both, it
+doesn't show once a waiting card stands in the upper half, whose words it would
+cover. A column the browser itself scrolled back, since what it holds got shorter,
+counts as neither.
 While the view follows the end, a card in it keeps its buttons where they are on
 the screen as items arrive above it or its own text grows. One whose buttons
 aren't in view keeps its start instead, and one taller than the column shows from
