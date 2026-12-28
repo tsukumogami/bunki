@@ -13,8 +13,10 @@
 # so does a commit with no such run.
 #
 # The jobs are read from ci.yml's own run and never looked up by name among all
-# of the commit's checks: another workflow's job can have the same name, as
-# release.yml's ui had until after v0.14.0, and the newest would be taken for it.
+# of the commit's checks, where the newest of a name counts whichever workflow
+# made it. release.yml had a job named ui too until after v0.14.0;
+# check-release-required-checks.sh now refuses such a name in a pull request, and
+# this doesn't depend on it.
 #
 # It only reads. It doesn't wait for a job, and it starts none again.
 #

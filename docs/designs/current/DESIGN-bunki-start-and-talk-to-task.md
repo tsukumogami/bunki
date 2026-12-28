@@ -93,11 +93,12 @@ consults to refuse busy sessions.
 
 **Holding a message.** "Send when the turn ends" has no niwa support, so
 bunki holds the message, survives its own restart with it, retries no more
-than every 5 seconds and at least every 10 per task, treats `busy` as "not
-yet", and on any other refusal hands the text back to the person. This is
-the first time bunki writes files: the PRD requires one owner-only per-user
-directory and nothing written anywhere else. Where that directory sits is
-settled by the unsigned desktop package feature's design, not here.
+than every 5 seconds and at least every 10 per task, treats `busy` and
+`concurrency` as "not yet", and on any other refusal hands the text back to
+the person. This is the first time bunki writes files: the PRD requires one
+owner-only per-user directory and nothing written anywhere else. Where that
+directory sits is settled by the unsigned desktop package feature's design,
+not here.
 
 **Keeping "looking changes nothing".** Opening, reading and refreshing must
 still change nothing. bunki may run only `niwa sessions --json`, `niwa
@@ -249,18 +250,21 @@ core ticks every second. For each held task it computes the mark through
 `marks` and tries `niwa retask --json` when the mark is Your turn or Not
 running and at least 5 seconds have passed since its last attempt, and
 otherwise once 10 seconds have passed. Before each attempt it writes the
-file's state as `sending`. A `busy` refusal sets it back to `waiting`. A
-delivered answer sets it to `delivered` with niwa's declined calls, so the
-page shows the delivery and any declined permission request or question
-even if it was closed at the time; the page clears that notice once it has
-shown it. Any other refusal sets `returned` with the reason word and detail.
-An answer bunki can't read, or a timeout, sets `returned` with reason
-`unreadable` rather than trying again, because niwa may have delivered it.
-At start the loop reads the directory: a file left in `sending` (a crash
-mid-attempt) becomes `returned` with reason `unreadable` for the same
-reason; files it can't read are reported once and left untouched. A message
-held when the app closed is delivered late rather than lost, and no message
-is sent twice by bunki on its own.
+file's state as `sending`. A `busy` refusal sets it back to `waiting`, and so
+does a `concurrency` one, until niwa has gone on refusing for too long: as
+`busy` once the turn reads as ended (`held.BusyTurnEnded`), or with
+`concurrency` (`held.LockedLimit`). A delivered answer sets it to
+`delivered` with niwa's declined calls, so the page shows the delivery and
+any declined permission request or question even if it was closed at the
+time; the page clears that notice once it has shown it. Any other refusal
+sets `returned` with the reason word and detail. An answer bunki can't read,
+or a timeout, sets `returned` with reason `unreadable` rather than trying
+again, because niwa may have delivered it. At start the loop reads the
+directory: a file left in `sending` (a crash mid-attempt) becomes `returned`
+with reason `unreadable` for the same reason; files it can't read are
+reported once and left untouched. A message held when the app closed is
+delivered late rather than lost, and no message is sent twice by bunki on
+its own.
 
 A file per task makes "one held message per task" structural, keeps each
 append a read-modify-write of one small file, and limits a bad write to one
@@ -802,10 +806,11 @@ held file without running niwa.
 computes the task's mark through `marks` (whether or not a page is open). If
 the mark is Your turn or Not running and 5 seconds have passed since the
 last attempt, or 10 seconds have passed regardless, it writes `sending` and
-runs `Retask`. Delivered sets `delivered` with the declined calls; `busy`
-sets `waiting`; any other refusal, an unreadable answer or a timeout sets
-`returned`. Text the person added meanwhile moves from `pending` as
-described in Decision 2. A task that drops out of the list keeps its file.
+runs `Retask`. Delivered sets `delivered` with the declined calls; `busy` and
+`concurrency` set `waiting`, up to the limits in Decision 2; any other refusal,
+an unreadable answer or a timeout sets `returned`. Text the person added
+meanwhile moves from `pending` as described in Decision 2. A task that drops
+out of the list keeps its file.
 
 **Stopping.** A start's `Dispatch` and a send's `Retask` run apart from the
 request that asked for them, so a page that goes away doesn't cut one short,

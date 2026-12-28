@@ -140,23 +140,28 @@ export async function getChanges(fetchFn: Fetch): Promise<Result<Changes>> {
 // window from that cursor to the record's end (a poll of the window the page
 // holds); with before, the window that ends at that cursor (Earlier
 // messages); with neither, the latest window. The cursors are the start of a
-// window bunki-core answered. A read with from is the open conversation's, and
-// its address says the page draws questions (questions=1): bunki-core holds a
-// session's question only for a page that does.
+// window bunki-core answered. open says that the read is the open
+// conversation's own, with or without from, and its address then says that the
+// page draws questions (questions=1): bunki-core holds a session's question
+// only for a page that does. The home view and Earlier messages leave it out.
 export interface ConversationWindow {
   from?: string;
   before?: string;
+  open?: true;
 }
 
 export function conversationPath(id: string, window: ConversationWindow = {}): string {
-  const path = `/api/tasks/${encodeURIComponent(id)}/conversation`;
+  const query: string[] = [];
   if (window.from !== undefined) {
-    return `${path}?from=${encodeURIComponent(window.from)}&questions=1`;
+    query.push(`from=${encodeURIComponent(window.from)}`);
+  } else if (window.before !== undefined) {
+    query.push(`before=${encodeURIComponent(window.before)}`);
   }
-  if (window.before !== undefined) {
-    return `${path}?before=${encodeURIComponent(window.before)}`;
+  if (window.open) {
+    query.push("questions=1");
   }
-  return path;
+  const path = `/api/tasks/${encodeURIComponent(id)}/conversation`;
+  return query.length === 0 ? path : `${path}?${query.join("&")}`;
 }
 
 export function getConversation(fetchFn: Fetch, id: string, window: ConversationWindow = {}): Promise<Result<Conversation>> {

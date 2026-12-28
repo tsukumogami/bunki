@@ -456,6 +456,13 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.RunsItself(r.PathValue("id")) {
+		// This comes before niwa's listing and the marks: whatever they say
+		// of the session, no message to it may reach niwa. A request it has
+		// open stays open.
+		writeJSON(w, ActResult{Result: resultRefused, Reason: refusal.OwnSession, Sentence: refusal.Sentence(refusal.OwnSession), Declined: []niwarun.Declined{}})
+		return
+	}
 	task, ok := s.findToAct(w, r)
 	if !ok {
 		return
@@ -759,10 +766,11 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	for _, t := range found {
 		if t.Entry.ID == id {
 			h, owned := s.holder(id)
-			if s.requests != nil && !owned && window.Mode == pagedata.WindowFrom && drawsQuestions(r.URL.Query()) {
-				// Only the conversation on screen is read on from a window
-				// the page holds; the home view reads the latest one. A page
-				// that can't draw a question must not have one held for it.
+			if s.requests != nil && !owned && window.Mode != pagedata.WindowBefore && drawsQuestions(r.URL.Query()) {
+				// The page says so on every read of the conversation on
+				// screen, the first one and a session's with no record yet
+				// included, and on none of the home view's. A page that can't
+				// draw a question must not have one held for it.
 				s.requests.Viewed(t.Entry.ID, t.Session.SessionID)
 			}
 			doc, calls := s.conversations.ConversationWithCalls(r.Context(), t, window)

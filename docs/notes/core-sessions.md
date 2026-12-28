@@ -35,8 +35,10 @@ refused as `busy` for a minute (`held.BusyTurnEnded`) while every attempt
 was made with the mark reading `your_turn` or `not_running`, returned with
 bunki's reason `busy-at-turn-end` and niwa's detail, since niwa can read a
 session busy from a stale harness record after its turn ends, and a `busy`
-while the mark reads anything else starts that minute again; what that file
-can hold is under [Held messages](#held-messages)), makes a workspace when the
+while the mark reads anything else starts that minute again; one niwa has
+refused as `concurrency` for `held.LockedLimit` is handed back too; what that
+file can hold and how that limit is set are under
+[Held messages](#held-messages)), makes a workspace when the
 person asks, with `niwa workspace make --json --repo <line> [--repo <line> ...]
 <name> <folder>` run from the folder's parent (a repository typed as
 `host/owner/repo`, the host a dotted one, goes to niwa with `https://` ahead of
@@ -202,6 +204,29 @@ out the one named, and the page always names the one it shows (`ui-views.md`);
 an id that's neither's is 404 and changes nothing. Without a query, as a page
 from before messages had ids asks, it takes the one handed back, else the held
 one, and any other query is 400 rather than a guess.
+
+The loop first hands back a message for a session bunki runs itself
+(`Deliverer.RunsItself`, [core-own-sessions.md](core-own-sessions.md)): niwa must
+never get one.
+
+niwa answers `concurrency` when another niwa command has the session's lock,
+such as bunki's own retask for a message sent with an interrupt, and it
+answers so before it sends anything. The loop keeps such a message waiting,
+whether the turn reads as ended or not, and tries it again under the usual
+delays. After `held.LockedLimit` it's handed back with niwa's reason and detail.
+That limit is `niwarun.RetaskTimeout`, when bunki ends its own retask, plus
+`held.Retry`, so it moves with them; a retask run in a terminal has no such end
+and can outlast it. The time (`locked_since` in the file) is counted apart from
+a `busy`'s (`busy_since`): each answer clears the other's, and any third answer
+clears both.
+
+That time counts only while niwa goes on refusing. When more than
+`held.LockedGap` passes between such a refusal (`locked_last`) and the start of
+the next attempt, as when the session waits on a person, the next refusal starts
+it again. The time niwa takes to answer isn't part of that gap. Both times are in
+the file, so a restart of bunki-core changes nothing unless it makes that gap
+longer than `held.LockedGap`. A message sent at once shows the refusal at once,
+as before.
 
 A pass of the delivery loop acts on the message it read: `beginAsRead` lets it
 send that one or hand it back only while it still waits and hasn't been tried

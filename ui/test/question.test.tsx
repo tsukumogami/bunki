@@ -770,7 +770,9 @@ test("answerQuestion posts picks or a deny, and reads each answer the core gives
 });
 
 test("only a read of the open conversation says the page draws questions", () => {
-  assert.equal(conversationPath("d1", { from: "55" }), "/api/tasks/d1/conversation?from=55&questions=1");
+  assert.equal(conversationPath("d1", { open: true }), "/api/tasks/d1/conversation?questions=1");
+  assert.equal(conversationPath("d1", { from: "55", open: true }), "/api/tasks/d1/conversation?from=55&questions=1");
+  assert.equal(conversationPath("d1", { from: "55" }), "/api/tasks/d1/conversation?from=55");
   assert.equal(conversationPath("d1", { before: "55" }), "/api/tasks/d1/conversation?before=55");
   assert.equal(conversationPath("d1"), "/api/tasks/d1/conversation");
 });
@@ -816,7 +818,7 @@ class Page {
       return reply(...this.answer);
     }
     if (input.startsWith(PATH)) {
-      return reply(200, { schema: "bunki.conversation/v1", task: { id: "t-a", name: "alpha" }, status: "ok", items: [], start: "0", end: "1", ...this.doc });
+      return reply(200, { schema: "bunki.conversation/v1", task: { id: "t-a", name: "alpha" }, status: "ok", items: [], ...(this.doc.status === "nothing_recorded" ? {} : { start: "0", end: "1" }), ...this.doc });
     }
     return new Response("not found", { status: 404 });
   };
@@ -892,6 +894,22 @@ test("page: every poll of the open conversation says the page draws questions, o
     await page.poll();
     const reads = page.calls.slice(before).filter((c) => c.startsWith(`GET ${PATH}`));
     assert.deepEqual(reads, [`GET ${PATH}?from=0&questions=1`, `GET ${PATH}?from=0&questions=1`]);
+  });
+});
+
+test("page: a session with no record yet says from its first read that the page draws questions, and one asked after that read shows its card", async (t) => {
+  const none = { status: "nothing_recorded" as const };
+  await withPage(t, none, async (page) => {
+    const before = page.calls.length;
+    await page.select();
+    const reads = () => page.calls.slice(before).filter((c) => c.startsWith(`GET ${PATH}`));
+    assert.deepEqual(reads(), [`GET ${PATH}?questions=1`], "the first read, before the question");
+    assert.equal(page.cards().length, 0);
+    page.doc = { ...none, question: question([database]), notice };
+    await page.poll();
+    assert.deepEqual(reads(), [`GET ${PATH}?questions=1`, `GET ${PATH}?questions=1`]);
+    assert.equal(page.cards().length, 1);
+    assert.ok(!page.container.textContent.includes(CANT_ANSWER), page.container.textContent);
   });
 });
 

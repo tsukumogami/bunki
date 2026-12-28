@@ -138,7 +138,11 @@ The fake niwa logs each run to `calls.log` beside it, and as `koto` to
 time it started; the steps route tests read `at` to check that no two koto
 runs for one folder overlap. A koto run that answers then appends a second
 line, its `pid` and `end`, which `fixture.ReadCalls` folds into the run's
-`End`; a run killed at the 3-second cut logs no end. An `authority check`
+`End`; a run killed at the 3-second cut logs no end. The system shows a long
+write page by page, so a reader can meet half of a last line. The fake locks
+its log until the line is whole, and `ReadCalls` leaves an unfinished last
+line for the next read while that lock is held. With the lock free it's an
+error, as is a broken line anywhere else. Read these logs with `ReadCalls`. An `authority check`
 without `--session` or `-C` exits 2, as niwa's does. As `koto`, a run with `--steps` answers from
 the `steps.`-prefixed files beside it (`steps.stdout.txt`, `steps.exit.txt`,
 `steps.stderr.txt`, `steps.sleep.txt`, `steps.ignore-term.txt`) when
@@ -435,16 +439,44 @@ Neither starts `claude`. niwa does, for the session. Any niwa command can also
 start niwa's own session watcher, or replace one that's running. That's niwa's
 behaviour, not a command of this run.
 
-### The order, and the question
+### The order, and the two questions
 
-The question comes right after the start, because only the first prompt asks for
-it. A hook on the machine can refuse the question tool in a turn that a delivered
-message starts, so no message asks for one. `question` sends nothing and tries
-once. It passes when bunki shows the session waiting on a question, with the
-notice and its attach command. It fails when the first turn ended without a
-question, when the time ran out with neither a question nor a confirmed end, or
-when the last look read bunki's list and the session wasn't in it, and says
-which. The run goes on after each of these. The next step doesn't send anything;
+Both questions come right after the start, because only the first prompt asks for
+them. A hook on the machine can refuse the question tool in a turn that a
+delivered message starts, so no message asks for one. The first is answered on
+bunki's card and the second is left to the terminal, so that one can't come first:
+declining it ends the turn.
+
+`choose`, in `choose.go`, answers the first. bunki holds a question for the card
+only while it counts the conversation as open: for 15 seconds (`ViewedFor`) after a
+read such as this run makes, one that names the conversation's start and says
+`questions=1`. A session that has just begun has no start to name. It therefore
+runs a command before it asks, and the run lets go of that command only after two
+such reads. So this step doesn't show what happens to a question asked right at
+the start.
+
+The question then stays on the card for 20 seconds (`standOnCard`), read every
+five as the page does, and the constant's comment says why it isn't answered at
+once. Each of its options goes with a command of its own, and the run picks the
+second. The command the session asks for next says which option it went on with.
+When something is wrong, the step says which: the first turn never showed, which
+is also what a folder Claude Code doesn't trust looks like; the turn ended with
+no question, or none came in time; bunki left the question to the terminal, or
+closed it before the answer; bunki refused the answer, or didn't say that it took
+it; or the session went on with something else, or not at all. `TestChoose` takes each of these.
+
+`question` looks for the second. It first waits until bunki no longer counts the
+conversation as open, and only then lets go of the command ahead of the question.
+It does so when `choose` failed too, so that the question left to the terminal
+still gets a result of its own where the session comes to one.
+
+`question` sends nothing and tries once. It passes when bunki shows the session
+waiting on a question, with the notice and its attach command, and with no
+question on its card: the notice stands beside a held one too. It fails when bunki
+still holds the question for its card at the last look, when the first turn ended
+without a question, when the time ran out with neither a question nor a confirmed
+end, or when the last look read bunki's list and the session wasn't in it, and
+says which. The run goes on after each of these. The next step doesn't send anything;
 the first one after it that does starts with `ready`, which declines a question
 that is open by then with `NEXT`. `turn` decides that a turn has ended, for this
 step and for the messages that are sent once more. It wants two looks in a row
@@ -525,14 +557,17 @@ The first command niwa refuses ends the run: `refuse` keeps `runSteps` from
 trying another step, and no other form is sent. `handedBack` finds a held `PING1`
 that niwa refused, or whose answer bunki couldn't read, and ends the run too.
 Any other failure of the step `hold` also ends it, because the message may still
-be waiting: bunki gives one up only after a minute of busy answers.
+be waiting: while niwa refuses it as `busy` or with `concurrency`, bunki goes on
+trying it. Only `held.LockedLimit` for `concurrency`, and `held.BusyTurnEnded`
+for a `busy` once the turn reads as ended, put an end to that.
 `remove` still runs then. It ends at the first refusal of its own, but for the
 cleanup's repeat, and `leave` says what is left to do. `cleanup-incomplete` is
 niwa's reason for a cleanup that began and didn't finish. It isn't tried again.
 The output says that the session's folder is gone only when `incomplete` looked for the folder niwa named and it wasn't there.
 
-bunki-core keeps a message niwa refuses as busy, and sends it again by itself, so
-a run that ended with one held would have niwa wake the session it had stopped.
+bunki-core keeps a message niwa refuses as `busy`, and a held one it refuses with
+`concurrency`, and sends it again by itself, so a run that ended with one held
+would have niwa wake the session it had stopped.
 `takeBack` therefore withdraws it before the stop, with
 `DELETE /api/tasks/<id>/held?message=<message id>`, the page's own request, and
 the id bunki's list has just given. That is a call to bunki that starts no niwa,
