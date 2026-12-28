@@ -444,6 +444,9 @@ type ActResult struct {
 	Declined        []niwarun.Declined `json:"declined"`
 	MayHaveArrived  bool               `json:"may_have_arrived,omitempty"`
 	RequestDeclined bool               `json:"request_declined,omitempty"`
+
+	// Kept is the work that kept niwa from removing a session.
+	Kept *refusal.Kept `json:"kept,omitempty"`
 }
 
 // Send modes. decline is "Decline and send" for a task marked Waiting: a

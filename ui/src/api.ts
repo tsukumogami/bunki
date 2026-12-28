@@ -859,9 +859,29 @@ export const REMOVE_TIMEOUT_MS = 330_000;
 // page's credential.
 export type RemoveResult =
   | { result: "removed" }
-  | { result: "refused"; reason: string; sentence: string; detail: string }
+  | { result: "refused"; reason: string; sentence: string; detail: string; kept?: KeptWork }
   | { result: "unreadable" }
   | { result: "credential" };
+
+// KeptWork is the work that kept niwa from removing a session, in the core's
+// words: where each piece is, how many more there are, and what to do.
+export interface KeptWork {
+  found: string[];
+  more: number;
+  steps: string[];
+}
+
+// readKept reads the core's kept work, as no field when there is none to show.
+function readKept(value: unknown): { kept?: KeptWork } {
+  const k = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string" && s !== "") : []);
+  const found = list(k.found);
+  const steps = list(k.steps);
+  if (found.length === 0 || steps.length === 0) {
+    return {};
+  }
+  return { kept: { found, more: typeof k.more === "number" && k.more > 0 ? k.more : 0, steps } };
+}
 
 // removeSession asks the core to remove the listed session id through niwa's
 // cleanup. The page never asks again on its own.
@@ -888,7 +908,7 @@ export async function removeSession(fetchFn: Fetch, id: string): Promise<RemoveR
       case "removed":
         return { result: "removed" };
       case "refused":
-        return { result: "refused", reason: text(d.reason), sentence: text(d.sentence), detail: text(d.detail) };
+        return { result: "refused", reason: text(d.reason), sentence: text(d.sentence), detail: text(d.detail), ...readKept(d.kept) };
     }
     return { result: "unreadable" };
   } catch {

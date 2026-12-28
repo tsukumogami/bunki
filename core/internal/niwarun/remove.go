@@ -86,7 +86,7 @@ func readCleanup(res Result) Answer {
 		}
 		return Answer{Outcome: Removed}
 	case refusalSchema:
-		return readBlockers(res.Stdout, readRefusal(res.Stdout))
+		return readLosses(res.Stdout, readBlockers(res.Stdout, readRefusal(res.Stdout)))
 	default:
 		return Answer{Outcome: Unreadable}
 	}
@@ -125,6 +125,18 @@ func readBlockers(out []byte, a Answer) Answer {
 	}
 	for _, b := range doc.Blockers {
 		note(b.Reason, b.Detail)
+	}
+	return a
+}
+
+// readLosses adds to a removal refused over the work an instance holds what
+// niwa names as that work. Losses of another shape are none at all.
+func readLosses(out []byte, a Answer) Answer {
+	var doc struct {
+		Losses []refusal.Loss `json:"losses"`
+	}
+	if a.Outcome == Refused && a.Reason == refusal.UnpushedWork && json.Unmarshal(out, &doc) == nil {
+		a.Losses = doc.Losses
 	}
 	return a
 }

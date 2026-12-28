@@ -289,7 +289,7 @@ const tryAgainSoon = "You can try again in a few minutes."
 var removeSentences = map[string]string{
 	RemovalRunning:             "This session is already being removed.",
 	"session-running":          "This session is still running, so niwa won't remove it. Stop it first.",
-	"unpushed-work":            "This session's instance holds work that isn't pushed, so niwa didn't remove the session.",
+	UnpushedWork:               "This session's instance holds work that isn't pushed, so niwa didn't remove the session.",
 	"instance-shared":          "Another session shares this session's instance, so niwa won't remove it.",
 	InstanceInUse:              "Something still uses this session's folder, so niwa didn't remove the session. " + tryAgainSoon,
 	RemovalGate:                "A check stopped the removal, so niwa didn't remove the session.",

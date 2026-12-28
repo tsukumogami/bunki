@@ -15,7 +15,7 @@ import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { removeSession, type Fetch } from "../src/api";
 import { App } from "../src/App";
 import { withNeeds } from "./needsfake";
-import { REMOVE_CANCEL, REMOVE_SESSION, REMOVE_UNKNOWN, REMOVING, removeConfirm } from "../src/Conversation";
+import { KEPT_DETAIL, KEPT_STEPS, keptMore, REMOVE_CANCEL, REMOVE_SESSION, REMOVE_UNKNOWN, REMOVING, removeConfirm } from "../src/Conversation";
 import type { TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
@@ -483,6 +483,47 @@ test("refused shows the sentence and niwa's detail and leaves the session as it 
     assert.ok(button && !button.hasAttribute("disabled"), "the button is offered again");
   });
 });
+
+const DELETES = "to let this work go, a person runs niwa cleanup --discard-unpushed s1, which deletes the work";
+const KEPT = {
+  found: ["public/bunki, branch main: commits that aren't pushed", "public/koto: <b>stashed</b> changes"],
+  more: 3,
+  steps: ["Push the commits.", "Apply each stash."],
+};
+
+test("refused over work names the work and what to do before niwa's detail", async () => {
+  const core = new Core(task());
+  core.remove = async () => json({ ...REFUSAL, detail: DELETES, kept: KEPT });
+  await opened(core, async (container) => {
+    await confirmRemoval(container);
+    const notice = elements(container).find((e) => e.hasClass("remove-notice"));
+    assert.ok(notice, container.textContent);
+    assert.equal(
+      notice.textContent,
+      [REFUSAL.sentence, ...KEPT.found, keptMore(3), KEPT_STEPS, ...KEPT.steps, KEPT_DETAIL, DELETES].join(""),
+      "the command that deletes the work comes last",
+    );
+    assert.equal(elements(notice).filter((e) => e.localName === "li").length, 5);
+    assert.equal(elements(notice).filter((e) => e.localName === "b").length, 0, "niwa's text is shown as text");
+  });
+});
+
+for (const [name, kept] of [
+  ["no list", undefined],
+  ["an empty list", { found: [], more: 0, steps: [] }],
+  ["a list without steps", { found: ["x"], more: 0, steps: [] }],
+  ["a list of another shape", { found: "x", steps: 3 }],
+] as [string, unknown][]) {
+  test(`refused with ${name} shows the sentence and niwa's detail alone`, async () => {
+    const core = new Core(task());
+    core.remove = async () => json({ ...REFUSAL, kept });
+    await opened(core, async (container) => {
+      await confirmRemoval(container);
+      const notice = elements(container).find((e) => e.hasClass("remove-notice"));
+      assert.equal(notice?.textContent, REFUSAL.sentence + REFUSAL.detail);
+    });
+  });
+}
 
 for (const [name, remove] of [
   ["unreadable", async () => json({ result: "unreadable", sentence: "x", declined: [] })],

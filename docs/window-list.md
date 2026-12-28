@@ -735,7 +735,9 @@ then, and while a message is on its way its text can't be sent a second time.
 
 Remove a session from the window after confirming it, or change your mind and keep it; a double
 click on either choice does no more than one click. When the removal is refused, the window says why
-and the session stays. When only a program that still uses its folder, a check that ran out of time,
+and the session stays. When the session holds work, it lists where the work is, eight places at
+most and how many more, and what to do about each sort of it, before niwa's own answer, which can
+name a command that deletes the work. When only a program that still uses its folder, a check that ran out of time,
 or both are in the way, it says to try again in a few minutes. When bunki can't tell whether it
 went, the session's view, if still open, says so. Known fault: niwa 0.59.1 and later refuse a removal that comes from the opened app, and
 nothing is deleted (tsukumogami/niwa#1947). No test here shows the real niwa removing a session; the
@@ -750,6 +752,9 @@ nothing is deleted (tsukumogami/niwa#1947). No test here shows the real niwa rem
 - test: `ui/test/removeclicks.test.tsx` "the stylesheet fixes the cover to the screen, over the prompt" f8d9dafe3dce
 - test: `ui/test/remove.test.tsx` "removed goes home and reads the session list at once" cc97fb0339eb
 - test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" eec6143db82c
+- test: `core/internal/api/removekept_test.go` "TestARefusedRemovalNamesTheWork" 366c66f8433f
+- test: `core/internal/api/removekept_test.go` "TestOtherRefusalsReadAsBefore" 3cae959acee6
+- test: `ui/test/remove.test.tsx` "refused over work names the work and what to do before niwa's detail" 08850a7a458b
 - test: `core/internal/api/listoverlap_test.go` "TestASessionRemovedElsewhere" b0410c942043
 - test: `core/internal/api/listoverlap_test.go` "TestAnOlderListingNeverWins" 42d18d044a7e
 - test: `ui/test/remove.test.tsx` "${name} says bunki can't tell, reads the list and offers the button again" 7af5df7960cd

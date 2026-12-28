@@ -440,6 +440,20 @@ export const views: [string, ReactElement, Place?][] = [
       onCancel={noop}
     />,
   ]),
+  [
+    "a removal refused over work",
+    <RemoveView
+      state="refused"
+      railName="fix-report-0"
+      refusal={{
+        sentence: "This session's instance holds work that may be saved nowhere else, so niwa didn't remove the session.",
+        detail: "instance inst-1 holds work",
+        kept: { found: ["public/bunki, branch main: commits that aren't pushed"], more: 2, steps: ["Push the commits."] },
+      }}
+      onConfirm={noop}
+      onCancel={noop}
+    />,
+  ],
   ...Object.keys(goneLabels).map((reason): [string, ReactElement] => [
     `a conversation whose session is gone, ${reason}`,
     <Conversation name="fix-report-0" mark="your_turn" gone={reason} conversation={conversation("ok")} state="shown" />,

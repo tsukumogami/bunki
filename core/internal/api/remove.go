@@ -9,6 +9,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
+	"github.com/tsukumogami/bunki/core/internal/shown"
 )
 
 // maxRemoveBody is the most a removal's body may hold, in bytes: it carries
@@ -186,8 +187,12 @@ func removeResult(a niwarun.Answer) ActResult {
 	case niwarun.Removed:
 		return ActResult{Result: resultRemoved, Declined: []niwarun.Declined{}}
 	case niwarun.Refused:
-		return ActResult{Result: resultRefused, Reason: a.Reason, Sentence: refusal.RemoveBlockedSentence(a.Reason, a.Blockers, a.GateTimedOut),
-			Detail: a.Detail, Declined: []niwarun.Declined{}}
+		res := ActResult{Result: resultRefused, Reason: a.Reason, Sentence: refusal.RemoveBlockedSentence(a.Reason, a.Blockers, a.GateTimedOut),
+			Detail: shown.Strip(a.Detail), Declined: []niwarun.Declined{}}
+		if res.Kept = refusal.Keep(a.Losses); res.Kept != nil {
+			res.Sentence = refusal.KeptSentence
+		}
+		return res
 	default:
 		return ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}}
 	}

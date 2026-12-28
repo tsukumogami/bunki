@@ -81,6 +81,33 @@ func Notify(s string) string {
 	return out.String()
 }
 
+// Strip is s without the characters Show would escape, newlines kept. A tab and
+// a space separator other than U+0020 become a plain space, so the words around
+// them don't run together.
+func Strip(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n':
+			return r
+		case r == '\t' || unicode.Is(unicode.Zs, r):
+			return ' '
+		case invisible(r):
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// Line is Strip on one line, cut to at most limit characters, the last of them
+// an ellipsis when something was cut.
+func Line(s string, limit int) string {
+	line := strings.Join(strings.Fields(Strip(s)), " ")
+	if utf8.RuneCountInString(line) <= limit {
+		return line
+	}
+	return string([]rune(line)[:limit-1]) + "\u2026"
+}
+
 // Plain reports whether s shows as itself: no character in it is a control
 // character, newlines and tabs included, or one Show would escape. A string
 // that isn't UTF-8 isn't plain either, since its bad bytes read as U+FFFD.

@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 )
 
 // Schema names of the documents retask prints.
@@ -100,6 +102,9 @@ type Answer struct {
 	// Blockers, ran out of time and found nothing. niwa has no word for it, so
 	// it's read from niwa's text.
 	GateTimedOut bool
+
+	// Losses is the work niwa names in a removal it refused, as niwa gives it.
+	Losses []refusal.Loss
 }
 
 // reasonRe is the shape of a niwa reason word.
