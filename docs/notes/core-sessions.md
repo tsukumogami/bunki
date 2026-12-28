@@ -338,6 +338,81 @@ until every listed root's lineage has answered once (`settled` in
 `arrange`) and every top session has had a needs answer, so the first
 count drawn is the one those reads leave.
 
+## One spelling for a workspace's folder
+
+niwa names a workspace's folder in two ways: `workspace list` gives it as it was
+registered, with any symbolic link in it, and `sessions` gives it with links
+resolved. The page compares folders as plain text, so bunki-core names every
+workspace by its resolved folder before it reaches the page. The problem of a
+`--workspace-root` bunki can't use names it as it was given, and a path bunki has never
+been able to resolve goes on as it is. The page has no rule for this and shouldn't get
+one. A make's record is the exception: it keeps the folder as the person typed it, so
+where no workspace has that folder, `markNotFinished` in `api/start.go` and the page's
+`madeWorkspace` and `recordWorkspace` go by the workspace's name. `recordWorkspace` looks
+for the record's id before either.
+
+`core/internal/spelling` does it. One `Settler` is made in `main.go` and shared by
+everything that reads a folder from niwa or the command line:
+`niwarun.Workspaces`, which also gives two spellings of one folder as one
+workspace, the session list (`tasks/listing`), and `--workspace-root`
+(`tasks.ResolveRoots`). A new place that reads a workspace's folder settles it
+too.
+
+- A look at the disk can hang, as when macOS asks about a removable volume. A
+  caller waits 2 seconds at most (`spelling.Wait`) for all its paths together, then gets
+  the folder remembered. A path has one look at a time, so a hung disk holds one
+  goroutine and an older answer can't replace a newer one. The readings of niwa's
+  workspace list are numbered for the same reason: the one at the start can end after
+  a later one.
+- `Settler` remembers where each spelling led. When a link can't be followed for a
+  while, the workspace keeps its folder: a `--workspace-root` like that is
+  still named, its sessions stay in the store, and it's in the store's out-of-date
+  ones, as a workspace niwa can't read is. When niwa read the workspace all the same, its
+  list says which sessions are there. `GET /api/tasks` doesn't read the store: it gives
+  niwa's own list and a problem naming the folder. So when niwa can't follow the link
+  either, the page has the reason and no sessions until the link works again, as with any
+  workspace niwa can't read. A root that's gone, rather than out of reach, is
+  a problem and its sessions go, as before. A link whose target isn't there, as on a
+  volume that was ejected, counts as gone.
+- While a link can't be followed, niwa names the workspace by the path as far as it
+  could resolve it, which may be a spelling bunki was never given. `Settler` resolves each
+  remembered link just as far and goes by the folder of the one that matches.
+- A workspace registered both as its folder and through a link is one workspace. When
+  niwa read it under one of the two and bunki knows where the link led, the session list
+  drops the row niwa couldn't read.
+- One folder isn't settled: a workspace whose make didn't finish is on the page under the
+  folder the person typed until niwa lists it (`markNotFinished` in `api/start.go`).
+- Nothing is remembered over a restart. When bunki-core starts while the link can't
+  be followed, it doesn't know the folder, so it lists no session under that
+  `--workspace-root` and reports the root, as it was given, as a problem. A window saved
+  under the link says that the workspace can't be read. One saved under the folder says
+  that niwa no longer lists its workspace, until the link can be followed again, and so
+  does one saved under a link that has another link above it.
+- A window saved under another spelling is sent on: `GET /` with such a `workspace`
+  answers 307 to the same address with the folder in its place
+  (`core-guards.md`). bunki-core reads niwa's workspace list once at its start for
+  this, since a window's address is loaded before anything asks for that list. The
+  page waits 5 seconds at most for it (`firstListWait` in `api.go`), in every window with a
+  `workspace`, since only that list says whether it's another spelling. When niwa is slower, or
+  that first read fails, the window stays on its old spelling. Once niwa does give a list,
+  the window says that niwa doesn't list its workspace, until it's loaded again or the
+  workspace is picked again. A window isn't sent on to a folder bunki has never
+  been able to resolve.
+- Somebody who had saved a window under each spelling gets two windows on the one
+  workspace.
+- The app's record keeps the last pick (`default`) under the old spelling until the
+  next pick, and is sent on each time.
+- niwa runs in the resolved folder for a start, and in it for `lineage`. It finds
+  the workspace from its working directory, so either spelling works there.
+
+Letter case isn't covered. On a Mac's disk, which ignores case, a workspace
+registered as `/Users/me/Work` in a folder stored as `work` has the same fault:
+niwa's session list gives the case the disk stores, and its workspace list the
+case it was registered with. The system call niwa asks for the stored case needs
+`unsafe`, which `.golangci.yml` keeps out of here. Reading the parent folder's
+entries and comparing each with `os.SameFile` would give it without that.
+Until then, registering the workspace again under the stored case is the way out.
+
 ## Conversations in the store
 
 The watch loop keeps each open conversation in the store under `talk/<id>`, and
@@ -558,8 +633,7 @@ neither runs `niwa workspace list`; a start and the new-session form still do.
 Before the first listing there are none. A presence word is refused then, and the
 page says it again; the default folder waits for that listing (`FirstEnded`),
 since the form asks for it once, and is the home folder when the listing fails.
-niwa lists sessions by resolved root, so for a workspace registered through a
-symlink the default is the folder the link leads to. A workspace made a moment
+A workspace made a moment
 ago counts once the listing its make's end sets off is in. A folder that's gone
 since the last listing isn't offered, nor one that doesn't answer a look within 2
 seconds (`parentWait`).

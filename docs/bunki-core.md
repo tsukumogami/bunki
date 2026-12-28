@@ -55,19 +55,21 @@ during, or one it finds still running when it starts, shows as cut off.
 ### Sending a message
 
 A message goes to a session through `niwa retask`. While a session is Working
-you choose between interrupting it and holding the message until its turn
-ends, the default. A send that finds the session still working is held too.
-bunki keeps one held message per session, survives its own restart with it,
-delivers it once the turn ends, and gives the text back whenever niwa refuses
-it or bunki can't tell whether niwa got it. A message it gave back stays, beside
-one you hold after it, until its session is open in the page, which puts it in
-the message box; for a session that was removed or is no longer listed, the
-list of sessions shows it until you remove it. bunki never sends it again by
-itself, and the page shows it first, and the held one once it's gone. bunki
-refuses a new message to a session, without asking niwa, while more than 128
-KiB of text it gave back for that session waits for you. It also refuses one
-sent right away when the messages on their way to the session would come to
-more than 1 MiB.
+you choose between interrupting it and holding the message until its turn ends,
+the default. A send that finds the session still working is held too. bunki
+keeps one held message per session, survives its own restart with it, and
+delivers it once the turn ends. While niwa says that the session is busy or
+that another niwa command has it, bunki keeps the message and tries again. It
+gives the text back when niwa keeps saying so for too long, when niwa refuses
+it for any other reason, or when bunki can't tell whether niwa got it. A
+message it gave back stays, beside one you hold after it, until its session is
+open in the page, which puts it in the message box; for a session that was
+removed or is no longer listed, the list of sessions shows it until you remove
+it. bunki never sends it again by itself, and the page shows it first, and the
+held one once it's gone. bunki refuses a new message to a session, without
+asking niwa, while more than 128 KiB of text it gave back for that session
+waits for you. It also refuses one sent right away when the messages on their
+way to the session would come to more than 1 MiB.
 
 Every refusal reads as a sentence for niwa's reason word, with niwa's own
 detail under it. When niwa says it started a copy of the session instead of

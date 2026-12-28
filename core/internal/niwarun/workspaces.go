@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
-	"github.com/tsukumogami/bunki/core/internal/fsread"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 )
 
 // Schema names of the documents read here.
@@ -25,7 +26,7 @@ const MaxWorkspaces = 512
 var ErrUnreadable = errors.New("bunki couldn't read niwa's answer")
 
 // Workspace is one workspace a task can be started in: its registered name
-// and its root folder, absolute and cleaned.
+// and its root folder, absolute and with every link resolved.
 type Workspace struct {
 	Name string `json:"name"`
 	Root string `json:"root"`
@@ -35,6 +36,8 @@ type Workspace struct {
 // state ok, one per folder, in niwa's order. An error is ErrNotFound when
 // niwa isn't on the search path, and ErrUnreadable otherwise.
 func (r Runner) Workspaces(ctx context.Context) ([]Workspace, error) {
+	reading := r.Folders.Read()
+	defer reading.End()
 	res, err := r.run(ctx, invocation{
 		args:    []string{subWorkspace, subList, flagJSON},
 		timeout: WorkspacesTimeout,
@@ -46,47 +49,55 @@ func (r Runner) Workspaces(ctx context.Context) ([]Workspace, error) {
 	if err != nil || res.ExitCode != 0 {
 		return nil, ErrUnreadable
 	}
-	return readWorkspaces(res.Stdout)
+	return readWorkspaces(res.Stdout, reading)
 }
 
 // readWorkspaces reads a niwa.workspace.list/v1 document. Rows in any state
 // but ok are left out, and so are rows whose root isn't an absolute path or
-// whose name or root holds a control character. A folder niwa lists twice,
-// under two names or through a symlink, is kept once, under the name it has
-// first.
-func readWorkspaces(out []byte) ([]Workspace, error) {
+// whose name or root holds a control character. Each root is given as the
+// folder it settles on, which is how `niwa sessions` names it. A folder niwa
+// lists twice, under two names or through a symlink, is kept once, under the
+// name it has first.
+func readWorkspaces(out []byte, reading spelling.Reading) ([]Workspace, error) {
 	var doc struct {
-		Schema     string `json:"schema"`
-		Workspaces []struct {
-			Name  string `json:"name"`
-			Root  string `json:"root"`
-			State string `json:"state"`
-		} `json:"workspaces"`
+		Schema     string            `json:"schema"`
+		Workspaces []listedWorkspace `json:"workspaces"`
 	}
 	if err := json.Unmarshal(out, &doc); err != nil || doc.Schema != workspaceListSchema {
 		return nil, ErrUnreadable
 	}
+	rows := slices.DeleteFunc(doc.Workspaces, func(row listedWorkspace) bool {
+		_, ok := CleanRoot(row.Root)
+		return !ok || hasControl(row.Name)
+	})
+	roots := make([]string, len(rows))
+	for i, row := range rows {
+		roots[i] = row.Root
+	}
+	// The ones that aren't ok are settled too: a window may have been saved on
+	// one that can't be read now.
+	settled := reading.Listed(roots)
 	found := []Workspace{}
 	seen := map[string]bool{}
-	for _, row := range doc.Workspaces {
+	for i, row := range rows {
 		if len(found) == MaxWorkspaces {
 			break
 		}
-		root, ok := CleanRoot(row.Root)
-		if row.State != stateOK || !ok || hasControl(row.Name) {
-			continue
-		}
-		folder := root
-		if resolved, err := fsread.Resolve(root); err == nil {
-			folder = resolved
-		}
-		if seen[folder] {
+		folder := settled[i].Folder
+		if row.State != stateOK || seen[folder] {
 			continue
 		}
 		seen[folder] = true
-		found = append(found, Workspace{Name: row.Name, Root: root})
+		found = append(found, Workspace{Name: row.Name, Root: folder})
 	}
 	return found, nil
+}
+
+// listedWorkspace is one row of niwa's list.
+type listedWorkspace struct {
+	Name  string `json:"name"`
+	Root  string `json:"root"`
+	State string `json:"state"`
 }
 
 // CleanRoot is a workspace root as niwa printed it, cleaned, and whether bunki
