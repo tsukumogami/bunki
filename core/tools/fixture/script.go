@@ -1,7 +1,6 @@
 package fixture
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -1220,11 +1219,14 @@ func CheckLineages(before, after int) error {
 // parent, one retry of web from MadeFolder, and ScriptCleanups cleanups, each
 // held to CheckCleanupCall.
 func checkScriptCalls(l Layout) error {
-	f, err := os.Open(l.CallsLog())
+	// ReadCalls takes a missing log for no calls.
+	if _, err := os.Stat(l.CallsLog()); err != nil {
+		return err
+	}
+	calls, err := ReadCalls(l.CallsLog())
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 	var dispatches, made, retried, lineages, beforeStart, cleanups int
 	var retasked []string
 	makeArgs := []string{"workspace", "make", "--json", "--repo", MakeLineAPI, "--repo", MakeLineWeb, MakeWorkspaceName, l.MadeFolder()}
@@ -1235,13 +1237,7 @@ func checkScriptCalls(l Layout) error {
 	if err != nil {
 		return err
 	}
-	s := bufio.NewScanner(f)
-	s.Buffer(nil, 1<<20)
-	for s.Scan() {
-		var c Call
-		if err := json.Unmarshal(s.Bytes(), &c); err != nil {
-			return err
-		}
+	for _, c := range calls {
 		switch {
 		case slices.Equal(c.Args, []string{"lineage", "list", "--json"}):
 			if !sameDir(c.Dir, l.Workspace) {
@@ -1284,9 +1280,6 @@ func checkScriptCalls(l Layout) error {
 			}
 			cleanups++
 		}
-	}
-	if err := s.Err(); err != nil {
-		return err
 	}
 	wantRetasks := []string{ScriptNow, ScriptHeld, ScriptDecline, ScriptBehindCard}
 	if dispatches != 1 || !slices.Equal(retasked, wantRetasks) {

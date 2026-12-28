@@ -97,7 +97,8 @@
 //
 // Linux only; CI runs it under xvfb-run, with openbox as the window
 // manager, after installing the deb. It needs the go command, to lay out the
-// fixture, pgrep, and xdotool, xwininfo and xprop for the cases that place,
+// fixture, pgrep, util-linux's flock, to read the fake niwa's log
+// (readCallsLog), and xdotool, xwininfo and xprop for the cases that place,
 // minimize, close or drag a window through the window manager. The app reads
 // the login shell from the user's passwd entry, so the shell variables only arrive
 // when that shell is bash, zsh or sh, as on CI.
@@ -928,12 +929,7 @@ test("killing the app's main process takes bunki-core and a hanging niwa with it
   // and wait for it to start. Only the list's runs are counted: the same
   // tick also reads lineage, and that run answers at once and exits.
   const callsLog = join(layout.NiwaDir, "calls.log");
-  const calls = () =>
-    readFileSync(callsLog, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line))
-      .filter((call) => call.args[0] === "sessions");
+  const calls = () => readCallsLog(callsLog).filter((call) => call.args[0] === "sessions");
   const before = calls().length;
   writeFileSync(join(layout.NiwaDir, "sleep.txt"), "60\n");
   assert.ok(await waitFor(() => calls().length > before, 15_000), "niwa wasn't run again");
@@ -1037,12 +1033,7 @@ test("a niwa run holds none of the window's descriptors, and the app starts agai
   // The page reads the list every 5 seconds; make the next read's niwa hang
   // so its descriptors can be read while it runs.
   const callsLog = join(layout.NiwaDir, "calls.log");
-  const calls = () =>
-    readFileSync(callsLog, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line))
-      .filter((call) => call.args[0] === "sessions");
+  const calls = () => readCallsLog(callsLog).filter((call) => call.args[0] === "sessions");
   const before = calls().length;
   const sleepFile = join(layout.NiwaDir, "sleep.txt");
   writeFileSync(sleepFile, "60\n");
@@ -1826,16 +1817,82 @@ function processRecord(layout, status, waitingFor) {
   );
 }
 
-/** The fake niwa's runs so far, each as calls.log records it. */
+// The exit code flock(1) is told to give when another process holds the lock.
+// Neither flock's own failures nor cat's use it.
+const LOCK_HELD = 99;
+
+/**
+ * The runs a fake niwa's log holds, read as fixture.ReadCalls reads it. The
+ * fake locks its log until its line is whole, so an unfinished last line is
+ * left for the next read only while that lock is held. With the lock free its
+ * writer is gone, and the line is an error. Node can't take the lock itself, so
+ * flock(1) does. A missing log is an error too.
+ */
+function readCallsLog(log) {
+  const whole = (text) => text === "" || text.endsWith("\n");
+  let text = readFileSync(log, "utf8");
+  if (!whole(text)) {
+    // The line may have been finished since, so cat reads the log again under
+    // the lock.
+    const r = spawnSync(
+      "/usr/bin/flock",
+      ["--shared", "--nonblock", "--conflict-exit-code", String(LOCK_HELD), log, "/usr/bin/cat", log],
+      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    );
+    if (r.status === LOCK_HELD) {
+      text = text.slice(0, text.lastIndexOf("\n") + 1);
+    } else if (r.status !== 0) {
+      throw new Error(`reading ${log} under its lock failed: ${r.error ?? r.signal ?? `exit ${r.status}`} ${r.stderr ?? ""}`);
+    } else if (!whole(r.stdout)) {
+      const rest = r.stdout.slice(r.stdout.lastIndexOf("\n") + 1);
+      throw new Error(`${log} ends inside a line that nothing is writing any more: ${rest.slice(0, 80)}`);
+    } else {
+      text = r.stdout;
+    }
+  }
+  return text
+    .split("\n")
+    .filter((l) => l !== "")
+    .map((l) => JSON.parse(l));
+}
+
+/** The fake niwa's runs so far, each as calls.log records it; none without a log. */
 function niwaCalls(layout) {
   const log = join(layout.NiwaDir, "calls.log");
-  return existsSync(log)
-    ? readFileSync(log, "utf8")
-        .split("\n")
-        .filter((l) => l !== "")
-        .map((l) => JSON.parse(l))
-    : [];
+  return existsSync(log) ? readCallsLog(log) : [];
 }
+
+test("a line of the fake niwa's log is left for the next read only while something is writing it", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "bunki-calls-log-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const layout = { NiwaDir: dir };
+  const log = join(dir, "calls.log");
+  assert.deepEqual(niwaCalls(layout), []);
+  assert.throws(() => readCallsLog(log), { code: "ENOENT" });
+
+  const first = { args: ["sessions", "--json"], pid: 1 };
+  const second = { args: ["lineage", "list", "--json"], pid: 2 };
+  const line = JSON.stringify(second);
+  writeFileSync(log, `${JSON.stringify(first)}\n${line.slice(0, 12)}`);
+  const writer = spawn("/usr/bin/flock", ["--exclusive", log, "sh", "-c", "echo locked; read -r _"], {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const ended = new Promise((resolve) => writer.once("close", resolve));
+  t.after(() => writer.stdin.end());
+  await new Promise((resolve, reject) => {
+    writer.stdout.once("data", resolve);
+    writer.once("error", reject);
+    writer.once("close", () => reject(new Error("the writer ended without the lock")));
+  });
+  assert.deepEqual(niwaCalls(layout), [first], "a line still being written");
+
+  writer.stdin.end();
+  await ended;
+  assert.throws(() => niwaCalls(layout), /ends inside a line that nothing is writing any more/);
+
+  writeFileSync(log, `${JSON.stringify(first)}\n${line}\n`);
+  assert.deepEqual(niwaCalls(layout), [first, second], "the finished line");
+});
 
 test("a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook", async (t) => {
   const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });

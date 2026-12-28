@@ -43,14 +43,9 @@ func TestEndToEndExitWithStdinEndsTheListingNiwa(t *testing.T) {
 	}
 	hang := filepath.Join(l.NiwaDir, "sessions.sleep.txt")
 	listings := func() []fixture.Call {
-		data, err := os.ReadFile(l.CallsLog())
-		if err != nil {
-			return nil
-		}
 		var calls []fixture.Call
-		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-			var c fixture.Call
-			if json.Unmarshal([]byte(line), &c) == nil && c.Pid > 0 && len(c.Args) > 0 && c.Args[0] == "sessions" {
+		for _, c := range niwaCalls(t, l) {
+			if c.Pid > 0 && len(c.Args) > 0 && c.Args[0] == "sessions" {
 				calls = append(calls, c)
 			}
 		}

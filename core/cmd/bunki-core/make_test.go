@@ -942,14 +942,7 @@ func TestMakeAfterRestart(t *testing.T) {
 // callCount is how many niwa runs the fake niwa has logged, reads included.
 func callCount(t *testing.T, l fixture.Layout) int {
 	t.Helper()
-	data, err := os.ReadFile(l.CallsLog())
-	if os.IsNotExist(err) {
-		return 0
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.Count(string(data), "\n")
+	return len(niwaCalls(t, l))
 }
 
 // waitStartReads waits until niwa has begun the last of the reads bunki-core
@@ -959,8 +952,13 @@ func callCount(t *testing.T, l fixture.Layout) int {
 func waitStartReads(t *testing.T, l fixture.Layout) {
 	t.Helper()
 	waitFor(t, "the reads at start", time.Now(), 20*time.Second, func() bool {
-		log, err := os.ReadFile(l.CallsLog())
-		return err == nil && strings.Contains(string(log), `"workspace","list"`) && len(lineageCalls(t, l)) > 0
+		// A log that isn't there yet reads as no calls, so the wait goes on.
+		var listed, lineage bool
+		for _, c := range niwaCalls(t, l) {
+			listed = listed || len(c.Args) > 1 && c.Args[0] == "workspace" && c.Args[1] == "list"
+			lineage = lineage || len(c.Args) > 0 && c.Args[0] == "lineage"
+		}
+		return listed && lineage
 	})
 }
 

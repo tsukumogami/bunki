@@ -550,16 +550,12 @@ func TestEndToEnd(t *testing.T) {
 	}
 
 	t.Run("niwa calls", func(t *testing.T) {
-		data, err := os.ReadFile(l.CallsLog())
-		if err != nil {
+		// niwaCalls takes a missing log for no calls.
+		if _, err := os.Stat(l.CallsLog()); err != nil {
 			t.Fatal(err)
 		}
 		var calls, retasks, interrupts, dispatches, makes, retries, lineages, beforeStart, cleanups int
-		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-			var c fixture.Call
-			if err := json.Unmarshal([]byte(line), &c); err != nil {
-				t.Fatal(err)
-			}
+		for _, c := range niwaCalls(t, l) {
 			calls++
 			if slices.ContainsFunc([]string{fixture.ScriptNow, fixture.ScriptHeld, fixture.ScriptDecline, fixture.ScriptBehindCard}, func(text string) bool {
 				return slices.Equal(c.Args, []string{"retask", "--json", "--", fixture.SessionID, text})
@@ -1411,13 +1407,7 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 	// niwa hangs from here on, past the version probe and the reads the core
 	// ran at start. Only a run logged after this point counts.
 	waitStartReads(t, l)
-	logged := func() []string {
-		data, err := os.ReadFile(l.CallsLog())
-		if err != nil {
-			return nil
-		}
-		return strings.Split(strings.TrimSpace(string(data)), "\n")
-	}
+	logged := func() []fixture.Call { return niwaCalls(t, l) }
 	before := len(logged())
 	if err := l.Hang(60); err != nil {
 		t.Fatal(err)
@@ -1437,10 +1427,9 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 	}()
 	niwaPid := 0
 	for deadline := time.Now().Add(10 * time.Second); niwaPid == 0 && time.Now().Before(deadline); {
-		if lines := logged(); len(lines) > before {
-			for _, line := range lines[before:] {
-				var c fixture.Call
-				if json.Unmarshal([]byte(line), &c) == nil && c.Pid > 0 {
+		if calls := logged(); len(calls) > before {
+			for _, c := range calls[before:] {
+				if c.Pid > 0 {
 					niwaPid = c.Pid
 				}
 			}
@@ -1605,15 +1594,7 @@ func TestEndToEndExitWithStdinEndsRunsInFlight(t *testing.T) {
 		}
 	}
 	logged := func() []fixture.Call {
-		data, _ := os.ReadFile(l.CallsLog())
-		var calls []fixture.Call
-		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-			var call fixture.Call
-			if json.Unmarshal([]byte(line), &call) == nil && len(call.Args) > 0 {
-				calls = append(calls, call)
-			}
-		}
-		return calls
+		return slices.DeleteFunc(niwaCalls(t, l), func(c fixture.Call) bool { return len(c.Args) == 0 })
 	}
 	type answer struct {
 		Result string `json:"result"`
@@ -1750,15 +1731,7 @@ func heldDeliveryOnStop(t *testing.T, bin string, stop func(io.Closer, *exec.Cmd
 		t.Fatal(err)
 	}
 	logged := func() []fixture.Call {
-		data, _ := os.ReadFile(l.CallsLog())
-		var calls []fixture.Call
-		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-			var call fixture.Call
-			if json.Unmarshal([]byte(line), &call) == nil && len(call.Args) > 0 {
-				calls = append(calls, call)
-			}
-		}
-		return calls
+		return slices.DeleteFunc(niwaCalls(t, l), func(c fixture.Call) bool { return len(c.Args) == 0 })
 	}
 	var held struct {
 		Result string `json:"result"`

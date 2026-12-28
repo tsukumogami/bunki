@@ -142,7 +142,10 @@ line, its `pid` and `end`, which `fixture.ReadCalls` folds into the run's
 write page by page, so a reader can meet half of a last line. The fake locks
 its log until the line is whole, and `ReadCalls` leaves an unfinished last
 line for the next read while that lock is held. With the lock free it's an
-error, as is a broken line anywhere else. Read these logs with `ReadCalls`. An `authority check`
+error, as is a broken line anywhere else. Read these logs with `ReadCalls`, and
+in the installed-app test with `readCallsLog`, which follows the same rule. `ReadCalls` takes a
+missing log for no calls, so a test that needs the log there checks for it
+first. An `authority check`
 without `--session` or `-C` exits 2, as niwa's does. As `koto`, a run with `--steps` answers from
 the `steps.`-prefixed files beside it (`steps.stdout.txt`, `steps.exit.txt`,
 `steps.stderr.txt`, `steps.sleep.txt`, `steps.ignore-term.txt`) when

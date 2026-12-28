@@ -139,39 +139,20 @@ func checkLineageSchema(t *testing.T, body []byte) {
 	}
 }
 
-// lineageCalls returns the fake niwa's logged lineage runs.
+// lineageCalls returns the fake niwa's logged lineage runs. A missing log,
+// which niwaCalls takes for no calls, fails the test.
 func lineageCalls(t *testing.T, l fixture.Layout) []fixture.Call {
 	t.Helper()
-	data, err := os.ReadFile(l.CallsLog())
-	if err != nil {
+	if _, err := os.Stat(l.CallsLog()); err != nil {
 		t.Fatal(err)
 	}
 	var calls []fixture.Call
-	for _, line := range splitLines(data) {
-		var c fixture.Call
-		if err := json.Unmarshal(line, &c); err != nil {
-			t.Fatal(err)
-		}
+	for _, c := range niwaCalls(t, l) {
 		if len(c.Args) > 0 && c.Args[0] == "lineage" {
 			calls = append(calls, c)
 		}
 	}
 	return calls
-}
-
-func splitLines(data []byte) [][]byte {
-	var out [][]byte
-	for len(data) > 0 {
-		i := slices.Index(data, '\n')
-		if i < 0 {
-			i = len(data) - 1
-		}
-		if i > 0 {
-			out = append(out, data[:i])
-		}
-		data = data[i+1:]
-	}
-	return out
 }
 
 // askLineage asks for root's lineage without failing the test, so it can

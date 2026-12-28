@@ -141,6 +141,9 @@ func TestRunGoesOnWithoutItsOwnSessions(t *testing.T) {
 	if m := s.held(t, cred); m == nil || m.State != pagedata.HeldWaiting || m.Text != "planted" {
 		t.Errorf("the message held before the start: %+v", m)
 	}
+	// The words are searched for in the whole log. A half line that a dead fake
+	// left may lack them, so it's reported first.
+	niwaCalls(t, l)
 	calls, err := os.ReadFile(l.CallsLog())
 	if err != nil {
 		t.Fatal(err)
