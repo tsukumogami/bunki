@@ -1,10 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { storedCredentials, takeCode } from "./api";
+import { storedCredentials } from "./api";
 import { windowBridge } from "./notify";
 import { browserHost } from "./presence";
 import { storedRailView } from "./railView";
 import { Start } from "./Start";
+import { addressCodes, takeAddressCode } from "./startLink";
 import "./styles.css";
 import { addressWorkspace } from "./windowWorkspace";
 
@@ -13,13 +14,8 @@ if (root === null) {
   throw new Error("the page has no #root element");
 }
 
-// The start code travels only in the printed address's fragment. It's taken
-// once and stripped from the address bar at once, so it isn't left in the
-// history, a bookmark or a copied address.
-const code = takeCode(window.location.hash);
-if (window.location.hash !== "") {
-  window.history.replaceState(null, "", window.location.pathname + window.location.search);
-}
+// Taken once, before React draws anything.
+const code = takeAddressCode(window);
 
 createRoot(root).render(
   <StrictMode>
@@ -27,6 +23,7 @@ createRoot(root).render(
       fetchFn={(input, init) => window.fetch(input, init)}
       store={storedCredentials(window.localStorage)}
       code={code}
+      laterCodes={addressCodes(window)}
       viewStore={storedRailView(window.localStorage)}
       workspace={addressWorkspace(window)}
       bridge={windowBridge(window)}

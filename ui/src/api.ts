@@ -360,18 +360,25 @@ export function takeCode(hash: string): string | null {
 // StartResult is how the page starts: with a credential, or with the reason
 // it has none. "no-link" means the page was opened without a start code and
 // holds no credential; "link-used" means the code was already spent and no
-// stored credential works; "failed" means the core didn't answer.
-export type StartResult = { ok: true; credential: string } | { ok: false; reason: "no-link" | "link-used" | "failed" };
+// stored credential works; "failed" means the core didn't answer. turnedDown
+// is the stored credential the core refused on the way, if it did.
+export type StartResult =
+  | { ok: true; credential: string }
+  | { ok: false; reason: "no-link" | "link-used" | "failed"; turnedDown?: string };
 
 // startSession gets the page a credential. A start code in the address is
 // always exchanged first, and a credential it brings replaces any stored one,
-// which may be left from an earlier start of bunki on the same port. Only
-// when the code was already spent does a stored credential get used, and
-// only once the core accepts it. Without a code, a stored credential is used
-// as it is; the first read finds out whether the core still takes it.
+// which may be left from an earlier start of bunki on the same port. When the
+// code brings none, the stored credential is used if the core accepts it. It's
+// read after the exchange, since another window may store this start's while
+// the exchange runs. Without a code, a stored credential is used as it is; the
+// first read finds out whether the core still takes it.
+//
+// When this returns no credential, Start waits for a stored one that the page
+// wasn't refused with. That includes one the core couldn't be asked about here.
 export async function startSession(fetchFn: Fetch, store: CredentialStore, code: string | null): Promise<StartResult> {
-  const stored = store.get();
   if (code === null) {
+    const stored = store.get();
     return stored === null ? { ok: false, reason: "no-link" } : { ok: true, credential: stored };
   }
   const exchanged = await exchange(fetchFn, code);
@@ -379,10 +386,14 @@ export async function startSession(fetchFn: Fetch, store: CredentialStore, code:
     store.set(exchanged.credential);
     return exchanged;
   }
+  const stored = store.get();
   if (stored !== null) {
     const r = await getTasks(withCredential(fetchFn, stored));
     if (r.ok) {
       return { ok: true, credential: stored };
+    }
+    if (r.reason === "refused") {
+      return { ok: false, reason: exchanged.reason, turnedDown: stored };
     }
   }
   return { ok: false, reason: exchanged.reason };
@@ -900,8 +911,8 @@ export async function removeSession(fetchFn: Fetch, id: string): Promise<RemoveR
       cache: "no-store",
       signal: controller.signal,
     });
-    if (resp.status === 401 || resp.status === 403) {
-      return { result: "credential" };
+    if (resp.status === 403) {
+      return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "unreadable" };
     }
     if (resp.status !== 200) {
       return { result: "unreadable" };
@@ -946,9 +957,9 @@ export interface PresenceWord {
 export type Lease = "held" | "pending" | "failed" | "none";
 
 // PresenceResult is what came of a word: the lease's outcome, a credential
-// the core didn't take (401 or 403), or anything else (a refusal, an answer
-// the page can't read, no answer at all, the 204 to an open), which tells the
-// page nothing about the lease.
+// the core didn't take, or anything else (another refusal, an answer the page
+// can't read, no answer at all, the 204 to an open), which tells the page
+// nothing about the lease.
 export type PresenceResult = { result: "lease"; lease: Lease } | { result: "credential" } | { result: "unreadable" };
 
 // PRESENCE_TIMEOUT_MS is how long a word waits for the core, which answers at
@@ -977,8 +988,8 @@ export async function postPresence(fetchFn: Fetch, word: PresenceWord, keepalive
       init.keepalive = true;
     }
     const resp = await fetchFn("/api/presence", init);
-    if (resp.status === 401 || resp.status === 403) {
-      return { result: "credential" };
+    if (resp.status === 403) {
+      return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "unreadable" };
     }
     if (resp.status !== 200) {
       return { result: "unreadable" };

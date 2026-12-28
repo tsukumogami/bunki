@@ -335,7 +335,7 @@ goes home and reads the list at once; `refused` shows bunki-core's sentence
 and niwa's detail under the header and leaves the session as it was;
 `unreadable`, a request that doesn't reach bunki-core or an answer the page
 can't read says bunki can't tell whether the session was removed and reads
-the list; 401 and 403 take the credential path. `ui/test/remove.test.tsx`
+the list; a refused credential takes the credential path. `ui/test/remove.test.tsx`
 covers each.
 
 ## Lineage and roles
