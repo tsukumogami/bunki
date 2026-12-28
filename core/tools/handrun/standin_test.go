@@ -371,8 +371,8 @@ func (s *standIn) called(c fixture.Call) {
 				s.script = script + "hold.sh"
 			}
 		}
-		// The usual order, though niwa promises none: it starts a session before
-		// it lists it, and a real one takes longer than that to ask for anything.
+		// The usual order, not one niwa promises: it starts a session before it
+		// lists it, and a real one has usually been listed by its first request.
 		s.b.list(s.name)
 		s.prompt(last)
 		if s.first != nil {
