@@ -617,6 +617,60 @@ for (const [view, over] of [
   });
 }
 
+for (const [name, shown] of [["nothing", {}], ...CARDS] as const) {
+  test(`scrolling up by a few pixels at a time leaves the end, with ${name} there, and what arrives then moves nothing`, async (t) => {
+    await withPage(t, { items: items(12), ...shown }, async (page) => {
+      const start = page.fromEnd();
+      for (let i = 1; i <= 5; i++) {
+        await page.scrollTo(page.column().scrollTop - 1);
+        await page.poll({ items: items(12), ...shown });
+        assert.equal(page.fromEnd(), start + i);
+      }
+      const read = page.top(page.item("m11"));
+      await page.poll({ items: items(13), ...shown });
+      assert.equal(page.top(page.item("m11")), read);
+      // Back at the end it follows again.
+      await page.scrollTo(page.column().scrollTop + page.fromEnd());
+      await page.poll({ items: items(14), ...shown });
+      assert.equal(page.fromEnd(), 0);
+    });
+  });
+}
+
+test("a request that comes above a question whose buttons stay in view gets the button, which goes to it", async (t) => {
+  await withPage(
+    t,
+    { items: items(12), question },
+    async (page) => {
+      await page.poll({ items: items(12), question, card });
+      const column = page.layout.rect(page.column());
+      assert.ok(page.layout.rect(page.shown("permission-card")).bottom <= column.top, "the request is out of sight");
+      assert.equal(page.newest()?.textContent, WAITING_ON_YOU);
+      await page.fire(page.newest()!, "click");
+      assert.equal(page.top(page.shown("permission-card")), column.top);
+      await page.poll({ items: items(13), question, card });
+      assert.ok(page.within(page.shown("permission-card")), "and it stays in view");
+    },
+    640,
+  );
+});
+
+test("the browser scrolling a shortened conversation back to its end isn't the person going there", async (t) => {
+  await withPage(t, { items: items(12) }, async (page) => {
+    page.mark = "your_turn";
+    page.held = { id: "h1", state: "waiting", text: "then the docs", declined: [], created: "2026-12-01T10:00:00Z" };
+    await page.poll({ items: items(12) });
+    await page.scrollTo(page.column().scrollTop - 30);
+    page.held = undefined;
+    await page.poll({ items: items(12) });
+    await page.fire(page.column(), "scroll");
+    const read = page.top(page.item("m11"));
+    await page.poll({ items: items(13) });
+    assert.equal(page.top(page.item("m11")), read);
+    assert.equal(page.newest()?.textContent, NEWEST_MESSAGES);
+  });
+});
+
 test("the box growing and shrinking keeps the end at its upper edge, and the line being read where it is", async (t) => {
   await withPage(t, { items: items(20) }, async (page) => {
     page.mark = "your_turn";

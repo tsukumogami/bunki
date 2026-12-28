@@ -362,13 +362,14 @@ box.
 The page decides itself what the column shows (`useReadingPlace` in
 `ui/src/conversationOrder.ts`, with `overflow-anchor: none` on the column), after
 every commit and whenever the column or what it holds changes size. A
-conversation opens at its end and follows it: new items show there. A scroll up
-stops that, and the first item in view then stays where it is, whatever arrives,
+conversation opens at its end and follows it: new items show there. A scroll up,
+however short, stops that, and the first item in view then stays where it is, whatever arrives,
 loads or goes above or below it. A scroll back to the end starts it again, and so
 do a message that leaves the box and the button that shows over the column's lower
 edge while the end is out of view. That button says "Newest messages", or
-"Waiting on you" while a card there waits for an answer, and then goes to the
-start of a card the person hasn't seen yet. In a column too low for both, it
+"Waiting on you" while a card out of view waits for an answer, and then goes to
+the start of a card the person hasn't seen yet. It says that at the end too, when a
+request came above a question whose buttons kept their place. In a column too low for both, it
 doesn't show once a waiting card stands in the upper half, whose words it would
 cover. A column the browser itself scrolled back, since what it holds got shorter,
 counts as neither.
@@ -396,7 +397,9 @@ Deny, or one of a question's controls, would sit under the resting pointer, it
 leaves room above the card before the page is drawn. In a conversation the card
 stands at the end of a column that shows its end. When the buttons have no place
 left below the pointer there, the room goes under the card instead (`card-room-below`)
-and the column scrolls by as much, which lifts them over the pointer. The room
+and the column scrolls by as much, which lifts them over the pointer. It does so
+only while the view follows the end: scrolled up, the room goes above, as elsewhere,
+and the line being read stays. The room
 stays, though a later move that brings a button to the pointer takes it away if
 the buttons would be clear without it. The room above a question also goes once the question is
 answered and gone. For 700

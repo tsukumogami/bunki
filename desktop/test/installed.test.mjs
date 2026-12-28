@@ -406,7 +406,7 @@ function driver(browser) {
 async function waitFor(check, ms) {
   const deadline = Date.now() + ms;
   for (;;) {
-    if (check()) {
+    if (await check()) {
       return true;
     }
     if (Date.now() >= deadline) {

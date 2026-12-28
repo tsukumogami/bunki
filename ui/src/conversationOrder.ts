@@ -169,15 +169,18 @@ export function useReadingPlace(
     const last = all.at(-1);
     // In a low column the button would lie over the words of the card it leads
     // to. One whose start only shows at the lower edge still gets the button.
+    // A waiting card can also stand wholly over the view: one that came above a
+    // card whose buttons kept their place.
+    const over = now.boxes.some((b) => b.bottom <= now.top + 1 && now.cards.includes(b.key as Element) && waits(b.key as Element));
     const covers =
       now.bottom - now.top < LOW &&
       now.card !== undefined &&
       now.card.top < (now.top + now.bottom) / 2 &&
       waits(now.card.key as Element);
-    if (covers || (last === undefined ? endOf(el) - now.scrollTop <= AT_END : reach(last) <= edge)) {
+    if (covers || (!over && (last === undefined ? endOf(el) - now.scrollTop <= AT_END : reach(last) <= edge))) {
       setButton(null);
     } else {
-      setButton(all.some((card) => waits(card) && reach(card) > edge) ? "waiting" : "newest");
+      setButton(over || all.some((card) => waits(card) && reach(card) > edge) ? "waiting" : "newest");
     }
   }, [column, cards]);
 
@@ -209,10 +212,13 @@ export function useReadingPlace(
     // from is where it left them.
     const from = was === null ? 0 : Math.min(was.scrollTop, endOf(el));
     const cut = was !== null && from < was.scrollTop - 1;
-    if (!cut && endOf(el) - now.scrollTop <= AT_END) {
-      following.current = true;
-    } else if (now.scrollTop < from - 1) {
+    // However little the person scrolls up, it stands. Where the column's size
+    // changed too, a pixel can be the browser's rounding.
+    const sized = was !== null && (now.scrollHeight !== was.scrollHeight || now.bottom - now.top !== was.bottom - was.top);
+    if (now.scrollTop < from - (sized ? 1 : 0.4)) {
       following.current = false;
+    } else if (endOf(el) === 0 || (!cut && now.scrollTop > from && endOf(el) - now.scrollTop <= AT_END)) {
+      following.current = true;
     }
     if (was === null) {
       goToEnd();
@@ -289,8 +295,11 @@ export function useReadingPlace(
     }
     // A card the person hasn't seen shows from its start, so they read what they
     // answer before they reach its buttons.
-    const edge = el.getBoundingClientRect().bottom - 1;
-    const unseen = Array.from(cards.current?.querySelectorAll("section") ?? []).find((card) => waits(card) && card.getBoundingClientRect().top >= edge);
+    const edges = el.getBoundingClientRect();
+    const unseen = Array.from(cards.current?.querySelectorAll("section") ?? []).find((card) => {
+      const r = card.getBoundingClientRect();
+      return waits(card) && r.bottom > r.top && (r.top >= edges.bottom - 1 || r.bottom <= edges.top + 1);
+    });
     following.current = true;
     el.scrollTop = unseen === undefined ? endOf(el) : Math.min(endOf(el), startOf(el, unseen));
     note();
@@ -299,7 +308,7 @@ export function useReadingPlace(
     el.focus({ preventScroll: true });
   }, [column, cards, note]);
 
-  const view = useMemo(() => ({ column, hold, note }), [column, hold, note]);
+  const view = useMemo(() => ({ column, following: () => following.current, hold, note }), [column, hold, note]);
   return { button, toNewest, left, view };
 }
 

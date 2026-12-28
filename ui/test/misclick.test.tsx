@@ -2760,6 +2760,8 @@ test("a click or a key press 650 milliseconds after a question arrives or moves 
     await page.refresh();
     assert.notEqual(page.layout.rect(dismiss()).top, before, "the card above moved it");
     await early("just moved");
+    // The line being read stayed, which left Send answer under the column's edge.
+    await page.turned(100);
     page.now += LATER;
     await pickAt(page, page.middle(page.all((e) => e.localName === "label" && e.textContent === "Choice 1", "Choice 1"), 50));
     await page.clickAt(page.middle(page.button("Send answer"), ACROSS["Allow once"]));
@@ -3422,3 +3424,45 @@ for (const name of ["Send answer", "Dismiss"] as const) {
     });
   });
 }
+
+for (const choices of [4, 8]) {
+  test(`a request that comes above a question of ${choices} choices, with the person scrolled up and the pointer anywhere, leaves the line being read and answers nothing`, async (t) => {
+    for (const up of [20, 60, 200]) {
+      for (let y = 400; y <= 690; y += 29) {
+        const core = homeCore();
+        core.items.set("other", messages(12));
+        core.questions.set("other", question(choices));
+        await withPage(t, core, async (page) => {
+          await page.select("other");
+          await page.turned(-up);
+          const at = { x: 50, y };
+          await page.point(at);
+          const line = () => page.layout.rect(page.all((e) => e.getAttribute("data-item") === "m11", "m11")).top;
+          const read = line();
+          core.cards.set("other", card("r1", 3));
+          await page.refresh();
+          assert.equal(line(), read, `scrolled up ${up}, the pointer at ${y}`);
+          page.now += AT_ONCE;
+          await page.clickAt(at);
+          assert.deepEqual(core.answers, [], `scrolled up ${up}, the pointer at ${y}`);
+        });
+      }
+    }
+  });
+}
+
+test("a turn of the wheel by a few pixels scrolls a card at the conversation's end, and its buttons still take a click", async (t) => {
+  const core = homeCore();
+  core.items.set("other", messages(12));
+  core.cards.set("other", card("r1", 3));
+  await withPage(t, core, async (page) => {
+    await page.select("other");
+    page.now += LATER;
+    const from = page.layout.region.scrollTop;
+    await page.turned(-3);
+    assert.equal(page.layout.region.scrollTop, from - 3);
+    page.now += AT_ONCE;
+    await page.clickAt(page.middle(page.button("Deny"), ACROSS.Deny));
+    assert.equal(core.answers.length, 1);
+  });
+});

@@ -77,11 +77,13 @@ export function usePointer(): void {
 
 // CardView is the scrolling column a card stands in, a conversation's
 // (conversationOrder.ts). hold has it put the view back where it belongs after
-// a change, which a card does before it looks where its buttons are. note has
+// a change, which a card does before it looks where its buttons are. following
+// says it keeps to the end; if not, only the person scrolls it. note has
 // it take the view as it is, once the card has moved its own buttons, or its
 // next refresh would undo that and bring them back under the pointer.
 export interface CardView {
   column: RefObject<HTMLElement | null>;
+  following: () => boolean;
   hold: () => void;
   note: () => void;
 }
@@ -386,10 +388,12 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       const tall = lowestOf(now) - (now[0]?.top ?? 0);
       const fitsBelow = p.y + p.clear + 1 + tall <= edges.bottom;
       const fitsAbove = p.y - p.clear - 1 - tall >= edges.top;
-      if (fitsBelow || !fitsAbove || under(now, edges, room).length === 0) {
+      // Scrolled up, the column stays where it is, and so does the line being read.
+      const follows = view.current?.following() === true;
+      if (fitsBelow || !fitsAbove || !follows || under(now, edges, room).length === 0) {
         lower(now, edges);
         now = spots(find.current(place));
-        if (under(now, edges).length === 0) {
+        if (!follows || under(now, edges).length === 0) {
           return;
         }
       }
