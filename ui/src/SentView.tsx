@@ -24,7 +24,7 @@ export function sentLine(m: SentMessage): string {
 // is a text child, which React escapes.
 export function SentView({ message }: { message: SentMessage }) {
   return (
-    <li className={message.state === "sending" ? "prompt sent-message sending" : "prompt sent-message"}>
+    <li className="prompt sent-message">
       <p className="label" role="status">
         {sentLine(message)}
       </p>
