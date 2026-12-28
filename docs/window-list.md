@@ -310,7 +310,7 @@ Waiting deep in the tree. The line keeps its height when what the session waits 
 - test: `desktop/test/installed.test.mjs` "three levels deep, a Waiting on you row shows at least 12 characters of a long name, and its title all of it" 2ca85eaa01c9
 - test: `ui/test/rail.test.tsx` "a Waiting on you row says the whole word in its text and its title, and a deep one shows its beginning" 600baceb5d95
 - test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 8c1e2ee825fe
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 9f68e35c2f8f
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 95304a6da681
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Can't tell and stops sends until a poll answers" 74cea5844c00
 - test: `ui/test/lost.test.tsx` "a task whose instance is gone reads Session gone in the list and the header, never Replied" b4bdd9511332
 - hand: Ask the session for a command that needs permission, then allow it. Passes when bunki
@@ -730,7 +730,7 @@ with why and its text, until it's taken back.
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the Interrupt choice with the text, for a retry" 493e791a4a61
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/cmd/bunki-core/refusal_test.go` "TestRefusalsAndDeclined" 1afb5161b860
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 9f68e35c2f8f
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 95304a6da681
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 
 ### keep-unsent-text

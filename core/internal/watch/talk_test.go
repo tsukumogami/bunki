@@ -135,6 +135,9 @@ func (c *talking) run(d time.Duration) {
 			defer c.Loop.mu.Unlock()
 			c.mu.Lock()
 			defer c.mu.Unlock()
+			if c.talks.round != nil && !c.roundHangs() {
+				return false
+			}
 			for id, t := range c.talks.by {
 				out := t.out
 				if t.looking {
@@ -148,6 +151,17 @@ func (c *talking) run(d time.Duration) {
 		})
 		c.jump(Tick)
 	}
+}
+
+// roundHangs says whether the looks of the last tick are held up at one of them.
+// Both locks are held.
+func (c *talking) roundHangs() bool {
+	for id, t := range c.talks.by {
+		if t.looking && c.stuck[id] > 0 && t.lookedAt.Equal(c.at) {
+			return true
+		}
+	}
+	return false
 }
 
 // holds has the next read of the name, "talk <id>" or "closing <id>", wait for
@@ -207,7 +221,7 @@ func (c *talking) open(ids ...string) {
 	for _, id := range ids {
 		in.Windows = append(in.Windows, store.Window{Open: id})
 	}
-	c.Show(in)
+	c.SetFeed("f", in)
 }
 
 func (c *talking) talk(id string) store.Talk {
@@ -424,7 +438,7 @@ func TestAClosingMessageIsReadOncePerStop(t *testing.T) {
 	first := asked("s-a", "p1", "Tidy up.") + says("s-a", "m1", "All tidy.") + turnEnd("s-a")
 	c.writes("s-a", first)
 	c.says(1, "s-a", idleRecord+`,"statusUpdatedAt":1000`)
-	c.Show(store.Interest{Windows: []store.Window{{Workspace: "/ws"}, {Workspace: "/ws"}}})
+	c.SetFeed("f", store.Interest{Windows: []store.Window{{Workspace: "/ws"}, {Workspace: "/ws"}}})
 	c.run(90 * time.Second)
 	c.wantClosing("after the first turn", "d-a", "All tidy.")
 	c.wantReads("stopped for a while", "closing d-a", 1)
@@ -516,9 +530,9 @@ func TestAConversationThatLeftTheList(t *testing.T) {
 	}
 	c.wantTexts("off the list", "d-a", "Tidy up.")
 	c.open()
-	c.run(time.Second)
+	c.run(lingers + time.Second)
 	if _, ok := c.store.Get(store.TalkKey("d-a")); ok {
-		t.Error("the conversation is there with no window on it")
+		t.Error("the conversation is there half a minute after the last window on it")
 	}
 	if len(c.talks.by) != 0 {
 		t.Errorf("the Loop still keeps %d conversations", len(c.talks.by))
@@ -527,7 +541,7 @@ func TestAConversationThatLeftTheList(t *testing.T) {
 
 // asks has one window open id from the place at in the record named record.
 func (c *talking) asks(id, record string, at int64) {
-	c.Show(store.Interest{Windows: []store.Window{{Workspace: "/ws", Open: id, Record: record, Start: &at}}})
+	c.SetFeed("f", store.Interest{Windows: []store.Window{{Workspace: "/ws", Open: id, Record: record, Start: &at}}})
 }
 
 // A window can have the entry start earlier, at a place the record can be read
@@ -749,6 +763,272 @@ func TestAHangingConversation(t *testing.T) {
 			c.wantTexts("once it's back", "d-a", "Tidy up.", "All tidy.")
 		})
 	}
+}
+
+// open8 is a talking with the conversations of the sessions named before and 0 to
+// 7 open and read, and those 8 names.
+func open8(t *testing.T, before string, more ...string) (c *talking, names []string) {
+	t.Helper()
+	for i := range 8 {
+		names = append(names, fmt.Sprint(before, i))
+	}
+	var sessions, ids []string
+	for _, n := range append(slices.Clone(names), more...) {
+		sessions, ids = append(sessions, "/ws:"+n), append(ids, "d-"+n)
+	}
+	c = newTalking(t, sessions...)
+	for i, n := range append(slices.Clone(names), more...) {
+		c.writes("s-"+n, asked("s-"+n, "p1", "Tidy up."))
+		c.says(i+1, "s-"+n, busyRecord)
+	}
+	c.open(ids...)
+	c.run(3 * time.Second)
+	for _, id := range ids {
+		c.wantTexts("once open", id, "Tidy up.")
+	}
+	return c, names
+}
+
+// Looks that hang, one or many, hold the others up until the next tick at most.
+// No other look is sent after one that's out, and once it's back they go on.
+func TestLooksThatHang(t *testing.T) {
+	for _, many := range []int{1, 8} {
+		t.Run(fmt.Sprint(many), func(t *testing.T) {
+			var hanging []string
+			for i := range many {
+				hanging = append(hanging, fmt.Sprint("h", i))
+			}
+			c, healthy := open8(t, "a", hanging...)
+			var release []func()
+			before := map[string]int{}
+			for _, n := range append(slices.Clone(healthy), hanging...) {
+				before[n] = c.looksAt("s-" + n)
+			}
+			for _, n := range hanging {
+				release = append(release, c.hangs("d-"+n, "s-"+n))
+			}
+			c.run(2 * Tick)
+			first := map[string]int{}
+			for _, n := range healthy {
+				first[n] = c.looksAt("s-" + n)
+				if first[n] == before[n] {
+					t.Errorf("a tick after the looks hung, %s hasn't been looked at", n)
+				}
+			}
+			for i := range 40 {
+				c.run(Tick)
+				for _, n := range healthy {
+					if got := c.looksAt("s-"+n) - first[n]; got != i+1 {
+						t.Fatalf("in %d more ticks %s was looked at %d times", i+1, n, got)
+					}
+				}
+				for _, n := range hanging {
+					if got := c.looksAt("s-"+n) - before[n]; got != 1 {
+						t.Fatalf("%d looks at %s are out, want 1", got, n)
+					}
+				}
+			}
+			for _, let := range release {
+				let()
+			}
+			c.run(Tick) // They may come back after it.
+			for _, n := range hanging {
+				before[n] = c.looksAt("s-" + n)
+			}
+			c.run(5 * Tick)
+			for _, n := range hanging {
+				if got := c.looksAt("s-"+n) - before[n]; got != 5 {
+					t.Errorf("5 ticks after its look came back, %s was looked at %d times", n, got)
+				}
+			}
+		})
+	}
+}
+
+// An open conversation's record is looked at each tick, and a stopped session's
+// once a second while its turn's last line is missing. One that a look that hangs
+// kept from its turn has it at the next tick.
+func TestHowOftenRecordsAreLookedAt(t *testing.T) {
+	var stopped []string
+	for i := range 8 {
+		stopped = append(stopped, fmt.Sprint("s", i))
+	}
+	c, open := open8(t, "a", append(stopped, "done")...)
+	for i, n := range append(slices.Clone(stopped), "done") {
+		text := asked("s-"+n, "p1", "Tidy up.") + says("s-"+n, "m1", "I'll look.")
+		if n == "done" {
+			text += turnEnd("s-" + n)
+		}
+		c.writes("s-"+n, text)
+		c.says(9+i, "s-"+n, idleRecord)
+	}
+	var ids []string
+	for _, n := range open {
+		ids = append(ids, "d-"+n)
+	}
+	c.open(ids...)
+	c.run(lingers + 10*time.Second)
+
+	since := map[string]int{}
+	count := func() {
+		for _, n := range append(append(slices.Clone(open), stopped...), "done") {
+			since[n] = c.looksAt("s-" + n)
+		}
+	}
+	want := func(when string, names []string, looks int) {
+		t.Helper()
+		for _, n := range names {
+			if got := c.looksAt("s-"+n) - since[n]; got != looks {
+				t.Errorf("%s, %s was looked at %d times, want %d", when, n, got, looks)
+			}
+		}
+	}
+	count()
+	c.run(time.Minute)
+	want("in a minute", open, 240)
+	want("in a minute", stopped, 60)
+	want("in a minute", []string{"done"}, 0)
+
+	for c.ticks%lookEvery != 0 {
+		c.run(Tick)
+	}
+	count()
+	for _, n := range open {
+		defer c.hangs("d-"+n, "s-"+n)()
+	}
+	c.run(2 * Tick)
+	want("a tick after the others hung", stopped, 1)
+}
+
+// A stopped session's look can be so slow that it's still out at the next slow
+// looks, which then leave its record out. What's written meanwhile comes with the
+// ones after, a second late.
+func TestALineWrittenDuringASlowLook(t *testing.T) {
+	c, open := open8(t, "a", "s")
+	text := asked("s-s", "p1", "Tidy up.") + says("s-s", "m1", "I'll look.")
+	c.writes("s-s", text)
+	c.says(9, "s-s", idleRecord)
+	var ids []string
+	for _, n := range open {
+		ids = append(ids, "d-"+n)
+	}
+	c.open(ids...)
+	c.run(lingers + 10*time.Second)
+	for c.ticks%lookEvery != 0 {
+		c.run(Tick)
+	}
+	c.wantClosing("before", "d-s", "I'll look.")
+
+	// The look has seen the record, and doesn't come back. The others hang, so
+	// it mostly has a goroutine of its own.
+	b, release := c.blocks("d-s")
+	look, record, first := c.look, transcript.RecordPath(c.HarnessHome, "/ws/inst", "s-s"), true
+	c.look = func(path string) (fs.FileInfo, error) {
+		held := false
+		if path == record {
+			c.set(func() { held, first = first, false })
+		}
+		info, err := look(path)
+		if held {
+			c.waits(b)
+		}
+		return info, err
+	}
+	for _, n := range open {
+		defer c.hangs("d-"+n, "s-"+n)()
+	}
+	looks := c.looksAt("s-s")
+	c.run(2 * Tick)
+	c.writes("s-s", text+says("s-s", "m2", "All tidy."))
+	c.run((lookEvery - 1) * Tick) // The next slow looks are the last of these.
+	if n := c.looksAt("s-s") - looks; n != 1 {
+		t.Fatalf("with its look out, there were %d looks at the record, want 1", n)
+	}
+	release()
+	c.run((lookEvery - 1) * Tick)
+	c.wantClosing("before the slow looks after those", "d-s", "I'll look.")
+	c.run(Tick)
+	c.wantClosing("after them", "d-s", "All tidy.")
+}
+
+// What a round of looks comes to is looked at as it is by then: not when it was
+// let go of or dropped, and in its new place when it's another harness session's.
+func TestAConversationThatChangedBeforeItsLook(t *testing.T) {
+	c, names := open8(t, "a")
+	c.writes("s-new", asked("s-new", "p1", "Build it."))
+	before := map[string]int{}
+	for _, n := range names {
+		before[n] = c.looksAt("s-" + n)
+	}
+	// No read has a place: each would look at its record too.
+	for range cap(c.Talks.Slots) {
+		c.Talks.Slots <- struct{}{}
+	}
+	c.Loop.mu.Lock()
+	r := &talkRound{}
+	for _, n := range names[:5] {
+		r.left = append(r.left, c.talks.by["d-"+n])
+	}
+	closed, dropped, moved, again := r.left[0], r.left[1], r.left[2], r.left[3]
+	c.letGo(closed)
+	delete(c.talks.by, dropped.id)
+	task := moved.task
+	task.Session.SessionID = "s-new"
+	moved.lists(task)
+	c.letGo(again)
+	c.openTalk(again)
+	c.Loop.mu.Unlock()
+
+	c.takeRound(r)
+	for i, want := range []int{0, 0, 0, 1, 1} {
+		if got := c.looksAt("s-"+names[i]) - before[names[i]]; got != want {
+			t.Errorf("%s was looked at %d times, want %d", names[i], got, want)
+		}
+	}
+	if got := c.looksAt("s-new"); got != 1 {
+		t.Errorf("the new session's record was looked at %d times, want 1", got)
+	}
+	c.Loop.mu.Lock()
+	defer c.Loop.mu.Unlock()
+	if !moved.looked || !again.looked {
+		t.Errorf("the one that moved counts as looked at: %v, and the one opened again: %v, want both", moved.looked, again.looked)
+	}
+}
+
+// What a look finds is read at once, not at the next tick.
+func TestALookHasWhatItFoundRead(t *testing.T) {
+	c := newTalking(t, "/ws:a", "/ws:b")
+	text := asked("s-a", "p1", "Tidy up.")
+	c.writes("s-a", text)
+	c.says(1, "s-a", busyRecord)
+	late := asked("s-b", "p1", "Build it.") + says("s-b", "m1", "I'll look.")
+	c.writes("s-b", late)
+	c.says(2, "s-b", idleRecord)
+	c.open()
+	c.run(20 * time.Second)
+	c.wantReads("stopped", "closing d-b", 1)
+	c.open("d-a")
+	c.run(Tick)
+	c.wantReads("in the tick it was opened", "talk d-a", 1)
+	c.writes("s-a", text+says("s-a", "m1", "All tidy."))
+	c.run(Tick)
+	c.wantReads("in the tick after a line", "talk d-a", 2)
+	c.set(func() { c.lines = "a request ended" })
+	c.run(Tick)
+	c.wantReads("in the tick after a request", "talk d-a", 3)
+	c.writes("s-b", late+says("s-b", "m2", "Built."))
+	for c.ticks%lookEvery != 0 {
+		c.run(Tick)
+	}
+	c.wantReads("before the slow looks", "closing d-b", 1)
+	c.run(Tick)
+	c.wantReads("in the tick of the slow looks", "closing d-b", 2)
+
+	c.set(func() { c.lines = "" }) // Or they'd be new to d-b.
+	c.run(Tick)
+	c.open("d-a", "d-b")
+	c.run(Tick)
+	c.wantReads("in the tick it was opened, with a record known before", "talk d-b", 1)
 }
 
 // A conversation whose record never answered says so after 10 seconds.

@@ -17,7 +17,7 @@ import (
 func TestTheRouteSharesTheLoopsSlots(t *testing.T) {
 	conv := &conversations{hold: make(chan struct{}), started: make(chan struct{}, 10)}
 	w := newWatched(t, func(w *watched) { w.srv.conversations = conv })
-	w.srv.Show(store.Interest{Windows: []store.Window{{Open: "d1"}, {Open: "d2"}}})
+	w.srv.watch.SetFeed("f", store.Interest{Windows: []store.Window{{Open: "d1"}, {Open: "d2"}}})
 	<-conv.started
 	<-conv.started
 	code := make(chan int, 1)
@@ -48,7 +48,7 @@ func TestTheClosingMessageIsInTheEntry(t *testing.T) {
 	w := newWatched(t, func(w *watched) {
 		w.srv.conversations = transcript.Source{Home: w.home}
 	})
-	w.srv.Show(store.Interest{Windows: []store.Window{{Workspace: "/ws"}}})
+	w.srv.watch.SetFeed("f", store.Interest{Windows: []store.Window{{Workspace: "/ws"}}})
 	const (
 		prompt = `{"type":"user","uuid":"p","sessionId":"s1","origin":{"kind":"human"},"message":{"content":"Tidy up."}}` + "\n"
 		reply  = `{"type":"assistant","uuid":"m","sessionId":"s1","message":{"content":[{"type":"text","text":"All tidy."}]}}` + "\n"

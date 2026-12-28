@@ -19,7 +19,7 @@ import (
 )
 
 // Talks is how the Loop reads conversations. Its functions are called with the
-// Loop's lock released, each session's from goroutines of its own.
+// Loop's lock released, Read and Closing each from a goroutine of its own.
 type Talks struct {
 	// Slots has room for as many conversations as are read at a time. The
 	// conversation route takes its places from it too.
@@ -56,9 +56,6 @@ const readFailed = "reading the conversation failed unexpectedly"
 
 // talks is what the Loop knows of conversations. The Loop's lock guards it.
 type talks struct {
-	// interest is what the windows show.
-	interest store.Interest
-
 	// by holds each session that's open or stopped, and each that was while
 	// niwa still lists it, by the page's id.
 	by map[string]*talk
@@ -75,7 +72,15 @@ type talks struct {
 	// closing is the read of a closing message under way, nil once it's given
 	// up on.
 	closing *closingRead
+
+	// round is the looks of the last tick while they're taken one after
+	// another, nil once they're done.
+	round *talkRound
 }
+
+// talkRound is one tick's looks at conversations' records. left are the ones to
+// look at yet.
+type talkRound struct{ left []*talk }
 
 // talk is one session's conversation. It's kept for as long as the session is
 // listed or open, so that a record that got shorter while no window showed it is
@@ -86,10 +91,14 @@ type talk struct {
 	task   tasks.Task // as last listed
 	listed bool
 
-	// windows is how many windows have the conversation open, and opening
-	// counts the times it was opened or closed. opened is when it was opened
-	// last, or when the clock jumped since.
-	windows int
+	// open is set while a window has the conversation open and it has one of
+	// the maxOpen places, kept for lingers after that, and turned while it's
+	// open and turned away for want of a place. It's read while it's open or
+	// kept.
+	open, kept, turned bool
+
+	// opening counts the times reading it began or ended. opened is when it
+	// began last, or when the clock jumped since.
 	opening int
 	opened  time.Time
 
@@ -204,30 +213,38 @@ type closingRead struct {
 }
 
 // showTalks takes in what windows show now. A conversation is read while a window
-// has it open, and a stopped session's closing message once a window shows its
-// workspace. The Loop's lock is held.
-func (l *Loop) showTalks(in store.Interest) {
-	l.talks.interest = in
-	if l.Talks != nil {
-		l.openTalks()
+// has it open and for lingers after, and a stopped session's closing message
+// while a window shows its workspace or has it open. opened are the sessions a
+// person just opened: one that couldn't be read is tried again for them, and one
+// that was only kept is read anew. What was kept may be older than the record by
+// as much as a look and a read take. The Loop's lock is held.
+func (l *Loop) showTalks(opened []string) {
+	if l.Talks == nil {
+		return
+	}
+	for _, id := range opened {
+		if t := l.talks.by[id]; t != nil && t.kept {
+			l.letGo(t)
+		}
+	}
+	l.openTalks()
+	for _, id := range opened {
+		if t := l.talks.by[id]; t != nil && t.open && t.value != nil && t.value.Status != pagedata.StatusOK {
+			t.want = true
+		}
 	}
 }
 
 // openTalks brings the conversations in line with what's listed and what the
 // windows have open. The Loop's lock is held.
 func (l *Loop) openTalks() {
-	windows := map[string]int{}
-	for _, w := range l.talks.interest.Windows {
-		if w.Open != "" {
-			windows[w.Open]++
-		}
-	}
-	for id := range windows {
+	for id, s := range l.opens.open {
 		// One niwa has never listed has no record to look for.
-		if t, ok := l.known.byID[id]; ok {
+		if t, ok := l.known.byID[id]; ok && s.counts {
 			l.talk(id, t)
 		}
 	}
+	l.placeTalks()
 	for id, t := range l.talks.by {
 		task, listed := l.known.byID[id]
 		if listed {
@@ -235,29 +252,56 @@ func (l *Loop) openTalks() {
 		} else {
 			t.finish = nil
 		}
-		was := t.windows
-		t.windows = windows[id]
-		switch {
-		case was == 0 && t.windows > 0:
-			t.opening++
-			t.looked, t.want = false, true
-			t.opened = l.now()
-			t.lookedAt = t.opened
-		case t.windows > was && t.value != nil && t.value.Status != pagedata.StatusOK:
-			t.want = true
-		case was > 0 && t.windows == 0:
-			t.opening++
-			t.value, t.start, t.asked, t.refused = nil, nil, nil, nil
-			l.cfg.Store.Commit(nil, []store.Key{store.TalkKey(id)})
-		}
 		if t.listed != listed {
 			t.listed = listed
 			l.commitTalk(t)
 		}
-		if !listed && t.windows == 0 && !t.looking && t.out == 0 {
+		if !listed && !t.read() && !t.turned && !t.looking && t.out == 0 {
 			delete(l.talks.by, id)
 		}
 	}
+}
+
+// read says whether the conversation is being read.
+func (t *talk) read() bool { return t.open || t.kept }
+
+// openTalk gives a conversation a window has open one of the places. One that
+// was kept goes on as it was: a new feed names what an ended one had open. The
+// Loop's lock is held.
+func (l *Loop) openTalk(t *talk) {
+	if !t.kept {
+		// What a turned away one says stands until it's read.
+		t.opening++
+		t.value = nil
+		t.looked, t.want = false, true
+		t.opened = l.now()
+		t.lookedAt = t.opened
+	}
+	t.open, t.kept, t.turned = true, false, false
+}
+
+// turnAway has the entry of a conversation a window has open say that there's no
+// place for it. The Loop's lock is held.
+func (l *Loop) turnAway(t *talk) {
+	if t.turned {
+		return
+	}
+	l.letGo(t)
+	t.turned = true
+	t.value = &store.Talk{Status: pagedata.StatusUnreadable, Error: tooManyOpen}
+	l.commitTalk(t)
+}
+
+// letGo ends the reading of a conversation and drops its entry, if there's any.
+// The Loop's lock is held.
+func (l *Loop) letGo(t *talk) {
+	if !t.read() && !t.turned {
+		return
+	}
+	t.opening++
+	t.open, t.kept, t.turned = false, false, false
+	t.value, t.start, t.asked, t.refused = nil, nil, nil, nil
+	l.cfg.Store.Commit(nil, []store.Key{store.TalkKey(t.id)})
 }
 
 // talk is the session's talk, made when there's none. The Loop's lock is held.
@@ -299,8 +343,8 @@ func (l *Loop) commitTalk(t *talk) {
 	l.cfg.Store.Commit(map[store.Key]store.Value{store.TalkKey(t.id): v}, nil)
 }
 
-// lookTalks sends a look to the record of every open conversation, and with the
-// slow looks to that of every stopped session whose turn may not be written yet.
+// lookTalks has the record of every open conversation looked at, and with the
+// slow looks that of every stopped session whose turn may not be written yet.
 // It gives up on reads that are late and starts the ones that are due. The
 // Loop's lock is held.
 func (l *Loop) lookTalks(now time.Time, slow bool) {
@@ -312,29 +356,30 @@ func (l *Loop) lookTalks(now time.Time, slow bool) {
 		l.talks.closing, c.s.failed = nil, now
 		<-l.Talks.Slots
 	}
+	var left, looks []*talk
+	late := l.talks.round != nil
+	if late {
+		// One of its looks hangs or is slow. Those it didn't get to are due.
+		left, l.talks.round.left = l.talks.round.left, nil
+	}
 	for _, t := range l.talks.by {
 		if r := t.reading; r != nil && now.Sub(r.at) >= limit {
 			t.reading, t.of, t.failed, t.ended = nil, r.of, true, now
 			<-l.Talks.Slots
 		}
-		open := t.windows > 0
+		open := t.read()
 		if open && t.value == nil && now.Sub(t.opened) >= limit {
 			// Its look or its read hangs, or it can't be read yet: as many
 			// reads are out for it as may be, or others have the slots.
 			t.value = &store.Talk{Status: pagedata.StatusUnreadable, Error: noAnswer}
 			l.commitTalk(t)
 		}
-		switch {
-		case t.looking:
-		case open, slow && t.finish != nil && t.finish.read && !t.finish.got.Ended && l.covered(t.task.Entry.WorkspaceRoot):
-			t.looking, t.lookedAt = true, now
-			stood := 0
-			if t.finish != nil {
-				stood = t.finish.stood
-			}
-			go l.lookTalk(t, t.task, t.opening, open, t.finish, stood)
+		if (open || slow || slices.Contains(left, t)) && l.wantsLook(t) {
+			t.lookedAt = now
+			looks = append(looks, t)
 		}
 	}
+	l.lookRound(looks, late)
 	l.startTalks(now)
 }
 
@@ -365,29 +410,89 @@ func (l *Loop) recordOf(task tasks.Task) fs.FileInfo {
 	return info
 }
 
-// lookTalk looks at t's record. s is the stop its session was in as the look
-// began, and stood the newest read of it that stood then.
-func (l *Loop) lookTalk(t *talk, task tasks.Task, opening int, open bool, s *finish, stood int) {
+// wantsLook says whether t's record is one to look at. While a look at it is out
+// it isn't, so that looks that hang don't pile up. The Loop's lock is held.
+func (l *Loop) wantsLook(t *talk) bool {
+	s := t.finish
+	return !t.looking && (t.read() || s != nil && s.read && !s.got.Ended && l.covered(t))
+}
+
+// lookRound looks at the records of looks. One goroutine takes them in turn,
+// since with one for each nearly every look wakes a thread. late says that the
+// round before isn't done yet. Then each gets a goroutine of its own, so looks
+// that hang, however many, hold the others up until the next tick at most. The
+// Loop's lock is held.
+func (l *Loop) lookRound(looks []*talk, late bool) {
+	l.talks.round = nil
+	switch {
+	case late:
+		for _, t := range looks {
+			t.looking = true // From now on, or the next tick could send another.
+			go func() {
+				l.mu.Lock()
+				defer l.mu.Unlock()
+				l.lookTalk(t)
+			}()
+		}
+	case len(looks) > 0:
+		l.talks.round = &talkRound{left: looks}
+		go l.takeRound(l.talks.round)
+	}
+}
+
+// takeRound takes the looks of r one after another. A tick that finds it late
+// leaves it none.
+func (l *Loop) takeRound(r *talkRound) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for len(r.left) > 0 {
+		t := r.left[0]
+		r.left = r.left[1:]
+		// It may have been closed or dropped since the tick.
+		if l.talks.by[t.id] == t && l.wantsLook(t) {
+			l.lookTalk(t)
+		}
+	}
+	if l.talks.round == r {
+		l.talks.round = nil
+	}
+}
+
+// lookTalk looks at t's record. The Loop's lock is held, but not during the look
+// itself.
+func (l *Loop) lookTalk(t *talk) {
+	// The stop its session is in as the look begins, and the newest read of it
+	// that stands then.
+	s, stood := t.finish, 0
+	if s != nil {
+		stood = s.stood
+	}
+	task, opening, open := t.task, t.opening, t.read()
+	t.looking = true
+	l.mu.Unlock()
 	info := l.recordOf(task)
 	lines := ""
 	if open {
 		lines = l.Talks.Lines(task)
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	t.looking = false
 	if !sameRecord(task, t.task) {
 		return
 	}
+	news := !same(t.found, info)
 	t.found = info
 	l.sees(t, info)
 	if open && t.opening == opening {
+		news = news || !t.looked || t.lines != lines
 		t.looked, t.lines = true, lines
 	}
 	if s != nil && s.read && s.stood == stood {
 		s.moved = !same(s.info, info)
 	}
-	l.startTalks(l.now())
+	if news { // A read that's due for anything else starts with the next tick.
+		l.startTalks(l.now())
+	}
 }
 
 // sees notes what's at the path of t's record, and gives the record another name
@@ -415,7 +520,7 @@ func (l *Loop) rename(t *talk) {
 // and haven't been refused, the earliest first. The Loop's lock is held.
 func (l *Loop) asks(t *talk) []int64 {
 	var out []int64
-	for _, w := range l.talks.interest.Windows {
+	for _, w := range l.opens.windows {
 		if w.Open != t.id || w.Start == nil || w.Record == "" || w.Record != t.record {
 			continue
 		}
@@ -429,7 +534,7 @@ func (l *Loop) asks(t *talk) []int64 {
 
 // due says whether an open conversation should be read. The Loop's lock is held.
 func (l *Loop) due(t *talk, now time.Time) bool {
-	if t.windows == 0 || !t.looked || t.reading != nil || t.out >= maxStuck {
+	if !t.read() || !t.looked || t.reading != nil || t.out >= maxStuck {
 		return false
 	}
 	if t.want || !same(t.of.info, t.found) || t.of.lines != t.lines {
@@ -450,7 +555,7 @@ func (l *Loop) due(t *talk, now time.Time) bool {
 // The Loop's lock is held.
 func (l *Loop) closingDue(t *talk, now time.Time) bool {
 	s := t.finish
-	if s == nil || t.out >= maxStuck || !l.covered(t.task.Entry.WorkspaceRoot) {
+	if s == nil || t.out >= maxStuck || !l.covered(t) {
 		return false
 	}
 	if !s.failed.IsZero() {
@@ -460,9 +565,12 @@ func (l *Loop) closingDue(t *talk, now time.Time) bool {
 	return !s.read || !s.got.Ended && s.moved
 }
 
-// covered says whether a window shows the workspace. The Loop's lock is held.
-func (l *Loop) covered(root string) bool {
-	return slices.ContainsFunc(l.talks.interest.Windows, func(w store.Window) bool { return w.Workspace == root })
+// covered says whether a window shows the session's workspace or has it open: a
+// window can name an open session with another workspace, or with none. The
+// Loop's lock is held.
+func (l *Loop) covered(t *talk) bool {
+	now, _ := l.shows(t.task.Entry.WorkspaceRoot, t.id)
+	return now
 }
 
 // startTalks starts the reads that are due while there's a slot for them: the
@@ -478,12 +586,20 @@ func (l *Loop) startTalks(now time.Time) {
 		}
 		// One just opened is due as soon as its record has been looked at.
 		since := now.Sub(t.lookedAt)
-		opening = opening || t.windows > 0 && !t.looked && since < limit && since > -jump
+		opening = opening || t.open && !t.looked && since < limit && since > -jump
 		if l.closingDue(t, now) {
 			closing = append(closing, t)
 		}
 	}
-	slices.SortFunc(open, func(a, b *talk) int { return cmp.Or(a.ended.Compare(b.ended), cmp.Compare(a.id, b.id)) })
+	slices.SortFunc(open, func(a, b *talk) int {
+		if a.open != b.open { // One that's only kept can wait.
+			if a.open {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(a.ended.Compare(b.ended), cmp.Compare(a.id, b.id))
+	})
 	for _, t := range open {
 		select {
 		case l.Talks.Slots <- struct{}{}:
@@ -562,7 +678,7 @@ func (l *Loop) readTalk(ctx context.Context, t *talk, r *talkRead) {
 // tookTalk takes in what the read r gave, unless something newer is known.
 // after is the record as it was when the read had ended. The Loop's lock is held.
 func (l *Loop) tookTalk(t *talk, r *talkRead, doc pagedata.Conversation, after fs.FileInfo) {
-	if r.n < t.stood || r.opening != t.opening || t.windows == 0 || !sameRecord(r.task, t.task) {
+	if r.n < t.stood || r.opening != t.opening || !t.read() || !sameRecord(r.task, t.task) {
 		return
 	}
 	if t.record != r.record || replaced(r.of.info, after) {
