@@ -210,7 +210,7 @@ has been picked once.
 
 Switch the system between light and dark, and bunki follows, with nothing to set in bunki itself.
 
-- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 2489bca78d50
+- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" a490a022aa7a
 - test: `desktop/test/windows.test.mjs` "the window controls take the top bar's colours from the page's tokens" 7d7071216808
 
 ### see-what-a-click-lands-on
@@ -219,7 +219,7 @@ Point at a button, a row or a link and it changes, so it's clear what a click wo
 it and it changes again. Nothing moves or resizes meanwhile, and a button that's off stays as it is.
 
 - test: `ui/test/answers.test.tsx` "every button, row and link on every view changes its fill under the pointer and again while pressed, and nothing else" f43d4ba057f6
-- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" 2489bca78d50
+- test: `desktop/test/installed.test.mjs` "the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything" a490a022aa7a
 
 ### get-around-by-keyboard
 
@@ -333,10 +333,10 @@ Waiting deep in the tree. The line keeps its height when what the session waits 
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 - test: `ui/test/mark.test.tsx` "each state shows the same shape and word in the rail's rows and in the conversation's header" 6a30321536d8
-- test: `desktop/test/installed.test.mjs` "three levels deep, a Waiting on you row shows at least 12 characters of a long name, and its title all of it" 7db558f3f829
+- test: `desktop/test/installed.test.mjs` "three levels deep, a Waiting on you row shows at least 12 characters of a long name, and its title all of it" 2ca85eaa01c9
 - test: `ui/test/rail.test.tsx` "a Waiting on you row says the whole word in its text and its title, and a deep one shows its beginning" 600baceb5d95
-- test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 89e48d212162
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 9f68e35c2f8f
+- test: `ui/test/rail.test.tsx` "a row is its mark's shape, its name and its state's word at the end, on one line" 8c1e2ee825fe
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 95304a6da681
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Can't tell and stops sends until a poll answers" 74cea5844c00
 - test: `ui/test/lost.test.tsx` "a task whose instance is gone reads Session gone in the list and the header, never Replied" b4bdd9511332
 - hand: Ask the session for a command that needs permission, then allow it. Passes when bunki
@@ -497,7 +497,7 @@ Tell the questions a session is stopped on from the ones it isn't stopped on, an
 it's stopped on first. When bunki can't tell which it is, it says so.
 
 - test: `core/cmd/bunki-core/raisers_test.go` "TestRaiserRoute" 783a90c29d8d
-- test: `ui/test/needstop.test.ts` "needStop: holding, not holding, or none, as the raiser's answer and mark say" 7d0f5c9384f0
+- test: `ui/test/needstop.test.ts` "needStop: holding, not holding, or none, as the raiser's answer and mark say" aa282003734e
 - test: `ui/test/band.test.tsx` "a tree's needs come after its harness waits, holding up first, then not holding up, each oldest first, with their marks" 4635f46259b5
 - test: `ui/test/home.test.tsx` "the home view draws each need as a labelled group Tab reaches, with its stop mark, or saying it can't tell" c8cc05647a1f
 - test: `ui/test/raisers.test.tsx` "the page reads each need's raiser by name under its tree, skipping a Not running one and one its harness read covers, 4 wait reads in flight at most" 3ee52ccdbf59
@@ -756,7 +756,7 @@ with why and its text, until it's taken back.
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the Interrupt choice with the text, for a retry" 493e791a4a61
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/cmd/bunki-core/refusal_test.go` "TestRefusalsAndDeclined" 1afb5161b860
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 9f68e35c2f8f
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 95304a6da681
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 
 ### keep-unsent-text

@@ -42,12 +42,27 @@ type raiser struct {
 	// set.
 	looked bool
 	log    fs.FileInfo
+
+	// unknown is set while its session is listed and marked Unknown. What koto
+	// answered stands then, and no read starts.
+	unknown bool
 }
 
-// sign has r's wait read again. A raiser never goes before a stopped session
-// (startRaisers), whatever asks for it.
+// sign has r's wait read again. Whatever asks for it, a raiser goes after the
+// stopped sessions, unless it has waited for its turn (startReads). While no read may start, one under way
+// isn't let go of: another follows it once one may.
 func (r *raiser) sign() {
+	if r.unknown {
+		r.wait.due, r.wait.tries, r.wait.next = true, 0, time.Time{}
+		return
+	}
 	r.wait.sign()
+	r.wait.first = false
+}
+
+// refresh has r's wait read for a person who asked, in the same place as sign.
+func (r *raiser) refresh() {
+	r.wait.refresh()
 	r.wait.first = false
 }
 
@@ -71,12 +86,22 @@ func (l *Loop) followRaisers() {
 		owners := lineage.Owners(trees, listed)
 		for _, tree := range trees {
 			for _, need := range listed[tree.Top] {
-				if owners[need.Identity] != tree.Top || !l.byName(tree, need.RaisedBy) {
+				if owners[need.Identity] != tree.Top {
 					continue
 				}
+				byName, by := l.byName(tree, need.RaisedBy), need.RaisedBy.TaskID
+				// A look that failed says nothing of the session, so a raiser that's
+				// there stays until a look says how the session is.
+				unknown := by != "" && l.statuses[by].mark.Mark == pagedata.MarkUnknown
 				for _, name := range raisers[tree.Top] {
-					if name.Arg() == need.RaisedBy.Name {
-						stands[raiserOf{tree.Top, name}] = true
+					of := raiserOf{tree.Top, name}
+					r := k.raisers[of]
+					if name.Arg() != need.RaisedBy.Name || !byName && (!unknown || r == nil) {
+						continue
+					}
+					stands[of] = true
+					if r != nil {
+						r.unknown = unknown
 					}
 				}
 			}
@@ -139,23 +164,24 @@ func (l *Loop) askRaisers(now time.Time) (changed bool) {
 	return changed
 }
 
-// startRaisers starts the reads that are owed to raisers of trees a window shows,
-// in the slots the stopped sessions left, and never more at a time than may fill
-// in. The one read longest ago goes first. The Loop's lock is held.
-func (l *Loop) startRaisers(now time.Time) {
+// owedRaisers are the reads owed to raisers of needs some window shows, those that
+// were read longest ago first. The Loop's lock is held.
+func (l *Loop) owedRaisers(now time.Time) []owed {
 	k := &l.koto
 	var order []*raiser
 	for _, r := range k.raisers {
-		if k.needs.trees[r.top].shown && !r.tooOld && r.wait.owed(now) {
+		if r.wait.waits(now, k.needs.trees[r.top].shown && !r.tooOld && !r.unknown) {
 			order = append(order, r)
 		}
 	}
 	slices.SortFunc(order, func(a, b *raiser) int {
 		return cmp.Or(a.wait.ended.Compare(b.wait.ended), strings.Compare(a.name.Arg(), b.name.Arg()), strings.Compare(a.top, b.top))
 	})
-	for _, r := range order {
-		l.readRaiser(r)
+	out := make([]owed, len(order))
+	for i, r := range order {
+		out[i] = owed{&r.wait, func() { l.readRaiser(r) }}
 	}
+	return out
 }
 
 func (l *Loop) readRaiser(r *raiser) {

@@ -151,7 +151,7 @@ func (l *Loop) lookAll(now time.Time) {
 		case niwaPlace:
 			go l.lookNiwa(p, l.NiwaConfig)
 		case kotoPlace:
-			go l.lookKoto(p, l.kotoLooks(), l.raiserLooks(), l.koto.Koto, l.koto.tooOld)
+			go l.lookKoto(p, l.kotoLooks(), l.raiserLooks(), l.koto.Koto, l.wantsProgram())
 		default:
 			go l.lookWorkspace(p, root)
 		}

@@ -212,9 +212,9 @@ export function TaskList({
   // the session waits for. The name gives way when there's no room; the word
   // doesn't. The rest is in its title. The flat run gives the workspace's
   // name when it holds several, since its rows sit under no group, and a
-  // collapsed tree node says how many sessions it hides. One that hides the selected session is marked,
-  // so the selection doesn't vanish without a trace when its row is folded
-  // away.
+  // collapsed tree node says how many sessions it hides. One that hides the
+  // selected session is marked, so the selection doesn't vanish without a
+  // trace when its row is folded away.
   const row = (t: TaskEntry, workspace?: string, folded?: number, holds = false) => {
     const wait = waits?.get(t.id);
     const placed = arranged.placed.get(t.id) ?? { task: t, workspace: workspace ?? "" };

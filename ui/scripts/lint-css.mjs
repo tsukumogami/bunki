@@ -7,13 +7,13 @@
 //     or zero, unless the declaration is listed in css-exceptions.json
 //     ({ file, selector, property, value }, the selector as written with
 //     single spaces). An exception that matches nothing is a problem too.
-//   - a gold token only under the Waiting on you
-//     mark (mark-asks), the band or the permission card, whose edge may
-//     take one; a danger token only under an error, a refusal, the
-//     button that removes a session (remove-danger) or the Stuck fault
-//     mark (mark-stuck). A selector naming a mark must name an allowed
-//     one: the band's class doesn't let gold onto another mark drawn inside
-//     it, and an error's class doesn't let danger onto one.
+//   - a gold token only under the Waiting on you mark (mark-asks), a need's
+//     two stop marks (mark-holding, mark-not-holding), the band or the
+//     permission card, whose edge may take one; a danger token only under an
+//     error, a refusal, the button that removes a session (remove-danger) or
+//     the Stuck fault mark (mark-stuck). A selector naming a mark must name
+//     an allowed one: the band's class doesn't let gold onto another mark
+//     drawn inside it, and an error's class doesn't let danger onto one.
 //   - text is a size token with its line height: none under 12 pixels, 12
 //     only on the icon bar's words and badges, a session's name in the list 14 and
 //     conversation text 15. Only machine values and the wordmark have a
@@ -185,17 +185,17 @@ function selfTest() {
       expect: [/^plant\.css:3: --rail-waiting is a gold token, and "\.task\.selected" is not/],
     },
     {
-      name: "a gold token on the Waiting mark",
+      name: "a gold token on the Will resume mark",
       sheets: one(".mark-wait .mark-shape {\n  color: var(--waiting);\n}\n"),
       expect: [/^plant\.css:2: --waiting is a gold token, and "\.mark-wait \.mark-shape" is not/],
     },
     {
-      name: "a gold token on the Waiting mark inside the band",
+      name: "a gold token on the Will resume mark inside the band",
       sheets: one(".band-tree-heading .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
       expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.band-tree-heading \.mark-wait \.mark-shape" is not/],
     },
     {
-      name: "a gold token on the Waiting mark inside a band need",
+      name: "a gold token on the Will resume mark inside a band need",
       sheets: one(".band-need .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
       expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.band-need \.mark-wait \.mark-shape" is not/],
     },

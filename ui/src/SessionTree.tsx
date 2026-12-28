@@ -14,10 +14,11 @@ export const TREE_UNREADABLE = "The session tree can't be read for this workspac
 export const MAX_NESTING = 100;
 
 // RowOf draws one session's button. The rail passes its own in, so the tree
-// and the flat run draw the same row. workspace is given where rows of
-// several workspaces share a list. folded is the number of sessions a
-// collapsed node hides below it, and is given only for a collapsed node;
-// holds says the selected session is among them.
+// and the flat run draw the same row. workspace is given in the flat run,
+// whose rows sit under no group; the row shows it when the list holds several.
+// folded is the number of sessions a collapsed node hides below it, and is
+// given only for a collapsed node; holds says the selected session is among
+// them.
 export type RowOf = (task: TaskEntry, workspace?: string, folded?: number, holds?: boolean) => ReactNode;
 
 // Fold is which tree nodes are collapsed, by session id, and how a toggle

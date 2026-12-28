@@ -42,10 +42,17 @@ export class FakeEvent {
   readonly clientY: number;
   // detail counts a pointer's clicks in a row; a click made by a key has 0.
   readonly detail: number;
+  // The pointer that made it, 1 unless given, and the buttons held on it when
+  // given. A click that a key made has -1, as in a browser, and any other has
+  // none unless given, as in an older one.
+  readonly pointerId: number | undefined;
+  readonly buttons: number | undefined;
   defaultPrevented = false;
   stopped = false;
   // key is the key of a keyboard event, as KeyboardEvent.key names it.
   readonly key: string | undefined;
+  // code is the key's place on the keyboard, whatever it types.
+  readonly code: string | undefined;
   // The modifier keys held with it.
   readonly ctrlKey: boolean;
   readonly metaKey: boolean;
@@ -57,11 +64,14 @@ export class FakeEvent {
     readonly type: string,
     init: {
       key?: string;
+      code?: string;
       ctrlKey?: boolean;
       metaKey?: boolean;
       altKey?: boolean;
       shiftKey?: boolean;
       repeat?: boolean;
+      pointerId?: number;
+      buttons?: number;
       timeStamp?: number;
       clientX?: number;
       clientY?: number;
@@ -72,7 +82,10 @@ export class FakeEvent {
     this.clientX = init.clientX ?? 0;
     this.clientY = init.clientY ?? 0;
     this.detail = init.detail ?? 1;
+    this.pointerId = init.pointerId ?? (type !== "click" ? 1 : init.key === undefined ? undefined : -1);
+    this.buttons = init.buttons;
     this.key = init.key;
+    this.code = init.code;
     this.ctrlKey = init.ctrlKey ?? false;
     this.metaKey = init.metaKey ?? false;
     this.altKey = init.altKey ?? false;

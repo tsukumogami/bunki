@@ -2259,7 +2259,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
         probe.style.color = root.getPropertyValue(name).trim();
         return getComputedStyle(probe).color;
       };
-      const gold = ["--waiting", "--waiting-mark", "--waiting-fill", "--on-waiting-fill", "--waiting-tint", "--rail-waiting"].map(computed);
+      const gold = ["--waiting", "--waiting-mark", "--waiting-fill", "--on-waiting-fill", "--waiting-tint", "--rail-waiting", "--rail-waiting-mark", "--rail-waiting-tint"].map(computed);
       const ink = computed("--rail-ink");
       probe.remove();
       const el = document.querySelector(".topbar button.wordmark");
@@ -2507,8 +2507,8 @@ test("three levels deep, a Waiting on you row shows at least 12 characters of a 
   }
   const rows = await win.evaluate(deepRows);
   assert.deepEqual(rows.map((r) => r.name).sort(), DEEP_NAMES.map((n) => n.name).sort(), "the third level's rows");
-  for (const { name, shown, wordWhole, word, title, height } of rows) {
-    assert.ok(shown >= mustShow(name), `${name}: ${shown} characters show, not ${mustShow(name)}`);
+  for (const { name, shown, wordWhole, word, title, height, list } of rows) {
+    assert.ok(shown >= mustShow(name), `${name}: ${shown} characters show, not ${mustShow(name)}, in a list ${list} pixels wide inside`);
     assert.ok(wordWhole, `${name}: its state's word is cut`);
     assert.equal(height, 30, `${name}: the row's height`);
     assert.equal(title[0], name, `${name}: the title's first line`);

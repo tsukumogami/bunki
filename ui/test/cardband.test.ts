@@ -72,7 +72,7 @@ test("the permission card takes the design's gold top edge, surface fill, border
 });
 
 test("on the card only its top edge is gold", () => {
-  const gold = /var\(--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(-tint)?)\)/;
+  const gold = /var\(--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(-[a-z0-9-]+)?)\)/;
   const golden = rules
     .filter((r) => r.selectors.some((s) => s.includes(".permission-card")))
     .flatMap((r) => r.declarations.filter((d) => gold.test(d.value)).map((d) => `${r.selectors.join(", ")} { ${d.property}: ${d.value} }`));
