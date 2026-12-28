@@ -293,7 +293,7 @@ or gone, and whether bunki can't tell.
 - test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f824d7ed5b4f
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
 - test: `ui/test/mark.test.tsx` "each state shows its shape followed by its word, in the rail's rows and in the conversation's header" cf2d24047ec1
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 9f68e35c2f8f
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" c546c2ba2098
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers" 934d0cfaa91a
 - test: `ui/test/lost.test.tsx` "a task whose instance is gone reads Instance gone in the list and the header, never Your turn" abc47c634e0f
 - hand: Ask the session for a command that needs permission, then allow it. Passes when bunki
@@ -710,7 +710,7 @@ with why and its text, until it's taken back.
 - test: `ui/test/held.test.tsx` "a send that didn't go keeps the Interrupt choice with the text, for a retry" 493e791a4a61
 - test: `ui/test/lost.test.tsx` "a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn" 3d93263e110b
 - test: `core/cmd/bunki-core/refusal_test.go` "TestRefusalsAndDeclined" 1afb5161b860
-- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" 9f68e35c2f8f
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEnd" c546c2ba2098
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 
 ### keep-unsent-text
