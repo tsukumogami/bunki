@@ -5,7 +5,7 @@
 // a restart joins the two (Open). The manager starts no program: it hands a
 // launch to Processes, and asks niwa for everything else through
 // hostlib.Library. The permission requests of its sessions are held by
-// permreq.Hosted, which it keeps in step with its list. Nothing uses it yet.
+// permreq.Hosted, which it keeps in step with its list.
 package sessions
 
 import (

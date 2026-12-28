@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
@@ -31,9 +34,14 @@ type fakeManager struct {
 	calls []string
 	// block, when set, holds up every send until it's closed.
 	block chan struct{}
+	// look, when set, is run by every look for a session, before it's answered.
+	look func()
 }
 
 func (m *fakeManager) ByDispatch(id hostlib.DispatchID) (sessions.Session, bool) {
+	if m.look != nil {
+		m.look()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.own, id == m.own.DispatchID
@@ -195,6 +203,14 @@ func TestAMessageToASessionBunkiRunsItself(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("niwa doesn't list it", func(t *testing.T) {
+		s := newOwnStage(t)
+		s.list.sessions = nil
+		if got := s.post(t, modeNow, "heron"); got.Result != resultDelivered || !slices.Equal(s.m.asked(), []string{"message s1 heron"}) {
+			t.Errorf("answer %+v, and the manager was asked %q", got, s.m.asked())
+		}
+	})
 
 	s := newHostedStage(t)
 	niwa := &messenger{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
@@ -408,6 +424,122 @@ func TestAMessageWhileBunkiStops(t *testing.T) {
 	s.m.own.State = sessions.Finished
 	if _, refused := s.srv.OwnReady(context.Background(), "d1"); refused != refusal.OwnFinished {
 		t.Errorf("an ended session's message is refused with %q", refused)
+	}
+}
+
+// served has s answer over a connection, as bunki-core does, until stop is called:
+// then the context of every request under way has ended.
+func (s *ownStage) served(t *testing.T) (post func(ctx context.Context, text string) <-chan string, stop func()) {
+	t.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	life, stop := context.WithCancel(context.Background())
+	srv := s.srv.HTTPServer(life)
+	ended := make(chan struct{})
+	go func() { _ = srv.Serve(ln); close(ended) }()
+	t.Cleanup(func() {
+		stop()
+		if err := srv.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+		<-ended
+	})
+	return func(ctx context.Context, text string) <-chan string {
+		got := make(chan string, 1)
+		req, err := http.NewRequestWithContext(ctx, "POST", "http://"+ln.Addr().String()+"/api/tasks/d1/messages",
+			strings.NewReader(fmt.Sprintf(`{"text":%q,"mode":"now"}`, text)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = addr
+		req.Header.Set("Origin", "http://"+addr)
+		req.Header.Set(guard.CredentialHeader, cred)
+		go func() {
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				got <- err.Error()
+				return
+			}
+			defer resp.Body.Close()
+			body, _ := io.ReadAll(resp.Body)
+			got <- string(body)
+		}()
+		return got
+	}, stop
+}
+
+// A stop ends the context of the request that brings a message. While its session is
+// still being looked for, the text is kept all the same, also when that look never
+// ends.
+func TestAMessageStillLookingForItsSessionWhenBunkiStops(t *testing.T) {
+	for _, hangs := range []bool{false, true} {
+		t.Run(fmt.Sprintf("the look hangs %v", hangs), func(t *testing.T) {
+			s := newOwnStage(t)
+			s.srv.Tasks(context.Background()) // niwa lists it
+			looking, look := make(chan struct{}, 9), make(chan struct{})
+			s.m.look = func() { looking <- struct{}{}; <-look }
+			post, stop := s.served(t)
+			answer := post(t.Context(), "heron")
+			<-looking
+			stop()
+			<-looking // the request's own time is over
+			if hangs {
+				defer close(look)
+			} else {
+				s.m.mu.Lock()
+				s.m.own.State = sessions.Stopped // as the quit leaves it
+				s.m.mu.Unlock()
+				close(look)
+			}
+			if got := <-answer; !strings.Contains(got, `"held"`) {
+				t.Errorf("the page is told %q", got)
+			}
+			if m := s.st.All()["d1"]; m.State != pagedata.HeldWaiting || m.Text != "heron" || m.SessionID != "s1" || m.Workspace != "/ws" {
+				t.Errorf("held %+v", m)
+			}
+		})
+	}
+}
+
+// A send that ends unsure once nobody waits for its answer hands the text back:
+// bunki-core stops, but StopRuns hasn't been called yet, or the page went away.
+func TestAnUnsureSendNobodyWaitsFor(t *testing.T) {
+	for _, stops := range []bool{true, false} {
+		t.Run(fmt.Sprintf("bunki stops %v", stops), func(t *testing.T) {
+			s := newOwnStage(t)
+			s.m.err, s.m.block = errors.New("pipe"), make(chan struct{})
+			post, stop := s.served(t)
+			page, leave := context.WithCancel(t.Context())
+			defer leave()
+			answer := post(page, "heron")
+			eventually(t, "the send", func() bool { return len(s.m.asked()) == 1 })
+			if stops {
+				stop()
+			} else {
+				leave()
+				<-answer
+				time.Sleep(100 * time.Millisecond) // the server notices by itself
+			}
+			close(s.m.block)
+			eventually(t, "the text", func() bool { return s.st.Both()["d1"].Returned.There() })
+			if m := s.st.Both()["d1"].Returned; m.Text != "heron" || m.Reason != held.ReasonUnreadable {
+				t.Errorf("handed back %+v", m)
+			}
+		})
+	}
+}
+
+// A text that can't be kept when no page may be left is in the log, by its session
+// and without its words.
+func TestALostTextIsLogged(t *testing.T) {
+	s := newOwnStage(t)
+	var log strings.Builder
+	s.srv.SetLog(&log)
+	s.srv.handBack(held.Task{ID: "d-unlisted"}, "heron")
+	if got := log.String(); !strings.Contains(got, "d-unlisted") || strings.Contains(got, "heron") {
+		t.Errorf("the log says %q", got)
 	}
 }
 

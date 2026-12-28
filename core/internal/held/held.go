@@ -857,7 +857,14 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 	if m.State == pagedata.HeldReturned {
 		k.Held, k.Returned = Message{}, joinReturned(k.Returned, m)
 	}
-	return s.put(id, k)
+	err := s.put(id, k)
+	if err != nil {
+		// The file still says it's being sent, so a next start can't tell whether
+		// it arrived. Until then the answer counts: nothing would end the sending,
+		// and later messages would wait behind it.
+		s.remember(id, k)
+	}
+	return err
 }
 
 // settle moves pending text into the held text, after a blank line, unless

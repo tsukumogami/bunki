@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -223,6 +224,15 @@ func TestStartRefuses(t *testing.T) {
 				t.Error("the error holds the credential")
 			}
 		})
+	}
+}
+
+// Whatever prints what bunki keeps from its sessions doesn't print the credential.
+func TestTheCredentialIsNotPrinted(t *testing.T) {
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
+		if got := fmt.Sprintf(verb, processes(t)); strings.Contains(got, credential) {
+			t.Errorf("%s prints the credential", verb)
+		}
 	}
 }
 

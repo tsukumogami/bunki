@@ -278,6 +278,7 @@ func (m *manager) load(ctx context.Context) error {
 
 	for _, h := range holds {
 		if !h.SessionID.Valid() {
+			fmt.Fprintf(m.Log, "bunki-core: niwa holds a session under an id that isn't one, for %s; it's left alone\n", h.DispatchID)
 			continue
 		}
 		s := m.sessions[h.SessionID]

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
@@ -91,11 +92,34 @@ func (s *Server) ownSession(ctx context.Context, id string) (own sessions.Sessio
 	return l.own, refused, ok
 }
 
+// lookLate is how long a message is given to find its session once its request's
+// context has ended. It fits inside ShutdownLimit.
+const lookLate = time.Second
+
+// lookUp is ownSession for a message that r brings. A stop of bunki-core ends r's
+// context as a page that goes away does, and neither may lose the text. So the look
+// has lookLate of its own then, and is false only once that's over too, as when the
+// session's log can't be written just now.
+func (s *Server) lookUp(r *http.Request, id string) (own sessions.Session, refused string, ok bool) {
+	if own, refused, ok = s.ownSession(r.Context(), id); ok {
+		return own, refused, true
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), lookLate)
+	defer cancel()
+	return s.ownSession(ctx, id)
+}
+
+// stopping reports whether bunki-core has been told to stop, which is a moment before
+// StopRuns is called.
+func (s *Server) stopping() bool {
+	return s.life != nil && s.life.Err() != nil
+}
+
 // stoppedByQuit reports whether refused may only say that bunki-core is stopping,
 // which ends every session's process once the server's context has ended. The text
 // then waits for the next start.
 func (s *Server) stoppedByQuit(refused string) bool {
-	return refused == refusal.OwnStopped && s.life != nil && s.life.Err() != nil
+	return refused == refusal.OwnStopped && s.stopping()
 }
 
 // asksPerson reports whether session id, which bunki runs, has a request or a
@@ -106,11 +130,15 @@ func (s *Server) asksPerson(id string) bool {
 
 // ownTask is what the held store keeps of a session bunki runs. The workspace is
 // written as niwa's list writes it when that has the session, since the store reads
-// back only what's in a workspace niwa lists.
+// back only what's in a workspace niwa lists. With no session given, that's the
+// list's too.
 func (s *Server) ownTask(id hostlib.DispatchID, session hostlib.SessionID, workspace string) held.Task {
 	t := held.Task{ID: string(id), SessionID: string(session), Target: string(session), Workspace: workspace, Name: string(id)}
 	if listed, found := s.watch.Session(t.ID); found == watch.Listed {
 		t.Workspace, t.Name = listed.Session.WorkspaceRoot, listed.Entry.Name
+		if session == "" {
+			t.SessionID, t.Target = listed.Session.SessionID, listed.Session.SessionID
+		}
 	}
 	return t
 }
@@ -134,9 +162,16 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 		refuseOwn(w, refusal.OwnCommand)
 		return
 	}
-	own, refused, ok := s.ownSession(r.Context(), id)
+	own, refused, ok := s.lookUp(r, id)
 	if !ok {
-		return // whoever asked is gone, and nothing was done
+		// Nobody waits for the answer, so the text is kept, for a later turn or
+		// the next start.
+		if s.held == nil {
+			refuseOwn(w, refusal.OwnSession)
+			return
+		}
+		s.hold(w, s.ownTask(hostlib.DispatchID(id), "", ""), text, nil)
+		return
 	}
 	quit := s.held != nil && s.stoppedByQuit(refused)
 	if refused != "" && !quit {
@@ -194,8 +229,9 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 	case errors.As(err, &no):
 		refuseOwn(w, ownRefusal(no.Reason))
 	default:
-		if s.runs.isStopping() {
-			// The page may be gone too, so the text is kept for the next start.
+		if s.runs.isStopping() || r.Context().Err() != nil {
+			// The page may be gone, by itself or with bunki-core, which ends the
+			// request's context before it calls StopRuns. So the text is kept.
 			s.handBack(task, text)
 		}
 		res := ActResult{Result: resultUnreadable, Sentence: OwnUnsureSentence, Declined: []niwarun.Declined{}}

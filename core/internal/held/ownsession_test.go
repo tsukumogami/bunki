@@ -283,6 +283,44 @@ func TestHandBackNotGotUnwritten(t *testing.T) {
 	}
 }
 
+// When the disk refuses what came of a delivery, the message doesn't stay on its way,
+// where every later one would wait behind it. A next start can't tell and hands it
+// back.
+func TestDeliveredButUnwritten(t *testing.T) {
+	d, dir := openDir(t)
+	s := newStore(t, d, &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)})
+	if _, err := s.Hold(task1, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(dir, "held")
+	defer func() { _ = os.Chmod(folder, 0o700) }() //nolint:gosec // a folder
+	o := &ownSender{ready: true, answer: niwarun.Answer{Outcome: niwarun.Delivered}}
+	o.during = func() {
+		if err := os.Chmod(folder, 0o500); err != nil { //nolint:gosec // a folder
+			t.Error(err)
+		}
+	}
+	pass := ownPass(t, s, o)
+	pass()
+	if m := s.All()["d1"]; m.State != pagedata.HeldDelivered {
+		t.Errorf("after the delivery: %+v", m)
+	}
+	if err := os.Chmod(folder, 0o700); err != nil { //nolint:gosec // a folder
+		t.Fatal(err)
+	}
+	if m := newStore(t, d, &clock{}).Both()["d1"].Returned; m.Text != "heron" || m.Reason != ReasonUnreadable {
+		t.Errorf("a next start has %+v", m)
+	}
+	o.during = nil
+	if _, err := s.Hold(task1, "egret"); err != nil {
+		t.Fatal(err)
+	}
+	pass()
+	if want := []string{"heron", "egret"}; !slices.Equal(o.texts, want) {
+		t.Errorf("sent %q, want %q", o.texts, want)
+	}
+}
+
 // A file bunki couldn't read is left as it is, and a text handed back meanwhile is
 // shown and can be taken back all the same.
 func TestHandBackNotGotOverAnUnreadableFile(t *testing.T) {

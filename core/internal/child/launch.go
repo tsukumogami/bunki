@@ -3,6 +3,7 @@ package child
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,6 +38,9 @@ type Own struct {
 	// starts through niwa, whose hook these don't need.
 	PluginFolder string
 }
+
+// Format keeps the credential out of anything printed, a struct with an Own too.
+func (Own) Format(w fmt.State, _ rune) { _, _ = io.WriteString(w, "child.Own") }
 
 // notItsOwn are the variables Claude Code sets for what it starts. A bunki-core
 // started from inside a Claude Code session has them, and a session that got

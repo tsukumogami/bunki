@@ -282,8 +282,14 @@ niwa doesn't list the hold; the session is then found by its own id, the log's f
 name (`Manager.Has`), and can't be reached: a message gets `own-session` and a held one
 comes back. A session's own id isn't enough alone. bunki picks it at the start and
 every resume keeps it, but a `/clear` gives the session a new one inside Claude Code,
-and niwa's listing may then carry either. So a log that lost the dispatch id, of a
-session that was cleared, with no hold listed, can still be taken for niwa's.
+and niwa's listing may then carry either.
+
+So a session can still be taken for niwa's in three cases, all with no hold listed:
+its log lost the dispatch id and it was cleared, its whole log file is gone, or this
+bunki was built without niwa's library and an earlier one with it. There's a moment at
+a start too, between niwa's registering a session and the manager's telling `Hosted`,
+when niwa already lists it. No route starts one yet; the one that does has to close
+that moment first.
 
 A removal is refused for every session of bunki's own, since `niwa cleanup` knows
 nothing of its process.
@@ -301,6 +307,7 @@ Claude Code would run it. Where any other goes, the first line that fits:
 | The session | The message |
 |-------------|-------------|
 | has no process | is refused, with `own-stopped`, `own-finished` or `own-removed` |
+| is registered, but its first process isn't started yet | is refused, with `own-session` |
 | "send when the turn ends" was picked | is held |
 | has a request or a question open | `DeclineAndSend`, in every other mode |
 | the turn is to be interrupted | `InterruptAndSend` |
@@ -312,9 +319,15 @@ A message that goes now while an earlier one is held leaves that one held, and i
 goes after this one's turn. The line before the last is the one difference from
 niwa's sessions, where a plain send overtakes the held message.
 
+A request's context ends when bunki-core is told to stop, as it does when the page
+goes away. Neither may lose the text, so the look for the session then gets a second
+of its own (`lookUp`), and a text whose session still isn't found is held. A send that
+ends unsure with the request's context over is handed back. The log names the session
+when even that can't be kept.
+
 Whoever opens the manager keeps the held messages' store open until `Quit` has
-returned, and ends the held messages' loop before it, or the loop would hand back
-as `own-stopped` what should wait for the next start.
+returned. The held messages' loop may still run beside it; `stoppedByQuit`, below, is
+why it doesn't hand back as `own-stopped` what should wait for the next start.
 
 Look a session up with `Manager.ByDispatch`, never through `Manager.List`: `List`
 waits for every session, and one whose log can't be written just now makes it wait

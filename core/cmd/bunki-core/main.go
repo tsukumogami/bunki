@@ -267,6 +267,7 @@ func runWith(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		return 1
 	}
 	server, deliverer, marker := newServer(g, roots, niwa, versions, store)
+	server.SetLog(stderr)
 	if requestsInTerminal {
 		server.SetRequestsInTerminal()
 	}

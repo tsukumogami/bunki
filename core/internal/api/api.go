@@ -13,6 +13,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -95,6 +96,9 @@ type Server struct {
 	// their sharedReads, or needContents for what an ask says, through
 	// StopRuns.
 	life context.Context
+	// log takes what the server has to say and no page is there to be told.
+	// nil says nothing.
+	log io.Writer
 
 	// runs tracks the niwa runs that start a task or send a message.
 	runs runs
@@ -289,6 +293,12 @@ func (s *Server) SetMarks(m Marker) {
 // it reads itself. The server fills in Own.
 func (s *Server) SetStatus(st watch.Status) {
 	s.status = st
+}
+
+// SetLog has the server write to w what no page is there to be told. Set it before
+// the server is shared.
+func (s *Server) SetLog(w io.Writer) {
+	s.log = w
 }
 
 // HTTPServer wraps the handler with the timeouts the core runs with. Every

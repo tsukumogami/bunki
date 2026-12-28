@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
@@ -107,10 +108,13 @@ func (s *Server) WaitsOnPerson(taskID string) *pagedata.Card {
 // bunki-core is stopping, the store's HoldStopping says where the text goes.
 func (s *Server) hold(w http.ResponseWriter, t held.Task, text string, busy *niwarun.Answer) {
 	keep := s.held.Hold
-	if s.runs.isStopping() {
+	if s.runs.isStopping() || s.stopping() {
 		keep = s.held.HoldStopping
 	}
 	_, err := keep(t, text)
+	if err != nil && s.stopping() {
+		s.logLost(t.ID, err)
+	}
 	switch {
 	case err == nil:
 		writeJSON(w, ActResult{Result: resultHeld, Declined: []niwarun.Declined{}})
@@ -160,7 +164,17 @@ func (s *Server) handBack(t held.Task, text string) {
 	if s.held == nil {
 		return
 	}
-	_, _ = s.held.HandBack(t, text)
+	if _, err := s.held.HandBack(t, text); err != nil {
+		s.logLost(t.ID, err)
+	}
+}
+
+// logLost says in the log, without the text, that a message to session id couldn't
+// be kept when no page may be left to be told.
+func (s *Server) logLost(id string, err error) {
+	if s.log != nil {
+		fmt.Fprintf(s.log, "bunki-core: a message to session %s couldn't be kept: %v\n", id, err)
+	}
 }
 
 // withdraw removes one of a task's held messages: a waiting one is withdrawn

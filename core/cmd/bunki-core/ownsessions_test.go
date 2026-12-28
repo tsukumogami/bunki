@@ -110,6 +110,7 @@ func TestRunGoesOnWithoutItsOwnSessions(t *testing.T) {
 	lib := hostlibtest.New()
 	lib.Fail("OwnHolds", errors.New("the holds are damaged"))
 	data := filepath.Join(t.TempDir(), "data")
+	keepHeld(t, data, l.Workspace, "egret")
 	var log syncBuffer
 	s, _ := startOwn(t, l, l.NiwaDir, data, func(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runWith(ctx, args, stdin, stdout, io.MultiWriter(stderr, &log), ownSessions{library: lib})
@@ -131,6 +132,12 @@ func TestRunGoesOnWithoutItsOwnSessions(t *testing.T) {
 			t.Errorf("the log doesn't say %q: %s", said, log.String())
 		}
 	}
+	// The session is idle, so the loop would send the message held for it on its
+	// first look.
+	time.Sleep(3 * held.Tick)
+	if m := s.held(t, cred); m == nil || m.State != pagedata.HeldWaiting || m.Text != "egret" {
+		t.Errorf("the message held before the start: %+v", m)
+	}
 	calls, err := os.ReadFile(l.CallsLog())
 	if err != nil {
 		t.Fatal(err)
@@ -139,6 +146,24 @@ func TestRunGoesOnWithoutItsOwnSessions(t *testing.T) {
 		if strings.Contains(string(calls), act) {
 			t.Errorf("niwa was asked to %s", act)
 		}
+	}
+}
+
+// keepHeld leaves text in data as a message an earlier bunki-core held for the
+// fixture's session.
+func keepHeld(t *testing.T, data, workspace, text string) {
+	t.Helper()
+	dir, err := appdata.Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	store, err := held.Load(dir, func() ([]string, error) { return []string{workspace}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Hold(held.Task{ID: fixture.DispatchID, SessionID: fixture.SessionID, Target: fixture.SessionID, Workspace: workspace, Name: "own"}, text); err != nil {
+		t.Fatal(err)
 	}
 }
 
