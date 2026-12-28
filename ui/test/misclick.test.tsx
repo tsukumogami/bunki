@@ -1655,7 +1655,7 @@ for (const name of BUTTONS) {
       });
     });
 
-    test(`a mouse button let go off ${name} in the ${view} with another still down, and pressed on it again before the card moves: its click answers nothing`, async (t) => {
+    test(`a mouse button pressed on ${name} in the ${view}, let go with another still down and pressed again before the card moves: its click answers nothing`, async (t) => {
       await settled(t, 15, async (page, core) => {
         const el = page.button(name);
         const at = page.middle(el, ACROSS[name]);

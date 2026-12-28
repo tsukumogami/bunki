@@ -395,7 +395,7 @@ where it came from is dropped if any press was too early. A press ends when it's
 let go of, or, if it's a mouse's and the page didn't hear the release, when the
 mouse moves with no button down. It stays known after that, since its click
 comes later, and one on a choice's label makes a second, on the choice. So that
-a key that made no click doesn't cost a later one its answer once it's up, a
+a key that made no click doesn't cost a later press its answer once it's up, a
 space let go of is forgotten at the next press, Enter and an arrow key as
 they're let go of, and Enter and a space typed in the answer field, which click
 nothing, aren't remembered at all. The space bar counts as a space even where
