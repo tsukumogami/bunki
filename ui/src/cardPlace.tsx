@@ -27,7 +27,15 @@ const TOUCH_CLEAR = 24;
 // ENDS are the events that end a press, wherever on the page they come.
 const ENDS = ["pointerup", "pointercancel", "keyup"] as const;
 
-const madeWith = (e: Event) => (e.type.startsWith("key") ? (e as KeyboardEvent).key : `pointer ${(e as PointerEvent).pointerId}`);
+// madeWith names what made an event. The space bar is a space whatever it types:
+// with Option down on a Mac, that's a space that doesn't break.
+const madeWith = (e: Event) => {
+  if (!e.type.startsWith("key")) {
+    return `pointer ${(e as PointerEvent).pointerId}`;
+  }
+  const { key, code } = e as KeyboardEvent;
+  return code === "Space" ? " " : key;
+};
 
 const isPointer = (by: string) => by.startsWith("pointer ");
 
@@ -410,10 +418,10 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
         e.preventDefault();
       }
     };
-    // A click says which pointer made it, and one that a key, a script or a
-    // screen reader made has a number below zero. One that says nothing, as in
-    // Firefox before 129 and Safari before 18.2, or names a pointer that didn't
-    // press here, may be any press's.
+    // A click says which pointer made it, and one that a key or a script made
+    // has a number below zero. One that says nothing, as in Firefox before 129
+    // and Safari before 18.2, or names a pointer that didn't press here, may be
+    // any press's.
     const click = (e: Event) => {
       const byKey = (e as PointerEvent).pointerId < 0;
       const own = byKey ? typed : madeWith(e);

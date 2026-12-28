@@ -394,12 +394,14 @@ pressed meanwhile doesn't let a held press through. A click that doesn't say
 where it came from is dropped if any press was too early. A press ends when it's
 let go of, or, if it's a mouse's and the page didn't hear the release, when the
 mouse moves with no button down. It stays known after that, since its click
-comes later, and one on a choice's label makes a second, on the choice. A key
-that made no click mustn't cost a later one its answer, so a space is forgotten
-at the next press, Enter and an arrow key as they're let go of, and Enter and a
-space typed in the answer field, which click nothing, aren't remembered at all.
-Once Tab is pressed, without Ctrl, Alt or Meta, the focus isn't the press's
-doing, so the card leaves it where Tab brings it.
+comes later, and one on a choice's label makes a second, on the choice. So that
+a key that made no click doesn't cost a later one its answer once it's up, a
+space let go of is forgotten at the next press, Enter and an arrow key as
+they're let go of, and Enter and a space typed in the answer field, which click
+nothing, aren't remembered at all. The space bar counts as a space even where
+Option makes it type another one. Once Tab is pressed, without Ctrl, Alt or
+Meta, the focus isn't the press's doing, so the card leaves it where Tab brings
+it.
 For half a second (`WHEEL_MS`) after a key press anywhere on the page no scroll
 counts as the wheel's, so one that Tab or PageDown makes right after a turn of
 the wheel starts the 700 milliseconds again, even while a trackpad still sends

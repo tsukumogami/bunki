@@ -1655,6 +1655,21 @@ for (const name of BUTTONS) {
       });
     });
 
+    test(`a mouse button let go off ${name} in the ${view} with another still down, and pressed on it again before the card moves: its click answers nothing`, async (t) => {
+      await settled(t, 15, async (page, core) => {
+        const el = page.button(name);
+        const at = page.middle(el, ACROSS[name]);
+        await page.down(at);
+        await page.hover(at, 3);
+        await page.hover(at, 2);
+        await page.hover(at, 3);
+        await page.resize(1);
+        page.now += LATER;
+        await page.send(el, ["pointerup", "click"], { pointerId: 1 });
+        assert.deepEqual(core.answers, []);
+      });
+    });
+
     for (const [what, between, clickId] of [
       ["a key goes down", (page: Page, el: FakeElement) => page.send(el, ["keydown"], { key: "Shift" }), 5],
       ["another finger comes down", (page: Page, el: FakeElement) => page.send(el, ["pointerdown"], { pointerId: 6 }), 5],
@@ -1680,7 +1695,7 @@ for (const name of BUTTONS) {
       });
     }
 
-    test(`a key whose release goes elsewhere, after a card moved in the ${view}: a screen reader's click on ${name} answers`, async (t) => {
+    test(`a key whose release goes elsewhere, after a card moved in the ${view}: a click on ${name} by the page's script answers`, async (t) => {
       await settled(t, 15, async (page, core) => {
         const el = page.button(name);
         await page.keydown(el, "c");
@@ -1758,7 +1773,7 @@ for (const name of BUTTONS) {
       });
     });
 
-    test(`a mouse press held as a card moved in the ${view}: a screen reader's click on ${name} answers`, async (t) => {
+    test(`a mouse press held as a card moved in the ${view}: a click on ${name} by the page's script answers`, async (t) => {
       await settled(t, 15, async (page, core) => {
         const el = page.button(name);
         await page.down(page.middle(el, ACROSS[name]));
@@ -1793,7 +1808,7 @@ for (const name of BUTTONS) {
       });
     });
 
-    // A screen reader's click comes with no press before it.
+    // A script's click comes with no press before it.
     test(`a press that ended before a card moves in the ${view}: once another ends off the card, a click on ${name} that no press made answers`, async (t) => {
       await settled(t, 15, async (page, core) => {
         const el = page.button(name);
@@ -1843,7 +1858,7 @@ for (const name of BUTTONS) {
           await page.send(el, [...types], init);
           await page.resize(1);
           page.now += LATER;
-          // As a screen reader clicks.
+          // As a script clicks.
           await page.press(el);
           assert.equal(core.answers.length, 1);
         });
@@ -2896,6 +2911,42 @@ test("a space pressed too early on a question's Dismiss, let go after a mouse pr
     assert.deepEqual(core.answers, []);
   });
 });
+
+test("a space pressed too early on a question's choice doesn't choose it as it's let go of", async (t) => {
+  await asked(t, async (page, core, radios) => {
+    page.now += 650;
+    const choice = radios[2] as FakeElement;
+    await page.keydown(choice, " ");
+    page.now += LATER;
+    await page.send(choice, ["keyup"], { key: " " });
+    const click = new FakeEvent("click", { timeStamp: page.now, key: " " });
+    await act(async () => {
+      choice.dispatchEvent(click);
+    });
+    assert.ok(click.defaultPrevented);
+    assert.deepEqual(core.answers, []);
+  });
+});
+
+// With Option down on a Mac, the space bar types a space that doesn't break.
+for (const { how, down, up } of [
+  { how: "with Option down", down: "\u00a0", up: "\u00a0" },
+  { how: "with Option pressed after it", down: " ", up: "\u00a0" },
+  { how: "with Option let go of before it", down: "\u00a0", up: " " },
+]) {
+  test(`a space pressed too early on a question's Dismiss, ${how}, answers nothing, and the next one does`, async (t) => {
+    await asked(t, async (page, core) => {
+      page.now += 650;
+      const dismiss = page.button("Dismiss");
+      await page.send(dismiss, ["keydown"], { key: down, code: "Space" });
+      page.now += LATER;
+      await page.send(dismiss, ["keyup", "click"], { key: up, code: "Space" });
+      assert.deepEqual(core.answers, []);
+      await page.send(dismiss, ["keydown", "keyup", "click"], { key: "\u00a0", code: "Space" });
+      assert.equal(core.answers.length, 1);
+    });
+  });
+}
 
 test("arrow keys that scroll the page keep choosing what they move to, however soon the next one comes", async (t) => {
   await asked(t, async (page, core, radios) => {
