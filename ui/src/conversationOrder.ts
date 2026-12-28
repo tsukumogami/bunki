@@ -1,154 +1,303 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { checkCards, type CardView } from "./cardPlace";
+import { NOT_OPEN } from "./QuestionCard";
 
-// A conversation reads newest first: the message box and the other controls
-// at the top, the latest item under them, and Earlier messages under the
-// items at their old end. This file keeps the reading position as things
-// arrive above the item the person reads.
+// A conversation reads as a chat does: the oldest item first, the newest at
+// the end of a column that scrolls, then what waits on the person, and the
+// message box under the column. This file decides what the column shows as
+// things arrive, go or change size.
 
 // ITEM_ATTRIBUTE names each conversation item's element with its item id
-// (data-item in Conversation.tsx), so the anchor can find the same item after
-// a redraw.
+// (data-item in Conversation.tsx), so the same item is found after a redraw.
 export const ITEM_ATTRIBUTE = "data-item";
 
-// ItemBox is where one item sits, as offsets from the scroller's top edge.
-export interface ItemBox {
-  id: string;
+// Box is where an item or a card sits, from the conversation's top edge. key
+// is an item's id, or a card's element: another request is another card.
+export interface Box {
+  key: string | Element;
   top: number;
   bottom: number;
 }
 
-// Anchor is the item the reader is looking at and where it sat.
-export interface Anchor {
-  id: string;
+// inView is every box from the first that reaches below edge, the column's
+// upper one, in the order shown. The first is what the person reads; the
+// others stand in for it should it go.
+export function inView(boxes: readonly Box[], edge: number): Box[] {
+  const first = boxes.findIndex((b) => b.bottom > edge);
+  return first < 0 ? [] : boxes.slice(first);
+}
+
+// shiftOf is how far to scroll so the first of the noted boxes that's still
+// shown sits where it sat, or 0 when none is. scrolled is how far the column
+// itself moved since they were noted, by a scroll whose event hasn't come yet:
+// that move stands, and only what else moved the box is undone.
+export function shiftOf(noted: readonly Box[], boxes: readonly Box[], scrolled = 0): number {
+  for (const was of noted) {
+    const now = boxes.find((b) => b.key === was.key);
+    if (now !== undefined) {
+      return now.top - (was.top - scrolled);
+    }
+  }
+  return 0;
+}
+
+// AT_END is how far from the end still counts as the end, in pixels: a zoomed
+// page's scroll offsets are rounded.
+const AT_END = 4;
+
+// NewestButton is what the button over the column's lower edge says: nothing,
+// that newer messages are below, or that what waits on the person is.
+export type NewestButton = "newest" | "waiting" | null;
+
+// Seen is what the column showed when last looked at. card is the first card
+// in view.
+interface Seen {
+  scrollTop: number;
+  scrollHeight: number;
   top: number;
+  bottom: number;
+  boxes: Box[];
+  card: Box | undefined;
+  cards: Element[];
 }
 
-// chooseAnchor picks the first item, in the order shown, that reaches below
-// the scroller's top edge. At the top of the view there is none: the person
-// there reads the newest items and should see new ones arrive.
-export function chooseAnchor(scrollTop: number, boxes: readonly ItemBox[]): Anchor | null {
-  if (scrollTop <= 0) {
+// waits says a card waits for the person, rather than say what came of one or
+// keep words that never went out.
+function waits(card: Element): boolean {
+  return !card.className.includes("question-done") && !card.textContent.startsWith(NOT_OPEN);
+}
+
+// reach is how far down a card has to show for the person to answer it: its
+// last button, or all of a card without one.
+function reach(card: Element): number {
+  return (Array.from(card.querySelectorAll("button")).at(-1) ?? card).getBoundingClientRect().bottom;
+}
+
+// look measures the column; null under a DOM that lays nothing out.
+function look(section: HTMLElement | null, column: HTMLElement | null, cards: HTMLElement | null): Seen | null {
+  if (section === null || column === null || typeof column.getBoundingClientRect !== "function" || !(column.scrollHeight >= 0)) {
     return null;
   }
-  const box = boxes.find((b) => b.bottom > 0);
-  return box === undefined ? null : { id: box.id, top: box.top };
-}
-
-// anchorShift is how far to scroll so the anchor sits where it sat: the
-// distance it moved, or 0 when it's no longer shown. scrolled is how far
-// the scroller itself moved since the anchor was noted, by a scroll whose
-// event hasn't come yet: that move stands, so the anchor is expected that
-// much higher, and only what the commit moved it by is undone.
-export function anchorShift(anchor: Anchor | null, boxes: readonly ItemBox[], scrolled = 0): number {
-  if (anchor === null) {
-    return 0;
-  }
-  const box = boxes.find((b) => b.id === anchor.id);
-  return box === undefined ? 0 : box.top - (anchor.top - scrolled);
-}
-
-// itemBoxes measures every item under the scroller named with data-item. An
-// element that can't be measured, as under a DOM that lays nothing out, gives
-// no boxes, and with none nothing moves.
-export function itemBoxes(scroller: Element): ItemBox[] {
-  if (typeof scroller.getBoundingClientRect !== "function") {
-    return [];
-  }
-  const edge = scroller.getBoundingClientRect().top;
-  const boxes: ItemBox[] = [];
-  for (const el of Array.from(scroller.querySelectorAll("li"))) {
-    const id = el.getAttribute(ITEM_ATTRIBUTE);
-    if (id === null || typeof el.getBoundingClientRect !== "function") {
-      continue;
-    }
+  const from = section.getBoundingClientRect().top;
+  const box = (key: string | Element, el: Element): Box => {
     const r = el.getBoundingClientRect();
-    boxes.push({ id, top: r.top - edge, bottom: r.bottom - edge });
-  }
-  return boxes;
-}
-
-// boxTop is where the message box sits, from the scroller's top edge, while
-// any of it reaches below that edge; null when it's out of view, isn't there
-// or can't be measured.
-function boxTop(scroller: Element): number | null {
-  if (typeof scroller.getBoundingClientRect !== "function") {
-    return null;
-  }
-  const form = Array.from(scroller.querySelectorAll("form")).find((f) => f.className === "message-box");
-  if (form === undefined) {
-    return null;
-  }
-  const edge = scroller.getBoundingClientRect().top;
-  const r = form.getBoundingClientRect();
-  return r.bottom > edge ? r.top - edge : null;
-}
-
-// useScrollAnchor keeps the reading position put while the person reads
-// older items: whatever arrives or grows above them (new items, a card, the
-// message box's notice) moves the scroller by the same distance. It notes the
-// anchor after every commit and on every scroll, and after the next commit
-// scrolls by how far the anchor moved. At the top it notes none, so new items
-// show under the controls. Earlier messages adds its older items under the
-// ones shown, below the anchor, so a load moves nothing.
-//
-// The page keeps the position itself rather than leaving it to the browser's
-// own scroll anchoring (switched off with overflow-anchor: none on the
-// conversation), so the rule is written here and the page tests hold it: the
-// browser picks its anchor by layout rules the tests can't run without a
-// layout engine, and would move the view a second time after this does.
-//
-// carded says a permission card, a question or a hand-off notice shows. It sits between
-// the message box and the items, so as one arrives, changes or leaves only
-// one of the two can stay put. That's the message box while it's in view:
-// the person may be typing there, or about to press something in it, and a
-// box that jumps leaves the card's buttons where it was.
-//
-// A change no commit makes, such as the window resized, is taken as it is:
-// the anchor is noted again then too, so the next refresh doesn't move the
-// view back to where it was before. The function it gives notes it again for
-// a change the page makes outside a commit (cardPlace.tsx).
-export function useScrollAnchor(scroller: RefObject<HTMLElement | null> | undefined, carded = false): () => void {
-  const anchor = useRef<Anchor | null>(null);
-  const box = useRef<number | null>(null);
-  const wasCarded = useRef(carded);
-  // notedAt is the scroller's offset when the anchor was noted.
-  const notedAt = useRef(0);
-  const note = useCallback(() => {
-    const el = scroller?.current ?? null;
-    anchor.current = el !== null ? chooseAnchor(el.scrollTop, itemBoxes(el)) : null;
-    box.current = el !== null ? boxTop(el) : null;
-    notedAt.current = el?.scrollTop ?? 0;
-  }, [scroller]);
-  // Runs after every commit: no dependency list. A scroller moved since the
-  // anchor was noted, before that scroll's event came (a scrollIntoView, or
-  // the page starting a view from the top), keeps that move: the anchor is
-  // corrected only by what the commit moved it on top of the scroll, and
-  // not at all once the scroller is at the top, where no anchor is kept.
-  useLayoutEffect(() => {
-    const el = scroller?.current ?? null;
-    if (el !== null && el.scrollTop > 0) {
-      const scrolled = el.scrollTop - notedAt.current;
-      const now = (carded || wasCarded.current) && box.current !== null ? boxTop(el) : null;
-      const shift = now !== null && box.current !== null ? now - (box.current - scrolled) : anchorShift(anchor.current, itemBoxes(el), scrolled);
-      if (shift !== 0) {
-        el.scrollTop += shift;
-      }
-    }
-    wasCarded.current = carded;
-    note();
+    return { key, top: r.top - from, bottom: r.bottom - from };
+  };
+  const { top, bottom } = box("", column);
+  const items = Array.from(column.querySelectorAll("li")).flatMap((el) => {
+    const id = el.getAttribute(ITEM_ATTRIBUTE);
+    return id === null ? [] : [box(id, el)];
   });
-  useEffect(() => {
-    const el = scroller?.current ?? null;
+  const shown = Array.from(cards?.querySelectorAll("section") ?? [])
+    .map((el) => box(el, el))
+    .filter((b) => b.bottom > b.top);
+  return {
+    scrollTop: column.scrollTop,
+    scrollHeight: column.scrollHeight,
+    top,
+    bottom,
+    boxes: [...items, ...shown],
+    card: shown.find((b) => b.bottom > top && b.top < bottom),
+    cards: shown.map((b) => b.key as Element),
+  };
+}
+
+const endOf = (el: HTMLElement) => Math.max(0, el.scrollHeight - el.clientHeight);
+
+function sameCards(a: readonly Element[], b: readonly Element[]): boolean {
+  return a.length === b.length && a.every((el, i) => el === b[i]);
+}
+
+// Left is told when a message leaves the box, delivered or held, so the view
+// goes to the end, where it shows.
+export const Left = createContext<() => void>(() => {});
+
+export interface ReadingPlace {
+  button: NewestButton;
+  toNewest: () => void;
+  // left is what Left is told.
+  left: () => void;
+  // view is what a card in the column needs to know of it (cardPlace.tsx).
+  view: CardView;
+}
+
+// useReadingPlace keeps the column where the person wants it.
+//
+// It follows the end from the start, and shows what arrives there. A scroll up
+// stops that, and a scroll back to the end, or the button, starts it again.
+// While it follows, a card in view keeps its place over the box, whatever
+// arrives above it: its buttons don't move as the person reaches for them.
+// Without one the view goes to the end, or, when what waits there is taller
+// than the column, to its first card's start. While it doesn't follow, the
+// first item in view stays where it is on the screen.
+//
+// A box that grows or shrinks changes the column's height. At the end the view
+// goes with its lower edge; scrolled up, the line being read stays.
+//
+// It looks after every commit, and when the column or what's in it changes
+// size with no commit, both before they're drawn. The page does this itself
+// rather than leave it to the browser's own scroll anchoring (switched off
+// with overflow-anchor: none), so the rule is written here and the page's tests
+// hold it, and nothing moves the view a second time.
+export function useReadingPlace(
+  section: RefObject<HTMLElement | null>,
+  column: RefObject<HTMLElement | null>,
+  cards: RefObject<HTMLElement | null>,
+): ReadingPlace {
+  const [button, setButton] = useState<NewestButton>(null);
+  const following = useRef(true);
+  const seen = useRef<Seen | null>(null);
+
+  const note = useCallback(() => {
+    const el = column.current;
+    const now = look(section.current, el, cards.current);
+    seen.current = now;
+    if (el === null || now === null) {
+      return;
+    }
+    const edge = el.getBoundingClientRect().bottom + 1;
+    const all = Array.from(cards.current?.querySelectorAll("section") ?? []);
+    const last = all.at(-1);
+    if (last === undefined ? endOf(el) - now.scrollTop <= AT_END : reach(last) <= edge) {
+      setButton(null);
+    } else {
+      setButton(all.some((card) => waits(card) && reach(card) > edge) ? "waiting" : "newest");
+    }
+  }, [section, column, cards]);
+
+  // goToEnd shows the end, or the first card's start when the cards don't fit.
+  const goToEnd = useCallback(() => {
+    const el = column.current;
     if (el === null) {
       return;
     }
-    const view = el.ownerDocument.defaultView;
-    el.addEventListener("scroll", note);
-    view?.addEventListener("resize", note);
-    return () => {
-      el.removeEventListener("scroll", note);
-      view?.removeEventListener("resize", note);
+    const end = endOf(el);
+    const first = Array.from(cards.current?.querySelectorAll("section") ?? []).find((card) => {
+      const r = card.getBoundingClientRect();
+      return r.bottom > r.top;
+    });
+    el.scrollTop =
+      first === undefined ? end : Math.min(end, el.scrollTop + first.getBoundingClientRect().top - el.getBoundingClientRect().top);
+  }, [column, cards]);
+
+  // hold puts the view back where it belongs after something changed. With
+  // nothing changed it does nothing, so it can't cut a smooth scroll short.
+  const hold = useCallback(() => {
+    const el = column.current;
+    const now = look(section.current, el, cards.current);
+    if (el === null || now === null) {
+      return;
+    }
+    const was = seen.current;
+    // The browser itself scrolls back a column that got too short, so only a
+    // scroll above that is the person's.
+    if (endOf(el) - now.scrollTop <= AT_END) {
+      following.current = true;
+    } else if (was !== null && now.scrollTop < Math.min(was.scrollTop, endOf(el)) - 1) {
+      following.current = false;
+    }
+    if (was === null) {
+      goToEnd();
+    } else if (!following.current) {
+      const shift = shiftOf(inView(was.boxes, was.top), now.boxes, now.scrollTop - was.scrollTop);
+      if (Math.abs(shift) >= 1) {
+        el.scrollTop += shift;
+      }
+    } else if (
+      now.scrollHeight !== was.scrollHeight ||
+      now.top !== was.top ||
+      now.bottom !== was.bottom ||
+      !sameCards(now.cards, was.cards) ||
+      now.card?.top !== was.card?.top
+    ) {
+      const card = was.card;
+      const at = now.boxes.find((b) => b.key === card?.key);
+      if (card === undefined || at === undefined) {
+        goToEnd();
+      } else {
+        const scrolled = Math.max(0, now.scrollTop - was.scrollTop);
+        const shift = at.top - now.bottom - (card.top - was.bottom - scrolled);
+        // A card that showed from its start goes on doing so, until the person
+        // scrolls down it.
+        const by = scrolled === 0 && card.top >= was.top - 1 ? Math.min(shift, at.top - now.top) : shift;
+        if (Math.abs(by) >= 1) {
+          el.scrollTop += by;
+        }
+      }
+    }
+    note();
+  }, [section, column, cards, note, goToEnd]);
+
+  // Runs after every commit: no dependency list.
+  useLayoutEffect(hold);
+
+  useEffect(() => {
+    const el = column.current;
+    if (el === null) {
+      return;
+    }
+    const changed = () => {
+      hold();
+      // What the page scrolls outside a commit no watcher of the card's sees.
+      checkCards();
     };
-  }, [scroller, note]);
-  return note;
+    // The tests' DOM has no ResizeObserver of its own.
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(changed);
+    sizes?.observe(el);
+    for (const child of sizes === null ? [] : Array.from(el.children)) {
+      sizes?.observe(child);
+    }
+    el.addEventListener("scroll", hold);
+    return () => {
+      sizes?.disconnect();
+      el.removeEventListener("scroll", hold);
+    };
+  }, [column, hold]);
+
+  const left = useCallback(() => {
+    following.current = true;
+    goToEnd();
+    note();
+    checkCards();
+  }, [goToEnd, note]);
+
+  const toNewest = useCallback(() => {
+    const el = column.current;
+    if (el === null) {
+      return;
+    }
+    following.current = true;
+    el.scrollTop = endOf(el);
+    note();
+    checkCards();
+    // The button goes, and the focus with it.
+    el.focus({ preventScroll: true });
+  }, [column, note]);
+
+  const view = useMemo(() => ({ column, hold, note }), [column, hold, note]);
+  return { button, toNewest, left, view };
+}
+
+// SCROLLING are the keys that scroll.
+const SCROLLING = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
+
+// useScrollingKeys lets the keys that scroll reach the column from the main
+// area, which has the focus after a change of view and once a card is
+// answered. The focus goes to the column as the key goes down, and the browser
+// then scrolls that. It doesn't go there sooner, so the next Tab from the main
+// area still starts at the conversation's top.
+export function useScrollingKeys(region: RefObject<HTMLElement | null> | undefined, column: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const main = region?.current ?? null;
+    if (main === null) {
+      return;
+    }
+    const down = (e: KeyboardEvent) => {
+      if (e.target === main && !e.defaultPrevented && !e.ctrlKey && !e.altKey && SCROLLING.has(e.key)) {
+        column.current?.focus({ preventScroll: true });
+      }
+    };
+    main.addEventListener("keydown", down);
+    return () => main.removeEventListener("keydown", down);
+  }, [region, column]);
 }
