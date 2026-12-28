@@ -402,6 +402,25 @@ func (s *standIn) called(c fixture.Call) {
 	}
 }
 
+// TestStandInIsListedFirst holds the stand-in to the usual order of a real
+// session. bunki-core leaves a request of a session niwa doesn't list yet to
+// the terminal, so a first turn that starts sooner can lose its first request.
+func TestStandInIsListedFirst(t *testing.T) {
+	b := newBench(t)
+	began, listed := false, false
+	s := &standIn{b: b, first: func(*standIn) {
+		list, err := os.ReadFile(filepath.Join(b.l.NiwaDir, "stdout.txt"))
+		if err != nil {
+			t.Error(err)
+		}
+		began, listed = true, strings.Contains(string(list), sessionID)
+	}}
+	s.called(fixture.Call{Args: dispatchCommand(namePrefix+"00000000", "the first prompt").args})
+	if !began || !listed {
+		t.Errorf("the first turn started: %v; the session was listed by then: %v; want it listed before its first turn starts", began, listed)
+	}
+}
+
 // drop ends what the session is stopped on or running, as niwa does before it
 // delivers a message.
 func (s *standIn) drop() {
