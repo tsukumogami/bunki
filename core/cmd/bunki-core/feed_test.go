@@ -19,6 +19,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/store"
+	"github.com/tsukumogami/bunki/core/internal/watch"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
 
@@ -28,7 +29,7 @@ const (
 	replyLimit = 2 * time.Second
 
 	// actLimit is how soon what a person does reaches bunki-core while six
-	// feeds are told of changes.
+	// feeds are told of changes, or while a stop is kept back.
 	actLimit = time.Second
 
 	// stopLimit is how soon a stop is on the feed, once the record says the turn
@@ -402,6 +403,59 @@ func TestFeedStops(t *testing.T) {
 			if err := e.signed(e.works[i]).StartTurn("go on"); err != nil {
 				t.Fatal(err)
 			}
+		}
+	}
+}
+
+// A message sent while a stop is kept back goes to niwa at once: neither the
+// turn-end line nor koto's answer that the stop waits for holds it up, though the
+// window still says that the session works.
+func TestSendDuringAHeldStop(t *testing.T) {
+	e := newSix(t)
+	page := map[string]string{"Origin": e.s.origin, guard.CredentialHeader: e.cred}
+	for i, c := range []struct {
+		waitsFor string
+		line     fixture.TurnEndLine
+		koto     float64 // seconds koto takes for the session's wait
+	}{
+		{"the turn-end line", fixture.TurnEndLine{Never: true}, 0},
+		{"koto", fixture.TurnEndLine{}, 5},
+	} {
+		w := e.works[i]
+		if err := e.l.OpenAnchor(w.id, 1); err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.SetWaitAt(e.l.KotoDir, w.id, fixture.NeedsReply{Stdout: fixture.NoWait(fixture.AnchorName(w.id, 1)), Sleep: c.koto}); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.signed(w).StartTurn("go on"); err != nil {
+			t.Fatal(err)
+		}
+		r := e.s.feed(t, e.cred, window(w.root, w.task))
+		r.until("the session at work", func(feedLineOf) bool { return r.session(w.task).Mark == pagedata.MarkWorking })
+		st, err := e.signed(w).StopAtTurnEnd(c.line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(st.Cancel)
+		time.Sleep(2 * watch.Tick) // The loop has seen the stop by then.
+
+		began := time.Now()
+		if code, answer := do(t, "POST", e.s.base+"api/tasks/"+w.task+"/messages", `{"text":"heron","mode":"interrupt"}`, page); code != 200 {
+			t.Fatalf("a send while the stop waits for %s got %d %s", c.waitsFor, code, answer)
+		}
+		calls := retaskCalls(t, e.l)
+		if len(calls) != i+1 {
+			t.Fatalf("the sends ran %+v, want one retask each", calls)
+		}
+		took := calls[i].At.Sub(began)
+		shown := r.until("the stop", func(feedLineOf) bool { return r.session(w.task).Mark == pagedata.MarkYourTurn }).at
+		t.Logf("a send while the stop waits for %s reached niwa after %s, %s before the stop showed", c.waitsFor, took.Round(time.Millisecond), shown.Sub(calls[i].At).Round(time.Millisecond))
+		if took > actLimit {
+			t.Errorf("a send while the stop waits for %s took %s to reach niwa, want at most %s", c.waitsFor, took, actLimit)
+		}
+		if !shown.After(calls[i].At) {
+			t.Errorf("the stop that waits for %s showed %s before the send reached niwa, so it wasn't kept back", c.waitsFor, calls[i].At.Sub(shown))
 		}
 	}
 }
