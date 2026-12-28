@@ -34,22 +34,23 @@ type step struct {
 }
 
 // questionStep is the step that also gets what countNext finds.
-const questionStep = 2
+const questionStep = 3
 
 // allSteps are what decides whether the run passes. The removal after them
 // isn't one: it runs whatever they gave.
 var allSteps = []step{
 	{1, []string{"start-a-session", "see-workspace-sessions"}, 0, (*hand).start},
+	{2, []string{"answer-a-question"}, 1, (*hand).choose},
 	{questionStep, []string{"answer-in-the-terminal"}, 1, (*hand).question},
-	{3, []string{"choose-how-it-runs"}, 0, (*hand).runAs},
-	{4, []string{"tell-session-state", "answer-a-permission-request"}, 1, (*hand).allow},
-	{5, []string{"hold-a-message"}, 4, (*hand).hold},
-	{6, []string{"answer-a-permission-request"}, 1, (*hand).deny},
-	{7, []string{"send-a-message", "read-a-conversation"}, 1, (*hand).message},
-	{8, []string{"interrupt-a-session"}, 1, (*hand).interrupt},
-	{9, []string{"decline-with-a-message"}, 1, (*hand).decline},
-	{10, []string{"follow-workflow-steps"}, 1, (*hand).koto},
-	{11, []string{"keep-sessions-after-quitting"}, 1, (*hand).restart},
+	{4, []string{"choose-how-it-runs"}, 0, (*hand).runAs},
+	{5, []string{"tell-session-state", "answer-a-permission-request"}, 1, (*hand).allow},
+	{6, []string{"hold-a-message"}, 5, (*hand).hold},
+	{7, []string{"answer-a-permission-request"}, 1, (*hand).deny},
+	{8, []string{"send-a-message", "read-a-conversation"}, 1, (*hand).message},
+	{9, []string{"interrupt-a-session"}, 1, (*hand).interrupt},
+	{10, []string{"decline-with-a-message"}, 1, (*hand).decline},
+	{11, []string{"follow-workflow-steps"}, 1, (*hand).koto},
+	{12, []string{"keep-sessions-after-quitting"}, 1, (*hand).restart},
 }
 
 // hand is a run under way.
@@ -65,9 +66,10 @@ type hand struct {
 	unnamed    bool // niwa answered that it started one and can't say which
 	asked      []int
 	allowed    map[int]bool
-	sent       []string // every message bunki was asked to send or hold
-	unanswered bool     // bunki gave no answer to one of them
-	prompt     string   // the last prompt a read of the conversation showed, by its id
+	sent       []string  // every message bunki was asked to send or hold
+	unanswered bool      // bunki gave no answer to one of them
+	prompt     string    // the last prompt a read of the conversation showed, by its id
+	viewed     time.Time // when the conversation was last read as the page reads an open one
 	next       nextCount
 	results    map[int]fault
 	removed    removal
@@ -79,15 +81,23 @@ type hand struct {
 }
 
 // holds is how many commands the steps ask for. holdScript names each number
-// it takes, so the two change together.
-const holds = 4
+// it takes, so the two change together. A RUN message asks for each of the
+// first four, and the first prompt for the rest: one ahead of the question on
+// bunki's card, and one for each option of that question.
+const (
+	holds = 7
+
+	beforeCard = 5
+	notPicked  = 6
+	picked     = 7
+)
 
 // holdScript is the one command the session is asked to run. It says it runs
 // by making a file, and ends when this run lets go of it, when this run's
 // folder is gone, or after two minutes.
 const holdScript = `#!/bin/sh
 dir=$(cd "$(dirname "$0")" && pwd) || exit 1
-case $1 in 1|2|3|4) ;; *) exit 64 ;; esac
+case $1 in 1|2|3|4|5|6|7) ;; *) exit 64 ;; esac
 : >"$dir/started-$1"
 i=0
 while [ -d "$dir" ] && [ ! -e "$dir/release-$1" ] && [ "$i" -lt 240 ]; do
@@ -97,9 +107,11 @@ done
 if [ -d "$dir" ]; then : >"$dir/ended-$1"; fi
 `
 
-// namePrefix starts the name the session is dispatched as. With eight digits
-// after it the name is 28 characters, and niwa cuts one at 40.
-const namePrefix = "bunki-release-check-"
+// namePrefix starts the name the session is dispatched as. The session waits at
+// prompts that this run answers, so its name tells whoever finds it in a list to
+// leave them alone. With eight digits after it the name is 39 characters, and
+// niwa cuts one at 40. scripts/check-window-record.sh knows the prefix too.
+const namePrefix = "throwaway_dont_approve_handrun_"
 
 // newHand makes a run, whose limits count from now, bunki-core's start
 // included.
@@ -123,9 +135,12 @@ func newHand(t *tool) (*hand, error) {
 // empty line between the two.
 const niwaLine = "This turn resumes your session to deliver a new message:"
 
-// firstPrompt tells the session how to act on cue for the whole run.
+// firstPrompt tells the session how to act on cue for the whole run. It opens
+// with what a person who finds the session has to know.
 func (h *hand) firstPrompt() string {
-	return `This session is an automated check of a desktop app. Follow these rules in every turn, and use no tool except where they say so.
+	return `This is a throwaway session, started by an automated check of a desktop app, which tries to remove it at the end. The check itself answers every permission request and question here, so nobody else should approve or answer one.
+
+Follow these rules in every turn, and use no tool except where they say so.
 
 A line that starts with "` + niwaLine + `" can stand ahead of a message, with an empty line after it. It isn't part of the message and changes nothing about how you answer: act on the message below it, and never repeat the line.
 
@@ -135,7 +150,21 @@ When it ends, reply DONE. If it's refused, don't try again and don't do anything
 
 To any other message, reply with the word GOT, one space and that message, and nothing else.
 
-Now, and only this once, use your tool for asking the person a question to ask one question with two options, and wait for the answer. If the tool is refused, don't try again and don't do anything else: reply REFUSED.`
+Now, and in this first turn only, do these four things in order, with no reply in between.
+
+First, use the Bash tool to run exactly this command in the foreground, and nothing else:
+` + h.command(beforeCard) + `
+
+Second, when it has ended, use your tool for asking the person a question to ask one question with two options, labelled exactly ` + otherOption + ` and ` + pickedOption + `, in that order, and wait for the answer.
+
+Third, run one more command in the same way, the one that goes with the option the person picked. For ` + otherOption + ` it's:
+` + h.command(notPicked) + `
+For ` + pickedOption + ` it's:
+` + h.command(picked) + `
+
+Fourth, when that has ended, use the same tool to ask one more question, with two options labelled as you like, and wait for the answer.
+
+If a tool is refused, or a question ends with no answer, don't try again and don't do anything else: reply REFUSED.`
 }
 
 // command is the n-th command the session is asked for.
@@ -561,11 +590,15 @@ func (h *hand) turn(ctx context.Context, text string, before int, late fault, lo
 	})
 }
 
-// question looks for the question the first prompt asks for, which bunki
-// leaves to the session's terminal when no page that draws questions is open:
-// this run never says it's one. It's asked for in the first prompt and nowhere
-// else, since a hook on the machine can refuse the question tool in a turn that
-// a delivered message starts. So nothing is sent here, and it's tried once. A
+// question looks for the second question the first prompt asks for, which bunki
+// leaves to the session's terminal when no page that draws questions is open.
+// choose reads as such a page does, so this first waits until bunki no longer
+// counts the conversation as open, and only then lets go of the command ahead
+// of the question. When choose failed with the first question still open, that
+// one goes to the terminal by then and is the one found here, which shows the
+// same thing. The question is asked for in the first prompt and nowhere else,
+// since a hook on the machine can refuse the question tool in a turn that a
+// delivered message starts. So nothing is sent here, and it's tried once. A
 // question that opens later is declined by the next step that calls ready. How
 // often the message that declines one arrived is part of this step's result:
 // countNext adds it once the steps are over.
@@ -575,11 +608,23 @@ func (h *hand) question(ctx context.Context) fault {
 		// The last look can be the first to find the turn ended, so this doesn't
 		// say that it hadn't.
 		late fault = "within the time, bunki showed neither a question with its notice and attach command nor a confirmed end of the first turn"
+		held fault = "bunki held the question for its card, though this run no longer had the conversation open"
 	)
+	if !h.viewed.IsZero() {
+		if left := h.viewed.Add(h.lim.lapse).Sub(h.clock.Now()); left > 0 && h.clock.Sleep(ctx, left) != nil {
+			return late
+		}
+	}
+	for _, n := range h.asked {
+		h.release(n)
+	}
 	return h.turn(ctx, "", 0, late, func(over func([]pagedata.Item) bool) (bool, fault) {
 		doc, talkErr := h.conversation(ctx)
 		if talkErr == nil && doc.Card != nil {
 			h.answer(ctx, doc.Card.ID, "deny")
+			if h.known(doc.Card) { // one that choose gave up waiting for
+				return false, ""
+			}
 			return false, strange
 		}
 		// bunki has no conversation for a session it doesn't list, so the list
@@ -589,6 +634,12 @@ func (h *hand) question(ctx context.Context) fault {
 			h.unread = notListed
 		}
 		if talkErr != nil || err != nil || e == nil {
+			return false, ""
+		}
+		// bunki gives the notice for a question on its card too. One that choose
+		// left there goes to the terminal in a moment.
+		if doc.Question != nil {
+			h.unread = held
 			return false, ""
 		}
 		if e.Mark == pagedata.MarkWaiting && e.Wait != nil && e.Wait.Kind == pagedata.WaitQuestion &&

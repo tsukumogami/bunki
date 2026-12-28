@@ -140,23 +140,28 @@ export async function getChanges(fetchFn: Fetch): Promise<Result<Changes>> {
 // window from that cursor to the record's end (a poll of the window the page
 // holds); with before, the window that ends at that cursor (Earlier
 // messages); with neither, the latest window. The cursors are the start of a
-// window bunki-core answered. A read with from is the open conversation's, and
-// its address says the page draws questions (questions=1): bunki-core holds a
-// session's question only for a page that does.
+// window bunki-core answered. open says that the read is the open
+// conversation's own, with or without from, and its address then says that the
+// page draws questions (questions=1): bunki-core holds a session's question
+// only for a page that does. The home view and Earlier messages leave it out.
 export interface ConversationWindow {
   from?: string;
   before?: string;
+  open?: true;
 }
 
 export function conversationPath(id: string, window: ConversationWindow = {}): string {
-  const path = `/api/tasks/${encodeURIComponent(id)}/conversation`;
+  const query: string[] = [];
   if (window.from !== undefined) {
-    return `${path}?from=${encodeURIComponent(window.from)}&questions=1`;
+    query.push(`from=${encodeURIComponent(window.from)}`);
+  } else if (window.before !== undefined) {
+    query.push(`before=${encodeURIComponent(window.before)}`);
   }
-  if (window.before !== undefined) {
-    return `${path}?before=${encodeURIComponent(window.before)}`;
+  if (window.open) {
+    query.push("questions=1");
   }
-  return path;
+  const path = `/api/tasks/${encodeURIComponent(id)}/conversation`;
+  return query.length === 0 ? path : `${path}?${query.join("&")}`;
 }
 
 export function getConversation(fetchFn: Fetch, id: string, window: ConversationWindow = {}): Promise<Result<Conversation>> {
@@ -429,11 +434,13 @@ export type SendMode = "now" | "interrupt" | "decline" | "hold";
 // take the page's credential, and "not-sent" means the core turned the
 // request down before giving niwa the message.
 // A delivered result's requestDeclined is set when the message ended the
-// permission request bunki held for the task, as declined.
+// permission request bunki held for the task, as declined. A refused one's
+// mayHaveArrived is set when the message may have arrived all the same, which
+// an unreadable answer always leaves open.
 export type SendResult =
   | { result: "delivered"; declined: Declined[]; requestDeclined?: boolean }
   | { result: "held" }
-  | { result: "refused"; reason: string; sentence: string; detail: string }
+  | { result: "refused"; reason: string; sentence: string; detail: string; mayHaveArrived?: boolean }
   | { result: "unreadable"; sentence: string }
   | { result: "credential" }
   | { result: "not-sent" };
@@ -478,7 +485,13 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode
       case "held":
         return { result: "held" };
       case "refused":
-        return { result: "refused", reason: str(d.reason), sentence: str(d.sentence), detail: str(d.detail) };
+        return {
+          result: "refused",
+          reason: str(d.reason),
+          sentence: str(d.sentence),
+          detail: str(d.detail),
+          ...(d.may_have_arrived === true ? { mayHaveArrived: true } : {}),
+        };
     }
     return { result: "unreadable", sentence: UNREADABLE };
   } catch {

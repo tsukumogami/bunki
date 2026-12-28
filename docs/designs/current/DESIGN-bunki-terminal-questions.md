@@ -113,12 +113,14 @@ card, and the record then has no answer it can take.
 #### Chosen: only while a window that draws questions has the conversation open
 
 The page asks for its open conversation again every few seconds, from the window
-it holds (`?from=`). A page that draws a question's card adds `questions=1` to
-that read. `Table.Viewed` notes each read with both, and a conversation counts as
-open for 15 seconds after the last (`ViewedFor`). `drawsQuestions` in
-`core/internal/api/api.go` is the one place that reads the word, and any value but
-`1` counts as none. The home view reads conversations too, without `from`, and
-doesn't draw a question, so its reads don't count. When and how often the page
+it holds (`?from=`) once it has one. A page that draws a question's card adds
+`questions=1` to each of those reads, the first one included. `Table.Viewed` notes
+each read with it, and a conversation counts as open for 15 seconds after the last
+(`ViewedFor`). `drawsQuestions` in `core/internal/api/api.go` is the one place that
+reads the word, and any value but `1` counts as none. The home view reads
+conversations too, and Earlier messages reads one's older part (`?before=`).
+Neither draws a question or says `questions=1`, and a read with `before` never
+counts. When and how often the page
 reads doesn't change.
 
 So a page without the card holds nothing: its questions go straight to the
@@ -283,8 +285,8 @@ drawn as text.
   check against the real program.
 - A window left open on a conversation holds its question for up to 2 minutes,
   and a person who takes longer to answer has to go to the terminal.
-- The first read after a conversation is opened has no `from`, so a question
-  raised before the next, normally 5 seconds later, stays in the terminal.
+- A question raised before bunki-core has taken in the first read after a
+  conversation is opened stays in the terminal.
 - Where niwa's listing takes several seconds, the page's reads can come 15
   seconds or more apart, and a question somebody is reading then goes back to
   the terminal.

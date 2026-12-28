@@ -158,7 +158,7 @@ class FakeCore {
       const root = decodeURIComponent(input.slice("/api/lineage?root=".length));
       return reply(200, { schema: "bunki.lineage/v1", workspace_root: root, status: "ok", links: this.links.get(root) ?? [] });
     }
-    const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
+    const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?questions=1)?$/.exec(input);
     if (m !== null && m[1] !== undefined) {
       if (this.inFlight >= this.slots) {
         this.refused++;
@@ -475,7 +475,8 @@ test("on opening, the main area shows the home view: the counts, who waits, and 
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "turn");
     assert.deepEqual(current(root), ["band:turn", "row:turn"]);
-    assert.equal(core.count("GET /api/tasks/turn/conversation"), readOnHome + 1);
+    assert.equal(core.count("GET /api/tasks/turn/conversation?questions=1"), 1);
+    assert.equal(core.count("GET /api/tasks/turn/conversation"), readOnHome);
   });
 });
 
@@ -730,7 +731,7 @@ test("a session renamed after dispatch shows its current name in the tree row, b
     assert.equal(view(root), "conversation");
     assert.equal(title(root), renamed);
     assert.deepEqual(current(root), [`band:${renamed}`, `row:${renamed}`]);
-    assert.equal(core.count("GET /api/tasks/aaaaaaaa/conversation") >= 1, true, "the conversation is read by id");
+    assert.equal(core.count("GET /api/tasks/aaaaaaaa/conversation?questions=1") >= 1, true, "the conversation is read by id");
   });
 });
 
@@ -798,7 +799,7 @@ test("a second click on the selected session, on its band entry or its row, goes
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "busy");
     assert.deepEqual(current(root), ["row:busy"]);
-    assert.equal(core.count("GET /api/tasks/busy/conversation"), 1);
+    assert.equal(core.count("GET /api/tasks/busy/conversation?questions=1"), 1);
   });
 });
 
@@ -997,7 +998,7 @@ test("a start's Started notice shows in the session it opens until the session's
     assert.equal(title(root), "fresh");
     assert.ok(shownStarted(root), `expected "${STARTED_NOTICE}" over the opened session; saw: ${main(root).textContent}`);
 
-    assert.ok(core.count("GET /api/tasks/started-1/conversation") >= 1, "the first read, holding the prompt, is in");
+    assert.ok(core.count("GET /api/tasks/started-1/conversation?questions=1") >= 1, "the first read, holding the prompt, is in");
 
     // A read with nothing new keeps the notice.
     await tick(t, POLL_MS);
@@ -1060,7 +1061,7 @@ test("starting a session closes the form and shows the new session's conversatio
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "fresh");
     assert.deepEqual(current(root), ["row:fresh"]);
-    assert.ok(core.count("GET /api/tasks/started-1/conversation") >= 1);
+    assert.ok(core.count("GET /api/tasks/started-1/conversation?questions=1") >= 1);
     assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
 
     // Opened again, the form is ready for the next session: the request and

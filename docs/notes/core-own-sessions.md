@@ -57,6 +57,18 @@ process, since one that has gone can't be told why; a stop and an end share one
 reason. A quit waits at most 100 milliseconds (`quitRefuses`) for that before it
 ends the process, and for the lines before it returns. `Refuse` waits for the
 lines, which take the session's lock, so it's never called with that lock held.
+Text sent with `Manager.Message` waits in the process for the turn to end, and an
+open request holds its turn. So
+"Decline and send" is an act of its own, `Manager.DeclineAndSend`:
+`Hosted.Decline` ends every open request as declined, `Interrupt` stops the turn,
+and the text goes once the turn has ended (`turnWait`, 5 seconds at most). A
+request the turn raised before that is declined too, one still on its way to the
+holder included: the turn's end carries how many were raised (`Event.Raised`), and
+`Decline`'s `done` waits for them before it stops the declining and the text goes.
+So the text's own turn keeps its requests, and a lock keeps any other message back
+meanwhile. With nothing open it stops nothing. When the text
+can't go after the declines, the error is `ErrDeclinedNotSent`. Nothing calls it
+yet (bunki#233).
 At open the manager joins the
 logs with niwa's holds and ends every process an earlier bunki left (both, when
 niwa and the log name different ones), which nothing can talk to any more: a
@@ -194,7 +206,10 @@ the API serves it once `Server.SetHosted` is called, which bunki-core doesn't do
 yet, so nothing on the page comes from it. For a session it owns (`Hosted.Owns`,
 by the id niwa dispatched it with), the conversation document's `card`,
 `question` and lines and the answer route go to it and never to `permreq.Table`,
-with no hand-off notice, since the session has no terminal. Its lines say nothing
+with no hand-off notice, since the session has no terminal. A message to one is
+refused with `own-session` in every mode, before niwa's listing and the marks are
+read, and one held for it is handed back with that reason (`Server.RunsItself`),
+so neither reaches niwa; the request it has open stays open. Its lines say nothing
 of their calls, so they go among the messages by time alone. Every presence word
 that names a session, a window and its number goes to `Hosted.Viewed` before
 bunki checks its workspace and session with niwa, so also when no listing is in yet and the word is refused:
@@ -242,9 +257,11 @@ held request reads again every second, and whatever shows, answers or refuses on
 reads first, so one that passed while the machine slept can't be answered. Whatever ends a request first claims it under the
 holder's lock; its line is shown, and the click answered, only once `child`
 says whether the reply was still wanted. The line is written to the session's log
-after that, so a log that's stuck holds up no click. `Refuse` refuses every open
-request and returns when each reply is queued and each line written; the caller
-then ends or interrupts the process.
+after that, so a log that's stuck holds up no click, nor `Hosted.Decline`.
+`Manager.DeclineAndSend` can still wait for it, as an interrupt and a stop do, since
+the write holds the session's lock (bunki#484). `Refuse` refuses every open request
+and returns when each reply is queued and each line written; the caller then ends
+or interrupts the process.
 
 For these sessions `applied: true` means that the reply was queued to the
 session's process, not that the process has read it. A click waits to hear that for

@@ -482,7 +482,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const loadConversation = useCallback(
     async (id: string, generation: number) => {
       const from = held.current.generation === generation ? held.current.start : undefined;
-      const r = await getConversation(fetchFn, id, from === undefined ? {} : { from });
+      const r = await getConversation(fetchFn, id, from === undefined ? { open: true } : { from, open: true });
       if (selection.current.generation !== generation) {
         return;
       }

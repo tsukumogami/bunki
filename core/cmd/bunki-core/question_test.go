@@ -2,11 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
 
@@ -121,4 +123,64 @@ func TestEndToEndQuestion(t *testing.T) {
 		len(d.UpdatedInput.Answers) != 1 || d.UpdatedInput.Answers["Which one?"] != "A <b>" || strings.Count(out, "\n") != 1 {
 		t.Fatalf("the hook printed %q", out)
 	}
+}
+
+// TestEndToEndQuestionWithoutARecord asks a question of a session that has just
+// started, so that it has no record and no read of its conversation has a window
+// to name. A read that doesn't say the page draws questions has none held for
+// it, and the first read that does is enough for the question to show.
+func TestEndToEndQuestionWithoutARecord(t *testing.T) {
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(transcript.RecordPath(l.ClaudeHome, l.Instance, fixture.SessionID)); err != nil {
+		t.Fatal(err)
+	}
+	data := handOffDir(t)
+	core := startTestCore(t, l, data, "")
+	cred := core.s.exchange(t)
+	c := fixture.Client{Base: core.s.base, Origin: core.s.origin, Credential: cred}
+	id := core.s.taskID(t, cred)
+	hook := func() *fixture.Hook {
+		t.Helper()
+		h, err := fixture.RunHook(data, l.Root, []byte(`{"session_id":"`+fixture.SessionID+`","hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which one?","options":[{"label":"A"},{"label":"B"}]}]}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	read := func(query string) (doc pagedata.Conversation) {
+		t.Helper()
+		if err := c.Do("GET", "api/tasks/"+id+"/conversation"+query, "", &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc.Status != pagedata.StatusNothingRecorded || doc.Start != "" {
+			t.Fatalf("the session has a record: status %q, start %q", doc.Status, doc.Start)
+		}
+		return doc
+	}
+
+	read("")
+	waitHook(t, hook(), 5*time.Second, "read by a page that draws no questions")
+	if q := read("").Question; q != nil {
+		t.Fatalf("shows %+v to a page that draws no questions", q)
+	}
+
+	read("?questions=1")
+	h := hook()
+	// These reads don't say that the page draws questions, so that only the one
+	// before the question counts.
+	var q *pagedata.Question
+	for deadline := time.Now().Add(fixture.CardLimit); q == nil; q = read("").Question {
+		if time.Now().After(deadline) {
+			t.Fatal("a question raised after the page's first read goes back to the session at once")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if status, body, err := c.Answer(id, q.ID, "deny"); err != nil || status != 200 {
+		t.Fatalf("closing it = %d %s (%v)", status, body, err)
+	}
+	waitHook(t, h, 5*time.Second, "closed")
 }

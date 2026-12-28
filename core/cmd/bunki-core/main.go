@@ -291,10 +291,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// every one unanswered before the data directory is closed.
 	if hookLn != nil {
 		// A request is matched in the last listing that worked when that has
-		// the session, and in one fresh one when it doesn't, so a request
-		// is held, and its task marked Waiting, without waiting for a whole
-		// niwa listing first (bunki#121).
-		requests := permreq.New(server.TaskForSession, standingTime)
+		// the session, so a request is held, and its task marked Waiting,
+		// without waiting for a whole niwa listing first (bunki#121). When
+		// it doesn't, niwa may be starting the session just now, and the
+		// request waits for a listing that has it (bunki#496).
+		requests := permreq.New(server.AwaitSession, standingTime)
 		// A card whose text names the data directory, in any spelling,
 		// warns that it touches bunki's own files.
 		requests.SetDataDir(dataDirSpellings(env.DataDir)...)
@@ -504,6 +505,9 @@ func holdRequests(server *api.Server, marker *marks.Marker, requests *permreq.Ta
 	// permission wait close the card. Observe says which ones count. One
 	// that couldn't be read tells the table nothing.
 	marker.SetObserve(marks.WhenRead(requests.Observe))
+	// A request that waited for niwa to list its session may have been
+	// answered in the terminal meanwhile, which its hook doesn't tell.
+	requests.SetMovedOn(marker.MovedOn)
 }
 
 // newServer wires the real sources: niwa's listing, falling back to niwa's
@@ -553,6 +557,8 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		// The session may start waiting on a person while its mark is
 		// worked out, so this is asked again right before a send.
 		Waiting: marker.IsWaiting,
+		// A session bunki runs itself is none of niwa's.
+		RunsItself: srv.RunsItself,
 		// A delivery refused because the task can't take messages any more
 		// takes the message box away, as a refused send does.
 		Refused: srv.NoteRefusal,

@@ -102,11 +102,18 @@ func TestRun(t *testing.T) {
 		if err := os.Mkdir(b.instancePath(), 0o700); err != nil {
 			t.Fatal(err)
 		}
+		// The question stays on the card for a moment only, but is read as often
+		// as the real run needs it to be: bunki forgets the conversation in time.
+		b.lim.stand, b.lim.lapse = 2*time.Second, defaults.lapse
 		s := b.play(&standIn{})
 		finished(t, b, b.run(context.Background()), 0)
 		failed(t, b, nil)
 		removal(t, b, "removed")
-		// The first and third are allowed and the second denied. The fourth is
+		if !slices.Equal(s.left, []string{""}) {
+			t.Errorf("the hook of the second question printed %q, want it to end once and with nothing", s.left)
+		}
+		// The two commands of the first turn are allowed. Of those asked for by
+		// message, the first and third are, and the second is denied. The fourth is
 		// declined by a message, which ends its hook with no answer or none.
 		var words []string
 		for _, answer := range s.answers {
@@ -116,7 +123,7 @@ func TestRun(t *testing.T) {
 				}
 			}
 		}
-		if !slices.Equal(words, []string{"allow", "deny", "allow"}) {
+		if !slices.Equal(words, []string{"allow", "allow", "allow", "deny", "allow"}) {
 			t.Errorf("the requests were answered %q", s.answers)
 		}
 		acceptedByTheCheck(t, b)
@@ -178,12 +185,30 @@ func TestRun(t *testing.T) {
 		b.play(&standIn{first: func(s *standIn) { s.reply("REFUSED") }})
 		finished(t, b, b.run(context.Background()), 1)
 		failed(t, b, map[string]string{
+			"answer-a-question":      string(notBegun),
 			"answer-in-the-terminal": "the session ended its first turn without a question open, so bunki had none to show"})
 		if sent := messages(b); sent[0] != "RUN 1" || slices.Contains(sent, "NEXT") || slices.Contains(sent, "QUESTION") {
 			t.Errorf("the messages were %q, want RUN 1 first, with nothing to decline and the question not asked for again", sent)
 		}
 		if strings.Contains(b.record(), "sent once more") {
 			t.Errorf("the record says something was sent again:\n%s", b.record())
+		}
+	})
+
+	// The question on the card fails, and the one left to the terminal still
+	// gives a result of its own.
+	t.Run("a session that goes on with the other option", func(t *testing.T) {
+		b := withCore(t)
+		b.play(&standIn{choice: func(option string) int {
+			if option != pickedOption {
+				t.Errorf("the session was given %q, want %q", option, pickedOption)
+			}
+			return notPicked
+		}})
+		finished(t, b, b.run(context.Background()), 1)
+		failed(t, b, map[string]string{"answer-a-question": string(wentElse)})
+		if sent := messages(b); sent[0] != "NEXT" || slices.Contains(sent[1:], "NEXT") {
+			t.Errorf("the messages were %q, want NEXT first and only once", sent)
 		}
 	})
 
@@ -473,7 +498,7 @@ func TestRun(t *testing.T) {
 			if text != "RUN 1" {
 				return false
 			}
-			s.run(s.script + " 1")
+			s.run(s.script+" 1", s.ended)
 			return true
 		}})
 		finished(t, b, b.run(context.Background()), 1)
@@ -481,7 +506,7 @@ func TestRun(t *testing.T) {
 		for _, id := range covered() {
 			want[id] = "not tried: a command ran with no request"
 		}
-		for _, id := range []string{"start-a-session", "see-workspace-sessions", "answer-in-the-terminal", "choose-how-it-runs"} {
+		for _, id := range []string{"start-a-session", "see-workspace-sessions", "answer-a-question", "answer-in-the-terminal", "choose-how-it-runs"} {
 			delete(want, id)
 		}
 		want["tell-session-state"], want["answer-a-permission-request"] = "a command ran with no request", "a command ran with no request"
@@ -531,7 +556,7 @@ func TestRun(t *testing.T) {
 		go func() { code <- b.run(context.Background()) }()
 		waitFor(t, "the session to be listed", func() bool {
 			data, _ := os.ReadFile(filepath.Join(b.l.NiwaDir, "stdout.txt"))
-			return strings.Contains(string(data), "bunki_release_check_")
+			return strings.Contains(string(data), namePrefix)
 		})
 		clock.Advance(10*time.Minute - rollback - time.Second)
 		select {

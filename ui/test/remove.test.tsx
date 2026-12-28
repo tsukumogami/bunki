@@ -69,7 +69,7 @@ class Core {
       this.removals.push({ path: input, init });
       return this.remove();
     }
-    const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
+    const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?questions=1)?$/.exec(input);
     const id = m === null || m[1] === undefined ? undefined : decodeURIComponent(m[1]);
     if (id !== undefined && ((id === this.t.id && this.listed) || this.others.some((o) => o.id === id))) {
       return json({ schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: [] });
