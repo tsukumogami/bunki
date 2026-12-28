@@ -6,7 +6,9 @@ Read this before changing `core/internal/sessions`, `core/internal/hostlib`, `co
 
 `core/internal/sessions` is the session manager: it starts, stops, resumes and
 ends sessions whose process bunki holds itself, and reads them back after a
-restart. bunki-core doesn't open it yet, so nothing on the page comes from it.
+restart. The bunki-core that ships doesn't open it, so nothing on the page comes
+from it: `run` in `core/cmd/bunki-core/main.go` gives `runWith` no
+`hostlib.Library`, and only a test gives one ("How bunki-core opens it", below).
 It starts no program: niwa's side is `hostlib.Library`
 (`core/internal/hostlib`), an interface with only a fake so far
 (`core/internal/hostlib/hostlibtest`), and a session's process is the
@@ -416,3 +418,26 @@ A line (`Line`) holds none of the call's text, and no answer. Both holders build
 card's text with `cardFor`. Only
 `Hosted.ApplyAnswer` and `Hosted.AnswerQuestion` may set `ByPerson` (rule
 `by-person`).
+
+## How bunki-core opens it
+
+`core/cmd/bunki-core/ownsessions.go` has the one place that opens the manager and
+gives it to the server. The library comes in as a parameter of `runWith`. Keep it
+that way: a flag, a setting, an environment variable or a build tag would be a way
+to turn these sessions on in a shipped bunki. `TestRunOpensNoSessionManager` looks
+for the manager's files after a run without a library, and after one with it.
+
+The manager opens before anything can ask the server about a session. When it can't,
+bunki-core stops: it couldn't tell its own sessions from niwa's any more, and a
+message to one would have niwa start that session a second time.
+
+At a stop, `Quit` runs beside the server's drain and the last sends, not after them,
+since `child.Grace` takes most of `api.ShutdownLimit`. So a message can find its
+session already stopped by the quit. The server's context has ended by then, and
+`stoppedByQuit` in `core/internal/api/ownsend.go` takes that for "wait for the next
+start", not for a session that can't take messages. The data directory closes only
+once `Quit` has returned, because the texts a process never got are written during it.
+
+The marker asks `Server.WaitsOnPerson`, which looks in the request table for niwa's
+sessions and in `permreq.Hosted` for these, where an open question counts too. It
+needs no hook socket.
