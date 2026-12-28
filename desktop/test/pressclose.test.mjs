@@ -64,6 +64,19 @@ test("a window that ignores the Alt+F4 after a lost one fails", async () => {
   assert.equal(win.presses, 2);
 });
 
+test("a window whose page can't say what it heard fails after that Alt+F4", async () => {
+  for (const [heard, why] of [
+    [() => new Promise(() => {}), /number 1, and its page didn't say whether it heard that key: no answer within 20 ms/],
+    [async () => { throw new Error("the page is closed"); }, /didn't say whether it heard that key: the page is closed/],
+    [async () => undefined, /its page never heard that key/],
+  ]) {
+    const win = { ...standIn({ after: Infinity }), heard, ms: 20 };
+    let presses = 0;
+    await assert.rejects(pressUntilClosed({ ...win, press: () => { presses += 1; } }), why);
+    assert.equal(presses, 1);
+  }
+});
+
 test("a window that loses every Alt+F4 fails after a fixed number of them", async () => {
   const win = standIn({ lost: Infinity });
   await assert.rejects(pressUntilClosed(win), /Alt\+F4 didn't close the window, pressed 3 times/);
