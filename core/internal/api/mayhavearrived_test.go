@@ -8,7 +8,7 @@ import (
 )
 
 // After a refusal that leaves it open whether niwa handed the message over,
-// the sessions are listed again before the page's next recent read, as after a
+// the page's next look at the session lists the sessions again, as after a
 // delivery. After one that says it didn't, the listing bunki has will do.
 func TestARefusalThatMayHaveArrivedMakesTheListStale(t *testing.T) {
 	for reason, want := range map[string]int{
@@ -29,8 +29,8 @@ func TestARefusalThatMayHaveArrivedMakesTheListStale(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || rec.Code != 200 || res["reason"] != reason {
 			t.Fatalf("%s: the send answered %d %s", reason, rec.Code, rec.Body.String())
 		}
-		if rec := get(t, srv.Handler(), "GET", "/api/tasks?recent=1", nil); rec.Code != 200 {
-			t.Fatalf("%s: the list answered %d", reason, rec.Code)
+		if rec := get(t, srv.Handler(), "GET", "/api/tasks/d1/conversation", nil); rec.Code != 200 {
+			t.Fatalf("%s: the conversation answered %d", reason, rec.Code)
 		}
 		if calls, _, _ := src.stats(); calls != want {
 			t.Errorf("%s: niwa listed the sessions %d times, want %d", reason, calls, want)

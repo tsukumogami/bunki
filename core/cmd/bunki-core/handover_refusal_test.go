@@ -103,14 +103,19 @@ func TestHandOverRefusalOfAHeldMessage(t *testing.T) {
 		answerRetask(t, l, copyRefusal(t, c.word, c.detail), 1)
 		layouts[i] = l
 	}
+	// Every message is held before the first is waited for, so the loops'
+	// waits run side by side.
+	servers, creds := make([]started, len(layouts)), make([]string, len(layouts))
 	for i, c := range handOverRefusals {
 		s, stop := startIn(t, layouts[i], layouts[i].NiwaDir, filepath.Join(t.TempDir(), "data"))
 		defer stop()
-		cred := s.exchange(t)
-		id := s.taskID(t, cred)
-		if got := s.message(t, cred, id, "heron", "hold"); got["result"] != "held" {
+		servers[i], creds[i] = s, s.exchange(t)
+		if got := s.message(t, creds[i], s.taskID(t, creds[i]), "heron", "hold"); got["result"] != "held" {
 			t.Fatalf("%s: hold answered %v", c.name, got)
 		}
+	}
+	for i, c := range handOverRefusals {
+		s, cred := servers[i], creds[i]
 		// The fixture's session is idle, so its turn has ended.
 		h := s.waitHeld(t, cred, pagedata.HeldReturned, 10*time.Second)
 		if h == nil || h.Text != "heron" || h.Reason != c.word || h.Sentence != c.sentence || h.Detail != c.detail {
