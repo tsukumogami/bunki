@@ -30,7 +30,6 @@ func (s *Server) SetWaits(koto waits.Reader) {
 // told of each content as it's read, and starts no read of one. home is the home
 // folder koto gets, and search the folders it's looked for in. Call it after
 // SetWaits, SetModes, SetNeeds and SetSteps: it takes the readers as they are then.
-// No window's word of what it shows reaches the loop yet, so it reads nothing.
 func (s *Server) WatchKoto(home string, search []string) {
 	k := watch.Koto{
 		Home: home, Search: search,

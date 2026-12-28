@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"math"
@@ -11,11 +12,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/appenv"
@@ -778,9 +781,26 @@ func checkSchema(t *testing.T, body []byte) {
 
 // validateSchema checks v against the parts of JSON Schema the committed
 // schemas use: type (integer meaning a number with no fractional part),
-// const, enum, format date-time, properties, required, additionalProperties
-// false, items, minItems and maxItems.
+// const, enum, pattern, minLength, minimum, format date-time, properties,
+// patternProperties, required, additionalProperties false, items, minItems,
+// maxItems and oneOf.
 func validateSchema(s map[string]any, v any, at string) error {
+	if kinds, ok := s["oneOf"].([]any); ok {
+		var errs []error
+		for _, kind := range kinds {
+			if err := validateSchema(kind.(map[string]any), v, at); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if n := len(kinds) - len(errs); n != 1 {
+			return fmt.Errorf("%s: matches %d of %d kinds, want one: %w", at, n, len(kinds), errors.Join(errs...))
+		}
+	}
+	if pattern, ok := s["pattern"].(string); ok {
+		if str, ok := v.(string); ok && !regexp.MustCompile(pattern).MatchString(str) {
+			return fmt.Errorf("%s: %q doesn't match %s", at, str, pattern)
+		}
+	}
 	if c, ok := s["const"]; ok && !reflect.DeepEqual(c, v) {
 		return fmt.Errorf("%s: %v isn't %v", at, v, c)
 	}
@@ -813,6 +833,16 @@ func validateSchema(s map[string]any, v any, at string) error {
 			return fmt.Errorf("%s: a %s, want %v", at, jsonType(v), typ)
 		}
 	}
+	if n, ok := s["minLength"].(float64); ok {
+		if str, ok := v.(string); ok && float64(utf8.RuneCountInString(str)) < n {
+			return fmt.Errorf("%s: %q is shorter than %v", at, str, n)
+		}
+	}
+	if n, ok := s["minimum"].(float64); ok {
+		if num, ok := v.(float64); ok && num < n {
+			return fmt.Errorf("%s: %v is less than %v", at, num, n)
+		}
+	}
 	if s["format"] == "date-time" {
 		if str, ok := v.(string); ok {
 			if _, err := time.Parse(time.RFC3339, str); err != nil {
@@ -823,6 +853,7 @@ func validateSchema(s map[string]any, v any, at string) error {
 	switch v := v.(type) {
 	case map[string]any:
 		props, _ := s["properties"].(map[string]any)
+		patterns, _ := s["patternProperties"].(map[string]any)
 		if req, ok := s["required"].([]any); ok {
 			for _, name := range req {
 				if _, ok := v[name.(string)]; !ok {
@@ -832,6 +863,11 @@ func validateSchema(s map[string]any, v any, at string) error {
 		}
 		for name, val := range v {
 			sub, ok := props[name].(map[string]any)
+			for pattern, under := range patterns {
+				if !ok && regexp.MustCompile(pattern).MatchString(name) {
+					sub, ok = under.(map[string]any)
+				}
+			}
 			if !ok {
 				if s["additionalProperties"] == false {
 					return fmt.Errorf("%s: %s isn't allowed", at, name)

@@ -35,7 +35,12 @@ type stepped struct {
 
 func newStepped(t *testing.T, sessions ...string) *stepped {
 	t.Helper()
-	c := &stepped{stopping: newStopping(t, sessions...), at: map[string]string{}, missing: map[string]bool{}, began: map[string][]time.Time{}}
+	return readsSteps(newStopping(t, sessions...), sessions...)
+}
+
+// readsSteps has the Loop of s, over these sessions, also read workflow steps.
+func readsSteps(s *stopping, sessions ...string) *stepped {
+	c := &stepped{stopping: s, at: map[string]string{}, missing: map[string]bool{}, began: map[string][]time.Time{}}
 	res := listed(sessions...)
 	for i := range res.Sessions {
 		res.Sessions[i].InstancePath = filepath.Join("/folders", res.Sessions[i].SessionName)
