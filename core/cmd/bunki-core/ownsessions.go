@@ -58,6 +58,7 @@ func (o ownSessions) open(ctx context.Context, server *api.Server, g *guard.Guar
 			Claude: claude,
 		},
 		Requests:   requests,
+		Folders:    niwa.Folders,
 		Unsent:     server.HandBackUnsent,
 		Env:        environ,
 		Credential: g.Credential(),

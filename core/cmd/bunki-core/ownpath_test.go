@@ -295,6 +295,35 @@ func TestOwnSessionFromStartToEnd(t *testing.T) {
 	}
 }
 
+// A session started through a symbolic link to its workspace, whose log is gone after a
+// restart, has the workspace the session list names, not the link.
+func TestOwnSessionWithoutItsLogKeepsItsWorkspace(t *testing.T) {
+	lib := newOwnLibrary(t)
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(l.Workspace, link); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(t.TempDir(), "data")
+	r, stop := startOwnSession(t, l, data, link, lib)
+	stop()
+	logs, err := filepath.Glob(filepath.Join(data, "*", string(r.own.ID)+"*"))
+	if err != nil || len(logs) != 1 {
+		t.Fatalf("the session's logs are %q, %v", logs, err)
+	}
+	if err := os.Remove(logs[0]); err != nil {
+		t.Fatal(err)
+	}
+	s, m, _ := startWithLibrary(t, l, data, lib)
+	r.started, r.m, r.cred = s, m, s.exchange(t)
+	if got, ok := m.ByDispatch(r.own.DispatchID); !ok || got.Workspace != r.entry().WorkspaceRoot {
+		t.Errorf("its workspace is %q, %v, and the session list's %q", got.Workspace, ok, r.entry().WorkspaceRoot)
+	}
+}
+
 // A message whose process ends with no word of it comes back into the box as one that
 // may have arrived, and nothing sends it again.
 func TestOwnSessionEndsWithAMessageUnread(t *testing.T) {

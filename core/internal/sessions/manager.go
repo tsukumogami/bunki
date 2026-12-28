@@ -19,6 +19,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/child"
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 )
 
 // program is the name niwa records for whoever holds these sessions and their
@@ -58,6 +59,9 @@ type Config struct {
 	// Requests holds the sessions' permission requests, each session's under
 	// the id niwa dispatched it with, which is its id in the task list too.
 	Requests *permreq.Hosted
+	// Folders settles the spelling of a workspace that's known only by the folder
+	// an instance is in, so that it's the one niwa's answers are given in.
+	Folders *spelling.Settler
 
 	// Unsent, when set, takes the texts a session's process ended without
 	// getting, or may have. bunki told the person they were sent, so they can't
@@ -298,6 +302,12 @@ func (m *manager) load(ctx context.Context) error {
 				s.history.left = left // tried again before a resume, or if the hold goes
 			}
 			m.settle(s, unended)
+			// A log that was lost or damaged may not say the workspace, and the
+			// session can still be resumed from niwa's hold. It's then the folder
+			// the instance is in, which is where niwa makes one.
+			if s.history.workspace == "" && filepath.IsAbs(h.Instance) {
+				s.history.workspace = m.Folders.One(filepath.Dir(h.Instance)).Folder
+			}
 		})
 	}
 	for _, s := range m.sessions {
@@ -344,16 +354,6 @@ func (m *manager) dropLog(id hostlib.SessionID) {
 	fmt.Fprintf(m.Log, "bunki-core: session %s: its log %s; it doesn't say that the session was made\n", id, did)
 }
 
-// root is the session's workspace. A log that was lost or damaged may not say it,
-// and the session can still be resumed from niwa's hold, so it's then the folder
-// the instance is in, which is where niwa makes one.
-func (h *history) root() string {
-	if h.workspace == "" && h.instance != "" {
-		return filepath.Dir(h.instance)
-	}
-	return h.workspace
-}
-
 // own has the session found by niwa's id for it, and tells the holder of requests
 // that it's one of the manager's, with its workspace and the lines its log holds.
 // The page's words about a session count only with its workspace. One whose
@@ -366,7 +366,7 @@ func (m *manager) own(s *session, lines []permreq.Line) {
 		m.mu.Lock()
 		m.ids[s.history.dispatchID] = s.id
 		m.mu.Unlock()
-		m.Requests.Restore(string(s.history.dispatchID), s.history.root(), lines)
+		m.Requests.Restore(string(s.history.dispatchID), s.history.workspace, lines)
 	}
 }
 
@@ -507,7 +507,7 @@ func (s *session) view() Session {
 	v := Session{
 		ID:         s.id,
 		DispatchID: s.history.dispatchID,
-		Workspace:  s.history.root(),
+		Workspace:  s.history.workspace,
 		State:      s.state(),
 		Working:    s.working,
 		Registered: s.history.registered,
@@ -973,7 +973,7 @@ func (m *manager) follow(s *session, p Process, handed chan struct{}) {
 			why = e.Why
 			// Before gone, which a log that can't be written holds up.
 			if (len(e.Unsent) > 0 || e.Unsure != "") && m.Unsent != nil {
-				u := Unsent{ID: s.id, DispatchID: s.history.dispatchID, Workspace: s.history.root(), Texts: e.Unsent, Unsure: e.Unsure}
+				u := Unsent{ID: s.id, DispatchID: s.history.dispatchID, Workspace: s.history.workspace, Texts: e.Unsent, Unsure: e.Unsure}
 				if err := m.Unsent(u); err != nil {
 					fmt.Fprintf(m.Log, "bunki-core: session %s: its process ended without getting every message, and they couldn't be saved: %v\n", s.id, err)
 				}

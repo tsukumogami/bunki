@@ -393,7 +393,8 @@ bunki checks its workspace and session with niwa, so also when no listing is in 
 closes it. The holder checks the word itself. It counts only for a session the
 holder has, named with that session's own workspace, character for character in one
 of the ways the holder was given. The session manager gives the one on the log's
-first line (`prepared`), or, when the log was lost, the folder the instance is in.
+first line (`prepared`), or, when the log was lost, the folder the instance is in,
+in the spelling `spelling.Settler` settles on, which is the one the session list has.
 The API gives the session list's (`Hosted.Spelled`) from each listing it reads,
 before the page can have it from there, since the page's words are written that way
 and one folder can be reached by two paths. The holder keeps the last four. They all belong to
