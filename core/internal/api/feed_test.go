@@ -715,10 +715,15 @@ func TestFeedSettlesTheWorkspace(t *testing.T) {
 	f.session("y", "/other", "two")
 	linked := `[{"workspace":` + strconv.Quote(link) + `}]`
 
-	s := f.feed(linked)
+	s := f.feed(`[{"workspace":` + strconv.Quote(link) + `,"silent":5}]`)
 	if line := s.commit("the first commit"); len(line.Put) != 0 {
 		t.Errorf("before niwa listed the workspace came %+v", line)
 	}
+	// The page said so 10 seconds ago.
+	kept := srv.feeds.get(s.id)
+	kept.mu.Lock()
+	kept.at = kept.at.Add(-10 * time.Second)
+	kept.mu.Unlock()
 	r := folders.Read()
 	r.Listed([]string{link})
 	r.End()
@@ -729,16 +734,28 @@ func TestFeedSettlesTheWorkspace(t *testing.T) {
 	if line := s.commit("the workspace's session"); !slices.Equal(keysOf(line.Put), []string{"session/x"}) {
 		t.Errorf("once niwa listed the workspace came %+v, want x", line)
 	}
-	// Nothing is new at the next one, so nothing is sent again.
-	f.until("the next beat to be waited for", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.due) > 0 })
-	f.beat()
-	if line := s.next("a beat"); line.Kind != store.LineBeat {
-		t.Errorf("with nothing new came %+v", line)
+	kept.mu.Lock()
+	if silent := kept.shown.Windows[0].Silent; silent < 15 {
+		t.Errorf("a window silent for 5 seconds 10 seconds ago is told on as silent for %d", silent)
 	}
+	kept.mu.Unlock()
+	// Two beats, so the first one's settling is over by the second.
+	quietBeats := func(when string) {
+		t.Helper()
+		for range 2 {
+			f.until("the next beat to be waited for", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.due) > 0 })
+			f.beat()
+			if line := s.next("a beat"); line.Kind != store.LineBeat {
+				t.Errorf("%s came %+v, want beats alone", when, line)
+			}
+		}
+	}
+	quietBeats("with nothing new")
 	s.interest(`[{"workspace":"/other"}]`)
 	if line := s.commit("the other workspace"); !slices.Equal(keysOf(line.Put), []string{"session/y"}) {
 		t.Errorf("the other workspace came as %+v", line)
 	}
+	quietBeats("after a changed interest")
 	s.interest(linked)
 	if line := s.commit("the first one again"); !slices.Equal(keysOf(line.Put), []string{"session/x"}) {
 		t.Errorf("an interest with the link brought %+v, want x", line)

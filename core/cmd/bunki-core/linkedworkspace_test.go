@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"os"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
 
@@ -40,7 +43,13 @@ func TestFeedOfAWorkspaceThroughALink(t *testing.T) {
 	id := s.taskID(t, cred)
 	r := s.feed(t, cred, window(link, ""))
 	r.until("the session, its needs and the lineage", func(feedLineOf) bool {
-		return r.put["session/"+id] != nil && r.put["needs/"+id] != nil && r.put["lineage/"+s.l.Workspace] != nil
+		var needs store.Needs
+		if b := r.put["needs/"+id]; b != nil {
+			if err := json.Unmarshal(b, &needs); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return r.put["session/"+id] != nil && needs.Status == pagedata.NeedsOK && r.put["lineage/"+s.l.Workspace] != nil
 	})
 	if root := r.session(id).WorkspaceRoot; root != s.l.Workspace {
 		t.Errorf("the feed's session is in %s, want %s", root, s.l.Workspace)
@@ -58,10 +67,13 @@ func TestFeedOfAWorkspaceThroughALink(t *testing.T) {
 		t.Fatal("no lineage run is recorded")
 	}
 	body := `{"workspace":` + strconv.Quote(link) + `}`
-	if status, answer := do(t, "POST", s.base+"api/refresh", body, map[string]string{guard.CredentialHeader: cred, "Origin": s.origin}); status != 204 {
-		t.Fatalf("a refresh got %d %s", status, answer)
-	}
-	waitFor(t, "the lineage read again", pressed, 10*time.Second, func() bool { return lineages() > before })
+	// Pressed until it shows, since a press during a run is answered by that run.
+	waitFor(t, "the lineage read again", pressed, 10*time.Second, func() bool {
+		if status, answer := do(t, "POST", s.base+"api/refresh", body, map[string]string{guard.CredentialHeader: cred, "Origin": s.origin}); status != 204 {
+			t.Fatalf("a refresh got %d %s", status, answer)
+		}
+		return lineages() > before
+	})
 }
 
 // The page finds a workspace's sessions by its folder, so the workspace and
