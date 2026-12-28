@@ -100,7 +100,8 @@ func TestWhatACallIsSaidToDo(t *testing.T) {
 		kind, about, file string
 	}{
 		"a described command":         {"Bash", `{"command":"planted","description":"Build it"}`, "command", "Build it", ""},
-		"a description of two lines":  {"Bash", `{"command":"planted","description":" Build\n it "}`, "command", "Build it", ""},
+		"a description of two lines":  {"Bash", `{"command":"planted","description":" Build\n it "}`, "command", " Build\n it ", ""},
+		"a blank description":         {"Bash", `{"command":"git status","description":" \n"}`, "command", "Ran git", ""},
 		"a command":                   {"Bash", `{"command":"git status"}`, "command", "Ran git", ""},
 		"a command that sets a value": {"Bash", `{"command":"TOKEN=planted npm test"}`, "command", "Ran a command", ""},
 		"a command by its path":       {"Bash", `{"command":"./run.sh"}`, "command", "Ran run.sh", ""},
@@ -116,6 +117,7 @@ func TestWhatACallIsSaidToDo(t *testing.T) {
 		"a read that climbs out":      {"Read", `{"file_path":"@/../planted/b.go"}`, "read", "Read b.go", "b.go"},
 		"a read of no file":           {"Read", `{"description":"planted"}`, "read", "Used Read", ""},
 		"a change":                    {"Edit", `{"file_path":"@/b.go","old_string":"planted"}`, "change", "Changed b.go", "b.go"},
+		"a change outside":            {"Edit", `{"file_path":"/planted/b.go"}`, "change", "Changed b.go", "b.go"},
 		"a write":                     {"Write", `{"file_path":"@/b.go","content":"planted"}`, "change", "Changed b.go", "b.go"},
 		"a notebook":                  {"NotebookEdit", `{"notebook_path":"@/b.ipynb"}`, "change", "Changed b.ipynb", "b.ipynb"},
 		"an agent":                    {"Agent", `{"description":"Look around","prompt":"planted"}`, "agent", "Look around", ""},
@@ -181,6 +183,12 @@ func TestStateOfACall(t *testing.T) {
 		}, true},
 		{"no word from the automatic mode", "denied", func(u string) []string {
 			return []string{resultAt(u, 5, true, `,"toolDenialKind":"automode-unavailable"`)}
+		}, true},
+		{"a block by the automatic mode", "denied", func(u string) []string {
+			return []string{resultAt(u, 5, true, `,"toolDenialKind":"automode-blocked","permissionDecision":{"decision":"reject","source":"config"}`)}
+		}, true},
+		{"called off before it ran", "stopped", func(u string) []string {
+			return []string{resultAt(u, 5, true, `,"toolDenialKind":"cancelled"`)}
 		}, true},
 		{"an interruption", "stopped", func(u string) []string {
 			return []string{resultAt(u, 5, true, `,"toolDenialKind":"interrupted"`)}
@@ -379,16 +387,16 @@ func TestAnEarlierPartsCalls(t *testing.T) {
 		past []string
 		want string
 	}{
-		"nothing more":                 {[]string{textAt("t1", 3)}, "running background"},
-		"both ends":                    {[]string{textAt("t1", 3), resultAt("a", 4, true, ""), noticeAt("b", "killed", 5)}, "failed stopped"},
-		"a notice as an attachment":    {[]string{promptAt("p2", 4), attachedAt("b", "completed", 5)}, "unknown done"},
-		"the next turn":                {[]string{promptAt("p2", 4)}, "unknown background"},
-		"a result in the next turn":    {[]string{promptAt("p2", 4), resultAt("a", 5, false, "")}, "done background"},
-		"a turn later on":              {[]string{textAt("t1", 3), promptAt("p2", 4)}, "unknown background"},
-		"further than is read":         {[]string{textAt("t1", 3), big, resultAt("a", 4, false, "")}, "unknown background"},
-		"a part that can't be read":    {[]string{textAt("t1", 3), "{\n"}, "unknown background"},
-		"both ends, and much after":    {[]string{textAt("t1", 3), resultAt("a", 4, false, ""), noticeAt("b", "failed", 5), big}, "done failed"},
-		"one end, and much after that": {[]string{textAt("t1", 3), resultAt("a", 4, false, ""), big}, "done background"},
+		"nothing more":                {[]string{textAt("t1", 3)}, "running background"},
+		"a notice alone":              {[]string{textAt("t1", 3), noticeAt("b", "completed", 4)}, "running background"},
+		"a result and a notice":       {[]string{textAt("t1", 3), resultAt("a", 4, true, ""), noticeAt("b", "killed", 5)}, "failed background"},
+		"a notice and then a result":  {[]string{textAt("t1", 3), noticeAt("b", "completed", 4), resultAt("a", 5, false, "")}, "done background"},
+		"the next turn":               {[]string{promptAt("p2", 4)}, "unknown background"},
+		"a result in the next turn":   {[]string{promptAt("p2", 4), resultAt("a", 5, false, "")}, "done background"},
+		"a turn later on":             {[]string{textAt("t1", 3), promptAt("p2", 4)}, "unknown background"},
+		"further than is read":        {[]string{textAt("t1", 3), big, resultAt("a", 4, false, "")}, "unknown background"},
+		"a part that can't be read":   {[]string{textAt("t1", 3), "{\n"}, "unknown background"},
+		"a result, and much after it": {[]string{textAt("t1", 3), resultAt("a", 4, false, ""), big}, "done background"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			src, task, _ := setupLines(t, append([]string{calls}, c.past...)...)

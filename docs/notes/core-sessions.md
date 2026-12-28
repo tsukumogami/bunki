@@ -306,7 +306,7 @@ burst split by a permission request gives each part its own calls. All of it is 
 - A call's id is a hash of the harness's own, so it stays the same wherever a read
   starts. A call with none goes by its line's id.
 - `about` is all that's told of what a call was given. A command or an agent is
-  named by its own `description`; a command without one by its program's name, and
+  named by its own `description`, exactly as written; a command without one by its program's name, and
   as "a command" when its first word isn't a plain name, since `TOKEN=... npm test`
   would show the token. No other tool's `description` is read: it can be what the
   tool sends. A file is named by its path in the session's folder and, anywhere
@@ -328,8 +328,10 @@ burst split by a permission request gives each part its own calls. All of it is 
 A result or a notice wins over `unknown` whenever it comes. `Call.Done`, which
 places a permission line, is also set when a turn ends with no result, so the state
 doesn't come from it. A window that ends before another reads up to 4 MiB on
-(`laterCaps`) for what became of its calls. A call with no result by then is
-`unknown`, never `running`, and one in the background stays `background`.
+(`laterCaps`) for the results of its calls. A call with none by then is `unknown`,
+never `running`. It's `running` only when the record itself ends within those 4 MiB
+and no later turn began, as in the latest window. No notice is looked for there, so a
+call in the background stays `background`.
 
 The names come from records written by many versions of the harness, from 2.1.263 to
 2.1.358, some of them hosted by another program. They were looked at by field name
@@ -339,10 +341,14 @@ and fixed mark only.
   result holds one, and the marks stand beside the message, so they're read only on
   such a line. `is_error` is often left out for a call that went well.
 - `toolDenialKind` stands on a refused call from 2.1.277 on. It's `user-rejected`,
-  `permission-rule` (a hook's refusal too), `automode-unavailable` or `interrupted`.
-  `permissionDecision.source` tells more: `user_reject` for a person in the
-  terminal, `config` when nobody was there to ask, `hook` for a hook. All of them
-  read `denied` but `interrupted`. A hosted session's line can also have
+  `permission-rule` (a hook's refusal too), `automode-unavailable`,
+  `automode-blocked`, `interrupted` or `cancelled`. The last two read `stopped` and
+  the others `denied`. `cancelled` was seen beside `toolCallEnded:
+  "stopped_before_run"`, so it's taken for a call that was called off, which nobody
+  refused. `permissionDecision` stands beside it on some lines, and its `source`
+  tells more: `user_reject` for a person in the terminal, `config` when nobody was
+  there to ask, `hook` for a hook. `config` was seen with every kind but `cancelled`,
+  so it doesn't say which one it was. A hosted session's line can also have
   `toolDenialUnanswered: "stream-closed"`; what that means isn't known, and it reads
   `denied` by its `toolDenialKind`.
 - A call that was cut off says so in `toolCallEnded: "stopped_during_run"`,
@@ -352,7 +358,8 @@ and fixed mark only.
   for an agent and `taskId` for Monitor and Workflow. The tools that keep a list of
   tasks have a `taskId` too, which says nothing about the background.
   `persistedOutputSize` is the size of an output the harness kept in a file.
-- A notice is a user line whose `origin.kind` is `task-notification`, or an
+- A notice is a user line whose `origin.kind` is `task-notification`, or that has no
+  `origin`, as in older records, and starts with `<task-notification`; or it's an
   `attachment` with that `commandMode`. The call's id and the status come before its
   `<summary>`, which can be the agent's text and isn't read.
 

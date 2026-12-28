@@ -100,6 +100,7 @@ func newFacts(b block, l line, id string) facts {
 		if f.file = in.FilePath; f.file == "" {
 			f.file = in.NotebookPath
 		}
+		// A path as the agent wrote it starts where the session was at the call.
 		if cwd := stringOf(l.CWD); f.file != "" && !path.IsAbs(f.file) && path.IsAbs(cwd) {
 			f.file = path.Join(cwd, f.file)
 		}
@@ -141,14 +142,14 @@ func kindOf(tool string) string {
 }
 
 // about is a row's words, for a call that names no file. Only a command and the
-// start of an agent are given in their own description: another tool's field of
-// that name can be the content it sends. Nothing else of a command shows but its
-// program's name.
+// start of an agent are given in their own description, exactly as written:
+// another tool's field of that name can be the content it sends. Nothing else of a
+// command shows but its program's name.
 func about(kind, tool, description, command string) string {
 	words := "Used " + tool
 	switch {
 	case (kind == pagedata.CallCommand || kind == pagedata.CallAgent) && strings.TrimSpace(description) != "":
-		words = strings.Join(strings.Fields(description), " ")
+		words = description
 	case kind == pagedata.CallCommand:
 		words = "Ran a command"
 		if program := programOf(command); program != "" {
@@ -251,7 +252,7 @@ func (b resultBlock) ending(l line, tool string, alone bool) ending {
 		switch {
 		case how == "end_unknown":
 			return ending{use: b.Use, mark: pagedata.CallUnknown}
-		case failed && (denial == "interrupted" || how == "stopped_during_run" || isTrue(l.BySendNow) || isTrue(l.ByShutdown)):
+		case failed && (denial == "interrupted" || denial == "cancelled" || how == "stopped_during_run" || isTrue(l.BySendNow) || isTrue(l.ByShutdown)):
 			// A call that was stopped can carry a refusal's mark as well.
 			e.mark = pagedata.CallStopped
 		case failed && denial != "":
@@ -316,6 +317,7 @@ func noticeOf(l line) (ending, bool) {
 		if json.Unmarshal(l.Attachment, &a) == nil && stringOf(a.Mode) == "task-notification" {
 			text = stringOf(a.Prompt)
 		}
+	// Older records have no origin on a line, so there its start alone tells.
 	case l.Type == "user" && (l.Origin == nil || l.Origin.Kind == "task-notification"):
 		text = stringOf(l.Message.Content)
 	}
@@ -407,14 +409,13 @@ func (win *window) tellCalls(path, folder string) {
 }
 
 // settle reads the record at path on from the cut at end, where a window with
-// calls ends, for what became of those that had no result there or were at work
-// in the background. It takes no more than laterCaps let it, and a call without
-// a result by then is one whose end isn't known. Only the calls' facts change,
-// so where a permission line goes doesn't.
+// calls ends, for the results of those that had none there. It takes no more than
+// laterCaps let it, and a call whose result could lie further on is one whose end
+// isn't known. One at work in the background isn't looked for: that it was sent
+// there stays true. Only the calls' facts change, so where a permission line goes
+// doesn't.
 func settle(path string, end int64, calls []Call) {
-	waits := func(c Call) bool {
-		return c.Burst != "" && (c.facts.mark == "" || c.facts.mark == pagedata.CallBackground)
-	}
+	waits := func(c Call) bool { return c.Burst != "" && c.facts.mark == "" }
 	if !slices.ContainsFunc(calls, waits) {
 		return
 	}
@@ -428,9 +429,7 @@ func settle(path string, end int64, calls []Call) {
 	// cap too, which the size below shows.
 	_, err = fsread.LinesFrom(path, laterCaps, end, func(raw []byte, _ int64) bool {
 		l, ok := classify(raw)
-		if e, found := noticeOf(l); found {
-			e.give(calls)
-		} else if !ok {
+		if !ok {
 			if unread(raw, l) {
 				loseOpen(calls)
 			}

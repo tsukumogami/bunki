@@ -279,6 +279,13 @@ func TestConversationSpeed(t *testing.T) {
 		return median
 	}
 
+	// Both reads carry what's told of each call.
+	wantCalls := func(doc pagedata.Conversation) {
+		if l := doc.Items[len(doc.Items)-2].List; len(l) != 2 || l[1].State != pagedata.CallDone {
+			t.Fatalf("the last turn's calls are %+v", l)
+		}
+	}
+
 	// The latest window holds the default number of items, or the two more
 	// it takes to reach a line a window can start at, and they're the
 	// record's last.
@@ -290,14 +297,13 @@ func TestConversationSpeed(t *testing.T) {
 		if got := doc.Items[len(doc.Items)-1].Text; got != last {
 			t.Fatalf("the latest window ends with %q, want %q", got, last)
 		}
+		wantCalls(doc)
 	})
 	whole := timed("from=0", func(doc pagedata.Conversation) {
 		if doc.Status != "ok" || len(doc.Items) != 3*turns || doc.Earlier {
 			t.Fatalf("whole record: status %q with %d items, want ok with %d", doc.Status, len(doc.Items), 3*turns)
 		}
-		if l := doc.Items[len(doc.Items)-2].List; len(l) != 2 || l[1].State != pagedata.CallDone {
-			t.Fatalf("the last turn's calls are %+v", l)
-		}
+		wantCalls(doc)
 	})
 	if latest*4 > whole {
 		t.Fatalf("the latest window took %s, more than a quarter of the whole record's %s", latest, whole)
