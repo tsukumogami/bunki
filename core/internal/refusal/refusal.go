@@ -2,9 +2,13 @@
 // v0.49.0 documents for `niwa dispatch`, `niwa retask`, `niwa workspace make`,
 // `niwa workspace retry` and `niwa cleanup` refusals, for each clone reason niwa gives a
 // repository that didn't clone, and for each make form field bunki refuses
-// before niwa runs. One retask word is newer: copy-kept, from v0.71.0. A sentence
-// is chosen by the reason word alone, never by niwa's wording; niwa's detail
-// is shown beneath it as plain text, except for the retask words Unsure names.
+// before niwa runs. Six retask words come from newer versions: copy-kept from
+// v0.71.0, and the five around the hand-over of a message, read in v0.73.0. A
+// sentence is chosen by the reason word, never by niwa's wording; niwa's
+// detail is shown beneath it as plain text, except for the three copy words.
+// A removal refused with instance-in-use or removal-gate has a sentence that
+// goes by everything niwa lists as blocking, and by whether niwarun found that
+// the workspace's check ran out of time (RemoveBlockedSentence).
 package refusal
 
 // sentences maps each documented reason word to its sentence.
@@ -33,6 +37,17 @@ var sentences = map[string]string{
 	"concurrency":      "Another niwa command is acting on this session right now. Try again in a moment.",
 	"build-forks":      "The installed harness is too old for niwa to continue this session.",
 
+	// niwa retask, before niwa hands the message over: it wasn't sent.
+	"stop-failed":    "niwa couldn't confirm that this session stopped, so it didn't give it your message. The message wasn't sent, and the session may be stopped.",
+	"settle-timeout": "This session took too long to stop, so niwa didn't give it your message. The message wasn't sent, and the session may be stopped.",
+	"stray-session":  "Another session is using this session's niwa instance, so your message wasn't sent.",
+
+	// niwa retask, once the session was woken with the message, which may have
+	// arrived. wake-unconfirmed also covers a message Claude Code saved for the
+	// session's next start. Unsure names these two too.
+	"wake-unconfirmed": "niwa tried to wake this session with your message, but couldn't confirm that it arrived. It may have arrived, or it may still arrive when the session next starts, so sending it again could deliver it twice. Look at the conversation first.",
+	"woke-with-drift":  "This session woke with other settings than it was started with, so niwa tried to stop it again. Your message may have arrived, so look at the conversation before sending it again.",
+
 	// niwa retask, when niwa took what the wake started for a copy of the
 	// session. Unsure names these three too.
 	"copy-left":    "niwa couldn't confirm that this session took your message, so bunki can't tell whether it arrived. Look at the conversation before sending it again.",
@@ -41,6 +56,15 @@ var sentences = map[string]string{
 
 	// bunki's own, for a session it reads as gone: niwa isn't asked.
 	SessionGone: "This session was removed from Claude Code, so it can't be resumed or messaged.",
+
+	// bunki's own, for a session it runs itself: niwa isn't asked.
+	OwnSession:  "bunki can't reach this session. Nothing was sent.",
+	OwnUnplaced: "bunki couldn't open the sessions it runs itself, and this may be one of them. Nothing was sent.",
+	OwnCommand:  "A message can't start with /compact or /clear. Nothing was sent.",
+	OwnStopped:  "This session isn't running, so it can't take messages. Nothing was sent.",
+	OwnFinished: "This session has ended, so it can't take messages. Nothing was sent.",
+	OwnRemoved:  "This session was removed, so it can't take messages. Nothing was sent.",
+	OwnNotGot:   "This session stopped before it got your message. Nothing was sent.",
 
 	// bunki's own, for a held message niwa kept refusing as busy after the
 	// session's turn had ended, as bunki reads it.
@@ -51,6 +75,27 @@ var sentences = map[string]string{
 // reads as gone, whose Claude Code job niwa says no longer exists. bunki
 // turns the message away itself and niwa isn't run.
 const SessionGone = "session-gone"
+
+// The reason words bunki gives a message to a session whose process it holds
+// itself. niwa must never get one, so it's turned away when the session can't take
+// it.
+const (
+	// OwnSession is for one the session manager has no answer about.
+	OwnSession = "own-session"
+	// OwnUnplaced is for any session while bunki couldn't open its own, so that
+	// nobody can say whose it is.
+	OwnUnplaced = "own-unplaced"
+	// OwnCommand is for a message that opens with a command niwa sends to none of
+	// its sessions either.
+	OwnCommand = "own-command"
+	// OwnStopped, OwnFinished and OwnRemoved are for one with no process.
+	OwnStopped  = "own-stopped"
+	OwnFinished = "own-finished"
+	OwnRemoved  = "own-removed"
+	// OwnNotGot is for a message that waited in the session's process when that
+	// ended, and never reached it.
+	OwnNotGot = "own-not-got"
+)
 
 // BusyAtTurnEnd is the reason word bunki gives a held message it hands
 // back after niwa refused it as busy for a minute while bunki read the
@@ -71,27 +116,34 @@ func Gone(reason string) bool {
 	return gone[reason]
 }
 
-// unsure are the retask reason words niwa gives after it woke the session with
-// the message, when it took what the wake started for a copy of the session.
-// niwa can be wrong about that: the "copy" can be the session itself.
-var unsure = map[string]bool{
+// copied are the retask reason words niwa gives when it took what the wake
+// started for a copy of the session. niwa can be wrong about that: the "copy"
+// can be the session itself.
+var copied = map[string]bool{
 	"copy-left":    true,
 	"copy-started": true,
 	"copy-kept":    true,
 }
 
+// unconfirmed are the other retask reason words niwa gives after it tried to
+// wake the session with the message.
+var unconfirmed = map[string]bool{
+	"wake-unconfirmed": true,
+	"woke-with-drift":  true,
+}
+
 // Unsure reports whether reason is one bunki treats as leaving it open whether
 // the message arrived.
 func Unsure(reason string) bool {
-	return unsure[reason]
+	return copied[reason] || unconfirmed[reason]
 }
 
 // Detail returns what to show beneath a dispatch or retask refusal's sentence:
-// niwa's detail, or nothing when reason is one Unsure names. For those niwa
-// tells a person to stop, remove or wake a session, and following that can end
-// the session the message went to.
+// niwa's detail, or nothing when reason is one of the three copy words. For
+// those niwa tells a person to stop, remove or wake a session, and following
+// that can end the session the message went to.
 func Detail(reason, detail string) string {
-	if Unsure(reason) {
+	if copied[reason] {
 		return ""
 	}
 	return detail
@@ -220,6 +272,16 @@ func CloneSentence(reason string) string {
 // already removing: the second request is turned away and niwa isn't run.
 const RemovalRunning = "removal-running"
 
+// The two reason words of a refused removal that can pass by themselves:
+// something still uses the session's folder, and the workspace's own check
+// before a removal stopped it.
+const (
+	InstanceInUse = "instance-in-use"
+	RemovalGate   = "removal-gate"
+)
+
+const tryAgainSoon = "You can try again in a few minutes."
+
 // removeSentences maps each reason word a `niwa cleanup` refusal can carry,
 // and bunki's own removal-running, to its sentence. The removal has its own
 // table because several of its words (unknown-target, concurrency,
@@ -229,8 +291,8 @@ var removeSentences = map[string]string{
 	"session-running":          "This session is still running, so niwa won't remove it. Stop it first.",
 	"unpushed-work":            "This session's instance holds work that isn't pushed, so niwa didn't remove the session.",
 	"instance-shared":          "Another session shares this session's instance, so niwa won't remove it.",
-	"instance-in-use":          "Something is using this session's instance folder, so niwa didn't remove the session.",
-	"removal-gate":             "niwa's removal checks stopped it, so the session wasn't removed.",
+	InstanceInUse:              "Something still uses this session's folder, so niwa didn't remove the session. " + tryAgainSoon,
+	RemovalGate:                "A check stopped the removal, so niwa didn't remove the session.",
 	"cleanup-incomplete":       "niwa removed only part of this session. Try removing the session again.",
 	"removal-record-unwritten": "niwa couldn't record this session's removal, so nothing was removed.",
 	"short-id-shared":          "niwa can't tell this session from another, so it didn't remove the session.",
@@ -257,4 +319,42 @@ func RemoveSentence(reason string) string {
 		return s
 	}
 	return RemoveGeneral
+}
+
+// RemoveBlockedSentence returns the sentence for a refused removal. For
+// InstanceInUse and RemovalGate, which can pass by themselves, it goes by all
+// that keeps the removal from going ahead, blockers, or reason alone when
+// there's no list, and says to try again only as far as that helps. The check
+// passes by itself only when its time ran out, gateTimedOut. Any other reason
+// has the sentence RemoveSentence gives.
+func RemoveBlockedSentence(reason string, blockers []string, gateTimedOut bool) string {
+	used, gate, more := reason == InstanceInUse, reason == RemovalGate, false
+	for _, b := range blockers {
+		switch b {
+		case InstanceInUse:
+			used = true
+		case RemovalGate:
+			gate = true
+		default:
+			more = true
+		}
+	}
+	if reason != InstanceInUse && reason != RemovalGate {
+		return RemoveSentence(reason)
+	}
+	const (
+		inUse = "Something still uses this session's folder"
+		kept  = ", so niwa didn't remove the session. "
+	)
+	switch {
+	case used && more:
+		return inUse + kept + "Trying again in a few minutes helps only once the rest of what niwa names is settled."
+	case used && gate && !gateTimedOut:
+		return inUse + " and a check stopped the removal" + kept + "Trying again in a few minutes helps only once the check allows it."
+	case used && gate:
+		return inUse + " and a check before the removal ran out of time" + kept + tryAgainSoon
+	case gate && gateTimedOut && !more:
+		return "A check before the removal ran out of time" + kept + tryAgainSoon
+	}
+	return RemoveSentence(reason)
 }

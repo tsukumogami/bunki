@@ -25,16 +25,26 @@ func (s *Server) SetWaits(koto waits.Reader) {
 
 // WatchKoto has the watch loop read the waits and modes of the sessions windows
 // show, through the readers SetWaits and SetModes gave and in the slots of the
-// page's routes. home is the home folder koto gets, and search the folders it's
-// looked for in. Call it after SetWaits and SetModes: it takes the readers as they
-// are then. No window's word of what it shows reaches the loop yet, so it reads
-// nothing.
+// page's routes, and the needs of their trees and the steps of the open ones in
+// those routes' own reads. What a need says is the needs route's too: the loop is
+// told of each content as it's read, and starts no read of one. home is the home
+// folder koto gets, and search the folders it's looked for in. Call it after
+// SetWaits, SetModes, SetNeeds and SetSteps: it takes the readers as they are then.
+// No window's word of what it shows reaches the loop yet, so it reads nothing.
 func (s *Server) WatchKoto(home string, search []string) {
-	s.watch.SetKoto(watch.Koto{
+	k := watch.Koto{
 		Home: home, Search: search,
 		Waits: s.waitsKoto, Modes: s.modesKoto,
 		WaitSlots: s.waitReads.slots, ModeSlots: s.modeReads.slots,
-	})
+	}
+	if s.needsKoto != nil {
+		k.Needs, k.Content = s.askNeeds, s.contents.of
+		s.contents.changed = s.watch.ContentChanged
+	}
+	if s.stepsKoto != nil {
+		k.Steps = s.askSteps
+	}
+	s.watch.SetKoto(k)
 }
 
 // taskWait answers the bunki.wait/v1 document of a listed task: what koto

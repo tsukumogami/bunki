@@ -253,7 +253,8 @@ otherwise once 10 seconds have passed. Before each attempt it writes the
 file's state as `sending`. A `busy` refusal sets it back to `waiting`, and so
 does a `concurrency` one, until niwa has gone on refusing for too long: as
 `busy` once the turn reads as ended (`held.BusyTurnEnded`), or with
-`concurrency` (`held.LockedLimit`). A delivered answer sets it to
+`concurrency` (`held.LockedLimit`). Either time starts again after a spell
+without attempts longer than `held.RefusalGap`. A delivered answer sets it to
 `delivered` with niwa's declined calls, so the page shows the delivery and
 any declined permission request or question even if it was closed at the
 time; the page clears that notice once it has shown it. Any other refusal
@@ -730,7 +731,7 @@ open.
 | Route | Purpose |
 |---|---|
 | `POST /api/session` | spends the single-use start code and answers the credential; `link-used` once spent |
-| `GET /api/tasks` | as today, plus per task `mark` (`working`, `your_turn`, `not_running`, `unknown`), `held` (state `waiting`, `sending`, `delivered` with declined calls, or `returned` with reason and detail; absent when none), `can_message` (false after unknown-target, job-entry-gone, instance-gone or transcript-gone) |
+| `GET /api/tasks` | as today, plus per task `mark` (`working`, `your_turn`, `not_running`, `unknown`), `held` (state `waiting`, `sending`, `delivered` with declined calls, or `returned` with reason and detail, and `may_have_arrived` when the message may have arrived; absent when none), `can_message` (false after unknown-target, job-entry-gone, instance-gone or transcript-gone) |
 | `GET /api/tasks/{id}/conversation` | as today; sent messages appear as prompts from the record |
 | `GET /api/workspaces` | rows in state `ok`, deduplicated by folder; or the "no workspace yet" state |
 | `GET /api/run-as` | `Plain request`, then `shirabe:<name>` alphabetically |
@@ -741,7 +742,9 @@ open.
 Each acting answer is a small JSON document: `{"result": "started" |
 "delivered" | "held" | "refused" | "unreadable", "reason", "detail",
 "declined": [...]}`. `declined` carries niwa's declined calls, with "an
-unnamed tool" where niwa gives no name.
+unnamed tool" where niwa gives no name. A refusal that leaves it open whether
+the message arrived also has `"may_have_arrived": true`, and the sessions are
+then listed again, as after a delivery.
 
 **Refusal sentences.** `refusal` maps each dispatch and retask reason word
 in niwa v0.49.0 (dispatch: not-in-workspace, disk-floor,
@@ -749,12 +752,17 @@ environment-unusable, session-unknown, failed, usage, detach-required;
 retask: busy, held-for-person, unknown-target, invalid-record,
 job-entry-gone, instance-gone, transcript-gone, options-drift,
 policy-tightened, concurrency, environment-unusable, build-forks,
-copy-left, copy-started, not-in-workspace, usage, failed), and retask's
-copy-kept, which came with niwa v0.71.0, to one sentence, and any other word to
+copy-left, copy-started, not-in-workspace, usage, failed), retask's
+copy-kept, which came with niwa v0.71.0, and wake-unconfirmed, woke-with-drift,
+stop-failed, settle-timeout and stray-session as niwa v0.73.0 gives them, to
+one sentence, and any other word to
 "niwa refused this request (reason: `<word>`)." niwa's `detail` is shown
 under the sentence as plain text, except for copy-left, copy-started and
 copy-kept: niwa may have delivered the message, and its detail tells a person
 to remove, stop or wake a session that can be the one the message went to.
+After wake-unconfirmed and woke-with-drift the message may have arrived too,
+and the detail stays. After stop-failed, settle-timeout and stray-session it
+wasn't sent.
 
 **Held file.** `<data dir>/held/<task id>.json`:
 

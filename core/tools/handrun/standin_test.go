@@ -371,13 +371,17 @@ func (s *standIn) called(c fixture.Call) {
 				s.script = script + "hold.sh"
 			}
 		}
+		// The session is listed before its first turn, which mostly starts with a
+		// request for a permission. A real one can ask before it's listed, and
+		// bunki-core then holds the request until a listing has its session, for up
+		// to permreq.LookupLimit.
+		s.b.list(s.name)
 		s.prompt(last)
 		if s.first != nil {
 			s.first(s)
 		} else {
 			s.asIsTold()
 		}
-		s.b.list(s.name)
 	case "retask":
 		line := wokenLine
 		if s.hook != nil || s.command != nil {

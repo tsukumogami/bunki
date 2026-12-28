@@ -12,6 +12,7 @@
 //	exit          the process exits with status 3 in mid-turn
 //	say and exit  the same, after part of an answer
 //	die           the process is killed in mid-turn
+//	die at the next  the turn ends, and the next message kills the process unread
 //	garbage       a line that isn't JSON and one of 17 MiB come first
 //	permission    permission for a Bash call is asked for; the answer is echoed
 //	question      a question is asked; what was chosen is logged, the answer echoed
@@ -20,6 +21,7 @@
 //	take back     permission is asked for and the request taken back
 //	race <time>   the same, <time> later; an answer that came first is taken
 //	two           two permissions are asked for at once; the answers are echoed
+//	again         permission is asked for after every answer, until it's interrupted
 //	two keys      permission is asked for with a command under two spellings
 //	stop reading  one is asked for with 1 MiB of input, and nothing is read after
 //	no id         a request without an id
@@ -31,6 +33,11 @@
 //
 // A message that comes in the middle of a turn ends the process with status
 // 4, so a test sees one that wasn't held back.
+//
+// Before a message that ends the process, or that is answered with a request
+// nobody can read, takes effect, the program waits for a file named MayEnd in the
+// folder it runs in. The test writes it once its sends have answered: a send whose
+// process ends while its message is being written can't say whether it arrived.
 package main
 
 import (
@@ -49,6 +56,20 @@ import (
 
 // shape is what every command line starts with.
 var shape = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"}
+
+// MayEnd is the file that lets a message end the process.
+const MayEnd = "may-end"
+
+// mayEnd waits for MayEnd.
+func mayEnd() {
+	for range 3000 {
+		if _, err := os.Stat(MayEnd); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	fail(5, "the test never wrote "+MayEnd)
+}
 
 // Start is the first line of the log: how the process was started.
 type Start struct {
@@ -133,6 +154,7 @@ type session struct {
 	late   []string // those taken back, whose answers may have crossed that
 	got    []string // the answers so far
 	turns  int
+	again  bool // the turn asks after every answer
 	refuse bool
 }
 
@@ -162,6 +184,9 @@ func (s *session) take(l line) {
 		}
 		print(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": l.RequestID, "response": map[string]any{}}})
 		if s.turn != "" {
+			// Nothing waits for an answer any more; one may be on its way.
+			s.late = append(s.late, s.asked...)
+			s.asked, s.got, s.input, s.again = nil, nil, nil, false
 			s.end(map[string]any{"subtype": "error_during_execution", "is_error": true, "terminal_reason": "aborted_streaming"})
 		}
 	case "control_response":
@@ -178,6 +203,10 @@ func (s *session) take(l line) {
 			s.input = nil
 		}
 		s.got = append(s.got, string(l.Response.Response))
+		if s.again {
+			time.Sleep(50 * time.Millisecond) // so the request comes right before an interrupt sent with the answer
+			s.ask("Bash", map[string]any{"command": "ls"})
+		}
 		if len(s.asked) == 0 {
 			s.reply(strings.Join(s.got, " "))
 			s.got = nil
@@ -201,6 +230,10 @@ func (s *session) answer(msg string) {
 		return
 	}
 	switch msg {
+	case "fail and exit", "say and exit", "exit", "die", "no id", "stray", "joined", "long request":
+		mayEnd()
+	}
+	switch msg {
 	case "long":
 	case "fail", "fail and exit":
 		s.end(map[string]any{"subtype": "error_during_execution", "is_error": true, "errors": []string{"the model is overloaded"}})
@@ -213,6 +246,13 @@ func (s *session) answer(msg string) {
 	case "exit":
 		fail(3, "a word on standard error")
 	case "die":
+		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+		time.Sleep(time.Hour)
+	case "die at the next":
+		s.reply(msg)
+		// One byte, to know that it's there: nothing is logged or answered.
+		_, _ = os.Stdin.Read(make([]byte, 1))
+		mayEnd()
 		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
 		time.Sleep(time.Hour)
 	case "garbage":
@@ -234,6 +274,9 @@ func (s *session) answer(msg string) {
 	case "two":
 		s.ask("Bash", map[string]any{"command": "ls"})
 		s.ask("Bash", map[string]any{"command": "pwd"})
+	case "again":
+		s.again = true
+		s.ask("Bash", map[string]any{"command": "ls"})
 	case "two keys":
 		s.ask("Bash", map[string]any{"command": "ls", "Command": "rm"})
 	case "stop reading":
@@ -305,7 +348,7 @@ func (s *session) chosen(reply json.RawMessage) {
 }
 
 func (s *session) ask(tool string, input any) {
-	id := fmt.Sprintf("request-%d-%d", s.turns, len(s.asked))
+	id := fmt.Sprintf("request-%d-%d", s.turns, len(s.asked)+len(s.got))
 	s.asked = append(s.asked, id)
 	print(request(id, tool, input))
 }

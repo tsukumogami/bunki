@@ -198,6 +198,7 @@ func (f *fakeHosted) Question(string) *pagedata.Question { return nil }
 func (f *fakeHosted) Lines(string) []pagedata.Item       { return nil }
 func (f *fakeHosted) Changes() uint64                    { return 0 }
 func (f *fakeHosted) Viewed(permreq.View)                {}
+func (f *fakeHosted) Spelled(string, string)             {}
 func (f *fakeHosted) AnswerQuestion(ctx context.Context, task, id string, _ []permreq.Pick) string {
 	return f.ApplyAnswer(ctx, task, id, true, "")
 }
@@ -208,6 +209,33 @@ func (f *fakeHosted) ApplyAnswer(_ context.Context, task, id string, _ bool, _ s
 	f.open[task] = false
 	f.applied = append(f.applied, task)
 	return ""
+}
+
+// niwaHeld is fakeHosted for sessions niwa runs, which alone get a message
+// through niwa: what SetRequests takes.
+type niwaHeld struct{ *fakeHosted }
+
+func (niwaHeld) Viewed(string, string)                 {}
+func (niwaHeld) HandOff(string) string                 { return "" }
+func (niwaHeld) Asked(string) map[string]permreq.Asked { return nil }
+func (n niwaHeld) Pending(task string) string {
+	if !n.open[task] {
+		return ""
+	}
+	return "r1"
+}
+func (n niwaHeld) Decline(task, id string) bool {
+	if n.Pending(task) != id {
+		return false
+	}
+	n.open[task] = false
+	return true
+}
+func (n niwaHeld) ApplyAnswer(task, id string, allow bool, digest string) string {
+	return n.fakeHosted.ApplyAnswer(context.Background(), task, id, allow, digest)
+}
+func (n niwaHeld) AnswerQuestion(task, id string, picks []permreq.Pick) string {
+	return n.fakeHosted.AnswerQuestion(context.Background(), task, id, picks)
 }
 
 // An answer reaches the request of the session it names and no other, though a

@@ -39,15 +39,20 @@ dispatch`, which nothing calls yet, each run from `/`, with
 niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
 `KOTO_SESSION_` variable. One more package may start a program:
 `core/internal/child`, which starts, feeds, interrupts and ends one Claude
-Code process for a session. Nothing calls it yet, so bunki-core runs no
-claude. It runs the `claude` its launch names (`child.Program`), never one
+Code process for a session. Only `core/internal/hostproc` calls it, for the session
+manager, which bunki-core opens only when it's given niwa's library
+(`core/cmd/bunki-core/ownsessions.go`). `main` gives none, and no flag, setting or
+variable does, so the program runs no claude. It runs the `claude` its launch names (`child.Program`), never one
 from bunki-core's own PATH, in one shape, `claude -p --input-format
 stream-json --output-format stream-json --verbose --permission-prompt-tool
 stdio` and then the launch's own arguments (`child.Args`), which must name the
 session id once and carry no flag the package sets itself. `Start` refuses a
-launch holding this start's API credential or naming a plugin folder that is,
-or is inside, bunki's own, and it sends no message: the caller checks the
-session and then calls `Send`. An exit's reason is a failed turn's error only
+launch holding this start's API credential, `CLAUDECODE` or
+`CLAUDE_CODE_ENTRYPOINT`, or naming a plugin folder that is, or is inside,
+bunki's own, and it sends no message: the caller checks the
+session and then calls `Send`. With no turn running, `Send` returns once the
+message is written to the process, and during a turn once it's queued; it returns
+`ErrEnded` as soon as the process ends or is being ended. An exit's reason is a failed turn's error only
 when the process exits by itself within 2 seconds of it (`failureLasts`) with
 nothing said in between. Everything that decides which program runs, and with
 which arguments, is in `core/internal/child/command.go`, whose exact source
@@ -183,6 +188,19 @@ adds them there. Every package under `core/internal` is checked, whether or
 not the binary holds it yet, but `core/internal/lintfixture`. The sentinel runs the built binary and fails if any file under its
 home, harness home or workspace changes. Each guard has a self-test with planted
 violations, so a guard that stops catching things fails CI too.
+
+## The page's address
+
+`GET /` answers the page, with one exception. When its `workspace` is another
+spelling of a workspace niwa lists, one registered through a symbolic link, it
+answers 307 to `/` with the resolved folder in its place, every other parameter kept, and
+`Cache-Control: no-store`. Only a spelling in niwa's last workspace list is sent
+on, to the folder bunki last found it to lead to. Asking for the page looks at
+nothing on disk, and the address sent is on this server whatever the parameter
+holds. It has no fragment, so the browser keeps the one the window
+came with, which holds the start code. The route needs no credential, so all it
+tells is that niwa lists a workspace by a link the asker already named, and where
+that link leads. Before niwa's first list the page waits for it, 5 seconds at most.
 
 ## API requests
 

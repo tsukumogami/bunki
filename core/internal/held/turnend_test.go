@@ -98,3 +98,116 @@ func TestBusyWhileWorkingKeepsHolding(t *testing.T) {
 		t.Fatalf("after a minute of busy at Your turn again: %+v, want returned", got)
 	}
 }
+
+// The minute counts only while niwa goes on refusing. While the session waits
+// on a person nothing is tried, so a busy after that spell starts the minute
+// again. A spell as short as the usual delay changes nothing.
+func TestASpellWithoutAttemptsStartsTheBusyMinuteAgain(t *testing.T) {
+	t.Run("waiting on a person", func(t *testing.T) {
+		dl, s, c, r, mark := busyLoop(t)
+		run(dl, c, 10*time.Second)
+		n := r.count()
+		if n == 0 {
+			t.Fatal("the message wasn't tried before the wait")
+		}
+		*mark = pagedata.MarkWaiting
+		run(dl, c, BusyTurnEnded+10*time.Second)
+		if r.count() != n {
+			t.Fatal("a message was tried while the session waited on a person")
+		}
+		*mark = pagedata.MarkNotRunning
+		run(dl, c, 50*time.Second)
+		if r.count() == n {
+			t.Fatal("the message wasn't tried after the wait")
+		}
+		if got := s.All()["d1"]; got.State != pagedata.HeldWaiting {
+			t.Fatalf("50 seconds of busy after the wait it's %+v, want that the message is still waiting", got)
+		}
+		run(dl, c, 20*time.Second)
+		returned(t, s, "past a minute of busy after the wait", "busy-at-turn-end", busyDetail)
+	})
+	t.Run("a short wait", func(t *testing.T) {
+		dl, s, c, _, mark := busyLoop(t)
+		run(dl, c, 40*time.Second)
+		*mark = pagedata.MarkWaiting
+		run(dl, c, Retry)
+		*mark = pagedata.MarkYourTurn
+		run(dl, c, 20*time.Second)
+		returned(t, s, "past a minute of busy with a short wait in it", "busy-at-turn-end", busyDetail)
+	})
+}
+
+// The time niwa takes to refuse is no spell without attempts: slow busy
+// refusals still hand the message back after their minute.
+func TestSlowBusyRefusalsStillReachTheMinute(t *testing.T) {
+	dl, s, c, r, _ := busyLoop(t)
+	dl.Niwa = slowRetasker{r, c, RefusalGap + 5*time.Second}
+	run(dl, c, 50*time.Second)
+	waits(t, s, "before a minute of refusals")
+	run(dl, c, time.Minute)
+	returned(t, s, "past a minute of refusals", "busy-at-turn-end", busyDetail)
+}
+
+// A short stop of bunki-core doesn't start the minute again. Over a longer one
+// niwa refused nothing, and the minute starts again.
+func TestTheBusyMinuteSurvivesARestart(t *testing.T) {
+	for _, l := range []struct {
+		name    string
+		stopped time.Duration
+		state   string
+	}{
+		{"a short stop", Retry, pagedata.HeldReturned},
+		{"a long stop", RefusalGap + time.Second, pagedata.HeldWaiting},
+	} {
+		t.Run(l.name, func(t *testing.T) {
+			d, _ := openDir(t)
+			c := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+			s := newStore(t, d, c)
+			if _, err := s.Hold(task1, "heron"); err != nil {
+				t.Fatal(err)
+			}
+			dl, _, _, _, _ := busyLoop(t)
+			dl.Store, dl.now = s, c.now
+			run(dl, c, 40*time.Second)
+			waits(t, s, "before the stop")
+
+			c.add(l.stopped)
+			s = newStore(t, d, c)
+			dl.Store = s
+			run(dl, c, 30*time.Second)
+			if got := s.All()["d1"]; got.State != l.state || got.Text != "heron" {
+				t.Fatalf("30 seconds after the stop the message is %+v, want it %s", got, l.state)
+			}
+		})
+	}
+}
+
+// A bunki up to v0.15.0 wrote busy_since and no refused_last. Such a message
+// isn't handed back on the first busy after the update: its minute starts again
+// once, and then ends as usual.
+func TestABusyMinuteFromAnOlderFileStartsAgainOnce(t *testing.T) {
+	d, _ := openDir(t)
+	c := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	s := newStore(t, d, c)
+	if _, err := s.Hold(task1, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	dl, _, _, _, _ := busyLoop(t)
+	dl.Store, dl.now = s, c.now
+	run(dl, c, 40*time.Second)
+	k, _ := s.get("d1")
+	if k.Held.BusySince == "" || k.Held.RefusedLast == "" {
+		t.Fatalf("after 40 seconds of busy the message is %+v, want both times set", k.Held)
+	}
+	k.Held.RefusedLast = ""
+	if err := s.put("d1", k); err != nil {
+		t.Fatal(err)
+	}
+
+	s = newStore(t, d, c)
+	dl.Store = s
+	run(dl, c, 50*time.Second)
+	waits(t, s, "50 seconds after the update")
+	run(dl, c, 30*time.Second)
+	returned(t, s, "past a minute after the update", "busy-at-turn-end", busyDetail)
+}

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
@@ -68,24 +69,52 @@ func (s *Server) Tasks(ctx context.Context) ([]tasks.Task, bool) {
 }
 
 // PendingRequest is the id of the permission request held for the task with
-// id taskID, "" when there's none or the server holds no requests. Asking
-// doesn't count as showing the request's card.
+// id taskID, "" when there's none or the server holds no requests. For a
+// session bunki runs itself an open question counts too. Asking doesn't count
+// as showing the request's card.
 func (s *Server) PendingRequest(taskID string) string {
+	if s.RunsItself(taskID) {
+		if c := s.WaitsOnPerson(taskID); c != nil {
+			return c.ID
+		}
+		return ""
+	}
 	if s.requests == nil {
 		return ""
 	}
 	return s.requests.Pending(taskID)
 }
 
+// WaitsOnPerson is what marks the task with id taskID as waiting on a person, or
+// nil: the request held for it, as Requests.Card gives it, which counts as
+// showing the card. A session bunki runs itself has no other sign of it, so an
+// open question of one counts too, as a card with the question's id alone.
+func (s *Server) WaitsOnPerson(taskID string) *pagedata.Card {
+	h, owned := s.holder(taskID)
+	if h == nil {
+		return nil
+	}
+	if c := h.Card(taskID); c != nil || !owned {
+		return c
+	}
+	if q := h.Question(taskID); q != nil {
+		return &pagedata.Card{ID: q.ID}
+	}
+	return nil
+}
+
 // hold holds text for t. busy is niwa's answer when a send met a busy task:
 // if the message can't be held, that answer goes back as it is. Once
 // bunki-core is stopping, the store's HoldStopping says where the text goes.
-func (s *Server) hold(w http.ResponseWriter, t tasks.Task, text string, busy *niwarun.Answer) {
+func (s *Server) hold(w http.ResponseWriter, r *http.Request, t held.Task, text string, busy *niwarun.Answer) {
 	keep := s.held.Hold
-	if s.runs.isStopping() {
+	if s.runs.isStopping() || s.stopping() {
 		keep = s.held.HoldStopping
 	}
-	_, err := keep(heldTask(t), text)
+	_, err := keep(t, text)
+	if err != nil && s.unread(r) {
+		s.logLost(t.ID, err)
+	}
 	switch {
 	case err == nil:
 		writeJSON(w, ActResult{Result: resultHeld, Declined: []niwarun.Declined{}})
@@ -104,12 +133,15 @@ func (s *Server) hold(w http.ResponseWriter, t tasks.Task, text string, busy *ni
 // the function that counts it out. It returns false, with w answered, when
 // the task's text already handed back or on its way leaves no room for it.
 // Without a held store nothing is kept of a send, so nothing is counted.
-func (s *Server) reserve(w http.ResponseWriter, id, text string) (func(), bool) {
+func (s *Server) reserve(w http.ResponseWriter, r *http.Request, id, text string) (func(), bool) {
 	if s.held == nil {
 		return func() {}, true
 	}
 	release, err := s.held.Reserve(id, len(text))
 	if err != nil {
+		if s.unread(r) {
+			s.logLost(id, err)
+		}
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request", "detail": err.Error()})
 		return nil, false
 	}
@@ -131,11 +163,21 @@ func heldTask(t tasks.Task) held.Task {
 // it stopped, as a held message handed back as unreadable, so the page
 // shows it after the next start and never sends it again on its own.
 // Without a held store there's nowhere to keep it.
-func (s *Server) handBack(t tasks.Task, text string) {
+func (s *Server) handBack(t held.Task, text string) {
 	if s.held == nil {
 		return
 	}
-	_, _ = s.held.HandBack(heldTask(t), text)
+	if _, err := s.held.HandBack(t, text); err != nil {
+		s.logLost(t.ID, err)
+	}
+}
+
+// logLost says in the log, without the text, that a message to session id couldn't
+// be kept, or not beyond bunki-core's end, when no page may be left to be told.
+func (s *Server) logLost(id string, err error) {
+	if s.log != nil {
+		fmt.Fprintf(s.log, "bunki-core: a message to session %s couldn't be saved: %v\n", id, err)
+	}
 }
 
 // withdraw removes one of a task's held messages: a waiting one is withdrawn
@@ -191,20 +233,20 @@ func (s *Server) addHeld(list *pagedata.TaskList) {
 	}
 	shown, beside := s.heldShown()
 	for id, m := range beside {
-		list.HeldBeside = append(list.HeldBeside, heldTaskEntry(id, m))
+		list.HeldBeside = append(list.HeldBeside, s.heldTaskEntry(id, m))
 	}
 	for i := range list.Tasks {
 		if list.Tasks[i].Mark == pagedata.MarkGone {
 			continue
 		}
 		if m, ok := shown[list.Tasks[i].ID]; ok {
-			h := heldEntry(m)
+			h := s.heldEntry(list.Tasks[i].ID, m)
 			list.Tasks[i].Held = &h
 			delete(shown, list.Tasks[i].ID)
 		}
 	}
 	for id, m := range shown {
-		list.HeldElsewhere = append(list.HeldElsewhere, heldTaskEntry(id, m))
+		list.HeldElsewhere = append(list.HeldElsewhere, s.heldTaskEntry(id, m))
 	}
 	for _, hs := range [][]pagedata.HeldTask{list.HeldElsewhere, list.HeldBeside} {
 		sort.Slice(hs, func(i, j int) bool { return hs[i].ID < hs[j].ID })
@@ -234,10 +276,12 @@ func (s *Server) heldShown() (shown, beside map[string]held.Message) {
 // the sessions ts, marked read. The page's list and conversation answer the
 // same for the same state, by the same functions.
 func (s *Server) own(ts []tasks.Task, read []marks.Mark) watch.Own {
+	s.spelled(ts)
 	out := watch.Own{
 		Sessions:           make(map[string]watch.Fact, len(ts)),
 		Held:               map[string]store.HeldSession{},
 		RequestsInTerminal: s.requestsInTerminal,
+		OwnUnread:          s.ownUnread,
 	}
 	for i, t := range ts {
 		var f watch.Fact
@@ -264,10 +308,10 @@ func (s *Server) own(ts []tasks.Task, read []marks.Mark) watch.Own {
 	}
 	shown, beside := s.heldShown()
 	for id, m := range shown {
-		e := heldTaskEntry(id, m)
+		e := s.heldTaskEntry(id, m)
 		h := store.HeldSession{ID: id, Name: e.Name, Held: &e.Held}
 		if m, ok := beside[id]; ok {
-			b := heldEntry(m)
+			b := s.heldEntry(id, m)
 			h.HeldBeside = &b
 		}
 		out.Held[id] = h
@@ -277,16 +321,16 @@ func (s *Server) own(ts []tasks.Task, read []marks.Mark) watch.Own {
 }
 
 // heldTaskEntry is m, held for task id, with the task's last known name.
-func heldTaskEntry(id string, m held.Message) pagedata.HeldTask {
+func (s *Server) heldTaskEntry(id string, m held.Message) pagedata.HeldTask {
 	name := m.Name
 	if name == "" {
 		name = id
 	}
-	return pagedata.HeldTask{ID: id, Name: name, Held: heldEntry(m)}
+	return pagedata.HeldTask{ID: id, Name: name, Held: s.heldEntry(id, m)}
 }
 
-// heldEntry is one held message as the page shows it.
-func heldEntry(m held.Message) pagedata.Held {
+// heldEntry is m, held for task id, as the page shows it.
+func (s *Server) heldEntry(id string, m held.Message) pagedata.Held {
 	h := pagedata.Held{
 		ID:          m.ID,
 		State:       m.State,
@@ -294,6 +338,7 @@ func heldEntry(m held.Message) pagedata.Held {
 		Declined:    []pagedata.Declined{},
 		Created:     m.Created,
 		LastAttempt: m.LastAttempt,
+		Unsaved:     m.Unsaved,
 	}
 	if m.Pending != "" {
 		h.Text = m.Text + "\n\n" + m.Pending
@@ -308,10 +353,14 @@ func heldEntry(m held.Message) pagedata.Held {
 		}
 	case pagedata.HeldReturned:
 		h.Reason, h.Detail = m.Reason, refusal.Detail(m.Reason, m.Detail)
-		if m.Reason == held.ReasonUnreadable {
-			h.Sentence = HeldReturnedUnreadable
-		} else {
+		h.MayHaveArrived = m.Reason == held.ReasonUnreadable || refusal.Unsure(m.Reason)
+		switch {
+		case m.Reason != held.ReasonUnreadable:
 			h.Sentence = refusal.Sentence(m.Reason)
+		case s.RunsItself(id):
+			h.Sentence = OwnUnsureSentence
+		default:
+			h.Sentence = HeldReturnedUnreadable
 		}
 	}
 	return h

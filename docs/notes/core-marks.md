@@ -189,3 +189,11 @@ session manager, [below](core-own-sessions.md#the-session-manager)). The page th
 mark (Instance gone, say), in the list and the conversation header, since
 the harness process may still read idle and the mark alone would say Your
 turn.
+
+## Sessions bunki runs itself
+
+`Marker.SetHeld` is given `Server.WaitsOnPerson`, which goes by whose the session is.
+For one of niwa's it's the permission request bunki holds. For one of bunki's own it's
+an open question too, since nothing else says that such a session waits: it has no
+terminal, and its hand-off notice is never shown. Both read as `waiting` with kind
+`permission` and `card` set.

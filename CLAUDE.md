@@ -26,11 +26,11 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 
 | Read | when a change touches |
 |------|-----------------------|
-| [core-sessions.md](docs/notes/core-sessions.md) | how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal, lineage; `core/internal/niwarun`, `tasks`, `held`, `makes`, `skills`, `transcript`, `conversation`, `lineage`, `refusal`, `watch` |
+| [core-sessions.md](docs/notes/core-sessions.md) | how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal, lineage; `core/internal/niwarun`, `tasks`, `held`, `makes`, `skills`, `transcript`, `conversation`, `lineage`, `refusal`, `spelling`, `watch` |
 | [core-marks.md](docs/notes/core-marks.md) | a session's mark, the hand-off notice, sending to a waiting session, signals that leave the window; `core/internal/marks` |
 | [core-koto-reads.md](docs/notes/core-koto-reads.md) | the steps, needs, wait, raiser and mode routes, the schemas; `core/internal/kotorun`, `steps`, `needs`, `waits`, `pagedata` |
 | [core-permission-requests.md](docs/notes/core-permission-requests.md) | the plugin, `bunki-core hook`, the permission card, the change count; `core/internal/permreq`, `hookclient`, `shown` |
-| [core-own-sessions.md](docs/notes/core-own-sessions.md) | `core/internal/sessions`, `core/internal/hostlib`, `permreq.Hosted` |
+| [core-own-sessions.md](docs/notes/core-own-sessions.md) | `core/internal/sessions`, `core/internal/hostlib`, `core/internal/hostproc`, `permreq.Hosted` |
 | [core-guards.md](docs/notes/core-guards.md) | anything bunki-core writes, dials, imports or runs, an API route, `core/internal/api`, `guard`, `appdata`, `appenv`, `fsread`, `child`, `wstrust`, `presence`, `readonlycheck`, `.golangci.yml` |
 | [core-tests.md](docs/notes/core-tests.md) | a new Go test package, a test that needs a `HOME` or `PATH`, the scripted session, the fake niwa and koto, the sentinel, the strace allow-list, the timed tests, the hand run (`core/tools/handrun`) |
 | [ui-look.md](docs/notes/ui-look.md) | the page's styles, tokens, contrast, fonts, Markdown reader and mark drawings |
@@ -67,7 +67,7 @@ The CI job `skeleton` lists the required files; add a file to its list when it
 becomes required too.
 
 A prerelease's tag is pushed by hand. `release.yml` holds it to what every
-release passes: the README names that version, every job of `ci.yml` is green on
+release passes: the README names that version, every listed job of `ci.yml` is green on
 the commit, and the hand-run record is current. A tag runs the `release.yml` of
 its own commit, so one on an older commit, or on a branch cut before these checks,
 isn't held to them all: commits up to v0.9.9 check none of the three, and those from
@@ -96,6 +96,10 @@ npm test
 npm run build
 ```
 
+`npm test -- --test-concurrency=4` runs at most 4 of the page's test files at
+once; without the setting, node picks the number. Keep the `--` before it: npm
+otherwise takes the setting for its own and drops it without a word.
+
 The core, from the repository root (Go version from `go.mod`). The `embedui`
 build and `readonlycheck` need `ui/dist`, so build the page first:
 
@@ -110,7 +114,7 @@ go run ./core/tools/readonlycheck -self-test
 go run ./core/tools/readonlycheck -self-test-deps
 scripts/hand-run_test.sh
 go run "golang.org/x/vuln/cmd/govulncheck@v1.1.4" ./...
-go test -race ./...
+go test -race -timeout 20m ./...
 go run ./core/tools/schemagen -check
 go test -run 'TestTaskListFixtures|TestTaskListRejectsInvalidSessions|TestTaskListSpeed' -v ./core/cmd/bunki-core
 go test -run 'TestConversationFixtures|TestConversationSpeed' -v ./core/cmd/bunki-core
@@ -169,6 +173,7 @@ scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.ta
 (cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh packaging/tsuku/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher)
 (cd .. && packaging/test-deb-version.sh)
 (cd .. && packaging/repeat-on-outage_test.sh)
+scripts/package-mac_test.sh
 (cd .. && BUNKI_TEST_APT=real packaging/apt/test-repo.sh "desktop/release/bunki_${DEB_VERSION}_amd64.deb")
 (cd .. && packaging/homebrew/test-update-cask.sh)
 (cd .. && packaging/homebrew/test-publish-cask.sh)
@@ -200,8 +205,8 @@ npm test
 npm run build
 (cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags embedui -o desktop/build/core/darwin-arm64/bunki-core ./core/cmd/bunki-core)
 (cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -tags embedui -o desktop/build/core/darwin-x64/bunki-core ./core/cmd/bunki-core)
-BUNKI_VERSION="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true npm run package:mac:arm64
-BUNKI_VERSION="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true npm run package:mac:x64
+BUNKI_VERSION="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true scripts/package-mac.sh arm64
+BUNKI_VERSION="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true scripts/package-mac.sh x64
 scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.zip" arm64 "$(git rev-parse HEAD)"
 scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.zip" x64 "$(git rev-parse HEAD)"
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"

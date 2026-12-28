@@ -16,7 +16,7 @@ const MAX_TEXT = 3000;
 export const READ_MS = 2_000;
 
 /** Runs read and gives up on it after ms. */
-function limited(read, ms) {
+export function limited(read, ms) {
   let timer;
   const late = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms);

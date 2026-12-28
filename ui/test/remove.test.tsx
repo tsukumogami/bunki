@@ -480,6 +480,7 @@ test("refused shows the sentence and niwa's detail and leaves the session as it 
     assert.ok(notice.textContent.includes(REFUSAL.sentence));
     const detail = elements(notice).find((e) => e.hasClass("detail"));
     assert.equal(detail?.textContent, REFUSAL.detail);
+    assert.ok(notice.textContent.startsWith(REFUSAL.sentence), "bunki's sentence comes before niwa's detail");
     assert.equal(dialog(container), undefined, "the dialog closed");
     assert.ok(conversationShown(container));
     assert.equal(elements(container).filter((e) => e.localName === "textarea").length, 1, "the message box stays");

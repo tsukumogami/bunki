@@ -35,7 +35,8 @@ export interface HandOff {
 export type HeldState = "waiting" | "sending" | "delivered" | "returned";
 
 // Held is a task's held message. A delivered one carries the calls niwa
-// declined; a returned one niwa's reason, bunki's sentence and niwa's detail.
+// declined; a returned one niwa's reason, bunki's sentence and niwa's detail,
+// and may_have_arrived when the message may have arrived all the same.
 // id names it to the request that takes it out, and is a new one once other
 // text joins a returned message.
 export interface Held {
@@ -45,9 +46,13 @@ export interface Held {
   reason?: string;
   sentence?: string;
   detail?: string;
+  may_have_arrived?: boolean;
   declined: { tool: string; label: string }[];
   created: string;
   last_attempt?: string;
+  // unsaved is true on a returned message bunki couldn't write to its file:
+  // the text is lost once bunki ends.
+  unsaved?: boolean;
 }
 
 // DispatchRole is the role niwa reports a session was dispatched in, as
@@ -103,6 +108,9 @@ export interface TaskList {
   // its tasks carry, so each task's permission requests stay in its own
   // terminal.
   requests_in_terminal?: boolean;
+  // own_unread is true when bunki couldn't open the sessions it runs itself:
+  // until its next start it sends no message and removes no session.
+  own_unread?: boolean;
 }
 
 export type ConversationStatus = "ok" | "nothing_recorded" | "other_agent" | "unreadable";

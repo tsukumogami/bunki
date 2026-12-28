@@ -8,7 +8,8 @@ name: CI
 #
 # GitHub doesn't require any job of this workflow, so a skipped macOS job
 # doesn't stop a merge: whoever merges checks that all three ran and passed at
-# the final head.
+# the final head. The last job, macos-ran, goes red when a run skipped them and
+# the pull request is ready by the time every other job has ended.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -249,8 +250,10 @@ jobs:
         if: runner.os == 'Linux'
         run: go run "golang.org/x/vuln/cmd/govulncheck@v1.1.4" ./...
 
+      # The limit is for each package. core/cmd/bunki-core alone takes over 8
+      # minutes with the race detector, close to Go's own limit of 10.
       - name: Unit tests
-        run: go test -race ./...
+        run: go test -race -timeout 20m ./...
 
       - name: Schemas match the Go types
         run: go run ./core/tools/schemagen -check
@@ -590,6 +593,13 @@ jobs:
         working-directory: .
         run: desktop/scripts/check-dmg_test.sh
 
+      # package-mac.sh, against a stand-in npm and hdiutil, so the second run
+      # after a dmgbuild failure is checked without macOS. The failure's text
+      # comes from the installed electron-builder.
+      - name: package-mac.sh packages once more when dmgbuild fails, and only then
+        working-directory: .
+        run: desktop/scripts/package-mac_test.sh
+
       # The apt repository script, with a signing key made for the test and
       # the deb just built, served over HTTP on 127.0.0.1 and read back by apt
       # as the runner's user. BUNKI_TEST_APT=real also has it add the source
@@ -794,12 +804,12 @@ jobs:
       - name: Package the Apple Silicon zip and image
         env:
           CSC_FOR_PULL_REQUEST: "true"
-        run: npm run package:mac:arm64
+        run: scripts/package-mac.sh arm64
 
       - name: Package the Intel zip and image
         env:
           CSC_FOR_PULL_REQUEST: "true"
-        run: npm run package:mac:x64
+        run: scripts/package-mac.sh x64
 
       - name: Check the Apple Silicon zip
         run: scripts/check-zip.sh "release/${{ steps.build.outputs.arm64 }}" arm64 "${{ steps.build.outputs.commit }}"
@@ -833,38 +843,49 @@ jobs:
       - name: Check the Intel image
         run: scripts/check-dmg.sh "release/${{ steps.build.outputs.x64_dmg }}" x64 "${{ steps.build.outputs.commit }}"
 
-      # A broken image made from the Apple Silicon one: its app copied out,
-      # the Intel bunki-core swapped in and a script that turns the sandbox
-      # off added, then put in a new image with no Applications link.
+      # A broken image made from the Apple Silicon one: a writable copy,
+      # attached at a path of its own, loses its Applications link and gets
+      # the Intel bunki-core and a script that turns the sandbox off. A copy
+      # needs no hdiutil create, which has failed here for no known reason.
       # check-dmg.sh must fail it on all three and leave nothing attached.
       # The grep that shows nothing is attached is first shown to see the
       # image while it is attached.
       - name: check-dmg.sh fails an image with no Applications link, the other architecture's bunki-core and a file that turns the sandbox off
         run: |
           work=$(mktemp -d)
-          mkdir "$work/mnt" "$work/src"
-          scripts/hdiutil-retry.sh attach -readonly -nobrowse -noautoopen -mountpoint "$work/mnt" "release/${{ steps.build.outputs.arm64_dmg }}" > /dev/null
-          ditto "$work/mnt/bunki.app" "$work/src/bunki.app"
-          scripts/hdiutil-retry.sh detach -quiet "$work/mnt"
-          cp build/core/darwin-x64/bunki-core "$work/src/bunki.app/Contents/Resources/bunki-core"
-          printf '#!/bin/sh\nexec /Applications/bunki.app/Contents/MacOS/bunki --no-sandbox\n' > "$work/src/bunki.app/Contents/Resources/start.sh"
-          scripts/hdiutil-retry.sh create -quiet -ov -volname bunki -srcfolder "$work/src" -format UDZO "$work/broken.dmg"
+          mkdir "$work/mnt"
           # hdiutil info names an image by its resolved path (/private/var
           # for a mktemp folder), so the grep matches on the file name alone.
           # Its output is read into a variable first: piped into grep -q
           # under pipefail, an early grep exit could turn a match into a
           # SIGPIPE status and read as "not attached". Every hdiutil call
           # goes through hdiutil-retry.sh, which tries again while the image
-          # is busy and names the command and its exit code when it fails for
-          # good, so the step never ends without saying what failed.
-          mkdir "$work/probe"
-          scripts/hdiutil-retry.sh attach -readonly -nobrowse -noautoopen -mountpoint "$work/probe" "$work/broken.dmg" > /dev/null
+          # is busy and says which command failed for good and why. -ov lets
+          # a second try of the conversion replace what a busy one left.
+          scripts/hdiutil-retry.sh convert "release/${{ steps.build.outputs.arm64_dmg }}" -format UDRW -ov -o "$work/broken.dmg" > /dev/null
+          scripts/hdiutil-retry.sh attach -readwrite -nobrowse -noautoopen -mountpoint "$work/mnt" "$work/broken.dmg" > /dev/null
           info=$(scripts/hdiutil-retry.sh info)
           if ! grep -qF /broken.dmg <<<"$info"; then
             echo "::error::hdiutil info doesn't name the attached broken image, so the detach check below can't see one"
             exit 1
           fi
-          scripts/hdiutil-retry.sh detach -quiet "$work/probe"
+          rm "$work/mnt/Applications"
+          # The image has only a few MB free and the Intel bunki-core is the
+          # larger one. Dropping Chromium's software graphics library, which
+          # none of the three faults depends on, keeps room for it when the
+          # sizes change. If the library moves, -f lets the step go on, and
+          # the copy says so if it then finds no room.
+          resources="$work/mnt/bunki.app/Contents/Resources"
+          rm -f "$work/mnt/bunki.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libvk_swiftshader.dylib"
+          if ! cp build/core/darwin-x64/bunki-core "$resources/bunki-core" ||
+            ! printf '#!/bin/sh\nexec /Applications/bunki.app/Contents/MacOS/bunki --no-sandbox\n' > "$resources/start.sh"; then
+            echo "::error::the broken image can't take the Intel bunki-core and start.sh; if df shows no room below, the image is full and something else in it has to go first"
+            df -h "$work/mnt"
+            exit 1
+          fi
+          # As in check-dmg.sh, a detach that fails for good is forced, so
+          # the log can show a failed detach in a step that passes.
+          scripts/hdiutil-retry.sh detach "$work/mnt" > /dev/null || scripts/hdiutil-retry.sh detach -force "$work/mnt" > /dev/null
           info=$(scripts/hdiutil-retry.sh info)
           if grep -qF /broken.dmg <<<"$info"; then
             echo "::error::the broken image is still attached before check-dmg.sh runs"
@@ -1047,7 +1068,7 @@ jobs:
           mkdir -p build/electron
           mv node_modules/electron/dist build/electron/darwin-arm64
           (cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags embedui -o desktop/build/core/darwin-arm64/bunki-core ./core/cmd/bunki-core)
-          npm run package:mac:arm64
+          scripts/package-mac.sh arm64
 
       - name: Refresh apt's package lists
         if: runner.os == 'Linux'
@@ -1150,3 +1171,31 @@ jobs:
           (cd "$RUNNER_TEMP/assets" && sha256sum --check --strict checksums.txt)
           test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \; | grep -c -e '-tags=embedui$')" -eq 4 || { echo "expected 4 binaries built with -tags=embedui"; exit 1; }
           test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \; | grep -c -e 'CGO_ENABLED=0$')" -eq 4 || { echo "expected 4 binaries built with CGO_ENABLED=0"; exit 1; }
+
+  # Red when the pull request is ready and a job above was skipped, as the macOS
+  # ones are in a run that started for a draft. It asks for the draft state when
+  # every other job has ended, since the event's own is as old as the run. A
+  # draft's skipped jobs leave it green. It waits for every other job, so a new
+  # one goes into its needs. !cancelled() and not always(): it runs after a
+  # failed job, but a run that a newer push cancels doesn't leave a red check.
+  # Without a pull request there's nothing to ask, so main and a release skip it,
+  # and release-unlisted-jobs.txt names it.
+  macos-ran:
+    needs: [skeleton, page, ui, core, core-macos, desktop, desktop-macos, install-route, install-route-macos, snapshot]
+    if: github.event_name == 'pull_request' && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: No job was skipped, unless this is still a draft
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/check-macos-ran.sh
