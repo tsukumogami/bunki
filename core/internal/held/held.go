@@ -29,6 +29,7 @@ import (
 	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -535,6 +536,47 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 		return Message{}, err
 	}
 	return k.Returned, nil
+}
+
+// HandBackNotGot hands back what t's process, which bunki held itself, ended
+// without getting: texts, oldest first, with reason refusal.OwnNotGot, and before
+// them unsure, when there is one, with reason unreadable. They join a message
+// returned before, and none is ever sent again on its own.
+//
+// One of them may be the held message itself, taken by the process a moment ago:
+// it's then no longer sending or delivered here, so it's kept once. Text that was
+// added to it meanwhile waits on, as does any other held message, since those were
+// to come after these anyway.
+func (s *Store) HandBackNotGot(t Task, texts []string, unsure string) error {
+	if !t.valid() {
+		return errBadTask
+	}
+	unlock := s.lock(t.ID)
+	defer unlock()
+	k, bad := s.get(t.ID)
+	if bad {
+		return ErrUnreadable
+	}
+	sent := k.Held.State == pagedata.HeldSending || k.Held.State == pagedata.HeldDelivered
+	if sent && (k.Held.Text == unsure || slices.Contains(texts, k.Held.Text)) {
+		added := k.Held.Pending
+		k.Held = Message{}
+		if added != "" {
+			k.Held = s.newMessage(t, added, pagedata.HeldWaiting)
+		}
+	}
+	back := func(text, reason string) {
+		m := s.newMessage(t, text, pagedata.HeldReturned)
+		m.Reason = reason
+		k.Returned = joinReturned(k.Returned, m)
+	}
+	if unsure != "" {
+		back(unsure, ReasonUnreadable)
+	}
+	for _, text := range texts {
+		back(text, refusal.OwnNotGot)
+	}
+	return s.put(t.ID, k)
 }
 
 // joinReturned is the returned message m makes, joined to returned when

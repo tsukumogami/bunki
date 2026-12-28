@@ -580,14 +580,23 @@ func TestUnsentTexts(t *testing.T) {
 			m := w.open()
 			var got []string // only the act's wait orders it before the read below
 			var s Session
-			m.Unsent = func(id hostlib.DispatchID, texts []string, unsure string) {
+			m.Unsent = func(u Unsent) {
 				time.Sleep(20 * time.Millisecond)
 				if _, err := m.sessions[s.ID].running(); err != nil {
 					t.Errorf("the session reads as stopped first: %v", err)
 				}
-				got = append(append(got, string(id), unsure), texts...)
+				if u.ID != s.ID || u.Workspace != s.Workspace {
+					t.Errorf("handed on for session %q in %q, want %q in %q", u.ID, u.Workspace, s.ID, s.Workspace)
+				}
+				got = append(append(got, string(u.DispatchID), u.Unsure), u.Texts...)
 			}
 			s = w.start()
+			if one, ok := m.ByDispatch(s.DispatchID); !ok || one.ID != s.ID || one.Workspace == "" {
+				t.Errorf("the session by niwa's id is %+v, %v", one, ok)
+			}
+			if one, ok := m.ByDispatch("none"); ok {
+				t.Errorf("an id of no session gives %+v", one)
+			}
 			p := w.procs.latest()
 			p.unsure, p.unsent = "perhaps", []string{"one", "two"}
 			if err := end(m, p); err != nil {

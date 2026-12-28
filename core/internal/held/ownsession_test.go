@@ -2,16 +2,19 @@ package held
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
-// A message held for a session bunki runs itself comes back on the loop's next
-// pass, whatever the session's mark: niwa isn't run, and the session's mark isn't
+// With nothing to send through, a message held for a session bunki runs itself
+// comes back on the loop's next pass, whatever the session's mark: niwa isn't run, and the session's mark isn't
 // even worked out.
 func TestDelivererHandsBackAnOwnSessionsMessage(t *testing.T) {
 	d, _ := openDir(t)
@@ -40,5 +43,187 @@ func TestDelivererHandsBackAnOwnSessionsMessage(t *testing.T) {
 	}
 	if r.count() != 0 || marked != 1 {
 		t.Errorf("niwa ran %d times and the session was marked %d times", r.count(), marked)
+	}
+}
+
+// ownSender is one session bunki runs. during, when set, is called as a text
+// reaches it.
+type ownSender struct {
+	mu      sync.Mutex
+	ready   bool
+	refused string
+	answer  niwarun.Answer
+	during  func()
+	texts   []string
+}
+
+func (o *ownSender) OwnReady(context.Context, string) (bool, string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.ready, o.refused
+}
+
+func (o *ownSender) SendOwn(_ context.Context, _, text string) niwarun.Answer {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.texts = append(o.texts, text)
+	if o.during != nil {
+		o.during()
+	}
+	return o.answer
+}
+
+// ownLoop is a loop over a store that holds "heron" for d1, which bunki runs. Each
+// call of the function it gives is one whole pass.
+func ownLoop(t *testing.T, o *ownSender) (*Store, func()) {
+	t.Helper()
+	d, _ := openDir(t)
+	s := newStore(t, d, &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)})
+	if _, err := s.Hold(task1, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	return s, ownPass(t, s, o)
+}
+
+func ownPass(t *testing.T, s *Store, o *ownSender) func() {
+	niwa := &retasker{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
+	dl := &Deliverer{
+		Store: s, Niwa: niwa, Own: o,
+		Tasks:      func(context.Context) ([]tasks.Task, bool) { return nil, true },
+		RunsItself: func(string) bool { return true },
+	}
+	return func() {
+		t.Helper()
+		dl.tick(context.Background())
+		dl.wg.Wait()
+		if niwa.count() != 0 {
+			t.Fatal("the message went to niwa")
+		}
+	}
+}
+
+// A message for a session bunki runs waits for its turn's end, goes once whatever
+// came of it, and comes back when the session can't take it.
+func TestDelivererSendsToAnOwnSession(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		answer        niwarun.Answer
+		state, reason string
+		sends         int // in three passes
+	}{
+		{"it's taken", niwarun.Answer{Outcome: niwarun.Delivered}, pagedata.HeldDelivered, "", 1},
+		{"nobody can tell", niwarun.Answer{Outcome: niwarun.Unreadable}, pagedata.HeldReturned, ReasonUnreadable, 1},
+		{"it's refused", niwarun.Answer{Outcome: niwarun.Refused, Reason: refusal.OwnStopped}, pagedata.HeldReturned, refusal.OwnStopped, 1},
+		{"it still starts", niwarun.Answer{Outcome: niwarun.Refused, Reason: "busy"}, pagedata.HeldWaiting, "", 3},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			o := &ownSender{answer: c.answer}
+			s, pass := ownLoop(t, o)
+			pass()
+			if got := s.All()["d1"]; got.State != pagedata.HeldWaiting || len(o.texts) != 0 {
+				t.Fatalf("during the turn: %+v, sent %q", got, o.texts)
+			}
+			o.ready = true
+			for range 3 {
+				// A look goes by the message as it read it, last attempt and all.
+				s.now = func() time.Time { return time.Now() }
+				pass()
+			}
+			if got := s.All()["d1"]; got.State != c.state || got.Reason != c.reason || len(o.texts) != c.sends || o.texts[0] != "heron" {
+				t.Errorf("%+v, sent %q, want %s %s sent %d times", got, o.texts, c.state, c.reason, c.sends)
+			}
+		})
+	}
+	o := &ownSender{refused: refusal.OwnFinished}
+	s, pass := ownLoop(t, o)
+	pass()
+	if got := s.All()["d1"]; got.State != pagedata.HeldReturned || got.Reason != refusal.OwnFinished || len(o.texts) != 0 {
+		t.Errorf("of a session that ended: %+v, sent %q", got, o.texts)
+	}
+}
+
+// A held message whose taker dies between taking it and saying so is kept once,
+// says what bunki knows of it, and is never sent again: not when the session's
+// process ends, before or after the send is answered, and not when bunki-core does.
+func TestAHeldMessageGoesOnce(t *testing.T) {
+	delivered := niwarun.Answer{Outcome: niwarun.Delivered}
+	check := func(t *testing.T, s *Store, o *ownSender, pass func(), reason, waiting string) {
+		t.Helper()
+		k := s.Both()["d1"]
+		if k.Returned.Text != "heron" || k.Returned.Reason != reason || k.Held.Text != waiting {
+			t.Errorf("returned %+v, held %+v, want heron back as %s and %q waiting", k.Returned, k.Held, reason, waiting)
+		}
+		o.during = nil
+		pass()
+		pass()
+		if n := len(slices.DeleteFunc(slices.Clone(o.texts), func(s string) bool { return s != "heron" })); n != 1 {
+			t.Errorf("the session was sent %q, want heron once", o.texts)
+		}
+	}
+	for _, c := range []struct {
+		name, reason string
+		texts        []string
+		unsure       string
+	}{
+		{"it never got it", refusal.OwnNotGot, []string{"heron"}, ""},
+		{"it may have got it", ReasonUnreadable, nil, "heron"},
+	} {
+		t.Run(c.name+", known before the answer", func(t *testing.T) {
+			o := &ownSender{ready: true, answer: delivered}
+			s, pass := ownLoop(t, o)
+			o.during = func() {
+				if _, err := s.Hold(task1, "egret"); err != nil { // typed meanwhile
+					t.Error(err)
+				}
+				if err := s.HandBackNotGot(task1, c.texts, c.unsure); err != nil {
+					t.Error(err)
+				}
+			}
+			pass()
+			check(t, s, o, pass, c.reason, "egret")
+		})
+		t.Run(c.name+", known after it", func(t *testing.T) {
+			o := &ownSender{ready: true, answer: delivered}
+			s, pass := ownLoop(t, o)
+			pass()
+			if err := s.HandBackNotGot(task1, c.texts, c.unsure); err != nil {
+				t.Fatal(err)
+			}
+			check(t, s, o, pass, c.reason, "")
+		})
+	}
+	t.Run("bunki-core ends", func(t *testing.T) {
+		o := &ownSender{ready: true, answer: delivered}
+		s, pass := ownLoop(t, o)
+		var next *Store
+		o.during = func() { // what a start right then would read
+			var err error
+			if next, err = Load(s.dir, func() ([]string, error) { return []string{task1.Workspace}, nil }); err != nil {
+				t.Error(err)
+			}
+		}
+		pass()
+		check(t, next, o, ownPass(t, next, o), ReasonUnreadable, "")
+	})
+}
+
+// Texts a process ended without getting go after the one it may have got, and the
+// held message, which none of them is, waits on.
+func TestHandBackNotGot(t *testing.T) {
+	d, _ := openDir(t)
+	s := newStore(t, d, &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)})
+	if _, err := s.Hold(task1, "later"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.HandBackNotGot(task1, []string{"two", "three"}, "one"); err != nil {
+		t.Fatal(err)
+	}
+	k := s.Both()["d1"]
+	if k.Held.Text != "later" || k.Held.State != pagedata.HeldWaiting ||
+		k.Returned.Text != "one\n\ntwo\n\nthree" || k.Returned.Reason != ReasonUnreadable {
+		t.Errorf("held %+v, returned %+v", k.Held, k.Returned)
+	}
+	if err := s.HandBackNotGot(Task{ID: "../x"}, []string{"two"}, ""); err == nil {
+		t.Error("a bad id was taken")
 	}
 }

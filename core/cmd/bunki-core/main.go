@@ -553,8 +553,10 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		// The session may start waiting on a person while its mark is
 		// worked out, so this is asked again right before a send.
 		Waiting: marker.IsWaiting,
-		// A session bunki runs itself is none of niwa's.
+		// A session bunki runs itself is none of niwa's: its message goes
+		// through the session manager, which the server asks.
 		RunsItself: srv.RunsItself,
+		Own:        srv,
 		// A delivery refused because the task can't take messages any more
 		// takes the message box away, as a refused send does.
 		Refused: srv.NoteRefusal,

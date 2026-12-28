@@ -111,6 +111,10 @@ type Server struct {
 	// every session's are requests'.
 	hosted Hosted
 
+	// manager sends to the sessions bunki runs itself; without it, every
+	// message to one is refused.
+	manager Manager
+
 	// requestsInTerminal is set when bunki-core couldn't make its plugin or
 	// its hook socket, so the task list says requests stay in each task's
 	// terminal. It's about the sessions niwa runs: hosted serves its own
@@ -456,11 +460,10 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.RunsItself(r.PathValue("id")) {
+	if id := r.PathValue("id"); s.RunsItself(id) {
 		// This comes before niwa's listing and the marks: whatever they say
-		// of the session, no message to it may reach niwa. A request it has
-		// open stays open.
-		writeJSON(w, ActResult{Result: resultRefused, Reason: refusal.OwnSession, Sentence: refusal.Sentence(refusal.OwnSession), Declined: []niwarun.Declined{}})
+		// of the session, no message to it may reach niwa.
+		s.messageOwn(w, r, id, body.Text, body.Mode)
 		return
 	}
 	task, ok := s.findToAct(w, r)
@@ -481,7 +484,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if body.Mode == modeHold {
-		s.hold(w, task, body.Text, nil)
+		s.hold(w, heldTask(task), body.Text, nil)
 		return
 	}
 	// Once niwa has the message, it finishes whether or not the page waits,
@@ -491,7 +494,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		// bunki-core is stopping, so niwa isn't asked. The message waits
 		// for the next start instead, when there's somewhere to keep it.
 		if s.held != nil {
-			s.hold(w, task, body.Text, nil)
+			s.hold(w, heldTask(task), body.Text, nil)
 			return
 		}
 		writeJSON(w, ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}})
@@ -518,7 +521,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		// not have the message. The page may be gone too, so the text is
 		// handed back as a held message the page shows after the next
 		// start, as a held delivery cut short is.
-		s.handBack(task, body.Text)
+		s.handBack(heldTask(task), body.Text)
 	}
 	done()
 	if answer.Outcome != niwarun.Refused {
@@ -528,7 +531,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		s.noteRefusal(task.Entry.ID, task.Session.SessionID, answer.Reason)
 	}
 	if answer.Outcome == niwarun.Refused && answer.Reason == reasonBusy && s.held != nil {
-		s.hold(w, task, body.Text, &answer)
+		s.hold(w, heldTask(task), body.Text, &answer)
 		return
 	}
 	res := actResult(answer)

@@ -43,7 +43,11 @@ var sentences = map[string]string{
 	SessionGone: "This session was removed from Claude Code, so it can't be resumed or messaged.",
 
 	// bunki's own, for a session it runs itself: niwa isn't asked.
-	OwnSession: "bunki can't send messages to this session yet. Nothing was sent.",
+	OwnSession:  "bunki can't reach this session. Nothing was sent.",
+	OwnStopped:  "This session isn't running, so it can't take messages. Nothing was sent.",
+	OwnFinished: "This session has ended, so it can't take messages. Nothing was sent.",
+	OwnRemoved:  "This session was removed, so it can't take messages. Nothing was sent.",
+	OwnNotGot:   "This session stopped before it got your message. Nothing was sent.",
 
 	// bunki's own, for a held message niwa kept refusing as busy after the
 	// session's turn had ended, as bunki reads it.
@@ -55,11 +59,20 @@ var sentences = map[string]string{
 // turns the message away itself and niwa isn't run.
 const SessionGone = "session-gone"
 
-// OwnSession is the reason word bunki gives a message to a session whose
-// process it holds itself. The send route and the held messages' loop only know
-// how to reach niwa, which must never get such a message, so both turn it away
-// until the route is joined to the session manager (bunki#233).
-const OwnSession = "own-session"
+// The reason words bunki gives a message to a session whose process it holds
+// itself. niwa must never get one, so it's turned away when the session can't take
+// it.
+const (
+	// OwnSession is for one the session manager has no answer about.
+	OwnSession = "own-session"
+	// OwnStopped, OwnFinished and OwnRemoved are for one with no process.
+	OwnStopped  = "own-stopped"
+	OwnFinished = "own-finished"
+	OwnRemoved  = "own-removed"
+	// OwnNotGot is for a message that waited in the session's process when that
+	// ended, and never reached it.
+	OwnNotGot = "own-not-got"
+)
 
 // BusyAtTurnEnd is the reason word bunki gives a held message it hands
 // back after niwa refused it as busy for a minute while bunki read the

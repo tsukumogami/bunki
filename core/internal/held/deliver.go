@@ -51,6 +51,19 @@ type Retasker interface {
 	Retask(ctx context.Context, dir string, target niwarun.Target, prompt niwarun.Prompt) niwarun.Answer
 }
 
+// Own delivers to the sessions whose process bunki holds itself. api.Server is the
+// real one.
+type Own interface {
+	// OwnReady says whether session id's turn has ended and nothing it asked is
+	// open, so that a held message may go now. refused is why it never will, or
+	// "". It returns false once ctx ends.
+	OwnReady(ctx context.Context, id string) (ready bool, refused string)
+	// SendOwn sends text to session id. An answer of busy says that nothing was
+	// sent and the message goes on waiting, and one that's unreadable that text
+	// may have arrived.
+	SendOwn(ctx context.Context, id, text string) niwarun.Answer
+}
+
 // Deliverer is the loop that delivers held messages.
 type Deliverer struct {
 	Store *Store
@@ -67,9 +80,12 @@ type Deliverer struct {
 	// stopped on a request or a question since.
 	Waiting func(t tasks.Task) bool
 	// RunsItself, when set, says whether bunki holds a task's process itself.
-	// It's asked before anything else: such a message is handed back, and
-	// never goes to niwa.
+	// It's asked before anything else: such a message never goes to niwa, but
+	// to Own.
 	RunsItself func(id string) bool
+	// Own, when set, delivers to those tasks. Without it their messages are
+	// handed back.
+	Own Own
 	// Refused, when set, is told each refusal niwa gives a delivery, by
 	// task id and reason word, so the task list can stop offering to send
 	// to a task that can't take messages.
@@ -134,7 +150,11 @@ func (d *Deliverer) tick(ctx context.Context) {
 	for _, id := range waiting {
 		m := all[id]
 		if d.RunsItself != nil && d.RunsItself(id) {
-			d.giveBack(id, m, refusal.OwnSession)
+			if d.Own == nil {
+				d.giveBack(id, m, refusal.OwnSession)
+			} else {
+				d.attemptOwn(ctx, id, m)
+			}
 			continue
 		}
 		t := task(id, m, listed)
@@ -175,9 +195,9 @@ func task(id string, m Message, listed []tasks.Task) tasks.Task {
 
 // giveBack hands task id's waiting message back, as returned with reason,
 // through the same path a refusal takes, for a session niwa isn't asked about:
-// its Claude Code job is gone, or bunki runs it itself. read is the message as
-// this pass read it: one held since then isn't handed back on what the pass
-// knew before.
+// its Claude Code job is gone, or bunki runs it itself and it can't take the
+// message. read is the message as this pass read it: one held since then isn't
+// handed back on what the pass knew before.
 func (d *Deliverer) giveBack(id string, read Message, reason string) {
 	if _, ok, err := d.Store.beginAsRead(id, read); err != nil || !ok {
 		return
@@ -249,6 +269,21 @@ func (d *Deliverer) attempt(ctx context.Context, id string, read Message, turnEn
 		done()
 		return
 	}
+	d.fly(id, func() {
+		defer done()
+		answer := d.send(ctx, m)
+		_ = d.Store.finishAt(id, answer, turnEnded)
+		if answer.Outcome == niwarun.Refused && d.Refused != nil {
+			d.Refused(id, answer.Reason)
+		}
+		if answer.Outcome != niwarun.Refused && d.Sent != nil {
+			d.Sent()
+		}
+	})
+}
+
+// fly runs do for task id in the background, with id in flight until it returns.
+func (d *Deliverer) fly(id string, do func()) {
 	d.mu.Lock()
 	if d.inFlight == nil {
 		d.inFlight = map[string]bool{}
@@ -258,21 +293,47 @@ func (d *Deliverer) attempt(ctx context.Context, id string, read Message, turnEn
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
-		defer done()
 		defer func() {
 			d.mu.Lock()
 			delete(d.inFlight, id)
 			d.mu.Unlock()
 		}()
-		answer := d.send(ctx, m)
-		_ = d.Store.finishAt(id, answer, turnEnded)
-		if answer.Outcome == niwarun.Refused && d.Refused != nil {
-			d.Refused(id, answer.Reason)
-		}
-		if answer.Outcome != niwarun.Refused && d.Sent != nil {
-			d.Sent()
-		}
+		do()
 	}()
+}
+
+// attemptOwn is attempt for a session bunki runs itself, whose turn's end it
+// knows, so the message goes at the first look that finds it ended. Even the look
+// runs in the background: one at a session whose log can't be written waits, and
+// must hold up no other session's message.
+//
+// The message goes once. It's marked sending, in its file, before the session's
+// process can have it, so a bunki-core that ends before the answer is recorded
+// finds it so at its next start, and hands it back rather than send it again
+// (load).
+func (d *Deliverer) attemptOwn(ctx context.Context, id string, read Message) {
+	d.fly(id, func() {
+		// Not counted in by Begin: a look that waits must not hold up a shutdown.
+		ready, refused := d.Own.OwnReady(ctx, id)
+		if refused != "" {
+			d.giveBack(id, read, refused)
+			return
+		}
+		if !ready {
+			return
+		}
+		if d.Begin != nil {
+			runCtx, done, ok := d.Begin()
+			if !ok {
+				return
+			}
+			defer done()
+			ctx = runCtx
+		}
+		if m, ok, err := d.Store.beginAsRead(id, read); err == nil && ok {
+			_ = d.Store.finish(id, d.Own.SendOwn(ctx, id, m.Text))
+		}
+	})
 }
 
 // send runs retask for m, or answers unreadable when m's target or text

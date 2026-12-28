@@ -96,8 +96,14 @@ type Manager interface {
 	// Dismiss forgets a removed session and deletes its log.
 	Dismiss(ctx context.Context, id hostlib.SessionID) error
 
-	// List returns every session, oldest first.
+	// List returns every session, oldest first. It waits for each one, so for
+	// something done to a session use ByDispatch: a session whose log can't be
+	// written just now must hold up only itself.
 	List() []Session
+
+	// ByDispatch returns the session with niwa's id, which is its id in the task
+	// list, and false when there's none.
+	ByDispatch(id hostlib.DispatchID) (Session, bool)
 
 	// Quit refuses every open permission request, ends every process at once
 	// and refuses every later act. It returns when they're gone or ctx ends.
@@ -118,6 +124,18 @@ type Sent struct {
 // Process.Send then failed. It wraps that error. As after any error of Send's, the
 // text may have arrived or not.
 var ErrDeclinedNotSent = errors.New("the open requests were declined, but the message couldn't be sent")
+
+// Unsent is what a session's process ended without getting, or may have.
+type Unsent struct {
+	ID         hostlib.SessionID
+	DispatchID hostlib.DispatchID
+	Workspace  string // Session.Workspace
+	// Texts never reached it, oldest first.
+	Texts []string
+	// Unsure, when it isn't empty, is one older than Texts that it may have got
+	// or not, so it mustn't be sent again unasked.
+	Unsure string
+}
 
 // StartRequest is what a person asks for.
 type StartRequest struct {
@@ -148,6 +166,9 @@ const (
 type Session struct {
 	ID         hostlib.SessionID
 	DispatchID hostlib.DispatchID // niwa's id for it
+	// Workspace is its workspace's root as the start was given it, or the folder
+	// its instance is in when the log that has that is lost.
+	Workspace string
 	// Instance is the session's folder, or empty when niwa no longer has it.
 	Instance string
 	State    State

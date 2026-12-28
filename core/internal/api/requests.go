@@ -208,11 +208,11 @@ type AnswerResult struct {
 // answerRequest applies the person's Allow once or Deny to request
 // {request} of task {id}, as the page posted it. It's the one place in
 // bunki-core that answers a request, which readonlycheck holds to. The
-// answer goes to what holds the listed task's requests, and is applied only
-// when the request is one of that task's still waiting; otherwise nothing is
-// applied and the answer is 409 ended, though a request only marked ended can
-// become answerable again (permreq.Table's Observe). For a session niwa
-// runs, an answer whose write to the hook failed is 409 too, with reason
+// answer goes to what holds the task's requests, which for a session niwa runs
+// has to be a listed one, and is applied only when the request is one of that
+// task's still waiting; otherwise nothing is applied and the answer is 409 ended,
+// though a request only marked ended can become answerable again
+// (permreq.Table's Observe). For a session niwa runs, an answer whose write to the hook failed is 409 too, with reason
 // not_delivered: the request may still stand in the session, and the task gets a
 // hand-off notice while the session waits. An allow for a
 // shortened request carries shown_sha256, the digest of the text the page
@@ -231,11 +231,17 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
 	}
-	task, ok := s.findToAct(w, r)
-	if !ok {
-		return
+	// The holder of bunki's own sessions is asked before niwa's listing, so an
+	// answer to one of them never waits for niwa.
+	taskID := r.PathValue("id")
+	h, owned := s.holder(taskID)
+	if !owned {
+		task, ok := s.findToAct(w, r)
+		if !ok {
+			return
+		}
+		taskID = task.Entry.ID
 	}
-	h, owned := s.holder(task.Entry.ID)
 	if h == nil {
 		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: permreq.AnswerEnded})
 		return
@@ -251,14 +257,14 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 			picks = append(picks, pick)
 		}
 		if owned {
-			why = s.hosted.AnswerQuestion(r.Context(), task.Entry.ID, id, picks)
+			why = s.hosted.AnswerQuestion(r.Context(), taskID, id, picks)
 		} else {
-			why = s.requests.AnswerQuestion(task.Entry.ID, id, picks)
+			why = s.requests.AnswerQuestion(taskID, id, picks)
 		}
 	} else if owned {
-		why = s.hosted.ApplyAnswer(r.Context(), task.Entry.ID, id, body.Answer == answerAllow, body.Shown)
+		why = s.hosted.ApplyAnswer(r.Context(), taskID, id, body.Answer == answerAllow, body.Shown)
 	} else {
-		why = s.requests.ApplyAnswer(task.Entry.ID, id, body.Answer == answerAllow, body.Shown)
+		why = s.requests.ApplyAnswer(taskID, id, body.Answer == answerAllow, body.Shown)
 	}
 	switch why {
 	case "":

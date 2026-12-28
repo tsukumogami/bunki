@@ -266,6 +266,56 @@ alone took 230 ms one after another and 94 ms three at a time, and no log is
 rewritten. Shortening logs, or reading them
 on demand, comes after that.
 
+## Messages from the window
+
+A message to a session `Hosted` owns never reaches niwa (`Server.RunsItself`,
+`ownsend.go`), and neither niwa's listing nor the marks are read for it. It goes to
+the session manager once `Server.SetManager` is called, which bunki-core doesn't do
+yet; until then each is refused with `own-session`. Where it goes, the first line
+that fits:
+
+| The session | The message |
+|-------------|-------------|
+| has no process | is refused, with `own-stopped`, `own-finished` or `own-removed` |
+| "send when the turn ends" was picked | is held |
+| has a request or a question open | `DeclineAndSend`, in every other mode |
+| the turn is to be interrupted | `InterruptAndSend` |
+| works on a turn, or is still starting | is held |
+| has an earlier message held, and this is a plain send | is held, joined to that one |
+| is idle | `Message` |
+
+A message that goes now while an earlier one is held leaves that one held, and it
+goes after this one's turn. The line before the last is the one difference from
+niwa's sessions, where a plain send overtakes the held message.
+
+Look a session up with `Manager.ByDispatch`, never through `Manager.List`: `List`
+waits for every session, and one whose log can't be written just now makes it wait
+as long as that takes. A click on another session must not wait for that. The
+manager's sends take no notice of a context, so the route stops waiting when
+bunki-core's grace for its runs is over, says it can't tell whether the message
+arrived, and keeps the text as handed back.
+
+The held messages' loop sends to one of these sessions too (`Deliverer.Own`), at the
+first look that finds its turn ended and nothing open, with none of the delays niwa's
+sessions need. A held message goes once:
+
+- It's marked `sending` in its file before the process can have it. A bunki-core
+  that ends before the answer is recorded finds that at its next start, and hands
+  the text back as `unreadable`.
+- A send that fails is handed back as `unreadable` too. Only a refusal of the
+  manager's, which comes before anything is written, lets it wait on (the process is
+  still starting, or bunki is quitting) or come back with a reason.
+- A process that ends with a text it never got hands it on (`Config.Unsent`, which
+  `Server.HandBackUnsent` takes), and `held.Store.HandBackNotGot` keeps it with
+  `own-not-got`. When that text is the held message, its `sending` or `delivered`
+  goes, so it isn't also said to have arrived. One the process may have got comes
+  back as `unreadable`.
+
+Nothing handed back is ever sent again without a person. The file is written under
+the workspace as niwa's list writes it, since the next start reads back only files of
+a workspace niwa lists; when no listing has had the session yet, it's the spelling
+its start was given.
+
 ## Permission requests and questions
 
 `permreq.Hosted` (`core/internal/permreq/hosted.go`) holds the permission requests
@@ -275,10 +325,9 @@ the API serves it once `Server.SetHosted` is called, which bunki-core doesn't do
 yet, so nothing on the page comes from it. For a session it owns (`Hosted.Owns`,
 by the id niwa dispatched it with), the conversation document's `card`,
 `question` and lines and the answer route go to it and never to `permreq.Table`,
-with no hand-off notice, since the session has no terminal. A message to one is
-refused with `own-session` in every mode, before niwa's listing and the marks are
-read, and one held for it is handed back with that reason (`Server.RunsItself`),
-so neither reaches niwa; the request it has open stays open. Its lines say nothing
+with no hand-off notice, since the session has no terminal. An answer to one
+doesn't wait for niwa's listing. How messages reach one is in "Messages from the
+window", below. Its lines say nothing
 of their calls, so they go among the messages by time alone. Every presence word
 that names a session, a window and its number goes to `Hosted.Viewed` before
 bunki checks its workspace and session with niwa, so also when no listing is in yet and the word is refused:

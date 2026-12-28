@@ -60,16 +60,14 @@ type Config struct {
 	Requests *permreq.Hosted
 
 	// Unsent, when set, takes the texts a session's process ended without
-	// getting, oldest first. bunki told the person they were sent, so they can't
-	// be dropped. unsure, when it isn't empty, is an older one that the process may
-	// have got or not, so it mustn't be sent again unasked.
+	// getting. bunki told the person they were sent, so they can't be dropped.
 	//
 	// It's called once for a process, with no lock held, before the session reads
 	// as stopped and before the Stop, End or Quit that ended the process returns. A
 	// Quit whose ctx ends first doesn't wait for it. It must not call the manager,
 	// which may be waiting for it, and it must return soon: a stop waits for it with
 	// the session's lock in niwa held.
-	Unsent func(id hostlib.DispatchID, texts []string, unsure string)
+	Unsent func(Unsent)
 
 	// CheckTools returns an error when an installed tool is missing or too
 	// old to run a session. It's called before every start and resume.
@@ -495,6 +493,7 @@ func (s *session) view() Session {
 	v := Session{
 		ID:         s.id,
 		DispatchID: s.history.dispatchID,
+		Workspace:  s.history.workspace,
 		State:      s.state(),
 		Working:    s.working,
 		Registered: s.history.registered,
@@ -587,6 +586,15 @@ func (m *manager) List() []Session {
 		return cmp.Or(a.Registered.Compare(b.Registered), cmp.Compare(a.ID, b.ID))
 	})
 	return out
+}
+
+func (m *manager) ByDispatch(id hostlib.DispatchID) (Session, bool) {
+	for _, s := range m.all() {
+		if s.history.dispatchID == id { // it never changes, so it needs no lock
+			return s.view(), true
+		}
+	}
+	return Session{}, false
 }
 
 // ready checks what every start and resume needs before it asks niwa to
@@ -944,7 +952,7 @@ func (m *manager) follow(s *session, p Process, handed chan struct{}) {
 			why = e.Why
 			// Before gone, which a log that can't be written holds up.
 			if (len(e.Unsent) > 0 || e.Unsure != "") && m.Unsent != nil {
-				m.Unsent(s.history.dispatchID, e.Unsent, e.Unsure)
+				m.Unsent(Unsent{ID: s.id, DispatchID: s.history.dispatchID, Workspace: s.history.workspace, Texts: e.Unsent, Unsure: e.Unsure})
 			}
 		}
 	}

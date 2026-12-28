@@ -1,0 +1,297 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/tsukumogami/bunki/core/internal/held"
+	"github.com/tsukumogami/bunki/core/internal/hostlib"
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/refusal"
+	"github.com/tsukumogami/bunki/core/internal/sessions"
+	"github.com/tsukumogami/bunki/core/internal/watch"
+)
+
+// Manager sends messages to the sessions bunki runs itself. sessions.Manager is
+// the real one, and says what each does.
+type Manager interface {
+	ByDispatch(id hostlib.DispatchID) (sessions.Session, bool)
+	Message(ctx context.Context, id hostlib.SessionID, text string) error
+	DeclineAndSend(ctx context.Context, id hostlib.SessionID, text string) (sessions.Sent, error)
+	InterruptAndSend(ctx context.Context, id hostlib.SessionID, text string) (sessions.Sent, error)
+}
+
+// Sentences about a message to a session bunki runs itself. A refusal's is
+// refusal.Sentence's.
+const (
+	// OwnUnsureSentence is shown when the send failed, for a message sent now
+	// and for one handed back.
+	OwnUnsureSentence = "bunki can't tell whether your message arrived. Check the conversation before you send it again."
+	// OwnDeclinedUnsureSentence is shown when it failed after the session's open
+	// requests had been declined.
+	OwnDeclinedUnsureSentence = "The request was declined, but bunki can't tell whether your message arrived. Check the conversation before you send it again."
+	// OwnDeclinedBehindSentence and OwnBehindSentence are shown when the message
+	// waits in the session's process for a turn that hasn't stopped.
+	OwnDeclinedBehindSentence = "The request was declined, but the turn hasn't stopped yet. Your message comes after it."
+	OwnBehindSentence         = "The turn hasn't stopped yet. Your message comes after it."
+)
+
+// SetManager has the server send messages to the sessions Hosted owns through m.
+// Set it before the server is shared.
+func (s *Server) SetManager(m Manager) {
+	s.manager = m
+}
+
+// inTime is what do returns, or false once ctx ends. The manager's calls take no
+// notice of a ctx, and one can wait as long as the session's process or its log
+// does: do then goes on by itself.
+func inTime[T any](ctx context.Context, do func() T) (T, bool) {
+	got := make(chan T, 1)
+	go func() { got <- do() }()
+	select {
+	case v := <-got:
+		return v, true
+	case <-ctx.Done():
+		var none T
+		return none, false
+	}
+}
+
+// ownSession is session id as the manager has it, and why it can't take a message,
+// or "". It's false once ctx ends. It looks up that session alone, never the
+// manager's list, which waits for every session.
+func (s *Server) ownSession(ctx context.Context, id string) (own sessions.Session, refused string, ok bool) {
+	if s.manager == nil {
+		return sessions.Session{}, refusal.OwnSession, true
+	}
+	type look struct {
+		own   sessions.Session
+		known bool
+	}
+	l, ok := inTime(ctx, func() look {
+		own, known := s.manager.ByDispatch(hostlib.DispatchID(id))
+		return look{own, known}
+	})
+	switch {
+	case !ok:
+	case !l.known:
+		refused = refusal.OwnSession
+	case l.own.State == sessions.Running:
+	case l.own.State == sessions.Stopped:
+		refused = refusal.OwnStopped
+	case l.own.State == sessions.Finished:
+		refused = refusal.OwnFinished
+	default:
+		refused = refusal.OwnRemoved
+	}
+	return l.own, refused, ok
+}
+
+// asksPerson reports whether session id, which bunki runs, has a request or a
+// question open.
+func (s *Server) asksPerson(id string) bool {
+	return s.hosted.Card(id) != nil || s.hosted.Question(id) != nil
+}
+
+// ownTask is what the held store keeps of a session bunki runs. The workspace is
+// written as niwa's list writes it when that has the session, since the store reads
+// back only what's in a workspace niwa lists.
+func (s *Server) ownTask(id hostlib.DispatchID, session hostlib.SessionID, workspace string) held.Task {
+	t := held.Task{ID: string(id), SessionID: string(session), Target: string(session), Workspace: workspace, Name: string(id)}
+	if listed, found := s.watch.Session(t.ID); found == watch.Listed {
+		t.Workspace, t.Name = listed.Session.WorkspaceRoot, listed.Entry.Name
+	}
+	return t
+}
+
+// messageOwn sends text to session id, whose process bunki holds itself, or holds
+// it for the turn's end. niwa has no part in it. What it looks at, in order:
+//
+//  1. Whether the session can take a message at all.
+//  2. "Send when the turn ends": the text is held.
+//  3. A request or a question is open: it's declined, and the text sent, whatever
+//     the mode. A message held earlier stays held, and goes after this one's turn.
+//  4. An interrupt: the turn in flight is stopped, and the text sent.
+//  5. The session is working, or this is a plain send and an earlier message is
+//     still held: the text is held, joined to that one. Such a send to one of
+//     niwa's sessions overtakes the held message instead.
+//  6. Otherwise the text is sent.
+func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mode string) {
+	own, refused, ok := s.ownSession(r.Context(), id)
+	if !ok {
+		return // whoever asked is gone, and nothing was done
+	}
+	if refused != "" {
+		refuseOwn(w, refused)
+		return
+	}
+	task := s.ownTask(own.DispatchID, own.ID, own.Workspace)
+	if mode == modeHold {
+		s.hold(w, task, text, nil)
+		return
+	}
+	ctx, done, ok := s.runs.begin()
+	if !ok {
+		// bunki-core is stopping, and the session's process with it.
+		if s.held == nil {
+			refuseOwn(w, refusal.OwnStopped)
+			return
+		}
+		s.hold(w, task, text, nil)
+		return
+	}
+	defer done()
+	release, ok := s.reserve(w, id, text)
+	if !ok {
+		return
+	}
+	defer release()
+
+	var send func(context.Context, hostlib.SessionID, string) (sessions.Sent, error)
+	switch {
+	case s.asksPerson(id):
+		send = s.manager.DeclineAndSend
+	case mode == modeInterrupt:
+		send = s.manager.InterruptAndSend
+	case own.Working || mode == modeNow && s.isHolding(id):
+		s.holdBusy(w, task, text)
+		return
+	default:
+		send = s.plain
+	}
+	sent, err, ok := s.tellOwn(ctx, own.ID, text, send)
+	var no *hostlib.Refusal
+	switch {
+	case err == nil && ok:
+		res := ActResult{Result: resultDelivered, RequestDeclined: sent.Declined, Declined: []niwarun.Declined{}}
+		if sent.Behind {
+			res.Sentence = OwnBehindSentence
+			if sent.Declined {
+				res.Sentence = OwnDeclinedBehindSentence
+			}
+		}
+		writeJSON(w, res)
+	case errors.As(err, &no) && passes(no.Reason):
+		s.holdBusy(w, task, text)
+	case errors.As(err, &no):
+		refuseOwn(w, ownRefusal(no.Reason))
+	default:
+		if s.runs.isStopping() {
+			// The page may be gone too, so the text is kept for the next start.
+			s.handBack(task, text)
+		}
+		res := ActResult{Result: resultUnreadable, Sentence: OwnUnsureSentence, Declined: []niwarun.Declined{}}
+		if errors.Is(err, sessions.ErrDeclinedNotSent) {
+			res.Sentence, res.RequestDeclined = OwnDeclinedUnsureSentence, true
+		}
+		writeJSON(w, res)
+	}
+}
+
+// plain is the manager's Message, in the shape of its other two sends.
+func (s *Server) plain(ctx context.Context, id hostlib.SessionID, text string) (sessions.Sent, error) {
+	return sessions.Sent{}, s.manager.Message(ctx, id, text)
+}
+
+// tellOwn runs send, or returns false once ctx ends, when text may still arrive.
+func (s *Server) tellOwn(ctx context.Context, id hostlib.SessionID, text string,
+	send func(context.Context, hostlib.SessionID, string) (sessions.Sent, error)) (sessions.Sent, error, bool) {
+	type result struct {
+		sent sessions.Sent
+		err  error
+	}
+	got, ok := inTime(ctx, func() result {
+		sent, err := send(ctx, id, text)
+		return result{sent, err}
+	})
+	return got.sent, got.err, ok
+}
+
+// holdBusy holds text for a session that's working. Where it can't be held, the
+// answer is that the session is working.
+func (s *Server) holdBusy(w http.ResponseWriter, t held.Task, text string) {
+	busy := niwarun.Answer{Outcome: niwarun.Refused, Reason: reasonBusy}
+	if s.held == nil {
+		writeJSON(w, actResult(busy))
+		return
+	}
+	s.hold(w, t, text, &busy)
+}
+
+// isHolding reports whether a message for task id waits for a turn's end, or is
+// being sent.
+func (s *Server) isHolding(id string) bool {
+	if s.held == nil {
+		return false
+	}
+	state := s.held.Both()[id].Held.State
+	return state == pagedata.HeldWaiting || state == pagedata.HeldSending
+}
+
+func refuseOwn(w http.ResponseWriter, reason string) {
+	writeJSON(w, ActResult{Result: resultRefused, Reason: reason, Sentence: refusal.Sentence(reason), Declined: []niwarun.Declined{}})
+}
+
+// passes reports whether a refusal of the manager's passes by itself: its session's
+// process is still starting, or bunki is quitting and the message is for the next
+// start to deal with.
+func passes(reason hostlib.Reason) bool {
+	return reason == sessions.ReasonStarting || reason == sessions.ReasonQuitting
+}
+
+// ownRefusal is bunki's reason word for a refusal of the manager's.
+func ownRefusal(reason hostlib.Reason) string {
+	switch reason {
+	case sessions.ReasonNotRunning:
+		return refusal.OwnStopped
+	case sessions.ReasonFinished:
+		return refusal.OwnFinished
+	case sessions.ReasonRemoved:
+		return refusal.OwnRemoved
+	}
+	return refusal.OwnSession
+}
+
+// OwnReady says whether a held message may go to session id, which bunki runs: its
+// turn has ended and it asks nothing. refused is why it can't take one at all.
+func (s *Server) OwnReady(ctx context.Context, id string) (ready bool, refused string) {
+	own, refused, ok := s.ownSession(ctx, id)
+	return ok && refused == "" && !own.Working && !s.asksPerson(id), refused
+}
+
+// SendOwn sends a held message to session id, which bunki runs. Any failure but a
+// refusal leaves it open whether text arrived, and is unreadable.
+func (s *Server) SendOwn(ctx context.Context, id, text string) niwarun.Answer {
+	own, refused, ok := s.ownSession(ctx, id)
+	if !ok {
+		return niwarun.Answer{Outcome: niwarun.Refused, Reason: reasonBusy}
+	}
+	if refused != "" {
+		return niwarun.Answer{Outcome: niwarun.Refused, Reason: refused}
+	}
+	_, err, ok := s.tellOwn(ctx, own.ID, text, s.plain)
+	var no *hostlib.Refusal
+	switch {
+	case !ok:
+		return niwarun.Answer{Outcome: niwarun.Unreadable}
+	case err == nil:
+		return niwarun.Answer{Outcome: niwarun.Delivered}
+	case errors.As(err, &no) && passes(no.Reason):
+		return niwarun.Answer{Outcome: niwarun.Refused, Reason: reasonBusy}
+	case errors.As(err, &no):
+		return niwarun.Answer{Outcome: niwarun.Refused, Reason: ownRefusal(no.Reason)}
+	}
+	return niwarun.Answer{Outcome: niwarun.Unreadable}
+}
+
+// HandBackUnsent is sessions.Config's Unsent: it keeps what a session's process
+// ended without getting as a message handed back. It asks the manager nothing,
+// which waits for it.
+func (s *Server) HandBackUnsent(u sessions.Unsent) {
+	if s.held == nil {
+		return
+	}
+	_ = s.held.HandBackNotGot(s.ownTask(u.DispatchID, u.ID, u.Workspace), u.Texts, u.Unsure)
+}
