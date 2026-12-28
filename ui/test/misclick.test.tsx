@@ -1701,6 +1701,75 @@ for (const name of BUTTONS) {
       });
     }
 
+    // The clicks here say what a browser says: below zero for a key's own.
+    test(`Enter or Space held down since before the focus came to ${name} in the ${view}, with clicks that say a key made them, answers nothing`, async (t) => {
+      for (const key of ["Enter", " "]) {
+        await settled(t, 15, async (page, core) => {
+          const el = page.button(name);
+          for (let i = 0; i < 3; i++) {
+            page.now += 40;
+            const down = new FakeEvent("keydown", { timeStamp: page.now, key });
+            Reflect.set(down, "repeat", true);
+            await act(async () => {
+              el.dispatchEvent(down);
+            });
+            if (key === "Enter") {
+              await page.send(el, ["click"], { key });
+            }
+          }
+          await page.send(el, key === "Enter" ? ["keyup"] : ["keyup", "click"], { key });
+          assert.deepEqual(core.answers, [], `"${key}"`);
+        });
+      }
+    });
+
+    test(`a space held as a card moves in the ${view}, with Enter pressed too early and dropped: ${name} drops the space too`, async (t) => {
+      await settled(t, 15, async (page, core) => {
+        const el = page.button(name);
+        await page.keydown(el, " ");
+        await page.resize(1);
+        await page.send(el, ["keydown", "click", "keyup"], { key: "Enter" });
+        page.now += LATER;
+        await page.send(el, ["keyup", "click"], { key: " " });
+        assert.deepEqual(core.answers, []);
+      });
+    });
+
+    test(`a mouse press held as a card moved in the ${view}: a screen reader's click on ${name} answers`, async (t) => {
+      await settled(t, 15, async (page, core) => {
+        const el = page.button(name);
+        await page.down(page.middle(el, ACROSS[name]));
+        await page.resize(1);
+        page.now += LATER;
+        await page.send(el, ["click"], { pointerId: -1 });
+        assert.equal(core.answers.length, 1);
+      });
+    });
+
+    test(`a tap just too early on a card in the ${view} that makes no click, before the card moves again: a later click on ${name} that doesn't say what made it answers`, async (t) => {
+      await settled(t, 15, async (page, core) => {
+        const el = page.button(name);
+        await page.resize(1);
+        await page.send(el, ["pointerdown", "pointercancel"], { pointerId: 5 });
+        await page.resize(2);
+        page.now += LATER;
+        await page.press(el);
+        assert.equal(core.answers.length, 1);
+      });
+    });
+
+    test(`a mouse held on ${name} in the ${view}, then a key pressed on the card: the focus stays there as the card moves`, async (t) => {
+      withFocus(t);
+      await settled(t, 15, async (page) => {
+        dom.document.activeElement = dom.document.createElement("textarea");
+        const el = page.button(name);
+        await page.down(page.middle(el, ACROSS[name]));
+        await shift(page);
+        await page.resize(1);
+        assert.ok(dom.document.activeElement === el);
+      });
+    });
+
     // A screen reader's click comes with no press before it.
     test(`a press that ended before a card moves in the ${view}: once another ends off the card, a click on ${name} that no press made answers`, async (t) => {
       await settled(t, 15, async (page, core) => {
@@ -2619,6 +2688,21 @@ test("a tap just too early on a question's Dismiss, with an arrow key on a choic
     page.now += 5;
     await page.send(dismiss, ["click"], { pointerId: 5 });
     assert.deepEqual(core.answers, []);
+  });
+});
+
+test("Enter pressed too early on a question's choice, where it clicks nothing, doesn't cost the next arrow key its choice", async (t) => {
+  await asked(t, async (page, _core, radios) => {
+    page.now += 650;
+    await page.resize(1);
+    await page.send(radios[0] as FakeElement, ["keydown", "keyup"], { key: "Enter" });
+    page.now += LATER;
+    await page.keydown(radios[0] as FakeElement, "ArrowDown");
+    const click = new FakeEvent("click", { timeStamp: page.now, key: "ArrowDown" });
+    await act(async () => {
+      (radios[1] as FakeElement).dispatchEvent(click);
+    });
+    assert.equal(click.defaultPrevented, false);
   });
 });
 
