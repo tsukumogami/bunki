@@ -72,7 +72,8 @@
 // a process that's in the table moves it on: the session wasn't idle in between,
 // and went idle again before any look. An earlier one never moves it back. Looks
 // overlap, so the table follows the one that started last: one that started
-// before it reads the table and changes nothing in it.
+// before it reads the table and changes nothing in it, though its own answer goes
+// by a later time it read.
 //
 // There are two ways in. Read, ReadWithTags and Marks read the harness's
 // files themselves. MarkRecords takes records its caller has read, opens
