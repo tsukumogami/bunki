@@ -67,6 +67,18 @@ sessions its workspace already has. With none, it says so.
 - test: `desktop/test/installed.test.mjs` "the installed app finds the toolkit, shows the task list and leaves nothing behind" e38a51b6c63a
 - test: `desktop/test/installed.test.mjs` "a healthy install whose niwa lists no tasks shows bunki-core's empty list" dc7a383f60df
 
+### open-the-start-link
+
+Open the link bunki-core printed in a browser, and that tab is signed in, one that already shows
+bunki too. When the link was already used in another window of the same browser, this one opens by
+itself once that window's sign-in is there.
+
+- test: `ui/test/startlink.test.tsx` "the start link opened in a tab that already shows bunki signs that tab in" 648911bd7b7c
+- test: `ui/test/session.test.tsx` "page: after bunki started again, its new link opened in the old tab signs the tab in" b8c9175ed2ee
+- test: `ui/test/session.test.tsx` "page: a second link opened while the first one's exchange runs signs the tab in, and stays when the first ${what} later" a685dc81977d
+- test: `ui/test/session.test.tsx` "page: a window whose link was already used takes the sign-in another window stored during the exchange" 0dbd2705f221
+- test: `ui/test/session.test.tsx` "page: a window whose link was already used takes the sign-in another window stores later, and never one it was refused with" afecc3d0e2b2
+
 ### told-what-to-install
 
 When a tool bunki needs is missing, too old or couldn't be checked, or the shirabe plugin is

@@ -144,6 +144,20 @@ test("a spent code with no working credential is link-used, and a refused creden
   assert.deepEqual(await startSession(core.fetch, memoryStore(), "code-1"), { ok: false, reason: "link-used" });
 });
 
+test("a spent code takes a credential another window stored while the exchange ran", async () => {
+  const core = new FakeCore("code-1", "cred-1");
+  core.spent = true;
+  const store = memoryStore("stale");
+  const fetchFn: Fetch = async (input, init) => {
+    const answer = await core.fetch(input, init);
+    if (input === "/api/session") {
+      store.set("cred-1");
+    }
+    return answer;
+  };
+  assert.deepEqual(await startSession(fetchFn, store, "code-1"), { ok: true, credential: "cred-1" });
+});
+
 test("a stored credential the core couldn't be asked about isn't turned down", async () => {
   const core = new FakeCore("code-1", "cred-1");
   core.spent = true;

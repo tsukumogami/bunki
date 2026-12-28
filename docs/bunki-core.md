@@ -181,9 +181,9 @@ go build -tags embedui -o bunki-core ./core/cmd/bunki-core
 
 bunki-core prints one line, the address to open, on 127.0.0.1 (port 7471
 unless you pass `--port`), ending in a one-time start code after `#`. Opening
-it lets that browser use the page. The page keeps the credential it gets for
-that start, so a reload or a second tab keeps working. Restarting bunki-core
-prints a new link.
+it lets that browser use the page, in a tab that already shows bunki too. The
+page keeps the credential it gets for that start, so a reload or a second tab
+keeps working. Restarting bunki-core prints a new link.
 
 ### The data directory
 
