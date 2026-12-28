@@ -329,6 +329,13 @@ A line can end after the page loaded the part its call is in, so the page
 reads that part again to get it. A session bunki runs itself never has the list:
 its lines are placed by time alone, and none is marked.
 
+A group's `list` of calls is split with it. Each piece lists the latest 200 of
+its own calls and has its own `more`, so for a group of more than 200 calls the
+pieces' lists joined can hold calls that the group's own list in `items` leaves
+out. The state of a call can also change after the page loaded its part: one
+that was running there ends later, whoever runs the session. The page reads the
+part again to show that.
+
 - A line's id is made once, when its request arrives, and never changes.
 - A line that splits a group leaves the group's id to the first piece. A later
   piece takes the id of its first call: its record line's uuid, followed by

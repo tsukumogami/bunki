@@ -162,11 +162,17 @@ func TestEarlierPartKeepsItsItems(t *testing.T) {
 
 	// A second line cuts the first part again, and every id stays.
 	held := withLines
+	if got, want := states(items[3]), "running running running"; got != want {
+		t.Fatalf("before any result the calls are %q, want %q", got, want)
+	}
 	s.result("c2")
 	// The result shows in its call's facts, and nothing else of the items changes.
 	ended, _, before := s.lists("?before=" + start)
 	if c2 := ended[3].List[1]; c2.State != pagedata.CallDone {
 		t.Fatalf("the call with a result is %+v, want it done", c2)
+	}
+	if got, want := states(ended[3]), "running done running"; got != want {
+		t.Fatalf("after the second call's result the calls are %q, want %q", got, want)
 	}
 	if got, want := withoutLists(ended), withoutLists(items); !reflect.DeepEqual(got, want) {
 		t.Fatalf("after a result the items are:\n  %+v\nthey were:\n  %+v", got, want)
@@ -194,6 +200,15 @@ func TestEarlierPartKeepsItsItems(t *testing.T) {
 			t.Errorf("the item %s went when the second line came", it.ID)
 		}
 	}
+}
+
+// states are the states of the calls the group it lists, in order.
+func states(it pagedata.Item) string {
+	var out []string
+	for _, c := range it.List {
+		out = append(out, c.State)
+	}
+	return strings.Join(out, " ")
 }
 
 // withoutLists is items without the facts of their calls.
