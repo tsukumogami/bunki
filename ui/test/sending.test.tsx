@@ -82,12 +82,16 @@ class Core {
   wait: (Promise<void> | undefined)[] = [];
   reading: Promise<void> | null = null;
   status: ConversationDoc["status"] = "ok";
+  down = false;
 
   readonly fetch: Fetch = async (input, init) => {
     const method = init?.method ?? "GET";
     const url = new URL(String(input), "http://bunki");
     const id = /^\/api\/tasks\/([ab])\//.exec(url.pathname)?.[1] ?? "";
     if (method === "GET" && url.pathname === "/api/tasks") {
+      if (this.down) {
+        throw new TypeError("no answer");
+      }
       return reply(200, this.list());
     }
     if (method === "GET" && url.pathname.endsWith("/conversation")) {
@@ -385,6 +389,8 @@ test("a message still waiting for an earlier one is held, and declines nothing, 
     ["your_turn", "waiting", undefined, "a: wren (hold)"],
     ["working", "waiting", "Interrupt and send", "a: wren (hold)"],
     ["your_turn", "another", undefined, "a: wren (hold)"],
+    ["your_turn", "lost", undefined, "a: wren (hold)"],
+    ["unknown", "lost", undefined, "a: wren"],
     ["waiting", "waiting", "Decline and send", "a: wren (decline)"],
     ["working", "your_turn", "Interrupt and send", "a: wren (interrupt)"],
   ] as const) {
@@ -402,6 +408,12 @@ test("a message still waiting for an earlier one is held, and declines nothing, 
       await send(root, "wren");
       if (to === "another") {
         await open(root, "b");
+      } else if (to === "lost") {
+        core.down = true;
+        for (let i = 0; i < 4; i++) {
+          await poll(t);
+        }
+        assert.ok(root.textContent.includes("Unknown"), root.textContent);
       } else {
         core.mark = to;
         await poll(t);
@@ -577,6 +589,23 @@ test("a message withdrawn before niwa's answer that it's held is in the box only
     await late.answer();
     assert.deepEqual(own(root), []);
     assert.ok(!form(root).textContent.includes("sends this message when"), form(root).textContent);
+  });
+});
+
+test("held messages with space at their ends are in the strip or the box only", async (t) => {
+  const core = new Core();
+  core.mark = "working";
+  core.answers = [{ result: "held" }];
+  await withPage(t, core, async ({ root }) => {
+    await open(root, "a");
+    await send(root, "heron ");
+    await send(root, "  kestrel");
+    core.held.set("a", waits("heron \n\n  kestrel"));
+    await poll(t);
+    assert.deepEqual(own(root), []);
+    await press(root, "Withdraw");
+    assert.equal(boxText(root), "heron \n\n  kestrel");
+    assert.deepEqual(own(root), []);
   });
 });
 

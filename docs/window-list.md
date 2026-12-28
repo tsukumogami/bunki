@@ -695,7 +695,7 @@ the session list, where it can be cleared once it was sent.
 - test: `ui/test/sending.test.tsx` "a held message stands in the conversation from the strip's end until its item" 089edce64371
 - test: `ui/test/sending.test.tsx` "a message withdrawn before niwa's answer that it's held is in the box only, and the box doesn't say it's held" 46b12e77aa63
 - test: `ui/test/sending.test.tsx` "the same text sent beside a held one takes its own item, and the held one stays in the strip" 0f6bb761413e
-- test: `ui/test/sending.test.tsx` "a message still waiting for an earlier one is held, and declines nothing, once the session waits on the person or another is open" ed9208247c1a
+- test: `ui/test/sending.test.tsx` "a message still waiting for an earlier one is held, and declines nothing, once the session waits on the person or another is open" 6cb488818ffc
 - test: `ui/test/held.test.tsx` "a withdrawal that fails says so and leaves the held message where it is" f5925ad58c7d
 - hand: Hold a message while the session works, restart bunki-core, let the turn end. Passes
   when the message is still held after the restart and the session then answers it. Hosted

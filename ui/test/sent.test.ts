@@ -3,7 +3,7 @@
 // strip shows it, never by the clock.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { SentMessages, settle, standing, told, type Shown } from "../src/sent";
+import { SentMessages, settle, standing, timesIn, told, type Shown } from "../src/sent";
 import type { Held, Item } from "../src/types";
 
 const PRESSED = Date.parse("2026-12-01T10:00:00.500Z");
@@ -538,6 +538,40 @@ test("a message sent to interrupt that is held after all goes to the strip", () 
   assert.deepEqual(ids(sent, now), [id]);
   sent.holding("a", id);
   assert.deepEqual(ids(sent, now), []);
+});
+
+test("a text is found among joined ones with the space at its ends, and with any sign in it", () => {
+  for (const [joined, text, times] of [
+    ["heron\n\n  kestrel", "  kestrel", 1],
+    ["heron \n\nkestrel", "heron ", 1],
+    ["heron\n\nkestrel", "  kestrel\n", 1],
+    ["heron\n\n\nkestrel", "heron\n", 1],
+    ["go on\n\ngo on\n\ngo on", "go on", 3],
+    ["a (b) [c] $1 *.go? \\d\n\nx", "a (b) [c] $1 *.go? \\d", 1],
+    ["a then b\n\nab", "a.*b", 0],
+    ["heron kestrel", "kestrel", 0],
+    ["heron\nkestrel", "kestrel", 0],
+  ] as const) {
+    assert.equal(timesIn(joined, text), times, JSON.stringify([joined, text]));
+  }
+});
+
+test("an item with a held text among others isn't the held message while the strip shows that, or when it's another message", () => {
+  const interrupted = "stop that\n\ngo on";
+  const sent = heldThen("go on", shown([], { held: strip("go on") }));
+  sent.answered("a", sent.press("a", interrupted, PRESSED + 10, strip("go on"), false), "taken");
+  const now = shown([item("i1", interrupted, 20)], { held: strip("go on") });
+  sent.take("a", now);
+  sent.take("a", shown([item("i1", interrupted, 20)], { held: strip("go on", "m1", "delivered") }));
+  assert.deepEqual(texts(sent, shown([item("i1", interrupted, 20)])), ["go on"]);
+  const other = heldThen("go on", shown([], { held: strip("go on") }));
+  other.take("a", shown([item("i1", interrupted, 20)], { held: strip("go on") }));
+  other.take("a", shown([], { held: strip("go on", "m1", "delivered") }));
+  assert.deepEqual(texts(other, shown([])), ["go on"], "typed in a terminal, while bunki still holds the text");
+  const unseen = new SentMessages();
+  unseen.answered("a", unseen.press("a", "go on", PRESSED, undefined), "held");
+  unseen.answered("a", unseen.press("a", interrupted, PRESSED + 10, undefined, false), "taken");
+  assert.deepEqual(texts(unseen, shown([item("i1", interrupted, 20)])), ["go on"]);
 });
 
 test("what was added while bunki sent a held message is in the strip that follows", () => {

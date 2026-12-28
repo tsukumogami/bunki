@@ -248,11 +248,13 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     leftBox();
     // Its turn can come minutes later, after an earlier send. If the session
     // came to wait on the person since the press, or nothing says here whether
-    // it did, the message is held: nobody chose to decline what it waits on.
+    // it did, as while the connection is lost, the message is held: nobody chose
+    // to decline what it waits on.
     const pressed = now.current;
     let went = mode;
     const r = await messages.inTurn(taskId, () => {
-      if (now.current === null || (now.current !== pressed && now.current.mark === "waiting")) {
+      const at = now.current;
+      if (at === null || (at !== pressed && (at.mark === "waiting" || at.mark === "unknown"))) {
         went = "hold";
         messages.holding(taskId, message);
       }

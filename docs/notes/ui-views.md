@@ -523,7 +523,9 @@ decline what nobody chose to decline.
   kept, not drawn, so that its item isn't taken for another's. Once the strip says it
   was delivered, or shows only what was added while it was being sent, it's drawn
   again until its item comes, since the list is often read before the record. A strip
-  that goes without that may have been withdrawn in another window.
+  that goes without that may have been withdrawn in another window, or delivered
+  between two reads: nothing says which, so the message isn't drawn, and its item
+  shows once the record has it.
 - A session whose record can't be shown never has an item for a message, so the box
   says "Sent: ..." as soon as niwa has taken it.
 - A message that may have arrived is back in the box and not drawn, but is kept

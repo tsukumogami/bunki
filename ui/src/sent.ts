@@ -130,15 +130,11 @@ function isSame(p: Prompt, m: SentMessage): boolean {
 }
 
 // timesIn is how often joined has text among the texts bunki joined in it,
-// each after a blank line.
+// each after a blank line. Each keeps the space at its own ends there, which
+// the record drops at the ends of the whole.
 export function timesIn(joined: string, text: string): number {
-  const [all, one] = [`\n\n${joined.trim()}\n\n`, `\n\n${text.trim()}\n\n`];
-  let count = 0;
-  // Two in a row share the blank line between them.
-  for (let at = all.indexOf(one); at >= 0; at = all.indexOf(one, at + one.length - 2)) {
-    count++;
-  }
-  return count;
+  const one = text.trim().replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+  return joined.match(new RegExp(`(?<=^|\\n\\n)\\s*${one}\\s*(?=\\n\\n|$)`, "g"))?.length ?? 0;
 }
 
 // stripOf is the held message the strip shows; the box tells of a delivered or
@@ -216,7 +212,8 @@ function turnOf(m: SentMessage, strip: Held | undefined): number {
 
 // settle is kept once what's shown is taken in: each item is one
 // message only, the first it can be (turnOf). It gives kept itself when nothing
-// changed, and the same answer when asked again, so it can run while drawing.
+// changed, and asked again with its own answer it soon does, so it can run while
+// drawing.
 export function settle(kept: SentOf, shown: Shown): SentOf {
   if (kept.messages.length === 0) {
     return kept;
@@ -242,8 +239,11 @@ export function settle(kept: SentOf, shown: Shown): SentOf {
       tie(p, m);
     }
   }
+  const whole = new Set(found.values());
   for (const m of all) {
-    for (const p of open(m) ? prompts.filter((p) => isJoined(p, m)) : []) {
+    // What the strip still shows, or what is another message whole, isn't it.
+    const elsewhere = m.strip !== undefined && m.strip === strip?.id;
+    for (const p of open(m) && !elsewhere ? prompts.filter((p) => !whole.has(p.id) && isJoined(p, m)) : []) {
       tie(p, m);
     }
   }
