@@ -365,7 +365,8 @@ For the workspaces a window shows, the loop also reads the needs of each session
 tree (`core/internal/watch/needs.go`) and the waits of the sessions that raised
 them (`raisers.go`), and for the sessions a window has open their workflow steps
 (`steps.go`). They're the store's `needs/<top>`, `raiser/<top>/<name>` and
-`steps/<id>`. With no feed none of it runs, and the page opens none yet.
+`steps/<id>`. With no feed none of it is started by the clock, but for what an ended
+feed leaves behind (below), and the page opens none yet.
 
 Which tree a session is in, and which tree owns a need that two list, is worked
 out by `core/internal/lineage`'s `Trees` and `Owners`, by the page's rules. The
@@ -474,7 +475,9 @@ trees there are.
   more is read, but for two things. The steps of what an ended feed had open are read
   for the 15 seconds in which it still counts as open (`endedFor`). And the contents
   of asks an answer has listed already are read: those in line and a second look still
-  owed. The entries go 30 seconds later, as the waits' do.
+  owed. A needs read that runs by then goes on to its end, and the asks it's the first
+  to list have their contents read too. The entries go 30 seconds later, as the waits'
+  do.
 - A new feed that finds those entries has nothing read by coming: the needs wait for
   the next cycle (`passNeeds`) and the steps for their next turn (`passSteps`). A
   session of the tree that stopped in between still brings a read of its needs. A
