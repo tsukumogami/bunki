@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
@@ -115,7 +116,9 @@ func (s *Server) ownTask(id hostlib.DispatchID, session hostlib.SessionID, works
 }
 
 // messageOwn sends text to session id, whose process bunki holds itself, or holds
-// it for the turn's end. niwa has no part in it. What it looks at, in order:
+// it for the turn's end. niwa has no part in it. A text that opens with a command
+// is refused before anything else, so it's never held, declines nothing and stops no
+// turn. What it looks at then, in order:
 //
 //  1. Whether the session can take a message at all.
 //  2. "Send when the turn ends": the text is held.
@@ -127,6 +130,10 @@ func (s *Server) ownTask(id hostlib.DispatchID, session hostlib.SessionID, works
 //     niwa's sessions overtakes the held message instead.
 //  6. Otherwise the text is sent.
 func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mode string) {
+	if opensWithCommand(text) {
+		refuseOwn(w, refusal.OwnCommand)
+		return
+	}
 	own, refused, ok := s.ownSession(r.Context(), id)
 	if !ok {
 		return // whoever asked is gone, and nothing was done
@@ -197,6 +204,15 @@ func (s *Server) messageOwn(w http.ResponseWriter, r *http.Request, id, text, mo
 		}
 		writeJSON(w, res)
 	}
+}
+
+// opensWithCommand reports whether text is one niwa retask refuses for its first
+// word, by the same rule as checkRetaskPrompt in niwa 0.73.0. In a session of
+// bunki's own Claude Code would run the command, and a /clear gives the session an
+// id bunki doesn't know.
+func opensWithCommand(text string) bool {
+	words := strings.Fields(text)
+	return len(words) > 0 && (words[0] == "/compact" || words[0] == "/clear")
 }
 
 // plain is the manager's Message, in the shape of its other two sends.

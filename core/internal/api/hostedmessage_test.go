@@ -251,6 +251,32 @@ func TestWhatAnOwnSessionsSendAnswers(t *testing.T) {
 	}
 }
 
+// A text that opens with a command is refused in every mode, with nothing held and
+// nothing declined.
+func TestAnOwnSessionTakesNoCommand(t *testing.T) {
+	s := newOwnStage(t)
+	card := s.request(t)
+	for _, mode := range []string{modeNow, modeDecline, modeInterrupt, modeHold} {
+		for _, text := range []string{"/clear", "/compact", " \n\t/clear now", "/compact\nkeep the plan"} {
+			if got := s.post(t, mode, text); got.Result != resultRefused || got.Reason != refusal.OwnCommand || got.RequestDeclined {
+				t.Errorf("%s %q: %+v", mode, text, got)
+			}
+		}
+	}
+	if len(s.m.calls) != 0 || len(s.st.All()) != 0 {
+		t.Errorf("the session was given %q, and %v is held", s.m.calls, s.st.All())
+	}
+	if now := s.hosted.Card("d1"); now == nil || now.ID != card {
+		t.Errorf("the open request became %+v", now)
+	}
+	// niwa lets these through, so bunki does too.
+	for _, text := range []string{"/Clear", "/cleared", "/clear,", "say /clear"} {
+		if got := s.post(t, modeHold, text); got.Result != resultHeld {
+			t.Errorf("%q: %+v", text, got)
+		}
+	}
+}
+
 // A session with no process takes no message, in any mode.
 func TestAMessageToAnOwnSessionWithNoProcess(t *testing.T) {
 	for state, reason := range map[sessions.State]string{

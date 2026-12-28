@@ -293,8 +293,10 @@ nothing of its process.
 A message to a session `Hosted` owns never reaches niwa (`Server.RunsItself`,
 `ownsend.go`), and neither niwa's listing nor the marks are read for it. It goes to
 the session manager once `Server.SetManager` is called, which bunki-core doesn't do
-yet; until then each is refused with `own-session`. Where it goes, the first line
-that fits:
+yet; until then each is refused with `own-session`. A text whose first word is
+`/compact` or `/clear` is refused as `own-command` before anything else, held in no
+mode: niwa's retask refuses the same (`checkRetaskPrompt`, niwa 0.73.0), and here
+Claude Code would run it. Where any other goes, the first line that fits:
 
 | The session | The message |
 |-------------|-------------|
