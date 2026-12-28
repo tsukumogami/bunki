@@ -419,38 +419,64 @@ func TestNiwaSentencesSayHowToGetIt(t *testing.T) {
 }
 
 // linkedStarter is a starter whose niwa lists one workspace, registered through
-// link, which is settled as niwarun.Workspaces does it.
+// link, which is settled as niwarun.Workspaces does it. later, when it's set, is
+// what happens between niwa's answer and the caller having it.
 type linkedStarter struct {
 	*starter
 	folders *spelling.Settler
 	link    string
+	later   func()
 }
 
 func (s linkedStarter) Workspaces(context.Context) ([]niwarun.Workspace, error) {
 	reading := s.folders.Read()
 	defer reading.End()
-	return []niwarun.Workspace{{Name: "w", Root: reading.Listed([]string{s.link})[0].Folder}}, nil
+	found := []niwarun.Workspace{{Name: "w", Root: reading.Listed([]string{s.link})[0].Folder}}
+	if s.later != nil {
+		s.later()
+	}
+	return found, nil
+}
+
+// linkedFolder makes a folder and a link to it, and returns both, the folder
+// with every link in it resolved.
+func linkedFolder(t *testing.T) (folder, link string) {
+	t.Helper()
+	folder, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link = filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(folder, link); err != nil {
+		t.Fatal(err)
+	}
+	return folder, link
+}
+
+// slowFolders is a Settler whose disk answers no look before the channel is
+// closed.
+func slowFolders() (*spelling.Settler, chan struct{}) {
+	folders, answers := spelling.New(), make(chan struct{})
+	folders.Resolve = func(path string) (string, error) {
+		<-answers
+		return filepath.EvalSymlinks(path)
+	}
+	return folders, answers
+}
+
+func startIn(t *testing.T, srv *Server, workspace string) StartResult {
+	t.Helper()
+	return decodeStart(t, postStart(t, srv, `{"workspace":`+strconv.Quote(workspace)+`,"run_as":"plain","text":"fix it"}`))
 }
 
 // A disk that doesn't answer the first look at a link leaves its workspace
 // listed by the link. A form opened then still names it that way once bunki
 // knows the folder, and its start is taken, in the folder.
 func TestStartNamesTheWorkspaceByItsLink(t *testing.T) {
-	folder, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(folder, link); err != nil {
-		t.Fatal(err)
-	}
+	folder, link := linkedFolder(t)
 	synctest.Test(t, func(t *testing.T) {
-		folders, answers := spelling.New(), make(chan struct{})
-		folders.Resolve = func(path string) (string, error) {
-			<-answers
-			return filepath.EvalSymlinks(path)
-		}
-		st := linkedStarter{&starter{answer: niwarun.Answer{Outcome: niwarun.Started, ID: "d1"}}, folders, link}
+		folders, answers := slowFolders()
+		st := linkedStarter{starter: &starter{answer: niwarun.Answer{Outcome: niwarun.Started, ID: "d1"}}, folders: folders, link: link}
 		srv := startServer(st.starter, niwarun.VersionReady)
 		srv.SetStarting(Starting{Niwa: st, Version: niwarun.VersionReady})
 		srv.SetFolders(folders)
@@ -474,11 +500,7 @@ func TestStartNamesTheWorkspaceByItsLink(t *testing.T) {
 			t.Fatalf("once the disk answers, the workspace is given as %s, want the folder %s", now, folder)
 		}
 
-		start := func(workspace string) StartResult {
-			t.Helper()
-			return decodeStart(t, postStart(t, srv, `{"workspace":`+strconv.Quote(workspace)+`,"run_as":"plain","text":"fix it"}`))
-		}
-		if res := start(chosen); res.Result != "started" {
+		if res := startIn(t, srv, chosen); res.Result != "started" {
 			t.Errorf("a start in %s = %+v, want started", chosen, res)
 		}
 		// A folder niwa doesn't list is refused, a link or not.
@@ -487,7 +509,7 @@ func TestStartNamesTheWorkspaceByItsLink(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, unlisted := range []string{other, filepath.Dir(link)} {
-			if res := start(unlisted); res.Result != "refused" || res.Sentence != WorkspaceGoneSentence {
+			if res := startIn(t, srv, unlisted); res.Result != "refused" || res.Sentence != WorkspaceGoneSentence {
 				t.Errorf("a start in %s, which niwa doesn't list, = %+v, want refused", unlisted, res)
 			}
 		}
@@ -495,4 +517,34 @@ func TestStartNamesTheWorkspaceByItsLink(t *testing.T) {
 			t.Errorf("niwa started sessions in %q, want one in %s", st.dirs, folder)
 		}
 	})
+}
+
+// While a start waits for niwa's list the disk may answer, and another window's
+// reading of the list end first. The start's own list then still names the
+// workspace by its link, and the page may have either spelling.
+func TestStartWhileAnotherListLearnsTheFolder(t *testing.T) {
+	folder, link := linkedFolder(t)
+	for _, c := range []struct{ what, sent string }{{"the link", link}, {"the folder", folder}} {
+		t.Run(c.what, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				folders, answers := slowFolders()
+				st := linkedStarter{starter: &starter{answer: niwarun.Answer{Outcome: niwarun.Started, ID: "d1"}}, folders: folders, link: link}
+				st.later = func() {
+					close(answers)
+					synctest.Wait()
+					other := folders.Read()
+					defer other.End()
+					if got := other.Listed([]string{link})[0].Folder; got != folder {
+						t.Fatalf("the other window's list names the workspace by %s, want the folder %s", got, folder)
+					}
+				}
+				srv := startServer(st.starter, niwarun.VersionReady)
+				srv.SetStarting(Starting{Niwa: st, Version: niwarun.VersionReady})
+				srv.SetFolders(folders)
+				if res := startIn(t, srv, c.sent); res.Result != "started" || len(st.dirs) != 1 {
+					t.Errorf("a start in %s = %+v, from %q, want one started", c.sent, res, st.dirs)
+				}
+			})
+		})
+	}
 }

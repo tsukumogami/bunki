@@ -350,17 +350,20 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The page may have the workspace by the link it's registered through, from
-	// a list read before the disk said where that leads. Only what niwa lists
+	// a list read before the disk said where that leads. found may too, when
+	// another reading that knew the folder ended after it. Only what niwa lists
 	// is compared: no file is looked at for the path in the request.
-	root := body.Workspace
-	if s.folders != nil {
-		if folder, ok := s.folders.Workspace(r.Context(), root); ok {
-			root = folder
+	listedAs := func(root string) string {
+		if s.folders != nil {
+			if folder, ok := s.folders.Workspace(r.Context(), root); ok {
+				return folder
+			}
 		}
+		return root
 	}
 	dir := ""
 	for _, ws := range found {
-		if ws.Root == root {
+		if ws.Root == body.Workspace || listedAs(ws.Root) == listedAs(body.Workspace) {
 			dir = ws.Root
 			break
 		}
