@@ -400,9 +400,8 @@ and fixed mark only.
 Not known: how a refusal is marked in a session bunki itself runs, whether a person
 refused it on the card or the request's time ran out. No record of one was at hand.
 If the harness leaves no mark, the row reads `failed` beside bunki's own line, which
-says that the person denied the request or that nobody answered it in time.
-`resultBlock.ending` is the one place to change,
-and never by the words of the result: those can say anything. An older harness, which
+says how the request ended. `resultBlock.ending` is the one place to change, and
+never by the words of the result: those can say anything. An older harness, which
 marks no refusal, has the same `failed`.
 
 Not known either: what `cancelled` means. One line had it beside `toolCallEnded:
