@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
-import type { Card, ConversationStatus, DispatchRole, HandOff, Item, Mark, ModeDoc, NeedChoice, NeedKind, NeedsStatus, Problem, StepRun, StepsStatus, Wait, WaitDoc } from "./types";
+import type { Card, ConversationStatus, DispatchRole, HandOff, Held, Item, Mark, ModeDoc, NeedChoice, NeedContent, NeedKind, NeedsStatus, Problem, Question, StepRun, StepsStatus, Wait, WaitDoc } from "./types";
 
 // The page's record of what bunki-core says about sessions: entries by key,
 // changed a whole commit at a time. It's outside React, and a part of the page
@@ -61,6 +61,17 @@ export interface List {
   waiting: boolean;
   out_of_date?: OutOfDate;
   stale_workspaces: StaleWorkspace[];
+  held_elsewhere?: HeldSession[];
+  held_unreadable?: boolean;
+  requests_in_terminal?: boolean;
+  own_unread?: boolean;
+}
+
+export interface HeldSession {
+  id: string;
+  name: string;
+  held?: Held;
+  held_beside?: Held;
 }
 
 export interface OutOfDate {
@@ -88,6 +99,8 @@ export interface Session {
   can_message: boolean;
   message_reason?: string;
   message_sentence?: string;
+  held?: Held;
+  held_beside?: Held;
   parent?: string;
   wait_answer?: WaitDoc;
   mode_answer?: ModeDoc;
@@ -100,26 +113,6 @@ export interface Session {
 export interface Closing {
   time: string;
   text: string;
-}
-
-export interface Question {
-  id: string;
-  raised_at: string;
-  questions: QuestionPart[];
-  answer_in_session?: "for_record" | "stood_too_long";
-}
-
-export interface QuestionPart {
-  header: string;
-  text: string;
-  multiple: boolean;
-  options: QuestionOption[];
-}
-
-export interface QuestionOption {
-  label: string;
-  description: string;
-  preview?: string;
 }
 
 // Talk is a session's open conversation. The feed leaves out items when there
@@ -136,12 +129,8 @@ export interface Talk {
   items: TalkItem[];
 }
 
-// TalkItem is a conversation's item with its place in the record. A question
-// that ended is one too, so it has more outcomes than the page's Item, and a
-// refused one has a reason.
-export interface TalkItem extends Omit<Item, "outcome"> {
-  outcome?: NonNullable<Item["outcome"]> | "refused" | "withdrawn" | "answered" | "dismissed";
-  reason?: string;
+// TalkItem is a conversation's item with its place in the record.
+export interface TalkItem extends Item {
   at?: number;
 }
 
@@ -154,10 +143,11 @@ export interface Sent {
 }
 
 export interface Needs {
-  status: NeedsStatus;
+  status: NeedsStatus | "reading";
   unread: boolean;
   family_unread?: boolean;
   read_failed?: boolean;
+  slow?: boolean;
   needs: Need[];
 }
 
@@ -171,6 +161,7 @@ export interface Need {
   choices: NeedChoice[];
   raised_by: NeedRaiser;
   raised_at: string;
+  content: NeedContent;
 }
 
 export interface NeedRaiser {

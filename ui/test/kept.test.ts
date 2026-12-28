@@ -3,6 +3,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { Kept, OPENED_KEPT, sentShown } from "../src/kept";
+import type { Notice } from "../src/MessageBox";
 import { Store, type Line, type Sent, type Talk, type TalkItem } from "../src/store";
 import type { Held } from "../src/types";
 
@@ -24,12 +25,12 @@ const WARNING = { kind: "refused", sentence: "bunki couldn't send it.", detail: 
 
 test("a draft is kept for each session: its text, its send and its warnings", () => {
   const kept = new Kept();
-  assert.deepEqual(kept.draft("a"), { text: "", sending: false, warnings: [] });
+  assert.deepEqual(kept.draft("a"), { text: "", sending: false, warnings: [], heldWarnings: [] });
   kept.changeDraft("a", () => ({ text: "for a", warnings: [WARNING] }));
   kept.changeDraft("b", () => ({ text: "for b", sending: true }));
   kept.changeDraft("a", (d) => ({ text: `${d.text}, more` }));
-  assert.deepEqual(kept.draft("a"), { text: "for a, more", sending: false, warnings: [WARNING] });
-  assert.deepEqual(kept.draft("b"), { text: "for b", sending: true, warnings: [] });
+  assert.deepEqual(kept.draft("a"), { text: "for a, more", sending: false, warnings: [WARNING], heldWarnings: [] });
+  assert.deepEqual(kept.draft("b"), { text: "for b", sending: true, warnings: [], heldWarnings: [] });
 });
 
 test("a change tells who subscribed to its session, and an equal draft nobody", () => {
@@ -78,7 +79,22 @@ test("a handed-back message is in the draft before bunki-core is asked to take i
     }),
     true,
   );
-  assert.deepEqual(there, { text: "typed\n\nhanded back", sending: false, warnings: [WARNING] });
+  assert.deepEqual(there, { text: "typed\n\nhanded back", sending: false, warnings: [WARNING], heldWarnings: [] });
+});
+
+test("a handed-back message brings the warnings the draft held about its text", () => {
+  const kept = new Kept();
+  const arrived = { kind: "refused", sentence: "It may have arrived.", detail: "", mayHaveArrived: true } as const;
+  const about = (text: string, warning: Notice) => ({ text, warning });
+  kept.changeDraft("a", () => ({ heldWarnings: [about("one", arrived), about("one", WARNING), about("other", arrived)] }));
+  kept.takeBack("a", { ...handedBack("m1", "one\n\ntwo"), may_have_arrived: true }, () => {});
+  // The message's own sentence isn't said twice, and what's about another text stays held.
+  assert.deepEqual(kept.draft("a"), {
+    text: "one\n\ntwo",
+    sending: false,
+    warnings: [arrived, { ...WARNING, mayHaveArrived: true }],
+    heldWarnings: [about("other", arrived)],
+  });
 });
 
 test("a handed-back message stays in bunki-core when the page goes away before asking", () => {

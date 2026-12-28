@@ -1,6 +1,6 @@
 import type { Anchor } from "./conversationOrder";
-import type { Draft } from "./drafts";
-import { withText } from "./MessageBox";
+import { warningsWith, type Draft } from "./drafts";
+import { besides, refused, withText } from "./MessageBox";
 import { share, type Sent, type Talk } from "./store";
 import type { Held } from "./types";
 
@@ -24,7 +24,7 @@ export interface Opened {
   tools: boolean;
 }
 
-const EMPTY: Draft = { text: "", sending: false, warnings: [] };
+const EMPTY: Draft = { text: "", sending: false, warnings: [], heldWarnings: [] };
 const NEW: Opened = { talk: null, anchor: null, tools: false };
 const NONE: readonly Sent[] = [];
 
@@ -64,19 +64,21 @@ export class Kept {
   }
 
   // takeBack puts a message bunki handed back into the session's draft, with
-  // why, and only then calls ask, which asks bunki-core to forget it. A page
-  // that goes away before that leaves the message there for the next one. A
-  // message that's in the draft already is left alone, since the feed goes on
-  // showing it until bunki-core has forgotten it; it's false then.
-  takeBack(id: string, message: Pick<Held, "id" | "text" | "sentence" | "detail">, ask: () => void): boolean {
+  // why and with the draft's own warnings about it, and only then calls ask,
+  // which asks bunki-core to forget it. A page that goes away before that
+  // leaves the message there for the next one. A message that's in the draft
+  // already is left alone, since the feed goes on showing it until bunki-core
+  // has forgotten it; it's false then.
+  takeBack(id: string, message: Pick<Held, "id" | "text" | "sentence" | "detail" | "may_have_arrived">, ask: () => void): boolean {
     if (this.takenBack.has(message.id)) {
       return false;
     }
     this.takenBack.add(message.id);
-    this.changeDraft(id, (d) => ({
-      text: withText(d.text, message.text),
-      warnings: [...d.warnings, { kind: "refused", sentence: message.sentence ?? "", detail: message.detail ?? "" }],
-    }));
+    const why = refused(message.sentence ?? "", message.detail ?? "", message.may_have_arrived);
+    this.changeDraft(id, (d) => {
+      const { its, rest } = warningsWith(d.heldWarnings, message.text);
+      return { text: withText(d.text, message.text), warnings: [...d.warnings, ...besides(its, why), why], heldWarnings: rest };
+    });
     ask();
     return true;
   }
