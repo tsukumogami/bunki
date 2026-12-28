@@ -247,7 +247,7 @@ type process struct {
 
 // idleEntry is since when a process has been idle. told is the latest
 // statusUpdatedAt a look put in the table, in milliseconds since the epoch, 0
-// for none. It differs from since when the record gave no time, or one ahead of
+// for none. The two can differ, as when the record gave no time, or one ahead of
 // the clock.
 type idleEntry struct {
 	since time.Time
