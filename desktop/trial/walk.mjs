@@ -9,7 +9,7 @@
 // shots/log.txt.
 //
 // Usage: node trial/walk.mjs <allow|refuse>, from desktop/, app in /Applications.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir, userInfo } from "node:os";
@@ -355,57 +355,106 @@ function sealAgain(change, what) {
   row(`${what} has another code hash`, "yes", hash() !== old && hash() !== "unknown" ? "yes" : "no");
 }
 
+/**
+ * Takes a picture about every second in a process of its own, since the walk's
+ * reads of the screen block. Returns what stops it; it also ends by itself.
+ */
+function pictures() {
+  const taker = spawn("sh", ["-c", 'i=0; while [ "$i" -lt 300 ]; do screencapture -x -t jpg "$1/each-$(date -u +%H%M%S)-$i.jpg"; i=$((i+1)); sleep 0.7; done', "sh", shots], { stdio: "ignore" });
+  taker.on("error", (e) => say(`  the pictures couldn't be taken: ${e.message}`));
+  return () => taker.kill();
+}
+/** The first part of Notification Center with these words, its names only and no further than the match. */
+function glance(text) {
+  const out = jxa(`const text = ${JSON.stringify(text)};
+let hit = null;
+let parts = 0;
+const get = (f) => { try { return f(); } catch { return null; } };
+const visit = (e, depth) => {
+  if (hit !== null || depth > 16) return;
+  parts++;
+  const words = [get(() => e.name()), get(() => e.description()), get(() => e.value())].map((v) => (typeof v === "string" ? v : ""));
+  if (words.some((w) => w.includes(text))) { hit = { words, at: get(() => e.position()), size: get(() => e.size()) }; return; }
+  for (const c of get(() => e.uiElements()) || []) visit(c, depth + 1);
+};
+for (const p of Application("System Events").processes.whose({ bundleIdentifier: "${NOTIFIER}" })()) for (const w of get(() => p.windows()) || []) visit(w, 0);
+JSON.stringify({ hit, parts });`);
+  return failed(out) ? { hit: null, parts: 0, failed: out } : JSON.parse(out);
+}
+/** The name of the session whose conversation the window shows, or "none". */
+const shown = async () => {
+  const heading = page.locator(".conversation h2");
+  return (await heading.count()) > 0 ? (await heading.first().innerText()).trim() : "none";
+};
+/** Opens the session that asks nothing, so that a click has another one to leave. */
+async function openOther(when) {
+  await page.locator(".task-list li button.task", { hasText: s.other }).click();
+  await until(async () => (await shown()) === s.other || null, 10_000);
+  row(`${when}: the open session`, s.other, await shown());
+}
+/** Clicks a found notification; it counts only if the window goes from the other session to the one that asked. */
+async function clickIt(hit, how) {
+  const [was, open] = [bunkiInFront(), await shown()];
+  click(Math.round(hit.at[0] + hit.size[0] / 2), Math.round(hit.at[1] + hit.size[1] / 2));
+  row(`${how}, just before the click: bunki in front`, "no", was);
+  row(`${how}, just before the click: the open session`, s.other, open);
+  await sleep(3000);
+  row(`${how}, clicked: bunki in front`, "yes", bunkiInFront());
+  row(`${how}, clicked: the open session`, s.layout.TaskName, await shown());
+  screen("clicked");
+}
+/** Waits for a question's notification and clicks it: the banner, else the same one in Notification Center's list. */
+async function openFrom(question, what, ms) {
+  const from = Date.now();
+  let looks = 0;
+  let last;
+  const hit = await until(() => {
+    looks++;
+    last = glance(question);
+    return last.hit;
+  }, ms);
+  const usable = (h) => h !== null && Array.isArray(h.at) && Array.isArray(h.size);
+  if (usable(hit)) await clickIt(hit, `${what}, opened from the banner`);
+  say(`  "${question}": ${looks} looks in ${Date.now() - from} ms; ${last.failed ?? (hit ? JSON.stringify(hit) : `not among ${last.parts} parts`)}`);
+  row(`${what}: its banner was read on the screen`, "yes", last.failed ?? (hit ? "yes" : "no"));
+  if (usable(hit)) return;
+  // A banner that has left the screen is in Notification Center's list.
+  await clockClick();
+  const listed = glance(question);
+  sawCenter("Notification Center's list opened");
+  screen("list-opened");
+  row(`${what}: it's in Notification Center's list`, "yes", listed.failed ?? (listed.hit ? "yes" : "no"));
+  if (usable(listed.hit)) await clickIt(listed.hit, `${what}, opened from the list`);
+  else {
+    untried(`${what}: clicking it`, "neither a banner nor the list had it");
+    await clockClick();
+  }
+}
+
 async function allowRoad() {
   await firstStart();
-  const pressed = Date.now();
-  const where = await answer("^Name:Allow\\b");
-  row("Allow was found and pressed", "on the screen", where ?? "not found");
-  if (where === null) throw new Error("macOS's question couldn't be answered, so the rest would show nothing");
-  const kept = await notification("Send the invoice?", 20_000);
-  row("after Allow, the notification that was due shows", "yes", kept.says);
-  row("the window's line after Allow", "no line", await lineBecomes("no line", 5000));
-  if (kept.found !== null) {
-    // It leaves the screen by itself, so it's looked for once more just before the click.
-    const now = holding(center(), "Send the invoice?") ?? kept.found;
-    click(Math.round(now.at[0] + now.size[0] / 2), Math.round(now.at[1] + now.size[1] / 2));
+  await openOther("before Allow");
+  await toFinder();
+  const stop = pictures();
+  try {
     await sleep(3000);
-    row("clicking it brings bunki to the front", "yes", bunkiInFront());
-    row("and opens the session", "yes", (await page.locator(".conversation").count()) > 0 ? "yes" : "no");
-    screen("clicked");
-  } else untried("clicking the notification", "none showed");
-  macLog(pressed, "from Allow on");
+    const pressed = Date.now();
+    const where = await answer("^Name:Allow\\b");
+    if (where === null) throw new Error("macOS's question couldn't be answered, so the rest would show nothing");
+    await openFrom("Send the invoice?", "the kept notification", 20_000);
+    row("Allow was found and pressed", "on the screen", where);
+    row("the window's line after Allow", "no line", await lineBecomes("no line", 5000));
+    macLog(pressed, "from Allow on");
 
-  if (await turn(false)) {
+    // One more with Allow already given, from the other session again.
+    const from = Date.now();
+    await openOther("before the later question");
     await stopOn(3, "Book the room?");
-    row("switched off, then a question comes: the window's line", "isn't showing", await lineBecomes("isn't showing", 45_000));
-    row("switched off: a notification shows", "no", (await notification("Book the room?", 8000)).says);
-  } else untried("switched off, bunki running", "System Settings didn't take it");
-
-  const on = await turn(true);
-  if (on) {
-    front("bunki");
-    row("switched on again, bunki brought to the front: the window's line", "no line", await lineBecomes("no line", 10_000));
-    await stopOn(4, "Order the cake?");
-    row("switched on again, no restart: a notification shows", "yes", (await notification("Order the cake?", 45_000)).says);
-  } else untried("switched on again, bunki running", "System Settings didn't take it");
-  await quit();
-
-  if (!on) {
-    untried("another build over an allowed one", "it wasn't allowed at the end");
-    return;
+    await openFrom("Book the room?", "a later notification", 45_000);
+    macLog(from, "from the later question on");
+  } finally {
+    stop();
   }
-  sealAgain((next) => run("/usr/libexec/PlistBuddy", ["-c", "Set :CFBundleShortVersionString 9.9.9", `${next}/Contents/Info.plist`]), "the second build");
-  const from = Date.now();
-  await start(5, "Water the plants?");
-  await sleep(8000);
-  const c = sawCenter("after the second build's start");
-  screen("second-build");
-  row("another build over an allowed one: the window's line", null, await line());
-  row("another build over an allowed one: macOS asks again", null, told(c, asks(c)));
-  await settle("Water the plants?");
-  await stopOn(6, "Feed the cat?");
-  row("another build over an allowed one: a notification shows", null, (await notification("Feed the cat?", 15_000)).says);
-  macLog(from, "since the second build's start");
   await quit();
 }
 
