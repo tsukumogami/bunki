@@ -40,6 +40,9 @@ export class FakeEvent {
   // Where the pointer was, from the window's top left corner.
   readonly clientX: number;
   readonly clientY: number;
+  // The pointer that made it, and the buttons held on it when given.
+  readonly pointerId: number;
+  readonly buttons: number | undefined;
   defaultPrevented = false;
   stopped = false;
   // key is the key of a keyboard event, as KeyboardEvent.key names it.
@@ -60,6 +63,8 @@ export class FakeEvent {
       altKey?: boolean;
       shiftKey?: boolean;
       repeat?: boolean;
+      pointerId?: number;
+      buttons?: number;
       timeStamp?: number;
       clientX?: number;
       clientY?: number;
@@ -68,6 +73,8 @@ export class FakeEvent {
     this.timeStamp = init.timeStamp ?? Number.MAX_SAFE_INTEGER;
     this.clientX = init.clientX ?? 0;
     this.clientY = init.clientY ?? 0;
+    this.pointerId = init.pointerId ?? 1;
+    this.buttons = init.buttons;
     this.key = init.key;
     this.ctrlKey = init.ctrlKey ?? false;
     this.metaKey = init.metaKey ?? false;

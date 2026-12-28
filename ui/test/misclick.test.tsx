@@ -120,8 +120,8 @@ const LEAVES: Record<string, number> = { textarea: 60, button: 30, label: 24 };
 // and wrapped how many more lines a card's text takes while the page's fonts
 // aren't there yet, or in a narrower window. noticed is how much taller than
 // one line the "Started" notice is, and aside how far to the right of their
-// places a card's buttons are. taller is how much higher than it would be an
-// element is.
+// places a card's buttons are. taller is how many pixels an element gained in
+// height with no change to what's in it.
 class Layout {
   below = 16;
   wrapped = 0;
@@ -520,13 +520,8 @@ class Page {
   }
 
   // hover moves a pointer to a point with no button down, or with buttons.
-  async hover(p: Point, buttons = 0, pointerId?: number): Promise<void> {
-    const event = new FakeEvent("pointermove", { timeStamp: this.now, clientX: p.x, clientY: p.y });
-    Object.assign(event, { buttons, pointerId });
-    await act(async () => {
-      this.layout.hit(p.x, p.y).dispatchEvent(event);
-    });
-    await settle();
+  async hover(p: Point, buttons = 0, pointerId = 1): Promise<void> {
+    await this.send(this.layout.hit(p.x, p.y), ["pointermove"], { clientX: p.x, clientY: p.y, buttons, pointerId });
   }
 
   // up lets go of it over the element it went down on, which is a click.
@@ -1433,8 +1428,9 @@ for (const name of BUTTONS) {
     for (const [what, happens] of [
       ["the mouse moves with its button still down", (page: Page, at: Point) => page.hover(at, 1)],
       ["another pointer moves with no button down", (page: Page, at: Point) => page.hover(at, 0, 2)],
-      // The keys go to the page's body. A browser sends them to the button that
-      // has the focus, so it may never do this.
+      // The keys go to the page's body here. A browser sends a key to the
+      // button that has the focus, and there any key says the focus isn't the
+      // press's doing, so a browser may never get to this case.
       [
         "Tab with Ctrl, Alt or Meta held",
         async (page: Page) => {
@@ -1788,10 +1784,13 @@ for (const name of BUTTONS) {
     core.items.set("asks", messages(40));
     core.cards.set("asks", card("r1", 40));
     await withPage(t, core, async (page) => {
+      // A new card under the pointer gets room above it.
       await page.scrollTo(9999);
       await page.point({ x: ACROSS[name], y: page.layout.rect(page.button(name)).top + 29 });
       core.cards.set("asks", card("r2", 40));
       await page.refresh();
+      // The page is 20 pixels from its end, and the pointer 13 above a button,
+      // as the card's text loses 4 lines and the browser scrolls back.
       await page.scrollTo(9999);
       await page.scrollTo(page.layout.region.scrollTop - 20);
       page.now += LATER;
@@ -1799,7 +1798,7 @@ for (const name of BUTTONS) {
       await page.point(at);
       core.cards.set("asks", card("r2", 36));
       await page.refresh();
-      assert.equal(page.layout.rect(page.button(name)).top - at.y, 9);
+      assert.equal(page.layout.rect(page.button(name)).top - at.y, 9, "the 8 pixels a mouse gets, and one more");
     });
   });
 
@@ -1986,16 +1985,8 @@ test("a card that goes takes every listener it added with it", async (t) => {
 });
 
 test("a card that goes stops watching the page for changes", async (t) => {
-  const watching = new Set<unknown>();
-  const { observe, disconnect } = MutationObserver.prototype;
-  t.mock.method(MutationObserver.prototype, "observe", function (this: MutationObserver, ...args: Parameters<typeof observe>) {
-    watching.add(this);
-    observe.apply(this, args);
-  });
-  t.mock.method(MutationObserver.prototype, "disconnect", function (this: MutationObserver) {
-    watching.delete(this);
-    disconnect.apply(this);
-  });
+  // The tests' DOM keeps the observers that are watching.
+  const { watching } = MutationObserver as unknown as { watching: ReadonlySet<unknown> };
   const core = homeCore();
   await withPage(t, core, async (page) => {
     await page.select("asks");
