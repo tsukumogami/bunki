@@ -735,19 +735,21 @@ then, and while a message is on its way its text can't be sent a second time.
 
 Remove a session from the window after confirming it, or change your mind and keep it; a double
 click on either choice does no more than one click. When the removal is refused, the window says why
-and the session stays; when bunki can't tell whether it went, the session's view, if still open,
-says so. Known fault: niwa 0.59.1 and later refuse a removal that comes from the opened app, and
+and the session stays. When only a program that still uses its folder, a check that ran out of time,
+or both are in the way, it says to try again in a few minutes. When bunki can't tell whether it
+went, the session's view, if still open, says so. Known fault: niwa 0.59.1 and later refuse a removal that comes from the opened app, and
 nothing is deleted (tsukumogami/niwa#1947). No test here shows the real niwa removing a session; the
 `removal` line of `docs/window-hand-run.md` says how that went at the last hand run.
 
 - test: `core/internal/api/remove_test.go` "TestRemoveAnswers" 7a41b81ce075
+- test: `core/internal/api/removeagain_test.go` "TestARefusedRemovalSaysWhenToTryAgain" 0e88eea15598
 - test: `ui/test/remove.test.tsx` "a listed ${mark} session's header offers Remove session, and the confirmation names it" c90bdb96b735
 - test: `ui/test/remove.test.tsx` "Cancel closes the confirmation and sends nothing" 3936fbbb3d6b
 - test: `ui/test/removeclicks.test.tsx` "${width} px: the second click of a double click on Cancel reaches nothing" 97b28b74c423
 - test: `ui/test/removeclicks.test.tsx` "${width} px: the second click of a double click on Remove session reaches nothing, answer: ${answer}" cfb9cbf74482
 - test: `ui/test/removeclicks.test.tsx` "the stylesheet fixes the cover to the screen, over the prompt" f8d9dafe3dce
 - test: `ui/test/remove.test.tsx` "removed goes home and reads the session list at once" cc97fb0339eb
-- test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" b8206c547530
+- test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" eec6143db82c
 - test: `core/internal/api/listoverlap_test.go` "TestASessionRemovedElsewhere" 23e93f6f4c9f
 - test: `core/internal/api/listoverlap_test.go` "TestAnOlderListingNeverWins" 42d18d044a7e
 - test: `ui/test/remove.test.tsx` "${name} says bunki can't tell, reads the list and offers the button again" 7af5df7960cd

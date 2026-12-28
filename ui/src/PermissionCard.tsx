@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { answerRequest, type Answer, type Fetch } from "./api";
 import type { Card } from "./types";
 
@@ -103,10 +103,12 @@ function unseen(text: string, full: string): string {
 export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }: Props) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  // sentFor is the id of the request whose answer bunki-core has without
-  // knowing yet whether it went. It takes no second answer.
+  // sentFor is the id of the request whose answer was taken, or that bunki-core
+  // has without knowing yet whether it went. It takes no second answer, and its
+  // card goes with one of the page's next reads.
   const [sentFor, setSentFor] = useState<string | null>(null);
   const off = busy || sentFor === card.id;
+  const section = useRef<HTMLElement>(null);
   // shownFor is the id of the request whose whole text has been shown, so a
   // new request starts shortened again.
   const [shownFor, setShownFor] = useState<string | null>(null);
@@ -116,11 +118,22 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
   const text = card.shortened && shownAll && card.full_text !== undefined ? card.full_text : card.text;
 
   const answer = async (a: Answer) => {
+    // Looked up now: the card can be gone by the time the reply comes.
+    const main = section.current?.closest<HTMLElement>(".main");
     setBusy(true);
     setNote(null);
     const r = await answerRequest(fetchFn, taskId, card.id, a, card.shortened ? text : undefined);
     setBusy(false);
     if (r.ok) {
+      setSentFor(card.id);
+      // A button that's switched off loses the focus, and the card goes soon.
+      // So the focus goes to the main area, as on a change of view (App.tsx),
+      // where another Enter answers nothing, unless the person moved it off the
+      // card meanwhile.
+      const at = document.activeElement;
+      if (at === null || at === document.body || section.current?.contains(at) === true) {
+        main?.focus({ preventScroll: true });
+      }
       onAnswered();
       return;
     }
@@ -145,7 +158,8 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
       case "not_known":
         // The page's next read takes the card away, and has mostly done so by
         // now: the page reads every 5 seconds, and bunki-core waited as long.
-        // The note is for when that read is slow or fails.
+        // The note is for when that read is slow or fails. The focus isn't
+        // moved here: the note stays in the card for the person to read.
         setSentFor(card.id);
         setNote(NOT_KNOWN);
         return;
@@ -159,7 +173,7 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
   };
 
   return (
-    <section className="permission-card" aria-label="Permission request">
+    <section className="permission-card" aria-label="Permission request" ref={section}>
       <p className="label">Asks to use {card.tool}</p>
       {card.touches_bunki && <p className="warning">This touches bunki's own files.</p>}
       <CardText key={card.id} text={card.text} whole={text} />
