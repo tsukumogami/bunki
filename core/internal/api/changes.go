@@ -54,8 +54,8 @@ func (s *Server) TaskForSession(ctx context.Context, sessionID string) (string, 
 // which the permission hook's request names. niwa may be starting that session
 // just now: it runs, and asks, before niwa has written the record its listing
 // goes by. So one that TaskForSession wouldn't find is looked for again in each
-// later listing until ctx ends, which permreq has it do permreq.LookupLimit
-// after the request came.
+// later listing until ctx ends. permreq ends it when the hook goes away, when the
+// session asks again, and permreq.LookupLimit after the request came.
 //
 // The page's own lookups (findToAct) don't wait so. The page has a session's id
 // only from a listing or from a start that ended, and then the record is there.

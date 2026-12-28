@@ -104,6 +104,8 @@ const (
 	// request can come first. niwa itself gives a start 30 seconds to find the
 	// session it started, and takes the start back after that. Past the limit
 	// the request is left to the session, where its dialog stood all along.
+	// watch.waiterAsks is chosen so that a listing asked for late still ends
+	// within it.
 	LookupLimit = 30 * time.Second
 	// answerWait bounds writing an answer to the hook.
 	answerWait = 2 * time.Second
@@ -548,6 +550,8 @@ func (t *Table) answeredMeanwhile(ctx context.Context, session string, raised ti
 	select {
 	case <-time.After(ReadingGap):
 	case <-ctx.Done():
+		// Not known to be answered, but the request is over or out of time,
+		// so it gets no card either way.
 		return true
 	}
 	return t.movedOn(session)

@@ -50,10 +50,10 @@ these is so. `core/internal/permreq` holds
 one request per session, matched to a listed task by session id, and shows
 it as the conversation document's `card`. The match (`Server.AwaitSession`
 in `core/internal/api/changes.go`) looks in the last listing that worked,
-however old, and only when the session isn't
-there in a fresh one, so a request is held without
-waiting for a whole niwa listing. A session still not there is waited for
-("A request from a session that isn't listed yet", below). The table counts every change to the set
+however old, and, only when the session isn't there, in a fresh one, so a
+request is held without waiting for a whole niwa listing. A session still not
+there is waited for ("A request from a session that isn't listed yet", below).
+The table counts every change to the set
 it holds (`Table.Changes`: a request or a question held, and one ended however
 it ends, answered, declined, replaced, dropped or closed by readings), and `GET
 /api/changes` answers that count, with `permreq.Hosted`'s added when there is one, as

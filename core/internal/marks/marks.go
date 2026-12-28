@@ -394,8 +394,9 @@ func (m *Marker) IsWaiting(t tasks.Task) bool {
 
 // MovedOn reports whether the harness session's status record shows it doing
 // something other than wait on a permission now: it works, is idle or waits on
-// another dialog. It's asked for a session niwa may not have listed yet. Like
-// IsWaiting it's no look the request table goes by, and hands Observe nothing.
+// another dialog. The request table asks it before it shows a card for a request
+// whose session niwa listed late (SetMovedOn). It isn't one of the readings that
+// close a card already shown, and hands Observe nothing.
 //
 // It's false whenever the records don't say so plainly: with none for the
 // session, several, one that can't be read or one of no known shape.

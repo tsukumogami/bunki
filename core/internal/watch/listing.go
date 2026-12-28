@@ -424,6 +424,9 @@ type waiter struct {
 // the sessions folder, however many lookups wait. Only once, late, does a group
 // of them ask for one of their own (askForWaiters), so a session is found too
 // when no change was noticed.
+//
+// When ctx ends first, Found is what the first look came to, not how things
+// stand by then.
 func (l *Loop) AwaitSession(ctx context.Context, session string) (tasks.Task, Found) {
 	w := &waiter{since: l.now()}
 	l.mu.Lock()
@@ -436,6 +439,9 @@ func (l *Loop) AwaitSession(ctx context.Context, session string) (tasks.Task, Fo
 	}()
 	t, found := l.BySession(ctx, session)
 	for found != Listed {
+		// This look and the read of stood share one hold of the lock. Else a
+		// listing that stood since the last look would go unseen, with the
+		// wait below for the one after it.
 		l.mu.Lock()
 		again, ok, _ := l.seek(bySession(session))
 		stood := l.stood

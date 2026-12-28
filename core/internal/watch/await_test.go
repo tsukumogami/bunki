@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/permreq"
 )
 
 // awaits starts n lookups by AwaitSession of session, all of which share one
@@ -110,8 +112,8 @@ func TestAwaitedSessionWithNoChangeNoticed(t *testing.T) {
 	c.wantNoneLeft()
 	c.wantLists("after the lookups asked for one", 3)
 
-	if last := waiterAsks + Tick + signGap + limit; last >= 30*time.Second {
-		t.Errorf("with no other listing in its way, one asked for late can end %v after the request, want under 30 seconds", last)
+	if last := waiterAsks + Tick + signGap + limit; last >= permreq.LookupLimit {
+		t.Errorf("with no other listing in its way, one asked for late can end %v after the request, want under %v", last, permreq.LookupLimit)
 	}
 }
 

@@ -288,9 +288,8 @@ const (
 // task's id, which applies nothing, and by posts the guard refuses, then
 // denied; the second is allowed. Each answer must reach the hook as exactly
 // the line the harness reads, and an answer posted again finds the request
-// ended. A request from a session no task is listed for, raised before all of
-// them since bunki waits for that listing, gets no card, and the hook prints
-// nothing.
+// ended. A request from a session no task is listed for gets no card, and the
+// hook prints nothing.
 func permissionRoundTrip(l Layout, c Client, id string, logf func(format string, args ...any)) error {
 	if err := checkHookFiles(l); err != nil {
 		return err
@@ -308,6 +307,8 @@ func permissionRoundTrip(l Layout, c Client, id string, logf func(format string,
 	}
 	defer func() { _ = os.WriteFile(filepath.Join(l.NiwaDir, "stdout.txt"), original, 0o600) }()
 
+	// Raised first and read last (UnlistedLimit): bunki waits permreq.LookupLimit
+	// for its session to be listed, and the rest of the script runs meanwhile.
 	unlisted, err := RunHook(l.DataDir(), l.Root, HookInput("no-such-session-0000", DeniedCommand))
 	if err != nil {
 		return err
