@@ -150,7 +150,8 @@ says `dismissed`. These are the rules of shirabe's
 That design also covers a person who sends a chat message while a question is
 open. The session manager has the act for it (`Manager.DeclineAndSend`), and the
 line then says that the message closed the question. The route that sends messages
-isn't connected to it yet, and refuses them.
+uses it for every message sent while something is open, but for "Send when the turn
+ends", which waits and leaves the question open.
 
 ## Solution Architecture
 

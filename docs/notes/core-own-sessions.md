@@ -139,7 +139,7 @@ from bunki's code, and none of it was tried with a real Claude Code.
 
 `core/internal/hostproc` starts a session's process with `core/internal/child` and
 passes its events on. It asks niwa nothing, so niwa's library is called by the
-manager alone, and nothing in the program uses it yet. An exit's reason goes into
+manager alone. An exit's reason goes into
 the log, so it's the process's status or signal, or bunki's own words, and never
 what Claude Code printed.
 
@@ -292,8 +292,8 @@ nothing of its process.
 
 A message to a session `Hosted` owns never reaches niwa (`Server.RunsItself`,
 `ownsend.go`), and neither niwa's listing nor the marks are read for it. It goes to
-the session manager once `Server.SetManager` is called, which bunki-core doesn't do
-yet; until then each is refused with `own-session`. A text whose first word is
+the session manager (`Server.SetManager`, called where bunki-core opens it); without
+one each is refused with `own-session`. A text whose first word is
 `/compact` or `/clear` is refused as `own-command` before anything else, held in no
 mode: niwa's retask refuses the same (`checkRetaskPrompt`, niwa 0.73.0), and here
 Claude Code would run it. Where any other goes, the first line that fits:
@@ -356,13 +356,13 @@ its start was given.
 `permreq.Hosted` (`core/internal/permreq/hosted.go`) holds the permission requests
 and the questions of the sessions bunki runs itself, as `permreq.Table` holds the
 permission requests of the sessions niwa runs. The session manager fills it, and
-the API serves it once `Server.SetHosted` is called, which bunki-core doesn't do
-yet, so nothing on the page comes from it. For a session it owns (`Hosted.Owns`,
+the API serves it (`Server.SetHosted`). Without a library bunki-core calls neither,
+so nothing on the page comes from it. For a session it owns (`Hosted.Owns`,
 by the id niwa dispatched it with), the conversation document's `card`,
 `question` and lines and the answer route go to it and never to `permreq.Table`,
 with no hand-off notice, since the session has no terminal. An answer to one
 doesn't wait for niwa's listing. How messages reach one is in "Messages from the
-window", below. Its lines say nothing
+window", above. Its lines say nothing
 of their calls, so they go among the messages by time alone. Every presence word
 that names a session, a window and its number goes to `Hosted.Viewed` before
 bunki checks its workspace and session with niwa, so also when no listing is in yet and the word is refused:

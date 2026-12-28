@@ -139,6 +139,8 @@ by itself has no number, so no interrupt can name it.
 | It ended when a queued message may have arrived | the message back, and that bunki can't tell whether it arrived |
 | The session is working | held |
 | The session can't take a message | why, ending "Nothing was sent." |
+| The message starts with `/compact` or `/clear` | that a message can't, ending "Nothing was sent." |
+| bunki couldn't open its own sessions, and this may be one | that, ending "Nothing was sent." |
 
 ### The process a leftover belongs to
 
@@ -166,6 +168,19 @@ workspace with the session's, so it keeps the spellings it was given for a
 session, the log's and the task list's, and takes a page's word with any of them.
 They all belong to that one session. A word that names another workspace is still
 refused.
+
+### Whose a session is
+
+niwa must never get a message or a removal for a session bunki runs: it would start a
+second process on the same conversation, or remove a session that's running. One
+function decides whose a session is, and every route that acts on one asks it. It goes
+by niwa's id and then by the session's own, so a log that lost niwa's id is still
+found.
+
+When the manager can't be opened, bunki goes on without it. Reading, starting and
+answering niwa's sessions work as before. Nobody can say then which sessions are
+bunki's own, so no message and no removal goes to any, and messages already held keep
+waiting. bunki-core's log names the folder to look at. The next start tries again.
 
 ## Implementation Approach
 

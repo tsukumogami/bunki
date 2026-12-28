@@ -12,6 +12,7 @@
 //	exit          the process exits with status 3 in mid-turn
 //	say and exit  the same, after part of an answer
 //	die           the process is killed in mid-turn
+//	die at the next  the turn ends, and the next message kills the process unread
 //	garbage       a line that isn't JSON and one of 17 MiB come first
 //	permission    permission for a Bash call is asked for; the answer is echoed
 //	question      a question is asked; what was chosen is logged, the answer echoed
@@ -222,6 +223,12 @@ func (s *session) answer(msg string) {
 	case "exit":
 		fail(3, "a word on standard error")
 	case "die":
+		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+		time.Sleep(time.Hour)
+	case "die at the next":
+		s.reply(msg)
+		// One byte, to know that it's there: nothing is logged or answered.
+		_, _ = os.Stdin.Read(make([]byte, 1))
 		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
 		time.Sleep(time.Hour)
 	case "garbage":

@@ -39,8 +39,10 @@ dispatch`, which nothing calls yet, each run from `/`, with
 niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
 `KOTO_SESSION_` variable. One more package may start a program:
 `core/internal/child`, which starts, feeds, interrupts and ends one Claude
-Code process for a session. Only `core/internal/hostproc` calls it, which
-nothing in the program uses yet, so bunki-core runs no claude. It runs the `claude` its launch names (`child.Program`), never one
+Code process for a session. Only `core/internal/hostproc` calls it, for the session
+manager, which bunki-core opens only when it's given niwa's library
+(`core/cmd/bunki-core/ownsessions.go`). `main` gives none, and no flag, setting or
+variable does, so the program runs no claude. It runs the `claude` its launch names (`child.Program`), never one
 from bunki-core's own PATH, in one shape, `claude -p --input-format
 stream-json --output-format stream-json --verbose --permission-prompt-tool
 stdio` and then the launch's own arguments (`child.Args`), which must name the
