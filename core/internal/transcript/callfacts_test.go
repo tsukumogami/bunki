@@ -119,6 +119,7 @@ func TestWhatACallIsSaidToDo(t *testing.T) {
 		"a change":                    {"Edit", `{"file_path":"@/b.go","old_string":"planted"}`, "change", "Changed b.go", "b.go"},
 		"a change outside":            {"Edit", `{"file_path":"/planted/b.go"}`, "change", "Changed b.go", "b.go"},
 		"a write":                     {"Write", `{"file_path":"@/b.go","content":"planted"}`, "change", "Changed b.go", "b.go"},
+		"a change of several places":  {"MultiEdit", `{"file_path":"@/b.go","edits":[{"old_string":"planted"}]}`, "change", "Changed b.go", "b.go"},
 		"a notebook":                  {"NotebookEdit", `{"notebook_path":"@/b.ipynb"}`, "change", "Changed b.ipynb", "b.ipynb"},
 		"an agent":                    {"Agent", `{"description":"Look around","prompt":"planted"}`, "agent", "Look around", ""},
 		"another tool":                {"mcp__mail__send", `{"description":"planted","file_path":"/planted/x"}`, "other", "Used mcp__mail__send", ""},
@@ -150,6 +151,76 @@ func TestAFileNamedFromWhereTheSessionWas(t *testing.T) {
 		l := recordLine("assistant", "l1", 1, `[{"type":"tool_use","id":"a","name":"Read","input":{"file_path":"./b.go"}}]`, cwd)
 		if got := factsOf(t, promptAt("p1", 0), l); len(got) != 1 || got[0].About != "Read "+want {
 			t.Errorf("with %q: %+v, want %s", cwd, got, want)
+		}
+	}
+}
+
+// A file is named with its folder only when its path clearly lies in the
+// session's folder, where the session is here. A path that can be read in another
+// way gives its last part alone.
+func TestAFilesFolderShowsOnlyInside(t *testing.T) {
+	for file, want := range map[string]string{
+		"a/b.go":                 "a/b.go",
+		"./a/b.go":               "a/b.go",
+		"a/../b.go":              "b.go",
+		"_a/.b/c.go":             "_a/.b/c.go",
+		"é/b.go":                 "é/b.go",
+		" a/b.go\n":              "a/b.go",
+		" @/a/b.go ":             "a/b.go",
+		"@/$a/b:c.go":            "$a/b:c.go",
+		"~/planted/b.go":         "b.go",
+		"~planted/b.go":          "b.go",
+		"~/b.go":                 "b.go",
+		" ~/planted/b.go":        "b.go",
+		"\ufeff~/planted/b.go":   "b.go",
+		" /planted/b.go":         "b.go",
+		"\t/planted/b.go":        "b.go",
+		"/planted/b.go ":         "b.go",
+		"../planted/b.go":        "b.go",
+		"a/../../planted/b.go":   "b.go",
+		"./../planted/b.go":      "b.go",
+		"(planted)/b.go":         "b.go",
+		"../inst-planted/b.go":   "b.go",
+		"@-planted/b.go":         "b.go",
+		"@/../inst-planted/b.go": "b.go",
+		"$HOME/planted/b.go":     "b.go",
+		"${HOME}/planted/b.go":   "b.go",
+		"%HOME%/planted/b.go":    "b.go",
+		"file:///planted/b.go":   "b.go",
+		`C:\planted\b.go`:        "b.go",
+		`C:\planted\`:            "planted",
+		`a\..\..\planted\b.go`:   "b.go",
+		`@/a\..\..\planted\b.go`: "b.go",
+		`\\planted\b.go`:         "b.go",
+		`"/planted/b.go`:         "b.go",
+		"/":                      "/",
+	} {
+		t.Run(file, func(t *testing.T) {
+			input, err := json.Marshal(map[string]string{"file_path": file})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := factsOf(t, promptAt("p1", 0),
+				recordLine("assistant", "l1", 1, `[{"type":"tool_use","id":"a","name":"Read","input":`+string(input)+`}]`, `,"cwd":"@"`))
+			if len(got) != 1 || got[0].About != "Read "+want || !reflect.DeepEqual(got[0].Files, []string{want}) {
+				t.Errorf("got %+v, want %q", got, want)
+			}
+		})
+	}
+}
+
+// A path as long as a line may be isn't sent whole: the row's words and the
+// file's name are cut, each to its own length.
+func TestALongFileName(t *testing.T) {
+	for _, n := range []int{1024, 1025, 5000} {
+		name := strings.Repeat("é", n)
+		words, file := "Read "+strings.Repeat("é", 194)+"…", name
+		if n > 1024 {
+			file = strings.Repeat("é", 1023) + "…"
+		}
+		got := factsOf(t, promptAt("p1", 0), callAt("a", "Read", 1, `{"file_path":"@/`+name+`"}`))
+		if len(got) != 1 || got[0].About != words || !reflect.DeepEqual(got[0].Files, []string{file}) {
+			t.Errorf("a name of %d characters: %+v", n, got)
 		}
 	}
 }
@@ -256,6 +327,22 @@ func TestStateOfACall(t *testing.T) {
 	}
 }
 
+// The marks beside the message are a result's only when it's alone on its line.
+func TestMarksBesideTwoResults(t *testing.T) {
+	both := recordLine("user", "r-ab", 5, `[{"type":"tool_result","tool_use_id":"a","is_error":true,"content":"x"},{"type":"tool_result","tool_use_id":"b","is_error":true,"content":"x"}]`, `,"toolDenialKind":"user-rejected"`)
+	if got := states(factsOf(t, promptAt("p1", 0), callAt("a", "Bash", 1, bash), callAt("b", "Bash", 1, bash), both)); got != "failed failed" {
+		t.Errorf("the calls are %q, want both failed", got)
+	}
+}
+
+// In an older record a notice has no origin.
+func TestANoticeWithNoOrigin(t *testing.T) {
+	notice := recordLine("user", "n-a", 6, strconv.Quote(noticeText("a", "completed")), "")
+	if got := states(factsOf(t, promptAt("p1", 0), callAt("a", "Bash", 1, bash), resultAt("a", 5, false, background), notice)); got != "done" {
+		t.Errorf("the call is %q, want done", got)
+	}
+}
+
 func TestToolsWhoseTaskIsInTheBackground(t *testing.T) {
 	for _, tool := range []string{"Monitor", "Workflow"} {
 		got := factsOf(t, promptAt("p1", 0), callAt("a", tool, 1, `{"command":"x"}`), resultAt("a", 2, false, `,"toolUseResult":{"taskId":"7"}`))
@@ -283,7 +370,7 @@ func TestWhatIsntKnownIsLeftOut(t *testing.T) {
 func TestWhenACallEndedAndItsSize(t *testing.T) {
 	blocks := recordLine("user", "r-b", 6, `[{"type":"tool_result","tool_use_id":"b","content":[{"type":"text","text":"é"},{"type":"image","source":{}},{"type":"text","text":"abc"}]}]`, "")
 	got := factsOf(t, promptAt("p1", 0),
-		callAt("a", "Bash", 1, bash), callAt("b", "Bash", 1, bash), callAt("c", "Bash", 1, bash), callAt("d", "Bash", 1, bash),
+		callAt("a", "Bash", 1, bash), callAt("b", "Bash", 2, bash), callAt("c", "Bash", 3, bash), callAt("d", "Bash", 4, bash),
 		resultAt("a", 5, false, ""), blocks, resultAt("c", 7, false, `,"toolUseResult":{"persistedOutputSize":123456}`))
 	var sizes []int64
 	for _, c := range got {
@@ -292,8 +379,26 @@ func TestWhenACallEndedAndItsSize(t *testing.T) {
 	if want := []int64{5, 5, 123456, 0}; !reflect.DeepEqual(sizes, want) {
 		t.Errorf("sizes %v, want %v", sizes, want)
 	}
-	if got[0].At != "2026-11-30T10:00:01Z" || got[0].EndedAt != "2026-11-30T10:00:05Z" || got[3].EndedAt != "" {
-		t.Errorf("times %+v", got)
+	for i, ended := range []string{"2026-11-30T10:00:05Z", "2026-11-30T10:00:06Z", "2026-11-30T10:00:07Z", ""} {
+		if at := fmt.Sprintf("2026-11-30T10:00:%02dZ", i+1); got[i].At != at || got[i].EndedAt != ended {
+			t.Errorf("call %d began at %s and ended at %q, want %s and %q", i, got[i].At, got[i].EndedAt, at, ended)
+		}
+	}
+	for name, c := range map[string]struct {
+		lines []string
+		ended string
+		size  int64
+	}{
+		"an error":               {[]string{resultAt("a", 5, true, "")}, "2026-11-30T10:00:05Z", 5},
+		"a refusal":              {[]string{resultAt("a", 5, true, `,"toolDenialKind":"user-rejected"`)}, "2026-11-30T10:00:05Z", 5},
+		"sent to the background": {[]string{resultAt("a", 5, false, background)}, "", 0},
+		"a notice after that":    {[]string{resultAt("a", 5, false, background), noticeAt("a", "completed", 6)}, "2026-11-30T10:00:06Z", 0},
+		"a notice ahead of that": {[]string{attachedAt("a", "failed", 4), resultAt("a", 5, false, background)}, "2026-11-30T10:00:04Z", 0},
+	} {
+		got := factsOf(t, append([]string{promptAt("p1", 0), callAt("a", "Bash", 1, bash)}, c.lines...)...)
+		if len(got) != 1 || got[0].EndedAt != c.ended || got[0].Size != c.size {
+			t.Errorf("%s: got %+v, want its end %q and size %d", name, got, c.ended, c.size)
+		}
 	}
 }
 
@@ -386,6 +491,10 @@ func TestACallsID(t *testing.T) {
 	part := listed(src.Conversation(t.Context(), task, pagedata.ConversationWindow{Mode: pagedata.WindowFrom, At: int64(len(first))}).Items)
 	if len(all) != 4 || !reflect.DeepEqual(all[1:], part) {
 		t.Fatalf("read whole:\n%+v\nand from the second turn:\n%+v", all, part)
+	}
+	// The id comes from the harness's own: these are the hashes of "a" and "b".
+	if all[0].ID != "ca978112ca1bbdca" || all[1].ID != "3e23e8160039594a" {
+		t.Errorf("the ids are %q and %q", all[0].ID, all[1].ID)
 	}
 	seen := map[string]bool{}
 	for _, c := range all {

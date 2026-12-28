@@ -142,6 +142,9 @@ func TestEarlierPartKeepsItsItems(t *testing.T) {
 	if withLines != nil {
 		t.Fatalf("no line waits for its call, and the answer has %q", drawn(withLines))
 	}
+	if list := items[3].List; list[0].About != "Ran make" || list[2].About != "Read a.go" {
+		t.Fatalf("the group lists %+v, want its calls in order", list)
+	}
 
 	s.raise("Bash", bash("make two"))
 	s.allow()
@@ -166,7 +169,8 @@ func TestEarlierPartKeepsItsItems(t *testing.T) {
 		t.Fatalf("before any result the calls are %q, want %q", got, want)
 	}
 	s.result("c2")
-	// The result shows in its call's facts, and nothing else of the items changes.
+	// The result shows in its call's state, end and size, and nothing else of the
+	// items changes.
 	ended, _, before := s.lists("?before=" + start)
 	if c2 := ended[3].List[1]; c2.State != pagedata.CallDone {
 		t.Fatalf("the call with a result is %+v, want it done", c2)
@@ -174,7 +178,7 @@ func TestEarlierPartKeepsItsItems(t *testing.T) {
 	if got, want := states(ended[3]), "running done running"; got != want {
 		t.Fatalf("after the second call's result the calls are %q, want %q", got, want)
 	}
-	if got, want := withoutLists(ended), withoutLists(items); !reflect.DeepEqual(got, want) {
+	if got, want := withoutEnds(ended), withoutEnds(items); !reflect.DeepEqual(got, want) {
 		t.Fatalf("after a result the items are:\n  %+v\nthey were:\n  %+v", got, want)
 	}
 	items = ended
@@ -211,11 +215,15 @@ func states(it pagedata.Item) string {
 	return strings.Join(out, " ")
 }
 
-// withoutLists is items without the facts of their calls.
-func withoutLists(items []pagedata.Item) []pagedata.Item {
+// withoutEnds is items without what a result changes of a call.
+func withoutEnds(items []pagedata.Item) []pagedata.Item {
 	out := slices.Clone(items)
 	for i := range out {
-		out[i].List, out[i].More = nil, 0
+		out[i].List = slices.Clone(out[i].List)
+		for j := range out[i].List {
+			c := &out[i].List[j]
+			c.State, c.EndedAt, c.Size = "", "", 0
+		}
 	}
 	return out
 }

@@ -520,14 +520,15 @@ const (
 // CallStates are the states a call may have.
 var CallStates = []string{CallRunning, CallBackground, CallDone, CallFailed, CallDenied, CallStopped, CallUnknown}
 
-// CallFact is what the page is told of one tool call, and all it's told: nothing
-// else of what the call was given or answered leaves bunki-core. ID is a hash of
-// the harness's id. About is at most 200 characters. Files are the files it names,
-// one at most with today's tools, with their paths in the session's folder or,
-// outside it, their names alone; Files and FileCount are absent when they aren't
-// known, as a command's are. Size is the result's, in bytes. EndedAt and Size are
-// absent while the call is at work or when the record doesn't say. Size is absent
-// for a result with no text too.
+// CallFact is what a burst's list tells the page of one tool call: nothing else of
+// what the call was given or answered is in it. A permission line, an item of its
+// own, still says what its request was about, a command itself included. ID is a
+// hash of the harness's id. About is at most 200 characters. Files are the files it
+// names, one at most with today's tools, each at most 1,024 characters: the path in
+// the session's folder or, when a file isn't clearly in it, the name alone. Files
+// and FileCount are absent when they aren't known, as a command's are. Size is the
+// result's, in bytes. EndedAt and Size are absent while the call is at work or when
+// the record doesn't say. Size is absent for a result with no text too.
 type CallFact struct {
 	ID        string   `json:"id"`
 	Kind      string   `json:"kind"`

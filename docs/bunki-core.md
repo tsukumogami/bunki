@@ -138,9 +138,10 @@ of those records is looked at or read for it.
 A conversation, however it's read, the page's own read every 5 seconds included,
 also carries facts about each tool call: what it did in a few words, the file it
 read or changed, whether it's at work or how it ended, when, and the size of its
-result. The page doesn't show them yet. The command itself, what else a call was
-given and what it answered stay in bunki-core, and a file outside the session's
-folder is named without its folder.
+result. The page doesn't show them yet. These facts don't hold the command itself,
+what else a call was given or what it answered, and a file is named without its
+folder unless it's clearly in the session's. A line about a permission request still
+shows the command it asked about, as before.
 
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block

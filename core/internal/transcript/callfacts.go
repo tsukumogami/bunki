@@ -8,6 +8,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
@@ -17,6 +18,9 @@ import (
 const (
 	// maxAbout is how many characters a call's words may have.
 	maxAbout = 200
+
+	// maxFile is how many characters a file's name may have, with its folder.
+	maxFile = 1024
 
 	// maxFacts is how many calls of a burst are listed.
 	maxFacts = 200
@@ -102,8 +106,11 @@ func newFacts(b block, l line, id string) facts {
 		if f.file = in.FilePath; f.file == "" {
 			f.file = in.NotebookPath
 		}
-		// A path as the agent wrote it starts where the session was at the call.
-		if cwd := stringOf(l.CWD); f.file != "" && !path.IsAbs(f.file) && path.IsAbs(cwd) {
+		// A path can stand with space around it, which is no part of it. One that
+		// isn't absolute starts where the session was at the call, when it's
+		// clear that it does.
+		f.file = strings.TrimSpace(f.file)
+		if cwd := stringOf(l.CWD); startsHere(f.file) && path.IsAbs(cwd) {
 			f.file = path.Join(cwd, f.file)
 		}
 	}
@@ -121,12 +128,12 @@ func (f *facts) nameFile(folder string) {
 		return
 	}
 	name := fileWithin(f.file, folder)
-	f.files = []string{name}
+	f.files = []string{shorten(name, maxFile)}
 	verb := "Read "
 	if f.kind == pagedata.CallChange {
 		verb = "Changed "
 	}
-	f.about = shorten(verb + name)
+	f.about = shorten(verb+name, maxAbout)
 }
 
 func kindOf(tool string) string {
@@ -158,13 +165,13 @@ func about(kind, tool, description, command string) string {
 			words = "Ran " + program
 		}
 	}
-	return shorten(words)
+	return shorten(words, maxAbout)
 }
 
-// shorten cuts words to maxAbout characters, the last an ellipsis.
-func shorten(words string) string {
-	if utf8.RuneCountInString(words) > maxAbout {
-		words = string([]rune(words)[:maxAbout-1]) + "…"
+// shorten cuts words to most characters, the last an ellipsis.
+func shorten(words string, most int) string {
+	if utf8.RuneCountInString(words) > most {
+		words = string([]rune(words)[:most-1]) + "…"
 	}
 	return words
 }
@@ -190,12 +197,26 @@ func programOf(command string) string {
 	return name
 }
 
+// startsHere reports whether file is clearly a path from where the session was.
+// "~/a", "$HOME/a" and "C:/a" aren't absolute paths either, and each can mean a
+// file anywhere, so what begins in an unusual way or has a colon isn't taken for
+// one.
+func startsHere(file string) bool {
+	first, _ := utf8.DecodeRuneInString(file)
+	return (unicode.IsLetter(first) || unicode.IsDigit(first) || strings.ContainsRune("._-", first)) &&
+		!strings.Contains(file, ":")
+}
+
 // fileWithin is file as its row names it: its path in folder, or its name alone
-// when it's anywhere else, since the folder it's in is then nobody's business.
-// The paths are compared as text and nothing is looked at.
+// when it's anywhere else or that isn't clear, since the folder it's in is then
+// nobody's business. The paths are compared as text and nothing is looked at. A
+// backslash can part folders too, so a path with one is never taken to be in
+// folder, and its name begins after the last.
 func fileWithin(file, folder string) string {
 	file = path.Clean(file)
-	if path.IsAbs(folder) {
+	if strings.Contains(file, `\`) {
+		file = path.Clean(strings.ReplaceAll(file, `\`, "/"))
+	} else if path.IsAbs(folder) {
 		if in, ok := strings.CutPrefix(file, strings.TrimSuffix(path.Clean(folder), "/")+"/"); ok && in != "" {
 			return in
 		}
@@ -211,8 +232,9 @@ type ending struct {
 	size int64
 }
 
-// give notes on the latest of calls with the ending's id what became of it. A
-// notice is the harness's latest word, so it replaces what's there.
+// give notes on the latest of calls with the ending's id what became of it. What
+// comes later replaces what's there, a result as well as a notice. Only the word
+// that a call was sent to the background doesn't: its end can stand ahead of it.
 func (e ending) give(calls []Call) {
 	for i := len(calls) - 1; i >= 0; i-- {
 		if calls[i].use != e.use {
@@ -272,7 +294,8 @@ func (b resultBlock) ending(l line, tool string, alone bool) ending {
 // a file of its own, of which the result holds the start.
 func besideResult(raw json.RawMessage, tool string) (background bool, kept int64) {
 	// Most of these objects are the output over again, so they're decoded only
-	// when one of the names is in them.
+	// when one of the names is in them. A name read below has to be in this list
+	// too, or it's never seen.
 	if firstByte(raw) != '{' || !slices.ContainsFunc([]string{"backgroundTaskId", "isAsync", "taskId", "persistedOutputSize"},
 		func(name string) bool { return bytes.Contains(raw, []byte(name)) }) {
 		return false, 0
@@ -376,7 +399,9 @@ func giveResults(calls []Call, results []resultBlock, l line) {
 }
 
 // unread reports whether raw, a line classify left out as l, is one that can't
-// be read, which may then have held a result.
+// be read, which may then have held a result. A user line whose fields have other
+// types than expected is one: its Type is still set, since json.Unmarshal goes on
+// after such a field.
 func unread(raw []byte, l line) bool {
 	return l.Type == "user" || l.Type == "" && len(bytes.TrimSpace(raw)) > 0 && !json.Valid(raw)
 }

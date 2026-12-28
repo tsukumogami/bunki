@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -691,7 +692,9 @@ func TestACallsEndAmongReads(t *testing.T) {
 	if got := callStates(held); got != "running running" {
 		t.Fatalf("the calls are %q", got)
 	}
-	stop, read := make(chan struct{}), make(chan string)
+	stop, read := make(chan struct{}), make(chan string, 1)
+	stopped := sync.OnceFunc(func() { close(stop) })
+	t.Cleanup(stopped)
 	go func() {
 		got := callStates(held)
 		for {
@@ -705,10 +708,18 @@ func TestACallsEndAmongReads(t *testing.T) {
 		}
 	}()
 
+	before := c.reads("talk d-a")
 	release := c.holds("talk d-a")
 	text += answers("s-a", "c1")
 	c.writes("s-a", text)
 	c.run(2 * time.Second)
+	c.wantReads("with the older read held up", "talk d-a", before+1)
+	c.Loop.mu.Lock()
+	out := c.talks.by["d-a"].out
+	c.Loop.mu.Unlock()
+	if out != 1 {
+		t.Fatalf("%d reads are out, want the one held up", out)
+	}
 	c.writes("s-a", text+answers("s-a", "c2"))
 	c.run(80 * time.Second)
 	r := c.reader("d-a")
@@ -730,7 +741,7 @@ func TestACallsEndAmongReads(t *testing.T) {
 	if got := change(t, r); got != nil {
 		t.Errorf("the older read changed %q", got)
 	}
-	close(stop)
+	stopped()
 	if got := <-read; got != "running running" {
 		t.Errorf("the entry held from before says %q", got)
 	}

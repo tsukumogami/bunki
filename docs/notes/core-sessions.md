@@ -335,8 +335,15 @@ burst split by a permission request gives each part its own calls. All of it is 
   as "a command" when its first word isn't a plain name, since `TOKEN=... npm test`
   would show the token. No other tool's `description` is read: it can be what the
   tool sends. A file is named by its path in the session's folder and, anywhere
-  else, by its name alone. The paths are compared as text; no file is looked at. A
-  command has no files at all, not a count of zero, because nobody knows.
+  else, by its name alone. The paths are compared as text; no file is looked at.
+  When it isn't clear where a path leads, it counts as outside. An absolute one is
+  clear. Any other is taken from where the session was only when it starts with a
+  letter, a digit, `.`, `_` or `-` and has no colon, so `~/a`, `~name/a`, `$HOME/a`
+  and `C:/a` give the last part alone, and so does every path with a backslash.
+  The cost is that a relative `(group)/a` in the folder shows only `a`. Space around
+  a path is dropped first. The words are cut at 200 characters and a
+  file's name at 1,024. A command has no files at all, not a count of zero, because
+  nobody knows.
 - Nothing is taken from what a result says but its size. How the call ended comes
   from the marks beside it.
 - None of it changes with time alone: no age and no growing size, since the store
