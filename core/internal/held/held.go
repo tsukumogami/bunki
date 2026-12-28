@@ -143,6 +143,9 @@ type Message struct {
 	// LockedGap after LockedLast starts LockedSince again.
 	LockedSince string `json:"locked_since,omitempty"`
 	LockedLast  string `json:"locked_last,omitempty"`
+	// Unsaved is set on a returned message whose text is only in memory, its
+	// file unreadable or not written, so a restart loses it.
+	Unsaved bool `json:"-"`
 }
 
 // There reports whether m is a message and not the empty value that stands
@@ -373,24 +376,34 @@ func (s *Store) write(id string, k Kept) error {
 
 // put replaces what's kept for task id with k, in its file and then in
 // memory, or removes both when k has no message. The caller holds the task's
-// mutex.
+// mutex. A file bunki couldn't read stays as it is, so what's kept for such a
+// task is only in memory.
 func (s *Store) put(id string, k Kept) error {
+	if _, bad := s.get(id); bad {
+		s.remember(id, k)
+		return nil
+	}
+	k.Returned.Unsaved = false
 	if !k.Held.There() && !k.Returned.There() {
 		if err := s.dir.Remove(path(id)); err != nil {
 			return err
 		}
-		s.mu.Lock()
-		delete(s.msgs, id)
-		s.mu.Unlock()
-		return nil
-	}
-	if err := s.write(id, k); err != nil {
+	} else if err := s.write(id, k); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	s.msgs[id] = k
-	s.mu.Unlock()
+	s.remember(id, k)
 	return nil
+}
+
+// remember has k in memory for task id, or nothing when it has no message.
+func (s *Store) remember(id string, k Kept) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !k.Held.There() && !k.Returned.There() {
+		delete(s.msgs, id)
+		return
+	}
+	s.msgs[id] = k
 }
 
 // lock takes task id's mutex and returns its unlock.
@@ -549,8 +562,9 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 // added to it meanwhile waits on, as does any other held message, since those were
 // to come after these anyway.
 //
-// These texts are nowhere else, so when the file can't be written they're kept in
-// memory all the same, and the error says that a restart loses them.
+// These texts are nowhere else, so when the file can't be written, or bunki
+// couldn't read it and so leaves it alone, they're kept in memory all the same. The
+// returned message is then Unsaved, and the error says that a restart loses it.
 func (s *Store) HandBackNotGot(t Task, texts []string, unsure string) error {
 	if !t.valid() {
 		return errBadTask
@@ -558,9 +572,6 @@ func (s *Store) HandBackNotGot(t Task, texts []string, unsure string) error {
 	unlock := s.lock(t.ID)
 	defer unlock()
 	k, bad := s.get(t.ID)
-	if bad {
-		return ErrUnreadable
-	}
 	sent := k.Held.State == pagedata.HeldSending || k.Held.State == pagedata.HeldDelivered
 	if sent && (k.Held.Text == unsure || slices.Contains(texts, k.Held.Text)) {
 		added := k.Held.Pending
@@ -580,12 +591,14 @@ func (s *Store) HandBackNotGot(t Task, texts []string, unsure string) error {
 	for _, text := range texts {
 		back(text, refusal.OwnNotGot)
 	}
-	err := s.put(t.ID, k)
+	err := ErrUnreadable
+	if !bad {
+		err = s.put(t.ID, k)
+	}
 	if err != nil {
-		s.mu.Lock()
-		s.msgs[t.ID] = k
-		s.mu.Unlock()
-		return fmt.Errorf("they're shown until bunki ends, but can't be written: %w", err)
+		k.Returned.Unsaved = true
+		s.remember(t.ID, k)
+		return fmt.Errorf("they're shown until bunki ends, but aren't saved: %w", err)
 	}
 	return nil
 }
@@ -653,7 +666,8 @@ func (s *Store) Reserve(id string, n int) (func(), error) {
 // returned one when there is one, as in the field the page reads, and
 // otherwise the held one. A waiting message is withdrawn, a returned one
 // taken back, and a delivered one's notice cleared, answering no text. A
-// message being sent can't be withdrawn.
+// message being sent can't be withdrawn. Of a task whose file bunki couldn't read
+// there's only what was handed back since, which is Unsaved.
 func (s *Store) Withdraw(id string) (string, error) {
 	text, err := s.withdraw(id, func(Message) bool { return true })
 	if errors.Is(err, ErrNoSuch) {
@@ -677,7 +691,7 @@ func (s *Store) withdraw(id string, wanted func(Message) bool) (string, error) {
 	k, bad := s.get(id)
 	var m Message
 	switch {
-	case bad:
+	case bad && !k.Returned.There():
 		return "", ErrUnreadable
 	case k.Returned.There() && wanted(k.Returned):
 		m, k.Returned = k.Returned, Message{}

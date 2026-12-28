@@ -96,6 +96,10 @@ type Held struct {
 	Declined    []Declined `json:"declined"`
 	Created     string     `json:"created"`
 	LastAttempt string     `json:"last_attempt,omitempty"`
+
+	// Unsaved is set on a returned message bunki couldn't write to its file: the
+	// text is lost once bunki ends.
+	Unsaved bool `json:"unsaved,omitempty"`
 }
 
 // Declined is one call niwa declined while delivering a message.

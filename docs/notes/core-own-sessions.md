@@ -316,12 +316,14 @@ sessions need. A held message goes once:
   `Server.HandBackUnsent` takes), and `held.Store.HandBackNotGot` keeps it with
   `own-not-got`. When that text is the held message, its `sending` or `delivered`
   goes, so it isn't also said to have arrived. One the process may have got comes
-  back as `unreadable`. When their file can't be written they're still shown until
-  bunki ends, and bunki-core's log says so.
+  back as `unreadable`. When their file can't be written, or is one bunki couldn't
+  read and so never replaces, they're still shown and can be taken back until bunki
+  ends. The message then has `unsaved` set in the task list, and bunki-core's log
+  says it too. The next write that works clears it.
 - What it can't help: when bunki-core itself is killed, a text that waits in the
   process behind a turn is lost, and one the process hasn't read yet reads as sent.
-  A text handed back while the held messages' file is one bunki couldn't read isn't
-  kept either; bunki-core's log says so.
+  A text that is `unsaved` when bunki ends is lost too, and so is one handed back
+  as bunki ends whose file can't be written: only the log says that one.
 
 Nothing handed back is ever sent again without a person. The file is written under
 the workspace as niwa's list writes it, since the next start reads back only files of

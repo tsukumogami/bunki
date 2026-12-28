@@ -48,6 +48,9 @@ export interface Held {
   declined: { tool: string; label: string }[];
   created: string;
   last_attempt?: string;
+  // unsaved is true on a returned message bunki couldn't write to its file:
+  // the text is lost once bunki ends.
+  unsaved?: boolean;
 }
 
 // DispatchRole is the role niwa reports a session was dispatched in, as

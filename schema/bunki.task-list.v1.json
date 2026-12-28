@@ -60,6 +60,9 @@
               },
               "text": {
                 "type": "string"
+              },
+              "unsaved": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -144,6 +147,9 @@
               },
               "text": {
                 "type": "string"
+              },
+              "unsaved": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -299,6 +305,9 @@
               },
               "text": {
                 "type": "string"
+              },
+              "unsaved": {
+                "type": "boolean"
               }
             },
             "required": [

@@ -3,6 +3,7 @@ package held
 import (
 	"cmp"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -230,8 +231,56 @@ func TestHandBackNotGotUnwritten(t *testing.T) {
 	if err := s.HandBackNotGot(task1, []string{"egret"}, "heron"); err == nil {
 		t.Error("nothing said that the texts aren't in a file")
 	}
-	if k := s.Both()["d1"]; k.Held.There() || k.Returned.Text != "heron\n\negret" {
+	if k := s.Both()["d1"]; k.Held.There() || k.Returned.Text != "heron\n\negret" || !k.Returned.Unsaved {
 		t.Errorf("held %+v, returned %+v", k.Held, k.Returned)
+	}
+
+	// The next write that works saves all of it.
+	if err := os.Chmod(folder, 0o700); err != nil { //nolint:gosec // a folder
+		t.Fatal(err)
+	}
+	if err := s.HandBackNotGot(task1, []string{"stork"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*Store{s, newStore(t, d, &clock{})} {
+		if k := s.Both()["d1"]; k.Returned.Text != "heron\n\negret\n\nstork" || k.Returned.Unsaved {
+			t.Errorf("once written, returned %+v", k.Returned)
+		}
+	}
+}
+
+// A file bunki couldn't read is left as it is, and a text handed back meanwhile is
+// shown and can be taken back all the same.
+func TestHandBackNotGotOverAnUnreadableFile(t *testing.T) {
+	d, dir := openDir(t)
+	if err := d.MakeDir(Dir); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, Dir, "d1.json")
+	if err := os.WriteFile(file, []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := newStore(t, d, &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)})
+	for _, text := range []string{"heron", "egret"} {
+		if err := s.HandBackNotGot(task1, []string{text}, ""); !errors.Is(err, ErrUnreadable) {
+			t.Errorf("handing %s back = %v", text, err)
+		}
+	}
+	k := s.Both()["d1"]
+	if k.Returned.Text != "heron\n\negret" || k.Returned.Reason != refusal.OwnNotGot || !k.Returned.Unsaved {
+		t.Errorf("returned %+v", k.Returned)
+	}
+	if _, err := s.Hold(task1, "later"); !errors.Is(err, ErrUnreadable) {
+		t.Errorf("holding over the file = %v", err)
+	}
+	if text, err := s.WithdrawMessage("d1", k.Returned.ID); err != nil || text != "heron\n\negret" {
+		t.Errorf("taken back %q, %v", text, err)
+	}
+	if _, err := s.Withdraw("d1"); !errors.Is(err, ErrUnreadable) {
+		t.Errorf("taking back again = %v", err)
+	}
+	if b, err := os.ReadFile(file); err != nil || string(b) != "{broken" {
+		t.Errorf("the file reads %q, %v", b, err)
 	}
 }
 

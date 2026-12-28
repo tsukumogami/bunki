@@ -326,6 +326,7 @@ func (s *Server) heldEntry(id string, m held.Message) pagedata.Held {
 		Declined:    []pagedata.Declined{},
 		Created:     m.Created,
 		LastAttempt: m.LastAttempt,
+		Unsaved:     m.Unsaved,
 	}
 	if m.Pending != "" {
 		h.Text = m.Text + "\n\n" + m.Pending
