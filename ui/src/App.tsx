@@ -105,8 +105,9 @@ interface Props {
   // bridge is the desktop app's channel to its main process, which raises
   // the one desktop notification: the page sends what its band drew at the
   // end of each wait cycle and what each task list named, and hears a
-  // session to select and whether notifications are off. main.tsx passes
-  // the preload's; without one, as in a plain browser tab, nothing notifies.
+  // session to select and which notifications line to draw, if any. main.tsx
+  // passes the preload's; without one, as in a plain browser tab, nothing
+  // notifies.
   bridge?: Bridge | undefined;
   // presence is what the page's presence tracker reads: the window's focus
   // and input, the clock and timers. main.tsx always passes one; without it

@@ -1022,8 +1022,11 @@ page timer (5 s)
   -> sessionWait, needStop -> needsBand -> rail, header, band, home
   -> notifyBatch -> preload observe(batch)
        -> main: checks -> notify.ts state machine
-          -> transition? group 1 s -> focused? -> new Notification
+          -> transition? group 1 s -> focused?
+             -> macOS: its answer -> show, keep until it answers, or drop
+             -> new Notification
           -> refused? off latch -> every window "Notifications are off"
+             (macOS: read its answer again -> every window that answer's line)
           -> click -> bring window forward -> select(id) -> page show(id)
 ```
 
