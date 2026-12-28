@@ -264,15 +264,19 @@ throughout:
   least every 10 seconds whatever the mark, and never more than once every 5
   seconds per task. When niwa answers that the session is busy, bunki keeps
   holding the message; a busy answer is never shown to the person as a
-  failure. Once delivered, the message shows as a sent prompt (R8) and the
+  failure, except as R19 says. Once delivered, the message shows as a sent prompt (R8) and the
   held marker goes away.
 - **R18.** A held message survives bunki stopping and starting again. After a
   restart the page shows it held again, and bunki delivers it under R17. If
   bunki can't read its held messages at start, the page says "bunki couldn't
   read its held messages." and bunki leaves the file as it found it.
-- **R19.** When niwa refuses a held message for any reason other than busy,
-  bunki stops holding it, and the page shows the refusal (R25) with the
-  message's text back in that task's message box. A held message whose task
+- **R19.** When niwa refuses a held message because the session is busy or
+  because another niwa command has it, bunki goes on holding it and tries
+  again. It stops holding the message when niwa refuses it for any other
+  reason, keeps answering busy for a minute after the turn has ended, or
+  keeps naming another command for 2 minutes and 10 seconds. The page then
+  shows the refusal (R25) with the message's text back in that task's
+  message box. A held message whose task
   is no longer listed stays held and shown under the task's last known name
   until niwa delivers or refuses it.
 - **R20.** When a reply cancels something the session was waiting on or

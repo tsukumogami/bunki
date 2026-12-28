@@ -64,6 +64,19 @@ func TestUnreadIsOnlyAReadCutShort(t *testing.T) {
 	}
 }
 
+// A workspace named through a link is read, and its sessions named, by the
+// folder.
+func TestReadsTheFolderALinkLedTo(t *testing.T) {
+	root := workspace(t, map[string]string{
+		"11111111-1111-4111-8111-111111111111.json": `{"session_id":"11111111-1111-4111-8111-111111111111",
+			"instance_name":"alpha-1","instance_path":"/ws/alpha-1"}`,
+	})
+	r := Source{}.Sessions(context.Background(), tasks.Roots{Named: true, Usable: []tasks.Root{{Path: "/link", Resolved: root}}})
+	if len(r.Sessions) != 1 || r.Sessions[0].WorkspaceRoot != root {
+		t.Errorf("got %+v, want the one session, in %s", r, root)
+	}
+}
+
 func TestReadsAndMapsRecords(t *testing.T) {
 	root := workspace(t, map[string]string{
 		"11111111-1111-4111-8111-111111111111.json": `{"session_id":"11111111-1111-4111-8111-111111111111",

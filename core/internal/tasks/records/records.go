@@ -64,10 +64,10 @@ func (Source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceResul
 			out.Unread = true
 			return out
 		}
-		sessions, err := readRoot(root.Path)
+		sessions, err := readRoot(root.Resolved)
 		if err != nil {
 			out.Problems = append(out.Problems, tasks.Problem{
-				Subject:   root.Path,
+				Subject:   root.Resolved,
 				Error:     "this workspace's sessions are unreadable: " + err.Error(),
 				Workspace: true,
 			})
