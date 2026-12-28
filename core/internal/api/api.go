@@ -426,7 +426,9 @@ const unnamedTool = "an unnamed tool"
 
 // ActResult is the answer to an acting request. Sentence is bunki's own,
 // chosen by Reason; Detail is niwa's explanation, shown as plain text,
-// and empty for the words refusal.Unsure names.
+// and empty where refusal.Detail leaves it out. MayHaveArrived is set for
+// a refusal that leaves it open whether the message arrived (refusal.Unsure).
+// It stays unset on an unreadable answer, which always leaves that open.
 // RequestDeclined is set when a delivered message ended the permission
 // request bunki held for the task, as declined.
 type ActResult struct {
@@ -435,6 +437,7 @@ type ActResult struct {
 	Sentence        string             `json:"sentence,omitempty"`
 	Detail          string             `json:"detail,omitempty"`
 	Declined        []niwarun.Declined `json:"declined"`
+	MayHaveArrived  bool               `json:"may_have_arrived,omitempty"`
 	RequestDeclined bool               `json:"request_declined,omitempty"`
 }
 
@@ -542,7 +545,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		s.handBack(heldTask(task), body.Text)
 	}
 	done()
-	if answer.Outcome != niwarun.Refused {
+	if answer.Outcome != niwarun.Refused || refusal.Unsure(answer.Reason) {
 		s.watch.Sent()
 	}
 	if answer.Outcome == niwarun.Refused {
@@ -651,6 +654,7 @@ func actResult(a niwarun.Answer) ActResult {
 		res.Reason = a.Reason
 		res.Sentence = refusal.Sentence(a.Reason)
 		res.Detail = refusal.Detail(a.Reason, a.Detail)
+		res.MayHaveArrived = refusal.Unsure(a.Reason)
 	default:
 		res.Result = resultUnreadable
 		res.Sentence = UnreadableSentence

@@ -434,11 +434,13 @@ export type SendMode = "now" | "interrupt" | "decline" | "hold";
 // take the page's credential, and "not-sent" means the core turned the
 // request down before giving niwa the message.
 // A delivered result's requestDeclined is set when the message ended the
-// permission request bunki held for the task, as declined.
+// permission request bunki held for the task, as declined. A refused one's
+// mayHaveArrived is set when the message may have arrived all the same, which
+// an unreadable answer always leaves open.
 export type SendResult =
   | { result: "delivered"; declined: Declined[]; requestDeclined?: boolean }
   | { result: "held" }
-  | { result: "refused"; reason: string; sentence: string; detail: string }
+  | { result: "refused"; reason: string; sentence: string; detail: string; mayHaveArrived?: boolean }
   | { result: "unreadable"; sentence: string }
   | { result: "credential" }
   | { result: "not-sent" };
@@ -483,7 +485,13 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode
       case "held":
         return { result: "held" };
       case "refused":
-        return { result: "refused", reason: str(d.reason), sentence: str(d.sentence), detail: str(d.detail) };
+        return {
+          result: "refused",
+          reason: str(d.reason),
+          sentence: str(d.sentence),
+          detail: str(d.detail),
+          ...(d.may_have_arrived === true ? { mayHaveArrived: true } : {}),
+        };
     }
     return { result: "unreadable", sentence: UNREADABLE };
   } catch {

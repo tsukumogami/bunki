@@ -353,6 +353,7 @@ func (s *Server) heldEntry(id string, m held.Message) pagedata.Held {
 		}
 	case pagedata.HeldReturned:
 		h.Reason, h.Detail = m.Reason, refusal.Detail(m.Reason, m.Detail)
+		h.MayHaveArrived = m.Reason == held.ReasonUnreadable || refusal.Unsure(m.Reason)
 		switch {
 		case m.Reason != held.ReasonUnreadable:
 			h.Sentence = refusal.Sentence(m.Reason)

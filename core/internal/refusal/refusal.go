@@ -2,9 +2,10 @@
 // v0.49.0 documents for `niwa dispatch`, `niwa retask`, `niwa workspace make`,
 // `niwa workspace retry` and `niwa cleanup` refusals, for each clone reason niwa gives a
 // repository that didn't clone, and for each make form field bunki refuses
-// before niwa runs. One retask word is newer: copy-kept, from v0.71.0. A sentence
-// is chosen by the reason word alone, never by niwa's wording; niwa's detail
-// is shown beneath it as plain text, except for the retask words Unsure names.
+// before niwa runs. Six retask words come from newer versions: copy-kept from
+// v0.71.0, and the five around the hand-over of a message, read in v0.73.0. A
+// sentence is chosen by the reason word alone, never by niwa's wording; niwa's
+// detail is shown beneath it as plain text, except for the three copy words.
 package refusal
 
 // sentences maps each documented reason word to its sentence.
@@ -32,6 +33,17 @@ var sentences = map[string]string{
 	"policy-tightened": "Your permission settings are now stricter than this session was started with.",
 	"concurrency":      "Another niwa command is acting on this session right now. Try again in a moment.",
 	"build-forks":      "The installed harness is too old for niwa to continue this session.",
+
+	// niwa retask, before niwa hands the message over: it wasn't sent.
+	"stop-failed":    "niwa couldn't confirm that this session stopped, so it didn't give it your message. The message wasn't sent, and the session may be stopped.",
+	"settle-timeout": "This session took too long to stop, so niwa didn't give it your message. The message wasn't sent, and the session may be stopped.",
+	"stray-session":  "Another session is using this session's niwa instance, so your message wasn't sent.",
+
+	// niwa retask, once the session was woken with the message, which may have
+	// arrived. wake-unconfirmed also covers a message Claude Code saved for the
+	// session's next start. Unsure names these two too.
+	"wake-unconfirmed": "niwa tried to wake this session with your message, but couldn't confirm that it arrived. It may have arrived, or it may still arrive when the session next starts, so sending it again could deliver it twice. Look at the conversation first.",
+	"woke-with-drift":  "This session woke with other settings than it was started with, so niwa tried to stop it again. Your message may have arrived, so look at the conversation before sending it again.",
 
 	// niwa retask, when niwa took what the wake started for a copy of the
 	// session. Unsure names these three too.
@@ -101,27 +113,34 @@ func Gone(reason string) bool {
 	return gone[reason]
 }
 
-// unsure are the retask reason words niwa gives after it woke the session with
-// the message, when it took what the wake started for a copy of the session.
-// niwa can be wrong about that: the "copy" can be the session itself.
-var unsure = map[string]bool{
+// copied are the retask reason words niwa gives when it took what the wake
+// started for a copy of the session. niwa can be wrong about that: the "copy"
+// can be the session itself.
+var copied = map[string]bool{
 	"copy-left":    true,
 	"copy-started": true,
 	"copy-kept":    true,
 }
 
+// unconfirmed are the other retask reason words niwa gives after it tried to
+// wake the session with the message.
+var unconfirmed = map[string]bool{
+	"wake-unconfirmed": true,
+	"woke-with-drift":  true,
+}
+
 // Unsure reports whether reason is one bunki treats as leaving it open whether
 // the message arrived.
 func Unsure(reason string) bool {
-	return unsure[reason]
+	return copied[reason] || unconfirmed[reason]
 }
 
 // Detail returns what to show beneath a dispatch or retask refusal's sentence:
-// niwa's detail, or nothing when reason is one Unsure names. For those niwa
-// tells a person to stop, remove or wake a session, and following that can end
-// the session the message went to.
+// niwa's detail, or nothing when reason is one of the three copy words. For
+// those niwa tells a person to stop, remove or wake a session, and following
+// that can end the session the message went to.
 func Detail(reason, detail string) string {
-	if Unsure(reason) {
+	if copied[reason] {
 		return ""
 	}
 	return detail

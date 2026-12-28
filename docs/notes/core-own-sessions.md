@@ -366,6 +366,9 @@ sessions need. A held message goes once:
   just being held, with no word in the log: `Quit` waits for a session's log no longer
   than its limit.
 
+A message handed back carries `may_have_arrived` in the task list when any text in it
+may have, since `joinReturned` keeps the reason that says so.
+
 Nothing handed back is ever sent again without a person. The file is written under
 the workspace as niwa's list writes it, since the next start reads back only files of
 a workspace niwa lists; when no listing has had the session yet, it's the spelling

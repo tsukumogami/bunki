@@ -35,7 +35,8 @@ refused as `busy` for a minute (`held.BusyTurnEnded`) while every attempt
 was made with the mark reading `your_turn` or `not_running`, returned with
 bunki's reason `busy-at-turn-end` and niwa's detail, since niwa can read a
 session busy from a stale harness record after its turn ends, and a `busy`
-while the mark reads anything else starts that minute again; one niwa has
+while the mark reads anything else starts that minute again, as does a spell
+without attempts; one niwa has
 refused as `concurrency` for `held.LockedLimit` is handed back too; what that
 file can hold and how that limit is set are under
 [Held messages](#held-messages)), makes a workspace when the
@@ -180,13 +181,27 @@ succeeded. A message held as bunki-core stops joins the one handed back too,
 unless one is waiting or being sent, which it then joins, or the two would pass
 128 KiB, when it's refused.
 
-For `copy-left`, `copy-started` and `copy-kept` (`refusal.Unsure`) bunki can't
-tell whether the message arrived. niwa's detail for them tells a person to
-remove, stop or wake a session, which can be the one the message went to
-(tsukumogami/niwa#1929), so `refusal.Detail` leaves it out wherever a retask refusal is
-shown: `actResult` for a message sent now, `heldEntry` for a held one. The file
-under `held/` still holds it. A text handed back with one of these reasons, or
-with `unreadable`, keeps that reason when a later refusal's text joins it.
+After five of niwa's refusals bunki can't tell whether the message arrived
+(`refusal.Unsure`): `copy-left`, `copy-started`, `copy-kept`,
+`wake-unconfirmed` and `woke-with-drift`. niwa gives them once it has tried to
+wake the session with the message. The answer to a send, and a held message in
+the list, then carry `may_have_arrived`, and the sessions are listed again as
+after a delivery, since the session may be running. A held message handed back
+as `unreadable` carries it too. A text handed back with one of these reasons,
+or with `unreadable`, keeps that reason when a later refusal's text joins it.
+niwa gives `stop-failed`, `settle-timeout` and `stray-session` before it hands
+the message over, so their sentences say it wasn't sent.
+
+`wake-unconfirmed` has a second case: Claude Code didn't start the session
+because it doesn't trust the folder, but saved the message for the session's
+next start. The conversation shows nothing then, so the sentence says that the
+message may still arrive.
+
+niwa's detail for the three copy words tells a person to remove, stop or wake a
+session, which can be the one the message went to (tsukumogami/niwa#1929), so
+`refusal.Detail` leaves it out wherever a retask refusal is shown: `actResult`
+for a message sent now, `heldEntry` for a held one. The file under `held/`
+still holds it. The other two words keep niwa's detail.
 
 What bounds the file is `held.Reserve`, which counts a direct send in before
 niwa is asked: at most 1 MiB (`MaxOnTheWay`) per session, and none while more
@@ -219,13 +234,14 @@ and can outlast it. The time (`locked_since` in the file) is counted apart from
 a `busy`'s (`busy_since`): each answer clears the other's, and any third answer
 clears both.
 
-That time counts only while niwa goes on refusing. When more than
-`held.LockedGap` passes between such a refusal (`locked_last`) and the start of
-the next attempt, as when the session waits on a person, the next refusal starts
-it again. The time niwa takes to answer isn't part of that gap. Both times are in
-the file, so a restart of bunki-core changes nothing unless it makes that gap
-longer than `held.LockedGap`. A message sent at once shows the refusal at once,
-as before.
+Both times, the `busy` minute and this one, count only while niwa goes on
+refusing. When more than `held.RefusalGap` passes between such a refusal
+(`refused_last`) and the start of the next attempt, as when the session waits on
+a person, the next refusal starts its time again (`refusedSince` in `held.go`).
+The time niwa takes to answer isn't part of that gap. These times are in the file,
+so a restart of bunki-core starts one again only when it makes that gap longer
+than `held.RefusalGap`, or, for the `busy` minute, when the mark doesn't read as
+ended at the first attempt after it. A message sent at once shows the refusal at once, as before.
 
 A pass of the delivery loop acts on the message it read: `beginAsRead` lets it
 send that one or hand it back only while it still waits and hasn't been tried

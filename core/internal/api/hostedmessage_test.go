@@ -609,6 +609,43 @@ func TestARefusalNobodyReads(t *testing.T) {
 	}
 }
 
+// The task list warns that a handed-back message of a session bunki runs itself may
+// have arrived when any text in it may have, in whichever order they came back, and
+// only then.
+func TestAnOwnSessionsReturnedTextMayHaveArrived(t *testing.T) {
+	unsure := func(s *ownStage, k held.Task) error { _, err := s.st.HandBack(k, "heron"); return err }
+	refused := func(s *ownStage, k held.Task) error { return s.st.HandBackRefused(k, "egret", refusal.OwnStopped) }
+	notGot := func(s *ownStage, k held.Task) error { return s.st.HandBackNotGot(k, []string{"stork"}, "") }
+	type back = func(*ownStage, held.Task) error
+	for _, c := range []struct {
+		name     string
+		back     []back
+		want     bool
+		sentence string
+	}{
+		{"unsure", []back{unsure}, true, OwnUnsureSentence},
+		{"refused", []back{refused}, false, refusal.Sentence(refusal.OwnStopped)},
+		{"never got", []back{notGot}, false, refusal.Sentence(refusal.OwnNotGot)},
+		{"refused, then never got", []back{refused, notGot}, false, refusal.Sentence(refusal.OwnNotGot)},
+		{"unsure, then refused", []back{unsure, refused}, true, OwnUnsureSentence},
+		{"unsure, then never got", []back{unsure, notGot}, true, OwnUnsureSentence},
+		{"never got, then unsure", []back{notGot, unsure}, true, OwnUnsureSentence},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newOwnStage(t)
+			for _, back := range c.back {
+				if err := back(s, s.srv.ownTask("d1", s.m.own.ID, s.m.own.Workspace)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := s.srv.heldEntry("d1", s.st.Both()["d1"].Returned)
+			if got.State != pagedata.HeldReturned || got.MayHaveArrived != c.want || got.Sentence != c.sentence {
+				t.Errorf("the list has %+v", got)
+			}
+		})
+	}
+}
+
 // A text that can't be kept when no page may be left is in the log, by its session
 // and without its words.
 func TestALostTextIsLogged(t *testing.T) {
