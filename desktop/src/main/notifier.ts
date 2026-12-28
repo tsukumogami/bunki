@@ -6,8 +6,9 @@
 //
 // On macOS the first use of Notification here, isSupported() included, makes
 // Electron ask macOS for the permission. So nothing gets here before bunki's
-// own request has its answer (shared/permission.ts), unless the native part
-// that makes it is missing.
+// own request has its answer (shared/permission.ts), unless bunki can't tell
+// macOS's state: the native part that reads it is missing, or no reading has
+// come yet.
 //
 // A notification counts as refused when the system says it can't show
 // them, when building or showing one throws, or when it reports failed. A

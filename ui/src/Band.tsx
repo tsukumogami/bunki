@@ -222,8 +222,9 @@ interface Props {
 // has a gold edge. A tree's heading and the Turn ended entries have none but
 // their marks'.
 //
-// Once the system has refused a notification, the band's last line says
-// notifications are off: none shows again until bunki restarts.
+// The band's last line says what bunki knows of its notifications: that they
+// are off until bunki restarts, once the system has refused one, or on macOS
+// that it's asking, isn't showing them, or can't be asked (notifySentence).
 export function Band({ band, waits, selected, onSelect, now, notifyLine }: Props) {
   const lost = band.state === "lost";
   const asks = useAskStates();

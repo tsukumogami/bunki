@@ -183,9 +183,10 @@ it: a reading that takes over 2 seconds is gone on without.
 
 Electron asks macOS for the permission itself the first time the app touches
 its `Notification`, `isSupported()` included, and tells nobody the answer. So
-`notifier.ts` isn't reached before macOS has said allowed. When the native part
-doesn't load, bunki works as on Linux, latch included, and the window says it
-can't tell. macOS also gives each notification its default sound, which
+`notifier.ts` isn't reached before macOS has said allowed, but for one case:
+bunki can't tell macOS's state, because the native part didn't load or no
+reading has come within two seconds since the app started. Then bunki works as
+on Linux, latch included, and the window says it can't tell. macOS also gives each notification its default sound, which
 Electron asks for.
 
 ## Links and menus
