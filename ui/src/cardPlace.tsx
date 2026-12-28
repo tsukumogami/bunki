@@ -214,17 +214,20 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // whether it's early. An early press began before the card had settled, or
     // was under way as it moved, or came from a key that repeats, which was
     // held since before focus got here. The click it makes is dropped, however
-    // long it was held and whatever was pressed since. Only a space can lose
-    // that while it's held: when a click that may have been its own is dropped,
-    // as a script's may be, letting go of it can answer. A pointer or a space
-    // that was let go of stays known, since its click comes after that, and a
-    // click on a choice's label makes a second one, on the choice. It goes as
-    // the card next moves, and a space also at the next press. Enter and an
-    // arrow key click as they go down, so they go as they're let go of.
+    // long it was held and whatever was pressed since. A key that's still held
+    // stops being early when a click that may have been its own is dropped, as a
+    // script's may be. That matters for a space alone, which clicks as it's let
+    // go of and can then answer: Enter and an arrow key have clicked already,
+    // and are early again as they repeat. A pointer or a space that was let go
+    // of stays known, since its click comes after that, and a click on a
+    // choice's label makes a second one, on the choice. It goes as the card next
+    // moves, and a space also at the next press on the card. Enter and an arrow
+    // key click as they go down, so they go as they're let go of.
     const marks = new Map<string, { held: boolean; early: boolean }>();
-    // typed is the key that last came to where it clicks, since a pointer last
-    // pressed: a space let go of, or Enter or an arrow key gone down. pointed is
-    // that pointer.
+    // typed is the key that a click with a number below zero is taken to come
+    // from, a script's click too: whichever came last of a space let go of and
+    // of Enter or an arrow key gone down. pointed is the pointer that last
+    // pressed, and its press empties typed.
     let typed = "";
     let pointed = "";
     // byArrow says the last press was an arrow key on a choice, and arrowed when
@@ -421,7 +424,8 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       }
     };
     // A click says which pointer made it, and one that a key or a script made
-    // has a number below zero. One that says nothing, as in Firefox before 129
+    // has a number below zero and is taken to be typed's, or no press's when
+    // there's none. One that says nothing, as in Firefox before 129
     // and Safari before 18.2, or names a pointer that didn't press here, may be
     // any press's.
     const click = (e: Event) => {
@@ -439,7 +443,8 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       for (const [by, mark] of maybe) {
         // The next click from the same press, as with a second mouse button
         // still down, is a new one. Any other pointer still held stays as early
-        // as it was.
+        // as it was. A key still held doesn't, or one whose release the page
+        // never heard would go on dropping clicks that aren't its own.
         if (!mark.held || by === own || !isPointer(by)) {
           mark.early = false;
         }

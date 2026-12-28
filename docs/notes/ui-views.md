@@ -374,9 +374,10 @@ permission card in the conversation and the home view alike, and around each
 question card, whose choices, answer field and buttons its `controls` name).
 When the card appears, or anything but a scroll moves it, so that Allow once or
 Deny, or one of a question's controls, would sit under the resting pointer, it
-leaves room above the card before the page is drawn, which stays, though a later
-move that brings a button to the pointer takes it away if the buttons would be
-clear without it; a question's goes once it's answered and gone. For 700
+leaves room above the card before the page is drawn. The room stays, though a
+later move that brings a button to the pointer takes it away if the buttons would
+be clear without it. The room above a question also goes once the question is
+answered and gone. For 700
 milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't the wheel's
 moves the card, it drops every click on the card, one a key makes included,
 judged by the time the press was made. A mouse press or a tap it drops doesn't
@@ -393,14 +394,15 @@ which is below zero when Enter, a space or a script made it, so whatever else is
 pressed meanwhile doesn't let a held press through. A space is the exception:
 when a click that may have been its own is dropped while it's held, as a
 script's may be, or any press's in an old browser, letting go of it may answer.
-A click that doesn't say where it came from is dropped if any press was too
-early. A press ends when it's let go of, or, if it's a mouse's and the page
-didn't hear the release, when the mouse moves with no button down. It stays
-known after that, since its click comes later, and one on a choice's label makes
-a second, on the choice. So that a key that made no click doesn't cost a later
-press its answer once it's up, a space let go of is forgotten at the next press,
-Enter and an arrow key as they're let go of, and Enter and a space typed in the
-answer field, which click nothing, aren't remembered at all. The space bar
+A click that doesn't say where it came from is dropped if any press the card
+still knows of was too early. A press ends when it's let go of, or, if it's a
+mouse's and the page didn't hear the release, when the mouse moves with no button
+down. A pointer's press and a space stay known after that, until the card next
+moves, since their click comes later, and one on a choice's label makes a second,
+on the choice. A space let go of is also forgotten at the next press on the card,
+and Enter and an arrow key as they're let go of. Enter and a space typed in the
+answer field click nothing, so they aren't remembered at all. Otherwise a key
+that made no click could cost a later press its answer. The space bar
 counts as a space even where Option makes it type another one. Once Tab is
 pressed, without Ctrl, Alt or Meta, the focus isn't the press's doing, so the
 card leaves it where Tab brings it.
