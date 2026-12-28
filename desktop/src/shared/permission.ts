@@ -43,8 +43,8 @@ export interface PermissionDeps {
 
 /**
  * MacPermission reads macOS's state when the first workspace page has listed
- * its sessions (begin), when a bunki window comes to the front and just before
- * a notification (check). It asks at most once, and only when macOS says it
+ * its sessions (begin), when a bunki window comes to the front (look) and just
+ * before a notification (check). It asks at most once, and only when macOS says it
  * was never asked. Nothing waits on the answer: a due notification is told to
  * keep, and a reading that doesn't come within READ_MS is gone on without.
  */
@@ -82,10 +82,9 @@ export class MacPermission implements Gate {
     }
   }
 
-  /** The first workspace page is there: reads, and asks if macOS never was. Later calls do nothing. */
+  /** The first workspace page is there: reads, and asks if macOS never was. Does nothing once begun. */
   begin(): void {
     if (!this.begun) {
-      this.begun = true;
       this.check(() => {});
     }
   }
@@ -97,8 +96,14 @@ export class MacPermission implements Gate {
     }
   }
 
-  /** Reads again and says what a due notification does. */
+  /**
+   * Reads again and says what a due notification does. It begins too: this
+   * reading may be the one that asks, and the window has to say so.
+   */
   check(fn: (verdict: Verdict) => void): void {
+    this.change(() => {
+      this.begun = true;
+    });
     const mac = this.deps.mac;
     if (mac === null) {
       this.change(() => {
@@ -120,6 +125,8 @@ export class MacPermission implements Gate {
       this.apply(number, "unknown");
       tell();
     }, READ_MS);
+    // In this order: a reading that ends the open question brings back what was
+    // kept, and it has to be there before the notification hears its verdict.
     mac.read((reading) => {
       this.apply(number, reading);
       tell();
@@ -169,6 +176,8 @@ export class MacPermission implements Gate {
       this.ask();
       return;
     }
+    // Still not asked after bunki has asked: macOS shows nothing, and asking
+    // again wouldn't change that.
     this.change(() => {
       this.state = reading === "not_asked" ? "refused" : reading;
     });
@@ -188,6 +197,7 @@ export class MacPermission implements Gate {
       if (this.open) {
         this.answered(allowed);
       }
+      // The answer may come long after it was given: the reading has the last word.
       this.check(() => {});
     });
   }

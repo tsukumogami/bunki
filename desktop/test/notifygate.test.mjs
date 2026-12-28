@@ -182,6 +182,21 @@ test("a gate that takes its time holds the group open, taking in what arrives", 
   assert.deepEqual(r.shown.map((n) => [n.title, n.body]), [["a", "question 1 and 1 more"]]);
 });
 
+test("when the reading before a notification finds the question answered, what was kept shows with it", () => {
+  const r = rig();
+  r.verdict = "keep";
+  r.send(["a", 1]);
+  r.advance(GROUP_MS);
+  r.check = (fn) => {
+    r.state.answered(true);
+    fn("show");
+  };
+  r.advance(5000);
+  r.send(["a", 1, "stopped_on", 9], ["b", 1]);
+  r.advance(GROUP_MS);
+  assert.deepEqual(r.shown.map((n) => n.body), ["question 1 and 1 more"]);
+});
+
 test("a failed notification the gate takes care of turns nothing off, and one it can't does", () => {
   const r = rig();
   r.state.refused();

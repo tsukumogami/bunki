@@ -68,6 +68,18 @@ test("nothing is read, asked or said before the first workspace page is there", 
   assert.deepEqual([r.readCount, r.asks.length, r.p.line], [0, 0, ""]);
 });
 
+test("a notification due before then begins it: the window says macOS is asking, or isn't showing them", () => {
+  const r = rig();
+  assert.equal(r.verdict(), "keep");
+  assert.deepEqual([r.asks.length, r.lines, r.p.line], [1, ["asking"], "asking"]);
+  const refused = rig({ reading: "refused" });
+  assert.equal(refused.verdict(), "drop");
+  assert.deepEqual([refused.lines, refused.p.line], [["not_shown"], "not_shown"]);
+  const missing = rig({ missing: true });
+  assert.equal(missing.verdict(), "show");
+  assert.deepEqual([missing.lines, missing.p.line], [["cant_tell"], "cant_tell"]);
+});
+
 test("where notifications are allowed nothing is asked or said, and a due one shows", () => {
   const r = rig({ reading: "allowed" });
   r.p.begin();

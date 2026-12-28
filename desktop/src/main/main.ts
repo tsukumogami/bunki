@@ -404,6 +404,7 @@ function openCoreWindow(address: string, origin: string): number | undefined {
       takePlace(win);
     }
     saveRecord();
+    beginPermission(id);
     if (goes) {
       afterPick(win, () => {
         const place = tracked.arrives(id);
@@ -470,6 +471,9 @@ function openOwn(address: string, origin: string): void {
 // notify decides the notification once bunki-core runs. pendingSelect holds,
 // for a window a click opened, the task to select once its page lists it.
 let notify: NotifyState | null = null;
+// permission is what bunki knows of macOS's permission to show them, on macOS
+// only, once bunki-core runs.
+let permission: MacPermission | undefined;
 const pendingSelect = new Map<number, string>();
 
 /**
@@ -538,6 +542,17 @@ function onClick(n: Shown, origin: string): void {
 }
 
 /**
+ * Has bunki look at macOS's permission once window id is on a workspace and
+ * its page has listed its sessions. Either can come last: a page on the
+ * chooser lists the sessions too, and doesn't again once one is picked.
+ */
+function beginPermission(id: number): void {
+  if (typeof windows?.rootOf(id) === "string" && notify?.listing(id) !== undefined) {
+    permission?.begin();
+  }
+}
+
+/**
  * Starts the notification rule and the page's channels to it. On macOS bunki
  * reads whether macOS shows its notifications once the first page on a
  * workspace has listed its sessions, asking for the permission then if macOS
@@ -556,7 +571,7 @@ function startNotify(origin: string): void {
       win.webContents.send(NOTIFY_LINE, line());
     }
   };
-  const permission =
+  permission =
     process.platform === "darwin"
       ? new MacPermission({
           mac: loadMacNotify(join(process.resourcesPath, "mac-notify.node")),
@@ -565,9 +580,7 @@ function startNotify(origin: string): void {
           onAnswer: (show) => state.answered(show),
         })
       : undefined;
-  if (permission !== undefined) {
-    app.on("browser-window-focus", () => permission.look());
-  }
+  app.on("browser-window-focus", () => permission?.look());
   const state: NotifyState = new NotifyState({
     notifier: desktopNotifier(
       (n) => onClick(n, origin),
@@ -588,9 +601,7 @@ function startNotify(origin: string): void {
   ipcMain.on(LISTED, (event, raw: unknown) => {
     const id = fromPage(event);
     if (id !== null && state.listed(id, raw)) {
-      if (typeof windows?.rootOf(id) === "string") {
-        permission?.begin();
-      }
+      beginPermission(id);
       deliverPending(id);
     }
   });
