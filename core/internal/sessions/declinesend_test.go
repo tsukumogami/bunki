@@ -414,6 +414,11 @@ func TestDeclineAndSendToTheScriptedChild(t *testing.T) {
 	if got := requests.ApplyAnswer(t.Context(), task, requests.Card(task).ID, true, ""); got != "" {
 		t.Errorf("the click gave %q", got)
 	}
+	// The session can look idle before the manager has seen the second turn start.
+	eventually(t, "the process reading the click", func() bool {
+		data, err := os.ReadFile(procs.log)
+		return err == nil && bytes.Contains(data, []byte(`"allow"`))
+	})
 	eventually(t, "the turn's end", func() bool { return !only(t, m).Working })
 
 	data, err := os.ReadFile(procs.log)

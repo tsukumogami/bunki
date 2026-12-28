@@ -83,12 +83,17 @@ func TestASentMessageIsWritten(t *testing.T) {
 	t.Parallel()
 	log := filepath.Join(t.TempDir(), "log")
 	c := begin(t, testLaunch(t, "--fake-log", log), nil)
-	send(t, c, "hello")
+	send(t, c, "hello") // the end waits only so long, so the process has to be up
+	wait(t, c, TurnEnded)
+	send(t, c, "heron")
 	if err := c.End(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	_, lines := readLog(t, log)
-	if !slices.ContainsFunc(lines, func(l map[string]any) bool { return l["type"] == "user" }) {
+	if !slices.ContainsFunc(lines, func(l map[string]any) bool {
+		message, _ := l["message"].(map[string]any)
+		return l["type"] == "user" && message["content"] == "heron"
+	}) {
 		t.Errorf("the process read %v", lines)
 	}
 }

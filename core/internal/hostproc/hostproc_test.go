@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -244,16 +245,23 @@ func TestEndOrphan(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		program, claude string
-		ended           bool
+		refused         string // part of the refusal, or empty when the process is ended
 	}{
-		"its own program":            {claude, "", true},
-		"the one on the search path": {"", claude, true},
-		"no program known":           {"", "", false},
-		"another program":            {"/nonexistent/claude", claude, false},
+		"its own program":            {claude, "", ""},
+		"the one on the search path": {"", claude, ""},
+		"no program known":           {"", "", "no program was given"},
+		"another program":            {"/nonexistent/claude", claude, "no such file"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			p := begin(t, testLaunch(t))
+			// Linux lets a start return before the new process's arguments can be
+			// read, and EndOrphan goes by them. After a turn it's certainly up.
+			if err := p.Send("hello"); err != nil {
+				t.Fatal(err)
+			}
+			for next(t, p).Kind != sessions.TurnEnded {
+			}
 			go func() {
 				for range p.Events() {
 				}
@@ -266,10 +274,16 @@ func TestEndOrphan(t *testing.T) {
 			ps := processes(t)
 			ps.Claude = c.claude
 			err := ps.EndOrphan(t.Context(), live, testSession)
-			if (err == nil) != c.ended {
-				t.Errorf("EndOrphan answers %v, want it ended: %v", err, c.ended)
+			if c.refused == "" {
+				if err != nil {
+					t.Errorf("EndOrphan answers %v, want the process ended", err)
+				}
+				return
 			}
-			if alive := syscall.Kill(live.PID, 0) == nil; !c.ended && !alive {
+			if !errors.Is(err, child.ErrNotConfirmed) || !strings.Contains(err.Error(), c.refused) {
+				t.Errorf("EndOrphan answers %v, want it unconfirmed: %s", err, c.refused)
+			}
+			if syscall.Kill(live.PID, 0) != nil {
 				t.Error("the process was ended")
 			}
 		})
