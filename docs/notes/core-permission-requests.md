@@ -333,8 +333,9 @@ A group's `list` of calls is split with it. Each piece lists the latest 200 of
 its own calls and has its own `more`, so for a group of more than 200 calls the
 pieces' lists joined can hold calls that the group's own list in `items` leaves
 out. The state of a call can also change after the page loaded its part: one
-that was running there ends later, whoever runs the session. The page reads the
-part again to show that.
+that was running there ends later, whoever runs the session. A page that shows
+the states has to read the part again for that. Today's page doesn't show them,
+and it keeps an earlier part as it first read it.
 
 - A line's id is made once, when its request arrives, and never changes.
 - A line that splits a group leaves the group's id to the first piece. A later
@@ -351,7 +352,7 @@ part again to show that.
   newest answer, and hides its marked copy of a line only while that answer has
   the line; it doesn't throw the copy away.
 - Take out the added lines and join the pieces they split, and the list is
-  `items`.
+  `items`, but for the `list` and `more` of a group of more than 200 calls.
 
 A line is added only when exactly one call fits it and no other line fits that
 call alone. The part alone can't show that: its calls' results, and equal calls,
