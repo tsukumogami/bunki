@@ -20,6 +20,7 @@ import { PermissionCard } from "../src/PermissionCard";
 import { QuestionSlot } from "../src/QuestionCard";
 import { SetupBand } from "../src/SetupBand";
 import { Start } from "../src/Start";
+import { SentMessages } from "../src/sent";
 import { goneLabels, HeldElsewhere, TaskList } from "../src/TaskList";
 import { sessionWait, WAIT_TASK, type SessionWait } from "../src/waits";
 import type {
@@ -164,6 +165,18 @@ export function record(over: Partial<MakeRecord>): MakeRecord {
     last: { result: "refused", reason: "auth", sentence: "niwa refused this retry.", detail: "exit status 1", repo: "org/one" },
     ...over,
   };
+}
+
+const sentStates = ["sending", "taken", "held"] as const;
+
+// sentIn keeps one message of the session fix-report-0, in state.
+function sentIn(state: (typeof sentStates)[number]): SentMessages {
+  const sent = new SentMessages();
+  const id = sent.press("fix-report-0", "Then run the tests again.", Date.parse("2030-01-01T00:00:00Z"), undefined);
+  if (state !== "sending") {
+    sent.answered("fix-report-0", id, state);
+  }
+  return sent;
 }
 
 export const recordNotice = { repo: "org/one", sentence: "bunki didn't start this retry.", detail: "no answer" };
@@ -376,6 +389,10 @@ export const views: [string, ReactElement, Place?][] = [
     "rail",
   ]),
   ["a conversation, loading", <Conversation name="fix-report-0" conversation={null} state="loading" />],
+  ...sentStates.map((state): [string, ReactElement] => [
+    `a conversation with a message sent, ${state}`,
+    <Conversation name="fix-report-0" mark="working" conversation={conversation("ok")} state="shown" sent={sentIn(state)} session="fix-report-0" />,
+  ]),
   ["a conversation, gone", <Conversation name="fix-report-0" mark="unknown" conversation={conversation("ok")} state="gone" />],
   ...(["ok", "nothing_recorded", "other_agent", "unreadable"] as ConversationStatus[]).map((status): [string, ReactElement] => [
     `a conversation, ${status}`,

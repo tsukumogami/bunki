@@ -269,10 +269,9 @@ test("sendMessage takes a 503 for not sent only when the core says it couldn't r
 });
 
 test("Send is off for an empty or whitespace box and while sending", () => {
-  assert.equal(canSend("", false), false);
-  assert.equal(canSend("  \n\t", false), false);
-  assert.equal(canSend("heron", true), false);
-  assert.equal(canSend("heron", false), true);
+  assert.equal(canSend(""), false);
+  assert.equal(canSend("  \n\t"), false);
+  assert.equal(canSend("heron"), true);
 });
 
 test("a delivery clears the box and shows the text as sent; other answers keep it", () => {

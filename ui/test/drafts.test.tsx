@@ -402,8 +402,8 @@ test("a session opened again while its send is on its way doesn't offer the text
     await type(root, "kestrel");
     assert.equal(sendButton(root).hasAttribute("disabled"), false, "b's text can be sent meanwhile");
     await open(root, "a");
+    assert.equal(boxText(root), "");
     assert.equal(sendButton(root).hasAttribute("disabled"), true);
-    assert.equal(sendButton(root).textContent, "Sending...");
     await send(root);
     assert.deepEqual(core.sent, ["a: heron"], "the same text was sent twice");
 
@@ -425,7 +425,7 @@ test("a message taken back during a send stays once the sent text is delivered, 
     await send(root);
     core.hold("a", message("returned", "kestrel", { reason: "unreadable", sentence: HANDED_BACK }));
     await poll(t);
-    assert.equal(boxText(root), "heron\n\nkestrel");
+    assert.equal(boxText(root), "kestrel");
     await late.answer();
     assert.equal(boxText(root), "kestrel", "the delivered text is offered to be sent again");
     assert.ok(form(root).textContent.includes(HANDED_BACK));
@@ -468,7 +468,7 @@ test("two texts in one box each keep their warning, whichever came first", async
   });
 });
 
-test("a refused send whose text was cleared meanwhile leaves no warning behind", async (t) => {
+test("a refused send's text comes back though the box was emptied meanwhile, and its warning goes with it", async (t) => {
   const core = new Core();
   const late = heldUp();
   core.send = late.until;
@@ -479,7 +479,9 @@ test("a refused send whose text was cleared meanwhile leaves no warning behind",
     await send(root);
     await type(root, "");
     await late.answer();
+    assert.equal(boxText(root), "heron", "the text is lost");
     assert.ok(form(root).textContent.includes("niwa turned this down."), "the person who sent it is told");
+    await type(root, "");
     await goHome(root);
     await open(root, "a");
     assert.equal(boxText(root), "");

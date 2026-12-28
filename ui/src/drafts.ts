@@ -4,16 +4,15 @@ import type { Notice } from "./MessageBox";
 // something else.
 export interface Draft {
   text: string;
-  // sending says a send of the box's text hasn't answered yet, so a box
-  // opened again meanwhile doesn't offer the text to be sent a second time.
-  sending: boolean;
+  // back is the start of text that failed sends put there, in the order they
+  // were sent (withBack).
+  back: string;
   // warnings are the notices that belong to the text: why bunki handed it
   // back or didn't send it. They come back with the text, so the person
   // doesn't send again unawares something niwa may already have. Two messages
-  // joined in one box each keep their own. Pressing Send drops them, but for
-  // those that say the message may have arrived, which stay until the text
-  // leaves the box or the box is emptied. A send that fails puts its own
-  // here, after those.
+  // joined in one box each keep their own. They leave the box with the text.
+  // One that says the message may have arrived comes back with it when the
+  // send fails, and that send's own comes after it.
   warnings: readonly Notice[];
   // heldWarnings are the ones that say so of texts that left the box to be
   // held, each with its text. A held text can still come back, withdrawn or
@@ -40,7 +39,26 @@ export function warningsWith(held: readonly HeldWarning[], text: string): { its:
   return { its: held.filter(about).map((h) => h.warning), rest: held.filter((h) => !about(h)) };
 }
 
-const EMPTY: Draft = { text: "", sending: false, warnings: [], heldWarnings: [] };
+// withText puts text taken back from a held message into the box, after
+// what the box already holds.
+export function withText(current: string, text: string): string {
+  if (text === "") {
+    return current;
+  }
+  return current.trim() === "" ? text : `${current}\n\n${text}`;
+}
+
+// withBack puts sent, which niwa didn't take, back into the box: over what was
+// typed since, whose end the person may be typing at, and under what an
+// earlier send put there.
+export function withBack(d: Draft, sent: string): Pick<Draft, "text" | "back"> {
+  const led = d.back !== "" && `${d.text}\n\n`.startsWith(`${d.back}\n\n`);
+  const typed = led ? d.text.slice(d.back.length).replace(/^\n\n/, "") : d.text;
+  const back = led ? withText(d.back, sent) : sent;
+  return { back, text: typed.trim() === "" ? back : withText(back, typed) };
+}
+
+const EMPTY: Draft = { text: "", back: "", warnings: [], heldWarnings: [] };
 
 // Drafts holds each session's draft by the session's id, above the
 // conversation, which is drawn anew for each session. An answer that comes

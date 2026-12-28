@@ -33,17 +33,11 @@ export function SentView({ message }: { message: SentMessage }) {
   );
 }
 
-interface Props {
-  sent: SentMessages;
-  session: string;
-  shown: Shown;
-}
-
-// SentList draws the session's sent messages that nothing else on the page
-// shows, the oldest first. It works them out from what this draw shows, so
-// one goes in the draw its item or the held strip comes in, and keeps that
+// useStanding gives the session's sent messages that nothing else on the page
+// shows, the oldest first. It works them out from what this draw shows, so one
+// goes in the draw its item or the held strip comes in, and keeps that
 // afterwards.
-export function SentList({ sent, session, shown }: Props) {
+export function useStanding(sent: SentMessages, session: string, shown: Shown): readonly SentMessage[] {
   const of = () => sent.of(session);
   const kept = useSyncExternalStore(sent.subscribe, of, of);
   const settled = settle(kept, shown);
@@ -52,11 +46,5 @@ export function SentList({ sent, session, shown }: Props) {
       sent.take(session, shown);
     }
   });
-  return (
-    <>
-      {standing(settled).map((m) => (
-        <SentView key={m.id} message={m} />
-      ))}
-    </>
-  );
+  return standing(settled);
 }

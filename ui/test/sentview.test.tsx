@@ -5,7 +5,7 @@ import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act, Profiler } from "react";
 import { SentMessages, type Shown } from "../src/sent";
-import { SENDING, SENT_HELD, SENT_WAITING, SentList } from "../src/SentView";
+import { SENDING, SENT_HELD, SENT_WAITING, SentView, useStanding } from "../src/SentView";
 import type { Held, Item } from "../src/types";
 import { installDom } from "./dom";
 
@@ -18,6 +18,10 @@ const NOTHING: Shown = { items: [], earlier: false, task: { mark: "working" } };
 
 function item(id: string, text: string): Item {
   return { id, kind: "prompt", text, time: "2026-12-01T10:00:02Z" };
+}
+
+function SentList({ sent, session, shown }: { sent: SentMessages; session: string; shown: Shown }) {
+  return useStanding(sent, session, shown).map((m) => <SentView key={m.id} message={m} />);
 }
 
 // page draws a session's items, its sent messages and its held strip, and

@@ -1,7 +1,8 @@
 import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
 import { Left } from "./conversationOrder";
-import { Drafts, warningsWith } from "./drafts";
+import { Drafts, warningsWith, withBack, withText } from "./drafts";
+import { SentMessages, told } from "./sent";
 import type { Held, Mark } from "./types";
 
 // Notice is what the box shows about the last send.
@@ -45,11 +46,11 @@ export const WITHDRAW_FAILED = "bunki couldn't withdraw the held message.";
 // the permission request bunki held for the task.
 export const REQUEST_DECLINED = "The permission request was declined by this message.";
 
-// canSend says whether Send is enabled: not while a send is running, not
-// for a box that's empty or holds only whitespace, not while the connection
-// to bunki is lost, and not for a task that can't take messages.
-export function canSend(text: string, sending: boolean, lost = false, blocked = false): boolean {
-  return !sending && !lost && !blocked && text.trim() !== "";
+// canSend says whether Send is enabled: not for a box that's empty or holds
+// only whitespace, not while the connection to bunki is lost, and not for a
+// task that can't take messages.
+export function canSend(text: string, lost = false, blocked = false): boolean {
+  return !lost && !blocked && text.trim() !== "";
 }
 
 // WAITING_WARNING is the message box's warning for a task marked Waiting:
@@ -74,19 +75,10 @@ export function sendMode(mark: Mark | undefined, choice: "hold" | "interrupt"): 
   return mark === "working" ? choice : "now";
 }
 
-// choiceAfterSend is the send choice once a send has answered. Interrupting
-// is the exception, so a message that left the box, delivered or held, puts
-// the choice back on holding; an answer that keeps the text keeps the choice
-// with it, so a retry goes the way the person chose while the mark stays the
-// same (MessageBox puts it back once the mark changes).
-export function choiceAfterSend(choice: "hold" | "interrupt", r: SendResult): "hold" | "interrupt" {
-  return r.result === "delivered" || r.result === "held" ? "hold" : choice;
-}
-
-// afterSend is the box's text and notice once a send of text in mode has
-// answered. A delivery or a held message clears the box; every other answer
-// keeps the text, so nothing typed is lost. A refused credential returns
-// null: the page then asks for the link instead.
+// afterSend is the text a send leaves for the box, and its notice, once a send
+// of text in mode has answered. Nothing is left of a delivered or held message;
+// every other answer gives the text back, so nothing typed is lost. A refused
+// credential returns null: the page then asks for the link instead.
 export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): { text: string; notice: Notice } | null {
   switch (r.result) {
     case "delivered":
@@ -109,22 +101,6 @@ export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): 
   }
 }
 
-// withText puts text taken back from a held message into the box, after
-// what the box already holds.
-export function withText(current: string, text: string): string {
-  if (text === "") {
-    return current;
-  }
-  return current.trim() === "" ? text : `${current}\n\n${text}`;
-}
-
-// withoutSent is what the box keeps of its text once sent has left it, when
-// more was put after it during the send, as withText does.
-function withoutSent(current: string, sent: string): string {
-  const before = `${sent}\n\n`;
-  return current.startsWith(before) ? current.slice(before.length) : current;
-}
-
 // heldKey names one state of one held message, so the box handles a
 // delivered or returned message once. A returned one that other text joined
 // keeps its created time and may keep its last attempt, but has a new id.
@@ -140,10 +116,10 @@ interface Props {
   mark?: Mark | undefined;
   // held is the task's held message from the latest list.
   held?: Held | undefined;
-  // onChanged is called once a message is held or a held one removed, or a
-  // delivered message declined the task's permission request, so the list
-  // and the conversation are read again and the request's card goes at once
-  // rather than at the next timed read.
+  // onChanged is called once a message is delivered or held, or a held one
+  // removed, so the list and the conversation are read again, and the message's
+  // item, the held strip and a declined request's card don't wait for the next
+  // timed read.
   onChanged?: (() => void) | undefined;
   // lost says the last task-list read got no answer; nothing is sent then.
   lost?: boolean | undefined;
@@ -159,15 +135,22 @@ interface Props {
   // drafts keeps the box's text while the person is elsewhere; without it
   // the text goes with the box.
   drafts?: Drafts | undefined;
+  // sent keeps the messages that left the box until the page shows them some
+  // other way; the conversation draws them (SentView.tsx).
+  sent?: SentMessages | undefined;
 }
 
 // MessageBox sends a message to the selected task, or holds it for the
 // turn's end, and shows the task's held message above the box.
-export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null, gone = false, waits, drafts: kept }: Props) {
+export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null, gone = false, waits, drafts: kept, sent: keptSent }: Props) {
   const [own] = useState(() => new Drafts());
   const drafts = kept ?? own;
   const draft = () => drafts.get(taskId);
-  const { text, sending, warnings } = useSyncExternalStore(drafts.subscribe, draft, draft);
+  const { text, warnings } = useSyncExternalStore(drafts.subscribe, draft, draft);
+  const [ownSent] = useState(() => new SentMessages());
+  const messages = keptSent ?? ownSent;
+  const sentOf = () => messages.of(taskId);
+  const unseen = told(useSyncExternalStore(messages.subscribe, sentOf, sentOf));
   const [withdrawing, setWithdrawing] = useState(false);
   // notice is about something that left the box or couldn't be withdrawn. It
   // goes when the person leaves; what's about the text is in the draft's warnings.
@@ -177,12 +160,17 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   // task and declines what a Waiting one waits on. Once the mark changes, an
   // unsent choice goes back to holding, in the same draw, so no send can go
   // the other way in between. A lost connection reads as unknown, so it puts
-  // the choice back too.
+  // the choice back too. chosen counts those changes and the presses of Send,
+  // so a failed send gives its choice back only when neither came since.
+  const chosen = useRef(0);
   const [choiceMark, setChoiceMark] = useState(mark);
   if (choiceMark !== mark) {
     setChoiceMark(mark);
     setChoice("hold");
   }
+  useEffect(() => {
+    chosen.current++;
+  }, [mark]);
   const handled = useRef(new Set<string>());
 
   // A delivered message is shown once and its notice cleared; a returned
@@ -213,6 +201,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
         setNotice({ kind: "sent", text: held.text, declined: held.declined });
       } else if (r.ok) {
         const why = refused(held.sentence ?? "", held.detail ?? "", held.may_have_arrived);
+        messages.back(taskId, r.text);
         drafts.change(taskId, (d) => {
           const { its, rest } = warningsWith(d.heldWarnings, r.text);
           return {
@@ -225,55 +214,61 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       }
       onChanged?.();
     })();
-  }, [taskId, held, fetchFn, onRefused, onChanged, drafts]);
+  }, [taskId, held, fetchFn, onRefused, onChanged, drafts, messages]);
 
   const mode = sendMode(mark, choice);
   const isBlocked = blocked !== null;
   const leftBox = useContext(Left);
   const id = useId();
 
+  // A message leaves the box at the press and stands in the conversation from
+  // then on, so the box takes the next one while niwa has this one.
   const send = async (e: FormEvent) => {
     e.preventDefault();
-    if (!canSend(text, sending, lost, isBlocked)) {
+    const { text: sent, warnings: its } = draft();
+    if (!canSend(sent, lost, isBlocked)) {
       return;
     }
-    const sent = text;
     // A warning that the message may have arrived holds for this try too, so
-    // it stays with the text, in the box or held, until that's delivered.
-    const stay = warnings.filter(mayHaveArrived);
-    drafts.change(taskId, () => ({ sending: true, warnings: stay }));
+    // it stays with the text, on its way, held or back in the box, until
+    // that's delivered.
+    const stay = its.filter(mayHaveArrived);
+    const message = messages.press(taskId, sent, Date.now(), held);
+    drafts.change(taskId, () => ({ text: "", back: "", warnings: [] }));
     setNotice(null);
-    const r = await sendMessage(fetchFn, taskId, sent, mode);
+    // Interrupting is the exception, so the next message is held again.
+    const tried = choice;
+    setChoice("hold");
+    const turn = ++chosen.current;
+    leftBox();
+    const r = await messages.inTurn(taskId, () => sendMessage(fetchFn, taskId, sent, mode));
     const next = afterSend(sent, r, mode);
-    if (next === null) {
-      drafts.change(taskId, () => ({ sending: false }));
-      onRefused?.();
+    if (r.result === "delivered" || r.result === "held") {
+      messages.answered(taskId, message, r.result === "held" ? "held" : "taken");
+      if (r.result === "held") {
+        drafts.change(taskId, (d) => ({ heldWarnings: [...d.heldWarnings, ...stay.map((warning) => ({ text: sent, warning }))] }));
+      }
+      // The conversation shows a delivered message, so the box speaks of one
+      // only when it declined something.
+      if (next !== null && (r.result === "held" || r.declined.length > 0 || r.requestDeclined === true)) {
+        setNotice(next.notice);
+      }
+      onChanged?.();
       return;
     }
-    // A delivery clears only what was sent; text typed, or taken back, while
-    // it ran stays.
-    const left = r.result === "delivered" || r.result === "held";
-    // A failed send's notice is a warning only while there's text to warn about.
-    const warns = !left && drafts.get(taskId).text.trim() !== "";
-    // Of the warnings only those that went through this send make way for the
-    // same sentence: one that came with other text meanwhile is about that.
+    // The text comes back with why, whatever was typed since. So does the
+    // choice, for the next try, unless another text or mark is there.
+    messages.answered(taskId, message, next !== null && mayHaveArrived(next.notice) ? "unknown" : "failed");
+    const typed = drafts.get(taskId).text.trim() !== "";
     drafts.change(taskId, (d) => ({
-      sending: false,
-      text: d.text === sent ? next.text : left ? withoutSent(d.text, sent) : d.text,
-      warnings: warns
-        ? [...d.warnings.filter((w) => !stay.includes(w) || !sameSentence(w, next.notice)), next.notice]
-        : d.warnings.filter((w) => !stay.includes(w)),
-      heldWarnings: r.result === "held" ? [...d.heldWarnings, ...stay.map((warning) => ({ text: sent, warning }))] : d.heldWarnings,
+      ...withBack(d, sent),
+      warnings: next === null ? [...stay, ...d.warnings] : [...besides(stay, next.notice), ...d.warnings, next.notice],
     }));
-    if (!warns) {
-      setNotice(next.notice);
+    if (!typed && chosen.current === turn) {
+      setChoice(tried);
     }
-    if (left) {
-      leftBox();
-    }
-    setChoice((current) => choiceAfterSend(current, r));
-    if (r.result === "held" || (r.result === "delivered" && r.requestDeclined === true)) {
-      onChanged?.();
+    if (next === null) {
+      onRefused?.();
     }
   };
 
@@ -282,6 +277,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     const r = await withdrawHeld(fetchFn, taskId, message);
     setWithdrawing(false);
     if (r.ok) {
+      messages.back(taskId, r.text);
       drafts.change(taskId, (d) => {
         const { its, rest } = warningsWith(d.heldWarnings, r.text);
         return { text: withText(d.text, r.text), warnings: [...d.warnings, ...its], heldWarnings: rest };
@@ -313,6 +309,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
         {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw(held.id)} />}
         {warnings.map((w, i) => (
           <NoticeView key={i} notice={w} shown={isBlocked ? blocked : null} />
+        ))}
+        {unseen.map((m) => (
+          <NoticeView key={m.id} notice={{ kind: "sent", text: m.text, declined: [] }} />
         ))}
         {notice !== null && <NoticeView notice={notice} shown={isBlocked ? blocked : null} />}
         {waits !== undefined && !isBlocked && (
@@ -347,8 +346,8 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
         </p>
       ) : (
         // Tab goes from the field to Send past the choice, so Send says it.
-        <button type="submit" disabled={!canSend(text, sending, lost)} aria-describedby={choosing ? `${id}${choice}` : undefined}>
-          {sending ? "Sending..." : "Send"}
+        <button type="submit" disabled={!canSend(text, lost)} aria-describedby={choosing ? `${id}${choice}` : undefined}>
+          Send
         </button>
       )}
     </form>

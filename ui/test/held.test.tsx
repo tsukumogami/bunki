@@ -6,7 +6,8 @@ import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sendMessage, withdrawHeld, type Fetch } from "../src/api";
-import { afterSend, HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, withText, WITHDRAW_FAILED } from "../src/MessageBox";
+import { afterSend, HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, WITHDRAW_FAILED } from "../src/MessageBox";
+import { withText } from "../src/drafts";
 import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
 import type { Held, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
@@ -633,7 +634,8 @@ test("Decline and send on a Waiting task sends without interrupting and says the
   await pickMode(container, "Decline and send");
   await sendFrom(container, "and the release");
   assert.ok(!container.textContent.includes(REQUEST_DECLINED), container.textContent);
-  assert.equal(changed, 1, "a delivery that declined nothing had the page read again");
+  assert.ok(!container.textContent.includes("Sent: "), "the conversation shows it");
+  assert.equal(changed, 2, "a delivery didn't have the page read again");
   await act(() => root.unmount());
 });
 

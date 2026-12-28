@@ -29,6 +29,7 @@ import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
 import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
+import { SentMessages } from "./sent";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, SetupItem, Workspaces } from "./types";
@@ -197,6 +198,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const [selected, setSelected] = useState<string | null>(null);
   // Each session's unsent text, kept while another view shows.
   const [drafts] = useState(() => new Drafts());
+  const [sent] = useState(() => new SentMessages());
   const [formAsked, setFormOpen] = useState(false);
   const [conversation, setConversation] = useState<ConversationDoc | null>(null);
   const [conversationState, setConversationState] = useState<ConversationState>("loading");
@@ -1103,6 +1105,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             scroller={region}
             removal={removal}
             presenceFailed={presenceFailed}
+            sent={sent}
+            session={selected}
+            task={selectedTask}
             card={
               carded ? (
                 <>
@@ -1135,6 +1140,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
                 gone={selectedMark === "gone"}
                 onChanged={started}
                 drafts={drafts}
+                sent={sent}
                 waits={conversation?.card !== undefined ? "permission" : asking ? "question" : undefined}
               />
             }
