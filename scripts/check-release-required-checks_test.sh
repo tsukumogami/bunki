@@ -13,9 +13,11 @@
 # direction: a job of ci.yml the list doesn't hold, planted in the repository's
 # own ci.yml and in fixtures, each of the list's own names taken out in turn,
 # jobs whose names can't be known, a call of a reusable workflow, and the jobs
-# left out on purpose, with and without a reason. Last it runs the step of
-# prepare-release.yml that settles the commit to release, and holds the later
-# jobs to that commit.
+# left out on purpose, with and without a reason. Then a job of another workflow
+# that takes a name on the list: planted in the repository's own release.yml and
+# published-install.yml, then in fixtures for each kind of trigger and of name, and
+# names that can't be known. Last it runs the step of prepare-release.yml that
+# settles the commit to release, and holds the later jobs to that commit.
 #
 # Usage: bash scripts/check-release-required-checks_test.sh (from the repository root)
 # Needs yq (mikefarah v4) and jq.
@@ -128,7 +130,7 @@ expect "an unfiltered push (on: [push]) counts" 0 - "$d"
 d=$(fixture shared 'Tests\nlint')
 printf '%s\n' "$always_push" >"$d/ci.yml"
 printf '%s\n' 'on: {push: {branches: [main]}}' 'jobs: {other: {name: Tests, runs-on: ubuntu-latest, steps: [{run: "true"}]}}' >"$d/other.yml"
-expect "a name two always-run jobs share is ambiguous" 1 "^ambiguous: 'Tests' is the name of 2" "$d"
+expect "a name two always-run jobs share is ambiguous" 1 "^ambiguous: 'Tests' is the name of 2 .*, in ci.yml and other.yml;" "$d"
 
 d=$(fixture empty '')
 printf '%s\n' "$always_push" >"$d/ci.yml"
@@ -258,6 +260,8 @@ left_out() {
   printf '%b' "$2" >"$3/release-unlisted-jobs.txt"
   out=$(bash "$check" "$3/prepare-release.yml" "$3" 2>&1)
   got=$?
+  # The fixture's caller calls a reusable workflow, which a passing run notes.
+  out=$(printf '%s\n' "$out" | grep -v "^note: job 'release' of prepare-release.yml ")
   if [ "$got" -eq 0 ] && [ -z "$out" ]; then pass "$1"; else fail "$1: exit $got; output: $out"; fi
 }
 
@@ -376,6 +380,162 @@ d=$(fixture nofolder 'Tests\nlint')
 printf '%s\n' "$always_push" >"$d/ci.yml"
 mkdir "$d/release-unlisted-jobs.txt"
 expect "a file of left-out jobs that can't be read is exit 2" 2 "cannot read .*release-unlisted-jobs.txt" "$d"
+
+# --- one check per name: no other workflow takes a name on the list ----------
+# paired <label> <pattern> <yq edit> <file>: the repository's own workflows with
+# one of the files edited.
+paired() {
+  local d="$work/paired"
+  mkdir -p "$d"
+  cp "$root"/.github/workflows/* "$d/"
+  yq "$3" "$root/.github/workflows/$4" >"$d/$4"
+  expect "$1" 1 "$2" "$d"
+}
+paired "a job that runs on a tag and shares its check name with an entry, as release.yml's ui did, is refused" \
+  "^shared: 'ui' is also the check name of job 'release-page' of release.yml.* a name of its own" '.jobs.release-page.name = "ui"' release.yml
+paired "a job in a path-filtered workflow that shares its check name with an entry is refused" \
+  "^shared: 'desktop' is also the check name of job 'published-install' of published-install.yml" \
+  '.jobs.published-install = {"name": "desktop", "runs-on": "x", "steps": [{"run": "true"}]}' published-install.yml
+
+# other <name> <trigger> <job>: the list Tests, lint and Unit (a), all of ci.yml,
+# beside a workflow other.yml with that trigger and that one job.
+other() {
+  local d
+  d=$(fixture "$1" 'Tests\nlint\nUnit (a)')
+  printf '%s\n' "$always_push" '  unit: {name: "Unit (a)", runs-on: x, steps: [{run: "true"}]}' >"$d/ci.yml"
+  printf '%s\n' "on: $2" "jobs: {$3}" >"$d/other.yml"
+  printf '%s\n' "$d"
+}
+tag='{push: {tags: ["v*"]}}'
+steps='runs-on: x, steps: [{run: "true"}]'
+
+n=0
+for on in "$tag" '{push: {branches: [main], paths: ["docs/**"]}}' '{push: {branches: [main], paths-ignore: ["docs/**"]}}' \
+  '{schedule: [{cron: "0 0 * * *"}]}' workflow_dispatch pull_request; do
+  n=$((n + 1))
+  d=$(other "byname$n" "$on" "x: {name: Tests, $steps}")
+  expect "on $on: a name from name: is shared" 1 "^shared: 'Tests' is also the check name of job 'x' of other.yml" "$d"
+  d=$(other "byid$n" "$on" "lint: {$steps}")
+  expect "on $on: a name from a job's id is shared" 1 "^shared: 'lint' is also the check name of job 'lint' of other.yml" "$d"
+  d=$(other "bymatrix$n" "$on" "x: {name: Unit, strategy: {matrix: {part: [a, b]}}, $steps}")
+  expect "on $on: a name with an appended matrix value is shared" 1 "^shared: 'Unit \\(a\\)' is also the check name of job 'x' of other.yml" "$d"
+  d=$(other "bysubst$n" "$on" "x: {name: \"Unit (\${{ matrix.part }})\", strategy: {matrix: {part: [a, b]}}, $steps}")
+  expect "on $on: a name with a matrix value put in is shared" 1 "^shared: 'Unit \\(a\\)' is also the check name of job 'x' of other.yml" "$d"
+done
+
+d=$(other bareskipped "$tag" "lint: {if: false, strategy: {matrix: {part: [a, b]}}, $steps}")
+expect "a matrix job that's skipped reports its bare name, which is shared" 1 "^shared: 'lint' is also the check name of job 'lint' of other.yml" "$d"
+d=$(other ownname "$tag" "lint: {name: Release lint, $steps}")
+expect "a job with a listed name as its id and a name of its own passes" 0 - "$d"
+
+d=$(fixture byline 'Tests\nlint\ntest.yml: Mac 1')
+printf '%s\n' "$always_push" >"$d/ci.yml"
+printf '%s\n' "$filtered_dispatch" >"$d/test.yml"
+printf '%s\n' "on: $tag" "jobs: {x: {name: Mac 1, $steps}}" >"$d/other.yml"
+expect "the name on a <file>: line stands for one check too" 1 "^shared: 'test.yml: Mac 1' is also the check name of job 'x' of other.yml" "$d"
+
+# Names that can't be known: refused when they could be an entry, else noted.
+# noted <label> <pattern> <dir>: passes, and says so in one note on other.yml.
+noted() {
+  local out got
+  out=$(bash "$check" "$3/prepare-release.yml" "$3" 2>&1)
+  got=$?
+  if [ "$got" -eq 0 ] && [ "$(printf '%s\n' "$out" | grep -c 'of other.yml')" -eq 1 ] && printf '%s\n' "$out" | grep -qE -- "$2"; then
+    pass "$1"
+  else
+    fail "$1: exit $got; output: $out"
+  fi
+}
+way_out='of other.yml, .*give the job a (fixed )?name: '
+d=$(other anyname "$tag" "x: {name: \"\${{ github.ref_name }}\", $steps}")
+expect "a name that's all expression could be any entry" 1 "^may-share: '(Tests|lint|Unit \\(a\\))' could be a check name of job 'x' $way_out" "$d"
+d=$(other partname "$tag" "x: {name: \"Unit \${{ github.ref_name }}\", $steps}")
+expect "a name whose known part fits an entry could be that one" 1 "^may-share: 'Unit \\(a\\)' could be a check name of job 'x' $way_out" "$d"
+d=$(other partother "$tag" "x: {name: \"Build \${{ github.ref_name }}\", $steps}")
+noted "a name whose known part fits no entry passes with a note" "^note: job 'x' of other.yml has a check name that can't be worked out" "$d"
+d=$(other dots "$tag" "x: {name: \"T.sts\${{ github.ref_name }}\", $steps}")
+noted "the known part is compared as text, not as a pattern" "^note: job 'x' of other.yml" "$d"
+d=$(other anymatrix "$tag" "x: {name: Unit, strategy: {matrix: \"\${{ fromJSON(needs.p.outputs.m) }}\"}, $steps}")
+expect "a matrix that can't be known could append an entry's value" 1 "^may-share: 'Unit \\(a\\)' could be a check name of job 'x' $way_out" "$d"
+d=$(other mapmatrix "$tag" "x: {name: Unit, strategy: {matrix: {part: [{of: a}]}}, $steps}")
+expect "a matrix value that's a map could be written out as an entry's" 1 "^may-share: 'Unit \\(a\\)' could be a check name of job 'x' $way_out" "$d"
+d=$(other othermatrix "$tag" "x: {name: Build, strategy: {matrix: \"\${{ fromJSON(needs.p.outputs.m) }}\"}, $steps}")
+noted "a matrix that can't be known under another name passes with a note" "^note: job 'x' of other.yml" "$d"
+
+# A call of a reusable workflow: its checks are '<job>' or '<job> / <inner job>'.
+called='uses: ./.github/workflows/shared.yml'
+d=$(other callname "$tag" "x: {name: Tests, $called}")
+expect "a call named as an entry could report it" 1 "^may-share: 'Tests' could be a check name of job 'x' $way_out" "$d"
+d=$(fixture callinner 'Tests\nlint\nDeep / unit')
+printf '%s\n' "$always_push" '  deep: {name: Deep / unit, runs-on: x, steps: [{run: "true"}]}' >"$d/ci.yml"
+printf '%s\n' "on: $tag" "jobs: {Deep: {$called}}" >"$d/other.yml"
+expect "a call whose inner jobs could be an entry is refused" 1 "^may-share: 'Deep / unit' could be a check name of job 'Deep' $way_out" "$d"
+d=$(other callother "$tag" "x: {$called}")
+noted "a call under another name passes with a note" "^note: job 'x' of other.yml calls a reusable workflow" "$d"
+
+# Names that read as text here and come out another way on GitHub.
+d=$(other emptyname "$tag" "lint: {name: \"\", $steps}")
+expect "an empty name: leaves the job's id as its name" 1 "^shared: 'lint' is also the check name of job 'lint' of other.yml" "$d"
+d=$(other lines "$tag" "x: {name: \"\${{ github.ref_name\\n || github.sha }}\", $steps}")
+expect "an expression over two lines could be any entry" 1 "^may-share: '(Tests|lint|Unit \\(a\\))' could be a check name of job 'x' $way_out" "$d"
+d=$(other braces "$tag" "x: {name: \"\${{ format('{0}}}', github.ref_name) }}\", $steps}")
+expect "an expression with }} in a string could be any entry" 1 "^may-share: '(Tests|lint|Unit \\(a\\))' could be a check name of job 'x' $way_out" "$d"
+d=$(other nullvalue "$tag" "x: {name: Unit, strategy: {matrix: {part: [null]}}, $steps}")
+expect "a matrix value that's null could be written out as an entry's" 1 "^may-share: 'Unit \\(a\\)' could be a check name of job 'x' $way_out" "$d"
+d=$(other decimal "$tag" "x: {name: Unit, strategy: {matrix: {part: [1.10]}}, $steps}")
+expect "so could one that's a decimal number" 1 "^may-share: 'Unit \\(a\\)' could be a check name of job 'x' $way_out" "$d"
+d=$(other whole "$tag" "x: {name: Unit, strategy: {matrix: {part: [1, true]}}, $steps}")
+expect "a whole number and a boolean are known, and are no entry's" 0 - "$d"
+
+# The other jobs of the workflow that holds the listed job.
+# beside <name> <job>: test.yml with a second job, the list naming its first.
+beside() {
+  local d
+  d=$(fixture "$1" 'Tests\nlint\ntest.yml: Mac 1')
+  printf '%s\n' "$always_push" >"$d/ci.yml"
+  printf '%s\n' 'on: {push: {branches: [main], paths: ["docs/**"]}, workflow_dispatch: }' \
+    "jobs: {mac: {name: Mac 1, $steps}, $2}" >"$d/test.yml"
+  printf '%s\n' "$d"
+}
+d=$(beside besidename "x: {name: \"Mac \${{ github.run_attempt }}\", $steps}")
+expect "a job of the same workflow whose name could be the entry is refused" 1 "^may-share: 'test.yml: Mac 1' could be a check name of job 'x' of test.yml, .*give the job a fixed name: " "$d"
+d=$(beside besidecall "x: {name: Mac 1, $called}")
+expect "so is a call of the same workflow named as the entry" 1 "^may-share: 'test.yml: Mac 1' could be a check name of job 'x' of test.yml, .*give the job a name: " "$d"
+d=$(beside besidematrix "x: {name: Mac 1, strategy: {matrix: {part: [a, b]}}, $steps}")
+expect "and a matrix job whose name without its values is the entry" 1 "^shared: 'test.yml: Mac 1' is also the check name of job 'x' of test.yml" "$d"
+d=$(beside besidepadded "x: {name: \"Mac 1 \", $steps}")
+expect "and one whose name is the entry but for a space around it" 1 "^shared: 'test.yml: Mac 1' is also the check name of job 'x' of test.yml" "$d"
+d=$(beside besideother "x: {name: Linux 1, $steps}")
+expect "the listed job and one with another name pass" 0 - "$d"
+
+d=$(fixture besidedecimal 'Tests\nlint\nUnit (1.1)\nUnit (1.10)')
+printf '%s\n' "$always_push" "  a: {name: Unit (1.1), $steps}" "  x: {name: Unit, strategy: {matrix: {part: [1.10]}}, $steps}" >"$d/ci.yml"
+expect "a job of ci.yml whose decimal value could be written as another entry's is refused" 1 "^may-share: 'Unit \\(1.1\\)' could be a check name of job 'x' of ci.yml" "$d"
+# A job of ci.yml that can't be known and could be an entry is told both things at
+# once: that it can't be held to the list, and to take another name.
+# both_told <label> <job x of ci.yml> <the same job under another name>
+both_told() {
+  local d out
+  n=$((n + 1))
+  d=$(fixture "bothtold$n" 'Tests\nlint\nUnit (a)')
+  printf '%s\n' "$always_push" "  a: {name: Unit (a), $steps}" "  x: {$2}" >"$d/ci.yml"
+  out=$(bash "$check" "$d/prepare-release.yml" "$d" 2>&1)
+  if [ "$(printf '%s\n' "$out" | grep -c "^unknowable: job 'x' of ci.yml .*leave it out")" -eq 1 ] \
+    && [ "$(printf '%s\n' "$out" | grep -c "^may-share: 'Unit (a)' could be a check name of job 'x' of ci.yml")" -eq 1 ]; then
+    pass "$1 is told both"
+  else
+    fail "$1 isn't told both: $out"
+  fi
+  printf '%s\n' "$always_push" "  a: {name: Unit (a), $steps}" "  x: {$3}" >"$d/ci.yml"
+  echo 'x: runs on pull requests only' >"$d/release-unlisted-jobs.txt"
+  expect "$1 passes once both are done" 0 - "$d"
+}
+both_told "a call of ci.yml named as an entry" "name: Unit (a), $called" "name: Shared, $called"
+both_told "a job of ci.yml whose name could be an entry" "name: \"Unit \${{ github.ref_name }}\", $steps" "name: \"Build \${{ github.ref_name }}\", $steps"
+d=$(fixture leftcall 'Tests\nlint')
+printf '%s\n' "$always_push" "  x: {name: Tests, $called}" >"$d/ci.yml"
+echo 'x: runs on pull requests only' >"$d/release-unlisted-jobs.txt"
+expect "a call left out of the list and named as an entry is refused" 1 "^may-share: 'Tests' could be a check name of job 'x' of ci.yml" "$d"
 
 # --- the one commit a release is about ------------------------------------
 # prepare-release.yml settles the commit in its first job. Its script is run
