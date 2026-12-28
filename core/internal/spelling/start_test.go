@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,7 +21,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/spelling"
 )
 
-// These tests are here and not beside the start they test, since only this
+// These tests are here and not beside the routes they test, since only this
 // package's tests can hold back a Settler's look at the disk.
 
 const addr = "127.0.0.1:7471"
@@ -222,4 +223,24 @@ func TestStartWhileAnotherListMissesTheFolder(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A window's address is asked for with the link too. It's sent on to the folder
+// as soon as the disk has answered, with no newer list.
+func TestAPageAskedForByALinkLearnedAfterTheList(t *testing.T) {
+	folder, link := linkedFolder(t)
+	synctest.Test(t, func(t *testing.T) {
+		folders, answers := spelling.New(), make(chan struct{})
+		folders.SlowLooks(answers)
+		w := open(t, &linkedNiwa{folders: folders, link: link})
+		w.listed()
+		close(answers)
+		synctest.Wait()
+
+		rec := httptest.NewRecorder()
+		w.h.ServeHTTP(rec, httptest.NewRequest("GET", "http://"+addr+"/?workspace="+url.QueryEscape(link), nil))
+		if got, want := rec.Header().Get("Location"), "/?workspace="+url.QueryEscape(folder); rec.Code != http.StatusTemporaryRedirect || got != want {
+			t.Errorf("the page by the link = %d, sent on to %q, want 307 and %q", rec.Code, got, want)
+		}
+	})
 }
