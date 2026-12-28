@@ -1609,6 +1609,98 @@ for (const name of BUTTONS) {
       });
     });
 
+    // With another button of the mouse still down, letting one go is a move, not
+    // a release.
+    test(`a mouse button let go with another still down, after a card moved in mid-press in the ${view}: ${name} drops the click and takes the next`, async (t) => {
+      withFocus(t);
+      await settled(t, 15, async (page, core) => {
+        const el = page.button(name);
+        const at = page.middle(el, ACROSS[name]);
+        await page.down(at);
+        await shift(page);
+        await page.resize(1);
+        page.now += LATER;
+        const leftUp = async () => {
+          await page.hover(at, 3);
+          await page.hover(at, 2);
+          await page.send(el, ["click"], { pointerId: 1 });
+        };
+        await leftUp();
+        assert.deepEqual(core.answers, [], "the held press answers nothing");
+        await leftUp();
+        assert.equal(core.answers.length, 1, "the next click answers");
+      });
+    });
+
+    for (const [what, between, clickId] of [
+      ["a key goes down", (page: Page, el: FakeElement) => page.send(el, ["keydown"], { key: "Shift" }), 5],
+      ["another finger comes down", (page: Page, el: FakeElement) => page.send(el, ["pointerdown"], { pointerId: 6 }), 5],
+      ["nothing happens, but the click names a pointer that never pressed", async () => {}, 9],
+    ] as const) {
+      test(`a tap just too early on a card in the ${view}, where ${what} before its click comes: ${name} drops it`, async (t) => {
+        await settled(t, 15, async (page, core) => {
+          const el = page.button(name);
+          await page.resize(1);
+          page.now += 650;
+          await page.send(el, ["pointerdown"], { pointerId: 5 });
+          page.now += 90;
+          await page.send(el, ["pointerup"], { pointerId: 5 });
+          page.now += 5;
+          await between(page, el);
+          page.now += 5;
+          await page.send(el, ["click"], { pointerId: clickId });
+          assert.deepEqual(core.answers, []);
+          page.now += LATER;
+          await page.send(el, ["pointerdown", "pointerup", "click"], { pointerId: 7 });
+          assert.equal(core.answers.length, 1, "a later tap answers");
+        });
+      });
+    }
+
+    test(`a key whose release goes elsewhere, after a card moved in the ${view}: a screen reader's click on ${name} answers`, async (t) => {
+      await settled(t, 15, async (page, core) => {
+        const el = page.button(name);
+        await page.keydown(el, "c");
+        await page.resize(1);
+        page.now += LATER;
+        await page.send(dom.document.body, ["keydown", "keyup"], { key: "c" });
+        await page.send(el, ["click"], { pointerId: -1 });
+        assert.equal(core.answers.length, 1);
+      });
+    });
+
+    test(`a click that doesn't say what made it, with a mouse press held as a card moved in the ${view}: ${name} drops it and the held one, and takes the next`, async (t) => {
+      await settled(t, 15, async (page, core) => {
+        const el = page.button(name);
+        const at = page.middle(el, ACROSS[name]);
+        await page.down(at);
+        await page.resize(1);
+        page.now += LATER;
+        await page.send(el, ["keydown"], { key: "Enter" });
+        await page.press(el);
+        await page.send(el, ["keyup"], { key: "Enter" });
+        assert.deepEqual(core.answers, [], "it may be the held press's");
+        await page.up(el);
+        assert.deepEqual(core.answers, [], "the held press answers nothing");
+        await page.clickAt(page.middle(el, ACROSS[name]));
+        assert.equal(core.answers.length, 1, "the next press answers");
+      });
+    });
+
+    for (const [what, pointerId] of [
+      ["says no pointer made it", -1],
+      ["doesn't say what made it", undefined],
+    ] as const) {
+      test(`a click with no press on a card that moved and settled in the ${view}, that ${what}: ${name} takes it`, async (t) => {
+        await settled(t, 15, async (page, core) => {
+          await page.resize(1);
+          page.now += LATER;
+          await page.send(page.button(name), ["click"], pointerId === undefined ? {} : { pointerId });
+          assert.equal(core.answers.length, 1);
+        });
+      });
+    }
+
     // A screen reader's click comes with no press before it.
     test(`a press that ended before a card moves in the ${view}: once another ends off the card, a click on ${name} that no press made answers`, async (t) => {
       await settled(t, 15, async (page, core) => {
@@ -2509,6 +2601,26 @@ async function sent(page: Page, core: FakeCore): Promise<number[]> {
   assert.ok(answer !== undefined, "the answer is sent");
   return (JSON.parse(answer.slice(3)) as { picks: { options: number[] }[] }).picks[0]?.options ?? [];
 }
+
+test("a tap just too early on a question's Dismiss, with an arrow key on a choice let go before its click comes, answers nothing", async (t) => {
+  await asked(t, async (page, core, radios) => {
+    page.now += LATER;
+    const choice = await page.move("ArrowDown", radios[0] as FakeElement, radios[1] as FakeElement, 40);
+    page.now += 600;
+    // An arrow key doesn't wait for the scroll the last one made; a tap does.
+    await page.keydown(choice, "ArrowUp");
+    page.now += 50;
+    const dismiss = page.button("Dismiss");
+    await page.send(dismiss, ["pointerdown"], { pointerId: 5 });
+    page.now += 90;
+    await page.send(dismiss, ["pointerup"], { pointerId: 5 });
+    page.now += 5;
+    await page.send(choice, ["keyup"], { key: "ArrowUp" });
+    page.now += 5;
+    await page.send(dismiss, ["click"], { pointerId: 5 });
+    assert.deepEqual(core.answers, []);
+  });
+});
 
 test("arrow keys that scroll the page keep choosing what they move to, however soon the next one comes", async (t) => {
   await asked(t, async (page, core, radios) => {

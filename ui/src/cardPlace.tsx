@@ -27,7 +27,13 @@ const TOUCH_CLEAR = 24;
 // ENDS are the events that end a press, wherever on the page they come.
 const ENDS = ["pointerup", "pointercancel", "keyup"] as const;
 
+// clicks says a key presses what has the focus: Enter and the arrows, on a
+// choice, as they go down, a space as it's let go of.
+const clicks = (key: string) => key === "Enter" || key === " " || key.startsWith("Arrow");
+
 const madeWith = (e: Event) => (e.type.startsWith("key") ? (e as KeyboardEvent).key : `pointer ${(e as PointerEvent).pointerId}`);
+
+const isPointer = (by: string) => by.startsWith("pointer ");
 
 interface Point {
   x: number;
@@ -199,24 +205,26 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     let since = performance.now();
     let arrowsSince = since;
     let room = 0;
-    // early says the last press on the card began before it had settled, so
-    // the click that ends it is dropped however long it was held. So is one
-    // from a key that repeats: it was held since before focus got here.
-    let early = false;
-    // byArrow says that press was an arrow key on a choice, and arrowed when
+    // marks is what's known of each press on the card that can click, by what
+    // made it, a key's name or a pointer's number: whether it's still held, and
+    // whether it's early. An early press began before the card had settled, or
+    // was under way as it moved, or came from a key that repeats, which was
+    // held since before focus got here. The click it makes is dropped, however
+    // long it was held and whatever was pressed since. A press that was let go
+    // of is kept, since its click comes after that. It's forgotten as the card
+    // next moves, and one that wasn't early as a pointer next presses.
+    const marks = new Map<string, { held: boolean; early: boolean }>();
+    // typed is the key that a click made by a key would come from. pointed is
+    // the pointer that pressed last.
+    let typed = "";
+    let pointed = "";
+    // byArrow says the last press was an arrow key on a choice, and arrowed when
     // the last one came that wasn't early. Neither is set without arrows.
     let byArrow = false;
     let arrowed = -Infinity;
-    // held is every press on the card that hasn't been let go of, by what made
-    // it, a key's name or a pointer's number, and whether it's early. A press
-    // made while another is held doesn't make that one any later. pressing is the
-    // last of them, until it's let go of. A key whose release the page never
-    // hears, as when the window loses the focus, stays held until it's next let
-    // go of; that marks no other press. from is what had the focus before a
-    // pointer's press, which moves it. It's null when the focus isn't a held
-    // press's doing: a key's press doesn't move it, and Tab moves it itself.
-    const held = new Map<string, boolean>();
-    let pressing: string | null = null;
+    // from is what had the focus before a pointer's press, which moves it. It's
+    // null once a key is pressed on the card, which leaves the focus alone, and
+    // once Tab moves it.
     let from: HTMLElement | null = null;
     // settle starts the wait again: the card moved. A press that's under way
     // began on what was there before the move, so the click that ends it is
@@ -228,13 +236,17 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       if (arrowsToo) {
         arrowsSince = since;
       }
-      for (const by of held.keys()) {
-        held.set(by, true);
+      for (const [by, mark] of marks) {
+        if (mark.held && (by === " " || isPointer(by))) {
+          mark.early = true;
+        } else {
+          // Its click has been, or comes before the card has settled.
+          marks.delete(by);
+        }
       }
-      if (pressing === null) {
+      if (marks.get(pointed)?.held !== true) {
         return;
       }
-      early = true;
       const on = document.activeElement as HTMLElement | null;
       if (from === null || on === null || on === from || !place.contains(on)) {
         return;
@@ -341,11 +353,11 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       }
       check();
     };
-    const settling = (e: Event) => e.timeStamp < (byArrow ? arrowsSince : since) + SETTLE_MS;
+    const settling = (e: Event, arrow = false) => e.timeStamp < (arrow ? arrowsSince : since) + SETTLE_MS;
     const press = (e: Event) => {
       look();
       byArrow = arrows && e.type === "keydown" && (e as KeyboardEvent).key.startsWith("Arrow") && (e.target as HTMLInputElement).type === "radio";
-      early = settling(e) || (e as KeyboardEvent).repeat === true;
+      const early = settling(e, byArrow) || (e as KeyboardEvent).repeat === true;
       if (byArrow && !early) {
         arrowed = e.timeStamp;
       } else if (byArrow) {
@@ -354,48 +366,85 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
         // another one chosen.
         e.preventDefault();
       }
-      pressing = madeWith(e);
-      held.set(pressing, early);
-      from = e.type === "pointerdown" ? (document.activeElement as HTMLElement | null) : null;
-    };
-    const letGo = (by: string) => {
-      held.delete(by);
-      if (pressing === by) {
-        pressing = null;
+      const by = madeWith(e);
+      if (e.type === "pointerdown") {
+        for (const [other, mark] of marks) {
+          if (!mark.held && !mark.early) {
+            marks.delete(other);
+          }
+        }
+        pointed = by;
+        typed = "";
+        from = document.activeElement as HTMLElement | null;
+      } else {
+        from = null;
+        if (!clicks(by)) {
+          return;
+        }
+        if (by !== " ") {
+          typed = by;
+        }
       }
+      marks.set(by, { held: true, early });
     };
-    // The click that a release makes comes right after it, so it's as early as
-    // the press that was let go of, whatever was pressed since.
     const ended = (e: Event) => {
       const by = madeWith(e);
-      early = held.get(by) ?? early;
-      letGo(by);
+      const mark = marks.get(by);
+      if (mark === undefined) {
+        return;
+      }
+      mark.held = false;
+      if (e.type !== "keyup") {
+        return;
+      }
+      if (by === " ") {
+        typed = by;
+      } else {
+        // Its click has been, if it makes any.
+        marks.delete(by);
+      }
     };
     // Should the page not hear of a release, the same pointer moving with no
     // button down has been let go of.
     const lifted = (e: PointerEvent) => {
       if (e.buttons === 0) {
-        letGo(madeWith(e));
+        ended(e);
       }
     };
     // A mouse press moves the focus before its click comes, and a tap does so
     // as it ends. One made too early leaves the focus where it was, or the
     // next space the person types would press the button.
     const hold = (e: Event) => {
-      if (early || settling(e)) {
+      if (marks.get(pointed)?.early === true || settling(e)) {
         e.preventDefault();
       }
     };
+    // A click says which pointer made it, and one that a key, a script or a
+    // screen reader made has a number below zero. One that says nothing, as in
+    // Firefox before 129 and Safari before 18.2, may be any press's, and one from
+    // a pointer that has no mark here any pointer's.
     const click = (e: Event) => {
-      if (early || settling(e)) {
+      const id = (e as Partial<PointerEvent>).pointerId;
+      const byKey = id !== undefined && id < 0;
+      const own = byKey ? typed : madeWith(e);
+      const maybe = Array.from(marks).filter(([by]) => (byKey || marks.has(own) ? by === own : id === undefined || isPointer(by)));
+      const arrow = byArrow && (byKey || id === undefined);
+      if (maybe.some(([, mark]) => mark.early) || settling(e, arrow)) {
         e.preventDefault();
         e.stopPropagation();
-      } else if (byArrow) {
+      } else if (arrow) {
         // The page hears of a scroll later than of the click, and a change the
         // click makes would be taken for what moved the card.
         look();
       }
-      early = false;
+      // The next click from the same press, as with a second mouse button still
+      // down, is a new one. A pointer still held that this may not be the click
+      // of stays as early as it was.
+      for (const [by, mark] of maybe) {
+        if (by === own || !mark.held || !isPointer(by)) {
+          mark.early = false;
+        }
+      }
       byArrow = false;
     };
 

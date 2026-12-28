@@ -374,24 +374,27 @@ permission card in the conversation and the home view alike, and around each
 question card, whose choices, answer field and buttons its `controls` name).
 When the card appears, or anything but a scroll moves it, so that Allow once or
 Deny, or one of a question's controls, would sit under the resting pointer, it
-leaves room above the card before the page is drawn, which stays until the card
-moves to where it needs none, but for a question's, which goes once it's
-answered and gone. For 700 milliseconds (`SETTLE_MS`) after that, and after a
-scroll that isn't the wheel's moves the card, it drops every click on the card,
-one a key makes included, judged by the time the press was made. A mouse press
-or a tap it drops doesn't move the focus either, or the next space typed would
-press the button.
+leaves room above the card before the page is drawn, which stays, though a later
+move that brings a button to the pointer takes it away if the buttons would be
+clear without it; a question's goes once it's answered and gone. For 700
+milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't the wheel's
+moves the card, it drops every click on the card, one a key makes included,
+judged by the time the press was made. A mouse press or a tap it drops doesn't
+move the focus either, or the next space typed would press the button.
 It looks for a move when the page's elements change, when the window is resized,
 when the card or anything around it changes size (a font that arrives), once all
 the fonts are there, when the page is scrolled, and as each press begins. A
 press that's under way as the card moves is dropped too: the focus it brought to
 the button goes back to the text field it came from, or to nothing when it came
-from anywhere else. A key's press leaves the focus alone. Each press still held
-is remembered with whether it was too early, so another key or pointer pressed
-meanwhile doesn't let its click through. A press ends when it's let go of, or,
-if it's a pointer's and the page didn't hear the release, when that pointer
-moves with no button down. Once Tab is pressed, without Ctrl, Alt or Meta, the
-focus isn't the press's doing, so the card leaves it where Tab brings it.
+from anywhere else, unless a key was pressed on the card meanwhile. A key's
+press leaves the focus alone. The card remembers for each press whether it was
+too early, and looks up the one a click came from by the click's `pointerId`,
+which is below zero for a key's or a screen reader's, so whatever else is
+pressed meanwhile doesn't let a held press through. A click that doesn't say
+where it came from is dropped if any press was too early. A press ends when it's
+let go of, or, if it's a mouse's and the page didn't hear the release, when the
+mouse moves with no button down. Once Tab is pressed, without Ctrl, Alt or Meta,
+the focus isn't the press's doing, so the card leaves it where Tab brings it.
 For half a second (`WHEEL_MS`) after a key press anywhere on the page no scroll
 counts as the wheel's, so one that Tab or PageDown makes right after a turn of
 the wheel starts the 700 milliseconds again, even while a trackpad still sends
