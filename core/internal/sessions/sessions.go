@@ -105,6 +105,11 @@ type Manager interface {
 	// list, and false when there's none.
 	ByDispatch(id hostlib.DispatchID) (Session, bool)
 
+	// Has reports whether session id is one of the manager's, whatever state it's
+	// in, one included whose log can't be read or lost niwa's id for it. It waits
+	// for no session.
+	Has(id hostlib.SessionID) bool
+
 	// Quit refuses every open permission request, ends every process at once
 	// and refuses every later act. It returns when they're gone or ctx ends.
 	Quit(ctx context.Context) error

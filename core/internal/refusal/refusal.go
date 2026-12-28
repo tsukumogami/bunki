@@ -44,6 +44,7 @@ var sentences = map[string]string{
 
 	// bunki's own, for a session it runs itself: niwa isn't asked.
 	OwnSession:  "bunki can't reach this session. Nothing was sent.",
+	OwnUnplaced: "bunki couldn't open the sessions it runs itself, and this may be one of them. Nothing was sent.",
 	OwnStopped:  "This session isn't running, so it can't take messages. Nothing was sent.",
 	OwnFinished: "This session has ended, so it can't take messages. Nothing was sent.",
 	OwnRemoved:  "This session was removed, so it can't take messages. Nothing was sent.",
@@ -65,6 +66,9 @@ const SessionGone = "session-gone"
 const (
 	// OwnSession is for one the session manager has no answer about.
 	OwnSession = "own-session"
+	// OwnUnplaced is for any session while bunki couldn't open its own, so that
+	// nobody can say whose it is.
+	OwnUnplaced = "own-unplaced"
 	// OwnStopped, OwnFinished and OwnRemoved are for one with no process.
 	OwnStopped  = "own-stopped"
 	OwnFinished = "own-finished"

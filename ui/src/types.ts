@@ -106,6 +106,9 @@ export interface TaskList {
   // its tasks carry, so each task's permission requests stay in its own
   // terminal.
   requests_in_terminal?: boolean;
+  // own_unread is true when bunki couldn't open the sessions it runs itself:
+  // until its next start it sends no message and removes no session.
+  own_unread?: boolean;
 }
 
 export type ConversationStatus = "ok" | "nothing_recorded" | "other_agent" | "unreadable";

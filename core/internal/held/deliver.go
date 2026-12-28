@@ -83,6 +83,11 @@ type Deliverer struct {
 	// It's asked before anything else: such a message never goes to niwa, but
 	// to Own.
 	RunsItself func(id string) bool
+	// Kept, when set, is why niwa may not be sent task id's message, as a reason
+	// word, or "". sessionIDs are the session ids niwa's listing and the message
+	// name. The message then waits when nobody can say whose session it is
+	// (refusal.OwnUnplaced), and is handed back otherwise.
+	Kept func(id string, sessionIDs ...string) string
 	// Own, when set, delivers to those tasks. Without it their messages are
 	// handed back.
 	Own Own
@@ -158,6 +163,14 @@ func (d *Deliverer) tick(ctx context.Context) {
 			continue
 		}
 		t := task(id, m, listed)
+		if d.Kept != nil {
+			if why := d.Kept(id, t.Session.SessionID, m.SessionID, m.Target); why != "" {
+				if why != refusal.OwnUnplaced {
+					d.giveBack(id, m, why)
+				}
+				continue
+			}
+		}
 		mark := pagedata.MarkUnknown
 		if d.Mark != nil {
 			mark = d.Mark(t)

@@ -269,6 +269,25 @@ alone took 230 ms one after another and 94 ms three at a time, and no log is
 rewritten. Shortening logs, or reading them
 on demand, comes after that.
 
+## Whose a session is
+
+`Server.whoseIs` (`core/internal/api/whose.go`) decides it, and nothing else does.
+Every route that acts on a session, and the held messages' loop, asks it through
+`RunsItself` (bunki holds the process and can act on it) or `KeptFromNiwa` (why niwa
+may not be asked). `whose_test.go` holds the list of those routes and fails on a new
+one that's in neither of its lists.
+
+It goes by niwa's dispatch id first. A log can lose that id to a damaged line while
+niwa doesn't list the hold; the session is then found by its own id, the log's file
+name (`Manager.Has`), and can't be reached: a message gets `own-session` and a held one
+comes back. A session's own id isn't enough alone. bunki picks it at the start and
+every resume keeps it, but a `/clear` gives the session a new one inside Claude Code,
+and niwa's listing may then carry either. So a log that lost the dispatch id, of a
+session that was cleared, with no hold listed, can still be taken for niwa's.
+
+A removal is refused for every session of bunki's own, since `niwa cleanup` knows
+nothing of its process.
+
 ## Messages from the window
 
 A message to a session `Hosted` owns never reaches niwa (`Server.RunsItself`,
@@ -430,8 +449,20 @@ to turn these sessions on in a shipped bunki. `TestRunOpensNoSessionManager` loo
 for the manager's files after a run without a library, and after one with it.
 
 The manager opens before anything can ask the server about a session. When it can't,
-bunki-core stops: it couldn't tell its own sessions from niwa's any more, and a
-message to one would have niwa start that session a second time.
+because the data directory or niwa's holds can't be read, bunki-core goes on, but it
+can't tell its own sessions from niwa's any more, and a message to one would have niwa
+start that session a second time. So `Server.SetOwnUnread` has every message and every
+removal refused (`own-unplaced`), the held messages wait, and the task list's
+`own_unread` says it. bunki-core's log names the folder and what to do. The open is
+tried again only at the next start, and until then a process that a killed bunki-core
+left behind isn't looked for. One damaged log doesn't do this: it costs that session
+alone.
+
+Reading, marks, and starting a session through niwa go on, and so do answers to
+permission requests. Without the manager a request can only come through the hook of
+bunki's plugin, and `child.Launch` refuses to start an own session with that plugin
+(`TestOwnSessionNeverHasTheHook`). A change that gives own sessions the hook has to
+refuse the answers here too.
 
 At a stop, `Quit` runs beside the server's drain and the last sends, not after them,
 since `child.Grace` takes most of `api.ShutdownLimit`. So a message can find its

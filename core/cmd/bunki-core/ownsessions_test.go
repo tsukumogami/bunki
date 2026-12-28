@@ -86,7 +86,11 @@ func TestRunOpensNoSessionManager(t *testing.T) {
 		} else {
 			s, stop = startIn(t, l, l.NiwaDir, data)
 		}
-		s.taskID(t, s.exchange(t)) // the one session niwa lists
+		cred := s.exchange(t)
+		s.taskID(t, cred) // the one session niwa lists
+		if s.list(t, cred).OwnUnread {
+			t.Errorf("with a library %v, the task list says bunki's own sessions couldn't be opened", given)
+		}
 		stop()
 		for _, name := range []string{appdata.CopyIDFile, "sessions"} {
 			if _, err := os.Stat(filepath.Join(data, name)); (err == nil) != given {
@@ -96,23 +100,85 @@ func TestRunOpensNoSessionManager(t *testing.T) {
 	}
 }
 
-// Without its own sessions read back bunki-core would take them for niwa's, so it
-// doesn't start.
-func TestRunStopsWithoutItsOwnSessions(t *testing.T) {
+// When its own sessions can't be read back, bunki-core goes on. It can't tell them
+// from niwa's, so it sends niwa no message and removes nothing, and says why.
+func TestRunGoesOnWithoutItsOwnSessions(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", l.NiwaDir)
-	t.Setenv("HOME", l.Home)
-	t.Setenv("CLAUDE_CONFIG_DIR", l.ClaudeHome)
 	lib := hostlibtest.New()
 	lib.Fail("OwnHolds", errors.New("the holds are damaged"))
-	var stdout, stderr syncBuffer
-	args := []string{"--port", "0", "--data-dir", filepath.Join(t.TempDir(), "data")}
-	if code := runWith(t.Context(), args, nil, &stdout, &stderr, ownSessions{library: lib}); code != 1 || stdout.String() != "" ||
-		!strings.Contains(stderr.String(), "can't open the sessions bunki runs itself: ") {
-		t.Errorf("exit %d, printed %q and %q", code, stdout.String(), stderr.String())
+	data := filepath.Join(t.TempDir(), "data")
+	var log syncBuffer
+	s, _ := startOwn(t, l, l.NiwaDir, data, func(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+		return runWith(ctx, args, stdin, stdout, io.MultiWriter(stderr, &log), ownSessions{library: lib})
+	})
+	cred := s.exchange(t)
+	id := s.taskID(t, cred)
+	if !s.list(t, cred).OwnUnread {
+		t.Error("the task list doesn't say it")
+	}
+	if got := s.message(t, cred, id, "heron", "now"); got["result"] != "refused" || got["reason"] != refusal.OwnUnplaced {
+		t.Errorf("a message: %v", got)
+	}
+	status, body := do(t, "POST", s.base+"api/tasks/"+id+"/remove", "", map[string]string{"Origin": s.origin, guard.CredentialHeader: cred})
+	if !strings.Contains(string(body), api.OwnUnplacedNotRemovedSentence) {
+		t.Errorf("a removal: %d %s", status, body)
+	}
+	for _, said := range []string{data, "the holds are damaged", "start bunki again"} {
+		if !strings.Contains(log.String(), said) {
+			t.Errorf("the log doesn't say %q: %s", said, log.String())
+		}
+	}
+	calls, err := os.ReadFile(l.CallsLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, act := range []string{"retask", "cleanup"} {
+		if strings.Contains(string(calls), act) {
+			t.Errorf("niwa was asked to %s", act)
+		}
+	}
+}
+
+// hookedLibrary gives each session the plugin bunki gives those it starts through niwa.
+type hookedLibrary struct {
+	ownLibrary
+	plugin string
+}
+
+func (l hookedLibrary) ComposeLaunch(ctx context.Context, r hostlib.Registered) (hostlib.Launch, error) {
+	launch, err := l.ownLibrary.ComposeLaunch(ctx, r)
+	launch.Args = append(launch.Args, "--plugin-dir", l.plugin)
+	return launch, err
+}
+
+// No session bunki runs itself has its hook, so a request that comes through the hook
+// is never one's, and answers go on when bunki can't open its own (SetOwnUnread).
+func TestOwnSessionNeverHasTheHook(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib := newOwnLibrary(t)
+	data := filepath.Join(t.TempDir(), "data")
+	for _, hooked := range []bool{false, true} {
+		given := lib
+		given.Fake = hostlibtest.New()
+		var library hostlib.Library = given
+		if hooked {
+			library = hookedLibrary{given, filepath.Join(data, appdata.PluginDir)}
+		}
+		opened := make(chan sessionmgr.Manager, 1)
+		path := l.NiwaDir + string(os.PathListSeparator) + filepath.Dir(lib.claude)
+		_, stop := startOwn(t, l, path, data, func(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+			return runWith(ctx, args, stdin, stdout, stderr, ownSessions{library: library, opened: func(m sessionmgr.Manager) { opened <- m }})
+		})
+		if _, err := (<-opened).Start(t.Context(), sessionmgr.StartRequest{Workspace: l.Workspace, Message: "heron"}); (err != nil) != hooked {
+			t.Errorf("with the plugin %v, a start: %v", hooked, err)
+		}
+		stop()
 	}
 }
 

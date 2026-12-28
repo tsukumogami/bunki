@@ -18,6 +18,7 @@ import (
 // the real one, and says what each does.
 type Manager interface {
 	ByDispatch(id hostlib.DispatchID) (sessions.Session, bool)
+	Has(id hostlib.SessionID) bool
 	Message(ctx context.Context, id hostlib.SessionID, text string) error
 	DeclineAndSend(ctx context.Context, id hostlib.SessionID, text string) (sessions.Sent, error)
 	InterruptAndSend(ctx context.Context, id hostlib.SessionID, text string) (sessions.Sent, error)

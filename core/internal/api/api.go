@@ -121,6 +121,10 @@ type Server struct {
 	// without the socket.
 	requestsInTerminal bool
 
+	// ownUnread is set when bunki couldn't open the sessions it runs itself
+	// (SetOwnUnread).
+	ownUnread bool
+
 	// stepsKoto reads a task's workflow steps; without it, every steps read
 	// is unreadable. stepReads shares each instance folder's read among the
 	// requests for it and bounds the reads that start koto at once.
@@ -470,6 +474,10 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if why := s.KeptFromNiwa(task.Entry.ID, task.Session.SessionID); why != "" {
+		writeJSON(w, ActResult{Result: resultRefused, Reason: why, Sentence: refusal.Sentence(why), Declined: []niwarun.Declined{}})
+		return
+	}
 	if s.markOf(task) == pagedata.MarkGone {
 		// The session's Claude Code job is gone, so nothing can take the
 		// message: it's turned away in every mode, hold included, and niwa
@@ -693,6 +701,7 @@ func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
 	s.addGone(&list, found)
 	s.addHeld(&list)
 	list.RequestsInTerminal = s.requestsInTerminal
+	list.OwnUnread = s.ownUnread
 	writeJSON(w, list)
 }
 

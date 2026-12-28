@@ -256,6 +256,8 @@ the same runs as a send, so shutdown cuts it off inside `ShutdownLimit`, and
 niwarun stops it after `RemoveTimeout` (five minutes); both answer
 `unreadable`. It answers `removed`, `refused` with niwa's reason, the
 sentence from `refusal.RemoveSentence` and niwa's detail, or `unreadable`.
+A session bunki runs itself is refused before any of this
+([core-own-sessions.md](core-own-sessions.md#whose-a-session-is)).
 Before each removal `cannotRemove` takes a version probe that began after the
 request (`Versions.ReadFresh`, which no rest between probes holds back), and only
 `ready` goes on. A `ready` about a niwa whose file changed while that probe ran is probed again.

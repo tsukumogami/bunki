@@ -187,6 +187,9 @@
       ],
       "type": "string"
     },
+    "own_unread": {
+      "type": "boolean"
+    },
     "problems": {
       "items": {
         "additionalProperties": false,

@@ -39,6 +39,12 @@ func (m *fakeManager) ByDispatch(id hostlib.DispatchID) (sessions.Session, bool)
 	return m.own, id == m.own.DispatchID
 }
 
+func (m *fakeManager) Has(id hostlib.SessionID) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return id == m.own.ID
+}
+
 func (m *fakeManager) call(act string, id hostlib.SessionID, text string) (sessions.Sent, error) {
 	m.mu.Lock()
 	m.calls = append(m.calls, act+" "+string(id)+" "+text)

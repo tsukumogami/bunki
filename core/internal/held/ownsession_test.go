@@ -50,6 +50,40 @@ func TestDelivererHandsBackAnOwnSessionsMessage(t *testing.T) {
 	}
 }
 
+// A message for a session that is bunki's, but that it can't reach, comes back, and
+// one for a session nobody can place waits. Neither goes to niwa.
+func TestDelivererKeepsFromNiwa(t *testing.T) {
+	for why, want := range map[string]string{refusal.OwnSession: pagedata.HeldReturned, refusal.OwnUnplaced: pagedata.HeldWaiting} {
+		d, _ := openDir(t)
+		c := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+		s := newStore(t, d, c)
+		if _, err := s.Hold(task1, "heron"); err != nil {
+			t.Fatal(err)
+		}
+		r := &retasker{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
+		var asked []string
+		dl := &Deliverer{
+			Store: s, Niwa: r, now: c.now,
+			Tasks: func(context.Context) ([]tasks.Task, bool) {
+				return []tasks.Task{{Entry: pagedata.TaskEntry{ID: "d1"}, Session: tasks.Session{SessionID: "listed"}}}, true
+			},
+			Mark: func(tasks.Task) string { return pagedata.MarkYourTurn },
+			Kept: func(_ string, ids ...string) string { asked = ids; return why },
+		}
+		dl.tick(context.Background())
+		dl.wg.Wait()
+		if got := s.All()["d1"]; got.State != want || got.Text != "heron" {
+			t.Errorf("%s: %+v, want it %s", why, got, want)
+		}
+		if r.count() != 0 {
+			t.Errorf("%s: niwa ran", why)
+		}
+		if !slices.Contains(asked, "listed") || !slices.Contains(asked, task1.SessionID) {
+			t.Errorf("asked about %q, want niwa's id and the message's", asked)
+		}
+	}
+}
+
 // ownSender is one session bunki runs. during, when set, is called as a text
 // reaches it.
 type ownSender struct {

@@ -33,6 +33,7 @@ var documented = []struct{ word, sentence string }{
 	{"session-gone", "This session was removed from Claude Code, so it can't be resumed or messaged."},
 	// bunki's own, for a session it runs itself.
 	{"own-session", "bunki can't reach this session. Nothing was sent."},
+	{"own-unplaced", "bunki couldn't open the sessions it runs itself, and this may be one of them. Nothing was sent."},
 	{"own-stopped", "This session isn't running, so it can't take messages. Nothing was sent."},
 	{"own-finished", "This session has ended, so it can't take messages. Nothing was sent."},
 	{"own-removed", "This session was removed, so it can't take messages. Nothing was sent."},

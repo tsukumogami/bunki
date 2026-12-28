@@ -357,8 +357,9 @@ func (h *history) root() string {
 // that it's one of the manager's, with its workspace and the lines its log holds.
 // The page's words about a session count only with its workspace. One whose
 // dispatch id nobody knows yet has had no process, so no request either, and
-// waits for the resume that learns it. One that lost it to a damaged line shows
-// its past requests again at the open after that resume.
+// waits for the resume that learns it. One that lost it to a damaged line is known
+// by its own id alone until then (Has), and shows its past requests again at the
+// open after that resume.
 func (m *manager) own(s *session, lines []permreq.Line) {
 	if s.history.dispatchID != "" {
 		m.mu.Lock()
@@ -608,6 +609,12 @@ func (m *manager) ByDispatch(id hostlib.DispatchID) (Session, bool) {
 		return Session{}, false
 	}
 	return s.view(), true
+}
+
+func (m *manager) Has(id hostlib.SessionID) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessions[id] != nil
 }
 
 // ready checks what every start and resume needs before it asks niwa to

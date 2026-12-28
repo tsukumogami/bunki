@@ -296,13 +296,14 @@ func runWith(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 
 	// The sessions bunki runs itself are read back before anything asks the
 	// server about a session. Their processes end with bunki-core, below. When
-	// they can't be read, bunki-core stops: it couldn't tell them from niwa's
-	// any more, and a message to one would have niwa start it a second time.
+	// they can't be read, it can't tell them from niwa's, and a message to one
+	// would have niwa start it a second time. So it goes on, but sends no message
+	// and removes no session.
 	manager, err := own.open(ctx, server, g, data, env, niwa, versions, stderr)
 	if err != nil {
-		ln.Close()
-		fmt.Fprintf(stderr, "bunki-core: can't open the sessions bunki runs itself: %v\n", err)
-		return 1
+		server.SetOwnUnread()
+		fmt.Fprintf(stderr, "bunki-core: can't open the sessions bunki runs itself, which it keeps in %s: %v. "+
+			"It sends no message and removes no session until it can. Look at that folder, then start bunki again.\n", env.DataDir, err)
 	}
 
 	// Permission requests are held until the person answers, the hook goes
@@ -597,6 +598,9 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		// through the session manager, which the server asks.
 		RunsItself: srv.RunsItself,
 		Own:        srv,
+		// Nor may one go to niwa for a session that is bunki's, or may be, but
+		// that it can't reach.
+		Kept: srv.KeptFromNiwa,
 		// A delivery refused because the task can't take messages any more
 		// takes the message box away, as a refused send does.
 		Refused: srv.NoteRefusal,
