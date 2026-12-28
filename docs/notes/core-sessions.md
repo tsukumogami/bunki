@@ -343,9 +343,8 @@ and fixed mark only.
 - `toolDenialKind` stands on a refused call from 2.1.277 on. It's `user-rejected`,
   `permission-rule` (a hook's refusal too), `automode-unavailable`,
   `automode-blocked`, `interrupted` or `cancelled`. The last two read `stopped` and
-  the others `denied`. `cancelled` was seen beside `toolCallEnded:
-  "stopped_before_run"`, so it's taken for a call that was called off, which nobody
-  refused. `permissionDecision` stands beside it on some lines, and its `source`
+  the others `denied`, though `cancelled` is a guess (see "Not known" below).
+  `permissionDecision` stands beside it on some lines, and its `source`
   tells more: `user_reject` for a person in the terminal, `config` when nobody was
   there to ask, `hook` for a hook. `config` was seen with every kind but `cancelled`,
   so it doesn't say which one it was. A hosted session's line can also have
@@ -369,6 +368,12 @@ If the harness leaves no mark, the row reads `failed` beside bunki's own line, w
 says that the request was denied. `resultBlock.ending` is the one place to change,
 and never by the words of the result: those can say anything. An older harness, which
 marks no refusal, has the same `failed`.
+
+Not known either: what `cancelled` means. One line had it beside `toolCallEnded:
+"stopped_before_run"`, and from that line alone it's taken for a call that was called
+off and that nobody refused.
+
+Both have to be settled before a page shows these states.
 
 ## Conversations in the store
 
