@@ -737,9 +737,13 @@ Remove a session from the window after confirming it, or change your mind and ke
 click on either choice does no more than one click. When the removal is refused, the window says why
 and the session stays. When only a program that still uses its folder, a check that ran out of time,
 or both are in the way, it says to try again in a few minutes. When bunki can't tell whether it
-went, the session's view, if still open, says so. Known fault: niwa 0.59.1 and later refuse a removal that comes from the opened app, and
-nothing is deleted (tsukumogami/niwa#1947). No test here shows the real niwa removing a session; the
-`removal` line of `docs/window-hand-run.md` says how that went at the last hand run.
+went, the session's view, if still open, says so. Removing a session from the opened app needs niwa
+0.74.0 or later. With 0.59.1 up to that version the window says "niwa refused to remove the
+session.", and nothing is deleted (tsukumogami/niwa#1947). No test here runs the real niwa. bunki
+0.15.0 with niwa 0.74.0 was tried once on macOS with a stand-in for Claude Code: a session with no
+repository and one with everything on the remote's main branch went, and one with an unpushed commit
+was refused and kept its work. A branch that's pushed but not merged wasn't tried. The `removal` line
+of `docs/window-hand-run.md` says how that went at the last hand run.
 
 - test: `core/internal/api/remove_test.go` "TestRemoveAnswers" 7a41b81ce075
 - test: `core/internal/api/removeagain_test.go` "TestARefusedRemovalSaysWhenToTryAgain" 0e88eea15598
