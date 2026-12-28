@@ -11,13 +11,17 @@ export interface Draft {
   // back or didn't send it. They come back with the text, so the person
   // doesn't send again unawares something niwa may already have. Two messages
   // joined in one box each keep their own. Pressing Send drops them, but for
-  // those that say the message may have arrived, which stay until the text is
-  // delivered or held or the box is emptied. A send that fails puts its own
+  // those that say the message may have arrived, which stay until the text
+  // leaves the box or the box is emptied. A send that fails puts its own
   // here, after those.
   warnings: readonly Notice[];
+  // heldWarnings are the ones that say so of a text that left the box to be
+  // held. A held text can still come back, withdrawn or refused, and brings
+  // them with it. They go once it's delivered.
+  heldWarnings: readonly Notice[];
 }
 
-const EMPTY: Draft = { text: "", sending: false, warnings: [] };
+const EMPTY: Draft = { text: "", sending: false, warnings: [], heldWarnings: [] };
 
 // Drafts holds each session's draft by the session's id, above the
 // conversation, which is drawn anew for each session. An answer that comes

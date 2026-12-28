@@ -28,6 +28,13 @@ function sameSentence(a: Notice, b: Notice): boolean {
   return "sentence" in a && "sentence" in b && a.sentence === b.sentence;
 }
 
+// besides is earlier without the warnings next says again. niwa's explanation
+// can differ between two tries with one sentence; the last try's is shown,
+// since the same sentence twice would read as two messages.
+function besides(earlier: readonly Notice[], next: Notice): Notice[] {
+  return earlier.filter((w) => !sameSentence(w, next));
+}
+
 // The sentences about holding a message.
 export const HELD_BUSY = "The session is still working, so bunki is holding this message and sends it when the turn ends.";
 export const HELD_CHOSEN = "bunki sends this message when the session's turn ends.";
@@ -192,6 +199,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       return;
     }
     handled.current.add(key);
+    if (held.state === "delivered") {
+      drafts.change(taskId, () => ({ heldWarnings: [] }));
+    }
     void (async () => {
       const r = await withdrawHeld(fetchFn, taskId, held.id);
       if (!r.ok && r.reason === "credential") {
@@ -201,9 +211,11 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       if (held.state === "delivered") {
         setNotice({ kind: "sent", text: held.text, declined: held.declined });
       } else if (r.ok) {
+        const why = refused(held.sentence ?? "", held.detail ?? "", held.may_have_arrived);
         drafts.change(taskId, (d) => ({
           text: withText(d.text, r.text),
-          warnings: [...d.warnings, refused(held.sentence ?? "", held.detail ?? "", held.may_have_arrived)],
+          warnings: [...d.warnings, ...besides(d.heldWarnings, why), why],
+          heldWarnings: [],
         }));
         setNotice(null);
       }
@@ -221,7 +233,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
     const sent = text;
     // A warning that the message may have arrived holds for this try too, so
-    // it stays until the text has left the box.
+    // it stays with the text, in the box or held, until that's delivered.
     const stay = warnings.filter(mayHaveArrived);
     drafts.change(taskId, () => ({ sending: true, warnings: stay }));
     setNotice(null);
@@ -243,6 +255,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       warnings: warns
         ? [...d.warnings.filter((w) => !stay.includes(w) || !sameSentence(w, next.notice)), next.notice]
         : d.warnings.filter((w) => !stay.includes(w)),
+      heldWarnings: r.result === "held" ? [...d.heldWarnings, ...stay] : d.heldWarnings,
     }));
     if (!warns) {
       setNotice(next.notice);
@@ -258,7 +271,11 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     const r = await withdrawHeld(fetchFn, taskId, message);
     setWithdrawing(false);
     if (r.ok) {
-      drafts.change(taskId, (d) => ({ text: withText(d.text, r.text) }));
+      drafts.change(taskId, (d) => ({
+        text: withText(d.text, r.text),
+        warnings: [...d.warnings, ...d.heldWarnings],
+        heldWarnings: [],
+      }));
       setNotice(null);
       onChanged?.();
     } else if (r.reason === "credential") {

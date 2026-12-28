@@ -555,6 +555,73 @@ test("a message handed back that may have arrived keeps its warning when it's se
   });
 });
 
+// holdAfterMaybe sends a text that may have arrived again, and has it held.
+async function holdAfterMaybe(t: TestContext, core: Core, root: FakeElement): Promise<void> {
+  await open(root, "a");
+  await type(root, "heron");
+  core.sendAnswer = MAYBE;
+  await send(root);
+  core.sendAnswer = { result: "held" };
+  await send(root);
+  core.hold("a", message("waiting", "heron"));
+  await poll(t);
+  assert.equal(boxText(root), "");
+  assert.equal(shows(root, MAYBE.sentence), 0, "the warning left the box with the text");
+}
+
+test("a text that may have arrived, held and then refused, comes back with both warnings", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await holdAfterMaybe(t, core, root);
+    // The person is elsewhere while niwa refuses it.
+    await open(root, "b");
+    core.held.set("a", [message("returned", "heron", { reason: "stop-failed", sentence: LATER.sentence })]);
+    await poll(t);
+    await open(root, "a");
+    assert.equal(boxText(root), "heron");
+    const text = form(root).textContent;
+    assert.ok(text.includes(MAYBE.sentence) && text.indexOf(MAYBE.sentence) < text.indexOf(LATER.sentence), text);
+  });
+});
+
+test("a held text that comes back with the warning it left with shows it once", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await holdAfterMaybe(t, core, root);
+    core.held.set("a", [message("returned", "heron", { reason: MAYBE.reason, sentence: MAYBE.sentence, may_have_arrived: true })]);
+    await poll(t);
+    assert.equal(boxText(root), "heron");
+    assert.equal(shows(root, MAYBE.sentence), 1);
+  });
+});
+
+test("a text that may have arrived, held and withdrawn, comes back with its warning", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await holdAfterMaybe(t, core, root);
+    await dispatch(
+      elements(root).find((e) => e.localName === "button" && e.textContent === "Withdraw"),
+      new FakeEvent("click"),
+    );
+    assert.equal(boxText(root), "heron");
+    assert.equal(shows(root, MAYBE.sentence), 1);
+  });
+});
+
+test("the delivery of a held text ends the warning it left with", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await holdAfterMaybe(t, core, root);
+    core.held.set("a", [message("delivered", "heron")]);
+    await poll(t);
+    core.held.set("a", [message("returned", "kestrel", { reason: "stop-failed", sentence: LATER.sentence })]);
+    await poll(t);
+    assert.equal(boxText(root), "kestrel");
+    assert.equal(shows(root, LATER.sentence), 1);
+    assert.equal(shows(root, MAYBE.sentence), 0);
+  });
+});
+
 test("a refusal without an explanation draws no empty paragraph", async (t) => {
   const core = new Core();
   await withPage(t, core, async (root) => {
