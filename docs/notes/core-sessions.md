@@ -35,7 +35,8 @@ refused as `busy` for a minute (`held.BusyTurnEnded`) while every attempt
 was made with the mark reading `your_turn` or `not_running`, returned with
 bunki's reason `busy-at-turn-end` and niwa's detail, since niwa can read a
 session busy from a stale harness record after its turn ends, and a `busy`
-while the mark reads anything else starts that minute again; one niwa has
+while the mark reads anything else starts that minute again, as does a spell
+without attempts; one niwa has
 refused as `concurrency` for `held.LockedLimit` is handed back too; what that
 file can hold and how that limit is set are under
 [Held messages](#held-messages)), makes a workspace when the
@@ -220,8 +221,9 @@ refusing. When more than `held.RefusalGap` passes between such a refusal
 (`refused_last`) and the start of the next attempt, as when the session waits on
 a person, the next refusal starts its time again (`refusedSince` in `held.go`).
 The time niwa takes to answer isn't part of that gap. These times are in the file,
-so a restart of bunki-core changes nothing unless it makes that gap longer than
-`held.RefusalGap`. A message sent at once shows the refusal at once, as before.
+so a restart of bunki-core starts one again only when it makes that gap longer
+than `held.RefusalGap`, or, for the `busy` minute, when the mark doesn't read as
+ended at the first attempt after it. A message sent at once shows the refusal at once, as before.
 
 A pass of the delivery loop acts on the message it read: `beginAsRead` lets it
 send that one or hand it back only while it still waits and hasn't been tried

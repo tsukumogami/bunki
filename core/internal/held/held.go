@@ -131,17 +131,17 @@ type Message struct {
 	Declined    []niwarun.Declined `json:"declined"`
 	Created     string             `json:"created"`
 	LastAttempt string             `json:"last_attempt"`
-	// BusySince is when niwa first refused the message as busy while bunki
-	// read the session's turn as ended, kept through every such refusal
-	// since. It's empty when the last answer wasn't one.
+	// BusySince is when niwa began to refuse the message as busy while bunki
+	// read the session's turn as ended. A spell without attempts starts it
+	// again (see refusedSince). It's empty when the last answer wasn't such a
+	// refusal.
 	BusySince string `json:"busy_since,omitempty"`
-	// LockedSince is when niwa first refused the message with concurrency,
-	// kept through every such refusal since. It's empty when the last answer
-	// wasn't one.
+	// LockedSince is the same for a refusal with concurrency, whatever the
+	// session's turn reads as.
 	LockedSince string `json:"locked_since,omitempty"`
-	// RefusedLast is when niwa last gave the refusal that BusySince or
-	// LockedSince counts from, and empty when both are. An attempt that begins
-	// more than RefusalGap after it starts that time again.
+	// RefusedLast is when niwa last gave the refusal whose start BusySince or
+	// LockedSince holds, and empty when both are. When the next attempt begins
+	// more than RefusalGap later, a refusal of it sets that start anew.
 	RefusedLast string `json:"refused_last,omitempty"`
 }
 

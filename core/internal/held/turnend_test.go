@@ -141,7 +141,7 @@ func TestASpellWithoutAttemptsStartsTheBusyMinuteAgain(t *testing.T) {
 // refusals still hand the message back after their minute.
 func TestSlowBusyRefusalsStillReachTheMinute(t *testing.T) {
 	dl, s, c, r, _ := busyLoop(t)
-	dl.Niwa = slowRetasker{r, c, 2*Retry + 5*time.Second}
+	dl.Niwa = slowRetasker{r, c, RefusalGap + 5*time.Second}
 	run(dl, c, 50*time.Second)
 	waits(t, s, "before a minute of refusals")
 	run(dl, c, time.Minute)
@@ -157,7 +157,7 @@ func TestTheBusyMinuteSurvivesARestart(t *testing.T) {
 		state   string
 	}{
 		{"a short stop", Retry, pagedata.HeldReturned},
-		{"a long stop", 2*Retry + time.Second, pagedata.HeldWaiting},
+		{"a long stop", RefusalGap + time.Second, pagedata.HeldWaiting},
 	} {
 		t.Run(l.name, func(t *testing.T) {
 			d, _ := openDir(t)
@@ -180,4 +180,34 @@ func TestTheBusyMinuteSurvivesARestart(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A bunki up to v0.14.0 wrote busy_since and no refused_last. Such a message
+// isn't handed back on the first busy after the update: its minute starts again
+// once, and then ends as usual.
+func TestABusyMinuteFromAnOlderFileStartsAgainOnce(t *testing.T) {
+	d, _ := openDir(t)
+	c := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	s := newStore(t, d, c)
+	if _, err := s.Hold(task1, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	dl, _, _, _, _ := busyLoop(t)
+	dl.Store, dl.now = s, c.now
+	run(dl, c, 40*time.Second)
+	k, _ := s.get("d1")
+	if k.Held.BusySince == "" || k.Held.RefusedLast == "" {
+		t.Fatalf("after 40 seconds of busy the message is %+v, want both times set", k.Held)
+	}
+	k.Held.RefusedLast = ""
+	if err := s.put("d1", k); err != nil {
+		t.Fatal(err)
+	}
+
+	s = newStore(t, d, c)
+	dl.Store = s
+	run(dl, c, 50*time.Second)
+	waits(t, s, "50 seconds after the update")
+	run(dl, c, 30*time.Second)
+	returned(t, s, "past a minute after the update", "busy-at-turn-end", busyDetail)
 }
