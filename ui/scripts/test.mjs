@@ -27,7 +27,7 @@ await esbuild.build({
   format: "esm",
   target: "node22",
   jsx: "automatic",
-  // One test loads src/main.tsx, which imports the stylesheet; no test draws it.
+  // Some tests load src/main.tsx, which imports the stylesheet; no test draws it.
   loader: { ".css": "empty" },
   packages: "external",
   logLevel: "warning",

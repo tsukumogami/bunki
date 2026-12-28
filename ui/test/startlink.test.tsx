@@ -75,13 +75,15 @@ test("a link opened later is told once, with its code already out of the address
   assert.equal(told.length, 1, "nothing is told after the page stopped listening");
 });
 
-test("the start link opened in a tab that already shows bunki signs that tab in", async (t) => {
+test("a tab opened with the start link signs in as it loads, and once bunki has started again a new link opened there signs it in", async (t) => {
   // main.tsx gives nothing to take the page down with. Its timers are the
   // test's, and once over nothing it asks is answered, so it does no more.
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   let over = false;
-  const tab = new Tab("/?workspace=%2Fws");
+  const tab = new Tab("/?workspace=%2Fws#code-1");
   const stored = new Map<string, string>();
+  // Which start of bunki answers: each has its own code and sign-in.
+  let bunki = 1;
   // Each exchange, with the address and history as they were when it was sent.
   const exchanged: string[] = [];
   const reply = (status: number, body: unknown) =>
@@ -92,9 +94,9 @@ test("the start link opened in a tab that already shows bunki signs that tab in"
     }
     if (input === "/api/session") {
       exchanged.push(`${String(init?.body)} at ${tab.location.href}, history ${tab.entries.join(" ")}`);
-      return reply(200, { credential: "cred-1" });
+      return String(init?.body).includes(`"code-${bunki}"`) ? reply(200, { credential: `cred-${bunki}` }) : reply(403, { reason: "link-used" });
     }
-    if (new Headers(init?.headers).get("X-Bunki-Credential") !== "cred-1") {
+    if (new Headers(init?.headers).get("X-Bunki-Credential") !== `cred-${bunki}`) {
       return reply(403, { reason: "credential-refused" });
     }
     if (input === "/api/tasks") {
@@ -135,11 +137,15 @@ test("the start link opened in a tab that already shows bunki signs that tab in"
       await import("../src/main");
     });
     await settle();
-    assert.ok(root.textContent.includes("Open the link bunki printed"), root.textContent);
-    await act(async () => tab.open("/?workspace=%2Fws#code-1"));
-    await settle();
-    assert.deepEqual(exchanged, ['{"code":"code-1"} at http://127.0.0.1/?workspace=%2Fws, history /?workspace=%2Fws /?workspace=%2Fws']);
+    assert.deepEqual(exchanged, ['{"code":"code-1"} at http://127.0.0.1/?workspace=%2Fws, history /?workspace=%2Fws']);
     assert.ok(root.textContent.includes("fix-report-export"), root.textContent);
+
+    bunki = 2;
+    await act(async () => tab.open("/?workspace=%2Fws#code-2"));
+    await settle();
+    assert.deepEqual(exchanged.slice(1), ['{"code":"code-2"} at http://127.0.0.1/?workspace=%2Fws, history /?workspace=%2Fws /?workspace=%2Fws']);
+    assert.ok(root.textContent.includes("fix-report-export"), root.textContent);
+    assert.equal(stored.get("bunki.credential"), "cred-2");
   } finally {
     over = true;
     await settle();

@@ -73,7 +73,7 @@ Open the link bunki-core printed in a browser, and that tab is signed in, one th
 bunki too. When the link was already used in another window of the same browser, this one opens by
 itself once that window's sign-in is there.
 
-- test: `ui/test/startlink.test.tsx` "the start link opened in a tab that already shows bunki signs that tab in" 648911bd7b7c
+- test: `ui/test/startlink.test.tsx` "a tab opened with the start link signs in as it loads, and once bunki has started again a new link opened there signs it in" d50b532f1ae3
 - test: `ui/test/session.test.tsx` "page: after bunki started again, its new link opened in the old tab signs the tab in" b8c9175ed2ee
 - test: `ui/test/session.test.tsx` "page: a second link opened while the first one's exchange runs signs the tab in, and stays when the first ${what} later" a685dc81977d
 - test: `ui/test/session.test.tsx` "page: a window whose link was already used takes the sign-in another window stored during the exchange" 0dbd2705f221

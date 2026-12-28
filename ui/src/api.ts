@@ -368,12 +368,12 @@ export type StartResult =
 
 // startSession gets the page a credential. A start code in the address is
 // always exchanged first, and a credential it brings replaces any stored one,
-// which may be left from an earlier start of bunki on the same port. Only
-// when the code was already spent does a stored credential get used, and
-// only once the core accepts it. It's read after the exchange, since another
-// window may store this start's while the exchange runs. Without a code, a
-// stored credential is used as it is; the first read finds out whether the
-// core still takes it.
+// which may be left from an earlier start of bunki on the same port. When the
+// code brings none, the stored credential is used if the core accepts it. It's
+// read after the exchange, since another window may store this start's while
+// the exchange runs. Without a code, a stored credential is used as it is; the
+// first read finds out whether the core still takes it. Start then waits for
+// one, and takes a stored one the core couldn't be asked about the same way.
 export async function startSession(fetchFn: Fetch, store: CredentialStore, code: string | null): Promise<StartResult> {
   if (code === null) {
     const stored = store.get();

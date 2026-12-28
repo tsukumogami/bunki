@@ -452,6 +452,31 @@ test("page: a window whose link got no answer takes the sign-in another window s
   assert.ok(page.text().includes("fix-report-export"), page.text());
 });
 
+test("page: a window opened while bunki doesn't answer takes the stored sign-in, and asks for the link once bunki refuses it", async (t) => {
+  const core = new FakeCore("code-2", "cred-2");
+  let down = true;
+  const fetchFn: Fetch = async (input, init) => {
+    if (down) {
+      throw new TypeError("fetch failed");
+    }
+    return core.fetch(input, init);
+  };
+  const store = memoryStore("cred-from-an-earlier-start");
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const page = await renderStart(t, { fetch: fetchFn }, store, "code-2");
+  assert.ok(page.text().includes("Refresh"), page.text());
+  down = false;
+  await act(async () => {
+    t.mock.timers.tick(5000);
+  });
+  await settle();
+  assert.ok(page.text().includes(OPEN_THE_LINK), page.text());
+  for (let i = 0; i < 3; i++) {
+    await tick(t);
+    assert.ok(page.text().includes(OPEN_THE_LINK), page.text());
+  }
+});
+
 // AddressBar stands for the address of an open tab: open is the start link
 // opened there.
 class AddressBar {
@@ -517,6 +542,7 @@ test("page: a used link opened in a tab that works changes nothing there", async
   const shown = page.container.childNodes[0];
   assert.ok(shown !== undefined && page.text().includes("fix-report-export"), page.text());
   await bar.open("code-1");
+  assert.equal(core.calls.filter((c) => c.path === "/api/session").length, 2, "the page heard the link");
   assert.ok(page.text().includes("fix-report-export"), page.text());
   assert.equal(page.container.childNodes[0], shown, "the page was drawn anew");
 });
