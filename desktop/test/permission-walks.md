@@ -196,8 +196,8 @@ done
 npm run build
 (cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags embedui -o desktop/build/core/darwin-arm64/bunki-core ./core/cmd/bunki-core)
 (cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -tags embedui -o desktop/build/core/darwin-x64/bunki-core ./core/cmd/bunki-core)
-BUNKI_VERSION="$HEAD_SHORT" CSC_FOR_PULL_REQUEST=true npm run package:mac:arm64
-BUNKI_VERSION="$HEAD_SHORT" CSC_FOR_PULL_REQUEST=true npm run package:mac:x64
+BUNKI_VERSION="$HEAD_SHORT" CSC_FOR_PULL_REQUEST=true scripts/package-mac.sh arm64
+BUNKI_VERSION="$HEAD_SHORT" CSC_FOR_PULL_REQUEST=true scripts/package-mac.sh x64
 ARCH=$(uname -m | sed 's/x86_64/x64/')
 scripts/check-zip.sh "release/bunki-$HEAD_SHORT-macos-$ARCH.zip" "$ARCH" "$(git rev-parse HEAD)"
 (cd .. && packaging/test-install.sh desktop/release "$HEAD_SHORT")
