@@ -423,7 +423,14 @@ warnings that belong to the text, such as why bunki handed it back. So the text
 comes back with them, and a session opened again during its send doesn't offer
 the text a second time. Emptying the box drops its warnings, and so does
 pressing Send, which the person does having read them: a send that then fails
-puts its own there. Answers write to the draft of the session they were asked
+puts its own there. A warning that the message may have arrived is the
+exception (`mayHaveArrived` in `MessageBox.tsx`): an unreadable answer, or a
+refusal or handed-back message with `may_have_arrived`. It stays through Send,
+above the next refusal, because that refusal's "wasn't sent" is only about the
+last try. It goes once the text is delivered or held, or the box is emptied.
+After emptying the box nothing on the page says so any more, though niwa's
+`wake-unconfirmed` can mean the message still arrives when the session next
+starts. Answers write to the draft of the session they were asked
 for, whichever is open; `ui/test/drafts.test.tsx` covers that. The choice
 between holding and interrupting, and notices about a message that left the
 box, go with the view. The form stays mounted while another

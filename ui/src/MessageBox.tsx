@@ -7,10 +7,26 @@ import type { Held, Mark } from "./types";
 export type Notice =
   | { kind: "sent"; text: string; declined: Declined[]; requestDeclined?: boolean }
   | { kind: "held"; busy: boolean }
-  | { kind: "refused"; sentence: string; detail: string }
+  | { kind: "refused"; sentence: string; detail: string; mayHaveArrived?: boolean }
   | { kind: "unreadable"; sentence: string }
   | { kind: "not-sent" }
   | { kind: "withdraw-failed" };
+
+// mayHaveArrived says whether a warning leaves it open that niwa has the
+// message already, so sending the text again could deliver it twice.
+function mayHaveArrived(n: Notice): boolean {
+  return n.kind === "unreadable" || (n.kind === "refused" && n.mayHaveArrived === true);
+}
+
+// refused is a refusal's notice, with the flag only when it's set.
+function refused(sentence: string, detail: string, arrived: boolean | undefined): Notice {
+  return arrived === true ? { kind: "refused", sentence, detail, mayHaveArrived: true } : { kind: "refused", sentence, detail };
+}
+
+// sameSentence says whether two warnings show the same sentence.
+function sameSentence(a: Notice, b: Notice): boolean {
+  return "sentence" in a && "sentence" in b && a.sentence === b.sentence;
+}
 
 // The sentences about holding a message.
 export const HELD_BUSY = "The session is still working, so bunki is holding this message and sends it when the turn ends.";
@@ -75,7 +91,7 @@ export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): 
     case "held":
       return { text: "", notice: { kind: "held", busy: mode !== "hold" } };
     case "refused":
-      return { text, notice: { kind: "refused", sentence: r.sentence, detail: r.detail } };
+      return { text, notice: refused(r.sentence, r.detail, r.mayHaveArrived) };
     case "unreadable":
       return { text, notice: { kind: "unreadable", sentence: r.sentence } };
     case "not-sent":
@@ -187,7 +203,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       } else if (r.ok) {
         drafts.change(taskId, (d) => ({
           text: withText(d.text, r.text),
-          warnings: [...d.warnings, { kind: "refused", sentence: held.sentence ?? "", detail: held.detail ?? "" }],
+          warnings: [...d.warnings, refused(held.sentence ?? "", held.detail ?? "", held.may_have_arrived)],
         }));
         setNotice(null);
       }
@@ -204,7 +220,10 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       return;
     }
     const sent = text;
-    drafts.change(taskId, () => ({ sending: true, warnings: [] }));
+    // A warning that the message may have arrived holds for this try too, so
+    // it stays until the text has left the box.
+    const stay = warnings.filter(mayHaveArrived);
+    drafts.change(taskId, () => ({ sending: true, warnings: stay }));
     setNotice(null);
     const r = await sendMessage(fetchFn, taskId, sent, mode);
     const next = afterSend(sent, r, mode);
@@ -221,7 +240,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     drafts.change(taskId, (d) => ({
       sending: false,
       text: d.text === sent ? next.text : left ? withoutSent(d.text, sent) : d.text,
-      warnings: warns ? [...d.warnings, next.notice] : d.warnings,
+      warnings: warns
+        ? [...d.warnings.filter((w) => !stay.includes(w) || !sameSentence(w, next.notice)), next.notice]
+        : d.warnings.filter((w) => !stay.includes(w)),
     }));
     if (!warns) {
       setNotice(next.notice);
