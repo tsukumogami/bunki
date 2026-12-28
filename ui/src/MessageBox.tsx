@@ -252,6 +252,8 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     const left = r.result === "delivered" || r.result === "held";
     // A failed send's notice is a warning only while there's text to warn about.
     const warns = !left && drafts.get(taskId).text.trim() !== "";
+    // Of the warnings only those that went through this send make way for the
+    // same sentence: one that came with other text meanwhile is about that.
     drafts.change(taskId, (d) => ({
       sending: false,
       text: d.text === sent ? next.text : left ? withoutSent(d.text, sent) : d.text,

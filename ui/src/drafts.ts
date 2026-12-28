@@ -29,9 +29,11 @@ export interface HeldWarning {
 
 // warningsWith parts held into the warnings about text, a held message, and
 // the rest. bunki-core can keep two messages of a session at once, and joins
-// texts after a blank line under a new id, so a message's words tell which
-// warnings are its own and its id doesn't. A warning whose text was delivered
-// unseen stays among the rest, where only the same text meets it again.
+// texts after a blank line (held.separator), returned ones under a new id, so
+// a message's words tell which warnings are its own and its id doesn't. Two
+// messages with the same words can't be told apart. A warning whose text was
+// delivered unseen stays among the rest, where only the same text meets it
+// again.
 export function warningsWith(held: readonly HeldWarning[], text: string): { its: Notice[]; rest: HeldWarning[] } {
   const whole = `\n\n${text}\n\n`;
   const about = (h: HeldWarning) => whole.includes(`\n\n${h.text}\n\n`);

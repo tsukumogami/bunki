@@ -409,8 +409,8 @@ const unnamedTool = "an unnamed tool"
 // ActResult is the answer to an acting request. Sentence is bunki's own,
 // chosen by Reason; Detail is niwa's explanation, shown as plain text,
 // and empty where refusal.Detail leaves it out. MayHaveArrived is set for
-// a refusal that leaves it open whether the message arrived (refusal.Unsure);
-// an unreadable answer always does.
+// a refusal that leaves it open whether the message arrived (refusal.Unsure).
+// It stays unset on an unreadable answer, which always leaves that open.
 // RequestDeclined is set when a delivered message ended the permission
 // request bunki held for the task, as declined.
 type ActResult struct {
