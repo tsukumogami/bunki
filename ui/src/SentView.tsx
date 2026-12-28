@@ -14,7 +14,7 @@ export function sentLine(m: SentMessage): string {
     case "sending":
       return SENDING;
     case "held":
-      return SENT_HELD;
+      return m.out === undefined ? SENT_HELD : SENT_WAITING;
     case "taken":
     case "unknown":
       return SENT_WAITING;

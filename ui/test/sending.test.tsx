@@ -130,6 +130,9 @@ interface Page {
   // draws are the texts of the conversation, the box's strip included, in
   // every draw since the last call.
   draws: () => string[];
+  // fields are the texts in the box in those draws. A field's text isn't in the
+  // text of what holds it.
+  fields: () => string[];
 }
 
 async function withPage(t: TestContext, core: Core, body: (page: Page) => Promise<void>): Promise<void> {
@@ -137,11 +140,14 @@ async function withPage(t: TestContext, core: Core, body: (page: Page) => Promis
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
-  let drawn: string[] = [];
+  const drawn: string[] = [];
+  const typed: string[] = [];
   const record = () => {
     const at = elements(container).find((e) => e.hasClass("conversation"));
     if (at !== undefined) {
       drawn.push(at.textContent);
+      const field = elements(at).find((e) => e.getAttribute("id") === "message-text");
+      typed.push(field === undefined ? "" : String(Reflect.get(field, "value") ?? ""));
     }
   };
   await act(async () =>
@@ -153,7 +159,7 @@ async function withPage(t: TestContext, core: Core, body: (page: Page) => Promis
   );
   await settle();
   try {
-    await body({ root: container, draws: () => drawn.splice(0) });
+    await body({ root: container, draws: () => drawn.splice(0), fields: () => typed.splice(0) });
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -330,14 +336,16 @@ test("a refused message leaves the conversation, and its text is over what was t
   const [one, two] = [heldUp(), heldUp()];
   core.wait = [one.until, two.until];
   core.answers = [REFUSED, REFUSED, DELIVERED];
-  await withPage(t, core, async ({ root, draws }) => {
+  await withPage(t, core, async ({ root, draws, fields }) => {
     await open(root, "a");
     await send(root, "heron");
     await send(root, "kestrel");
     await type(root, "wren");
     draws();
+    fields();
     await one.answer();
-    const drawn = draws();
+    const typed = fields();
+    const drawn = draws().map((text, i) => `${text} | ${typed[i]}`);
     assert.ok(drawn.length > 0);
     for (const text of drawn) {
       assert.equal(times(text, "heron"), 1, `in the conversation or the box, not both or neither: ${text}`);
@@ -443,6 +451,27 @@ test("one that may have arrived is back in the box with the warning, and not in 
   });
 });
 
+test("the item of one that may have arrived isn't taken for the same text sent after it", async (t) => {
+  const core = new Core();
+  const late = heldUp();
+  core.wait = [late.until];
+  core.answers = [MAYBE, DELIVERED];
+  await withPage(t, core, async ({ root }) => {
+    await open(root, "a");
+    await send(root, "heron");
+    await send(root, "heron");
+    core.record("a", "p1", "heron");
+    await poll(t);
+    assert.deepEqual(own(root), [`${SENDING}heron`]);
+    await late.answer();
+    assert.deepEqual(core.sent, ["a: heron", "a: heron"]);
+    assert.deepEqual(own(root), [`${SENT_WAITING}heron`], "the second one has no item yet");
+    core.record("a", "p2", "heron");
+    await poll(t);
+    assert.deepEqual(own(root), []);
+  });
+});
+
 test("a held message changes to the strip with no draw that shows both or neither", async (t) => {
   const core = new Core();
   core.mark = "working";
@@ -471,6 +500,107 @@ test("a held message changes to the strip with no draw that shows both or neithe
     await poll(t);
     assert.equal(boxText(root), "then deploy");
     assert.deepEqual(own(root), []);
+  });
+});
+
+function waits(text: string, id = "m1", state: Held["state"] = "waiting"): Held {
+  return { id, state, text, declined: [], created: "2026-12-01T10:00:00Z" };
+}
+
+async function press(root: FakeElement, words: string): Promise<void> {
+  await dispatch(
+    elements(root).find((e) => e.localName === "button" && e.textContent === words),
+    new FakeEvent("click"),
+  );
+}
+
+test("the same text sent beside a held one takes its own item, and the held one stays in the strip", async (t) => {
+  const core = new Core();
+  core.mark = "working";
+  core.answers = [{ result: "held" }, DELIVERED];
+  await withPage(t, core, async ({ root, draws }) => {
+    await open(root, "a");
+    core.held.set("a", waits("go on"));
+    await send(root, "go on");
+    await poll(t);
+    await choose(root, "Interrupt and send");
+    await send(root, "go on");
+    assert.deepEqual(own(root), [`${SENT_WAITING}go on`]);
+    draws();
+    core.record("a", "p1", "go on");
+    await poll(t);
+    await poll(t);
+    for (const text of draws()) {
+      assert.equal(times(text, "go on"), 2, text);
+    }
+    assert.deepEqual(own(root), []);
+  });
+});
+
+test("a message on its way stays when the held one with the same text is withdrawn", async (t) => {
+  const core = new Core();
+  core.mark = "working";
+  const late = heldUp();
+  core.wait = [undefined, late.until];
+  core.answers = [{ result: "held" }, DELIVERED];
+  await withPage(t, core, async ({ root }) => {
+    await open(root, "a");
+    core.held.set("a", waits("go on"));
+    await send(root, "go on");
+    await poll(t);
+    await choose(root, "Interrupt and send");
+    await send(root, "go on");
+    await press(root, "Withdraw");
+    await poll(t);
+    assert.equal(boxText(root), "go on");
+    assert.deepEqual(own(root), [`${SENDING}go on`]);
+    await late.answer();
+    assert.deepEqual(own(root), [`${SENT_WAITING}go on`]);
+  });
+});
+
+test("a message withdrawn before niwa's answer that it's held is in the box only, and the box doesn't say it's held", async (t) => {
+  const core = new Core();
+  core.mark = "working";
+  const late = heldUp();
+  core.wait = [late.until];
+  core.answers = [{ result: "held" }];
+  await withPage(t, core, async ({ root }) => {
+    await open(root, "a");
+    core.held.set("a", waits("heron"));
+    await poll(t);
+    await send(root, "kestrel");
+    core.held.set("a", waits("heron\n\nkestrel"));
+    await press(root, "Withdraw");
+    assert.equal(boxText(root), "heron\n\nkestrel");
+    assert.deepEqual(own(root), []);
+    await late.answer();
+    assert.deepEqual(own(root), []);
+    assert.ok(!form(root).textContent.includes("sends this message when"), form(root).textContent);
+  });
+});
+
+test("a held message stands in the conversation from the strip's end until its item", async (t) => {
+  const core = new Core();
+  core.mark = "working";
+  core.answers = [{ result: "held" }];
+  await withPage(t, core, async ({ root, draws }) => {
+    await open(root, "a");
+    core.held.set("a", waits("heron"));
+    await send(root, "heron");
+    await poll(t);
+    core.held.set("a", waits("heron\n\nwren", "m1", "sending"));
+    await poll(t);
+    draws();
+    core.held.set("a", waits("wren", "m2"));
+    await poll(t);
+    assert.deepEqual(own(root), [`${SENT_WAITING}heron`]);
+    core.record("a", "p1", "heron");
+    await poll(t);
+    assert.deepEqual(own(root), []);
+    for (const text of draws()) {
+      assert.equal(times(text, "heron"), 1, text);
+    }
   });
 });
 
@@ -731,7 +861,7 @@ test("a sent message being read stays where it is when an earlier one fails", as
     first = false;
     return REFUSED;
   });
-  for (const text of ["heron", "kestrel", "wren", "owl", "swift"]) {
+  for (const text of ["heron", "kestrel", "wren", "owl", "swift", "crane", "robin"]) {
     await send(root, text);
   }
   const wren = (e: FakeElement) => isSent(e) && e.textContent.includes("wren");
@@ -739,7 +869,7 @@ test("a sent message being read stays where it is when an earlier one fails", as
   const before = top(wren);
   assert.equal(before, -10);
   await late.answer();
-  assert.equal(own(root).length, 4);
+  assert.equal(own(root).length, 6);
   assert.equal(top(wren), before);
 });
 

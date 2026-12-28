@@ -499,8 +499,10 @@ draft. By its turn the session may have come to wait on the person, or its box m
 be gone, with nothing to say whether it did; it's then held, since sending it would
 decline what nobody chose to decline.
 
-- An item is the oldest message with exactly its text that was pressed before it,
-  or niwa's opening words with that text after them, and no other message's. A
+- An item is a message with exactly its text that was pressed before it, or
+  niwa's opening words with that text after them, and no other message's. Of
+  several, one that went to the session comes before one bunki still holds, or that
+  another window took back, and then the oldest first (`turnOf`). A
   prompt with other words may be from a terminal. A busy session takes a message
   up minutes after niwa took it, so there is no time limit while it works.
 - Nothing on the page says that a turn is over: its last text reads as the
@@ -514,8 +516,14 @@ decline what nobody chose to decline.
 - A command needs no rule of its own: the core gives it as it was typed.
 - A held message is in the strip once that has its text more often than before the
   press and than the page's older held messages account for. The strip's id tells
-  a new held message from the one there at the press. One the strip has shown is
-  kept, not drawn, until its item comes, so that item isn't taken for another's.
+  a new held message from the one there at the press. Before niwa answers, any
+  message but one that interrupts can be in it, since bunki holds what a busy
+  session turns away. A strip whose text was withdrawn counts for
+  nothing, though the list has it until the next read. One the strip has shown is
+  kept, not drawn, so that its item isn't taken for another's. Once the strip says it
+  was delivered, or shows only what was added while it was being sent, it's drawn
+  again until its item comes, since the list is often read before the record. A strip
+  that goes without that may have been withdrawn in another window.
 - A session whose record can't be shown never has an item for a message, so the box
   says "Sent: ..." as soon as niwa has taken it.
 - A message that may have arrived is back in the box and not drawn, but is kept
@@ -531,8 +539,8 @@ The reading place finds a sent message as it finds an item. A failed send's mess
 goes without moving the line being read or a card in view, but the sentence that
 says why makes the box grow, and a card at the end goes up with the box's edge.
 That move starts the card's wait again, so it takes no press for `SETTLE_MS`.
-Someone reading less than the message's height above the end sees the line move, as
-the column has nothing left to scroll by.
+Someone reading less than the message's height above the end sees the line move:
+the column gets too short for where they were, which counts as being at the end.
 
 The rail lists messages held for sessions it has no row for under "Messages for
 sessions no longer listed", or, while the whole task list has any problem,

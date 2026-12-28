@@ -18,6 +18,9 @@ export interface SentMessage {
   // the same computer's.
   pressed: number;
   state: SentState;
+  // mayHold says bunki can hold it, as it does any message but one that
+  // interrupts the turn: a session can be busy that the list has as done.
+  mayHold: boolean;
   // before is the held message that was there at the press, and how often it
   // held this text without any message of this page. A held message keeps its
   // id while text joins it, and gets another one once its text has gone.
@@ -25,6 +28,11 @@ export interface SentMessage {
   // strip is the held message whose strip has shown this one, which doesn't
   // stand in the conversation any more. It still has an item to come.
   strip?: string;
+  // went says that bunki is sending that held message. out says that it reached
+  // the session: the strip said so, or shows only what was added meanwhile.
+  // Until its item comes the message stands again.
+  went?: boolean;
+  out?: "delivered" | "replaced";
   // item is the record's item that is the message, found before niwa answered.
   // The message comes back if niwa says it didn't take it.
   item?: string;
@@ -54,10 +62,13 @@ export interface SentOf {
   // taken are the ids of the items that are a sent message, so that none is
   // taken for a second one.
   taken: readonly string[];
+  // withdrawn are the held messages whose text came back into the box. The list
+  // still has one until it's read again.
+  withdrawn: readonly string[];
   quiet?: Quiet;
 }
 
-export const NOTHING_SENT: SentOf = { messages: [], taken: [] };
+export const NOTHING_SENT: SentOf = { messages: [], taken: [], withdrawn: [] };
 
 type Task = Pick<TaskEntry, "mark" | "held">;
 
@@ -132,19 +143,24 @@ export function timesIn(joined: string, text: string): number {
 
 // stripOf is the held message the strip shows; the box tells of a delivered or
 // returned one.
-function stripOf(held: Held | undefined): Held | undefined {
-  return held?.state === "waiting" || held?.state === "sending" ? held : undefined;
+function stripOf(held: Held | undefined, withdrawn: readonly string[]): Held | undefined {
+  return (held?.state === "waiting" || held?.state === "sending") && !withdrawn.includes(held.id) ? held : undefined;
+}
+
+// mayBeHeld says m is in a strip, or may yet be.
+function mayBeHeld(m: SentMessage): boolean {
+  return m.state === "held" || (m.state === "sending" && m.mayHold);
 }
 
 // inStrip says whether strip holds m: it has the text once more than it had
-// before the press and than the older messages of this page put into it.
+// before the press and than the older messages of this page in it account for.
 function inStrip(m: SentMessage, strip: Held, messages: readonly SentMessage[]): boolean {
-  if (m.state !== "held" && m.state !== "sending") {
+  if (!mayBeHeld(m)) {
     return false;
   }
   let others = m.before?.held === strip.id ? m.before.times : 0;
   for (const o of messages) {
-    if (o.id < m.id && (o.state === "held" || o.state === "sending") && (o.strip ?? strip.id) === strip.id) {
+    if (o.id < m.id && o.strip === strip.id) {
       others += timesIn(o.text, m.text);
     }
   }
@@ -157,13 +173,61 @@ function isJoined(p: Prompt, m: SentMessage): boolean {
   return m.state === "held" && p.at >= m.pressed && p.text !== cleaned(m.text) && timesIn(p.text, m.text) > 0;
 }
 
-// settle is kept once what's shown is taken in: each item is the oldest
-// message it can be, and no other's. It gives kept itself when nothing
+// wasAdded says whether next, which took the place of the strip that had m, is
+// what was added while bunki sent that, m included: the last ones were.
+function wasAdded(m: SentMessage, next: Held, messages: readonly SentMessage[]): boolean {
+  const later = messages.reduce((sum, o) => sum + (o.id > m.id && (o.state === "held" || o.strip === m.strip) && o.out === undefined ? timesIn(o.text, m.text) : 0), 0);
+  return timesIn(next.text, m.text) > later;
+}
+
+// inStripNow is m as the held message in the list has it. The older of messages
+// are taken in already.
+function inStripNow(m: SentMessage, held: Held | undefined, strip: Held | undefined, messages: readonly SentMessage[]): SentMessage {
+  if (m.strip === undefined) {
+    return strip !== undefined && inStrip(m, strip, messages) ? { ...m, strip: strip.id, went: strip.state === "sending" } : m;
+  }
+  if (m.out !== undefined || held === undefined) {
+    return m;
+  }
+  if (held.id !== m.strip) {
+    if (strip === undefined || m.went !== true) {
+      return m;
+    }
+    return wasAdded(m, strip, messages) ? { ...m, strip: strip.id, went: strip.state === "sending" } : { ...m, out: "replaced" };
+  }
+  if (held.state === "delivered") {
+    return { ...m, out: "delivered" };
+  }
+  const went = held.state === "sending";
+  return strip === undefined || went === m.went ? m : { ...m, went };
+}
+
+// turnOf is who comes first when an item can be more than one message: one that
+// went to the session, then one the strip shows, or that bunki still holds, or
+// that was withdrawn in another window, and last one nobody can tell about,
+// which may never have arrived. Among equals the oldest comes first.
+function turnOf(m: SentMessage, strip: Held | undefined): number {
+  if (m.state === "unknown") {
+    return 2;
+  }
+  const isHeld = (m.state === "held" || m.strip !== undefined) && m.out === undefined;
+  return isHeld && (m.went !== true || m.strip === strip?.id) ? 1 : 0;
+}
+
+// settle is kept once what's shown is taken in: each item is one
+// message only, the first it can be (turnOf). It gives kept itself when nothing
 // changed, and the same answer when asked again, so it can run while drawing.
 export function settle(kept: SentOf, shown: Shown): SentOf {
   if (kept.messages.length === 0) {
     return kept;
   }
+  const held = shown.task?.held;
+  const strip = stripOf(held, kept.withdrawn);
+  const all = [...kept.messages];
+  for (const [i, m] of all.entries()) {
+    all[i] = inStripNow(m, held, strip, all);
+  }
+  const turns = [...all].sort((a, b) => turnOf(a, strip) - turnOf(b, strip));
   const taken = new Set(kept.taken);
   const found = new Map<number, string>();
   const tie = (p: Prompt, m: SentMessage) => {
@@ -173,33 +237,25 @@ export function settle(kept: SentOf, shown: Shown): SentOf {
   const open = (m: SentMessage) => m.item === undefined && !found.has(m.id);
   const prompts = promptsOf(shown.items, taken);
   for (const p of prompts) {
-    // One nobody can tell about may never have arrived, so the others come
-    // before it.
-    const m =
-      kept.messages.find((m) => open(m) && m.state !== "unknown" && isSame(p, m)) ?? kept.messages.find((m) => open(m) && isSame(p, m));
+    const m = turns.find((m) => open(m) && isSame(p, m));
     if (m !== undefined) {
       tie(p, m);
     }
   }
-  for (const m of kept.messages) {
+  for (const m of all) {
     for (const p of open(m) ? prompts.filter((p) => isJoined(p, m)) : []) {
       tie(p, m);
     }
   }
-  const strip = stripOf(shown.task?.held);
   let changed = false;
-  const messages = kept.messages.flatMap((m) => {
+  const messages = all.flatMap((m, i) => {
     const item = m.item ?? found.get(m.id);
     if (item !== undefined && m.state !== "sending") {
       changed = true;
       return [];
     }
-    const at = m.strip === undefined && strip !== undefined && inStrip(m, strip, kept.messages) ? strip.id : m.strip;
-    if (item === m.item && at === m.strip) {
-      return [m];
-    }
-    changed = true;
-    return [{ ...m, ...(item === undefined ? {} : { item }), ...(at === undefined ? {} : { strip: at }) }];
+    changed ||= item !== m.item || m !== kept.messages[i];
+    return [item === undefined || item === m.item ? m : { ...m, item }];
   });
   return finish(changed ? { ...kept, messages, taken: [...taken] } : kept, shown);
 }
@@ -215,19 +271,18 @@ function finish(kept: SentOf, shown: Shown): SentOf {
   const { quiet: was, ...rest } = kept;
   const { items, task } = shown;
   if (shown.unrecorded === true) {
-    return kept.messages.some((m) => m.state === "taken")
-      ? { ...rest, messages: kept.messages.map((m) => (m.state === "taken" ? { ...m, state: "unknown", told: stands(m) } : m)) }
-      : kept;
+    const gone = (m: SentMessage) => m.state === "taken" || (m.state === "held" && m.out !== undefined);
+    return kept.messages.some(gone) ? { ...rest, messages: kept.messages.map((m) => (gone(m) ? over(m) : m)) } : kept;
   }
-  const strip = stripOf(task?.held)?.id;
+  const strip = stripOf(task?.held, kept.withdrawn)?.id;
   const open = kept.messages.filter((m) => m.told === undefined && (m.strip === undefined || m.strip !== strip));
   const first = Date.parse(items.find((item) => item.time !== undefined)?.time ?? "");
   const missed = (m: SentMessage) => shown.earlier && m.pressed < first;
   const prompts = promptsOf(items, new Set());
-  const over = (m: SentMessage) => missed(m) || prompts.some((p) => p.at >= m.pressed);
+  const past = (m: SentMessage) => missed(m) || prompts.some((p) => p.at >= m.pressed);
   const done = task?.mark === "your_turn" || task?.mark === "not_running";
   // One on its way may be the prompt's too, so its answer comes first.
-  if (!done || items.length === 0 || !open.some(over) || kept.messages.some((m) => m.state === "sending")) {
+  if (!done || items.length === 0 || !open.some(past) || kept.messages.some((m) => m.state === "sending")) {
     return was === undefined ? kept : rest;
   }
   // A turn that ends in calls keeps its last item while they go on, and the
@@ -240,11 +295,17 @@ function finish(kept: SentOf, shown: Shown): SentOf {
   if (quiet.reads < SETTLED) {
     return { ...rest, quiet };
   }
-  return { ...rest, messages: kept.messages.map((m) => (open.includes(m) && over(m) ? { ...m, state: "unknown", told: stands(m) } : m)) };
+  return { ...rest, messages: kept.messages.map((m) => (open.includes(m) && past(m) ? over(m) : m)) };
+}
+
+// over is m once it stands no longer. The box tells of a delivered held message
+// itself.
+function over(m: SentMessage): SentMessage {
+  return { ...m, state: "unknown", told: stands(m) && m.out !== "delivered" };
 }
 
 function stands(m: SentMessage): boolean {
-  return m.item === undefined && m.strip === undefined && m.state !== "unknown";
+  return m.item === undefined && (m.strip === undefined || m.out !== undefined) && m.state !== "unknown";
 }
 
 // standing are the messages a conversation shows after its items.
@@ -271,27 +332,39 @@ export class SentMessages {
   }
 
   // press keeps a message as sent at now, and gives the id it's answered by.
-  // held is the session's held message in the list the page shows.
-  press(session: string, text: string, now: number, held: Held | undefined): number {
+  // held is the session's held message in the list the page shows, and mayHold
+  // whether bunki can hold this one.
+  press(session: string, text: string, now: number, held: Held | undefined, mayHold = true): number {
     const kept = this.of(session);
     const id = ++this.made;
-    const strip = stripOf(held);
+    const strip = stripOf(held, kept.withdrawn);
     const mine = kept.messages.reduce((sum, m) => sum + (m.strip !== undefined && m.strip === strip?.id ? timesIn(m.text, text) : 0), 0);
     const before = strip === undefined ? undefined : { held: strip.id, times: Math.max(0, timesIn(strip.text, text) - mine) };
     const messages = kept.messages.map((m) => (m.told === true ? { ...m, told: false } : m));
-    this.put(session, { messages: [...messages, { id, text, pressed: now, state: "sending", before }], taken: kept.taken });
+    this.put(session, {
+      messages: [...messages, { id, text, pressed: now, state: "sending", mayHold, before }],
+      taken: kept.taken,
+      withdrawn: kept.withdrawn,
+    });
     return id;
   }
 
+  // holding says that a message sent to interrupt goes to be held after all.
+  holding(session: string, id: number): void {
+    const kept = this.of(session);
+    this.put(session, { ...kept, messages: kept.messages.map((m) => (m.id === id ? { ...m, mayHold: true } : m)) });
+  }
+
   // answered says what became of a message; "failed" takes it out, since its
-  // text goes back into the box.
-  answered(session: string, id: number, state: Exclude<SentState, "sending"> | "failed"): void {
+  // text goes back into the box. It gives whether the message was still kept: a
+  // withdrawal can take a held one out before niwa's answer to it.
+  answered(session: string, id: number, state: Exclude<SentState, "sending"> | "failed"): boolean {
     const kept = this.of(session);
     const m = kept.messages.find((m) => m.id === id);
     if (m === undefined) {
-      return;
+      return false;
     }
-    const { item, strip, ...rest } = m;
+    const { item, strip, went, out, ...rest } = m;
     // niwa doesn't have a failed or held one yet, so the item that looked like
     // it is another's; and bunki doesn't hold one that went another way.
     const itsItem = state === "failed" || state === "held" ? undefined : item;
@@ -299,28 +372,34 @@ export class SentMessages {
       ...rest,
       state: state === "failed" ? "unknown" : state,
       ...(state === "held" && strip !== undefined ? { strip } : {}),
+      ...(state === "held" && went !== undefined ? { went } : {}),
+      ...(state === "held" && out !== undefined ? { out } : {}),
     };
     this.put(session, {
       ...kept,
       messages: kept.messages.flatMap((o) => (o !== m ? [o] : state === "failed" || itsItem !== undefined ? [] : [next])),
       taken: item !== undefined && itsItem === undefined ? kept.taken.filter((t) => t !== item) : kept.taken,
     });
+    return true;
   }
 
-  // back takes out the held messages whose text came back into the box, the
-  // newest first: an older one with the same words has gone to the session.
-  back(session: string, text: string): void {
+  // back takes out the messages that were in the held message id, whose text
+  // came back into the box, the newest first: an older one with the same words
+  // has gone to the session. One whose answer isn't in yet comes last, and only
+  // for text that nothing else put there.
+  back(session: string, id: string, text: string): void {
     const kept = this.of(session);
+    const newest = [...kept.messages].reverse();
+    const isHeld = (m: SentMessage) => m.out === undefined && (m.state === "held" || m.strip !== undefined);
     const out: SentMessage[] = [];
-    for (const m of [...kept.messages].reverse()) {
+    for (const m of [...newest.filter(isHeld), ...newest.filter((m) => m.state === "sending" && m.mayHold && m.strip === undefined)]) {
       const same = out.filter((o) => o.text.trim() === m.text.trim()).length;
-      if ((m.state === "held" || m.strip !== undefined) && timesIn(text, m.text) > same) {
+      const others = !isHeld(m) && m.before?.held === id ? m.before.times : 0;
+      if (timesIn(text, m.text) > same + others) {
         out.push(m);
       }
     }
-    if (out.length > 0) {
-      this.put(session, { ...kept, messages: kept.messages.filter((m) => !out.includes(m)) });
-    }
+    this.put(session, { ...kept, messages: kept.messages.filter((m) => !out.includes(m)), withdrawn: [...kept.withdrawn, id] });
   }
 
   // take keeps what was drawn (settle).

@@ -82,7 +82,7 @@ test("a refused message goes, and the item that looked like it is free for the n
   const now = shown([item("i1", "go on", 200)]);
   sent.take("a", now);
   sent.answered("a", first, "failed");
-  assert.deepEqual(sent.of("a"), { messages: [], taken: [] });
+  assert.deepEqual(sent.of("a"), { messages: [], taken: [], withdrawn: [] });
   sent.answered("a", sent.press("a", "go on", PRESSED + 100, undefined), "taken");
   assert.deepEqual(texts(sent, now), []);
 });
@@ -229,6 +229,18 @@ test("what's settled stays as it is when it's drawn again, so nothing redraws fo
   }
 });
 
+test("with no record to read, a message is told once niwa has it, and not while it's on its way", () => {
+  const sent = new SentMessages();
+  const id = sent.press("a", "fix it", PRESSED, undefined);
+  const now: Shown = { ...shown([]), unrecorded: true };
+  assert.equal(settle(sent.of("a"), now), sent.of("a"), "nothing redraws for ever");
+  assert.deepEqual(texts(sent, now), ["fix it"]);
+  sent.answered("a", id, "taken");
+  sent.take("a", now);
+  assert.deepEqual(toldOf(sent), ["fix it"]);
+  assert.equal(settle(sent.of("a"), now), sent.of("a"));
+});
+
 test("one read drawn again and again is one read", () => {
   const sent = sentTo(["fix it"]);
   const now = shown(REWORDED);
@@ -292,7 +304,7 @@ test("a held message changes to the strip in one draw, before niwa's answer or a
   sent.answered("a", id, "held");
   assert.deepEqual(texts(sent, shown([])), ["then deploy"], "it stands until the strip is there");
   sent.take("a", shown([], { held: strip("then deploy") }));
-  assert.deepEqual(texts(sent, shown([])), [], "nor when bunki has sent it and the strip is gone");
+  assert.deepEqual(texts(sent, shown([])), [], "nor when the strip is gone and nothing says where to");
 });
 
 test("a second held message with the same words waits for the strip to hold both", () => {
@@ -313,7 +325,7 @@ test("a held message withdrawn before niwa's answer is in the box only", () => {
   const id = sent.press("a", "then deploy", PRESSED, undefined);
   sent.take("a", shown([], { held: strip("then deploy") }));
   assert.deepEqual(texts(sent, shown([])), []);
-  sent.back("a", "then deploy");
+  sent.back("a", "m1", "then deploy");
   assert.deepEqual(sent.of("a").messages, []);
   sent.answered("a", id, "held");
   assert.deepEqual(sent.of("a").messages, [], "its answer comes too late to bring it back");
@@ -328,7 +340,7 @@ test("of two sent with the same words, the first taken and the second held, the 
   const now = shown([], { working: true, held: strip("go on") });
   assert.deepEqual(ids(sent, now), [first]);
   sent.take("a", now);
-  sent.back("a", "go on");
+  sent.back("a", "m1", "go on");
   assert.deepEqual(sent.of("a").messages.map((m) => m.id), [first], "withdrawn, it's in the box only");
 });
 
@@ -367,7 +379,7 @@ test("the item of a message the strip showed is its own, and not a later message
   const sent = new SentMessages();
   const first = sent.press("a", "go on", PRESSED, undefined);
   sent.answered("a", first, "held");
-  sent.take("a", shown([], { working: true, held: strip("go on") }));
+  sent.take("a", shown([], { working: true, held: strip("go on", "m1", "sending") }));
   const second = sent.press("a", "go on", PRESSED + 10, undefined);
   sent.answered("a", second, "taken");
   assert.deepEqual(ids(sent, shown([item("i1", "go on", 20)], { working: true })), [second]);
@@ -383,6 +395,170 @@ test("a strip that is being sent shows the message too", () => {
   const sent = new SentMessages();
   sent.answered("a", sent.press("a", "go on", PRESSED, undefined), "held");
   assert.deepEqual(texts(sent, shown([], { held: strip("go on", "m1", "sending") })), []);
+});
+
+test("an item is the message that went to the session, not one with the same words that bunki still holds or another window took back", () => {
+  for (const later of [{ held: strip("go on") }, {}]) {
+    const sent = new SentMessages();
+    const first = sent.press("a", "go on", PRESSED, undefined);
+    sent.answered("a", first, "held");
+    sent.take("a", shown([], { working: true, held: strip("go on") }));
+    const second = sent.press("a", "go on", PRESSED + 10, later.held);
+    sent.answered("a", second, "taken");
+    const now = shown([item("i1", "go on", 20)], { working: true, ...later });
+    assert.deepEqual(texts(sent, now), []);
+    sent.take("a", now);
+    assert.deepEqual(sent.of("a").messages.map((m) => m.id), [first], "it still has an item to come");
+  }
+});
+
+test("a message sent to interrupt is never in the strip, whatever that shows", () => {
+  const sent = new SentMessages();
+  sent.answered("a", sent.press("a", "go on", PRESSED, undefined), "held");
+  const old = shown([], { working: true, held: strip("go on") });
+  sent.take("a", old);
+  const second = sent.press("a", "go on", PRESSED + 10, strip("go on"), false);
+  sent.back("a", "m1", "go on");
+  assert.deepEqual(ids(sent, old), [second], "the first one was withdrawn, and the list is from before");
+  assert.deepEqual(ids(sent, shown([], { working: true, held: strip("go on", "m2") })), [second], "another strip has another's words");
+});
+
+test("a list from before a withdrawal doesn't have the text that is held again", () => {
+  const sent = new SentMessages();
+  sent.answered("a", sent.press("a", "go on", PRESSED, undefined), "held");
+  const old = shown([], { working: true, held: strip("go on") });
+  sent.take("a", old);
+  const second = sent.press("a", "go on", PRESSED + 10, strip("go on"));
+  sent.back("a", "m1", "go on");
+  assert.deepEqual(ids(sent, old), [second]);
+  sent.take("a", old);
+  const third = sent.press("a", "go on", PRESSED + 20, strip("go on"));
+  assert.deepEqual(ids(sent, old), [second, third]);
+  assert.deepEqual(texts(sent, shown([], { working: true, held: strip("go on\n\ngo on", "m2") })), []);
+});
+
+test("a withdrawal that answers before the hold takes that message out too, but not for words it didn't put there", () => {
+  const sent = new SentMessages();
+  sent.answered("a", sent.press("a", "heron", PRESSED, undefined), "held");
+  sent.take("a", shown([], { working: true, held: strip("heron") }));
+  const late = sent.press("a", "kestrel", PRESSED + 10, strip("heron"));
+  sent.back("a", "m1", "heron\n\nkestrel");
+  assert.deepEqual(sent.of("a").messages, []);
+  sent.answered("a", late, "held");
+  assert.deepEqual(sent.of("a").messages, []);
+  const other = new SentMessages();
+  const mine = other.press("a", "go on", PRESSED, strip("go on"));
+  other.back("a", "m1", "go on");
+  assert.deepEqual(ids(other, shown([], { working: true })), [mine], "the words were there before the press");
+  const now = new SentMessages();
+  const direct = now.press("a", "go on", PRESSED, undefined, false);
+  now.back("a", "m1", "go on");
+  assert.deepEqual(ids(now, shown([])), [direct]);
+});
+
+// heldThen holds text, shows the strip as it's sent, and takes in now.
+function heldThen(text: string, now: Shown): SentMessages {
+  const sent = new SentMessages();
+  sent.answered("a", sent.press("a", text, PRESSED, undefined), "held");
+  sent.take("a", shown([], { held: strip(text) }));
+  sent.take("a", shown([], { held: strip(text, "m1", "sending") }));
+  assert.deepEqual(texts(sent, shown([], { held: strip(text, "m1", "sending") })), []);
+  sent.take("a", now);
+  return sent;
+}
+
+test("a held message that reached the session stands from the strip's end to its item", () => {
+  for (const [now, says] of [
+    [{ held: strip("heron", "m1", "delivered") }, []],
+    [{ held: strip("wren", "m2") }, ["heron"]],
+  ] as const) {
+    const sent = heldThen("heron", shown([], now));
+    assert.deepEqual(texts(sent, shown([], now)), ["heron"]);
+    assert.deepEqual(texts(sent, shown([])), ["heron"], "also once the strip is gone");
+    assert.deepEqual(texts(sent, shown([item("i1", "heron", 100)], now)), []);
+    reads(sent, 3, REWORDED);
+    assert.deepEqual(texts(sent, shown(REWORDED)), []);
+    assert.deepEqual(toldOf(sent), says, "of a delivered one the box tells itself");
+    const unread = heldThen("heron", { ...shown([], now), unrecorded: true });
+    assert.deepEqual(texts(unread, shown([], now)), []);
+    assert.deepEqual(toldOf(unread), says);
+  }
+});
+
+test("a held message that bunki couldn't send yet, or gives back, doesn't stand", () => {
+  for (const now of [{ held: strip("heron") }, { held: strip("heron", "m1", "returned") }, {}]) {
+    assert.deepEqual(texts(heldThen("heron", shown([], now)), shown([], now)), []);
+  }
+  const again = heldThen("heron", shown([], { held: strip("heron") }));
+  assert.deepEqual(texts(again, shown([], { held: strip("wren", "m2") })), [], "it was taken back, and another one held");
+});
+
+test("an item isn't a held message's while the strip shows it on its way, but is once the strip is gone", () => {
+  for (const [state, left] of [["sending", 0], ["", 1]] as const) {
+    const sent = heldThen("go on", shown([], { held: strip("go on", "m1", "sending") }));
+    const second = sent.press("a", "go on", PRESSED + 10, undefined, false);
+    sent.answered("a", second, "taken");
+    const now = shown([item("i1", "go on", 20)], state === "" ? {} : { held: strip("go on", "m1", state) });
+    assert.equal(texts(sent, now).length, left);
+  }
+});
+
+test("a message on its way is not in a strip whose text is an older one's", () => {
+  const sent = heldThen("heron", shown([], { held: strip("heron", "m1", "sending") }));
+  sent.answered("a", sent.press("a", "go on", PRESSED + 1, strip("heron", "m1", "sending")), "held");
+  sent.take("a", shown([], { held: strip("heron\n\ngo on", "m1", "sending") }));
+  const direct = sent.press("a", "go on", PRESSED + 10, strip("heron\n\ngo on", "m1", "sending"));
+  const now = shown([item("i1", "heron", 20)], { held: strip("go on", "m2") });
+  assert.deepEqual(ids(sent, now), [direct]);
+  assert.deepEqual(texts(sent, shown([], { held: strip("heron\n\ngo on\n\ngo on", "m1", "sending") })), [], "bunki can hold it, before niwa's answer");
+});
+
+test("a held message keeps what the strip said of it when niwa answers after", () => {
+  for (const [last, stand] of [[{ held: strip("wren", "m2") }, ["heron"]], [{ held: strip("heron", "m1", "sending") }, []]] as const) {
+    const sent = new SentMessages();
+    const id = sent.press("a", "heron", PRESSED, undefined);
+    sent.take("a", shown([], { held: strip("heron", "m1", "sending") }));
+    sent.take("a", shown([], last));
+    sent.answered("a", id, "held");
+    assert.deepEqual(texts(sent, shown([])), stand);
+    assert.deepEqual(texts(sent, shown([], { held: strip("wren", "m2") })), ["heron"]);
+  }
+});
+
+test("a withdrawal takes out no message that has gone to the session", () => {
+  const sent = heldThen("go on", shown([], { held: strip("wren", "m2") }));
+  sent.back("a", "m2", "wren\n\ngo on");
+  assert.deepEqual(texts(sent, shown([])), ["go on"], "another window added those words");
+});
+
+test("a message sent to interrupt that is held after all goes to the strip", () => {
+  const sent = new SentMessages();
+  const id = sent.press("a", "go on", PRESSED, undefined, false);
+  const now = shown([], { held: strip("go on") });
+  assert.deepEqual(ids(sent, now), [id]);
+  sent.holding("a", id);
+  assert.deepEqual(ids(sent, now), []);
+});
+
+test("what was added while bunki sent a held message is in the strip that follows", () => {
+  const sent = new SentMessages();
+  const hold = (text: string, now: Shown) => {
+    const id = sent.press("a", text, PRESSED + id0++, undefined);
+    sent.answered("a", id, "held");
+    sent.take("a", now);
+    return id;
+  };
+  let id0 = 0;
+  const first = hold("go on", shown([], { held: strip("go on", "m1", "sending") }));
+  hold("go on", shown([], { held: strip("go on\n\ngo on", "m1", "sending") }));
+  const next = shown([], { held: strip("go on", "m2") });
+  assert.deepEqual(ids(sent, next), [first], "the strip has the second one");
+  sent.take("a", next);
+  assert.deepEqual(ids(sent, next), [first]);
+  sent.take("a", shown([item("i1", "go on", 100)], { held: strip("go on", "m2") }));
+  assert.deepEqual(texts(sent, next), []);
+  sent.take("a", shown([], { held: strip("go on", "m2", "sending") }));
+  assert.deepEqual(texts(sent, shown([], { held: strip("go on", "m2", "delivered") })), ["go on"]);
 });
 
 test("what a message on its way looked like doesn't outlast an answer that says otherwise", () => {
@@ -411,6 +587,11 @@ test("a message in the strip isn't settled, and one that was there isn't told", 
   sent.answered("a", sent.press("a", "fix it", PRESSED, undefined), "held");
   reads(sent, 5, REWORDED, { held: strip("fix it") });
   assert.equal(sent.of("a").messages.length, 1, "the prompt there is another's");
+  const again = new SentMessages();
+  again.answered("a", again.press("a", "fix it", PRESSED, undefined), "held");
+  reads(again, 5, REWORDED, { held: strip("fix it", "m1", "sending") });
+  again.answered("a", again.press("a", "fix it", PRESSED + 5000, undefined), "taken");
+  assert.deepEqual(texts(again, shown([...REWORDED, item("p2", "fix it", 6000)])), ["fix it"], "the first item is the held one's");
   reads(sent, 5, [item("p0", "one more", 50), ...REWORDED]);
   assert.deepEqual(toldOf(sent), []);
   assert.deepEqual(texts(sent, shown([])), []);
@@ -425,7 +606,7 @@ test("back takes the newest of two with the same words, since the older one has 
     return id;
   });
   sent.press("a", "go on", PRESSED + 2, undefined);
-  sent.back("a", "something\n\ngo on");
+  sent.back("a", "m1", "something\n\ngo on");
   assert.ok(!sent.of("a").messages.some((m) => m.id === second));
   assert.deepEqual(sent.of("a").messages.map((m) => m.id), [first, (second ?? 0) + 1], "one on its way stays");
 });

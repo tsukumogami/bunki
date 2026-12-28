@@ -206,7 +206,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
         setNotice({ kind: "sent", text: held.text, declined: held.declined });
       } else if (r.ok) {
         const why = refused(held.sentence ?? "", held.detail ?? "", held.may_have_arrived);
-        messages.back(taskId, r.text);
+        messages.back(taskId, held.id, r.text);
         drafts.change(taskId, (d) => {
           const { its, rest } = warningsWith(d.heldWarnings, r.text);
           return {
@@ -238,7 +238,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     // it stays with the text, on its way, held or back in the box, until
     // that's delivered.
     const stay = its.filter(mayHaveArrived);
-    const message = messages.press(taskId, sent, Date.now(), held);
+    const message = messages.press(taskId, sent, Date.now(), held, mode !== "interrupt");
     drafts.change(taskId, () => ({ text: "", back: "", warnings: [] }));
     setNotice(null);
     // Interrupting is the exception, so the next message is held again.
@@ -254,18 +254,19 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     const r = await messages.inTurn(taskId, () => {
       if (now.current === null || (now.current !== pressed && now.current.mark === "waiting")) {
         went = "hold";
+        messages.holding(taskId, message);
       }
       return sendMessage(fetchFn, taskId, sent, went);
     });
     const next = noticeOf(sent, r, went);
     if (r.result === "delivered" || r.result === "held") {
-      messages.answered(taskId, message, r.result === "held" ? "held" : "taken");
+      const there = messages.answered(taskId, message, r.result === "held" ? "held" : "taken");
       if (r.result === "held") {
         drafts.change(taskId, (d) => ({ heldWarnings: [...d.heldWarnings, ...stay.map((warning) => ({ text: sent, warning }))] }));
       }
       // The conversation shows a delivered message, so the box speaks of one
       // only when it declined something.
-      if (next !== null && (r.result === "held" || r.declined.length > 0 || r.requestDeclined === true)) {
+      if (next !== null && (r.result === "held" ? there : r.declined.length > 0 || r.requestDeclined === true)) {
         setNotice(next);
       }
       onChanged?.();
@@ -292,7 +293,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     const r = await withdrawHeld(fetchFn, taskId, message);
     setWithdrawing(false);
     if (r.ok) {
-      messages.back(taskId, r.text);
+      messages.back(taskId, message, r.text);
       drafts.change(taskId, (d) => {
         const { its, rest } = warningsWith(d.heldWarnings, r.text);
         return { text: withText(d.text, r.text), warnings: [...d.warnings, ...its], heldWarnings: rest };

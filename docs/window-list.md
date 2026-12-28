@@ -669,7 +669,7 @@ Leave a message for a session that's working, or waiting on a person, to get whe
 take it back before then; when bunki fails to take back a message it still holds, the window says
 so. A second message left while the first still waits is added to it, and one sent at once to a
 session that turns out to be busy is held too. The message stands in the conversation from the press
-until the window shows it as held. One still waiting for an earlier message is held too when the
+until the window shows it as held, and again once it was delivered, until the session's record shows it. One still waiting for an earlier message is held too when the
 session comes to wait on a person, or another session is opened, before its turn. An earlier message bunki handed back is kept as well,
 also across a restart, and shows first. A message held for a session no longer listed shows under
 the session list, where it can be cleared once it was sent.
@@ -692,6 +692,9 @@ the session list, where it can be cleared once it was sent.
 - test: `ui/test/handedon.test.tsx` "${label} on the ${message.state} message of a session no longer listed reaches bunki-core, and the list is read again without it" 197dedfdbadc
 - test: `ui/test/held.test.tsx` "a message sent at once to a session that turns out to be busy leaves the box, and the window says it's held" 8954acac0ce6
 - test: `ui/test/sending.test.tsx` "a held message changes to the strip with no draw that shows both or neither" 539578be2678
+- test: `ui/test/sending.test.tsx` "a held message stands in the conversation from the strip's end until its item" 089edce64371
+- test: `ui/test/sending.test.tsx` "a message withdrawn before niwa's answer that it's held is in the box only, and the box doesn't say it's held" 46b12e77aa63
+- test: `ui/test/sending.test.tsx` "the same text sent beside a held one takes its own item, and the held one stays in the strip" 0f6bb761413e
 - test: `ui/test/sending.test.tsx` "a message still waiting for an earlier one is held, and declines nothing, once the session waits on the person or another is open" ed9208247c1a
 - test: `ui/test/held.test.tsx` "a withdrawal that fails says so and leaves the held message where it is" f5925ad58c7d
 - hand: Hold a message while the session works, restart bunki-core, let the turn end. Passes
@@ -759,8 +762,9 @@ time.
 - test: `ui/test/drafts.test.tsx` "handed-back text comes back with its warning, also once another message was delivered" 66423fd83384
 - test: `ui/test/drafts.test.tsx` "two texts in one box each keep their warning, whichever came first" 16a9ccab7ae6
 - test: `ui/test/drafts.test.tsx` "a session opened again while its send is on its way doesn't offer the text to be sent again" 4c11f3cd63aa
-- test: `ui/test/sending.test.tsx` "a refused message leaves the conversation, and its text is over what was typed since, with why" ff3023535d70
+- test: `ui/test/sending.test.tsx` "a refused message leaves the conversation, and its text is over what was typed since, with why" 7ea86a68fc36
 - test: `ui/test/sending.test.tsx` "one that may have arrived is back in the box with the warning, and not in the conversation until the record has it" f7a22c3faf4e
+- test: `ui/test/sending.test.tsx` "the item of one that may have arrived isn't taken for the same text sent after it" 806e6d79b9c6
 - test: `ui/test/sending.test.tsx` "a failed send takes its message out and leaves a card in view where it is over the box, or the line being read where it is" fabf0b679cad
 - test: `ui/test/sending.test.tsx` "a card that a failed send moves up with the box's edge takes no press meant for what was there before" b2b4d2b8ed4b
 - test: `ui/test/sending.test.tsx` "a message whose credential is refused is back in its session's box, and out of the conversation" 3541d7b62ded
