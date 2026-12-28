@@ -44,7 +44,9 @@ type Settled struct {
 // Settler settles spellings, and remembers where each path it was given last
 // led. A nil Settler remembers nothing.
 type Settler struct {
-	resolve func(path string) (string, error)
+	// Resolve looks at the disk; fsread.Resolve unless a test sets it, before the
+	// first look.
+	Resolve func(path string) (string, error)
 	wait    time.Duration
 
 	mu     sync.Mutex
@@ -76,7 +78,7 @@ type look struct {
 
 // New returns a Settler that remembers nothing yet.
 func New() *Settler {
-	return &Settler{resolve: fsread.Resolve, wait: Wait, places: map[string]*place{}, ended: make(chan struct{})}
+	return &Settler{Resolve: fsread.Resolve, wait: Wait, places: map[string]*place{}, ended: make(chan struct{})}
 }
 
 // All settles each of paths, which are absolute, waiting Wait at most for the
@@ -126,7 +128,7 @@ func (s *Settler) send(path string) *look {
 		l := &look{began: time.Now(), done: make(chan struct{})}
 		p.look = l
 		go func() {
-			folder, err := s.resolve(path)
+			folder, err := s.Resolve(path)
 			known := err == nil
 			if err != nil {
 				folder, known = s.unresolved(path)
@@ -183,7 +185,7 @@ func (s *Settler) unresolved(path string) (string, bool) {
 // rest as given.
 func (s *Settler) partly(path string) string {
 	for at, rest := path, ""; ; {
-		if folder, err := s.resolve(at); err == nil {
+		if folder, err := s.Resolve(at); err == nil {
 			return filepath.Join(folder, rest)
 		}
 		above := filepath.Dir(at)

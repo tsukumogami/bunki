@@ -95,7 +95,7 @@ func TestADiskThatHangs(t *testing.T) {
 	s := New()
 	s.wait = time.Minute
 	sent := make(chan chan string, 10)
-	s.resolve = func(string) (string, error) {
+	s.Resolve = func(string) (string, error) {
 		answer := make(chan string)
 		sent <- answer
 		return <-answer, nil
@@ -139,7 +139,7 @@ func TestOnePathHangs(t *testing.T) {
 	s.wait = 50 * time.Millisecond
 	hang := make(chan struct{})
 	defer close(hang)
-	s.resolve = func(path string) (string, error) {
+	s.Resolve = func(path string) (string, error) {
 		if path == "/hung" {
 			<-hang
 		}
@@ -236,7 +236,7 @@ func TestWorkspace(t *testing.T) {
 	}
 
 	var looked []string
-	s.resolve = func(path string) (string, error) {
+	s.Resolve = func(path string) (string, error) {
 		looked = append(looked, path)
 		return path, nil
 	}
