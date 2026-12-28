@@ -811,18 +811,18 @@ func TestStepsRouteQuitEndsTheRead(t *testing.T) {
 }
 
 // TestStepsRouteUnderLoad lists 20 tasks, each in its own folder, selects
-// one and has two pages poll it for a minute as the page does: a read on
+// one and has two pages poll it four times as the page does: a read on
 // selection, then the task list and the step every 5 seconds, never a
 // second step read while one is in flight. The fake koto takes a second
 // per listing. Its log then holds calls only for the selected task's
-// folder, never two at once, and at most one per poll per page plus one per
-// selection.
+// folder, never two at once, and fewer than one per poll per page plus one per
+// selection: that many would mean the pages never shared a koto run.
 func TestStepsRouteUnderLoad(t *testing.T) {
 	const (
 		tasks    = 20
 		pages    = 2
 		poll     = 5 * time.Second
-		duration = time.Minute
+		duration = 22 * time.Second // four polls, and the last one's reads
 	)
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
@@ -899,8 +899,8 @@ func TestStepsRouteUnderLoad(t *testing.T) {
 		}
 	}
 	noOverlap(t, calls, time.Second)
-	if most := pages * (int(duration/poll) + 1); len(calls) == 0 || len(calls) > most {
-		t.Fatalf("koto ran %d times in %s, want at least once and at most %d", len(calls), duration, most)
+	if asked := pages * (int(duration/poll) + 1); len(calls) == 0 || len(calls) >= asked {
+		t.Fatalf("koto ran %d times in %s, want at least once and fewer than the %d times the two pages asked", len(calls), duration, asked)
 	}
 	t.Logf("koto ran %d times for two pages polling every %s for %s", len(calls), poll, duration)
 }

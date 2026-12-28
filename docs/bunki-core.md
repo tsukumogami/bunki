@@ -135,6 +135,13 @@ reads the last message of each session that's done. No window asks for that yet:
 the page still asks for a conversation itself, and with no window asking, none
 of those records is looked at or read for it.
 
+It can follow what the sessions of a workspace need from you in the same way, and
+the workflow step of each session a window has open, by asking koto every 5 to 7
+seconds. What a session wrote beside its question is asked for once, whether for
+that or for the page: once more after a minute when there was nothing, and 5
+minutes or more after koto couldn't say. The page still asks for all of this
+itself, and no window has bunki-core follow it yet.
+
 It writes files only under its data directory, with one exception. When you
 make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
 to that new workspace's `.niwa/workspace.toml`, so sessions can start there
