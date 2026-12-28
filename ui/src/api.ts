@@ -372,8 +372,10 @@ export type StartResult =
 // code brings none, the stored credential is used if the core accepts it. It's
 // read after the exchange, since another window may store this start's while
 // the exchange runs. Without a code, a stored credential is used as it is; the
-// first read finds out whether the core still takes it. Start then waits for
-// one, and takes a stored one the core couldn't be asked about the same way.
+// first read finds out whether the core still takes it.
+//
+// When this returns no credential, Start waits for a stored one that the page
+// wasn't refused with. That includes one the core couldn't be asked about here.
 export async function startSession(fetchFn: Fetch, store: CredentialStore, code: string | null): Promise<StartResult> {
   if (code === null) {
     const stored = store.get();
