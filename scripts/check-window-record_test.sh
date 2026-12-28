@@ -654,13 +654,13 @@ expect "a folder that's no clone" 1 "git can't tell which commit this is" "$d" 0
 unset GIT_DIR
 
 # This repository's own record, whichever run wrote it, is in the form the check
-# reads. Its age and versions aren't looked at here.
+# reads. Read long after it was written, it's refused for its age, which shows
+# that the check got through its lines.
 d=$(fresh)
 cp "$here/../docs/window-list.md" "$here/../docs/window-hand-run.md" "$d/docs/"
-(cd "$d" && PATH="$path" GH_DATA="$work/data" "$bash" "$check" 0.12.0) >"$work/own" 2>&1
-out=$(<"$work/own")
-if grep -q '^check-window-record: ' <<<"$out"; then pass "this repository's record is read"
-else fail "this repository's record isn't read: $out"; fi
+now 2999-01-01T00:00:00Z
+expect "this repository's record is read" 1 "more than 7 days ago" "$d" 0.12.0
+now 2026-12-22T09:30:00Z
 lacks "this repository's record is in its form" "isn't in its form"
 
 # This repository's own list: with a record that has no results, every hand
