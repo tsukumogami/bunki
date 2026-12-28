@@ -1003,7 +1003,7 @@ sessions can start, and, with shirabe installed, whether it turns on shirabe's s
 - test: `ui/test/makeskills.test.tsx` "startMake sends skills only when asked" be93c94f681e
 - test: `core/internal/api/runas_test.go` "TestAMakeAsksForTheInstalledPlugin" 920032e2a63d
 - test: `core/internal/makes/plugin_test.go` "TestThePluginIsAddedWhenAskedBesideTrust" 8f5bccba3807
-- test: `core/cmd/bunki-core/make_test.go` "TestMakeWorkspace" 9482be1bbf5a
+- test: `core/cmd/bunki-core/make_test.go` "TestMakeWorkspace" 878daa01c22b
 - test: `ui/test/readmesteps.test.ts` "the README's steps, followed in order, make the workspace and start the request" 859e13f53b48
 - test: `ui/test/make.test.tsx` "page: opened mid-make, the box follows it every second and comes back with the new workspace chosen" f094f7b93b4b
 - test: `core/cmd/bunki-core/make_test.go` "TestMakeRefusals" 3a306f6e711e

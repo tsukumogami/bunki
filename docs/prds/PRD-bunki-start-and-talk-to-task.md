@@ -316,7 +316,13 @@ throughout:
   can't tell whether the message arrived and to look at the conversation
   before sending it again, and niwa's explanation isn't shown: it tells a
   person to remove, stop or wake a session, which can be the very session the
-  message went to.
+  message went to. For `wake-unconfirmed` and `woke-with-drift` the sentence
+  says the message may have arrived and to look at the conversation before
+  sending it again. For `stop-failed` and `settle-timeout` it says the message
+  wasn't sent and the session may be stopped, and for `stray-session` that the
+  message wasn't sent. niwa's explanation is shown for these five. When a text
+  that may have arrived is sent again and refused, the page keeps saying so
+  above the new refusal.
 - **R26.** When niwa isn't found, or the installed niwa is older than
   v0.49.0, the task list and conversations work as the read-only page's do,
   starting and sending are disabled, and the page says which: "bunki can't

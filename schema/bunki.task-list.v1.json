@@ -43,6 +43,9 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "may_have_arrived": {
+                "type": "boolean"
+              },
               "reason": {
                 "type": "string"
               },
@@ -126,6 +129,9 @@
               "last_attempt": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "may_have_arrived": {
+                "type": "boolean"
               },
               "reason": {
                 "type": "string"
@@ -281,6 +287,9 @@
               "last_attempt": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "may_have_arrived": {
+                "type": "boolean"
               },
               "reason": {
                 "type": "string"

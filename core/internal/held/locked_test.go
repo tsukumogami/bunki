@@ -137,7 +137,7 @@ func TestNeitherClockRunsOnFromTheOther(t *testing.T) {
 		r.answer = lockedAnswer
 		run(dl, c, LockedLimit-10*time.Second)
 		r.answer, *mark = busyAnswer, pagedata.MarkWorking
-		// Long enough for one busy attempt, and too short for LockedGap to
+		// Long enough for one busy attempt, and too short for RefusalGap to
 		// start the time again by itself.
 		n := r.count()
 		run(dl, c, Retry+time.Second)
@@ -182,7 +182,7 @@ func TestASpellWithoutAttemptsStartsTheConcurrencyTimeAgain(t *testing.T) {
 		r.answer = lockedAnswer
 		run(dl, c, LockedLimit-30*time.Second)
 		*mark = pagedata.MarkWaiting
-		run(dl, c, LockedGap/2)
+		run(dl, c, RefusalGap/2)
 		*mark = pagedata.MarkYourTurn
 		run(dl, c, 30*time.Second)
 		returned(t, s, "past the limit with a short wait in it", "concurrency", lockedDetail)
@@ -202,11 +202,11 @@ func (r slowRetasker) Retask(ctx context.Context, dir string, target niwarun.Tar
 }
 
 // The time niwa takes to refuse is no spell without attempts: refusals that each
-// take longer than LockedGap still hand the message back at the limit.
+// take longer than RefusalGap still hand the message back at the limit.
 func TestSlowConcurrencyRefusalsStillReachTheLimit(t *testing.T) {
 	dl, s, c, r, _ := busyLoop(t)
 	r.answer = lockedAnswer
-	dl.Niwa = slowRetasker{r, c, LockedGap + 5*time.Second}
+	dl.Niwa = slowRetasker{r, c, RefusalGap + 5*time.Second}
 	run(dl, c, LockedLimit-10*time.Second)
 	waits(t, s, "before the limit")
 	run(dl, c, time.Minute)
@@ -240,7 +240,7 @@ func TestTheConcurrencyLimitSurvivesARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(loop(s), c, LockedLimit-20*time.Second)
-	c.add(LockedGap + time.Second)
+	c.add(RefusalGap + time.Second)
 	s = newStore(t, d, c)
 	run(loop(s), c, 40*time.Second)
 	waits(t, s, "40 seconds after a long stop")

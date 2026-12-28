@@ -85,17 +85,19 @@ type HeldTask struct {
 // handed back. Text is everything held, the text added during an attempt
 // included. A delivered message carries the calls niwa declined; a returned
 // one its reason word, bunki's sentence for it and niwa's detail, which
-// is left out for the words refusal.Unsure names.
+// is left out where refusal.Detail does. MayHaveArrived is set on a returned
+// one when the message may have arrived all the same.
 type Held struct {
-	ID          string     `json:"id"`
-	State       string     `json:"state"`
-	Text        string     `json:"text"`
-	Reason      string     `json:"reason,omitempty"`
-	Sentence    string     `json:"sentence,omitempty"`
-	Detail      string     `json:"detail,omitempty"`
-	Declined    []Declined `json:"declined"`
-	Created     string     `json:"created"`
-	LastAttempt string     `json:"last_attempt,omitempty"`
+	ID             string     `json:"id"`
+	State          string     `json:"state"`
+	Text           string     `json:"text"`
+	Reason         string     `json:"reason,omitempty"`
+	Sentence       string     `json:"sentence,omitempty"`
+	Detail         string     `json:"detail,omitempty"`
+	MayHaveArrived bool       `json:"may_have_arrived,omitempty"`
+	Declined       []Declined `json:"declined"`
+	Created        string     `json:"created"`
+	LastAttempt    string     `json:"last_attempt,omitempty"`
 }
 
 // Declined is one call niwa declined while delivering a message.

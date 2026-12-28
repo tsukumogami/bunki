@@ -373,7 +373,7 @@ The program itself runs:
 - `niwa --version`
 - `niwa authority check --json --session <the calling session's id> -C <folder>`
 - `niwa workspace list --json`
-- `niwa dispatch --detach --json --interactive --keep-alive=false --permission-mode default --environment - --model opus --name bunki-release-check-<8 hex digits> -- <the first prompt>`,
+- `niwa dispatch --detach --json --interactive --keep-alive=false --permission-mode default --environment - --model opus --name throwaway_dont_approve_handrun_<8 hex digits> -- <the first prompt>`,
   once
 - `niwa sessions --json`, before the stop, before each cleanup and after the one
   niwa carried out, and again for up to ten seconds each time while its answer
@@ -511,9 +511,17 @@ go through bunki. What came of it is the record's `removal` line, which
 - `removed`
 - `removed (<sentence>)`: bunki's list still held the session, or couldn't be
   looked at.
-- `not removed, session bunki-release-check-<8 hex digits> (<why>)`: niwa's reason
-  words with commas between them or, when it gave none, a sentence of the
-  program's own.
+- `not removed, session throwaway_dont_approve_handrun_<8 hex digits> (<why>)`:
+  niwa's reason words with commas between them or, when it gave none, a sentence
+  of the program's own.
+
+The session's name says that its prompts aren't for a person to answer: until the
+run answers them they stand in the machine's lists beside real ones. niwa cuts a
+name at 40 characters and this one has 39, so a purpose can be one character
+longer than `handrun` and no more. `TestSessionName` holds that. A record from
+before the change names the session `bunki-release-check-<8 hex digits>`, and the
+check takes that name too. It takes each name with hyphens or with underscores
+between its words, and no mixture. `namePrefix` and `removal_form` change together.
 
 Once niwa answers that it removed the session, `gone` looks: niwa's list may not
 hold the id under any name, and the folder niwa named at the start has to be

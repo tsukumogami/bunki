@@ -35,7 +35,8 @@ export interface HandOff {
 export type HeldState = "waiting" | "sending" | "delivered" | "returned";
 
 // Held is a task's held message. A delivered one carries the calls niwa
-// declined; a returned one niwa's reason, bunki's sentence and niwa's detail.
+// declined; a returned one niwa's reason, bunki's sentence and niwa's detail,
+// and may_have_arrived when the message may have arrived all the same.
 // id names it to the request that takes it out, and is a new one once other
 // text joins a returned message.
 export interface Held {
@@ -45,6 +46,7 @@ export interface Held {
   reason?: string;
   sentence?: string;
   detail?: string;
+  may_have_arrived?: boolean;
   declined: { tool: string; label: string }[];
   created: string;
   last_attempt?: string;

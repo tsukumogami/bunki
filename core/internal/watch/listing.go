@@ -258,6 +258,8 @@ func (l *Loop) tookList(cur *run[Listing]) {
 	}
 	l.checkRecords()
 	l.publish()
+	close(l.stood)
+	l.stood = make(chan struct{})
 }
 
 // withUnread is a listing with the sessions of the workspaces niwa couldn't
@@ -394,25 +396,113 @@ func (l *Loop) ForAct(ctx context.Context, id string) (tasks.Task, Found) {
 
 // BySession is ForAct by the harness's id for the session.
 func (l *Loop) BySession(ctx context.Context, session string) (tasks.Task, Found) {
-	return l.find(ctx, func(k *known) (tasks.Task, bool, string) {
+	return l.find(ctx, bySession(session))
+}
+
+// bySession gives find the session the harness knows as session.
+func bySession(session string) func(*known) (tasks.Task, bool, string) {
+	return func(k *known) (tasks.Task, bool, string) {
 		t, ok := k.bySession[session]
 		return t, ok, k.homeBySession[session]
-	})
+	}
+}
+
+// When the lookups of AwaitSession ask for a listing of their own.
+const (
+	// waiterAsks is how long the oldest has waited by then. A listing begun
+	// signGap later that takes all of limit still ends within the 30 seconds a
+	// permission request waits (permreq.LookupLimit). One that has to wait for a
+	// slow listing under way, or for retryGap after a failed one, may not.
+	waiterAsks = 15 * time.Second
+	// waiterShares is how long another has to have waited for that listing to
+	// be its own too. One that came later asks again, so lookups that keep
+	// coming run niwa for it once in 5 seconds at most.
+	waiterShares = 10 * time.Second
+)
+
+// waiter is one lookup of AwaitSession.
+type waiter struct {
+	since time.Time
+	// asked is set once a listing was asked for that's this lookup's too.
+	asked bool
+}
+
+// AwaitSession is BySession for a session that niwa may be starting just now: it
+// runs before niwa has written the record its listing goes by. When the session
+// isn't there it's looked for again in each listing that stands, until ctx ends.
+//
+// Those are the listings the Loop runs anyway, on a start's end or a change in
+// the sessions folder, however many lookups wait. Only once, late, does a group
+// of them ask for one of their own (askForWaiters), so a session is found too
+// when no change was noticed.
+//
+// When ctx ends first, Found is what the first look came to, not how things
+// stand by then.
+func (l *Loop) AwaitSession(ctx context.Context, session string) (tasks.Task, Found) {
+	w := &waiter{since: l.now()}
+	l.mu.Lock()
+	l.waiters[w] = struct{}{}
+	l.mu.Unlock()
+	defer func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		delete(l.waiters, w)
+	}()
+	t, found := l.BySession(ctx, session)
+	for found != Listed {
+		// This look and the read of stood share one hold of the lock. Else a
+		// listing that stood since the last look would go unseen, with the
+		// wait below for the one after it.
+		l.mu.Lock()
+		again, ok, _ := l.seek(bySession(session))
+		stood := l.stood
+		l.mu.Unlock()
+		if ok {
+			return again, Listed
+		}
+		select {
+		case <-stood:
+		case <-ctx.Done():
+			return tasks.Task{}, found
+		}
+	}
+	return t, Listed
+}
+
+// askForWaiters asks for one listing for the lookups of AwaitSession that have
+// waited long and had none asked for them. The Loop's lock is held.
+func (l *Loop) askForWaiters(now time.Time) {
+	ask := false
+	for w := range l.waiters {
+		ask = ask || !w.asked && now.Sub(w.since) >= waiterAsks
+	}
+	if !ask {
+		return
+	}
+	for w := range l.waiters {
+		w.asked = w.asked || now.Sub(w.since) >= waiterShares
+	}
+	l.list.signed = true
+}
+
+// seek looks a session up with in, as find does, in what's known. It's false for
+// a session niwa may have removed: only a listing begun since can say. The Loop's
+// lock is held.
+func (l *Loop) seek(in func(*known) (tasks.Task, bool, string)) (t tasks.Task, ok bool, home string) {
+	t, ok, home = in(&l.known)
+	if _, unsure := l.known.unsure[t.Entry.ID]; !ok || unsure {
+		return tasks.Task{}, false, home
+	}
+	return t, true, home
 }
 
 // find looks a session up with in, which gives the session, whether it's known
 // and the workspace it was last listed in, "" when it never was.
 func (l *Loop) find(ctx context.Context, in func(*known) (tasks.Task, bool, string)) (tasks.Task, Found) {
-	// look is false for a session niwa may have removed: only a listing begun
-	// since can say.
-	look := func() (t tasks.Task, ok bool, home string) {
+	look := func() (tasks.Task, bool, string) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		t, ok, home = in(&l.known)
-		if _, unsure := l.known.unsure[t.Entry.ID]; !ok || unsure {
-			return tasks.Task{}, false, home
-		}
-		return t, true, home
+		return l.seek(in)
 	}
 	l.mu.Lock()
 	count := l.list.count
@@ -604,6 +694,12 @@ func (l *Loop) publish() {
 	l.placeHeld(put, &list)
 	l.placeClosings(put)
 	put[store.ListKey] = list
+	l.followNeeds(parents)
+	l.followRaisers()
+	l.followSteps()
+	l.putNeeds(put)
+	l.putRaisers(put)
+	l.putSteps(put)
 
 	var drop []store.Key
 	for key := range l.put {

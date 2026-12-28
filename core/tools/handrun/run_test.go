@@ -556,7 +556,7 @@ func TestRun(t *testing.T) {
 		go func() { code <- b.run(context.Background()) }()
 		waitFor(t, "the session to be listed", func() bool {
 			data, _ := os.ReadFile(filepath.Join(b.l.NiwaDir, "stdout.txt"))
-			return strings.Contains(string(data), "bunki_release_check_")
+			return strings.Contains(string(data), namePrefix)
 		})
 		clock.Advance(10*time.Minute - rollback - time.Second)
 		select {
