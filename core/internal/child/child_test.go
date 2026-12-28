@@ -90,6 +90,14 @@ func begin(t *testing.T, l Launch, answer Answerer) *process {
 	return c.(*process)
 }
 
+// letEnd lets the scripted program of l end on a message it was sent.
+func letEnd(t *testing.T, l Launch) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(l.Folder, "may-end"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // wait returns the next event of a kind, and fails on none in time.
 func wait(t *testing.T, c Child, kind Kind) Event {
 	t.Helper()
@@ -377,8 +385,10 @@ func TestExitByItself(t *testing.T) {
 	} {
 		t.Run(tc.message, func(t *testing.T) {
 			t.Parallel()
-			c := begin(t, testLaunch(t), nil)
+			l := testLaunch(t)
+			c := begin(t, l, nil)
 			send(t, c, tc.message, "never sent")
+			letEnd(t, l)
 			ev := wait(t, c, Exited)
 			if ev.Reason != tc.reason || ev.Status != tc.status || ev.Ended {
 				t.Errorf("exited as %+v", ev)
@@ -429,8 +439,10 @@ func TestGroupLeft(t *testing.T) {
 
 func TestExitReasonForgetsAnOldFailure(t *testing.T) {
 	t.Parallel()
-	c := begin(t, testLaunch(t), nil)
+	l := testLaunch(t)
+	c := begin(t, l, nil)
 	send(t, c, "fail", "fine", "exit")
+	letEnd(t, l)
 	if ev := wait(t, c, TurnEnded); ev.Outcome != Failed || ev.Reason != "the model is overloaded" {
 		t.Errorf("the failed turn ended as %+v", ev)
 	}
@@ -461,12 +473,14 @@ func TestExitReasonAfterAFailedTurn(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			c := begin(t, testLaunch(t), nil)
+			l := testLaunch(t)
+			c := begin(t, l, nil)
 			send(t, c, "fail")
 			if ev := wait(t, c, TurnEnded); ev.Outcome != Failed {
 				t.Fatalf("the turn ended as %+v", ev)
 			}
 			tc.then(t, c)
+			letEnd(t, l)
 			if ev := wait(t, c, Exited); ev.Reason != tc.reason {
 				t.Errorf("exited for %q, want %q", ev.Reason, tc.reason)
 			}
@@ -476,8 +490,10 @@ func TestExitReasonAfterAFailedTurn(t *testing.T) {
 
 func TestExitLeavesNothingBehind(t *testing.T) {
 	t.Parallel()
-	c := begin(t, testLaunch(t), nil)
+	l := testLaunch(t)
+	c := begin(t, l, nil)
 	send(t, c, "leave", "exit")
+	letEnd(t, l)
 	if ev := wait(t, c, Exited); ev.Status != "exit status 3" || ev.Ended {
 		t.Errorf("exited as %+v", ev)
 	}
@@ -744,11 +760,13 @@ func TestUnreadableRequestEndsTheSession(t *testing.T) {
 	for _, message := range []string{"no id", "stray", "joined", "long request"} {
 		t.Run(message, func(t *testing.T) {
 			t.Parallel()
-			c := begin(t, testLaunch(t), func(context.Context, Request) Answer {
+			l := testLaunch(t)
+			c := begin(t, l, func(context.Context, Request) Answer {
 				t.Error("it was asked about")
 				return Answer{}
 			})
 			send(t, c, message)
+			letEnd(t, l)
 			if ev := wait(t, c, Exited); ev.Reason != ReasonUnreadable || ev.Dropped != 1 {
 				t.Errorf("exited as %+v", ev)
 			}

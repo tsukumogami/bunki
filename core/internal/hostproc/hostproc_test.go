@@ -176,8 +176,12 @@ func TestExitReason(t *testing.T) {
 	} {
 		t.Run(message, func(t *testing.T) {
 			t.Parallel()
-			p := begin(t, testLaunch(t))
+			l := testLaunch(t)
+			p := begin(t, l)
 			if err := p.Send(message); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(l.Dir, "may-end"), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			e := next(t, p)

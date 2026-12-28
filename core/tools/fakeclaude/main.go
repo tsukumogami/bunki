@@ -33,6 +33,11 @@
 //
 // A message that comes in the middle of a turn ends the process with status
 // 4, so a test sees one that wasn't held back.
+//
+// Before a message that ends the process, or that is answered with a request
+// nobody can read, takes effect, the program waits for a file named MayEnd in the
+// folder it runs in. The test writes it once its sends have answered: a send whose
+// process ends while its message is being written can't say whether it arrived.
 package main
 
 import (
@@ -51,6 +56,20 @@ import (
 
 // shape is what every command line starts with.
 var shape = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"}
+
+// MayEnd is the file that lets a message end the process.
+const MayEnd = "may-end"
+
+// mayEnd waits for MayEnd.
+func mayEnd() {
+	for range 3000 {
+		if _, err := os.Stat(MayEnd); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	fail(5, "the test never wrote "+MayEnd)
+}
 
 // Start is the first line of the log: how the process was started.
 type Start struct {
@@ -211,6 +230,10 @@ func (s *session) answer(msg string) {
 		return
 	}
 	switch msg {
+	case "fail and exit", "say and exit", "exit", "die", "no id", "stray", "joined", "long request":
+		mayEnd()
+	}
+	switch msg {
 	case "long":
 	case "fail", "fail and exit":
 		s.end(map[string]any{"subtype": "error_during_execution", "is_error": true, "errors": []string{"the model is overloaded"}})
@@ -229,6 +252,7 @@ func (s *session) answer(msg string) {
 		s.reply(msg)
 		// One byte, to know that it's there: nothing is logged or answered.
 		_, _ = os.Stdin.Read(make([]byte, 1))
+		mayEnd()
 		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
 		time.Sleep(time.Hour)
 	case "garbage":

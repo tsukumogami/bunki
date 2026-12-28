@@ -336,6 +336,9 @@ func TestOwnSessionEndsWithAMessageUnread(t *testing.T) {
 	r.send("die at the next", "now", "delivered")
 	r.waitIdle()
 	r.send("wren", "now", "delivered") // the process has it, as far as bunki can tell
+	if err := os.WriteFile(filepath.Join(lib.dir, "may-end"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	r.waitFor("the message handed back", func() bool {
 		h := r.entry().Held
 		return h != nil && h.State == pagedata.HeldReturned
