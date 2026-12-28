@@ -182,7 +182,7 @@ func TestTheBusyMinuteSurvivesARestart(t *testing.T) {
 	}
 }
 
-// A bunki up to v0.14.0 wrote busy_since and no refused_last. Such a message
+// A bunki up to v0.15.0 wrote busy_since and no refused_last. Such a message
 // isn't handed back on the first busy after the update: its minute starts again
 // once, and then ends as usual.
 func TestABusyMinuteFromAnOlderFileStartsAgainOnce(t *testing.T) {
