@@ -12,7 +12,10 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
+	"github.com/tsukumogami/bunki/core/internal/lineage"
+	"github.com/tsukumogami/bunki/core/internal/needs"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/steps"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/waits"
@@ -48,6 +51,28 @@ type Koto struct {
 	// The page's routes take from the same two.
 	WaitSlots chan struct{}
 	ModeSlots chan struct{}
+
+	// Needs has a read of an anchor's needs run under life, or joins one that
+	// does, and calls told once with the first that has a number over after. told
+	// is given an older one again only while koto rests. It takes the Loop's lock,
+	// which Needs is called with, so it needs a goroutine of its own, and whoever
+	// ends the reads waits for it (WaitReads doesn't). back takes the ask back
+	// while no read has started for it, and says whether it could: told isn't
+	// called then. back is nil when nothing was asked. Without Needs, no needs are
+	// read.
+	Needs func(life context.Context, anchor kotorun.Anchor, after int, told func(Read[needs.Answer])) (back func() bool)
+
+	// Content is what's held now of what the raiser of the need with this
+	// identity wrote about it, and whether anything is held for it. It runs no
+	// koto: whoever holds the contents reads them as the needs answers come, and
+	// calls ContentChanged when one has been read. It's called with the Loop's
+	// lock. Without it every content is unreadable.
+	Content func(identity string) (content pagedata.NeedContent, held bool)
+
+	// Steps does the same for the workflow steps in a folder. It's false when no
+	// slot is free, and told isn't called then. It's called without the Loop's
+	// lock. Without it, no steps are read.
+	Steps func(life context.Context, dir kotorun.Dir, told func(Read[steps.Answer])) bool
 }
 
 // kotoPlace is the place that's koto's folder. Workspaces are absolute paths.
@@ -93,6 +118,13 @@ type kotoState struct {
 	// the holder, as koto last gave them. An end that has passed stays: it asks
 	// for no read of a mode that was read after it.
 	ends map[string]map[kotorun.Holder]time.Time
+
+	needs   needsState
+	raisers map[raiserOf]*raiser
+
+	// steps are the open sessions whose steps are read, by the page's id.
+	steps  map[string]*stepsOf
+	folder stepsFolder
 
 	// out is how many reads haven't come back.
 	out int
@@ -166,7 +198,8 @@ type stop struct {
 	renewing, renewals int
 }
 
-// reading is what the Loop knows of one stopped session's reads of one kind.
+// reading is what the Loop knows of the reads of one kind for one stopped
+// session, or of a raiser's wait.
 type reading struct {
 	// due is set when a read is owed, and first when it goes before those that
 	// only fill in.
@@ -200,8 +233,8 @@ type kotoRun struct {
 	again bool
 }
 
-// SetKoto has the Loop read waits and modes through k for the sessions Show
-// names. Call it before Run.
+// SetKoto has the Loop read waits, modes, needs and steps through k for what Show
+// says the windows show. Call it before Run.
 func (l *Loop) SetKoto(k Koto) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -209,14 +242,14 @@ func (l *Loop) SetKoto(k Koto) {
 		Koto: k, spaces: map[string]*showing{}, open: map[string]*showing{}, stops: map[string]*stop{},
 		states: map[string]string{}, moved: map[string]int{}, leased: map[string]waits.Mode{},
 		ends: map[string]map[kotorun.Holder]time.Time{}, glances: make(chan struct{}, 4),
+		needs: needsState{placed: map[string][]lineage.Tree{}, trees: map[string]*needTree{}}, raisers: map[raiserOf]*raiser{},
+		steps: map[string]*stepsOf{}, folder: steps.Folder,
 	}
 }
 
-// Show is told what windows show now. The sessions that covers, and no others,
-// have their waits and modes read.
-func (l *Loop) Show(in store.Interest) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+// showKoto takes in what windows show now. The sessions that covers, and no
+// others, have their waits and modes read. The Loop's lock is held.
+func (l *Loop) showKoto(in store.Interest) {
 	k := &l.koto
 	if k.stops == nil {
 		return
@@ -423,7 +456,7 @@ func (l *Loop) follow() {
 			delete(k.stops, id)
 		}
 	}
-	if len(k.stops) == 0 {
+	if len(k.stops)+len(k.raisers) == 0 {
 		clear(k.moved)
 	}
 }
@@ -489,17 +522,11 @@ func (l *Loop) kotoLate() bool {
 func (l *Loop) kotoJumped(now time.Time) {
 	k := &l.koto
 	for _, s := range k.stops {
-		for _, r := range []*reading{&s.wait, &s.mode} {
-			if r.run != nil {
-				r.run.at = now
-			}
-			if !r.next.IsZero() {
-				r.next = now
-			}
-			if r.began.After(now) {
-				r.began = now
-			}
-		}
+		s.wait.jumped(now)
+		s.mode.jumped(now)
+	}
+	for _, r := range k.raisers {
+		r.wait.jumped(now)
 	}
 	for _, was := range []map[string]*showing{k.spaces, k.open} {
 		for _, s := range was {
@@ -507,6 +534,20 @@ func (l *Loop) kotoJumped(now time.Time) {
 				s.left = now
 			}
 		}
+	}
+	l.needsJumped(now)
+	l.stepsJumped(now)
+}
+
+func (r *reading) jumped(now time.Time) {
+	if r.run != nil {
+		r.run.at = now
+	}
+	if !r.next.IsZero() {
+		r.next = now
+	}
+	if r.began.After(now) {
+		r.began = now
 	}
 }
 
@@ -527,7 +568,7 @@ func (l *Loop) askKoto(now time.Time) {
 				changed = true
 			}
 		}
-		if s.answered && s.moved(k, now) {
+		if s.answered && s.wait.moved(s.answer, k, now) {
 			s.wait.sign()
 		}
 		if s.moded && s.lapsed(k, now) {
@@ -537,26 +578,30 @@ func (l *Loop) askKoto(now time.Time) {
 			changed = true
 		}
 	}
+	changed = l.askRaisers(now) || changed
+	changed = l.askSteps(now) || changed
 	if changed {
 		l.publish()
 	}
 	if !l.kotoLate() {
 		l.startReads(now)
+		l.startRaisers(now)
 	}
+	l.askNeeds(now)
 }
 
-// moved says whether, since the last read of the wait began, a session it names
-// stopped, started or ended, or a time it waits for came.
-func (s *stop) moved(k *kotoState, now time.Time) bool {
-	for _, name := range s.answer.Names() {
+// moved says whether, since the last read of a wait began, a session its answer
+// names stopped, started or ended, or a time it waits for came.
+func (r *reading) moved(answer waits.Answer, k *kotoState, now time.Time) bool {
+	for _, name := range answer.Names() {
 		for _, session := range kotorun.AnchorSessions(name) {
-			if k.moved[session] > s.wait.moves {
+			if k.moved[session] > r.moves {
 				return true
 			}
 		}
 	}
-	return slices.ContainsFunc(s.answer.Due(), func(at time.Time) bool {
-		return at.After(s.wait.began) && !at.After(now)
+	return slices.ContainsFunc(answer.Due(), func(at time.Time) bool {
+		return at.After(r.began) && !at.After(now)
 	})
 }
 
@@ -788,18 +833,19 @@ func (l *Loop) kotoLooks() []kotoLook {
 // lookKoto looks at what looks name in koto's folder, and at the koto on the
 // search path when the one there was too old. No file is opened, and the folder
 // isn't listed.
-func (l *Loop) lookKoto(p *place, looks []kotoLook, koto Koto, tooOld bool) {
+func (l *Loop) lookKoto(p *place, looks []kotoLook, raisers []raiserLook, koto Koto, tooOld bool) {
 	for i := range looks {
 		look := &looks[i]
 		look.pointer = l.regular(filepath.Join(koto.anchored(look.id, 1), "ctx", "koto", "wait", "pointer"))
 		if look.logOf != "" {
-			look.log = l.regular(filepath.Join(koto.session(look.logOf), "koto-"+look.logOf+".state.jsonl"))
+			look.log = l.regular(koto.logFile(look.logOf))
 		}
 		for l.isFolder(koto.anchored(look.id, look.anchor+1)) {
 			look.anchor++
 		}
 		look.file = l.regular(koto.modeFile(look.id, look.anchor))
 	}
+	l.lookRaisers(raisers, koto)
 	var program fs.FileInfo
 	if tooOld {
 		program = koto.program()
@@ -812,6 +858,9 @@ func (l *Loop) lookKoto(p *place, looks []kotoLook, koto Koto, tooOld bool) {
 	}
 	for _, look := range looks {
 		look.stop.found(look)
+	}
+	for _, look := range raisers {
+		look.raiser.found(look)
 	}
 	if late {
 		l.publish()

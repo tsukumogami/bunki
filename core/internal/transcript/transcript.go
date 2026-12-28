@@ -570,7 +570,9 @@ type reader struct {
 	// have been one, so the next prompt isn't the request.
 	prompted bool
 	turn     turn
-	items    []pagedata.Item
+	// at is where the line being read starts.
+	at    int64
+	items []pagedata.Item
 	// calls are the calls of the items' bursts and the open one, the open
 	// turn's from turnCalls on. A window that opens in the middle of a turn
 	// starts with that turn's earlierCalls.
@@ -588,11 +590,13 @@ type reader struct {
 // and command the id of the unknown command line that opened it; both are empty
 // for the turn before the first of either. events records whether anything
 // happened in it, since a turn with no prompt in which nothing happened shows
-// nothing at all. omitted says the last thing in it was a line too long to read, which may
-// have been its closing message.
+// nothing at all. omitted says the last thing in it was a line too long to read,
+// which may have been its closing message. at is where the last line that made
+// anything in it starts.
 type turn struct {
 	prompt  string
 	command string
+	at      int64
 	events  bool
 	omitted bool
 	burst   *burst
@@ -600,9 +604,10 @@ type turn struct {
 }
 
 // burst is a run of tool calls with no assistant text between them. id is
-// the id of the line holding its first call.
+// the id of the line holding its first call, and at where that line starts.
 type burst struct {
 	id    string
+	at    int64
 	calls int
 	tools []string
 }
@@ -611,6 +616,7 @@ func (r *reader) line(raw []byte, at int64) bool {
 	if r.stopAt > 0 && at >= r.stopAt {
 		return r.stop(raw, at)
 	}
+	r.at = at
 	l, ok := classify(raw)
 	if at == r.startAt && r.startAt > 0 {
 		r.startSeen = true
@@ -649,7 +655,7 @@ func (r *reader) line(raw []byte, at int64) bool {
 		if command, ok := unknownCommand(l); ok {
 			r.endCalls(l.Timestamp)
 			r.closeTurn()
-			r.items = append(r.items, pagedata.Item{ID: id, Kind: pagedata.KindUnknownCommand, Time: timestamp(l.Timestamp), Text: command})
+			r.items = append(r.items, pagedata.Item{ID: id, Kind: pagedata.KindUnknownCommand, Time: timestamp(l.Timestamp), Text: command, Offset: at})
 			r.turn = turn{command: id}
 		}
 		return true
@@ -676,8 +682,9 @@ func (r *reader) line(raw []byte, at int64) bool {
 			Time:    timestamp(l.Timestamp),
 			Text:    text,
 			Request: &first,
+			Offset:  at,
 		})
-		r.turn = turn{prompt: id}
+		r.turn = turn{prompt: id, at: at}
 		return true
 	}
 
@@ -746,7 +753,7 @@ func (r *reader) omit(at int64) bool {
 	r.flushPending()
 	r.turn.omitted = true
 	r.prompted = true
-	r.items = append(r.items, pagedata.Item{ID: placeID(at), Kind: pagedata.KindOmitted})
+	r.items = append(r.items, pagedata.Item{ID: placeID(at), Kind: pagedata.KindOmitted, Offset: at})
 	return true
 }
 
@@ -769,10 +776,11 @@ func placeID(at int64) string {
 // turn's closing message.
 func (r *reader) tool(id, at string, c block) {
 	r.turn.events = true
+	r.turn.at = r.at
 	r.turn.omitted = false
 	r.flushPending()
 	if r.turn.burst == nil {
-		r.turn.burst = &burst{id: id}
+		r.turn.burst = &burst{id: id, at: r.at}
 	}
 	if c.Name == "" {
 		c.Name = unknownTool
@@ -782,7 +790,9 @@ func (r *reader) tool(id, at string, c block) {
 	if !slices.Contains(b.tools, c.Name) {
 		b.tools = append(b.tools, c.Name)
 	}
-	r.calls = append(r.calls, newCall(b.id, id, c, at))
+	call := newCall(b.id, id, c, at)
+	call.Offset = r.at
+	r.calls = append(r.calls, call)
 }
 
 // text closes the open burst and holds the text as the turn's closing
@@ -790,10 +800,11 @@ func (r *reader) tool(id, at string, c block) {
 // Nothing the agent writes is dropped.
 func (r *reader) text(id, at, text string) {
 	r.turn.events = true
+	r.turn.at = r.at
 	r.turn.omitted = false
 	r.flushBurst()
 	r.flushPending()
-	r.turn.pending = &pagedata.Item{ID: id, Kind: pagedata.KindClosing, Time: at, Text: text}
+	r.turn.pending = &pagedata.Item{ID: id, Kind: pagedata.KindClosing, Time: at, Text: text, Offset: r.at}
 }
 
 // flushPending shows the held text as a message: something came after it
@@ -813,7 +824,7 @@ func (r *reader) flushBurst() {
 	if b == nil {
 		return
 	}
-	r.items = append(r.items, pagedata.Item{ID: b.id, Kind: pagedata.KindBurst, Calls: b.calls, Tools: b.tools})
+	r.items = append(r.items, pagedata.Item{ID: b.id, Kind: pagedata.KindBurst, Calls: b.calls, Tools: b.tools, Offset: b.at})
 	r.turn.burst = nil
 }
 
@@ -827,11 +838,11 @@ func (r *reader) closeTurn() {
 		r.items = append(r.items, *r.turn.pending)
 	case r.turn.omitted:
 	case r.turn.prompt != "":
-		r.items = append(r.items, pagedata.Item{ID: r.turn.prompt + ":no-closing", Kind: pagedata.KindNoClosing})
+		r.items = append(r.items, pagedata.Item{ID: r.turn.prompt + ":no-closing", Kind: pagedata.KindNoClosing, Offset: r.turn.at})
 	case r.turn.events && r.turn.command != "":
-		r.items = append(r.items, pagedata.Item{ID: r.turn.command + ":no-closing", Kind: pagedata.KindNoClosing})
+		r.items = append(r.items, pagedata.Item{ID: r.turn.command + ":no-closing", Kind: pagedata.KindNoClosing, Offset: r.turn.at})
 	case r.turn.events:
-		r.items = append(r.items, pagedata.Item{ID: startTurn + ":no-closing", Kind: pagedata.KindNoClosing})
+		r.items = append(r.items, pagedata.Item{ID: startTurn + ":no-closing", Kind: pagedata.KindNoClosing, Offset: r.turn.at})
 	}
 	r.turn = turn{}
 }

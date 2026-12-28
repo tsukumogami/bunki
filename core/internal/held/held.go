@@ -131,10 +131,18 @@ type Message struct {
 	Declined    []niwarun.Declined `json:"declined"`
 	Created     string             `json:"created"`
 	LastAttempt string             `json:"last_attempt"`
-	// BusySince is when niwa first refused the message as busy while bunki
-	// read the session's turn as ended, kept through every such refusal
-	// since. It's empty when the last answer wasn't one.
+	// BusySince is when niwa began to refuse the message as busy while bunki
+	// read the session's turn as ended. A spell without attempts starts it
+	// again (see refusedSince). It's empty when the last answer wasn't such a
+	// refusal.
 	BusySince string `json:"busy_since,omitempty"`
+	// LockedSince is the same for a refusal with concurrency, whatever the
+	// session's turn reads as.
+	LockedSince string `json:"locked_since,omitempty"`
+	// RefusedLast is when niwa last gave the refusal whose start BusySince or
+	// LockedSince holds, and empty when both are. When the next attempt begins
+	// more than RefusalGap later, a refusal of it sets that start anew.
+	RefusedLast string `json:"refused_last,omitempty"`
 }
 
 // There reports whether m is a message and not the empty value that stands
@@ -539,7 +547,7 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 // returned's, so the person is still told to look before sending it again.
 func joinReturned(returned, m Message) Message {
 	m = settle(m)
-	m.State, m.BusySince = pagedata.HeldReturned, ""
+	m.State, m.BusySince, m.LockedSince, m.RefusedLast = pagedata.HeldReturned, "", "", ""
 	if !returned.There() {
 		return m
 	}
@@ -689,7 +697,8 @@ func (s *Store) beginAsRead(id string, read Message) (Message, bool, error) {
 
 // finish records what came of an attempt on task id. A delivery sets
 // delivered with niwa's declined calls or, with pending text, leaves that text
-// waiting under a new id. A busy refusal sets waiting again. Any other refusal
+// waiting under a new id. A busy refusal sets waiting again, and so does a
+// concurrency one until LockedLimit is up (see finishAt). Any other refusal
 // returns the message with its reason, and anything else returns it as
 // unreadable; either way it joins one returned before, and joinReturned says
 // whose reason is kept. Pending text is appended after any answer but a
@@ -705,6 +714,19 @@ func (s *Store) finish(id string, a niwarun.Answer) error {
 // niwa's detail, or joins one returned before as finish says, so the message
 // isn't held without end. A busy refusal while the turn reads as running, and
 // any other answer, clear BusySince.
+//
+// A concurrency refusal says another niwa command has the session's lock, and
+// that nothing was sent. That passes by itself, so the message waits, whatever
+// the turn reads as: the first one starts LockedSince, and one LockedLimit or
+// more after it returns the message with niwa's reason and detail. Any other
+// answer clears LockedSince.
+//
+// Both times count only while niwa goes on refusing: refusedSince starts them
+// again after a spell without attempts.
+//
+// A busy and a concurrency refusal each clear the other's time on purpose, so
+// answers that take turns between the two have no limit together: the message
+// waits, shown as held, and can be taken back.
 func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 	unlock := s.lock(id)
 	defer unlock()
@@ -714,8 +736,8 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 	}
 	m := k.Held
 	m.Reason, m.Detail = "", ""
-	busySince := m.BusySince
-	m.BusySince = ""
+	busySince, lockedSince, last := m.BusySince, m.LockedSince, m.RefusedLast
+	m.BusySince, m.LockedSince, m.RefusedLast = "", "", ""
 	switch {
 	case a.Outcome == niwarun.Delivered:
 		m.State = pagedata.HeldDelivered
@@ -729,10 +751,7 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 		}
 	case a.Outcome == niwarun.Refused && a.Reason == "busy" && turnEnded:
 		now := s.now()
-		since, ok := parse(busySince)
-		if !ok {
-			since = now
-		}
+		since := refusedSince(busySince, last, m.LastAttempt, now)
 		if now.Sub(since) >= BusyTurnEnded {
 			m.State = pagedata.HeldReturned
 			m.Reason, m.Detail = refusal.BusyAtTurnEnd, a.Detail
@@ -740,8 +759,20 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 		}
 		m.State = pagedata.HeldWaiting
 		m.BusySince = since.UTC().Format(time.RFC3339Nano)
+		m.RefusedLast = now.UTC().Format(time.RFC3339Nano)
 	case a.Outcome == niwarun.Refused && a.Reason == "busy":
 		m.State = pagedata.HeldWaiting
+	case a.Outcome == niwarun.Refused && a.Reason == "concurrency":
+		now := s.now()
+		since := refusedSince(lockedSince, last, m.LastAttempt, now)
+		if now.Sub(since) >= LockedLimit {
+			m.State = pagedata.HeldReturned
+			m.Reason, m.Detail = a.Reason, a.Detail
+			break
+		}
+		m.State = pagedata.HeldWaiting
+		m.LockedSince = since.UTC().Format(time.RFC3339Nano)
+		m.RefusedLast = now.UTC().Format(time.RFC3339Nano)
 	case a.Outcome == niwarun.Refused:
 		m.State = pagedata.HeldReturned
 		m.Reason, m.Detail = a.Reason, a.Detail
@@ -754,6 +785,21 @@ func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 		k.Held, k.Returned = Message{}, joinReturned(k.Returned, m)
 	}
 	return s.put(id, k)
+}
+
+// refusedSince is when niwa began to refuse a message as it refuses it now:
+// since, or now for the first such refusal and for one after a spell without
+// attempts longer than RefusalGap, as when the session waits on a person. niwa
+// refused nothing during that spell, and what it refuses for after it can be
+// something else. last is the refusal before this one. began is when this
+// attempt began, so the time niwa takes to answer isn't part of the spell.
+func refusedSince(since, last, began string, now time.Time) time.Time {
+	first, ok := parse(since)
+	before, _ := parse(last)
+	if start, tried := parse(began); !ok || tried && start.Sub(before) > RefusalGap {
+		return now
+	}
+	return first
 }
 
 // settle moves pending text into the held text, after a blank line, unless

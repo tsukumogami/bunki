@@ -1,21 +1,31 @@
 // Package watch notices what changes about the sessions niwa lists and puts it
-// in the store. One Loop looks at files once a second and runs niwa when it's
-// asked to, on a sign that it could answer differently, or to try again what
-// couldn't be read. While nothing changes it runs none. It runs koto for what
-// the stopped sessions some window shows wait for, and for their modes: on a
-// sign, and by the clock to try a failed read again and to read a mode once as a
-// lease of bunki's ends (koto.go).
+// in the store. One Loop looks at files once a second and at the records of open
+// conversations four times a second. It runs niwa when it's asked to, on a sign
+// that it could answer differently, or to try again what couldn't be read. While
+// nothing changes it runs none. It runs koto for what the stopped sessions some
+// window shows wait for, and for their modes: on a sign, and by the clock to try
+// a failed read again and to read a mode once as a lease of bunki's ends
+// (koto.go). For the trees some window shows it asks for the needs by the clock,
+// and for the waits of the sessions that raised them (needs.go, raisers.go), and
+// for the workflow step of a session one has open (steps.go). It reads the
+// conversations some window has open and the closing messages of the stopped
+// sessions one shows (talk.go).
 //
 // The Loop also answers bunki-core's own lookups of a session. ForAct and
 // BySession find one the last listing had at once, so a niwa that hangs doesn't
-// hold them up. Everything that needs a listing, the page's requests included,
+// hold them up. AwaitSession goes on looking for one niwa hasn't listed yet.
+// Everything that needs a listing, the page's requests included,
 // gets it from the Loop's one runner.
 //
 // The Loop's lock is held for as long as it takes to compare and commit what's
 // in memory, never while a file is looked at, niwa or koto runs or a session is
 // marked.
-// Only the store's lock and the run counter's are taken under it, and neither
-// takes another.
+// Only four locks are taken under it, and none of them takes another: the
+// store's, the run counter's, that of the reads shared with the page's routes,
+// which is taken to ask for a read of needs or steps and to take an ask back, and
+// that of the reader of what asks say, which is taken to put a need's content in
+// its entry. The shared reads and that reader tell the Loop of an answer with
+// their own lock free.
 package watch
 
 import (
@@ -28,6 +38,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
@@ -35,7 +46,8 @@ import (
 // The Loop's times.
 const (
 	// Tick is how often the Loop compares what it knows, the last make
-	// included. It looks at files every lookEvery ticks.
+	// included, and looks at the records of open conversations. It looks at
+	// all other files every lookEvery ticks.
 	Tick      = 250 * time.Millisecond
 	lookEvery = 4
 
@@ -47,14 +59,16 @@ const (
 	retryGap = 5 * time.Second
 
 	// idleGap is how long after a listing ended it's run again with no sign
-	// while a change could go unseen (unsighted), and how long after a lineage
-	// read failed it's tried again.
+	// while a change could go unseen (unsighted). It's also how long after a
+	// lineage read, a conversation's or a closing message's failed it's tried
+	// again.
 	idleGap = time.Minute
 
 	// limit is how long a listing or a look may take before what it was for
 	// is said to be out of date. The reason tick gives names it in words. A
 	// koto read still out after it has failed: koto has a shorter time limit of
-	// its own, so that's one that outlived it.
+	// its own, so that's one that outlived it. A conversation's read still out
+	// after it gives its slot back.
 	limit = 10 * time.Second
 
 	// jump is the least difference between two ticks that means the clock was
@@ -68,10 +82,10 @@ const (
 // run follows. koto's reads go by it too, for a log that moves all the time.
 const maxThrown = 2
 
-// maxStuck is how many listings, or lineage reads of one workspace, may be under
-// way with the Loop no longer waiting for them. Past it no other of that kind is
-// run, so a volume that doesn't answer for a night can't use up the machine's
-// processes, a retry at a time.
+// maxStuck is how many listings, lineage reads of one workspace, or reads of one
+// session's record may be under way with the Loop no longer waiting for them.
+// Past it no other of that kind is run, so a volume that doesn't answer for a
+// night can't use up the machine's processes and threads, a retry at a time.
 const maxStuck = 4
 
 // Config is what a Loop is made from.
@@ -102,9 +116,17 @@ type Loop struct {
 	// known. It's set before Run, and only the ticks read it.
 	NiwaConfig string
 
+	// Folders settles the spelling of Config.Roots. It's set before Run; nil
+	// remembers nowhere a root led before.
+	Folders *spelling.Settler
+
 	// Status is how the Loop marks sessions, nil for one that doesn't. It's
 	// set before Run.
 	Status *Status
+
+	// Talks is how the Loop reads conversations, nil for one that doesn't.
+	// It's set before Run and Show.
+	Talks *Talks
 
 	// Only tests set these, before a read they bear on. LineageLimit is how
 	// long a lineage read may take, the constant of that name unless a test
@@ -119,7 +141,9 @@ type Loop struct {
 	cfg  Config
 	look func(path string) (fs.FileInfo, error)
 
-	// life is what niwa and koto run under. reads counts the runs under way.
+	// life is what niwa and koto run under, and open conversations are read
+	// under. A closing message's read isn't told when it ends.
+	// reads counts the runs of niwa and koto under way.
 	life  context.Context
 	reads counter
 
@@ -150,6 +174,11 @@ type Loop struct {
 	foreign map[string]bool
 	missed  map[string]bool
 
+	// waiters are the lookups of AwaitSession under way. stood is closed, and
+	// another put in its place, when a listing that worked stands.
+	waiters map[*waiter]struct{}
+	stood   chan struct{}
+
 	// lastLook is the last look at the harness's records that came back, and
 	// statuses, by the page's id, and own are what was last worked out from
 	// one. They're kept here and not only in the entries, so an entry a
@@ -168,7 +197,8 @@ type Loop struct {
 	ran     map[string]bool
 	doubted map[string]string
 
-	koto kotoState
+	koto  kotoState
+	talks talks
 
 	// put are the keys the Loop has in the store.
 	put map[store.Key]bool
@@ -187,6 +217,8 @@ func New(cfg Config) *Loop {
 		places:       map[string]*place{},
 		foreign:      map[string]bool{},
 		missed:       map[string]bool{},
+		waiters:      map[*waiter]struct{}{},
+		stood:        make(chan struct{}),
 		put:          map[store.Key]bool{},
 	}
 	l.list = &runner[Listing]{l: l, read: l.readList, failed: unread, took: l.tookList, retry: retryGap, joined: func() {
@@ -201,7 +233,9 @@ func New(cfg Config) *Loop {
 	return l
 }
 
-// SetLife has every niwa and koto read end when ctx does.
+// SetLife has every niwa and koto read end when ctx does, and tells the reads of
+// open conversations to. A closing message's read isn't told, and WaitReads
+// waits for neither.
 func (l *Loop) SetLife(ctx context.Context) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -211,6 +245,16 @@ func (l *Loop) SetLife(ctx context.Context) {
 // WaitReads waits until no niwa or koto read is under way, true, or ctx ends,
 // false.
 func (l *Loop) WaitReads(ctx context.Context) bool { return l.reads.wait(ctx) }
+
+// Show is told what all windows show, in place of what it was told before. It's
+// the one word of that the Loop gets: which conversations and closing messages
+// it reads, and whose waits and modes, all go by it.
+func (l *Loop) Show(in store.Interest) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.showTalks(in)
+	l.showKoto(in)
+}
 
 // Run ticks until ctx ends. A look that hangs doesn't hold up its return; the
 // niwa and koto reads it leaves are WaitReads's to wait for.
@@ -259,6 +303,7 @@ func (l *Loop) tick() {
 				p.out = now
 			}
 			l.kotoJumped(now)
+			l.talksJumped(now)
 		}
 		if made != "" && made != l.made {
 			l.list.overtake()
@@ -270,6 +315,7 @@ func (l *Loop) tick() {
 	if cur := l.list.running; cur != nil && now.Sub(cur.at) >= limit {
 		l.list.giveUp("niwa didn't answer in 10 seconds")
 	}
+	l.askForWaiters(now)
 	if l.list.due(now) || l.list.idle(now) && l.unsighted() {
 		l.list.start(false)
 	}
@@ -284,6 +330,7 @@ func (l *Loop) tick() {
 		l.lookAll(now)
 	}
 	l.askKoto(now)
+	l.lookTalks(now, looks)
 }
 
 // runner runs one kind of niwa read, at most one at a time, for whoever asks.

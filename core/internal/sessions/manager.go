@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/appdata"
+	"github.com/tsukumogami/bunki/core/internal/child"
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
 )
@@ -39,6 +40,15 @@ const holdsEvery = 4 * time.Second
 // end. A request whose reply is later than that never got it, and its line says
 // the process exited.
 const quitRefuses = 100 * time.Millisecond
+
+// turnWait is how long DeclineAndSend waits for a turn it stopped to end. The end
+// follows the interrupt's answer at once unless something is stuck, and then the
+// text is better queued than kept back.
+const turnWait = 5 * time.Second
+
+// stuckAfter is how long the line of an ended request may take to be written
+// before bunki-core's own log says that it hasn't been.
+const stuckAfter = 5 * time.Second
 
 // Config is what a manager works with.
 type Config struct {
@@ -64,7 +74,8 @@ type Config struct {
 	Credential string
 
 	// Log is bunki-core's own log. A line there names a session and quotes
-	// nothing of that session's log.
+	// nothing of that session's log. Several sessions write to it at once, each
+	// line in one call.
 	Log io.Writer
 
 	NiwaPath string // the niwa bunki runs, an absolute path
@@ -84,6 +95,10 @@ type manager struct {
 	// late starts a quit's quitRefuses and gives what says it's over. Tests
 	// decide when that is.
 	late func() <-chan time.Time
+	// turnWait is how long DeclineAndSend waits for the turn it stopped to end.
+	turnWait time.Duration
+	// stuck is stuckAfter; a test's is shorter.
+	stuck time.Duration
 
 	// ctx ends when Quit is called, and with it whatever a start or a resume
 	// is waiting for.
@@ -131,11 +146,21 @@ type session struct {
 	// removing is whether removed is at work on it.
 	removing bool
 
-	// answering is held while the requests of proc are refused and while the
-	// holder is readied for another process, so a refusal meant for one process
-	// can't reach the next one's requests. It's taken before mu, and never by
+	// answering is held while the requests of proc are refused or declined and
+	// while the holder is readied for another process, so what's meant for one
+	// process can't reach the next one's requests. It's taken before mu, and never by
 	// what the holder calls.
 	answering sync.Mutex
+
+	// sending is held while a message goes, so no other message's turn can start
+	// while DeclineAndSend has the turn's late requests declined. It's taken
+	// before answering and mu.
+	sending sync.Mutex
+	// turnOver, while DeclineAndSend waits, is closed when the turn or the
+	// process ends. raised is the Event.Raised of proc's last turn to end. mu
+	// guards both.
+	turnOver chan struct{}
+	raised   int
 }
 
 // reason is why bunki ends a process, or is zero when it doesn't.
@@ -171,7 +196,7 @@ func open(ctx context.Context, c Config, every time.Duration, after func(string)
 	if err != nil {
 		return nil, err
 	}
-	m := &manager{Config: c, copyID: copyID, every: every, after: after, sessions: map[hostlib.SessionID]*session{}}
+	m := &manager{Config: c, copyID: copyID, every: every, after: after, turnWait: turnWait, stuck: stuckAfter, sessions: map[hostlib.SessionID]*session{}}
 	m.late = func() <-chan time.Time { return time.After(quitRefuses) }
 	if err := m.load(ctx); err != nil {
 		return nil, err
@@ -695,9 +720,17 @@ func (m *manager) failed(s *session, err error) {
 }
 
 // ended logs how one of the session's permission requests ended. The holder
-// calls it.
+// calls it, and shows the line in the conversation whatever comes of this, so a
+// line that isn't written is missing only once bunki-core has started again.
+// bunki-core's own log says so when the write failed or was stuck for a while.
 func (m *manager) ended(s *session, l permreq.Line) {
-	_ = m.record(s, entry{Time: l.At, Event: eventRequest, Request: l.ID, Tool: l.Tool, Outcome: l.Outcome, Reason: l.Reason})
+	stuck := time.AfterFunc(m.stuck, func() {
+		fmt.Fprintf(m.Log, "bunki-core: session %s: how a request ended isn't in its log after %s; still trying\n", s.id, m.stuck)
+	})
+	defer stuck.Stop()
+	if err := m.record(s, entry{Time: l.At, Event: eventRequest, Request: l.ID, Tool: l.Tool, Outcome: l.Outcome, Reason: l.Reason}); err != nil {
+		fmt.Fprintf(m.Log, "bunki-core: session %s: how a request ended isn't in its log: %v\n", s.id, err)
+	}
 }
 
 // refuse refuses the requests p has open, and with closing every later one too.
@@ -790,7 +823,7 @@ func (m *manager) startProcess(ctx context.Context, s *session, l hostlib.Launch
 
 	live := p.Live()
 	s.mu.Lock()
-	s.proc, s.confirm, s.ending, s.working = p, cancel, reason{}, true
+	s.proc, s.confirm, s.ending, s.working, s.raised = p, cancel, reason{}, true, 0
 	s.warnings = append(s.warnings, l.Warnings...)
 	err = m.recordLocked(s, entry{Event: event, PID: live.PID, Began: live.Started})
 	s.mu.Unlock()
@@ -879,6 +912,10 @@ func (m *manager) follow(s *session, p Process) {
 			s.mu.Lock()
 			if s.proc == p { // a resume may have started another
 				s.working = e.Kind == TurnStarted
+				if e.Kind == TurnEnded {
+					s.raised = e.Raised
+					s.endTurn()
+				}
 			}
 			s.mu.Unlock()
 		case Exited:
@@ -896,6 +933,15 @@ func (s *session) halt() {
 	}
 }
 
+// endTurn lets a DeclineAndSend that waits for the turn's end go on. The caller
+// holds s.mu.
+func (s *session) endTurn() {
+	if s.turnOver != nil {
+		close(s.turnOver)
+		s.turnOver = nil
+	}
+}
+
 // gone logs that p has exited, once: follow and whoever ended p both call it.
 func (m *manager) gone(s *session, p Process, why string) {
 	s.mu.Lock()
@@ -905,6 +951,7 @@ func (m *manager) gone(s *session, p Process, why string) {
 	}
 	why = cmp.Or(s.ending.log, why)
 	s.halt()
+	s.endTurn()
 	s.proc, s.confirm, s.ending, s.working = nil, nil, reason{}, false
 	_ = m.recordLocked(s, entry{Event: eventStopped, Why: why})
 }
@@ -951,7 +998,80 @@ func (m *manager) end(ctx context.Context, s *session, p Process, why reason, ho
 }
 
 func (m *manager) Message(_ context.Context, id hostlib.SessionID, text string) error {
-	return m.tell(id, actMessage, func(_ *session, p Process) error { return p.Send(text) })
+	return m.tell(id, actMessage, func(s *session, p Process) error {
+		s.sending.Lock()
+		defer s.sending.Unlock()
+		return p.Send(text)
+	})
+}
+
+func (m *manager) DeclineAndSend(_ context.Context, id hostlib.SessionID, text string) error {
+	if text == "" { // before a request is ended for it
+		return &hostlib.Refusal{Reason: ReasonNoMessage}
+	}
+	return m.tell(id, actMessage, func(s *session, p Process) error {
+		s.sending.Lock()
+		defer s.sending.Unlock()
+		declined, done := m.decline(s, p)
+		if !declined {
+			return p.Send(text)
+		}
+		done(m.stopTurn(s, p))
+		if err := p.Send(text); err != nil {
+			return fmt.Errorf("%w: %w", ErrDeclinedNotSent, err)
+		}
+		return nil
+	})
+}
+
+// decline is permreq.Hosted.Decline for p's requests. It declines nothing once p
+// has gone or is being ended, which refuses them with its own reason.
+func (m *manager) decline(s *session, p Process) (declined bool, done func(raised int)) {
+	s.answering.Lock()
+	defer s.answering.Unlock()
+	s.mu.Lock()
+	current := s.proc == p && s.ending == (reason{})
+	s.mu.Unlock()
+	if !current {
+		return false, func(int) {}
+	}
+	return m.Requests.Decline(string(s.history.dispatchID))
+}
+
+// stopTurn interrupts p's turn and returns once it has ended, or p has, or
+// turnWait has passed. An interrupt that fails leaves the turn to end on its own,
+// and stopTurn doesn't wait for that, unless there was no turn left to interrupt
+// and only the news of its end is still to come. raised is how many requests p had
+// raised when its last turn ended. The caller holds s.sending.
+func (m *manager) stopTurn(s *session, p Process) (raised int) {
+	over := make(chan struct{})
+	s.mu.Lock()
+	if s.proc != p {
+		s.mu.Unlock()
+		return 0
+	}
+	s.turnOver = over // before the interrupt, whose turn can end before it returns
+	working := s.working
+	s.mu.Unlock()
+	// A turn that ended by itself just before leaves nothing to interrupt, and
+	// its end may still be on its way here.
+	if err := p.Interrupt(); err == nil || working && errors.Is(err, child.ErrNoTurn) {
+		limit := time.NewTimer(m.turnWait)
+		defer limit.Stop()
+		select {
+		case <-over:
+		case <-limit.C:
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.turnOver == over {
+		s.turnOver = nil
+	}
+	if s.proc != p {
+		return 0
+	}
+	return s.raised
 }
 
 func (m *manager) Interrupt(_ context.Context, id hostlib.SessionID) error {

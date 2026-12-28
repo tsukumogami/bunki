@@ -267,7 +267,7 @@ const fetchFn: Fetch = async (input) => {
   if (s !== null && s[1] !== undefined) {
     return reply(steps(decodeURIComponent(s[1])));
   }
-  const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
+  const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?questions=1)?$/.exec(input);
   if (m !== null && m[1] !== undefined) {
     const id = decodeURIComponent(m[1]);
     return reply({ schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: items() });

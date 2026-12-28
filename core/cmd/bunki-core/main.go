@@ -61,6 +61,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
 	"github.com/tsukumogami/bunki/core/internal/presence"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
 	"github.com/tsukumogami/bunki/core/internal/tasks/records"
@@ -196,7 +197,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 	defer data.Close()
 
-	niwa := niwarun.Runner{SearchPath: env.SearchPath}
+	niwa := niwarun.Runner{SearchPath: env.SearchPath, Folders: spelling.New()}
 	// The plugin every task bunki starts carries, and the socket its hook
 	// dials. Either failing leaves requests standing in each task's own
 	// terminal, which the task list says; bunki-core runs on, and starts
@@ -235,6 +236,22 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		versions.Wait()
 	}()
 	versions.Read()
+
+	// A window may have been saved under another spelling of its workspace's
+	// folder than bunki goes by, and only this list tells which workspace that
+	// is, so niwa is asked for it before the page is offered (api.index). The
+	// reading begins here, ahead of Workspaces's own, so that a page asked for
+	// before the goroutine runs waits for it too.
+	named, asking := make(chan struct{}), niwa.Folders.Read()
+	go func() {
+		defer close(named)
+		defer asking.End()
+		_, _ = niwa.Workspaces(ctx)
+	}()
+	defer func() {
+		cancelRun()
+		<-named
+	}()
 
 	// Held messages are read before the page is offered: a file left in
 	// sending by a crash is handed back, and one bunki can't read is left
@@ -291,10 +308,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// every one unanswered before the data directory is closed.
 	if hookLn != nil {
 		// A request is matched in the last listing that worked when that has
-		// the session, and in one fresh one when it doesn't, so a request
-		// is held, and its task marked Waiting, without waiting for a whole
-		// niwa listing first (bunki#121).
-		requests := permreq.New(server.TaskForSession, standingTime)
+		// the session, so a request is held, and its task marked Waiting,
+		// without waiting for a whole niwa listing first (bunki#121). When
+		// it doesn't, niwa may be starting the session just now, and the
+		// request waits for a listing that has it (bunki#496).
+		requests := permreq.New(server.AwaitSession, standingTime)
 		// A card whose text names the data directory, in any spelling,
 		// warns that it touches bunki's own files.
 		requests.SetDataDir(dataDirSpellings(env.DataDir)...)
@@ -374,7 +392,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// starts bunki-core, so this rarely waits at all. The deadline was set
 	// when the reading started, before the niwa runs above; those take up
 	// to niwarun.ProbeTimeout and niwarun.WorkspacesTimeout, 20 seconds
-	// together, and the wait adds nothing to that: without a line the
+	// together, and spelling.Wait, 2 more for the disk, and the wait adds
+	// nothing to that: without a line the
 	// link is printed setupWait after the reading started or when the
 	// start-up work is done, whichever is later, inside the 25 seconds the
 	// desktop app allows. A line that comes after the deadline still
@@ -504,6 +523,9 @@ func holdRequests(server *api.Server, marker *marks.Marker, requests *permreq.Ta
 	// permission wait close the card. Observe says which ones count. One
 	// that couldn't be read tells the table nothing.
 	marker.SetObserve(marks.WhenRead(requests.Observe))
+	// A request that waited for niwa to list its session may have been
+	// answered in the terminal meanwhile, which its hook doesn't tell.
+	requests.SetMovedOn(marker.MovedOn)
 }
 
 // newServer wires the real sources: niwa's listing, falling back to niwa's
@@ -515,10 +537,11 @@ func holdRequests(server *api.Server, marker *marks.Marker, requests *permreq.Ta
 // the loop share that one Marker, so a mark is worked out the same way for
 // both.
 func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api.VersionReader, store *held.Store) (*api.Server, *held.Deliverer, *marks.Marker) {
-	src := listing.Source{Run: niwa.Sessions, Fallback: records.Source{}}
+	src := listing.Source{Run: niwa.Sessions, Fallback: records.Source{}, Folders: niwa.Folders}
 	conv := transcript.NewSource()
 	marker := marks.New(conv)
 	srv := api.New(g, roots, src, conv, niwa, ui.Page())
+	srv.SetFolders(niwa.Folders)
 	srv.SetMarks(marker)
 	srv.SetStatus(watch.Status{
 		HomeErr:    conv.HomeErr,
@@ -553,6 +576,8 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api
 		// The session may start waiting on a person while its mark is
 		// worked out, so this is asked again right before a send.
 		Waiting: marker.IsWaiting,
+		// A session bunki runs itself is none of niwa's.
+		RunsItself: srv.RunsItself,
 		// A delivery refused because the task can't take messages any more
 		// takes the message box away, as a refused send does.
 		Refused: srv.NoteRefusal,

@@ -17,12 +17,18 @@ the request stands in the task's own terminal. A toolkit question
 never a permission request, and never shows as a `card`. `permreq.Table`
 (`core/internal/permreq/asked.go`) holds one per session, only while a page
 that draws questions has the session's conversation open: a `GET
-/api/tasks/{id}/conversation` with `?from=` and `questions=1`
-(`drawsQuestions` in `core/internal/api/api.go`) in the last 15 seconds
-(`ViewedFor`; the home view reads without `from`, and a page with no
-question card leaves `questions=1` out, so neither holds one). It shows as the conversation document's `question`, beside the
-hand-off notice, and a newer question of the session takes an older one's
-place. `POST /api/tasks/{id}/requests/{request}` with
+/api/tasks/{id}/conversation` with `questions=1` (`drawsQuestions` in
+`core/internal/api/api.go`) in the last 15 seconds (`ViewedFor`), with or
+without `?from=`, but never one with `?before=`. The page adds `questions=1`
+to every read of the open conversation, the first one and those of a session
+with no record yet included, neither of which has a window to name in `from`
+(bunki#476). The home view and Earlier messages leave it out, so they hold
+none. A question raised before bunki-core has taken in the page's first read
+still goes to the session's terminal. A held one
+shows as the conversation document's `question`, beside the hand-off notice,
+which the page leaves out while it can answer the question itself, and a newer
+question of the session takes an older one's place. The page draws it as the
+[question card](ui-views.md#the-question-card). `POST /api/tasks/{id}/requests/{request}` with
 `{"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}` answers it
 (409 `not_chosen` when the picks aren't an answer, 400 for a typed text past
 2,000 characters or a pick that names no `question`), and the hook then prints an allow whose `updatedInput` is
@@ -42,11 +48,12 @@ neither documented nor measured;
 `docs/designs/current/DESIGN-bunki-terminal-questions.md` says why each of
 these is so. `core/internal/permreq` holds
 one request per session, matched to a listed task by session id, and shows
-it as the conversation document's `card`. The match (`Server.TaskForSession`
+it as the conversation document's `card`. The match (`Server.AwaitSession`
 in `core/internal/api/changes.go`) looks in the last listing that worked,
-however old, and only when the session isn't
-there, one started since, in one fresh one, so a request is held without
-waiting for a whole niwa listing. The table counts every change to the set
+however old, and, only when the session isn't there, in a fresh one, so a
+request is held without waiting for a whole niwa listing. A session still not
+there is waited for ("A request from a session that isn't listed yet", below).
+The table counts every change to the set
 it holds (`Table.Changes`: a request or a question held, and one ended however
 it ends, answered, declined, replaced, dropped or closed by readings), and `GET
 /api/changes` answers that count, with `permreq.Hosted`'s added when there is one, as
@@ -116,7 +123,8 @@ it, so neither button moves up to where "Show all" was and takes a second click
 meant for it, warns when the request touches bunki's
 own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
 which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":...}`
-with reason `ended`, `not_delivered` or `not_shown`: `ended` when the request isn't the
+with reason `ended`, `not_delivered` or `not_shown` (a session bunki-core runs
+itself can also get a 202, see [core-own-sessions.md](core-own-sessions.md)): `ended` when the request isn't the
 task's current one or is marked ended in the session,
 `not_delivered` when the write to the hook failed, `not_shown` when an
 allow for a shortened request doesn't carry `shown_sha256`, the SHA-256 in
@@ -260,7 +268,7 @@ reason. One added in `pagedata` needs words there and a row in `LINES` in
 `PermissionOutcome` in `ui/src/types.ts`. The line is placed
 right after the call it was for, which splits the call's burst in two there
 when more calls follow
-(`placeLines` in `core/internal/api/requests.go`). The harness gives the hook no
+(`placeLines` in `core/internal/conversation`). The harness gives the hook no
 call id, so the call is the one of the request's tool and whole input
 (`transcript.InputDigest`) that was made and had no result yet when the request
 was raised. When none or several fit, when an open call can't be compared (a
@@ -391,3 +399,48 @@ packages), but only once bunki-core has sent the line that says it's holding the
 question (`hookclient.Holding`), for which the hook waits 2 seconds
 (`FirstWordTime`), so a bunki-core that hangs or is still starting gives a question
 back within seconds; `core/cmd/bunki-core/timeouts_test.go` checks both orders.
+
+## A request from a session that isn't listed yet
+
+niwa starts a session's harness first and writes the record its listing goes by
+afterwards, so a session's first request can reach bunki before niwa lists it
+(bunki#496). Such a request waits up to 30 seconds from when it came
+(`permreq.LookupLimit`), listings included, and gets its card once a listing has
+the session. niwa gives a start the same 30 seconds to find the session it
+started, and takes the start back after that (read in niwa v0.73.1,
+`dispatchCaptureTimeout`). A request from a session that never appears goes back
+at 30 seconds, unanswered.
+
+The person at the terminal isn't held up meanwhile: the session shows its own
+dialog while the hook waits (measured on Claude Code 2.1.346, in
+`docs/designs/current/DESIGN-bunki-permission-requests.md`). Only sessions bunki
+started run the hook, so nothing else waits like this. Each waiting request
+holds one of the 64 connections (`MaxOpen`).
+
+`Loop.AwaitSession` in `core/internal/watch/listing.go` does the waiting, and
+[core-sessions.md](core-sessions.md) says which listings it goes by.
+
+The 45 minutes a request may stand count from when it came too, so bunki gives up
+before the hook does, however long the lookup took.
+
+Three things end the wait early, each with no card and nothing written to the
+hook:
+
+- The hook goes away. `handle` reads the connection during the lookup and
+  cancels the lookup when it ends.
+- The session asks again. The harness asks one request at a time and doesn't end
+  the hook of one answered in the terminal, so the older one is over. This is
+  only for a request with no card yet; a card shown is replaced by the readings'
+  rule above. Another process that forges a request can so end the wait of a real
+  one, which then stands in the session.
+- The request was answered in the terminal. Its hook stays, so the status record
+  has to tell (`Marker.MovedOn`, `Table.answeredMeanwhile`). A request found a
+  second (`ReadingGap`) or more after it came is checked before its card shows:
+  two looks a second apart, both showing the session out of its permission wait,
+  give it back. A record that's missing, unreadable, doubled or of no known shape
+  says nothing, and the card shows. The record doesn't say which request a wait
+  is for, so one that shows the session's next request already waiting, before
+  that one's hook connects, reads as this one still waiting: the card then shows
+  for the request that's over, and the next one stands in the session. One
+  found sooner isn't checked, since the record can trail the hook, and the
+  readings after its card close it.

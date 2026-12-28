@@ -37,8 +37,9 @@ func start(t *testing.T, l fixture.Layout, path string) started {
 
 // startIn runs bunki-core in this process with path as PATH and data as its
 // data directory, and returns once it has printed its link. stop ends it and
-// waits for it to exit; it also stops when the test ends.
-func startIn(t *testing.T, l fixture.Layout, path, data string) (s started, stop func()) {
+// waits for it to exit; it also stops when the test ends. options are added to
+// its command line.
+func startIn(t *testing.T, l fixture.Layout, path, data string, options ...string) (s started, stop func()) {
 	t.Helper()
 	t.Setenv("PATH", path)
 	t.Setenv("HOME", l.Home)
@@ -46,7 +47,7 @@ func startIn(t *testing.T, l fixture.Layout, path, data string) (s started, stop
 	ctx, cancel := context.WithCancel(context.Background())
 	var stdout, stderr syncBuffer
 	done := make(chan int, 1)
-	args := []string{"--port", "0", "--data-dir", data}
+	args := append([]string{"--port", "0", "--data-dir", data}, options...)
 	go func() { done <- run(ctx, args, nil, &stdout, &stderr) }()
 	var once sync.Once
 	stop = func() {
@@ -118,21 +119,16 @@ func (s started) taskID(t *testing.T, cred string) string {
 // listing, the version probe and the workspace list.
 func retaskCalls(t *testing.T, l fixture.Layout) []fixture.Call {
 	t.Helper()
-	data, err := os.ReadFile(l.CallsLog())
+	// ReadCalls takes a missing log for no calls. Here bunki-core has run niwa
+	// before, so a missing one means the test is looking in the wrong place.
+	if _, err := os.Stat(l.CallsLog()); err != nil {
+		t.Fatal(err)
+	}
+	all, err := fixture.ReadCalls(l.CallsLog())
 	if err != nil {
 		t.Fatal(err)
 	}
-	var calls []fixture.Call
-	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		var c fixture.Call
-		if err := json.Unmarshal([]byte(line), &c); err != nil {
-			t.Fatal(err)
-		}
-		if !isRead(c.Args) {
-			calls = append(calls, c)
-		}
-	}
-	return calls
+	return slices.DeleteFunc(all, func(c fixture.Call) bool { return isRead(c.Args) })
 }
 
 // isRead reports whether args are one of the niwa reads bunki-core runs.

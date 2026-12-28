@@ -85,17 +85,19 @@ type HeldTask struct {
 // handed back. Text is everything held, the text added during an attempt
 // included. A delivered message carries the calls niwa declined; a returned
 // one its reason word, bunki's sentence for it and niwa's detail, which
-// is left out for the words refusal.Unsure names.
+// is left out where refusal.Detail does. MayHaveArrived is set on a returned
+// one when the message may have arrived all the same.
 type Held struct {
-	ID          string     `json:"id"`
-	State       string     `json:"state"`
-	Text        string     `json:"text"`
-	Reason      string     `json:"reason,omitempty"`
-	Sentence    string     `json:"sentence,omitempty"`
-	Detail      string     `json:"detail,omitempty"`
-	Declined    []Declined `json:"declined"`
-	Created     string     `json:"created"`
-	LastAttempt string     `json:"last_attempt,omitempty"`
+	ID             string     `json:"id"`
+	State          string     `json:"state"`
+	Text           string     `json:"text"`
+	Reason         string     `json:"reason,omitempty"`
+	Sentence       string     `json:"sentence,omitempty"`
+	Detail         string     `json:"detail,omitempty"`
+	MayHaveArrived bool       `json:"may_have_arrived,omitempty"`
+	Declined       []Declined `json:"declined"`
+	Created        string     `json:"created"`
+	LastAttempt    string     `json:"last_attempt,omitempty"`
 }
 
 // Declined is one call niwa declined while delivering a message.
@@ -479,6 +481,11 @@ type Item struct {
 	Tool    string   `json:"tool,omitempty"`
 	Outcome string   `json:"outcome,omitempty"`
 	Reason  string   `json:"reason,omitempty"`
+
+	// Offset is where the record line the item is of starts: a burst's first
+	// call, and for a no_closing item the turn's last line that made anything.
+	// A permission line has none. The page isn't told it.
+	Offset int64 `json:"-"`
 }
 
 // Steps statuses. None means there's nothing to show: no running workflow,

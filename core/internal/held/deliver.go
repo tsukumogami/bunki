@@ -27,6 +27,24 @@ const (
 	// after its turn has ended, and holding the message then would never
 	// end.
 	BusyTurnEnded = time.Minute
+	// LockedLimit is how long niwa may go on refusing a message with
+	// concurrency before it's handed back. The command with the session's
+	// lock is likely to be bunki's own retask for a message sent with an
+	// interrupt, which waits for the old turn to stop and the new one to
+	// start. bunki ends that retask after niwarun.RetaskTimeout, and it was
+	// running by the first refusal, so this long after it that retask is over;
+	// Retry on top covers the moment bunki waits for a retask it ended. Another
+	// interrupt sent right after it can have the lock by then, and a retask
+	// somebody runs in a terminal has no such end and can outlast this: the
+	// message is then handed back, and can be sent again.
+	LockedLimit = niwarun.RetaskTimeout + Retry
+	// RefusalGap is the longest time between a refusal that BusyTurnEnded or
+	// LockedLimit counts and the next attempt that still counts as niwa going on
+	// refusing. A message that may be tried is tried by Retry after its last
+	// attempt; twice that means the loop had stopped trying, for a session
+	// waiting on a person, a bunki-core that wasn't running or a computer that
+	// slept.
+	RefusalGap = 2 * Retry
 )
 
 // Retasker sends a prompt to a session. niwarun.Runner is the real one.
@@ -49,12 +67,17 @@ type Deliverer struct {
 	// working out the mark can take a while, and the session may have
 	// stopped on a request or a question since.
 	Waiting func(t tasks.Task) bool
+	// RunsItself, when set, says whether bunki holds a task's process itself.
+	// It's asked before anything else: such a message is handed back, and
+	// never goes to niwa.
+	RunsItself func(id string) bool
 	// Refused, when set, is told each refusal niwa gives a delivery, by
 	// task id and reason word, so the task list can stop offering to send
 	// to a task that can't take messages.
 	Refused func(id, reason string)
-	// Sent, when set, is told of each delivery niwa didn't refuse, once its
-	// answer is recorded, so the sessions are listed again.
+	// Sent, when set, is told of each delivery niwa took or may have taken
+	// (refusal.Unsure), once its answer is recorded, so the sessions are
+	// listed again.
 	Sent func()
 	// Begin, when set, counts an attempt in with bunki-core's other niwa
 	// runs, as api.Server.BeginRun does, so that shutdown gives its retask
@@ -112,13 +135,17 @@ func (d *Deliverer) tick(ctx context.Context) {
 	now := d.clock()
 	for _, id := range waiting {
 		m := all[id]
+		if d.RunsItself != nil && d.RunsItself(id) {
+			d.giveBack(id, m, refusal.OwnSession)
+			continue
+		}
 		t := task(id, m, listed)
 		mark := pagedata.MarkUnknown
 		if d.Mark != nil {
 			mark = d.Mark(t)
 		}
 		if mark == pagedata.MarkGone {
-			d.giveBack(id, m)
+			d.giveBack(id, m, refusal.SessionGone)
 			continue
 		}
 		if !due(m, mark, now) {
@@ -148,15 +175,16 @@ func task(id string, m Message, listed []tasks.Task) tasks.Task {
 	}
 }
 
-// giveBack hands task id's waiting message back, as returned with reason
-// session-gone, through the same path a refusal takes. The session's Claude
-// Code job is gone, so niwa isn't asked. read is the message as this pass read
-// it: one held since then isn't handed back on what the pass knew before.
-func (d *Deliverer) giveBack(id string, read Message) {
+// giveBack hands task id's waiting message back, as returned with reason,
+// through the same path a refusal takes, for a session niwa isn't asked about:
+// its Claude Code job is gone, or bunki runs it itself. read is the message as
+// this pass read it: one held since then isn't handed back on what the pass
+// knew before.
+func (d *Deliverer) giveBack(id string, read Message, reason string) {
 	if _, ok, err := d.Store.beginAsRead(id, read); err != nil || !ok {
 		return
 	}
-	_ = d.Store.finish(id, niwarun.Answer{Outcome: niwarun.Refused, Reason: refusal.SessionGone})
+	_ = d.Store.finish(id, niwarun.Answer{Outcome: niwarun.Refused, Reason: reason})
 }
 
 // due reports whether a waiting message should be tried now: when its
@@ -243,7 +271,7 @@ func (d *Deliverer) attempt(ctx context.Context, id string, read Message, turnEn
 		if answer.Outcome == niwarun.Refused && d.Refused != nil {
 			d.Refused(id, answer.Reason)
 		}
-		if answer.Outcome != niwarun.Refused && d.Sent != nil {
+		if (answer.Outcome != niwarun.Refused || refusal.Unsure(answer.Reason)) && d.Sent != nil {
 			d.Sent()
 		}
 	}()

@@ -1,6 +1,6 @@
 # The page's views
 
-Read this before changing the rail, the band, the home view, the conversation, the new-session form, a start's warnings, or how a permission card keeps its place and drops stray clicks. The rest about the card is in [core-permission-requests.md](core-permission-requests.md).
+Read this before changing the rail, the band, the home view, the conversation, the new-session form, a start's warnings, the question card, or how a card keeps its place and drops stray clicks. The rest about the card is in [core-permission-requests.md](core-permission-requests.md).
 
 ## The rail and the band
 
@@ -348,11 +348,11 @@ message. In the conversation that item is a plain notice, in the `notice` class
 and with no role, saying something is left out there. A conversation opens with its tool
 calls hidden: one control above the items, and Ctrl+O on Linux and macOS
 alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
-lines of tool calls, never the permission card or the hand-off notice, and a
-conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
+lines of tool calls, never the permission card, the question card or the
+hand-off notice, and a conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
 A conversation reads newest first, with no setting and no other order: the
-message box, then the permission card or hand-off notice, then the tool-call
-control under the header, with the items latest first below them and
+message box, then the permission card, question card or hand-off notice, then
+the tool-call control under the header, with the items latest first below them and
 Earlier messages under the items. The page keeps the reading position itself
 (`useScrollAnchor` in `ui/src/conversationOrder.ts`, with `overflow-anchor:
 none` on the conversation): at the top of the main region new items show
@@ -368,11 +368,14 @@ refresh (the window resized, or the page's own reset to the top) is taken as
 it is, never undone by the next refresh. `ui/test/order.test.tsx`,
 `ui/test/refresh.test.tsx` and the reading-position cases in
 `ui/test/earlier.test.tsx` cover it.
-A permission card never takes a click or a key press meant for what was there
-before (`CardPlace` in `ui/src/cardPlace.tsx`, around the card in the
-conversation and the home view alike). When the card appears, or anything moves
-it, so that Allow once or Deny would sit under the resting pointer, it leaves
-room above the card before the page is drawn, which stays. For 700 milliseconds
+A permission card or a question never takes a click or a key press meant for
+what was there before (`CardPlace` in `ui/src/cardPlace.tsx`, around a
+permission card in the conversation and the home view alike, and around each
+question card, whose choices, answer field and buttons its `controls` name).
+When the card appears, or anything moves it, so that Allow once or Deny, or one
+of a question's controls, would sit under the resting pointer, it leaves room
+above the card before the page is drawn, which stays, but for a question's,
+which goes once it's answered and gone. For 700 milliseconds
 (`SETTLE_MS`) after that, and after a scroll that isn't the wheel's moves the
 card, it drops every click on the card, one a key makes included, judged by the
 time the press was made. A mouse press or a tap it drops doesn't move the focus
@@ -396,6 +399,12 @@ button less than 16 pixels away; the tests' tap does the same. The
 home view turns the browser's own scroll anchoring off, as the conversation does,
 since that could bring a button under a still pointer; so there the view moves as
 something arrives above what the person reads.
+A question card sets `CardPlace`'s `arrows`, which the permission card leaves
+off and which changes two things for an arrow key on a choice. One that comes in
+the 700 milliseconds is dropped whole, so the focus and the choice never part.
+And a scroll that one made holds up no further arrow key on a choice, though a
+click, Enter and Space still wait; a card that comes or changes holds up all of
+them.
 When the card moves, the conversation notes its reading position again, so a
 refresh doesn't undo the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
 covers it with a small layout of its own, since the tests' DOM has none.
@@ -414,7 +423,23 @@ warnings that belong to the text, such as why bunki handed it back. So the text
 comes back with them, and a session opened again during its send doesn't offer
 the text a second time. Emptying the box drops its warnings, and so does
 pressing Send, which the person does having read them: a send that then fails
-puts its own there. Answers write to the draft of the session they were asked
+puts its own there. A warning that the message may have arrived is the
+exception (`mayHaveArrived` in `MessageBox.tsx`): an unreadable answer, or a
+refusal or handed-back message with `may_have_arrived`. It stays through Send,
+above the next refusal, because that refusal's "wasn't sent" is only about the
+last try. When both say the same sentence, only the last one shows. When the
+text is held it leaves the box with it (`heldWarnings` in `drafts.ts`), and
+comes back with it when the person withdraws the message or niwa refuses it.
+bunki-core can keep two messages of a session, and joins returned texts under a
+new id, so the page finds a held warning by its text (`warningsWith`), not by
+the id. It goes once the page sees the text delivered; after a delivery the page
+didn't see, only the same text held again brings it back. Emptying the box drops
+only the warnings in the box, not a held text's. Both kinds go, as every draft
+does, when the page is loaded again: a message held before that comes back
+without its warning.
+After emptying the box nothing on the page says so any more, though niwa's
+`wake-unconfirmed` can mean the message still arrives when the session next
+starts. Answers write to the draft of the session they were asked
 for, whichever is open; `ui/test/drafts.test.tsx` covers that. The choice
 between holding and interrupting, and notices about a message that left the
 box, go with the view. The form stays mounted while another
@@ -442,3 +467,27 @@ opened again while a handed-back message is on its way can ask for that id
 once more. The answer that carries the text puts it, with its warning, in the
 session's draft; the other finds nothing and shows nothing.
 `ui/test/drafts.test.tsx` covers that through the whole page.
+
+## The question card
+
+A question of the session that bunki-core holds
+([how](core-permission-requests.md)) shows as `ui/src/QuestionCard.tsx`, in the
+conversation only, below the message box and any permission card, with the
+session's words in one shaded block per question and bunki's outside them. Words
+typed for a question that goes away before they're sent, and the sentence that
+says a reply failed, stay there until the person closes them or leaves the
+conversation. What came of an answer or a Dismiss stays until the next question.
+A reply bunki-core refuses as `ended` leaves the card usable while the question
+shows: one reading of the session without its wait is enough for that refusal,
+and the watch loop's next look, about a second later, can make the same question
+answerable again without the page being told.
+After a 202 (`not_known`) the card is as after a reply that went, but says that
+bunki can't tell yet. Once the conversation has the question's line, whose id is
+`request-` and the question's, the card says that the reply went, or that nothing was
+sent and why, with the typed words back. A reply dropped that late brings its card back
+even under a newer question.
+While a question the page can answer shows, the message box says to answer it in
+the card below, as it does for a permission card, and while the session is
+Waiting also that "Decline and send" turns it down. A session bunki runs itself has no terminal, so what the card says
+of a question the page can answer promises none.
+`ui/test/question.test.tsx` and `ui/test/questionnotknown.test.tsx` cover the card.

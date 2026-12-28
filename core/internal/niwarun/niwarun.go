@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 )
 
 // KillWait is how long a run waits for niwa's process group to end after
@@ -89,6 +90,10 @@ type Runner struct {
 	// reach bunki. Empty when the plugin couldn't be written; tasks are then
 	// started without it.
 	PluginDir string
+
+	// Folders settles the spelling of the workspaces niwa lists. Every part of
+	// bunki-core that names a workspace shares it.
+	Folders *spelling.Settler
 }
 
 // invocation is one niwa run. args is always a []string literal of

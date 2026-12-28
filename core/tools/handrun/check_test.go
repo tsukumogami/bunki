@@ -440,12 +440,12 @@ func TestListIsCovered(t *testing.T) {
 
 	// An entry two steps cover passes only when both did.
 	const both = "answer-a-permission-request"
-	for _, results := range []map[int]fault{{4: "no"}, {6: "no"}} {
+	for _, results := range []map[int]fault{{5: "no"}, {7: "no"}} {
 		if entryFault(results, both) != "no" {
 			t.Errorf("with %v, %s passed", results, both)
 		}
 	}
-	if f := entryFault(map[int]fault{5: "no"}, both); f != "" {
+	if f := entryFault(map[int]fault{6: "no"}, both); f != "" {
 		t.Errorf("%s failed over a step that doesn't cover it: %s", both, f)
 	}
 }
@@ -589,6 +589,47 @@ func TestRecordedRemoval(t *testing.T) {
 	} {
 		if got := c.r.recorded(name); got != c.want {
 			t.Errorf("%+v is recorded as %q, want %q", c.r, got, c.want)
+		}
+	}
+}
+
+// TestSessionName holds the name the session is dispatched as to one niwa takes
+// whole. niwa makes a slug of it, which leaves lower-case letters, digits and
+// single underscores between them as they are, and cuts that at 40 characters
+// (Slug and MaxSlugRunes in niwa's internal/provision).
+func TestSessionName(t *testing.T) {
+	h, _ := newTalk(t)
+	if !regexp.MustCompile(`^throwaway_dont_approve(_[a-z0-9]+)+_[0-9a-f]{8}$`).MatchString(h.name) {
+		t.Errorf("the session is named %q, want throwaway_dont_approve_, what it's for and eight digits", h.name)
+	}
+	if len(h.name) > 40 {
+		t.Errorf("the name %q has %d characters, and niwa cuts one at 40", h.name, len(h.name))
+	}
+}
+
+// TestListedAs holds which names in niwa's list the removal takes for this run's
+// session. A name isn't enough to remove one: the id has to be the run's too.
+func TestListedAs(t *testing.T) {
+	const listed = "throwaway_dont_approve_handrun_0123abcd"
+	for _, name := range []string{namePrefix + "0123abcd", "throwaway-dont-approve-handrun-0123abcd"} {
+		if !listedAs(name, listed+"-"+suffix) {
+			t.Errorf("%s isn't found under %s", name, listed+"-"+suffix)
+		}
+		for what, other := range map[string]string{
+			"other digits":                  "throwaway_dont_approve_handrun_0123abce-" + suffix,
+			"another purpose":               "throwaway_dont_approve_held_0123abcd-" + suffix,
+			"the name before this one":      "bunki_release_check_0123abcd-" + suffix,
+			"a longer name":                 listed + "_more-" + suffix,
+			"a longer name, with no break":  listed + "e-" + suffix,
+			"a name with something ahead":   "my_" + listed + "-" + suffix,
+			"a name niwa has shortened":     "throwaway_dont_approve_handrun_0123abc-" + suffix,
+			"no suffix":                     listed,
+			"an empty suffix":               listed + "-",
+			"a suffix with a second hyphen": listed + "-more-" + suffix,
+		} {
+			if listedAs(name, other) {
+				t.Errorf("%s: %s is taken for %s", what, other, name)
+			}
 		}
 	}
 }

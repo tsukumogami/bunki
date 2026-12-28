@@ -96,8 +96,10 @@ program resolves. The check reads Go, TypeScript and JavaScript source, `ci.yml`
 text is the id, a sentence or two, and proof lines in a fixed form.
 `core/tools/windowlist` parses it and the tests it names. It runs as a step of `snapshot`,
 which `prepare-release.yml` already requires, which runs on drafts, and which waits for no
-other job. `core`, where the listed Go tests run, waits for `ui`: anything that skipped `ui`
-would skip the tests and, had the check run there too, the check with them.
+other job. `core`, where the listed Go tests run, waits for `page`, which builds the page:
+anything that skipped `page` would skip the tests and, had the check run there too, the check
+with them. (When this was decided the `ui` job built the page and `core` waited for that one;
+[the CI notes](../../notes/ci.md) describe today's jobs.)
 
 This differs from the first idea of a shell script under `scripts/`. Finding where one
 test starts and ends needs a parser for Go, which the standard library has, and careful
@@ -386,7 +388,7 @@ No match, and more than one, are both errors.
 for it, on the step or as a default, since a shell can be a command that drops the failure. A
 pull request that takes the step out doesn't run the check at all, so the check's own tests,
 which run in `core`, read the same `ci.yml` and fail there. A change that takes
-the step out and also skips the `core` job, itself or through the `ui` job it waits for, goes
+the step out and also skips the `core` job, itself or through the `page` job it waits for, goes
 unnoticed on that pull request, and the list's page says so.
 
 `ci.yml` is read as text: a job is the block from its two-space key to the next. An
@@ -464,10 +466,10 @@ That root isn't the folder above, which is inside an instance. bunki takes the r
 session from a row of `niwa workspace list --json`, and the tool reads the same list and
 takes the listed root that holds the folder. An instance is inside its workspace's root, so
 this finds it whichever instance of the workspace the checkout is in. No listed root holding
-the folder is exit 2. The tool then dispatches one session, named `bunki-release-check-` and
-eight random hexadecimal digits, so that whoever meets it in a list knows what it is, with
-bunki's own argument list and an environment document
-naming that data folder's plugin, so permission requests reach this bunki-core and no other.
+the folder is exit 2. The tool then dispatches one session, named
+`throwaway_dont_approve_handrun_` and eight random hexadecimal digits, so that whoever meets it
+in a list leaves its prompts to the tool, with bunki's own argument list and an environment
+document naming that data folder's plugin, so permission requests reach this bunki-core and no other.
 niwa's own environment is the list `niwarun.Env` keeps, plus `NIWA_CALLER_KEY`. The name is
 printed before the dispatch, and the id with the command that removes it as soon as niwa
 gives it. The environment document's path list names no folder twice, since niwa refuses one
@@ -488,10 +490,10 @@ record lists them too, each once, with a placeholder for a folder, a session's i
 
 **The first refusal ends the run.** When niwa refuses the dispatch, a message or a list of
 sessions, no other form is tried and no later step runs, and the tool says what niwa's reason
-was. That holds for the held message too: bunki hands it back when niwa refuses it, and the run
-ends there with bunki's reason. Any other failure of the held-message step ends the run too,
-because the message may still be waiting: bunki gives one up only a minute or more after niwa's
-first busy answer, when the step's own minute for a reply is over. The ordinary removal is still made, unless
+was. That holds for the held message too: once bunki hands it back because niwa refused it, the
+run ends there with bunki's reason. Any other failure of the held-message step ends the run too,
+because the message may still be waiting: bunki goes on trying one that niwa refuses as busy or
+with concurrency, for longer than the step's own minute for a reply. The ordinary removal is still made, unless
 what niwa refused was the removal's own command. One refusal is met by the same command again, below, and one constant turns that off.
 
 It never calls `/api/presence`, whose lease would carry the installed app's label, and never
@@ -502,7 +504,7 @@ target from there. A test lists a second session and checks nothing reaches it.
 **Making a session act on cue.** The tool writes one script, `hold.sh`, in its folder. Run
 with a number, it creates `started-<n>`, waits for `release-<n>`, for its folder to go or for
 120 seconds, creates `ended-<n>` and exits. `ended-<n>` tells a command that was cut off from
-one that came to its own end: without it, step 8 would pass when the message had only waited
+one that came to its own end: without it, step 9 would pass when the message had only waited
 for the command. The first prompt asks the session to run exactly that command when told
 `RUN` and a number, and to answer any other message `GOT <message>`. It also says that niwa
 can put a line of its own ahead of a message it delivers, and that the line changes nothing
@@ -512,24 +514,34 @@ turn lasts until the tool lets go. A person's own rules can allow a command with
 so a `started-<n>` that appears before the tool allowed it ends the steps, says so, and goes
 to removal.
 
-The first prompt ends by asking for the one question of the run, with two options, there and
-then. A hook on the machine can refuse the question tool in a turn that a delivered message
-starts, so no message asks for one, and the step that looks for the question comes right after
-the start. A session whose tool is refused is told not to try again and to reply `REFUSED`.
+The first prompt ends by asking for four things in the first turn: `hold.sh 5`, a question with
+two options, the command that goes with the option the person picks, `hold.sh 6` for the first and
+`hold.sh 7` for the second, and one more question. A hook on the machine can refuse the question
+tool in a turn that a delivered message starts, so no message asks for one, and the two steps
+about questions come right after the start. A session whose tool is refused is told not to try
+again and to reply `REFUSED`.
+
+bunki holds a question for its card only while a page that draws questions has the conversation
+open. So the tool reads the conversation as the page does while `hold.sh 5` waits, and leaves the
+question on the card for 20 seconds, read every five, before it answers. bunki closes a question
+when the session's status stops saying that it waits, and an answer given at once would hide that.
+The second question is for the terminal: `hold.sh 7` is let go only once bunki no longer counts
+the conversation as open.
 
 | Step | Entry | What happens | Passes when |
 |---|---|---|---|
 | 1 | start-a-session, see-workspace-sessions | dispatch with bunki's arguments | bunki lists it under its id and name |
-| 2 | answer-in-the-terminal | send nothing; look at the first turn | waiting on a question, with the hand-off notice and its attach command; and a later step sent `NEXT` to decline it, which arrived exactly once for each time it was sent |
-| 3 | choose-how-it-runs | `GET /api/run-as` | shirabe's skills are offered, read from the real install |
-| 4 | tell-session-state, answer-a-permission-request | ask for `hold.sh 1`; then allow | first waiting with a card and no `started-1`; after, the file exists and it reads working |
-| 5 | hold-a-message | hold `PING1`; restart bunki-core; release 1 | still held after the restart, then `GOT PING1` |
-| 6 | answer-a-permission-request | ask for `hold.sh 2`; deny | no `started-2`, and the turn ends |
-| 7 | send-a-message, read-a-conversation | send `PING2` at the person's turn | delivered, and prompt and `GOT PING2` read in order |
-| 8 | interrupt-a-session | allow `hold.sh 3`, then interrupt with `PING3` | `GOT PING3`, with 3 never released and no `ended-3` |
-| 9 | decline-with-a-message | ask for `hold.sh 4`; decline with `PING4` | card gone, no `started-4`, `GOT PING4` |
-| 10 | follow-workflow-steps | at the person's turn, `GET` steps, needs, wait and mode | koto answers each in the shape bunki reads |
-| 11 | keep-sessions-after-quitting | stop bunki-core; `niwa retask` with `PONG`; start it again | bunki-core exits 0, and `GOT PONG` shows |
+| 2 | answer-a-question | allow `hold.sh 5`, open the conversation, release 5; leave the question on the card, then pick the second option | the question stays on the card, bunki takes the answer, and the session asks for `hold.sh 7` |
+| 3 | answer-in-the-terminal | wait until the conversation no longer counts as open, release 7; send nothing | waiting on a question, with the hand-off notice and its attach command; and a later step sent `NEXT` to decline it, which arrived exactly once for each time it was sent |
+| 4 | choose-how-it-runs | `GET /api/run-as` | shirabe's skills are offered, read from the real install |
+| 5 | tell-session-state, answer-a-permission-request | ask for `hold.sh 1`; then allow | first waiting with a card and no `started-1`; after, the file exists and it reads working |
+| 6 | hold-a-message | hold `PING1`; restart bunki-core; release 1 | still held after the restart, then `GOT PING1` |
+| 7 | answer-a-permission-request | ask for `hold.sh 2`; deny | no `started-2`, and the turn ends |
+| 8 | send-a-message, read-a-conversation | send `PING2` at the person's turn | delivered, and prompt and `GOT PING2` read in order |
+| 9 | interrupt-a-session | allow `hold.sh 3`, then interrupt with `PING3` | `GOT PING3`, with 3 never released and no `ended-3` |
+| 10 | decline-with-a-message | ask for `hold.sh 4`; decline with `PING4` | card gone, no `started-4`, `GOT PING4` |
+| 11 | follow-workflow-steps | at the person's turn, `GET` steps, needs, wait and mode | koto answers each in the shape bunki reads |
+| 12 | keep-sessions-after-quitting | stop bunki-core; `niwa retask` with `PONG`; start it again | bunki-core exits 0, and `GOT PONG` shows |
 
 After them the tool removes the session, whatever they gave. That isn't a step: "Removal" below
 says what it does and what the record says of it. `remove-a-session` rests on tests alone. Tests
@@ -541,7 +553,7 @@ Two entries promise less than their names suggest, and their `hand:` lines say s
 niwa directly, as the session that runs the tool. It shows that niwa's own command still starts
 a session on this machine, not that niwa takes it from bunki. The removal calls niwa directly
 too, so the run says nothing about bunki starting or removing a session. Messages do go through
-bunki, all but `PONG`, and so do its listings. Step 10 shows koto answering for a session with no
+bunki, all but `PONG`, and so do its listings. Step 11 shows koto answering for a session with no
 workflow.
 
 An entry that two steps cover passes only when both do. A step that fails is recorded with a
@@ -550,7 +562,9 @@ on it, except after the held message, whose failure ends it; one that couldn't b
 prompt the session didn't follow is sent once more, and the record says so. That goes for
 `RUN` and `PING2`, sent at the person's turn. A held message, an interruption, a
 decline and the message niwa carries aren't sent again, since a second one would show
-something else than the step is about. The question isn't asked for again either. That step
+something else than the step is about. Neither question is asked for again. Step 2 says what was
+missing: the session's first turn, the question, its place on the card, bunki's yes to the answer,
+or the picked option's command. Step 3
 fails when the first turn ended with no question open, when its time ran out with neither
 a confirmed end nor a question, or when bunki didn't list the session at the last look, and the
 record says which. An end first seen at the last look isn't confirmed. However late a question
@@ -571,13 +585,13 @@ the person's turn that follows, and again at one last read right before the sess
 since a second delivery can come late. niwa can put a line ahead of a message, so `NEXT` is looked for inside each prompt, and a prompt
 that holds it twice counts as two. These reads ask bunki for up to 500 items, because the 40 the
 page asks for can leave out the first turns. More arrivals than sends, or fewer at the last read,
-fail step 2, each in its own words, and so does a last read that couldn't be made or that left
+fail step 3, each in its own words, and so does a last read that couldn't be made or that left
 out the start of the conversation. The other steps go on.
 
-Once step 2 has seen the question, it passes only when `NEXT` arrived. A `NEXT` that was refused
+Once step 3 has seen the question, it passes only when `NEXT` arrived. A `NEXT` that was refused
 fails it, and so do a question that closed by itself before `NEXT` was sent and a run that ended
 before a step got to send it, each in its own words. A refusal also fails the step that sent it and
-ends the run. When step 2 saw no question and none opened later, there's nothing to count.
+ends the run. When step 3 saw no question and none opened later, there's nothing to count.
 
 Several steps pass because something is gone, such as a request, and the look at bunki's list
 after the removal wants the session gone. bunki answers even when it couldn't read niwa's list, with a problem and no sessions, so such
@@ -596,15 +610,16 @@ bunki itself allows one five minutes, and here it can have little more than one 
 last try of a wait. The limit stays, because a
 run nobody watches has to end; niwa may still have removed the session, so the tool says that
 the removal wasn't confirmed and prints the plain cleanup to run again. bunki allows a dispatch ten minutes, and source
-readings put a whole run at four to six, with no wait in it. On a busy machine niwa's commands
+readings put a whole run at five to seven, with no wait for the removal in it. On a busy machine niwa's commands
 can take two to three times as long, which is why the steps have ten. One real dispatch and removal, timed
 before the tool was built, took 58 and 18 seconds. The page tells the agent to run the command in the background, since a tool's own
 time limit would kill it before it cleans up.
 
 **Removal.** The session's id is kept from the moment niwa prints it, and only that id is ever
-stopped or removed. niwa makes a slug of the name it's given, so
-`bunki-release-check-5b35fb10` is listed as `bunki_release_check_5b35fb10-` and the instance's
-own suffix.
+stopped or removed. niwa makes a slug of the name it's given: a hyphen becomes an
+underscore, and the slug is cut at 40 characters.
+`throwaway_dont_approve_handrun_5b35fb10` has 39 and no hyphen, so it's listed whole, with a
+hyphen and the instance's own suffix after it.
 
 With no id, the tool runs neither `niwa stop` nor `niwa cleanup`. A name alone doesn't show
 that a session is this run's, so it isn't looked up. The tool says how the name would start in
@@ -718,7 +733,7 @@ Written by scripts/hand-run.sh. Only a `waived` block is added by hand.
 - koto: 0.61.0
 - shirabe: 0.78.0
 - claude code: 2.1.358
-- removal: not removed, session bunki-release-check-5b35fb10 (removal-gate, instance-in-use)
+- removal: not removed, session throwaway_dont_approve_handrun_5b35fb10 (removal-gate, instance-in-use)
 
 ## Commands
 

@@ -27,11 +27,11 @@ interface Props {
   wait?: SessionWait | undefined;
   conversation: ConversationDoc | null;
   state: ConversationState;
-  // card is the permission request the task waits on, or the hand-off
-  // notice of a wait the page can't answer, shown between the conversation
-  // and the controls.
+  // card is what the task waits on: its permission request, its question, or
+  // the hand-off notice of a wait the page can't answer. It shows under the
+  // footer, so it can't push the message box as it comes and goes.
   card?: ReactNode;
-  // footer holds the controls under the conversation.
+  // footer holds the message box, shown above the card and the items.
   footer?: ReactNode;
   // steps is the task's workflow step, shown under the header; none shows
   // nothing.
@@ -667,7 +667,7 @@ export function permissionLine(item: Item): string {
     }
     // Only the sessions niwa runs have this line, and it keeps its own form.
     case "ended_in_session":
-      return `${requestAtStart} answered or ended in the session: ${text}`;
+      return `${question ? "Question ended" : `${requestAtStart} answered or ended`} in the session: ${text}`;
     default:
       return line(question ? "Question ended" : `${requestAtStart} ended`);
   }

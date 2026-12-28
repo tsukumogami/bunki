@@ -1,7 +1,8 @@
 name: Release required checks
 
 # prepare-release.yml names the checks a release needs green on its commit.
-# A renamed or re-triggered job would refuse every release, so a change to
+# A renamed or re-triggered job would refuse every release, and a job of another
+# workflow with one of those names could be read in its place, so a change to
 # any workflow, or to the release's scripts, runs this first. It also tests
 # release-preflight.sh, the release check the release extension declares, and
 # check-readme-version.sh, which refuses a release the README doesn't cover: a
@@ -15,7 +16,9 @@ name: Release required checks
 # record a pull request changes isn't checked here. prepare-release.yml checks
 # it when a release is cut. The last two tests are for a pushed tag, which
 # release.yml holds to the same checks: check-ci-green.sh's own, and one that
-# shows a refused tag builds and publishes nothing.
+# shows a refused tag builds and publishes nothing, that a release holds only the
+# files of the commit its tag names, and that no job of release.yml is named like
+# one of ci.yml's, so a job renamed in either file can fail here.
 
 on:
   pull_request:
