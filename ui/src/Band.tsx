@@ -224,7 +224,8 @@ interface Props {
 //
 // The band's last line says what bunki knows of its notifications: that they
 // are off until bunki restarts, once the system has refused one, or on macOS
-// that it's asking, isn't showing them, or can't be asked (notifySentence).
+// that it's asking, isn't showing them, or that bunki can't tell
+// (notifySentence).
 export function Band({ band, waits, selected, onSelect, now, notifyLine }: Props) {
   const lost = band.state === "lost";
   const asks = useAskStates();

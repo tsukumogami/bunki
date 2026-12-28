@@ -773,11 +773,12 @@ mounts, and the band's last line reads "Notifications are off" (R19).
 
 On macOS none of those signs is reliable, so a native part in the app's own
 process reads the permission and makes the request for it, and the adapter is
-reached only once macOS has said allowed, or when bunki can't tell. The band's last line says whether
-macOS is asking, isn't showing bunki's notifications, or can't be asked. A
-notification due while the question is open is kept, one due while they aren't
-shown is dropped, and neither sets the latch, which stays for an app that
-can't tell, as when its native part didn't load. `docs/notes/desktop-windows.md` has the rule.
+reached only once macOS has said allowed, or when bunki can't tell. The band's
+last line says whether macOS is asking, isn't showing bunki's notifications, or
+that bunki can't tell. A notification due while the question is open is kept,
+one due while they aren't shown is dropped, and neither sets the latch, which
+stays for an app that can't tell, as when its native part didn't load.
+`docs/notes/desktop-windows.md` has the rule.
 
 *The click.* The adapter keeps each live notification referenced until it
 closes. On click it brings forward the window that sent the transition if it
