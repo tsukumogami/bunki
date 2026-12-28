@@ -88,6 +88,11 @@ func (g *Guard) Link() string {
 	return g.origin + "/#" + string(g.code)
 }
 
+// Credential is the credential, for bunki-core itself: it has to know it to keep
+// it out of the sessions it starts. It spends no code. Never print it, and never
+// answer a request with it; Exchange does that.
+func (g *Guard) Credential() string { return string(g.credential) }
+
 // Exchange spends the start code and returns the credential. The first valid
 // exchange spends it; after that, and for any other code, it returns false.
 // There's no failure cap or expiry, since either would let a local user who

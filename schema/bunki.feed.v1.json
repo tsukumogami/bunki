@@ -97,6 +97,9 @@
                             "format": "date-time",
                             "type": "string"
                           },
+                          "may_have_arrived": {
+                            "type": "boolean"
+                          },
                           "reason": {
                             "type": "string"
                           },
@@ -114,6 +117,9 @@
                           },
                           "text": {
                             "type": "string"
+                          },
+                          "unsaved": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -161,6 +167,9 @@
                             "format": "date-time",
                             "type": "string"
                           },
+                          "may_have_arrived": {
+                            "type": "boolean"
+                          },
                           "reason": {
                             "type": "string"
                           },
@@ -178,6 +187,9 @@
                           },
                           "text": {
                             "type": "string"
+                          },
+                          "unsaved": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -230,6 +242,9 @@
                     "since"
                   ],
                   "type": "object"
+                },
+                "own_unread": {
+                  "type": "boolean"
                 },
                 "problems": {
                   "items": {
@@ -966,6 +981,9 @@
                       "format": "date-time",
                       "type": "string"
                     },
+                    "may_have_arrived": {
+                      "type": "boolean"
+                    },
                     "reason": {
                       "type": "string"
                     },
@@ -983,6 +1001,9 @@
                     },
                     "text": {
                       "type": "string"
+                    },
+                    "unsaved": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -1030,6 +1051,9 @@
                       "format": "date-time",
                       "type": "string"
                     },
+                    "may_have_arrived": {
+                      "type": "boolean"
+                    },
                     "reason": {
                       "type": "string"
                     },
@@ -1047,6 +1071,9 @@
                     },
                     "text": {
                       "type": "string"
+                    },
+                    "unsaved": {
+                      "type": "boolean"
                     }
                   },
                   "required": [

@@ -503,7 +503,7 @@ func repoRoot(t *testing.T) string {
 func copyWorkspaces(t *testing.T) map[string]string {
 	t.Helper()
 	src := filepath.Join(repoRoot(t), "testdata", "niwa", "workspaces")
-	dst := t.TempDir()
+	dst := resolvedTemp(t)
 	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err

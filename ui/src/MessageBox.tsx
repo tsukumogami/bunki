@@ -1,16 +1,39 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
-import { Drafts } from "./drafts";
+import { Drafts, warningsWith } from "./drafts";
 import type { Held, Mark } from "./types";
 
 // Notice is what the box shows about the last send.
 export type Notice =
   | { kind: "sent"; text: string; declined: Declined[]; requestDeclined?: boolean }
   | { kind: "held"; busy: boolean }
-  | { kind: "refused"; sentence: string; detail: string }
+  | { kind: "refused"; sentence: string; detail: string; mayHaveArrived?: boolean }
   | { kind: "unreadable"; sentence: string }
   | { kind: "not-sent" }
   | { kind: "withdraw-failed" };
+
+// mayHaveArrived says whether a warning leaves it open that niwa has the
+// message already, so sending the text again could deliver it twice.
+function mayHaveArrived(n: Notice): boolean {
+  return n.kind === "unreadable" || (n.kind === "refused" && n.mayHaveArrived === true);
+}
+
+// refused is a refusal's notice, with the flag only when it's set.
+function refused(sentence: string, detail: string, arrived: boolean | undefined): Notice {
+  return arrived === true ? { kind: "refused", sentence, detail, mayHaveArrived: true } : { kind: "refused", sentence, detail };
+}
+
+// sameSentence says whether two warnings show the same sentence.
+function sameSentence(a: Notice, b: Notice): boolean {
+  return "sentence" in a && "sentence" in b && a.sentence === b.sentence;
+}
+
+// besides is earlier without the warnings next says again. niwa's explanation
+// can differ between two tries with one sentence; the last try's is shown,
+// since the same sentence twice would read as two messages.
+function besides(earlier: readonly Notice[], next: Notice): Notice[] {
+  return earlier.filter((w) => !sameSentence(w, next));
+}
 
 // The sentences about holding a message.
 export const HELD_BUSY = "The session is still working, so bunki is holding this message and sends it when the turn ends.";
@@ -75,7 +98,7 @@ export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): 
     case "held":
       return { text: "", notice: { kind: "held", busy: mode !== "hold" } };
     case "refused":
-      return { text, notice: { kind: "refused", sentence: r.sentence, detail: r.detail } };
+      return { text, notice: refused(r.sentence, r.detail, r.mayHaveArrived) };
     case "unreadable":
       return { text, notice: { kind: "unreadable", sentence: r.sentence } };
     case "not-sent":
@@ -176,6 +199,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       return;
     }
     handled.current.add(key);
+    if (held.state === "delivered") {
+      drafts.change(taskId, (d) => ({ heldWarnings: warningsWith(d.heldWarnings, held.text).rest }));
+    }
     void (async () => {
       const r = await withdrawHeld(fetchFn, taskId, held.id);
       if (!r.ok && r.reason === "credential") {
@@ -185,10 +211,15 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       if (held.state === "delivered") {
         setNotice({ kind: "sent", text: held.text, declined: held.declined });
       } else if (r.ok) {
-        drafts.change(taskId, (d) => ({
-          text: withText(d.text, r.text),
-          warnings: [...d.warnings, { kind: "refused", sentence: held.sentence ?? "", detail: held.detail ?? "" }],
-        }));
+        const why = refused(held.sentence ?? "", held.detail ?? "", held.may_have_arrived);
+        drafts.change(taskId, (d) => {
+          const { its, rest } = warningsWith(d.heldWarnings, r.text);
+          return {
+            text: withText(d.text, r.text),
+            warnings: [...d.warnings, ...besides(its, why), why],
+            heldWarnings: rest,
+          };
+        });
         setNotice(null);
       }
       onChanged?.();
@@ -204,7 +235,10 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       return;
     }
     const sent = text;
-    drafts.change(taskId, () => ({ sending: true, warnings: [] }));
+    // A warning that the message may have arrived holds for this try too, so
+    // it stays with the text, in the box or held, until that's delivered.
+    const stay = warnings.filter(mayHaveArrived);
+    drafts.change(taskId, () => ({ sending: true, warnings: stay }));
     setNotice(null);
     const r = await sendMessage(fetchFn, taskId, sent, mode);
     const next = afterSend(sent, r, mode);
@@ -218,10 +252,15 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     const left = r.result === "delivered" || r.result === "held";
     // A failed send's notice is a warning only while there's text to warn about.
     const warns = !left && drafts.get(taskId).text.trim() !== "";
+    // Of the warnings only those that went through this send make way for the
+    // same sentence: one that came with other text meanwhile is about that.
     drafts.change(taskId, (d) => ({
       sending: false,
       text: d.text === sent ? next.text : left ? withoutSent(d.text, sent) : d.text,
-      warnings: warns ? [...d.warnings, next.notice] : d.warnings,
+      warnings: warns
+        ? [...d.warnings.filter((w) => !stay.includes(w) || !sameSentence(w, next.notice)), next.notice]
+        : d.warnings.filter((w) => !stay.includes(w)),
+      heldWarnings: r.result === "held" ? [...d.heldWarnings, ...stay.map((warning) => ({ text: sent, warning }))] : d.heldWarnings,
     }));
     if (!warns) {
       setNotice(next.notice);
@@ -237,7 +276,10 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     const r = await withdrawHeld(fetchFn, taskId, message);
     setWithdrawing(false);
     if (r.ok) {
-      drafts.change(taskId, (d) => ({ text: withText(d.text, r.text) }));
+      drafts.change(taskId, (d) => {
+        const { its, rest } = warningsWith(d.heldWarnings, r.text);
+        return { text: withText(d.text, r.text), warnings: [...d.warnings, ...its], heldWarnings: rest };
+      });
       setNotice(null);
       onChanged?.();
     } else if (r.reason === "credential") {

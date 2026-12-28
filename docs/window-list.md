@@ -67,6 +67,18 @@ sessions its workspace already has. With none, it says so.
 - test: `desktop/test/installed.test.mjs` "the installed app finds the toolkit, shows the task list and leaves nothing behind" e38a51b6c63a
 - test: `desktop/test/installed.test.mjs` "a healthy install whose niwa lists no tasks shows bunki-core's empty list" dc7a383f60df
 
+### open-the-start-link
+
+Open the link bunki-core printed in a browser, and that tab is signed in, one that already shows
+bunki too. When the link was already used in another window of the same browser, this one opens by
+itself once that window's sign-in is there.
+
+- test: `ui/test/startlink.test.tsx` "a tab opened with the start link signs in as it loads, and once bunki has started again a new link opened there signs it in" d50b532f1ae3
+- test: `ui/test/session.test.tsx` "page: after bunki started again, its new link opened in the old tab signs the tab in" b8c9175ed2ee
+- test: `ui/test/session.test.tsx` "page: a second link opened while the first one's exchange runs signs the tab in, and stays when the first ${what} later" a685dc81977d
+- test: `ui/test/session.test.tsx` "page: a window whose link was already used takes the sign-in another window stored during the exchange" 0dbd2705f221
+- test: `ui/test/session.test.tsx` "page: a window whose link was already used takes the sign-in another window stores later, and never one it was refused with" afecc3d0e2b2
+
 ### told-what-to-install
 
 When a tool bunki needs is missing, too old or couldn't be checked, or the shirabe plugin is
@@ -123,7 +135,7 @@ short, and starting bunki again opens it again. bunki closes by itself once niwa
 about 12 seconds if niwa still isn't.
 
 - test: `desktop/test/quit.test.mjs` "a second and a third quit end at the clean-up's limit when bunki-core says ${when} that it waits for niwa, and never exits" fabf55607f0a
-- test: `desktop/test/installed.test.mjs` "a quit during niwa's clean-up says what bunki waits for, and closing that window doesn't cut it short" b25554ce7a3b
+- test: `desktop/test/installed.test.mjs` "a quit during niwa's clean-up says what bunki waits for, and closing that window doesn't cut it short" 233a03aa7636
 - test: `desktop/test/installed.test.mjs` "a second launch during niwa's clean-up opens the closed waiting window again, starts no second bunki-core and doesn't hold up the quit" 164a58f340dd
 - test: `desktop/test/core.test.mjs` "a bunki-core still waiting for niwa at the clean-up's limit is killed, and no sooner" 38a989ac6b34
 
@@ -140,10 +152,12 @@ minimized too. No second copy starts.
 
 Pick which workspace a window shows. The next start opens on the workspaces whose windows were open
 when bunki quit, or on the last one picked when none was, and asks again when niwa no longer has
-one.
+one. A workspace registered through a symbolic link is one choice, named by the folder the link
+leads to, and a window saved under the link opens on it.
 
 - test: `desktop/test/installed.test.mjs` "the first start asks which workspace the window shows, and the next start opens on it without asking" 1d801c4414bb
 - test: `desktop/test/installed.test.mjs` "a window whose workspace niwa no longer lists opens on the chooser, saying so, and the record waits for a pick" 8c6bb3fc6dd4
+- test: `desktop/test/installed.test.mjs` "a window saved under a link to its workspace signs in, and opens on the folder with its sessions" 5bc9340f5ffc
 - test: `ui/test/window.test.tsx` "a window with no workspace shows the chooser, and a pick shows that workspace" ab466f561bec
 - test: `desktop/test/windows.test.mjs` "a start opens the open windows, else the default, else a chooser" bf5f2072d0da
 - test: `desktop/test/windows.test.mjs` "a pick in a chooser sets the default; a load doesn't" 58d1b9d4fa6c
@@ -173,12 +187,16 @@ maximized if it was. That holds too when it's opened again with New window and p
 moves a moment after the pick, and a double click on the workspace opens nothing. With two windows
 on one workspace, the first one's place is the one that comes back. A place that's no longer on a
 display comes back on one that is. Where the system doesn't tell an app its window's place, as
-under Wayland, only the size comes back.
+under Wayland, only the size comes back. A window saved under a symbolic link to its workspace
+opens at its place too, and comes back where it was left if it's open when bunki quits. If it was
+closed before that, New window or the next start may not have its last place, until the workspace
+has been picked once.
 
 - test: `desktop/test/installed.test.mjs` "windows come back at their own size and place, on the screen, and maximized when they were" 05a0b9513475
 - test: `desktop/test/windows.test.mjs` "a workspace's place outlives its window, and a chooser's becomes that of the workspace picked in it" 4ab79ce431da
 - test: `desktop/test/windows.test.mjs` "a place is taken half a second after the last change, and at once on close" 0ea57452f0b2
 - test: `desktop/test/installed.test.mjs` "a closed window opened again with New window goes back to its place when its workspace is picked, and a double click opens nothing" 89f17985a70a
+- test: `desktop/test/installed.test.mjs` "a window saved under a link opens at its size and place, and the record keeps them for the folder from then on" f2ce157bed4e
 - test: `desktop/test/windows.test.mjs` "a chooser goes to the place kept for the workspace picked, and its own place isn't kept meanwhile" 51c790927937
 - test: `desktop/test/windows.test.mjs` "a pick in the chooser of a window whose workspace niwa no longer lists goes to the place kept for the one picked" f2e2e447e7e2
 - test: `desktop/test/windows.test.mjs` "a second window on a workspace stays put and never writes its place while the first is open" 3fc63d7ae121
@@ -381,10 +399,14 @@ too.
 
 When niwa can't read the window's workspace for a while, the window stays on it and says why its
 sessions aren't listed. An open conversation and unsent text stay, and the sessions come back
-without a restart.
+without a restart. When bunki was started on a folder named through a symbolic link that it can't
+follow for a while, the sessions niwa still lists there stay in the list, beside the reason. When
+niwa can't follow the link either, that's a workspace niwa can't read. When the folder is gone, the
+sessions leave the list.
 
 - test: `ui/test/unread.test.tsx` "a window on a workspace in ${state} says so, ${first ? "from the first list" : "after a good list"}, and is right again without a restart" 70db24e3cec2
 - test: `ui/test/unread.test.tsx` "an open session keeps its conversation and unsent text while its workspace is in ${state}" 0815743edd8b
+- test: `core/cmd/bunki-core/linkedworkspace_test.go` "TestNamedLinkBreaksWhileBunkiRuns" 6324b25cfb95
 
 ## What waits on the person
 
@@ -725,20 +747,26 @@ then, and while a message is on its way its text can't be sent a second time.
 
 Remove a session from the window after confirming it, or change your mind and keep it; a double
 click on either choice does no more than one click. When the removal is refused, the window says why
-and the session stays; when bunki can't tell whether it went, the session's view, if still open,
-says so. Known fault: niwa 0.59.1 and later refuse a removal that comes from the opened app, and
-nothing is deleted (tsukumogami/niwa#1947). No test here shows the real niwa removing a session; the
-`removal` line of `docs/window-hand-run.md` says how that went at the last hand run.
+and the session stays. When only a program that still uses its folder, a check that ran out of time,
+or both are in the way, it says to try again in a few minutes. When bunki can't tell whether it
+went, the session's view, if still open, says so. Removing a session from the opened app needs niwa
+0.74.0 or later. With 0.59.1 up to that version the window says "niwa refused to remove the
+session.", and nothing is deleted (tsukumogami/niwa#1947). No test here runs the real niwa. bunki
+0.15.0 with niwa 0.74.0 was tried once on macOS with a stand-in for Claude Code: a session with no
+repository and one with everything on the remote's main branch went, and one with an unpushed commit
+was refused and kept its work. A branch that's pushed but not merged wasn't tried. The `removal` line
+of `docs/window-hand-run.md` says how that went at the last hand run.
 
 - test: `core/internal/api/remove_test.go` "TestRemoveAnswers" 7a41b81ce075
+- test: `core/internal/api/removeagain_test.go` "TestARefusedRemovalSaysWhenToTryAgain" 0e88eea15598
 - test: `ui/test/remove.test.tsx` "a listed ${mark} session's header offers Remove session, and the confirmation names it" c90bdb96b735
 - test: `ui/test/remove.test.tsx` "Cancel closes the confirmation and sends nothing" 3936fbbb3d6b
 - test: `ui/test/removeclicks.test.tsx` "${width} px: the second click of a double click on Cancel reaches nothing" 97b28b74c423
 - test: `ui/test/removeclicks.test.tsx` "${width} px: the second click of a double click on Remove session reaches nothing, answer: ${answer}" cfb9cbf74482
 - test: `ui/test/removeclicks.test.tsx` "the stylesheet fixes the cover to the screen, over the prompt" f8d9dafe3dce
 - test: `ui/test/remove.test.tsx` "removed goes home and reads the session list at once" cc97fb0339eb
-- test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" b8206c547530
-- test: `core/internal/api/listoverlap_test.go` "TestASessionRemovedElsewhere" 23e93f6f4c9f
+- test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" eec6143db82c
+- test: `core/internal/api/listoverlap_test.go` "TestASessionRemovedElsewhere" b0410c942043
 - test: `core/internal/api/listoverlap_test.go` "TestAnOlderListingNeverWins" 42d18d044a7e
 - test: `ui/test/remove.test.tsx` "${name} says bunki can't tell, reads the list and offers the button again" 7af5df7960cd
 - test: `core/internal/api/oldniwa_test.go` "TestTheRemoveRouteNeverRunsAnOldNiwa" 420ec5b78b16
@@ -993,7 +1021,7 @@ sessions can start, and, with shirabe installed, whether it turns on shirabe's s
 - test: `ui/test/makeskills.test.tsx` "startMake sends skills only when asked" be93c94f681e
 - test: `core/internal/api/runas_test.go` "TestAMakeAsksForTheInstalledPlugin" 920032e2a63d
 - test: `core/internal/makes/plugin_test.go` "TestThePluginIsAddedWhenAskedBesideTrust" 8f5bccba3807
-- test: `core/cmd/bunki-core/make_test.go` "TestMakeWorkspace" 9482be1bbf5a
+- test: `core/cmd/bunki-core/make_test.go` "TestMakeWorkspace" a2e2cf785c82
 - test: `ui/test/readmesteps.test.ts` "the README's steps, followed in order, make the workspace and start the request" 859e13f53b48
 - test: `ui/test/make.test.tsx` "page: opened mid-make, the box follows it every second and comes back with the new workspace chosen" f094f7b93b4b
 - test: `core/cmd/bunki-core/make_test.go` "TestMakeRefusals" 3a306f6e711e
@@ -1010,7 +1038,7 @@ cut off, read what bunki knows of the workspace, then retry what can be retried,
 workspace record bunki can't read can be dismissed too.
 
 - test: `ui/test/retry.test.tsx` "page: Go on without them returns to the box with the workspace chosen, marked, and a Retry that opens the same view" 0d730345c47d
-- test: `core/cmd/bunki-core/make_test.go` "TestRetryRepository" 4bdd6ad17722
+- test: `core/cmd/bunki-core/make_test.go` "TestRetryRepository" efa777fcbe04
 - test: `ui/test/retry.test.tsx` "page: Retry posts web once, follows the retry, and on finished returns to the box with the workspace chosen" 2d17f41de13b
 - test: `ui/test/retry.test.tsx` "page: a retry the core refuses shows its sentence under web and keeps Retry" 353f63cedf06
 - test: `ui/test/retry.test.tsx` "page: a dismiss the core refuses stays on the view with its sentence" 96f0f12175be

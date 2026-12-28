@@ -13,6 +13,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -31,6 +32,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 	"github.com/tsukumogami/bunki/core/internal/steps"
 	"github.com/tsukumogami/bunki/core/internal/store"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -98,6 +100,9 @@ type Server struct {
 	// are waited for by their sharedReads, or needContents for what an ask
 	// says, through StopRuns.
 	life context.Context
+	// log takes what the server has to say and no page is there to be told.
+	// nil says nothing.
+	log io.Writer
 
 	// runs tracks the niwa runs that start a task or send a message.
 	runs runs
@@ -114,11 +119,19 @@ type Server struct {
 	// every session's are requests'.
 	hosted Hosted
 
+	// manager sends to the sessions bunki runs itself; without it, every
+	// message to one is refused.
+	manager Manager
+
 	// requestsInTerminal is set when bunki-core couldn't make its plugin or
 	// its hook socket, so the task list says requests stay in each task's
 	// terminal. It's about the sessions niwa runs: hosted serves its own
 	// without the socket.
 	requestsInTerminal bool
+
+	// ownUnread is set when bunki couldn't open the sessions it runs itself
+	// (SetOwnUnread).
+	ownUnread bool
 
 	// stepsKoto reads a task's workflow steps; without it, every steps read
 	// is unreadable. stepReads shares each instance folder's read among the
@@ -224,6 +237,10 @@ type Server struct {
 	mu       sync.Mutex
 	removing map[string]bool
 
+	// folders settles the spelling of a workspace's folder; without it the
+	// page's address and the workspace of a start are taken as they are.
+	folders *spelling.Settler
+
 	// watch asks niwa which sessions there are and who started whom, for
 	// itself and for every request, and keeps the last answers. It puts what
 	// it finds in store, and marks sessions by status; without a Mark there,
@@ -288,6 +305,12 @@ func (s *Server) SetMarks(m Marker) {
 // it reads itself. The server fills in Own.
 func (s *Server) SetStatus(st watch.Status) {
 	s.status = st
+}
+
+// SetLog has the server write to w what no page is there to be told. Set it before
+// the server is shared.
+func (s *Server) SetLog(w io.Writer) {
+	s.log = w
 }
 
 // HTTPServer wraps the handler with the timeouts the core runs with. Every
@@ -420,7 +443,9 @@ const unnamedTool = "an unnamed tool"
 
 // ActResult is the answer to an acting request. Sentence is bunki's own,
 // chosen by Reason; Detail is niwa's explanation, shown as plain text,
-// and empty for the words refusal.Unsure names.
+// and empty where refusal.Detail leaves it out. MayHaveArrived is set for
+// a refusal that leaves it open whether the message arrived (refusal.Unsure).
+// It stays unset on an unreadable answer, which always leaves that open.
 // RequestDeclined is set when a delivered message ended the permission
 // request bunki held for the task, as declined.
 type ActResult struct {
@@ -429,6 +454,7 @@ type ActResult struct {
 	Sentence        string             `json:"sentence,omitempty"`
 	Detail          string             `json:"detail,omitempty"`
 	Declined        []niwarun.Declined `json:"declined"`
+	MayHaveArrived  bool               `json:"may_have_arrived,omitempty"`
 	RequestDeclined bool               `json:"request_declined,omitempty"`
 }
 
@@ -468,15 +494,18 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.RunsItself(r.PathValue("id")) {
+	if id := r.PathValue("id"); s.RunsItself(id) {
 		// This comes before niwa's listing and the marks: whatever they say
-		// of the session, no message to it may reach niwa. A request it has
-		// open stays open.
-		writeJSON(w, ActResult{Result: resultRefused, Reason: refusal.OwnSession, Sentence: refusal.Sentence(refusal.OwnSession), Declined: []niwarun.Declined{}})
+		// of the session, no message to it may reach niwa.
+		s.messageOwn(w, r, id, body.Text, body.Mode)
 		return
 	}
 	task, ok := s.findToAct(w, r)
 	if !ok {
+		return
+	}
+	if why := s.KeptFromNiwa(task.Entry.ID, task.Session.SessionID); why != "" {
+		writeJSON(w, ActResult{Result: resultRefused, Reason: why, Sentence: refusal.Sentence(why), Declined: []niwarun.Declined{}})
 		return
 	}
 	if s.markOf(task) == pagedata.MarkGone {
@@ -493,7 +522,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if body.Mode == modeHold {
-		s.hold(w, task, body.Text, nil)
+		s.hold(w, r, heldTask(task), body.Text, nil)
 		return
 	}
 	// Once niwa has the message, it finishes whether or not the page waits,
@@ -503,13 +532,13 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		// bunki-core is stopping, so niwa isn't asked. The message waits
 		// for the next start instead, when there's somewhere to keep it.
 		if s.held != nil {
-			s.hold(w, task, body.Text, nil)
+			s.hold(w, r, heldTask(task), body.Text, nil)
 			return
 		}
 		writeJSON(w, ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}})
 		return
 	}
-	release, ok := s.reserve(w, task.Entry.ID, body.Text)
+	release, ok := s.reserve(w, r, task.Entry.ID, body.Text)
 	if !ok {
 		done()
 		return
@@ -530,17 +559,17 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		// not have the message. The page may be gone too, so the text is
 		// handed back as a held message the page shows after the next
 		// start, as a held delivery cut short is.
-		s.handBack(task, body.Text)
+		s.handBack(heldTask(task), body.Text)
 	}
 	done()
-	if answer.Outcome != niwarun.Refused {
+	if answer.Outcome != niwarun.Refused || refusal.Unsure(answer.Reason) {
 		s.watch.Sent()
 	}
 	if answer.Outcome == niwarun.Refused {
 		s.noteRefusal(task.Entry.ID, task.Session.SessionID, answer.Reason)
 	}
 	if answer.Outcome == niwarun.Refused && answer.Reason == reasonBusy && s.held != nil {
-		s.hold(w, task, body.Text, &answer)
+		s.hold(w, r, heldTask(task), body.Text, &answer)
 		return
 	}
 	res := actResult(answer)
@@ -642,6 +671,7 @@ func actResult(a niwarun.Answer) ActResult {
 		res.Reason = a.Reason
 		res.Sentence = refusal.Sentence(a.Reason)
 		res.Detail = refusal.Detail(a.Reason, a.Detail)
+		res.MayHaveArrived = refusal.Unsure(a.Reason)
 	default:
 		res.Result = resultUnreadable
 		res.Sentence = UnreadableSentence
@@ -649,7 +679,36 @@ func actResult(a niwarun.Answer) ActResult {
 	return res
 }
 
+// SetFolders gives the server what settles the spelling of a workspace's
+// folder, the one niwa's answers go through. Call it before Watch.
+func (s *Server) SetFolders(f *spelling.Settler) {
+	s.folders, s.watch.Folders = f, f
+}
+
+// firstListWait is how long the page waits for niwa's first list of workspaces.
+const firstListWait = 5 * time.Second
+
+// index serves the page. An address that names a workspace by another spelling
+// than bunki goes by, as a window saved before bunki settled on one does, is
+// sent on to the same address with that spelling. The start code, after the
+// address's #, never reaches bunki-core, and the browser carries it along.
+// Anyone may ask for the page, so the path in the address is only compared with
+// what niwa lists: no file is looked at for it, and it leads nowhere else. A
+// niwa that's slow to give its first list holds the page up for firstListWait
+// and no longer.
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if root, ok := niwarun.CleanRoot(q.Get("workspace")); ok && s.folders != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), firstListWait)
+		defer cancel()
+		if folder, ok := s.folders.Workspace(ctx, root); ok && folder != root {
+			q.Set("workspace", folder)
+			// Where a link leads can change, so the browser asks again.
+			w.Header().Set("Cache-Control", "no-store")
+			http.Redirect(w, r, "/?"+q.Encode(), http.StatusTemporaryRedirect)
+			return
+		}
+	}
 	http.ServeFileFS(w, r, s.page, "index.html")
 }
 
@@ -702,6 +761,7 @@ func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
 	s.addGone(&list, found)
 	s.addHeld(&list)
 	list.RequestsInTerminal = s.requestsInTerminal
+	list.OwnUnread = s.ownUnread
 	writeJSON(w, list)
 }
 
@@ -836,6 +896,7 @@ func (s *Server) listFrom(read *watch.Listing) (found []tasks.Task, list pagedat
 		return nil, pagedata.TaskList{}, false, false
 	}
 	found, list = tasks.Shape(read.Result, read.Roots)
+	s.spelled(found)
 	return found, list, read.Result.Unread, true
 }
 

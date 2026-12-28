@@ -29,7 +29,7 @@ type asked struct {
 // ask has the process raise a permission request, as child does: a reply that
 // comes once the process has exited is dropped.
 func (p *fakeProcess) ask(input string, slow chan struct{}) asked {
-	return p.raise(child.Request{ID: "theirs", Tool: "Bash", Input: json.RawMessage(input)}, slow)
+	return p.raise(child.Request{ID: "theirs", Turn: p.turn, Tool: "Bash", Input: json.RawMessage(input)}, slow)
 }
 
 func (p *fakeProcess) raise(req child.Request, slow chan struct{}) asked {

@@ -34,9 +34,9 @@ type origin struct {
 // on a field that's missing, listed twice or gone.
 var origins = []origin{
 	{"List", fromNiwa, []string{"sessions", "problems"}},
-	{"List", fromBunki, []string{"mode", "waiting", "out_of_date", "stale_workspaces", "held_elsewhere", "held_unreadable", "requests_in_terminal"}},
+	{"List", fromBunki, []string{"mode", "waiting", "out_of_date", "stale_workspaces", "held_elsewhere", "held_unreadable", "requests_in_terminal", "own_unread"}},
 	{"HeldSession", fromBunki, []string{"id", "name", "held", "held_beside"}},
-	{"Held", fromBunki, []string{"id", "state", "text", "reason", "sentence", "detail", "declined", "created", "last_attempt"}},
+	{"Held", fromBunki, []string{"id", "state", "text", "reason", "sentence", "detail", "may_have_arrived", "declined", "created", "last_attempt", "unsaved"}},
 	{"Declined", fromBunki, []string{"tool", "label"}},
 	{"Problem", fromNiwa, []string{"subject", "error"}},
 	{"OutOfDate", fromBunki, []string{"since", "reason"}},

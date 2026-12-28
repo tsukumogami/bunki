@@ -369,7 +369,7 @@ func TestASessionJustStartedGetsOneListing(t *testing.T) {
 			srv, _ := overlapServer(n)
 			table, holder := &presenceTable{answer: "held"}, &fakeHosted{open: map[string]bool{"d-b": true}}
 			srv.SetPresence(table)
-			srv.SetHosted(holder)
+			srv.SetRequests(niwaHeld{holder})
 			srv.Tasks(context.Background())
 			n.add("b")
 			post := func() *httptest.ResponseRecorder {
@@ -428,7 +428,7 @@ func TestASessionRemovedElsewhere(t *testing.T) {
 	srv, _ := overlapServer(n)
 	table, holder := &presenceTable{answer: "held"}, &fakeHosted{open: map[string]bool{"d-b": true}}
 	srv.SetPresence(table)
-	srv.SetHosted(holder)
+	srv.SetRequests(niwaHeld{holder})
 	srv.Tasks(context.Background())
 	n.drop("b")
 	answer := func() *httptest.ResponseRecorder {
