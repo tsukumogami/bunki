@@ -27,7 +27,7 @@ const TOUCH_CLEAR = 24;
 // ENDS are the events that end a press, wherever on the page they come.
 const ENDS = ["pointerup", "pointercancel", "keyup"] as const;
 
-const madeWith = (e: Event) => (e.type.startsWith("key") ? (e as KeyboardEvent).key : "pointer");
+const madeWith = (e: Event) => (e.type.startsWith("key") ? (e as KeyboardEvent).key : `pointer ${(e as PointerEvent).pointerId}`);
 
 interface Point {
   x: number;
@@ -207,14 +207,17 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // the last one came that wasn't early. Neither is set without arrows.
     let byArrow = false;
     let arrowed = -Infinity;
-    // pressing is what a press on the card was made with, a key's name or
-    // "pointer", until that's let go; another key let go of doesn't end it. from
-    // is what had the focus before a pointer's press, which moves it. It's null
-    // when the focus isn't the press's doing: a key's press doesn't move it, and
-    // Tab moves it itself. pointerId is the pointer that pressed last.
+    // held is every press on the card that hasn't been let go of, by what made
+    // it, a key's name or a pointer's number, and whether it's early. A press
+    // made while another is held doesn't make that one any later. pressing is the
+    // last of them, until it's let go of. A key whose release the page never
+    // hears, as when the window loses the focus, stays held until it's next let
+    // go of; that marks no other press. from is what had the focus before a
+    // pointer's press, which moves it. It's null when the focus isn't a held
+    // press's doing: a key's press doesn't move it, and Tab moves it itself.
+    const held = new Map<string, boolean>();
     let pressing: string | null = null;
     let from: HTMLElement | null = null;
-    let pointerId = -1;
     // settle starts the wait again: the card moved. A press that's under way
     // began on what was there before the move, so the click that ends it is
     // dropped. The focus it brought to the card goes back to the text field it
@@ -224,6 +227,9 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       since = performance.now();
       if (arrowsToo) {
         arrowsSince = since;
+      }
+      for (const by of held.keys()) {
+        held.set(by, true);
       }
       if (pressing === null) {
         return;
@@ -349,21 +355,27 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
         e.preventDefault();
       }
       pressing = madeWith(e);
+      held.set(pressing, early);
       from = e.type === "pointerdown" ? (document.activeElement as HTMLElement | null) : null;
-      if (e.type === "pointerdown") {
-        pointerId = (e as PointerEvent).pointerId;
-      }
     };
-    const ended = (e: Event) => {
-      if (pressing === madeWith(e)) {
+    const letGo = (by: string) => {
+      held.delete(by);
+      if (pressing === by) {
         pressing = null;
       }
+    };
+    // The click that a release makes comes right after it, so it's as early as
+    // the press that was let go of, whatever was pressed since.
+    const ended = (e: Event) => {
+      const by = madeWith(e);
+      early = held.get(by) ?? early;
+      letGo(by);
     };
     // Should the page not hear of a release, the same pointer moving with no
     // button down has been let go of.
     const lifted = (e: PointerEvent) => {
-      if (pressing === "pointer" && e.pointerId === pointerId && e.buttons === 0) {
-        pressing = null;
+      if (e.buttons === 0) {
+        letGo(madeWith(e));
       }
     };
     // A mouse press moves the focus before its click comes, and a tap does so

@@ -1199,7 +1199,7 @@ for (const view of ["conversation", "home view"]) {
   for (const [where, x, aside] of [
     ["on Allow once", 95, -10],
     ["on Deny", 110, 6],
-    ["between the two already", 104, 0],
+    ["already there", 104, 0],
   ] as const) {
     test(`a card in the ${view} that moves so that a mouse ${where} rests between the two buttons gets room, and a click there answers nothing`, async (t) => {
       await resting(
@@ -1483,6 +1483,147 @@ for (const name of BUTTONS) {
         });
       });
     }
+
+    // A press stays as early as it was, whatever else is pressed while it's
+    // held. Each case moves the card at least once in between. A key goes to
+    // what has the focus, but Tab to the body: the field here is on no page.
+    const shift = (page: Page) => page.send(dom.document.activeElement, ["keydown", "keyup"], { key: "Shift" });
+    for (const [held, what, happens] of [
+      [
+        "mouse",
+        "a key pressed and let go before the card moves",
+        async (page: Page) => {
+          await shift(page);
+          await page.resize(1);
+        },
+      ],
+      [
+        "mouse",
+        "Tab to the button between two moves, then another key",
+        async (page: Page, el: FakeElement) => {
+          await page.resize(1);
+          await page.keydown(dom.document.body, "Tab");
+          el.focus();
+          await page.resize(2);
+          page.now += LATER;
+          await shift(page);
+        },
+      ],
+      [
+        "finger",
+        "Tab to the button before the card moves, then another key",
+        async (page: Page, el: FakeElement) => {
+          await page.keydown(dom.document.body, "Tab");
+          el.focus();
+          await page.resize(1);
+          page.now += LATER;
+          await shift(page);
+        },
+      ],
+      [
+        "finger",
+        "a mouse pressed there whose release never comes",
+        async (page: Page, el: FakeElement) => {
+          const at = page.middle(el, ACROSS[name]);
+          await page.down(at);
+          await page.hover(at);
+          await page.resize(1);
+        },
+      ],
+      [
+        "finger",
+        "a mouse pressed there and let go",
+        async (page: Page, el: FakeElement) => {
+          await page.send(await page.down(page.middle(el, ACROSS[name])), ["pointerup"], {});
+          await page.resize(1);
+        },
+      ],
+    ] as const) {
+      test(`a ${held} held on a card that moves in the ${view}, with ${what}: ${name} drops the press and takes the next`, async (t) => {
+        withFocus(t);
+        await settled(t, 15, async (page, core) => {
+          dom.document.activeElement = dom.document.createElement("textarea");
+          const el = page.button(name);
+          const at = page.middle(el, ACROSS[name]);
+          // A finger moves the focus only as it lifts. The mouse is pointer 1.
+          const pointerId = held === "finger" ? 5 : 1;
+          if (held === "finger") {
+            await page.send(el, ["pointerdown"], { clientX: at.x, clientY: at.y, pointerId });
+          } else {
+            assert.equal(await page.down(at), el);
+          }
+          await happens(page, el);
+          page.now += LATER;
+          await page.send(el, ["pointerup", "click"], { pointerId });
+          assert.deepEqual(core.answers, [], "the held press answers nothing");
+          await page.clickAt(page.middle(el, ACROSS[name]));
+          assert.equal(core.answers.length, 1, "the next press answers");
+        });
+      });
+    }
+
+    test(`a space held as a card moves in the ${view}, with another key pressed and let go: ${name} drops it and takes the next`, async (t) => {
+      withFocus(t);
+      await settled(t, 15, async (page, core) => {
+        const el = page.button(name);
+        el.focus();
+        await page.keydown(el, " ");
+        await page.resize(1);
+        page.now += LATER;
+        await page.send(el, ["keydown", "keyup"], { key: "Shift" });
+        await page.send(el, ["keyup", "click"], { key: " " });
+        assert.deepEqual(core.answers, [], "the held space answers nothing");
+        await page.space();
+        assert.equal(core.answers.length, 1, "the next one answers");
+      });
+    });
+
+    // A press the page never heard the end of doesn't hold up an honest one.
+    for (const [by, press] of [
+      ["the mouse", (page: Page, el: FakeElement) => page.clickAt(page.middle(el, ACROSS[name]))],
+      ["a finger", (page: Page, el: FakeElement) => page.send(el, ["pointerdown", "pointerup", "click"], { pointerId: 2 })],
+      ["Enter", (page: Page, el: FakeElement) => page.type(el, "Enter")],
+      ["a space", (page: Page, el: FakeElement) => page.type(el, " ")],
+    ] as const) {
+      test(`a press whose release never comes as a card moves in the ${view}: ${name} pressed later with ${by} answers`, async (t) => {
+        withFocus(t);
+        await settled(t, 15, async (page, core) => {
+          const el = page.button(name);
+          await page.down(page.middle(el, ACROSS[name]));
+          await page.resize(1);
+          page.now += LATER;
+          await press(page, el);
+          assert.equal(core.answers.length, 1);
+        });
+      });
+    }
+
+    test(`a press held as a card moves in the ${view}, whose click comes with no release heard: ${name} drops it`, async (t) => {
+      await settled(t, 15, async (page, core) => {
+        const el = page.button(name);
+        await page.down(page.middle(el, ACROSS[name]));
+        await page.resize(1);
+        page.now += LATER;
+        await page.press(el);
+        assert.deepEqual(core.answers, []);
+      });
+    });
+
+    // A screen reader's click comes with no press before it.
+    test(`a press that ended before a card moves in the ${view}: once another ends off the card, a click on ${name} that no press made answers`, async (t) => {
+      await settled(t, 15, async (page, core) => {
+        const el = page.button(name);
+        await page.resize(1);
+        // Too early, so it answers nothing.
+        await page.up(await page.down(page.middle(el, ACROSS[name])));
+        assert.deepEqual(core.answers, []);
+        await page.resize(2);
+        page.now += LATER;
+        await page.send(dom.document.body, ["pointerdown", "pointerup", "click"], {});
+        await page.press(el);
+        assert.equal(core.answers.length, 1);
+      });
+    });
 
     test(`a key held as a card moves in the ${view}: ${name} drops it, keeps the focus and takes the next`, async (t) => {
       withFocus(t);
