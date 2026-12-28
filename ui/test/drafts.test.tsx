@@ -486,3 +486,86 @@ test("a refused send whose text was cleared meanwhile leaves no warning behind",
     assert.ok(!form(root).textContent.includes("niwa turned this down."));
   });
 });
+
+// MAYBE is a refusal that leaves it open whether the message arrived.
+const MAYBE = { result: "refused", reason: "wake-unconfirmed", sentence: "It may have arrived.", detail: "", may_have_arrived: true };
+const LATER = { result: "refused", reason: "busy", sentence: "niwa turned this down.", detail: "" };
+
+// shows counts how often the open box shows text.
+function shows(root: FakeElement, text: string): number {
+  return form(root).textContent.split(text).length - 1;
+}
+
+test("a text sent again and refused for another reason keeps the warning that it may have arrived, above the new one", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    await type(root, "heron");
+    core.sendAnswer = MAYBE;
+    await send(root);
+    core.sendAnswer = LATER;
+    await send(root);
+    const text = form(root).textContent;
+    assert.ok(text.includes(MAYBE.sentence) && text.indexOf(MAYBE.sentence) < text.indexOf(LATER.sentence), text);
+
+    // A refusal that says the message wasn't sent goes with the next try.
+    await send(root);
+    assert.equal(shows(root, LATER.sentence), 1);
+    assert.equal(shows(root, MAYBE.sentence), 1);
+
+    // The same answer twice shows once.
+    core.sendAnswer = MAYBE;
+    await send(root);
+    assert.equal(shows(root, MAYBE.sentence), 1);
+    assert.equal(shows(root, LATER.sentence), 0);
+
+    core.sendAnswer = { result: "delivered" };
+    await send(root);
+    assert.equal(shows(root, MAYBE.sentence), 0, "a delivery ends the warning");
+  });
+});
+
+test("an answer nobody could read keeps its warning when the text is sent again and refused", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    await type(root, "heron");
+    core.sendAnswer = { result: "unreadable" };
+    await send(root);
+    core.sendAnswer = LATER;
+    await send(root);
+    assert.equal(shows(root, "bunki couldn't read niwa's answer."), 1);
+    assert.equal(shows(root, LATER.sentence), 1);
+  });
+});
+
+test("a message handed back that may have arrived keeps its warning when it's sent again and refused", async (t) => {
+  const core = new Core();
+  core.sendAnswer = LATER;
+  core.hold("a", message("returned", "kestrel", { reason: "unreadable", sentence: HANDED_BACK, may_have_arrived: true }));
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    assert.equal(boxText(root), "kestrel");
+    await send(root);
+    assert.equal(warnings(root), 1);
+    assert.equal(shows(root, LATER.sentence), 1);
+
+    await type(root, "");
+    assert.equal(warnings(root), 0, "emptying the box drops it");
+  });
+});
+
+test("a refusal without an explanation draws no empty paragraph", async (t) => {
+  const core = new Core();
+  await withPage(t, core, async (root) => {
+    await open(root, "a");
+    const paragraphs = () => elements(form(root)).filter((e) => e.localName === "p").map((e) => e.textContent);
+    await type(root, "heron");
+    core.sendAnswer = LATER;
+    await send(root);
+    assert.deepEqual(paragraphs(), [LATER.sentence]);
+    core.sendAnswer = { ...LATER, detail: "the worker is busy" };
+    await send(root);
+    assert.deepEqual(paragraphs(), [LATER.sentence, "the worker is busy"]);
+  });
+});
