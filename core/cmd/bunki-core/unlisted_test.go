@@ -51,11 +51,22 @@ func TestRequestBeforeItsSessionIsListed(t *testing.T) {
 		t.Fatal(err)
 	}
 	listed := time.Now()
+	// The count of changes is all that's asked for until the request is held:
+	// any other read would have bunki run niwa itself.
+	for seq := 0; seq == 0; time.Sleep(50 * time.Millisecond) {
+		var changes struct{ Seq int }
+		if err := c.Do("GET", "api/changes", "", &changes); err != nil {
+			t.Fatal(err)
+		}
+		if seq = changes.Seq; seq == 0 && time.Since(listed) > fixture.CardLimit {
+			t.Fatalf("no request was held within %s of niwa listing its session", fixture.CardLimit)
+		}
+	}
+	t.Logf("the request was held %s after niwa listed the session", time.Since(listed).Round(100*time.Millisecond))
 	card, err := c.WaitCard(fixture.DispatchID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("the card showed %s after niwa listed the session", time.Since(listed).Round(100*time.Millisecond))
 	status, body, err := c.Answer(fixture.DispatchID, card.ID, "allow")
 	if err != nil || status != 200 {
 		t.Fatalf("the answer got %d %s (%v), want 200", status, body, err)
