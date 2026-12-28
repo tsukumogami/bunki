@@ -260,6 +260,7 @@ faults() {
           | "the step with the id version doesn'"'"'t just set version=${TAG#v}, or the job gives out something else"),
          (select(has("defaults") or any(.steps[]; has("shell"))) | "a step of the version job has a shell or defaults of its own"),
          (select(has("env")) | "the version job sets a variable for all its steps"),
+         (select(has("container")) | "the version job runs in a container, which can set variables of its own"),
          (.steps[] | select(.run // "" | test("scripts/check-"))
           | select((.env // {} | to_entries)
                    - ({VERSION: "${{ steps.version.outputs.version }}", GH_TOKEN: "${{ github.token }}"} | to_entries) != [])
@@ -346,6 +347,8 @@ planted "a token that isn't the job's own" \
   "a check has a variable other than the version and the token: The window's hand part is current"
 planted "a variable on the version job" '.jobs.version.env.BASH_ENV = "scripts/env.sh"' \
   "the version job sets a variable for all its steps"
+planted "a container for the version job" '.jobs.version.container = {"image": "ubuntu:24.04", "env": {"GH_HOST": "example.com"}}' \
+  "the version job runs in a container, which can set variables of its own"
 planted "a variable for every job" '.env.GH_HOST = "example.com"' "a variable is set for every job"
 planted "a look at the tag that's only parsed" \
   '(.jobs.release.steps[] | select(.name == "The tag still names*")).shell = "bash -n {0}"' \

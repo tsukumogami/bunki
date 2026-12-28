@@ -607,8 +607,8 @@ func TestSessionName(t *testing.T) {
 	}
 }
 
-// TestListedAs holds what the removal takes for this run's session, by its name,
-// to that session alone.
+// TestListedAs holds which names in niwa's list the removal takes for this run's
+// session. A name isn't enough to remove one: the id has to be the run's too.
 func TestListedAs(t *testing.T) {
 	const listed = "throwaway_dont_approve_handrun_0123abcd"
 	for _, name := range []string{namePrefix + "0123abcd", "throwaway-dont-approve-handrun-0123abcd"} {

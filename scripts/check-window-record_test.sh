@@ -653,15 +653,16 @@ export GIT_DIR="$work/none"
 expect "a folder that's no clone" 1 "git can't tell which commit this is" "$d" 0.12.0
 unset GIT_DIR
 
-# This repository's own record, whichever run wrote it, is in the form the check
-# reads. Read long after it was written, it's refused for its age, which shows
-# that the check got through its lines.
+# The key lines of this repository's own record, whichever run wrote it, are in
+# the form the check reads, the removal's among them. Read long after it was
+# written, the record is refused for its age, which shows that the check got
+# through its lines.
 d=$(fresh)
 cp "$here/../docs/window-list.md" "$here/../docs/window-hand-run.md" "$d/docs/"
 now 2999-01-01T00:00:00Z
 expect "this repository's record is read" 1 "more than 7 days ago" "$d" 0.12.0
 now 2026-12-22T09:30:00Z
-lacks "this repository's record is in its form" "isn't in its form"
+lacks "this repository's record has its key lines in their form" "isn't in its form|has no \"removal\" line"
 
 # This repository's own list: with a record that has no results, every hand
 # line it holds is asked for, and nothing else.
