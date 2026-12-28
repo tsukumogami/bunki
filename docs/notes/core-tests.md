@@ -407,7 +407,8 @@ The bunki-core it starts, on a free port and never 7471, runs:
   list holds a session there, when that workspace's record of who started whom
   changes, and again after a minute when a read failed. `--workspace-root` keeps
   it to this run's workspace.
-- `niwa workspace list --json`, when it starts with a held message left from
+- `niwa workspace list --json`, once at every start, to know the other spellings of
+  a workspace's folder, and once more when it starts with a held message left from
   before
 - `niwa retask --json -- <id> <text>`, for `RUN <number>`, `NEXT`, `PING1`,
   `PING2` and `PING4`, each only because this run sent or held that message.

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/spelling"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
@@ -263,6 +264,7 @@ func testTwoAnswers(t *testing.T) {
 func testNamedWorkspaceBack(t *testing.T) {
 	root := workspace(t)
 	c := newClocked(t, listed(root+":a"), root)
+	c.Folders = spelling.New()
 	c.step(5*time.Second, false)
 	c.wantSessions("at the start", "d-a")
 	comesBack(t, root, func() {
