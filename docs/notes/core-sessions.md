@@ -312,7 +312,8 @@ burst split by a permission request gives each part its own calls. All of it is 
   tool sends. A file is named by its path in the session's folder and, anywhere
   else, by its name alone. The paths are compared as text; no file is looked at. A
   command has no files at all, not a count of zero, because nobody knows.
-- Nothing is taken from a result but its size.
+- Nothing is taken from what a result says but its size. How the call ended comes
+  from the marks beside it.
 - None of it changes with time alone: no age and no growing size, since the store
   would then send the entry again each second.
 
@@ -371,7 +372,8 @@ marks no refusal, has the same `failed`.
 
 Not known either: what `cancelled` means. One line had it beside `toolCallEnded:
 "stopped_before_run"`, and from that line alone it's taken for a call that was called
-off and that nobody refused.
+off and that nobody refused. `stopped_before_run` itself isn't read: with no
+`cancelled` beside it, the call reads by its other marks.
 
 Both have to be settled before a page shows these states.
 

@@ -91,9 +91,10 @@ func newCall(burst, id string, b block, at string) Call {
 	return c
 }
 
-// results ends the open turn's calls whose results user line l holds, and
-// reports whether it holds any: such a line is never a prompt, so its
-// content, most of a record's bytes, is decoded only here.
+// results gives the calls whose results user line l holds what those say,
+// whichever turn made them, and ends those of the open turn: an earlier turn's
+// calls ended with it. It reports whether l holds any: such a line is never a
+// prompt, so its content, most of a record's bytes, is decoded only here.
 func (r *reader) results(l line) bool {
 	results, found := resultsOf(l)
 	giveResults(r.calls, results, l)

@@ -504,8 +504,9 @@ var CallKinds = []string{CallCommand, CallRead, CallChange, CallAgent, CallOther
 
 // The states of a call. Background means it was sent there and no notice of its
 // end was read; none is looked for past the end of an earlier part. Denied means
-// a person or a rule refused it, and stopped that it was interrupted or called
-// off. Unknown means the record doesn't say how it ended.
+// a person or a rule refused it, and stopped that it was interrupted, or that the
+// harness marked it cancelled, which is taken to mean called off. Unknown means
+// the record doesn't say how it ended.
 const (
 	CallRunning    = "running"
 	CallBackground = "background"
@@ -521,11 +522,12 @@ var CallStates = []string{CallRunning, CallBackground, CallDone, CallFailed, Cal
 
 // CallFact is what the page is told of one tool call, and all it's told: nothing
 // else of what the call was given or answered leaves bunki-core. ID is a hash of
-// the harness's id. About is at most 200 characters. Files are the files it
-// names, with their paths in the session's folder or, outside it, their names
-// alone; Files and FileCount are absent when they aren't known, as a command's
-// are. Size is the result's, in bytes. EndedAt and Size are absent while the
-// call is at work or when the record doesn't say.
+// the harness's id. About is at most 200 characters. Files are the files it names,
+// one at most with today's tools, with their paths in the session's folder or,
+// outside it, their names alone; Files and FileCount are absent when they aren't
+// known, as a command's are. Size is the result's, in bytes. EndedAt and Size are
+// absent while the call is at work or when the record doesn't say. Size is absent
+// for a result with no text too.
 type CallFact struct {
 	ID        string   `json:"id"`
 	Kind      string   `json:"kind"`

@@ -59,7 +59,9 @@ func (f facts) state() string {
 }
 
 // Facts is what the page is told of calls, those of one burst or of a part of
-// one: the latest maxFacts of them, in order, and how many came before those.
+// one: the latest maxFacts of them, in order, and how many came before those. A
+// call that names a file has no words and no files unless tellCalls named them,
+// as it has for every call ConversationWithCalls gives.
 func Facts(calls []Call) (list []pagedata.CallFact, more int) {
 	if more = len(calls) - maxFacts; more < 0 {
 		more = 0
@@ -112,8 +114,8 @@ func newFacts(b block, l line, id string) facts {
 }
 
 // nameFile gives a call that names a file its words and the file's name, as a
-// session in folder has it. The list is a new one, since a reader kept between
-// polls has the same call.
+// session in folder has it. It works on one read's own copy of the call: the one
+// a reader keeps between polls never gets them.
 func (f *facts) nameFile(folder string) {
 	if f.file == "" {
 		return
@@ -212,9 +214,6 @@ type ending struct {
 // give notes on the latest of calls with the ending's id what became of it. A
 // notice is the harness's latest word, so it replaces what's there.
 func (e ending) give(calls []Call) {
-	if e.use == "" {
-		return
-	}
 	for i := len(calls) - 1; i >= 0; i-- {
 		if calls[i].use != e.use {
 			continue
@@ -409,25 +408,21 @@ func (win *window) tellCalls(path, folder string) {
 }
 
 // settle reads the record at path on from the cut at end, where a window with
-// calls ends, for the results of those that had none there. It takes no more than
-// laterCaps let it, and a call whose result could lie further on is one whose end
-// isn't known. One at work in the background isn't looked for: that it was sent
-// there stays true. Only the calls' facts change, so where a permission line goes
-// doesn't.
+// calls ends, for the results of those that had none there. laterCalls reads the
+// same stretch for permission lines: it sets Done, and stops at the next prompt or
+// once every call has it. settle takes no more than laterCaps let it, and a call
+// whose result could lie further on is one whose end isn't known. One at work in
+// the background isn't looked for: that it was sent there stays true. Only the
+// calls' facts change, so where a permission line goes doesn't.
 func settle(path string, end int64, calls []Call) {
 	waits := func(c Call) bool { return c.Burst != "" && c.facts.mark == "" }
 	if !slices.ContainsFunc(calls, waits) {
 		return
 	}
-	info, err := fsread.Lstat(path)
-	if err != nil {
-		loseOpen(calls)
-		return
-	}
 	done := false
 	// It isn't told of a skipped line: one that long is past laterCaps' byte
 	// cap too, which the size below shows.
-	_, err = fsread.LinesFrom(path, laterCaps, end, func(raw []byte, _ int64) bool {
+	_, err := fsread.LinesFrom(path, laterCaps, end, func(raw []byte, _ int64) bool {
 		l, ok := classify(raw)
 		if !ok {
 			if unread(raw, l) {
@@ -443,7 +438,14 @@ func settle(path string, end int64, calls []Call) {
 		done = !slices.ContainsFunc(calls, waits)
 		return !done
 	}, nil)
-	if err != nil || !done && info.Size()-end > laterCaps.MaxBytes {
+	if done {
+		return
+	}
+	// The size is taken after the read: a record that grew past the cap during it
+	// would otherwise pass for one read to its end, and leave a call at work whose
+	// result may be there.
+	info, statErr := fsread.Lstat(path)
+	if err != nil || statErr != nil || info.Size()-end > laterCaps.MaxBytes {
 		loseOpen(calls)
 	}
 }

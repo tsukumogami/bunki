@@ -256,10 +256,25 @@ func TestStateOfACall(t *testing.T) {
 	}
 }
 
-func TestMonitorInTheBackground(t *testing.T) {
-	got := factsOf(t, promptAt("p1", 0), callAt("a", "Monitor", 1, `{"command":"x"}`), resultAt("a", 2, false, `,"toolUseResult":{"taskId":"7"}`))
-	if states(got) != "background" {
-		t.Errorf("got %+v", got)
+func TestToolsWhoseTaskIsInTheBackground(t *testing.T) {
+	for _, tool := range []string{"Monitor", "Workflow"} {
+		got := factsOf(t, promptAt("p1", 0), callAt("a", tool, 1, `{"command":"x"}`), resultAt("a", 2, false, `,"toolUseResult":{"taskId":"7"}`))
+		if states(got) != "background" {
+			t.Errorf("%s: got %+v", tool, got)
+		}
+	}
+}
+
+// What isn't known of a call isn't sent at all: no zero that reads as a count.
+func TestWhatIsntKnownIsLeftOut(t *testing.T) {
+	got, err := json.Marshal(factsOf(t, promptAt("p1", 0), callAt("a", "Bash", 1, bash)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"files", "file_count", "ended_at", "size"} {
+		if strings.Contains(string(got), `"`+field+`"`) {
+			t.Errorf("%s is in %s", field, got)
+		}
 	}
 }
 
@@ -282,13 +297,15 @@ func TestWhenACallEndedAndItsSize(t *testing.T) {
 	}
 }
 
+// unknownCommandLine is what a command the harness doesn't know leaves.
+var unknownCommandLine = fmt.Sprintf(`{"type":"system","subtype":"informational","uuid":"u1","sessionId":%q,"timestamp":"2026-11-30T10:00:08Z","content":"Unknown command: /x"}`+"\n", fixtureSession)
+
 // What comes after a call with no result: other calls' results leave it at
 // work, a turn or a part that can't be read makes it unknown, and a result that
 // comes after all says how it ended.
 func TestACallWithNoResult(t *testing.T) {
 	shortLines(t, testLimit)
 	call := promptAt("p1", 0) + callAt("a", "Bash", 1, bash) + callAt("b", "Bash", 1, bash)
-	unknownCommandLine := fmt.Sprintf(`{"type":"system","subtype":"informational","uuid":"u1","sessionId":%q,"timestamp":"2026-11-30T10:00:08Z","content":"Unknown command: /x"}`+"\n", fixtureSession)
 	big := recordLine("user", "r-a", 6, `[{"type":"tool_result","tool_use_id":"a","content":"`+tooLong+`"}]`, "")
 	for name, c := range map[string]struct {
 		after []string
@@ -298,6 +315,7 @@ func TestACallWithNoResult(t *testing.T) {
 		"text after it":                    {[]string{textAt("t1", 3)}, "running running"},
 		"the next prompt":                  {[]string{resultAt("b", 5, false, ""), promptAt("p2", 6)}, "unknown done"},
 		"an unknown command":               {[]string{unknownCommandLine}, "unknown unknown"},
+		"a result after such a command":    {[]string{unknownCommandLine, resultAt("a", 9, false, "")}, "done unknown"},
 		"a result after the next prompt":   {[]string{promptAt("p2", 6), resultAt("a", 7, true, "")}, "failed unknown"},
 		"an error and then a prompt":       {[]string{resultAt("a", 5, true, ""), promptAt("p2", 6)}, "failed unknown"},
 		"a result too long to read":        {[]string{big}, "unknown unknown"},
@@ -392,6 +410,8 @@ func TestAnEarlierPartsCalls(t *testing.T) {
 		"a result and a notice":       {[]string{textAt("t1", 3), resultAt("a", 4, true, ""), noticeAt("b", "killed", 5)}, "failed background"},
 		"a notice and then a result":  {[]string{textAt("t1", 3), noticeAt("b", "completed", 4), resultAt("a", 5, false, "")}, "done background"},
 		"the next turn":               {[]string{promptAt("p2", 4)}, "unknown background"},
+		"an unknown command":          {[]string{textAt("t1", 3), unknownCommandLine}, "unknown background"},
+		"sent to the background":      {[]string{textAt("t1", 3), resultAt("a", 4, false, background)}, "background background"},
 		"a result in the next turn":   {[]string{promptAt("p2", 4), resultAt("a", 5, false, "")}, "done background"},
 		"a turn later on":             {[]string{textAt("t1", 3), promptAt("p2", 4)}, "unknown background"},
 		"further than is read":        {[]string{textAt("t1", 3), big, resultAt("a", 4, false, "")}, "unknown background"},
