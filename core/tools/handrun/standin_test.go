@@ -371,8 +371,9 @@ func (s *standIn) called(c fixture.Call) {
 				s.script = script + "hold.sh"
 			}
 		}
-		// The usual order, not one niwa promises: it starts a session before it
-		// lists it, and a real one has usually been listed by its first request.
+		// The session is listed before its first turn. That turn mostly starts with
+		// a request for a permission, and bunki-core leaves a request to the terminal
+		// when it finds no listed session for it, which these tests don't expect.
 		s.b.list(s.name)
 		s.prompt(last)
 		if s.first != nil {

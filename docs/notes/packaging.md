@@ -60,13 +60,18 @@ mount point, checks for `bunki.app` and the `Applications` link, runs
 `check-zip.sh --app` on the mounted app and detaches the image however it
 ends. Its attach and detach, and every hdiutil call in CI's image self-test,
 go through `scripts/hdiutil-retry.sh`, which tries a busy image (exit 16)
-again up to five times three seconds apart and names any hdiutil command
-that fails for good with its exit code; `scripts/check-dmg_test.sh` checks
-both against a stand-in hdiutil in the Linux job. CI also checks that `check-zip.sh` fails an Apple Silicon zip holding
+again up to five times three seconds apart. When an hdiutil command fails for
+good, it keeps hdiutil's exit code and prints to stderr, after hdiutil's own
+message, the command, the code and what `hdiutil info` and `df -h` say. It
+refuses `-quiet`, which hides that message: send stdout to `/dev/null`
+instead. `scripts/check-dmg_test.sh` checks all of it but the length of the
+wait against a stand-in hdiutil in the Linux job. CI also checks that `check-zip.sh` fails an Apple Silicon zip holding
 the Intel bunki-core, a bunki that can run as Node and a script setting
 `ELECTRON_DISABLE_SANDBOX`, and that
 `check-dmg.sh` fails an Apple Silicon image with no `Applications` link, the
-Intel bunki-core and a script passing `--no-sandbox`, then installs the
+Intel bunki-core and a script passing `--no-sandbox` (a writable copy of the
+image just built, from `hdiutil convert`, changed in place while attached),
+then installs the
 runner's zip with `install.sh` as on Linux, checking the installed app's
 signature:
 
