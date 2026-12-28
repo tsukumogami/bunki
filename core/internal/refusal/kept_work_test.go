@@ -145,8 +145,9 @@ func TestAStepNeverGoesByNiwasText(t *testing.T) {
 	}
 }
 
-// A long list is cut and says how many more there are. Work that is listed
-// twice counts once, and a sort of work the list has no room for keeps its step.
+// A long list is cut and says how many more there are. Pieces that read alike
+// are each listed or counted, and a sort of work the list has no room for keeps
+// its step.
 func TestKeepCutsALongList(t *testing.T) {
 	var losses []Loss
 	for i := range 12 {
@@ -155,26 +156,33 @@ func TestKeepCutsALongList(t *testing.T) {
 	}
 	losses = append(losses, Loss{Repo: "public/last", Kind: "stash"})
 	k := Keep(losses, false)
-	if k == nil || len(k.Found) != maxFound || k.More != 5 {
-		t.Fatalf("got %+v, want %d pieces and 5 more", k, maxFound)
+	if k == nil || len(k.Found) != maxFound || k.More != 17 {
+		t.Fatalf("got %+v, want %d pieces and 17 more", k, maxFound)
 	}
 	if !slices.Equal(k.Steps, []string{stepPush, stepStash}) {
 		t.Errorf("steps %q, want each once", k.Steps)
 	}
-	if k := Keep(losses[:2*maxFound], false); k.More != 0 || len(k.Found) != maxFound {
+	if k := Keep(losses[:maxFound], false); k.More != 0 || len(k.Found) != maxFound {
 		t.Errorf("a list that fits: %+v", k)
 	}
 
-	// Two long names alike up to the cut are two pieces of work.
+	// niwa leaves out a repo or detail it can't print, and long names can be alike
+	// up to the cut: two pieces of work all the same, with one step.
 	long := strings.Repeat("x", 2*maxPiece)
-	if k := Keep([]Loss{{Repo: long + "a", Kind: "stash"}, {Repo: long + "b", Kind: "stash"}}, false); len(k.Found) != 2 {
-		t.Errorf("two pieces with long names: %+v", k)
+	for _, pair := range [][]Loss{
+		{{Repo: "public/koto", Kind: "unpushed"}, {Repo: "public/koto", Kind: "unpushed"}},
+		{{Kind: "stash"}, {Kind: "stash"}},
+		{{Repo: long + "a", Kind: "stash"}, {Repo: long + "b", Kind: "stash"}},
+	} {
+		if k := Keep(pair, false); len(k.Found) != 2 || k.More != 0 || len(k.Steps) != 1 {
+			t.Errorf("two pieces that read alike: %+v", k)
+		}
 	}
 
 	// The note sends the person to work bunki can't explain, so the cut keeps it.
 	k = Keep(append(losses, Loss{Repo: "public/new", Kind: "later-kind"}), false)
-	if want := niwasWords + "public/new: later-kind"; k.Found[0] != want || k.More != 6 || k.Note != UnexplainedNote {
-		t.Errorf("got %+v, want %q first, 6 more and the note", k, want)
+	if want := niwasWords + "public/new: later-kind"; k.Found[0] != want || k.More != 18 || k.Note != UnexplainedNote {
+		t.Errorf("got %+v, want %q first, 18 more and the note", k, want)
 	}
 }
 

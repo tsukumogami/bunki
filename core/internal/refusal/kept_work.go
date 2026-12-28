@@ -114,7 +114,6 @@ type piece struct{ text, step string }
 // scan-error say the same: no work was found, so they give a note only.
 func Keep(losses []Loss, unchecked bool) *Kept {
 	k := &Kept{Steps: []string{}}
-	seen := map[string]bool{}
 	var known, unexplained []string
 	for _, l := range losses {
 		if l.Kind == "unverified" || l.Kind == "scan-error" {
@@ -132,11 +131,8 @@ func Keep(losses []Loss, unchecked bool) *Kept {
 		if p.step != "" && !slices.Contains(k.Steps, p.step) {
 			k.Steps = append(k.Steps, p.step)
 		}
-		// A repeat goes by the whole text: two long names can be alike up to the cut.
-		if seen[p.text] {
-			continue
-		}
-		seen[p.text] = true
+		// Two pieces that read alike are both listed. niwa merges true repeats itself,
+		// and keeps apart those whose repo or detail it had to leave out.
 		if text := shown.Line(p.text, maxPiece); ok {
 			known = append(known, text)
 		} else {

@@ -509,13 +509,13 @@ test("refused over work names the work and what to do before niwa's detail", asy
   });
 });
 
-test("refused over work bunki has no step for shows it and the note", async () => {
+test("refused over work bunki has no step for shows each piece, alike or not, and the note", async () => {
   const core = new Core(task());
-  core.remove = async () => json({ ...REFUSAL, kept: { found: ["In niwa's words: x"], more: 0, note: KEPT.note, steps: [] } });
+  core.remove = async () => json({ ...REFUSAL, kept: { found: ["In niwa's words: x", "In niwa's words: x"], more: 0, note: KEPT.note, steps: [] } });
   await opened(core, async (container) => {
     await confirmRemoval(container);
     const notice = elements(container).find((e) => e.hasClass("remove-notice"));
-    assert.equal(notice?.textContent, [REFUSAL.sentence, "In niwa's words: x", KEPT.note, KEPT_DETAIL, REFUSAL.detail].join(""));
+    assert.equal(notice?.textContent, [REFUSAL.sentence, "In niwa's words: x", "In niwa's words: x", KEPT.note, KEPT_DETAIL, REFUSAL.detail].join(""));
   });
 });
 

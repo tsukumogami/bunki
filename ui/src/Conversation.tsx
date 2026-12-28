@@ -140,8 +140,9 @@ function Kept({ work }: { work: KeptWork }) {
   return (
     <>
       <ul>
-        {work.found.map((f) => (
-          <li key={f}>{f}</li>
+        {work.found.map((f, i) => (
+          // By position: two pieces of work can read alike.
+          <li key={i}>{f}</li>
         ))}
         {work.more > 0 && <li>{keptMore(work.more)}</li>}
       </ul>
