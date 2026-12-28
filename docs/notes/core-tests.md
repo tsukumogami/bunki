@@ -80,6 +80,23 @@ it the test skips and names the variable.
 `TestTaskListSpeed` lists 100 sessions, 50 of them with a made-up session file
 of about 4 KB, and says how many of those files it read.
 
+## A test that writes a program and starts it
+
+Linux refuses to start a file that any process has open for writing, with "text
+file busy". A test closes the script it wrote, but a process that another
+goroutine starts during the write has a copy of the open file until it runs its
+own program. So nothing may start a process while a program is being written:
+no parallel test, and no bunki-core running in the test's own process.
+
+- A session of the test's own is a plain file that `core/tools/fakeclaude`,
+  built before the tests, runs with `--fake-script <file>`. A file that isn't
+  there ends it with status 6 and a sentence that says so.
+- A fake niwa or koto is written before the first `t.Parallel` subtest runs and
+  before bunki-core starts. So is one that takes its place later: it's written
+  beside the first and only renamed then, as `stageNiwa` and `replaceNiwa` do.
+
+Don't try the start again on that error: it would also hide one from bunki-core.
+
 ## A test that keeps a bunki-core process running
 
 It calls `ownSession` (`core/cmd/bunki-core/session_test.go`) on the command
