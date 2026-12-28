@@ -68,11 +68,11 @@ refused "the job without a condition, skipped as soon as one job fails" "its con
 refused "always(), which goes on in a cancelled run" "its condition is github.event_name == 'pull_request' && always()" \
   '.jobs.macos-ran.if = "github.event_name == '"'pull_request'"' && always()"'
 refused "a job let off by continue-on-error" "a failure of it can be let off" '.jobs.macos-ran.continue-on-error = true'
-refused "a step let off by continue-on-error" "a failure of it can be let off" '(.jobs.macos-ran.steps[] | select(.run == "bash scripts/check-macos-ran.sh")).continue-on-error = true'
+refused "a step let off by continue-on-error" "a failure of it can be let off" '(.jobs.macos-ran.steps[] | select(.run // "" | contains("check-macos-ran.sh"))).continue-on-error = true'
 refused "a command that swallows the script's failure" "no step of it runs the script alone" \
-  '(.jobs.macos-ran.steps[] | select(.run == "bash scripts/check-macos-ran.sh")).run = "bash scripts/check-macos-ran.sh || true"'
-refused "a condition on the step" "the step that runs the script has a condition" '(.jobs.macos-ran.steps[] | select(.run == "bash scripts/check-macos-ran.sh")).if = "false"'
-refused "a job that doesn't pass the results on" "the script isn't given NEEDS" 'del((.jobs.macos-ran.steps[] | select(.run == "bash scripts/check-macos-ran.sh")).env.NEEDS)'
+  '(.jobs.macos-ran.steps[] | select(.run // "" | contains("check-macos-ran.sh"))).run = "bash scripts/check-macos-ran.sh || true"'
+refused "a condition on the step" "the step that runs the script has a condition" '(.jobs.macos-ran.steps[] | select(.run // "" | contains("check-macos-ran.sh"))).if = "false"'
+refused "a job that doesn't pass the results on" "the script isn't given NEEDS" 'del((.jobs.macos-ran.steps[] | select(.run // "" | contains("check-macos-ran.sh"))).env.NEEDS)'
 refused "a token that can't read the pull request" "it can't read the pull request" 'del(.jobs.macos-ran.permissions.pull-requests)'
 
 # --- what the job does with the results ---------------------------------------

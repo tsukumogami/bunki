@@ -20,8 +20,8 @@ included, and `macos-ran` with it. Re-running `macos-ran` alone, or only the
 failed jobs, can leave them skipped. When the message says the draft state
 couldn't be read, do the same if the pull request is ready; if it's a draft,
 re-run `macos-ran` alone. A job is skipped too when one it waits for doesn't
-pass. The message names those jobs: fix them first, and when the fix is a push,
-its own run is enough.
+pass. On a ready pull request the message names those jobs: fix them first, and
+when the fix is a push, its own run is enough.
 
 One case shows nothing red: the pull request is marked ready after `macos-ran`
 has looked, and GitHub starts no new run. The check before each merge is all that
