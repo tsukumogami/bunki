@@ -40,7 +40,6 @@ const HEIGHTS: [string, number][] = [
   ["send-mode", 70],
   ["item", 100],
   ["own-message", 70],
-  ["sent-message", 70],
 ];
 
 function kindOf(el: FakeElement): string {
@@ -444,6 +443,7 @@ test("a message sent while scrolled up takes the view to the end at the press, w
     // And from there the view goes on with what arrives.
     await page.poll({ items: items(21) });
     assert.equal(page.fromEnd(), 0);
+    assert.ok(page.within(page.item("m20")));
     assert.ok(page.within(page.shown("sent-message")));
   });
 });
@@ -461,7 +461,7 @@ test("a held message that comes to stand in the conversation, and its item after
     await page.scrollTo(300);
     const read = page.top(page.item("m3"));
 
-    page.held = undefined;
+    page.held = { ...page.held, state: "delivered" };
     await page.poll({ items: items(20) });
     assert.ok(page.shown("sent-message").textContent.includes("then the docs"));
     assert.equal(page.top(page.item("m3")), read);
@@ -563,8 +563,8 @@ test("Send is described by the choice over the field: with its words as it chang
   });
 });
 
-// The place for the page's own messages is empty as yet. What comes to stand
-// there counts as the newest thing: at the end the view goes with it as it
+// The place for the page's own messages, with something of the test's in it.
+// What comes to stand there counts as the newest thing: at the end the view goes with it as it
 // comes and goes, and scrolled up nothing moves.
 test("something in the empty place after the last item, coming and going, follows at the end and moves nothing scrolled up", async (t) => {
   await withPage(t, { items: items(20) }, async (page) => {

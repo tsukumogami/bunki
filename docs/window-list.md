@@ -558,7 +558,7 @@ newest with one button. It says so when something there waits for an answer, and
 At the end the conversation goes on with what arrives, and sending a message goes there too.
 
 - test: `ui/test/boxplace.test.tsx` "the button over the column's end shows once the end is out of view, names what waits, and goes to it" 5d65df63c3d5
-- test: `ui/test/boxplace.test.tsx` "a message sent while scrolled up takes the view to the end at the press, where it shows; its refusal leaves the view" c0a527380f5d
+- test: `ui/test/boxplace.test.tsx` "a message sent while scrolled up takes the view to the end at the press, where it shows; its refusal leaves the view" 251457df9c24
 - test: `ui/test/refresh.test.tsx` "scrolled up into older items, the view stays put as new items arrive below, and goes with them at the end" 8421b0f9b1bf
 - test: `desktop/test/installed.test.mjs` "a conversation opens on its last message over the box, which stays put, and scrolled up nothing that arrives moves the line being read" 3fdee4c5e41e
 

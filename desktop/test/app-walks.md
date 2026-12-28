@@ -163,7 +163,9 @@ first-open prompts are recorded in the section's setup notes.
 
 - **Setup:** a session whose mark reads "Your turn".
 - **Do:** Write a reply in the Message box and press Send.
-- **Expect:** "Sent: <your text>", and the session's next turn answers it.
+- **Expect:** the reply shows at the end of the conversation at once, marked
+  "Sending", then "Sent, waiting for the session", and the box is empty. The
+  mark goes once the session has the message, and its next turn answers it.
 
 ## J3b: Message a Working session
 

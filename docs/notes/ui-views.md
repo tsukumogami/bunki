@@ -570,7 +570,7 @@ goes without moving the line being read or a card in view, but the sentence that
 says why makes the box grow, and a card at the end goes up with the box's edge.
 That move starts the card's wait again, so it takes no press for `SETTLE_MS`.
 Someone reading less than the message's height above the end sees the line move:
-the column gets too short for where they were, which counts as being at the end.
+the column gets too short for where they were, and the browser scrolls it back.
 
 The rail lists messages held for sessions it has no row for under "Messages for
 sessions no longer listed", or, while the whole task list has any problem,
