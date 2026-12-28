@@ -235,6 +235,24 @@ test("after an answer that was taken a second press sends and says nothing, and 
   }
 });
 
+test("after an answer that didn't reach the session both buttons are on again, and the next press answers", async () => {
+  for (const label of ["Allow once", "Deny"]) {
+    const replies = [reply(409, { applied: false, reason: "not_delivered" }), reply(200, { applied: true })];
+    let posts = 0;
+    const fetchFn: Fetch = async () => replies[posts++]!;
+    const { container, root } = await render(<PermissionCard taskId="d1" card={card} fetchFn={fetchFn} onAnswered={() => {}} />);
+    const off = () => ["Allow once", "Deny"].map((each) => button(container, each)?.hasAttribute("disabled"));
+    await clickButton(container, label);
+    assert.equal(noticeOf(container), NOT_DELIVERED);
+    assert.deepEqual(off(), [false, false], label);
+    await clickButton(container, label);
+    assert.equal(posts, 2);
+    assert.equal(noticeOf(container), undefined);
+    assert.deepEqual(off(), [true, true], label);
+    await act(() => root.unmount());
+  }
+});
+
 test("once an answer was taken the focus goes from the card to the main area, and any other end leaves it", async () => {
   const taken = () => reply(200, { applied: true });
   const { body } = dom.document;
