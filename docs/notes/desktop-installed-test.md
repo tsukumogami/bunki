@@ -82,8 +82,8 @@ key press on an X server is lost now and then, so such a case presses Alt+F4
 through `desktop/test/pressclose.mjs`, which presses it again, at most 3 times
 in all and only while the window under test is open and active, and the case
 prints how many presses it took. A window that ignores its first Alt+F4, or
-takes over 2 seconds to close, passes too, so when most runs print more than one
-press, look at the app and not at the key. When a reopened window lists no
+takes 2 to about 6 seconds to close, passes too, so when most runs print more
+than one press, look at the app and not at the key. When a reopened window lists no
 session in time, the case prints what `desktop/test/windowreport.mjs` reads from it: its address and text,
 whether it asks for the printed link, its last reads of `/api/tasks` and what
 that answers now. CI's logs are public, so use that only where the sessions are
