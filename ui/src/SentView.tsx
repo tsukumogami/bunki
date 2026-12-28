@@ -1,4 +1,5 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
+import { ITEM_ATTRIBUTE } from "./conversationOrder";
 import { settle, standing, type SentMessage, type SentMessages, type Shown } from "./sent";
 
 // What a sent message says of itself until the record has it. Neither claims
@@ -21,10 +22,11 @@ export function sentLine(m: SentMessage): string {
 }
 
 // SentView draws a sent message as the conversation draws a prompt. Its text
-// is a text child, which React escapes.
+// is a text child, which React escapes. The reading place finds it by a name no
+// item of the record has, since those hold no space.
 export function SentView({ message }: { message: SentMessage }) {
   return (
-    <li className="prompt sent-message">
+    <li {...{ [ITEM_ATTRIBUTE]: `sent ${message.id}` }} className="prompt sent-message">
       <p className="label" role="status">
         {sentLine(message)}
       </p>
@@ -36,12 +38,13 @@ export function SentView({ message }: { message: SentMessage }) {
 // useStanding gives the session's sent messages that nothing else on the page
 // shows, the oldest first. It works them out from what this draw shows, so one
 // goes in the draw its item or the held strip comes in, and keeps that
-// afterwards.
+// afterwards, before the draw is painted, so the box can say in time that a
+// message was sent.
 export function useStanding(sent: SentMessages, session: string, shown: Shown): readonly SentMessage[] {
   const of = () => sent.of(session);
   const kept = useSyncExternalStore(sent.subscribe, of, of);
   const settled = settle(kept, shown);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (settled !== kept) {
       sent.take(session, shown);
     }

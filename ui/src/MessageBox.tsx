@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
 import { Left } from "./conversationOrder";
 import { Drafts, warningsWith, withBack, withText } from "./drafts";
@@ -75,27 +75,22 @@ export function sendMode(mark: Mark | undefined, choice: "hold" | "interrupt"): 
   return mark === "working" ? choice : "now";
 }
 
-// afterSend is the text a send leaves for the box, and its notice, once a send
-// of text in mode has answered. Nothing is left of a delivered or held message;
-// every other answer gives the text back, so nothing typed is lost. A refused
-// credential returns null: the page then asks for the link instead.
-export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): { text: string; notice: Notice } | null {
+// noticeOf is the box's notice once a send of text in mode has answered. A
+// refused credential has none: the page then asks for the link instead.
+export function noticeOf(text: string, r: SendResult, mode: SendMode = "now"): Notice | null {
   switch (r.result) {
     case "delivered":
-      return {
-        text: "",
-        notice: r.requestDeclined
-          ? { kind: "sent", text, declined: r.declined, requestDeclined: true }
-          : { kind: "sent", text, declined: r.declined },
-      };
+      return r.requestDeclined
+        ? { kind: "sent", text, declined: r.declined, requestDeclined: true }
+        : { kind: "sent", text, declined: r.declined };
     case "held":
-      return { text: "", notice: { kind: "held", busy: mode !== "hold" } };
+      return { kind: "held", busy: mode !== "hold" };
     case "refused":
-      return { text, notice: refused(r.sentence, r.detail, r.mayHaveArrived) };
+      return refused(r.sentence, r.detail, r.mayHaveArrived);
     case "unreadable":
-      return { text, notice: { kind: "unreadable", sentence: r.sentence } };
+      return { kind: "unreadable", sentence: r.sentence };
     case "not-sent":
-      return { text, notice: { kind: "not-sent" } };
+      return { kind: "not-sent" };
     case "credential":
       return null;
   }
@@ -160,8 +155,9 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   // task and declines what a Waiting one waits on. Once the mark changes, an
   // unsent choice goes back to holding, in the same draw, so no send can go
   // the other way in between. A lost connection reads as unknown, so it puts
-  // the choice back too. chosen counts those changes and the presses of Send,
-  // so a failed send gives its choice back only when neither came since.
+  // the choice back too. chosen counts those changes, the presses of Send and
+  // the choices made, so a failed send gives its choice back only when none came
+  // since.
   const chosen = useRef(0);
   const [choiceMark, setChoiceMark] = useState(mark);
   if (choiceMark !== mark) {
@@ -170,6 +166,15 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   }
   useEffect(() => {
     chosen.current++;
+  }, [mark]);
+  // now is the mark on show, a new object for each change of it, or null once
+  // the box is gone.
+  const now = useRef<{ mark: Mark | undefined } | null>(null);
+  useLayoutEffect(() => {
+    now.current = { mark };
+    return () => {
+      now.current = null;
+    };
   }, [mark]);
   const handled = useRef(new Set<string>());
 
@@ -241,8 +246,18 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     setChoice("hold");
     const turn = ++chosen.current;
     leftBox();
-    const r = await messages.inTurn(taskId, () => sendMessage(fetchFn, taskId, sent, mode));
-    const next = afterSend(sent, r, mode);
+    // Its turn can come minutes later, after an earlier send. If the session
+    // came to wait on the person since the press, or nothing says here whether
+    // it did, the message is held: nobody chose to decline what it waits on.
+    const pressed = now.current;
+    let went = mode;
+    const r = await messages.inTurn(taskId, () => {
+      if (now.current === null || (now.current !== pressed && now.current.mark === "waiting")) {
+        went = "hold";
+      }
+      return sendMessage(fetchFn, taskId, sent, went);
+    });
+    const next = noticeOf(sent, r, went);
     if (r.result === "delivered" || r.result === "held") {
       messages.answered(taskId, message, r.result === "held" ? "held" : "taken");
       if (r.result === "held") {
@@ -251,18 +266,18 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
       // The conversation shows a delivered message, so the box speaks of one
       // only when it declined something.
       if (next !== null && (r.result === "held" || r.declined.length > 0 || r.requestDeclined === true)) {
-        setNotice(next.notice);
+        setNotice(next);
       }
       onChanged?.();
       return;
     }
     // The text comes back with why, whatever was typed since. So does the
     // choice, for the next try, unless another text or mark is there.
-    messages.answered(taskId, message, next !== null && mayHaveArrived(next.notice) ? "unknown" : "failed");
+    messages.answered(taskId, message, next !== null && mayHaveArrived(next) ? "unknown" : "failed");
     const typed = drafts.get(taskId).text.trim() !== "";
     drafts.change(taskId, (d) => ({
       ...withBack(d, sent),
-      warnings: next === null ? [...stay, ...d.warnings] : [...besides(stay, next.notice), ...d.warnings, next.notice],
+      warnings: next === null ? [...stay, ...d.warnings] : [...besides(stay, next), ...d.warnings, next],
     }));
     if (!typed && chosen.current === turn) {
       setChoice(tried);
@@ -296,9 +311,13 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     return <p className="cannot-message">{blocked}</p>;
   }
   const choosing = (mark === "waiting" || mark === "working") && !isBlocked;
+  const choose = (value: "hold" | "interrupt") => {
+    chosen.current++;
+    setChoice(value);
+  };
   const option = (value: "hold" | "interrupt", words: string) => (
     <label id={`${id}${value}`}>
-      <input type="radio" name="send-mode" value={value} checked={choice === value} onChange={() => setChoice(value)} /> {words}
+      <input type="radio" name="send-mode" value={value} checked={choice === value} onChange={() => choose(value)} /> {words}
     </label>
   );
   // Everything that comes and goes stands over the field, so the field and Send

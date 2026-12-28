@@ -7,10 +7,11 @@ import { afterEach, test, type TestContext } from "node:test";
 import { act, Profiler, type ReactNode } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
+import { CardPlace, SETTLE_MS } from "../src/cardPlace";
 import { Conversation } from "../src/Conversation";
 import { MessageBox } from "../src/MessageBox";
-import { SentMessages } from "../src/sent";
-import { SENDING, SENT_HELD, SENT_WAITING } from "../src/SentView";
+import { Drafts } from "../src/drafts";
+import { SentMessages, standing } from "../src/sent";
 import type { Conversation as ConversationDoc, Held, Item, Mark, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -20,8 +21,15 @@ const dom = installDom();
 Reflect.set(dom.document, "oninput", null);
 const { createRoot } = await import("react-dom/client");
 
+// The labels are written out, so that none can come to say that the session has
+// read the message.
+const SENDING = "Sending";
+const SENT_WAITING = "Sent, waiting for the session";
+const SENT_HELD = "Waiting to be sent when the turn ends";
+
 const DELIVERED = { result: "delivered", declined: [] };
 const REFUSED = { result: "refused", reason: "busy", sentence: "niwa turned this down.", detail: "" };
+const CREDENTIAL = { reason: "credential-refused" };
 const MAYBE = { result: "refused", reason: "wake-unconfirmed", sentence: "It may have arrived.", detail: "", may_have_arrived: true };
 
 function reply(status: number, body: unknown): Response {
@@ -73,6 +81,7 @@ class Core {
   answers: unknown[] = [DELIVERED];
   wait: (Promise<void> | undefined)[] = [];
   reading: Promise<void> | null = null;
+  status: ConversationDoc["status"] = "ok";
 
   readonly fetch: Fetch = async (input, init) => {
     const method = init?.method ?? "GET";
@@ -84,7 +93,7 @@ class Core {
     if (method === "GET" && url.pathname.endsWith("/conversation")) {
       this.reads++;
       await this.reading;
-      const doc: ConversationDoc = { schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: this.items.get(id) ?? [] };
+      const doc: ConversationDoc = { schema: "bunki.conversation/v1", task: { id, name: id }, status: this.status, items: this.items.get(id) ?? [] };
       return reply(200, doc);
     }
     if (method === "DELETE" && url.pathname.endsWith("/held")) {
@@ -97,7 +106,7 @@ class Core {
       this.sent.push(`${id}: ${text}${mode === "now" ? "" : ` (${mode})`}`);
       const answer = this.answers.length > 1 ? this.answers.shift() : this.answers[0];
       await this.wait.shift();
-      return reply(200, answer);
+      return reply(answer === CREDENTIAL ? 403 : 200, answer);
     }
     return reply(404, {});
   };
@@ -190,6 +199,16 @@ async function type(root: FakeElement, text: string): Promise<void> {
 async function send(root: FakeElement, text: string): Promise<void> {
   await type(root, text);
   await dispatch(form(root), new FakeEvent("submit"));
+}
+
+async function choose(root: FakeElement, words: string): Promise<void> {
+  const radio = elements(root)
+    .filter((e) => e.localName === "label" && e.textContent.includes(words))
+    .flatMap((e) => elements(e))
+    .find((e) => e.localName === "input");
+  assert.ok(radio, words);
+  Reflect.set(radio, "checked", true);
+  await dispatch(radio, new FakeEvent("click"));
 }
 
 async function poll(t: TestContext): Promise<void> {
@@ -311,12 +330,18 @@ test("a refused message leaves the conversation, and its text is over what was t
   const [one, two] = [heldUp(), heldUp()];
   core.wait = [one.until, two.until];
   core.answers = [REFUSED, REFUSED, DELIVERED];
-  await withPage(t, core, async ({ root }) => {
+  await withPage(t, core, async ({ root, draws }) => {
     await open(root, "a");
     await send(root, "heron");
     await send(root, "kestrel");
     await type(root, "wren");
+    draws();
     await one.answer();
+    const drawn = draws();
+    assert.ok(drawn.length > 0);
+    for (const text of drawn) {
+      assert.equal(times(text, "heron"), 1, `in the conversation or the box, not both or neither: ${text}`);
+    }
     assert.deepEqual(own(root), [`${SENDING}kestrel`]);
     assert.equal(boxText(root), "heron\n\nwren");
     await two.answer();
@@ -326,6 +351,73 @@ test("a refused message leaves the conversation, and its text is over what was t
     await dispatch(form(root), new FakeEvent("submit"));
     assert.equal(core.sent.at(-1), "a: heron\n\nkestrel\n\nwren");
     assert.ok(!form(root).textContent.includes(REFUSED.sentence), "why goes with the text");
+  });
+});
+
+test("a message whose credential is refused is back in its session's box, and out of the conversation", async () => {
+  const drafts = new Drafts();
+  const sent = new SentMessages();
+  let refused = 0;
+  const container = dom.document.createElement("div");
+  dom.document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  await act(async () =>
+    root.render(<MessageBox taskId="a" fetchFn={async () => reply(403, CREDENTIAL)} drafts={drafts} sent={sent} onRefused={() => refused++} />),
+  );
+  await send(container, "heron");
+  assert.equal(drafts.get("a").text, "heron");
+  assert.deepEqual(standing(sent.of("a")), []);
+  assert.equal(refused, 1);
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+test("a message still waiting for an earlier one is held, and declines nothing, once the session waits on the person or another is open", async (t) => {
+  for (const [from, to, choice, went] of [
+    ["your_turn", "waiting", undefined, "a: wren (hold)"],
+    ["working", "waiting", "Interrupt and send", "a: wren (hold)"],
+    ["your_turn", "another", undefined, "a: wren (hold)"],
+    ["waiting", "waiting", "Decline and send", "a: wren (decline)"],
+    ["working", "your_turn", "Interrupt and send", "a: wren (interrupt)"],
+  ] as const) {
+    const core = new Core();
+    core.mark = from;
+    const late = heldUp();
+    core.wait = [late.until];
+    core.answers = [DELIVERED, { result: "held" }];
+    await withPage(t, core, async ({ root }) => {
+      await open(root, "a");
+      await send(root, "heron");
+      if (choice !== undefined) {
+        await choose(root, choice);
+      }
+      await send(root, "wren");
+      if (to === "another") {
+        await open(root, "b");
+      } else {
+        core.mark = to;
+        await poll(t);
+      }
+      assert.equal(core.sent.length, 1);
+      await late.answer();
+      assert.equal(core.sent.at(-1), went, `${from} to ${to}`);
+    });
+    t.mock.timers.reset();
+  }
+});
+
+test("a message to a session whose record can't be shown is told in the box, not left standing", async (t) => {
+  const core = new Core();
+  core.status = "other_agent";
+  const late = heldUp();
+  core.wait = [late.until];
+  await withPage(t, core, async ({ root }) => {
+    await open(root, "a");
+    await send(root, "heron");
+    assert.deepEqual(own(root), [`${SENDING}heron`]);
+    await late.answer();
+    assert.deepEqual(own(root), []);
+    assert.ok(form(root).textContent.includes("Sent: heron"), form(root).textContent);
   });
 });
 
@@ -439,7 +531,6 @@ test("a message the record has in other words is told in the box once the sessio
   await withPage(t, core, async ({ root }) => {
     await open(root, "a");
     await send(root, "heron");
-    await send(root, "wren");
     core.record("a", "p1", "a bird by the water");
     core.record("a", "c1", "Seen.", "closing");
     for (let i = 0; i < 4; i++) {
@@ -447,6 +538,7 @@ test("a message the record has in other words is told in the box once the sessio
     }
     assert.deepEqual(own(root), []);
     assert.ok(form(root).textContent.includes("Sent: heron"), form(root).textContent);
+    assert.ok(root.textContent.includes("a bird by the water"), "the item stays, whoever wrote it");
     await send(root, "kestrel");
     assert.ok(!form(root).textContent.includes("Sent: "));
   });
@@ -458,13 +550,7 @@ test("a failed send gives its choice back with the text, unless something else w
   core.answers = [REFUSED];
   await withPage(t, core, async ({ root }) => {
     await open(root, "a");
-    const radio = elements(root)
-      .filter((e) => e.localName === "label" && e.textContent.includes("Interrupt and send"))
-      .flatMap((e) => elements(e))
-      .find((e) => e.localName === "input");
-    assert.ok(radio);
-    Reflect.set(radio, "checked", true);
-    await dispatch(radio, new FakeEvent("click"));
+    await choose(root, "Interrupt and send");
     await send(root, "stop");
     const late = heldUp();
     core.wait = [late.until];
@@ -476,9 +562,25 @@ test("a failed send gives its choice back with the text, unless something else w
   });
 });
 
-// lay gives the conversation a size: its column shows 300 pixels, and every
-// item, sent message and card is 100 high, but for a label's 20 more on a sent
-// message.
+test("a choice made while a send is on its way stays when that fails", async (t) => {
+  const core = new Core();
+  core.mark = "working";
+  const late = heldUp();
+  core.wait = [late.until];
+  core.answers = [REFUSED];
+  await withPage(t, core, async ({ root }) => {
+    await open(root, "a");
+    await send(root, "stop");
+    await choose(root, "Interrupt and send");
+    await late.answer();
+    await dispatch(form(root), new FakeEvent("submit"));
+    assert.deepEqual(core.sent, ["a: stop (hold)", "a: stop (interrupt)"]);
+  });
+});
+
+// lay gives the conversation a size: its column shows 300 pixels, less 40 for
+// each notice in the box under it, and every item, sent message and card is 100
+// high, but for a label's 20 more on a sent message.
 function lay(t: TestContext): void {
   const proto = FakeElement.prototype;
   const column = (e: FakeElement): FakeElement | undefined => {
@@ -493,13 +595,25 @@ function lay(t: TestContext): void {
   const height = (e: FakeElement) => (e.hasClass("sent-message") ? 120 : 100);
   const total = (e: FakeElement) => rows(e).reduce((sum, x) => sum + height(x), 0);
   const tops = new WeakMap<FakeElement, number>();
-  const end = (e: FakeElement) => Math.max(0, total(e) - 300);
+  const high = (e: FakeElement) => {
+    let top = e;
+    while (top.parentNode instanceof FakeElement) {
+      top = top.parentNode;
+    }
+    return 300 - 40 * elements(top).filter((x) => x.hasClass("notice")).length;
+  };
+  const end = (e: FakeElement) => Math.max(0, total(e) - high(e));
   Object.defineProperties(proto, {
-    clientHeight: { configurable: true, get: () => 300 },
+    clientHeight: {
+      configurable: true,
+      get(this: FakeElement) {
+        return high(this);
+      },
+    },
     scrollHeight: {
       configurable: true,
       get(this: FakeElement) {
-        return Math.max(300, total(this));
+        return Math.max(high(this), total(this));
       },
     },
     scrollTop: {
@@ -516,7 +630,7 @@ function lay(t: TestContext): void {
       value(this: FakeElement) {
         const at = column(this);
         if (at === undefined || at === this) {
-          return { top: 0, bottom: 300, left: 0, right: 100, width: 100, height: 300 };
+          return { top: 0, bottom: high(this), left: 0, right: 100, width: 100, height: high(this) };
         }
         let top = -at.scrollTop;
         const mine = rows(at).find((r) => r === this || elements(r).includes(this));
@@ -551,7 +665,7 @@ async function laid(t: TestContext, answer: Promise<void>, result: unknown, card
   const task: TaskEntry = { id: "a", name: "a", created: null, agent: "claude", workspace_root: "/work/ws", mark: "your_turn" };
   const fetchFn: Fetch = async () => {
     await answer;
-    return reply(200, result);
+    return reply(200, typeof result === "function" ? await (result as () => Promise<unknown>)() : result);
   };
   const show = (items: Item[]) =>
     act(async () =>
@@ -579,15 +693,19 @@ async function laid(t: TestContext, answer: Promise<void>, result: unknown, card
     return el;
   };
   const column = find((e) => e.hasClass("conversation-column"));
-  const top = (what: (e: FakeElement) => boolean) => (find(what) as unknown as { getBoundingClientRect: () => { top: number } }).getBoundingClientRect().top;
+  const rect = (e: FakeElement) => (e as unknown as { getBoundingClientRect: () => { top: number; bottom: number } }).getBoundingClientRect();
+  const top = (what: (e: FakeElement) => boolean) => rect(find(what)).top;
+  // over is how far something is over the box, the column's lower edge.
+  const over = (what: (e: FakeElement) => boolean) => rect(column).bottom - top(what);
   const scroll = async (to: number) => {
     Reflect.set(column, "scrollTop", to);
     await dispatch(column, new FakeEvent("scroll"));
   };
-  return { root: container, show, top, scroll, column };
+  return { root: container, show, top, over, scroll, column };
 }
 
 const isCard = (e: FakeElement) => e.hasClass("card");
+const isSent = (e: FakeElement) => e.hasClass("sent-message");
 const isLine = (n: number) => (e: FakeElement) => e.getAttribute("data-item") === `i${n}`;
 const CARD = (
   <section className="card">
@@ -595,25 +713,93 @@ const CARD = (
   </section>
 );
 
-test("a failed send takes its message out and leaves a card in view, or the line being read, where it is", async (t) => {
+test("a sent message stands after the last item and before a card, whose place over the box it leaves", async (t) => {
+  const { root, top, over } = await laid(t, heldUp().until, DELIVERED, CARD);
+  const before = over(isCard);
+  await send(root, "heron");
+  assert.deepEqual([top(isLine(7)), top(isSent), top(isCard)], [-20, 80, 200]);
+  assert.equal(over(isCard), before);
+});
+
+test("a sent message being read stays where it is when an earlier one fails", async (t) => {
+  const [late, later] = [heldUp(), heldUp()];
+  let first = true;
+  const { root, top, scroll } = await laid(t, late.until, async () => {
+    if (!first) {
+      await later.until;
+    }
+    first = false;
+    return REFUSED;
+  });
+  for (const text of ["heron", "kestrel", "wren", "owl", "swift"]) {
+    await send(root, text);
+  }
+  const wren = (e: FakeElement) => isSent(e) && e.textContent.includes("wren");
+  await scroll(1050);
+  const before = top(wren);
+  assert.equal(before, -10);
+  await late.answer();
+  assert.equal(own(root).length, 4);
+  assert.equal(top(wren), before);
+});
+
+test("a failed send takes its message out and leaves a card in view where it is over the box, or the line being read where it is", async (t) => {
   for (const up of [false, true]) {
     await t.test(up ? "the line being read" : "the card", async (t) => {
       const late = heldUp();
-      const { root, top, scroll } = await laid(t, late.until, REFUSED, up ? undefined : CARD);
+      const { root, top, over, scroll } = await laid(t, late.until, REFUSED, up ? undefined : CARD);
       await send(root, "heron");
       assert.equal(own(root).length, 1);
       if (up) {
         await scroll(250);
       }
-      const at = up ? isLine(2) : isCard;
-      const before = top(at);
-      assert.equal(before, up ? -50 : 200);
+      // The box grows by the sentence that says why, and the view at the end
+      // goes with its edge.
+      const place = () => (up ? top(isLine(2)) : over(isCard));
+      const before = place();
+      assert.equal(before, up ? -50 : 100);
       await late.answer();
       assert.deepEqual(own(root), []);
       assert.equal(boxText(root), "heron");
-      assert.equal(top(at), before);
+      assert.ok(form(root).textContent.includes(REFUSED.sentence));
+      assert.equal(place(), before);
     });
   }
+});
+
+test("a card that a failed send moves up with the box's edge takes no press meant for what was there before", async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, "now", () => now);
+  const late = heldUp();
+  let pressed = 0;
+  const { root, top, over } = await laid(
+    t,
+    late.until,
+    REFUSED,
+    <CardPlace className="card">
+      <button type="button" className="permission-allow" onClick={() => pressed++}>
+        Allow once
+      </button>
+    </CardPlace>,
+  );
+  const press = async () => {
+    const button = elements(root).find((e) => e.hasClass("permission-allow"));
+    assert.ok(button);
+    await dispatch(button, new FakeEvent("click", { timeStamp: now }));
+    return pressed;
+  };
+  await send(root, "heron");
+  now += 10 * SETTLE_MS;
+  assert.equal(await press(), 1, "a card that has stood still takes a press");
+  const [place, edge] = [top(isCard), over(isCard)];
+  await late.answer();
+  assert.ok(form(root).textContent.includes(REFUSED.sentence));
+  assert.deepEqual([top(isCard), over(isCard)], [place - 40, edge], "the box grew by the sentence, and the card went up with its edge");
+  assert.equal(await press(), 1, "a press as it moves");
+  now += SETTLE_MS - 1;
+  assert.equal(await press(), 1, "a press just before it has settled");
+  now += 1;
+  assert.equal(await press(), 2, "it takes presses again");
 });
 
 test("a message changing to its item leaves a card in view, or the line being read, where it is, and the end stays the end", async (t) => {

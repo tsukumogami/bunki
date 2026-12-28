@@ -17,7 +17,7 @@ import {
   type CredentialStore,
   type Fetch,
 } from "../src/api";
-import { afterSend, canSend, NoticeView } from "../src/MessageBox";
+import { canSend, noticeOf, NoticeView } from "../src/MessageBox";
 import { CREDENTIAL_WAIT_MS, LINK_USED, NOT_RESPONDING, OPEN_THE_LINK, Start } from "../src/Start";
 import type { LaterCodes } from "../src/startLink";
 import type { TaskList as TaskListDoc } from "../src/types";
@@ -268,26 +268,21 @@ test("sendMessage takes a 503 for not sent only when the core says it couldn't r
   assert.deepEqual(await sendMessage(async () => reply(500, { reason: "sessions-unreadable" }), "t1", "x"), unsure);
 });
 
-test("Send is off for an empty or whitespace box and while sending", () => {
+test("Send is off for an empty or whitespace box", () => {
   assert.equal(canSend(""), false);
   assert.equal(canSend("  \n\t"), false);
   assert.equal(canSend("heron"), true);
 });
 
-test("a delivery clears the box and shows the text as sent; other answers keep it", () => {
-  assert.deepEqual(afterSend("heron", { result: "delivered", declined: [] }), {
-    text: "",
-    notice: { kind: "sent", text: "heron", declined: [] },
+test("each answer to a send has its notice, and a refused credential none", () => {
+  assert.deepEqual(noticeOf("heron", { result: "delivered", declined: [] }), { kind: "sent", text: "heron", declined: [] });
+  assert.deepEqual(noticeOf("heron", { result: "refused", reason: "busy", sentence: "S", detail: "D" }), {
+    kind: "refused",
+    sentence: "S",
+    detail: "D",
   });
-  assert.deepEqual(afterSend("heron", { result: "refused", reason: "busy", sentence: "S", detail: "D" }), {
-    text: "heron",
-    notice: { kind: "refused", sentence: "S", detail: "D" },
-  });
-  assert.deepEqual(afterSend("heron", { result: "unreadable", sentence: UNREADABLE }), {
-    text: "heron",
-    notice: { kind: "unreadable", sentence: UNREADABLE },
-  });
-  assert.equal(afterSend("heron", { result: "credential" }), null);
+  assert.deepEqual(noticeOf("heron", { result: "unreadable", sentence: UNREADABLE }), { kind: "unreadable", sentence: UNREADABLE });
+  assert.equal(noticeOf("heron", { result: "credential" }), null);
 });
 
 test("notices show the sentence and niwa's detail as text", () => {

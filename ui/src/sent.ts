@@ -68,6 +68,9 @@ export interface Shown {
   items: readonly Item[];
   // earlier says the record holds items before these.
   earlier: boolean;
+  // unrecorded says bunki can't read the record of this kind of session, so no
+  // item will ever show a message.
+  unrecorded?: boolean;
   // task is the session in the list, a new object for each read of that.
   task: Task | undefined;
 }
@@ -203,13 +206,19 @@ export function settle(kept: SentOf, shown: Shown): SentOf {
 
 // finish settles what's still open once the session is done with a turn that
 // began after the press: nothing waits in it any more, so the record has the
-// message in other words, or won't have it. A single new prompt that is no
-// other message's is then the single message. Otherwise nobody can tell, and
-// the box says it was sent. It's the same when all that the page has of the
-// record is from after the press.
+// message in other words, or won't have it. A new prompt with other words may
+// have come from somewhere else, so nobody can tell, and the box says that the
+// message was sent. It's the same when all that the page has of the record is
+// from after the press. With no record to read, a message niwa took is
+// told at once.
 function finish(kept: SentOf, shown: Shown): SentOf {
   const { quiet: was, ...rest } = kept;
   const { items, task } = shown;
+  if (shown.unrecorded === true) {
+    return kept.messages.some((m) => m.state === "taken")
+      ? { ...rest, messages: kept.messages.map((m) => (m.state === "taken" ? { ...m, state: "unknown", told: stands(m) } : m)) }
+      : kept;
+  }
   const strip = stripOf(task?.held)?.id;
   const open = kept.messages.filter((m) => m.told === undefined && (m.strip === undefined || m.strip !== strip));
   const first = Date.parse(items.find((item) => item.time !== undefined)?.time ?? "");
@@ -230,11 +239,6 @@ function finish(kept: SentOf, shown: Shown): SentOf {
   const quiet = { items, task, end, reads: was?.end === end ? was.reads + 1 : 1 };
   if (quiet.reads < SETTLED) {
     return { ...rest, quiet };
-  }
-  const [only, second] = open;
-  const [prompt, another] = promptsOf(items, new Set(kept.taken)).filter((p) => only !== undefined && p.at >= only.pressed);
-  if (only !== undefined && second === undefined && !missed(only) && prompt !== undefined && another === undefined) {
-    return { messages: kept.messages.filter((m) => m !== only), taken: [...kept.taken, prompt.id] };
   }
   return { ...rest, messages: kept.messages.map((m) => (open.includes(m) && over(m) ? { ...m, state: "unknown", told: stands(m) } : m)) };
 }

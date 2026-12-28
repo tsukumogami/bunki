@@ -486,6 +486,7 @@ export function Conversation({
   const own = useStanding(sent ?? none, session, {
     items: conversation?.status === "ok" ? conversation.items : NO_ITEMS,
     earlier: conversation?.status === "ok" && conversation.earlier === true,
+    unrecorded: conversation?.status === "other_agent",
     task,
   });
   const section = useRef<HTMLElement | null>(null);

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sendMessage, withdrawHeld, type Fetch } from "../src/api";
-import { afterSend, HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, WITHDRAW_FAILED } from "../src/MessageBox";
+import { HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, noticeOf, NoticeView, REQUEST_DECLINED, sendMode, WITHDRAW_FAILED } from "../src/MessageBox";
 import { withText } from "../src/drafts";
 import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
 import type { Held, TaskList as TaskListDoc } from "../src/types";
@@ -67,8 +67,8 @@ test("sendMessage posts the mode and reads a held answer", async () => {
 });
 
 test("a held answer clears the box; a busy send says the task is still working", () => {
-  assert.deepEqual(afterSend("heron", { result: "held" }, "now"), { text: "", notice: { kind: "held", busy: true } });
-  assert.deepEqual(afterSend("heron", { result: "held" }, "hold"), { text: "", notice: { kind: "held", busy: false } });
+  assert.deepEqual(noticeOf("heron", { result: "held" }, "now"), { kind: "held", busy: true });
+  assert.deepEqual(noticeOf("heron", { result: "held" }, "hold"), { kind: "held", busy: false });
   const busy = renderToStaticMarkup(<NoticeView notice={{ kind: "held", busy: true }} />);
   assert.ok(busy.includes("still working"), busy);
   assert.ok(!busy.includes("refused"), busy);
@@ -611,8 +611,8 @@ test("the rail's row takes out the message it shows and leaves the waiting one",
 // "Decline and send" on a Waiting task posts the decline mode, never the
 // interrupt, and a delivered answer that declined the task's permission
 // request says so in the box's notice and has the page read again at once,
-// so the card goes without waiting for the timer. A delivery that declined
-// nothing doesn't.
+// so the card goes without waiting for the timer. So does a delivery that
+// declined nothing, whose notice the conversation makes needless.
 test("Decline and send on a Waiting task sends without interrupting and says the request was declined", async () => {
   const modes: string[] = [];
   let declined = true;

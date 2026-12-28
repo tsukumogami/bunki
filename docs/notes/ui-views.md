@@ -479,8 +479,8 @@ starts. Answers write to the draft of the session they were asked
 for, whichever is open; `ui/test/drafts.test.tsx` covers that. The choice
 between holding and interrupting, and notices about a message that left the
 box, go with the view. Pressing Send puts the choice back on holding, and a send
-that fails gives it back only with the box still empty and the mark the same, so
-another text never interrupts by it. The form stays mounted while another
+that fails gives it back only with the box still empty, the mark the same and no
+choice made since, so another text never interrupts by it. The form stays mounted while another
 view shows, under a `hidden` attribute, so its fields, a make's progress and
 the workspace names the rail reads from it are kept. The wordmark's two
 characters are written once, in `App.tsx`, and are the only characters the
@@ -493,7 +493,11 @@ conversation, before the cards, until something else on the page shows it
 drafts). `settle` works out while drawing which still stand, from the items, the
 held strip and the marks of that same draw: one that waited for an effect would
 leave a draw with both or with neither. Sends of a session go to niwa one after
-the other, so they arrive in the order they were pressed.
+the other, so they arrive in the order they were pressed. One still waiting for an
+earlier send is only in the page: loading the page again loses it, as it does a
+draft. By its turn the session may have come to wait on the person, or its box may
+be gone, with nothing to say whether it did; it's then held, since sending it would
+decline what nobody chose to decline.
 
 - An item is the oldest message with exactly its text that was pressed before it,
   or niwa's opening words with that text after them, and no other message's. A
@@ -502,22 +506,33 @@ the other, so they arrive in the order they were pressed.
 - Nothing on the page says that a turn is over: its last text reads as the
   closing message while it still runs, and the mark comes from another read. Three
   reads in a row of the list and the conversation with the same end count as over
-  (`SETTLED`). Then the single new prompt that is no message's is the single
-  message still open; in any other case the messages leave the conversation and
-  the box says "Sent: ...". Until then, 10 to 15 seconds after the turn, a message
-  the record has in other words shows beside them.
+  (`SETTLED`), once an item from after the press shows that a turn began since.
+  Then the messages still open leave the conversation and the box says "Sent: ..."
+  until the next press. So a message the record has in other words shows as its
+  item too: a new prompt with other words may be from elsewhere, and a message that
+  goes without a word is worse than one shown twice.
+- A command needs no rule of its own: the core gives it as it was typed.
 - A held message is in the strip once that has its text more often than before the
   press and than the page's older held messages account for. The strip's id tells
   a new held message from the one there at the press. One the strip has shown is
   kept, not drawn, until its item comes, so that item isn't taken for another's.
+- A session whose record can't be shown never has an item for a message, so the box
+  says "Sent: ..." as soon as niwa has taken it.
 - A message that may have arrived is back in the box and not drawn, but is kept
   too: an item can still be it, after every other message with that text.
 
 The labels say "Sending", "Sent, waiting for the session" and "Waiting to be sent
-when the turn ends"; none says the session has read it. "Sent: ..." under the box
+when the turn ends"; none says the session has read it. "Sent: ..." over the field
 otherwise shows only when a message declined something, or for a held one that was
 delivered. `ui/test/sent.test.ts` holds the matching, `ui/test/sentview.test.tsx`
 and `ui/test/sending.test.tsx` every draw of it.
+
+The reading place finds a sent message as it finds an item. A failed send's message
+goes without moving the line being read or a card in view, but the sentence that
+says why makes the box grow, and a card at the end goes up with the box's edge.
+That move starts the card's wait again, so it takes no press for `SETTLE_MS`.
+Someone reading less than the message's height above the end sees the line move, as
+the column has nothing left to scroll by.
 
 The rail lists messages held for sessions it has no row for under "Messages for
 sessions no longer listed", or, while the whole task list has any problem,

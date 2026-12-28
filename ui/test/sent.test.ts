@@ -143,12 +143,12 @@ function sentTo(texts: string[]): SentMessages {
 
 const REWORDED = [item("p1", "quite other words", 200), item("c1", "done", 900, "closing")];
 
-test("once the session is done, the one new prompt nobody claims is the one message still open", () => {
+test("once the session is done, a message no item has the words of leaves, and the box says it was sent", () => {
   const sent = sentTo(["fix it"]);
   assert.deepEqual(texts(sent, reads(sent, 2, REWORDED)), ["fix it"], "two reads may both have an old mark");
   assert.deepEqual(texts(sent, reads(sent, 1, REWORDED)), []);
-  assert.deepEqual(toldOf(sent), [], "it's in the conversation, so the box says nothing");
-  assert.deepEqual(sent.of("a"), { messages: [], taken: ["p1"] });
+  assert.deepEqual(toldOf(sent), ["fix it"], "the one new prompt may have come from somewhere else");
+  assert.deepEqual(sent.of("a").taken, [], "so it isn't taken for the message");
 });
 
 test("a session that works, or whose conversation goes on, isn't done", () => {
@@ -188,10 +188,20 @@ test("a session that waits, or that nobody knows about, isn't done", () => {
   }
 });
 
-test("a new prompt from before the press is no candidate", () => {
+test("a command the record has as it was typed is that message, and one with other arguments isn't", () => {
+  const there = [item("p1", "/review the change", 200), item("c1", "done", 900, "closing")];
+  const same = sentTo(["/review   the change"]);
+  assert.deepEqual(texts(same, reads(same, 3, there)), []);
+  assert.deepEqual(toldOf(same), []);
+  const other = sentTo(["/review the docs"]);
+  reads(other, 3, there);
+  assert.deepEqual(toldOf(other), ["/review the docs"]);
+});
+
+test("a prompt from before the press doesn't keep a message from being told", () => {
   const sent = sentTo(["fix it"]);
   assert.deepEqual(texts(sent, reads(sent, 3, [item("p0", "older", -10), ...REWORDED])), []);
-  assert.deepEqual(toldOf(sent), []);
+  assert.deepEqual(toldOf(sent), ["fix it"]);
 });
 
 test("a session that has stopped is done, and one conversation under new lists isn't three reads", () => {
@@ -199,7 +209,7 @@ test("a session that has stopped is done, and one conversation under new lists i
   for (let i = 0; i < 3; i++) {
     stopped.take("a", { ...shown([...REWORDED]), task: { mark: "not_running" } });
   }
-  assert.deepEqual(stopped.of("a").messages, []);
+  assert.deepEqual(toldOf(stopped), ["fix it"]);
   const stale = sentTo(["fix it"]);
   const items = [...REWORDED];
   for (let i = 0; i < 9; i++) {
@@ -235,7 +245,7 @@ test("without a turn that began after the press a message stands, however quiet 
   assert.deepEqual(toldOf(sent), []);
 });
 
-test("when it could be more than one, the messages leave and the box says they were sent", () => {
+test("every message still open is told, whatever new prompts there are", () => {
   const two = sentTo(["fix it", "and test it"]);
   assert.deepEqual(texts(two, reads(two, 3, REWORDED)), []);
   assert.deepEqual(toldOf(two), ["fix it", "and test it"]);
