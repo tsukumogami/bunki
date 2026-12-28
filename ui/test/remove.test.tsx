@@ -3,7 +3,8 @@
 // is covered: removed goes home and reads the list, refused shows the core's
 // sentence and niwa's detail and leaves the session as it was, and
 // unreadable, a network failure or an answer the page can't read says bunki
-// can't tell and reads the list. 401 and 403 take the credential path.
+// can't tell and reads the list. Only a refused credential takes the
+// credential path; any other 403 is an answer bunki can't tell from.
 // Cancel and Esc send nothing, the button is disabled while removing, and it
 // isn't there while the connection is lost. The page is rendered into the
 // fake DOM (see dom.ts) against a fake core.
@@ -172,7 +173,10 @@ test("removeSession posts {} and reads each answer", async () => {
   assert.deepEqual(await removeSession(answering(() => json({}, 404)), "t"), { result: "unreadable" });
   assert.deepEqual(await removeSession(answering(() => json({}, 500)), "t"), { result: "unreadable" });
   assert.deepEqual(await removeSession(answering(() => json({ reason: "credential-refused" }, 403)), "t"), { result: "credential" });
-  assert.deepEqual(await removeSession(answering(() => json({}, 401)), "t"), { result: "credential" });
+  for (const reason of ["host-refused", "origin-refused", "link-used", ""]) {
+    assert.deepEqual(await removeSession(answering(() => json({ reason }, 403)), "t"), { result: "unreadable" }, reason);
+  }
+  assert.deepEqual(await removeSession(answering(() => new Response("no", { status: 403 })), "t"), { result: "unreadable" });
   assert.deepEqual(
     await removeSession(async () => {
       throw new Error("network");
@@ -518,17 +522,21 @@ test("unreadable for a session no longer listed shows it as no longer listed", a
   });
 });
 
-for (const status of [401, 403]) {
-  test(`a ${status} answer takes the credential path`, async () => {
+for (const [reason, times] of [
+  ["credential-refused", 1],
+  ["origin-refused", 0],
+] as const) {
+  test(`a removal answered ${reason} ${times === 1 ? "takes" : "doesn't take"} the credential path`, async () => {
     const core = new Core(task());
-    core.remove = async () => json({ reason: "credential-refused" }, status);
+    core.remove = async () => json({ reason }, 403);
     let refused = 0;
     await opened(
       core,
       async (container) => {
         await confirmRemoval(container);
-        assert.equal(refused, 1);
-        assert.equal(elements(container).find((e) => e.hasClass("remove-notice")), undefined);
+        assert.equal(refused, times);
+        const notice = elements(container).find((e) => e.hasClass("remove-notice"));
+        assert.equal(notice?.textContent, times === 1 ? undefined : REMOVE_UNKNOWN);
       },
       () => refused++,
     );

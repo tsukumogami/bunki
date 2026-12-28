@@ -668,13 +668,16 @@ test("postPresence posts the word with the credential header and reads each answ
     [503, "workspaces-unreadable"],
     [503, "sessions-unreadable"],
     [503, "presence-unavailable"],
+    [403, "host-refused"],
+    [403, "origin-refused"],
+    [403, "link-used"],
+    [403, ""],
     [500, ""],
   ] as const) {
     assert.deepEqual(await postPresence(answering(() => json({ reason }, status)), word), { result: "unreadable" }, `${status} ${reason}`);
   }
   assert.deepEqual(await postPresence(answering(() => new Response(null, { status: 204 })), { ...word, state: "open" }), { result: "unreadable" });
   assert.deepEqual(await postPresence(answering(() => json({ reason: "credential-refused" }, 403)), word), { result: "credential" });
-  assert.deepEqual(await postPresence(answering(() => json({}, 401)), word), { result: "credential" });
   assert.deepEqual(await postPresence(answering(() => json({ lease: "maybe" })), word), { result: "unreadable" });
   assert.deepEqual(await postPresence(answering(() => new Response("not json", { status: 200 })), word), { result: "unreadable" });
   assert.deepEqual(

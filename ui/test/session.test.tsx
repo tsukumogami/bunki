@@ -18,7 +18,8 @@ import {
   type Fetch,
 } from "../src/api";
 import { afterSend, canSend, NoticeView } from "../src/MessageBox";
-import { LINK_USED, NOT_RESPONDING, OPEN_THE_LINK, Start } from "../src/Start";
+import { CREDENTIAL_WAIT_MS, LINK_USED, NOT_RESPONDING, OPEN_THE_LINK, Start } from "../src/Start";
+import type { LaterCodes } from "../src/startLink";
 import type { TaskList as TaskListDoc } from "../src/types";
 import { installDom } from "./dom";
 
@@ -138,9 +139,21 @@ test("a spent code with no working credential is link-used, and a refused creden
   const core = new FakeCore("code-1", "cred-1");
   core.spent = true;
   const stale = memoryStore("stale");
-  assert.deepEqual(await startSession(core.fetch, stale, "code-1"), { ok: false, reason: "link-used" });
+  assert.deepEqual(await startSession(core.fetch, stale, "code-1"), { ok: false, reason: "link-used", turnedDown: "stale" });
   assert.equal(stale.value, "stale", "removing it could take a newer one along");
   assert.deepEqual(await startSession(core.fetch, memoryStore(), "code-1"), { ok: false, reason: "link-used" });
+});
+
+test("a stored credential the core couldn't be asked about isn't turned down", async () => {
+  const core = new FakeCore("code-1", "cred-1");
+  core.spent = true;
+  const noTasks: Fetch = async (input, init) => {
+    if (input === "/api/tasks") {
+      throw new TypeError("fetch failed");
+    }
+    return core.fetch(input, init);
+  };
+  assert.deepEqual(await startSession(noTasks, memoryStore("cred-1"), "code-1"), { ok: false, reason: "link-used" });
 });
 
 test("without a code the stored credential is used as it is, and none means no link", async () => {
@@ -287,16 +300,22 @@ async function settle(): Promise<void> {
 // renderStart shows the page until the test ends, passed or failed. A page that
 // waits for a credential keeps a timer, and one left mounted by a failed test
 // would keep the run from ending.
-async function renderStart(t: TestContext, core: FakeCore, store: CredentialStore, code: string | null) {
+async function renderStart(
+  t: TestContext,
+  core: { readonly fetch: Fetch },
+  store: CredentialStore,
+  code: string | null,
+  laterCodes?: LaterCodes,
+) {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
   t.after(() => act(() => root.unmount()));
   await act(async () => {
-    root.render(<Start fetchFn={core.fetch} store={store} code={code} />);
+    root.render(<Start fetchFn={core.fetch} store={store} code={code} laterCodes={laterCodes} />);
   });
   await settle();
-  return { text: () => container.textContent };
+  return { container, text: () => container.textContent };
 }
 
 const errors = [OPEN_THE_LINK, LINK_USED, NOT_RESPONDING];
@@ -353,3 +372,132 @@ test("page: no code and no stored credential asks for the link", async (t) => {
   const page = await renderStart(t, new FakeCore("code-1", "cred-1"), memoryStore(), null);
   assert.ok(page.text().includes(OPEN_THE_LINK), page.text());
 });
+
+// tick lets the page look for another window's credential once.
+async function tick(t: TestContext): Promise<void> {
+  await act(async () => {
+    t.mock.timers.tick(CREDENTIAL_WAIT_MS);
+  });
+  await settle();
+}
+
+test("page: a window whose link was already used takes the sign-in another window stored during the exchange", async (t) => {
+  const core = new FakeCore("code-1", "cred-1");
+  core.spent = true;
+  const store = memoryStore();
+  // The other window spent the code, and stores what it got while this one asks.
+  const fetchFn: Fetch = async (input, init) => {
+    const answer = await core.fetch(input, init);
+    if (input === "/api/session") {
+      store.set("cred-1");
+    }
+    return answer;
+  };
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const page = await renderStart(t, { fetch: fetchFn }, store, "code-1");
+  assert.ok(!page.text().includes(LINK_USED), "with a good sign-in stored, this window says that the link was used");
+  assert.ok(page.text().includes("fix-report-export"), page.text());
+});
+
+test("page: a window whose link was already used takes the sign-in another window stores later, and never one it was refused with", async (t) => {
+  const core = new FakeCore("code-1", "cred-1");
+  core.spent = true;
+  const store = memoryStore("cred-from-an-earlier-start");
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const page = await renderStart(t, core, store, "code-1");
+  for (let i = 0; i < 3; i++) {
+    await tick(t);
+    assert.ok(page.text().includes(LINK_USED), page.text());
+  }
+  assert.equal(core.calls.filter((c) => c.credential === "cred-from-an-earlier-start").length, 1, "the refused one was asked with again");
+  store.set("cred-1");
+  await tick(t);
+  assert.ok(!page.text().includes(LINK_USED), "with a good sign-in stored, this window says that the link was used");
+  assert.ok(page.text().includes("fix-report-export"), page.text());
+});
+
+// AddressBar stands for the address of an open tab: open is the start link
+// opened there.
+class AddressBar {
+  private readonly heard = new Set<(code: string) => void>();
+  readonly laterCodes: LaterCodes = (opened) => {
+    this.heard.add(opened);
+    return () => this.heard.delete(opened);
+  };
+
+  async open(code: string): Promise<void> {
+    await act(async () => {
+      for (const opened of this.heard) {
+        opened(code);
+      }
+    });
+    await settle();
+  }
+}
+
+test("page: the start link opened in a tab that asks for it signs the tab in", async (t) => {
+  const core = new FakeCore("code-1", "cred-1");
+  const store = memoryStore();
+  const bar = new AddressBar();
+  const page = await renderStart(t, core, store, null, bar.laterCodes);
+  assert.ok(page.text().includes(OPEN_THE_LINK), page.text());
+  await bar.open("code-1");
+  assert.ok(page.text().includes("fix-report-export"), page.text());
+  assert.equal(store.value, "cred-1");
+  assert.equal(core.calls.filter((c) => c.path === "/api/session").length, 1, "the code is exchanged once");
+});
+
+test("page: after bunki started again, its new link opened in the old tab signs the tab in", async (t) => {
+  let core = new FakeCore("code-1", "cred-1");
+  const store = memoryStore();
+  const bar = new AddressBar();
+  const page = await renderStart(t, { fetch: (input, init) => core.fetch(input, init) }, store, "code-1", bar.laterCodes);
+  assert.ok(page.text().includes("fix-report-export"), page.text());
+  core = new FakeCore("code-2", "cred-2");
+  await bar.open("code-2");
+  assert.ok(page.text().includes("fix-report-export"), page.text());
+  assert.equal(store.value, "cred-2");
+  assert.equal(core.calls.at(-1)?.credential, "cred-2", "the page asks with the new sign-in");
+});
+
+test("page: a used link opened in a tab that works changes nothing there", async (t) => {
+  const core = new FakeCore("code-1", "cred-1");
+  const store = memoryStore();
+  const bar = new AddressBar();
+  const page = await renderStart(t, core, store, "code-1", bar.laterCodes);
+  const shown = page.container.childNodes[0];
+  assert.ok(shown !== undefined && page.text().includes("fix-report-export"), page.text());
+  await bar.open("code-1");
+  assert.ok(page.text().includes("fix-report-export"), page.text());
+  assert.equal(page.container.childNodes[0], shown, "the page was drawn anew");
+});
+
+for (const [what, answer] of [
+  ["is refused as used", () => reply(403, { reason: "link-used" })],
+  ["gets no answer", null],
+] as const) {
+  test(`page: a second link opened while the first one's exchange runs signs the tab in, and stays when the first ${what} later`, async (t) => {
+    const core = new FakeCore("code-2", "cred-2");
+    // The first exchange ends when the test says so.
+    let end = (): void => assert.fail("the first link was never exchanged");
+    const fetchFn: Fetch = (input, init) => {
+      if (input !== "/api/session" || !String(init?.body).includes("code-1")) {
+        return core.fetch(input, init);
+      }
+      return new Promise((resolve, reject) => {
+        end = () => (answer === null ? reject(new TypeError("fetch failed")) : resolve(answer()));
+      });
+    };
+    // Storage that keeps nothing, so only the page's own state can hold the sign-in.
+    const store: CredentialStore = { get: () => null, set: () => {} };
+    const bar = new AddressBar();
+    const page = await renderStart(t, { fetch: fetchFn }, store, "code-1", bar.laterCodes);
+    await bar.open("code-2");
+    assert.ok(page.text().includes("fix-report-export"), page.text());
+    const shown = page.container.childNodes[0];
+    await act(async () => end());
+    await settle();
+    assert.ok(page.text().includes("fix-report-export"), page.text());
+    assert.equal(page.container.childNodes[0], shown, "the page was drawn anew");
+  });
+}
