@@ -7,7 +7,10 @@
 # 7). For dmgbuild it has the installed builder-util, the part of
 # electron-builder that starts the tool, run a dmgbuild that fails, and prints
 # the error it gets. So an electron-builder upgrade that words that error
-# another way fails here, not by quietly ending the repeats.
+# another way fails here, not by quietly ending the repeats. That it's
+# dmg-builder that starts the tool through builder-util is checked first. The
+# "failedTask=" after the error is typed here: only the warning's text
+# depends on it.
 #
 # Needs npm ci --ignore-scripts in desktop/ first.
 #
@@ -18,6 +21,11 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 export BUILDER_UTIL="$scripts/../node_modules/builder-util"
 if [ ! -d "$BUILDER_UTIL" ]; then
   echo "package-mac_test: builder-util isn't installed; run npm ci --ignore-scripts in desktop/ first" >&2
+  exit 1
+fi
+dmg_builder="$scripts/../node_modules/dmg-builder/out/dmgUtil.js"
+if ! grep -q 'path\.resolve(file, "dmgbuild")' "$dmg_builder" || ! grep -q 'exec)(dmgbuild, ' "$dmg_builder"; then
+  echo "package-mac_test: dmg-builder no longer starts dmgbuild as this test does; see how it reports a failure now, and match that in package-mac.sh" >&2
   exit 1
 fi
 work=$(mktemp -d)
@@ -126,6 +134,12 @@ expect() {
   [ "$runs" -eq "$2" ] || fail "npm ran $runs times, not $2"
   [ "$warnings" -eq "$3" ] || fail "$warnings warnings, not $3"
 }
+# expect_before_second_run <name>...: all that release/ held then, sorted.
+expect_before_second_run() {
+  if [ "$(cat "$STATE/before.2")" != "$(printf '%s\n' "$@")" ]; then
+    fail "before the second run release/ held $(tr '\n' ' ' < "$STATE/before.2")and not $*"
+  fi
+}
 
 start works ok
 run arm64
@@ -138,17 +152,15 @@ mkdir -p "$desktop/release/mac"
 touch "$desktop/release/bunki-abc1234-macos-x64.zip" "$desktop/release/bunki-abc1234-macos-x64.dmg"
 run arm64 -c.extraMetadata.version=1.2.3
 expect 0 2 1
-if [ "$(cat "$STATE/before.2")" != "$(printf '%s\n' bunki-abc1234-macos-x64.dmg bunki-abc1234-macos-x64.zip mac)" ]; then
-  fail "release/ held this before the second run: $(tr '\n' ' ' < "$STATE/before.2")"
-fi
+expect_before_second_run bunki-abc1234-macos-x64.dmg bunki-abc1234-macos-x64.zip mac
 if [ "$(cat "$desktop/release/bunki-abc1234-macos-arm64.dmg")" != "run 2" ]; then
   fail "the image isn't the second run's"
 fi
 if [ "$(sort -u "$STATE/npm")" != "run package:mac:arm64 -- -c.extraMetadata.version=1.2.3" ]; then
   fail "npm was called with: $(cat "$STATE/npm")"
 fi
-if ! grep -q '^::warning title=dmgbuild failed::.*arm64.*%0Ahdiutil: create failed - Resource busy%0ATraceback (most recent call last):%0Aplistlib.InvalidFileException: Invalid file, 100%25 invalid$' "$STATE/log"; then
-  fail "the warning doesn't end with dmgbuild's last lines"
+if ! grep -q '^::warning title=dmgbuild failed::[^%]*arm64[^%]*%0A[^%]*Command failed: [^%]*%0Ahdiutil: create failed - Resource busy%0ATraceback (most recent call last):%0Aplistlib.InvalidFileException: Invalid file, 100%25 invalid$' "$STATE/log"; then
+  fail "the warning isn't dmgbuild's last lines, each once: $(grep '^::warning' "$STATE/log" || true)"
 fi
 
 # The same for Intel, whose app folder has no suffix.
@@ -156,9 +168,7 @@ start fails-once-x64 dmgbuild ok
 mkdir -p "$desktop/release/mac-arm64"
 run x64
 expect 0 2 1
-if [ "$(cat "$STATE/before.2")" != mac-arm64 ]; then
-  fail "release/ held this before the second run: $(tr '\n' ' ' < "$STATE/before.2")"
-fi
+expect_before_second_run mac-arm64
 
 start fails-twice dmgbuild dmgbuild ok
 run arm64
@@ -190,9 +200,10 @@ attach() {
   done
 }
 
-# Of the images attached, only the one from release/ is detached, once.
+# Of the images attached, only this build's is detached, once: not one from
+# elsewhere, even of the same name, nor the other architecture's.
 start left-attached dmgbuild ok
-attach "$work/Some other.dmg" "$desktop/release/.tempabcbunki-abc1234-macos-arm64.dmg"
+attach "$work/bunki-abc1234-macos-arm64.dmg" "$desktop/release/.tempabcbunki-abc1234-macos-arm64.dmg" "$desktop/release/bunki-abc1234-macos-x64.dmg"
 run arm64
 expect 0 2 1
 if [ "$(cat "$STATE/hdiutil")" != "detach -force /dev/disk6" ]; then
@@ -210,12 +221,13 @@ if ! grep -q "^::error title=dmgbuild failed::What it left couldn't be removed" 
 fi
 
 # Refused before anything runs.
-start refused ok
 for arguments in "" "arm" "ARM64"; do
+  start "refused-${arguments:-nothing}" ok
   # shellcheck disable=SC2086 # the empty one must be no argument at all
   run $arguments
   expect 2 0 0
 done
+start refused-no-version ok
 code=0
 BUNKI_VERSION='' "$desktop/scripts/package-mac.sh" arm64 > "$STATE/log" 2>&1 || code=$?
 expect 2 0 0

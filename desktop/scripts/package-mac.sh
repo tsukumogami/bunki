@@ -15,9 +15,9 @@
 # from the installed builder-util, so an upgrade that words it another way
 # fails there.
 #
-# The second run starts clean: images still attached from release/ are
-# detached, and this architecture's app folder, zip and images are removed. The
-# other architecture's stay. If that fails there's no second run. The repeat is
+# The second run starts clean: this build's image is detached if it's still
+# attached, and its app folder, zip and images are removed. The other
+# architecture's stay. If that fails there's no second run. The repeat is
 # a warning on the run's page with dmgbuild's last lines. The exit code is
 # always that of the last npm run.
 #
@@ -63,9 +63,10 @@ package() {
 }
 
 # dmgbuild's last lines on one line, written as an annotation needs them:
-# from electron-builder's line about the failure to its stack trace, which
-# says it all again. dmgbuild's own Python traceback, whose lines are
-# indented, is left out, or it would push out what hdiutil said.
+# what follows electron-builder's line about the failure, up to its stack
+# trace, which says it all again. The indented lines of dmgbuild's own Python
+# traceback are left out, or they would push out what hdiutil said, and so is
+# a line's second copy: builder-util puts stderr into its error twice.
 last_lines() {
   sed $'s/\x1b\\[[0-9;]*m//g' "$output" |
     awk '/\/dmgbuild process failed / { on = 1 } on && /failedTask=/ { exit } on && /^[^ \t]/ && !seen[$0]++ { print }' |
@@ -74,22 +75,25 @@ last_lines() {
     awk '{ printf "%s%s", (NR > 1 ? "%0A" : ""), $0 }'
 }
 
-# The device of each image attached from release/. dmgbuild fills a temporary
-# image there before it writes the finished one.
+# The device of each attached image of this build: the finished one, or the
+# temporary release/.temp<random><name>.dmg that dmgbuild fills first.
 attached() {
   local folder info
-  folder=$(cd release && pwd -P)
+  folder=$(cd release && pwd -P) || return 1
   info=$("$scripts/hdiutil-retry.sh" info) || return 1
-  FOLDER="$folder/" awk '
+  FOLDER="$folder/" IMAGE="$name.dmg" awk '
+    function ends_with(text, end) { return substr(text, length(text) - length(end) + 1) == end }
     /^=+$/ { ours = 0 }
-    /^image-path/ { sub(/^image-path *: */, ""); ours = (index($0, ENVIRON["FOLDER"]) == 1) }
+    /^image-path/ {
+      sub(/^image-path *: */, "")
+      ours = index($0, ENVIRON["FOLDER"]) == 1 && ends_with($0, ENVIRON["IMAGE"])
+    }
     ours && /^\/dev\/disk[0-9]+[ \t]*/ { print $1; ours = 0 }
   ' <<< "$info"
 }
 
 clean() {
   local devices device
-  [ -d release ] || return 0
   devices=$(attached) || return 1
   for device in $devices; do
     "$scripts/hdiutil-retry.sh" detach -force "$device" || return 1

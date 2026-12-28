@@ -60,8 +60,8 @@ other dmgbuild failure, each of them gets the second run, and one that lasts
 ends one run later. Any other failure ends at once, with its own exit code.
 The script knows dmgbuild's failure by electron-builder's line
 `<path>/dmgbuild process failed <code>`. Before the second run it detaches
-images still attached from `release/` and removes that architecture's app
-folder, zip and images; if it can't, there's no second run. A second run is a
+that build's image if it's still attached and removes its app folder, zip and
+images; if it can't, there's no second run. A second run is a
 warning on the job with dmgbuild's last lines: when it shows up often, look
 for the cause. `scripts/package-mac_test.sh` checks this in the Linux job
 against a stand-in npm and hdiutil, with the failure's line made by the
