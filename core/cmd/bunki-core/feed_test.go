@@ -438,7 +438,7 @@ func TestSendDuringAHeldStop(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(st.Cancel)
-		time.Sleep(2 * watch.Tick) // The loop has seen the stop by then.
+		time.Sleep(2 * watch.Tick) // The loop should have seen the stop by then.
 
 		began := time.Now()
 		if code, answer := do(t, "POST", e.s.base+"api/tasks/"+w.task+"/messages", `{"text":"heron","mode":"interrupt"}`, page); code != 200 {
