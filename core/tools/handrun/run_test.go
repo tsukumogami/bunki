@@ -554,8 +554,8 @@ func TestRun(t *testing.T) {
 		s := b.play(&standIn{})
 		code := make(chan int, 1)
 		go func() { code <- b.run(context.Background()) }()
-		// This doesn't wait for the listing, which comes before the first turn.
-		// That turn needs the run's folder, which is gone once the run has stopped.
+		// The listing alone isn't enough to wait for: the run could then stop before
+		// the first turn starts, and that turn needs the run's folder, gone by then.
 		waitFor(t, "the session's first request", func() bool {
 			s.mu.Lock()
 			defer s.mu.Unlock()
