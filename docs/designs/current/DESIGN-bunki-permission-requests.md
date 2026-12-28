@@ -443,6 +443,14 @@ that press sent no answer and that the person can try again if the request is
 still shown; it doesn't say the request has ended, since the mark can clear.
 When the write to the hook fails, it says the answer didn't reach the session.
 
+A request can come before niwa lists its session, since niwa starts the
+session first and writes its record afterwards. It then waits for a listing
+that has the session, 30 seconds from its arrival at most, with no card, and
+goes back unanswered after that (bunki#496). Until it has a card, a newer
+connection for the same session does replace it: nothing the person can see
+goes away. One answered in the session during that wait gets no card, by two
+looks at the status record a second apart.
+
 A card ends when:
 
 1. the person answers it in the page;
@@ -753,9 +761,9 @@ request bunki holds and a hand-off notice for any other wait.
   connections (at most 64 open at once, one more closed unanswered; the
   request line must arrive within 5 seconds and fit in 1 MiB, so held
   input never passes 64 MiB), matches the hook's `session_id` to the `session_id` field of niwa's
-  session rows, refuses a request that matches no listed task (closing it
-  unanswered), applies answers, closes requests at 45 minutes and on
-  shutdown, and keeps the answered lines (decision 7). A request it stopped
+  session rows, refuses a request that matches no listed task within 30
+  seconds (closing it unanswered), applies answers, closes requests at 45
+  minutes and on shutdown, and keeps the answered lines (decision 7). A request it stopped
   holding at 45 minutes is remembered for its session until the record
   stops showing the wait, so the notice can say why (`stood_too_long`). A
   connection that closes before an answer gives one line, "answered or

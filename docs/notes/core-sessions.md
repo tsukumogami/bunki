@@ -487,8 +487,8 @@ session is gone.
 
 Who looks a session up decides how long it may wait:
 
-- A message, a removal, a permission answer, a presence word and the permission
-  hook's match (`ForAct`, `BySession`) go ahead on what's known, however old, so
+- A message, a removal, a permission answer, a presence word and the first look
+  of the permission hook's match (`ForAct`, `BySession`) go ahead on what's known, however old, so
   a niwa that hangs holds up none of them. A session that isn't known has one new listing, or the one another miss
   has just set off. Since a message can go to the session id a resume elsewhere
   has just replaced, a refusal that takes the message box away holds only until
@@ -517,6 +517,21 @@ Who looks a session up decides how long it may wait:
   for the session by then: no message is sent or held before the lookup. So the
   page says a message with that 503 wasn't sent and keeps its text, and says "couldn't read niwa's answer" for any other 503. For an answer
   to a request it says to try again, and for a removal that it can't tell.
+- The permission hook's match (`AwaitSession`) then goes on for a session that
+  isn't found, whatever the reason, until its request has waited 30 seconds: niwa
+  may be starting the session just now. It looks again each time a listing that
+  worked stands, and runs none for that: a start's end and a change in a sessions
+  folder set one off anyway. In case no change was noticed, the lookups that wait
+  share one listing of their own (`askForWaiters`), asked for when the oldest has
+  waited 15 seconds, so that even one that takes its full 10 seconds ends within
+  the 30. One that has to wait first, for a slow listing under way or for the 5
+  seconds after a failed one, may come too late, and the request goes back. It
+  counts for every lookup that has waited 10 seconds by then; a later one asks
+  again. So a request costs at most two niwa runs of its own, the first look's
+  among them. A group shares the late one, and a first look is shared by those
+  that come while the same niwa run is under way. The page's own acts (`ForAct`)
+  don't wait: the page has a session's id only from a listing or a start that
+  ended, and by then the record is there.
 - The held messages' and the presence leases' loops (`Tasks`) never wait once
   the first listing has ended. A waiting message's session that isn't known sets
   off one listing, not one per look.
