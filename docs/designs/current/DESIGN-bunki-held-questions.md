@@ -60,7 +60,7 @@ niwa runs, see
 - A permission request's allow never changes its input.
 - The agent receives an option's label exactly as it wrote it.
 - The person sees everything the agent asked, with invisible characters shown.
-- Code that already calls `permreq.Hosted` keeps compiling.
+- Adding questions leaves the code that already calls `permreq.Hosted` compiling.
 
 ## Considered Options
 
@@ -139,6 +139,7 @@ field, and any code but the answer endpoint's handler that calls either method.
 | The person closed the question | deny, saying so | `user_reject` | `dismissed` |
 | Nobody had it open, the person left, or nobody answered in time | deny, saying so | `config` | `refused`, with the reason |
 | The session was interrupted or stopped, or bunki closed | deny, saying so | `config` | `refused`, with the reason |
+| The person sent a message with "Decline and send" | deny, saying that the message comes next | `config` | `declined` |
 | bunki can't show the question | deny, saying so | `config` | `refused`, `cannot_show` |
 | The session took the question back | none | none | `withdrawn` |
 
@@ -147,8 +148,9 @@ sent in its place. A closed question sends no answer and records none: its line
 says `dismissed`. These are the rules of shirabe's
 [design for hosted session answers](https://github.com/tsukumogami/shirabe/blob/main/docs/designs/DESIGN-hosted-session-answers.md).
 That design also covers a person who sends a chat message while a question is
-open. The code that sends messages to these sessions isn't connected yet, so
-that case is left for it.
+open. The session manager has the act for it (`Manager.DeclineAndSend`), and the
+line then says that the message closed the question. The route that sends messages
+isn't connected to it yet, and refuses them.
 
 ## Solution Architecture
 
@@ -204,7 +206,7 @@ type Pick struct {
 	Text     string // what the person typed instead of, or beside, the options
 }
 
-func (h *Hosted) AnswerQuestion(taskID, id string, picks []Pick) string
+func (h *Hosted) AnswerQuestion(ctx context.Context, taskID, id string, picks []Pick) string
 ```
 
 A question that takes one answer needs one option or a text. One with
@@ -221,8 +223,9 @@ also the result when the id is a permission request's. After `not_chosen` the qu
 stays open. `AnswerQuestion` doesn't limit how long a text is; the API route
 that takes one has to.
 
-`ApplyAnswer` keeps its signature. For a question, its deny closes the question
-and its allow gives `not_chosen`.
+`ApplyAnswer` closes a question with its deny, and its allow gives `not_chosen`.
+Both methods take the HTTP request's context, and give `not_known` when it ends, or
+5 seconds pass, before the reply is on its way or dropped.
 
 ## Implementation Approach
 

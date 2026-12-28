@@ -52,7 +52,7 @@ function json(doc: unknown): Response {
 }
 
 function conversationPath(id: string): string {
-  return `/api/tasks/${encodeURIComponent(id)}/conversation`;
+  return `/api/tasks/${encodeURIComponent(id)}/conversation?questions=1`;
 }
 
 // LINEAGE is the read a timer tick adds for the one workspace root these
@@ -131,7 +131,7 @@ class FakeCore {
       const doc: TaskListDoc = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks };
       return json(doc);
     }
-    const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(path);
+    const m = /^\/api\/tasks\/([^/]+)\/conversation(?:\?questions=1)?$/.exec(path);
     if (m === null || m[1] === undefined) {
       return new Response("not found", { status: 404 });
     }

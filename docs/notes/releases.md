@@ -78,7 +78,8 @@ more than the record does. It can hold session ids, folders of the machine and
 niwa's own error text, so it's never committed.
 `.claude/shirabe-extensions/release.md` has what its exit statuses mean, how a
 waiver is written, how to run it in the background and which tools to update
-first. A run where nothing is in the way takes about four minutes. It takes 30 at
+first. The run also answers a question on bunki's card, after leaving it there for
+20 seconds. A run where nothing is in the way takes about five minutes. It takes 30 at
 most: up to five for its checks and bunki-core's build, then
 up to 25 from bunki-core's first start to its last stop, removing its session
 included. Up to 13 of those are a wait, when a program of the machine's own setup
@@ -104,7 +105,13 @@ a workflow, `scripts/`, the README, the release extension, the window's list
 or its hand-run record, so a renamed `ci.yml` job can't silently refuse every
 release, and tests it, the preflight, the job that settles the commit, the
 README's version check, the record's, and the checks `release.yml` makes on a
-pushed tag. Those tests write records of their own:
+pushed tag. The check fails the other way round too, when a job of `ci.yml`
+isn't in the list. A job that can't be green on a release commit, one that runs
+only on pull requests say, is left out with a line `<job id>: <reason>` in
+`.github/workflows/release-unlisted-jobs.txt`; none is today. A job whose check
+names can't be worked out fails until it gets names that can be, or is left out,
+and one that calls a reusable workflow until it's left out. The tests of the
+record's check write records of their own:
 a record a pull request changes isn't checked there. The dispatch takes `dry-run: true` to check everything, the README's
 version and the hand-run record included, and tag nothing.
 
@@ -126,7 +133,7 @@ already cut from a later commit is something only `prepare-release.yml` asks.
 `required-checks`, so there's one list, and their results from `ci.yml`'s own
 newest run for the push of that commit to main; a pull request's run doesn't
 count, since it tests a merge with main. It can't look them up by name among all
-the commit's checks, since this workflow has a job named `ui` too. It doesn't wait: a release
+the commit's checks, since another workflow's job can have the same name. It doesn't wait: a release
 cut the usual way has its tag on the commit `prepare-release.yml` found green.
 Before pushing a prerelease's tag, wait for `ci.yml` on that commit; a tag refused
 because it was still running passes when the job is re-run after it.
@@ -136,9 +143,22 @@ It also fails when `prepare-release.yml` gains a job, a step or a release input 
 doesn't know: a check added there belongs in the `version` job and in this test too.
 
 A tag runs the `release.yml` of its own commit, so a tag on an older commit, or
-on a branch cut before these checks, still skips the last two. Where they are
-there, a tag on any branch but main is refused, a maintenance branch included,
-since only `ci.yml`'s runs for main count.
+on a branch cut before these checks, isn't held to them all. The commits up to
+v0.9.9 check none of the three, and those from v0.10.0 to v0.14.0 only the README.
+None of those looks again at which commit the tag names before it publishes, as
+described below. Where the three checks are there, a tag on any branch but main is
+refused, a maintenance branch included, since only `ci.yml`'s runs for main count.
+
+`.claude/shirabe-extensions/release.md` has the commands that push a prerelease's
+tag and delete a refused one.
+
+No job of `release.yml` may make a check with the name of one of `ci.yml`'s. A
+release takes the newest check of each name on its commit, whichever workflow made
+it, so a job skipped behind a refused tag would stop the next release of that
+commit. `release-tag-checks_test.sh` compares the names as GitHub shows them, a
+matrix job's included. Until after v0.14.0 the job `release-page` was named `ui`, so
+a refused tag on such a commit leaves `ui` skipped there. Running `ci.yml`'s `ui` job
+again on the commit frees it.
 
 Its `linux` and `macos` jobs build, check and
 install-test the deb, the Linux tarball and the two macOS zips, and build
@@ -156,6 +176,26 @@ files on the tag's draft (the skill's, or one it creates from the tag's
 message when there is none, failing on two drafts or leftover files), and
 publishes it. Nothing is code-signed beyond the macOS
 apps' ad-hoc signature.
+
+The `release` job publishes only the files of the commit its tag names. A refused
+tag can be deleted and pushed again on another commit while the first run goes on,
+or before that run's `release` job alone is re-run. (A job that checks out the tag
+stops by itself then.) So the job asks GitHub which commit the tag names, before
+the attestation and again right before it publishes, and stops when that isn't the
+commit it built, when the tag is gone and when GitHub gives no answer. A tag that
+moves in the seconds between the second look and the publishing isn't noticed.
+
+Stopped at the second look, the job leaves its files on the draft, which stays
+unpublished. The next run for the tag replaces every file with the same name and
+refuses to publish beside any other. One `release` job runs at a time for a tag,
+so the first run can't upload over it. GitHub keeps only one more waiting and
+cancels that one when a third comes; if the cancelled one was the right run's,
+re-run it.
+
+Keep the draft: it can hold the release's notes. A draft the first run made itself
+has the message of the first tag as its notes, so read the notes over once the
+release is out. `release-tag-checks_test.sh` runs the whole job with a stand-in
+for `gh`.
 
 ## The install routes a release feeds
 

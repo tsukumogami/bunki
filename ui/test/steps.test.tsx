@@ -86,7 +86,7 @@ function core(steps: Steps | number): { fetch: Fetch; calls: string[] } {
     switch (input) {
       case "/api/tasks":
         return json(list);
-      case `/api/tasks/${TASK}/conversation`:
+      case `/api/tasks/${TASK}/conversation?questions=1`:
         return json(conversation);
       case `/api/tasks/${TASK}/steps`:
         return typeof steps === "number" ? new Response("{}", { status: steps }) : json(steps);
@@ -244,7 +244,7 @@ function stepsPath(id: string): string {
 }
 
 function convPath(id: string): string {
-  return `/api/tasks/${id}/conversation`;
+  return `/api/tasks/${id}/conversation?questions=1`;
 }
 
 function runsOf(id: string, ...runs: [string, string][]): Steps {

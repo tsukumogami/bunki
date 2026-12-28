@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
@@ -916,9 +917,10 @@ func kotoCallsProblem(calls []Call, instance, workspace string) error {
 // ReadCalls reads a fake's calls.log, one Call per line. A fake koto's end
 // line, which holds only a process id and an end time, is folded into the
 // latest call before it from that process rather than read as a call. A
-// log that isn't there holds no calls.
+// log that isn't there holds no calls. A last line its fake is still writing
+// is left for the next read (see wholeLines); any other broken line is an error.
 func ReadCalls(path string) ([]Call, error) {
-	data, err := os.ReadFile(path)
+	data, err := wholeLines(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -946,6 +948,37 @@ func ReadCalls(path string) ([]Call, error) {
 		calls = append(calls, c)
 	}
 	return calls, nil
+}
+
+// wholeLines reads a fake's log up to the end of its last whole line. A fake
+// writes a line in one go, but a reader can still see the first part of it
+// alone: the system shows a long write page by page. The fake holds a lock on
+// the log until its line is whole, so a line without its newline is left out
+// only while that lock is held. With no lock on the log its writer is gone,
+// and the line, which nothing will finish, is an error.
+func wholeLines(path string) ([]byte, error) {
+	whole := func(data []byte) bool { return len(data) == 0 || data[len(data)-1] == '\n' }
+	data, err := os.ReadFile(path)
+	if err != nil || whole(data) {
+		return data, err
+	}
+	log, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer log.Close()
+	err = syscall.Flock(int(log.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return data[:bytes.LastIndexByte(data, '\n')+1], nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// The line may have been finished since the first read.
+	if data, err = io.ReadAll(log); err != nil || whole(data) {
+		return data, err
+	}
+	return nil, fmt.Errorf("%s ends inside a line that nothing is writing any more: %.80q", path, data[bytes.LastIndexByte(data, '\n')+1:])
 }
 
 // makeAndRetry is the script's make: acme of api and web, which the fake

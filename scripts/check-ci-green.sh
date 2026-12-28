@@ -13,8 +13,8 @@
 # so does a commit with no such run.
 #
 # The jobs are read from ci.yml's own run and never looked up by name among all
-# of the commit's checks: release.yml has a job named ui too, so on a tagged
-# commit the newest "ui" is the release's.
+# of the commit's checks: another workflow's job can have the same name, as
+# release.yml's ui had until after v0.14.0, and the newest would be taken for it.
 #
 # It only reads. It doesn't wait for a job, and it starts none again.
 #

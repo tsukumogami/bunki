@@ -354,7 +354,9 @@ refused, and still requires every other pair to differ.
 When the selected session reads `gone`, the conversation page renders, where
 `MessageBox` would be, one paragraph with the class `cannot-message` and the
 R5 sentence, and no textarea, send controls or `HeldView`. The paragraph has
-no `role="alert"`: it's a standing state, not news.
+no `role="alert"`: it's a standing state, not news. (Since bunki#234, when the
+person had typed words for the session, the box stays with them, read-only, and
+the sentence stands under them in Send's place, as an alert.)
 
 `lineage.ts` gains `goneLast(order)`, which puts every `gone` session after
 every other and falls back to `order` within each group. `arrange` is called
@@ -581,7 +583,8 @@ command list by that one shape.
   listed nor counted there; a Home test pins that.
 - `ui/src/App.tsx`: for a selected `gone` session, a `<p
   className="cannot-message">` with the R5 sentence where `MessageBox` would
-  be.
+  be. (Since bunki#234, `MessageBox` with that sentence when it holds typed
+  words.)
 - Tests: `ui/test/mark.test.tsx` (seventh state, the one allowed matching
   pair), a lineage ordering test, an App test that a gone session renders no
   textarea or held message.

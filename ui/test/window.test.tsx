@@ -776,7 +776,7 @@ class StartingCore extends FakeCore {
       if (method === "POST" && input === "/api/tasks") {
         this.tasks = [...this.tasks, { ...task("started-1", WS), name: "fresh" }];
       }
-      if (method === "GET" && input === "/api/tasks/started-1/conversation") {
+      if (method === "GET" && input === "/api/tasks/started-1/conversation?questions=1") {
         return reply(200, {
           schema: "bunki.conversation/v1",
           task: { id: "started-1", name: "fresh" },

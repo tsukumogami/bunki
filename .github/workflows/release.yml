@@ -118,7 +118,11 @@ jobs:
           }
 
   # The page, built once and embedded in every bunki-core the packages carry.
-  ui:
+  # A release looks for ci.yml's jobs by name among all the checks of its commit
+  # and takes the newest, so no job here may be named like one there: skipped
+  # behind a refused tag, it would stop the next release of the same commit.
+  # scripts/release-tag-checks_test.sh compares the names.
+  release-page:
     needs: version
     runs-on: ubuntu-latest
     permissions:
@@ -151,7 +155,7 @@ jobs:
   # the package version set to the release's and the deb's to DEB_VERSION,
   # then installed with install.sh in a scratch HOME.
   linux:
-    needs: [version, ui]
+    needs: [version, release-page]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -246,7 +250,7 @@ jobs:
   # with the app version set to the release's, then the one for this
   # runner's architecture installed with install.sh in a scratch HOME.
   macos:
-    needs: [version, ui]
+    needs: [version, release-page]
     runs-on: macos-latest
     permissions:
       contents: read
@@ -334,7 +338,7 @@ jobs:
   # hooks that install and build the page are skipped (--skip=before), and
   # ui-dist is put where they'd have written it.
   core:
-    needs: [version, ui]
+    needs: [version, release-page]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -440,6 +444,12 @@ jobs:
   release:
     needs: [version, assets]
     runs-on: ubuntu-latest
+    # Two runs of one tag share its draft, and the check of the draft compares
+    # names, so an older run still uploading could swap its files in after it.
+    # One at a time, the later run replaces them all.
+    concurrency:
+      group: release-${{ github.ref_name }}
+      cancel-in-progress: false
     # Only what publishing and the attestation need: contents to create the
     # release and upload to it, id-token and attestations to sign and store
     # the provenance.
@@ -458,6 +468,39 @@ jobs:
         run: |
           sha256sum --check --strict checksums.txt
           test "$(find . -maxdepth 1 -type f ! -name checksums.txt | wc -l)" -eq "$(wc -l < checksums.txt)" || { echo "::error::a file isn't listed in checksums.txt"; exit 1; }
+
+      # The tag can have been deleted, or pushed again on another commit, since
+      # this run built its files, most of all when only this job of an old run is
+      # re-run (a job that checks out the tag stops by itself): the files would go
+      # out under a tag that names other code. So the tag has to name the
+      # commit this run built, here and once more before publishing. This job
+      # checks out nothing, so the two steps carry the same text;
+      # scripts/release-tag-checks_test.sh runs both.
+      - name: The tag still names this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          refuse() {
+            echo "::error::$1. This run published nothing. $2. Keep the draft release if there is one: it can hold the release's notes, and the next run for $TAG puts its own files in place of any this run left there"
+            exit 1
+          }
+          unread() {
+            refuse "couldn't read from GitHub which commit the tag $TAG names" "Re-run this job"
+          }
+          if ! object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG"); then
+            [ "$(jq -r '.status' <<<"$object")" = 404 ] || unread
+            refuse "the tag $TAG is gone" "To release $GITHUB_SHA, push the tag on it again, or for a normal release run prepare-release.yml again with that commit; either starts a new run"
+          fi
+          # An annotated tag names an object of its own, and that names the commit.
+          while [ "$(jq -r '.object.type' <<<"$object")" = tag ]; do
+            object=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r '.object.sha' <<<"$object")") || unread
+          done
+          commit=$(jq -r '.object.sha' <<<"$object") || unread
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || unread
+          if [ "$commit" != "$GITHUB_SHA" ]; then
+            refuse "the tag $TAG names $commit now, and this run built $GITHUB_SHA" "The run that started when the tag was pushed on $commit is the one that can publish it, so look at that one and don't re-run this one"
+          fi
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -495,10 +538,14 @@ jobs:
             echo "No draft release for $TAG; creating one from the tag's message"
             # The tag's message, read through the API: this job checks out
             # nothing. A lightweight tag has no message, and gets empty notes.
-            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG")
+            unread() {
+              echo "::error::couldn't read the tag $TAG from GitHub, so this run published nothing. Re-run this job: it says what to do if the tag is gone"
+              exit 1
+            }
+            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG") || unread
             notes=""
             if [ "$(jq -r '.object.type' <<<"$ref")" = tag ]; then
-              notes=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r '.object.sha' <<<"$ref")" --jq '.message')
+              notes=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r '.object.sha' <<<"$ref")" --jq '.message') || unread
             fi
             printf '%s\n' "$notes" > "$RUNNER_TEMP/notes.md"
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "$ASSETS"/*
@@ -517,9 +564,37 @@ jobs:
           want=$(find "$ASSETS" -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
           have=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | LC_ALL=C sort)
           if [ "$want" != "$have" ]; then
-            echo "::error::the draft for $TAG doesn't hold exactly the built assets"
+            echo "::error::the draft for $TAG doesn't hold exactly the built assets. This run published nothing. Below, > marks a file only the draft has: take each off with gh release delete-asset $TAG <file>, keep the draft itself, which can hold the release's notes, and re-run this job"
             diff <(printf '%s\n' "$want") <(printf '%s\n' "$have") || true
             exit 1
+          fi
+
+      # The uploads take a while, so the tag is read again. Only the moment
+      # between this step and the next is left.
+      - name: The tag still names this commit, right before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          refuse() {
+            echo "::error::$1. This run published nothing. $2. Keep the draft release if there is one: it can hold the release's notes, and the next run for $TAG puts its own files in place of any this run left there"
+            exit 1
+          }
+          unread() {
+            refuse "couldn't read from GitHub which commit the tag $TAG names" "Re-run this job"
+          }
+          if ! object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG"); then
+            [ "$(jq -r '.status' <<<"$object")" = 404 ] || unread
+            refuse "the tag $TAG is gone" "To release $GITHUB_SHA, push the tag on it again, or for a normal release run prepare-release.yml again with that commit; either starts a new run"
+          fi
+          # An annotated tag names an object of its own, and that names the commit.
+          while [ "$(jq -r '.object.type' <<<"$object")" = tag ]; do
+            object=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r '.object.sha' <<<"$object")") || unread
+          done
+          commit=$(jq -r '.object.sha' <<<"$object") || unread
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || unread
+          if [ "$commit" != "$GITHUB_SHA" ]; then
+            refuse "the tag $TAG names $commit now, and this run built $GITHUB_SHA" "The run that started when the tag was pushed on $commit is the one that can publish it, so look at that one and don't re-run this one"
           fi
 
       - name: Publish the release

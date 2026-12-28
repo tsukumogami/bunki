@@ -1,10 +1,12 @@
 // Package watch notices what changes about the sessions niwa lists and puts it
-// in the store. One Loop looks at files once a second and runs niwa when it's
-// asked to, on a sign that it could answer differently, or to try again what
-// couldn't be read. While nothing changes it runs none. It runs koto for what
-// the stopped sessions some window shows wait for, and for their modes: on a
-// sign, and by the clock to try a failed read again and to read a mode once as a
-// lease of bunki's ends (koto.go).
+// in the store. One Loop looks at files once a second and at the records of open
+// conversations four times a second. It runs niwa when it's asked to, on a sign
+// that it could answer differently, or to try again what couldn't be read. While
+// nothing changes it runs none. It runs koto for what the stopped sessions some
+// window shows wait for, and for their modes: on a sign, and by the clock to try
+// a failed read again and to read a mode once as a lease of bunki's ends
+// (koto.go). It reads the conversations some window has open and the closing
+// messages of the stopped sessions one shows (talk.go).
 //
 // The Loop also answers bunki-core's own lookups of a session. ForAct and
 // BySession find one the last listing had at once, so a niwa that hangs doesn't
@@ -36,7 +38,8 @@ import (
 // The Loop's times.
 const (
 	// Tick is how often the Loop compares what it knows, the last make
-	// included. It looks at files every lookEvery ticks.
+	// included, and looks at the records of open conversations. It looks at
+	// all other files every lookEvery ticks.
 	Tick      = 250 * time.Millisecond
 	lookEvery = 4
 
@@ -48,14 +51,16 @@ const (
 	retryGap = 5 * time.Second
 
 	// idleGap is how long after a listing ended it's run again with no sign
-	// while a change could go unseen (unsighted), and how long after a lineage
-	// read failed it's tried again.
+	// while a change could go unseen (unsighted). It's also how long after a
+	// lineage read, a conversation's or a closing message's failed it's tried
+	// again.
 	idleGap = time.Minute
 
 	// limit is how long a listing or a look may take before what it was for
 	// is said to be out of date. The reason tick gives names it in words. A
 	// koto read still out after it has failed: koto has a shorter time limit of
-	// its own, so that's one that outlived it.
+	// its own, so that's one that outlived it. A conversation's read still out
+	// after it gives its slot back.
 	limit = 10 * time.Second
 
 	// jump is the least difference between two ticks that means the clock was
@@ -69,10 +74,10 @@ const (
 // run follows. koto's reads go by it too, for a log that moves all the time.
 const maxThrown = 2
 
-// maxStuck is how many listings, or lineage reads of one workspace, may be under
-// way with the Loop no longer waiting for them. Past it no other of that kind is
-// run, so a volume that doesn't answer for a night can't use up the machine's
-// processes, a retry at a time.
+// maxStuck is how many listings, lineage reads of one workspace, or reads of one
+// session's record may be under way with the Loop no longer waiting for them.
+// Past it no other of that kind is run, so a volume that doesn't answer for a
+// night can't use up the machine's processes and threads, a retry at a time.
 const maxStuck = 4
 
 // Config is what a Loop is made from.
@@ -111,6 +116,10 @@ type Loop struct {
 	// set before Run.
 	Status *Status
 
+	// Talks is how the Loop reads conversations, nil for one that doesn't.
+	// It's set before Run and Show.
+	Talks *Talks
+
 	// Only tests set these, before a read they bear on. LineageLimit is how
 	// long a lineage read may take, the constant of that name unless a test
 	// shortens it, and GlanceWait how long a lease renewal waits for a look,
@@ -124,7 +133,9 @@ type Loop struct {
 	cfg  Config
 	look func(path string) (fs.FileInfo, error)
 
-	// life is what niwa and koto run under. reads counts the runs under way.
+	// life is what niwa and koto run under, and open conversations are read
+	// under. A closing message's read isn't told when it ends.
+	// reads counts the runs of niwa and koto under way.
 	life  context.Context
 	reads counter
 
@@ -173,7 +184,8 @@ type Loop struct {
 	ran     map[string]bool
 	doubted map[string]string
 
-	koto kotoState
+	koto  kotoState
+	talks talks
 
 	// put are the keys the Loop has in the store.
 	put map[store.Key]bool
@@ -206,7 +218,9 @@ func New(cfg Config) *Loop {
 	return l
 }
 
-// SetLife has every niwa and koto read end when ctx does.
+// SetLife has every niwa and koto read end when ctx does, and tells the reads of
+// open conversations to. A closing message's read isn't told, and WaitReads
+// waits for neither.
 func (l *Loop) SetLife(ctx context.Context) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -216,6 +230,16 @@ func (l *Loop) SetLife(ctx context.Context) {
 // WaitReads waits until no niwa or koto read is under way, true, or ctx ends,
 // false.
 func (l *Loop) WaitReads(ctx context.Context) bool { return l.reads.wait(ctx) }
+
+// Show is told what all windows show, in place of what it was told before. It's
+// the one word of that the Loop gets: which conversations and closing messages
+// it reads, and whose waits and modes, all go by it.
+func (l *Loop) Show(in store.Interest) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.showTalks(in)
+	l.showKoto(in)
+}
 
 // Run ticks until ctx ends. A look that hangs doesn't hold up its return; the
 // niwa and koto reads it leaves are WaitReads's to wait for.
@@ -264,6 +288,7 @@ func (l *Loop) tick() {
 				p.out = now
 			}
 			l.kotoJumped(now)
+			l.talksJumped(now)
 		}
 		if made != "" && made != l.made {
 			l.list.overtake()
@@ -289,6 +314,7 @@ func (l *Loop) tick() {
 		l.lookAll(now)
 	}
 	l.askKoto(now)
+	l.lookTalks(now, looks)
 }
 
 // runner runs one kind of niwa read, at most one at a time, for whoever asks.
