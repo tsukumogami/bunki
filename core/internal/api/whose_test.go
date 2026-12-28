@@ -28,6 +28,8 @@ var (
 	elsewhere = []string{
 		"POST /api/session", "POST /api/tasks", "POST /api/makes", "POST /api/makes/{id}/retry",
 		"DELETE /api/makes/{id}", "POST /api/presence",
+		// These only have sessions read.
+		"POST /api/feed", "PUT /api/feed/{feed}/interest", "POST /api/refresh",
 	}
 )
 

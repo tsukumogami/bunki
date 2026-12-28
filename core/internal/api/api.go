@@ -44,7 +44,9 @@ import (
 // those of requests and those of the watch loop, closing messages included,
 // taken together. A conversation request that finds every slot taken gets 503 at
 // once instead of queueing, though no other request may be in flight; the loop
-// waits for one, and gives a slot back when its read takes 10 seconds. The task
+// waits for one, and gives a slot back when its read takes 10 seconds. A request
+// gives its slot back before its answer is written, so more answers than this can
+// be on their way out at once. The task
 // list has no slots: at most one read of it,
 // and so one niwa run, is in flight at a time, and a request that needs the
 // list while a read is in flight waits for that read's result, or for the next
@@ -93,9 +95,10 @@ type Server struct {
 	// cancelled, but for the niwa runs that start a task or send a message,
 	// which runs tracks and StopRuns ends. nil means the server never stops
 	// the reads. The task-list and lineage reads and the watch loop's koto
-	// reads are waited for through WaitReads, and the routes' koto reads by
-	// their sharedReads, or needContents for what an ask says, through
-	// StopRuns.
+	// reads of waits and modes are waited for through WaitReads. The routes'
+	// koto reads, and the loop's of needs and steps, which are the same ones,
+	// are waited for by their sharedReads, or needContents for what an ask
+	// says, through StopRuns.
 	life context.Context
 	// log takes what the server has to say and no page is there to be told.
 	// nil says nothing.
@@ -246,6 +249,9 @@ type Server struct {
 	store  *store.Store
 	status watch.Status
 
+	// feeds are the open streams that tell pages of changes (feed.go).
+	feeds feeds
+
 	// now is the clock a listing's age is told by; time.Now unless a test
 	// sets it.
 	now func() time.Time
@@ -274,6 +280,7 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		lookAt:        fsread.Stat,
 		now:           time.Now,
 		store:         store.New(),
+		feeds:         newFeeds(),
 	}
 	s.watch = watch.New(watch.Config{
 		Roots: roots,
@@ -308,13 +315,15 @@ func (s *Server) SetLog(w io.Writer) {
 
 // HTTPServer wraps the handler with the timeouts the core runs with. Every
 // request, every task-list and lineage read with the niwa run it holds, and
-// every koto read of the watch loop's is cancelled when ctx ends; WaitReads then
-// waits for those reads to end, so a server told to stop leaves no niwa or koto
-// of theirs running. A start's dispatch and a send's retask run apart from the
-// request's cancellation, so a page that goes away doesn't cut them short;
-// StopRuns gives them a grace period when the server stops and then ends them.
-// Shutdown closes at once every connection that hasn't sent a request,
-// which it would otherwise wait on past ShutdownLimit (see unusedConns).
+// every koto read of the watch loop's is cancelled when ctx ends. WaitReads then
+// waits for those reads to end, but for the loop's of needs and steps, which
+// StopRuns waits for, so a server told to stop leaves no niwa or koto of theirs
+// running. A start's dispatch and a send's retask run apart from the request's
+// cancellation, so a page that goes away doesn't cut them short; StopRuns gives
+// them a grace period when the server stops and then ends them.
+// A feed (feed.go) lasts past the limits on reading and writing, until ctx ends.
+// Shutdown closes at once every connection that hasn't sent a request, which it
+// would otherwise wait on past ShutdownLimit (see unusedConns).
 func (s *Server) HTTPServer(ctx context.Context) *http.Server {
 	s.life = ctx
 	s.watch.SetLife(ctx)
@@ -362,6 +371,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/makes/{id}/retry", s.retryMake)
 	mux.HandleFunc("DELETE /api/makes/{id}", s.dismissMake)
 	mux.HandleFunc("POST /api/presence", s.presenceWord)
+	mux.HandleFunc("POST /api/feed", s.openFeed)
+	mux.HandleFunc("PUT /api/feed/{feed}/interest", s.feedInterest)
+	mux.HandleFunc("POST /api/refresh", s.refresh)
 	return s.guarded(mux)
 }
 
@@ -815,7 +827,10 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 		busy(w)
 		return
 	}
-	defer release(s.convSlots)
+	// The slot is for the read. An answer can take as long as its reader likes,
+	// so it's given back before one is written.
+	free := sync.OnceFunc(func() { release(s.convSlots) })
+	defer free()
 
 	read := s.lookupRead(r.Context())
 	found, _, _, ok := s.listFrom(read)
@@ -850,6 +865,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 					doc.Notice = marks.NoticeFor(t, read[0], s.handOff())
 				}
 			}
+			free()
 			writeJSON(w, doc)
 			return
 		}
@@ -920,13 +936,6 @@ func (s *Server) Watch(ctx context.Context) {
 	}
 	s.watch.Run(ctx)
 }
-
-// Store is where the watch loop puts what it finds.
-func (s *Server) Store() *store.Store { return s.store }
-
-// Show tells the watch loop what all windows show, which says whose
-// conversations and closing messages it reads, and whose waits and modes.
-func (s *Server) Show(in store.Interest) { s.watch.Show(in) }
 
 // readTalk reads a session's conversation for the watch loop, as the
 // conversation route does, without what the entry of the session itself has:

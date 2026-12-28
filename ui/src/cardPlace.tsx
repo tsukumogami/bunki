@@ -27,7 +27,17 @@ const TOUCH_CLEAR = 24;
 // ENDS are the events that end a press, wherever on the page they come.
 const ENDS = ["pointerup", "pointercancel", "keyup"] as const;
 
-const madeWith = (e: Event) => (e.type.startsWith("key") ? (e as KeyboardEvent).key : "pointer");
+// madeWith names what made an event. The space bar is a space whatever it types:
+// with Option down on a Mac, that's a space that doesn't break.
+const madeWith = (e: Event) => {
+  if (!e.type.startsWith("key")) {
+    return `pointer ${(e as PointerEvent).pointerId}`;
+  }
+  const { key, code } = e as KeyboardEvent;
+  return code === "Space" ? " " : key;
+};
+
+const isPointer = (by: string) => by.startsWith("pointer ");
 
 interface Point {
   x: number;
@@ -128,13 +138,14 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 // card's unless another card says which are its own. The rest below calls them
 // the buttons.
 //
-// When the card appears, or a change to the page moves it,
-// and a button would then sit under the resting pointer, it leaves room above
-// the card so the buttons start below the pointer, before the page is drawn.
-// So a click made without moving the pointer, however late, lands on no
-// button. No room is left when the card moves only a little and the pointer is
-// on the same button before and after. The room stays once the pointer has
-// gone, since closing it would move the buttons again.
+// When the card appears, or anything but a scroll moves it, and a button would
+// then sit under the resting pointer or beside it, it leaves room above the
+// card so the buttons start below the pointer, before the page is drawn. So a
+// click made without moving the pointer, however late, lands on no button. No
+// room is left when the card moves only a little and the pointer is on the same
+// button before and after, or was on a button and is now beside that one alone.
+// The room stays once the pointer has gone, since closing it would move the
+// buttons again.
 //
 // For SETTLE_MS after that, or after a scroll that isn't the wheel's moves it,
 // the card also takes no press: one already on its
@@ -198,19 +209,31 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     let since = performance.now();
     let arrowsSince = since;
     let room = 0;
-    // early says the last press on the card began before it had settled, so
-    // the click that ends it is dropped however long it was held. So is one
-    // from a key that repeats: it was held since before focus got here.
-    let early = false;
-    // byArrow says that press was an arrow key on a choice, and arrowed when
+    // marks is what's known of each press on the card that can click, by what
+    // made it, a key's name or a pointer's number: whether it's still held, and
+    // whether it's early. An early press began before the card had settled, or
+    // was under way as it moved, or came from a key that repeats, which was
+    // held since before focus got here. The click it makes is dropped, however
+    // long it was held and whatever was pressed since. Only a space can lose
+    // that while it's held: when a click that may have been its own is dropped,
+    // as a script's may be, letting go of it can answer. A pointer or a space
+    // that was let go of stays known, since its click comes after that, and a
+    // click on a choice's label makes a second one, on the choice. It goes as
+    // the card next moves, and a space also at the next press. Enter and an
+    // arrow key click as they go down, so they go as they're let go of.
+    const marks = new Map<string, { held: boolean; early: boolean }>();
+    // typed is the key that last came to where it clicks, since a pointer last
+    // pressed: a space let go of, or Enter or an arrow key gone down. pointed is
+    // that pointer.
+    let typed = "";
+    let pointed = "";
+    // byArrow says the last press was an arrow key on a choice, and arrowed when
     // the last one came that wasn't early. Neither is set without arrows.
     let byArrow = false;
     let arrowed = -Infinity;
-    // pressing is what a press on the card was made with, a key's name or
-    // "pointer", until that's let go; another key let go of doesn't end it. from
-    // is what had the focus before a pointer's press, which moves it; a key's
-    // doesn't.
-    let pressing: string | null = null;
+    // from is what had the focus before a pointer's press, which moves it. It's
+    // null once a key is pressed on the card, which leaves the focus alone, and
+    // once Tab moves it.
     let from: HTMLElement | null = null;
     // settle starts the wait again: the card moved. A press that's under way
     // began on what was there before the move, so the click that ends it is
@@ -222,10 +245,16 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       if (arrowsToo) {
         arrowsSince = since;
       }
-      if (pressing === null) {
+      for (const [by, mark] of marks) {
+        if (mark.held) {
+          mark.early = true;
+        } else {
+          marks.delete(by);
+        }
+      }
+      if (marks.get(pointed)?.held !== true) {
         return;
       }
-      early = true;
       const on = document.activeElement as HTMLElement | null;
       if (from === null || on === null || on === from || !place.contains(on)) {
         return;
@@ -301,8 +330,14 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // scroll the wheel's. A busy page hears of a key late and scrolls later
     // still, so the time counts from when it heard.
     let keyed = -Infinity;
-    const key = () => {
+    // Tab moves the focus itself, so where it is from then on isn't a mouse
+    // press's doing, even one the card thinks is still under way. With Ctrl, Alt
+    // or Meta held it may move nothing.
+    const key = (e: KeyboardEvent) => {
       keyed = performance.now();
+      if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        from = null;
+      }
     };
     // look is for a time when the page may have been scrolled. The person sees
     // the card move as they turn the wheel. Any other scroll may be theirs too,
@@ -330,7 +365,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     const press = (e: Event) => {
       look();
       byArrow = arrows && e.type === "keydown" && (e as KeyboardEvent).key.startsWith("Arrow") && (e.target as HTMLInputElement).type === "radio";
-      early = settling(e) || (e as KeyboardEvent).repeat === true;
+      const early = settling(e) || (e as KeyboardEvent).repeat === true;
       if (byArrow && !early) {
         arrowed = e.timeStamp;
       } else if (byArrow) {
@@ -339,24 +374,61 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
         // another one chosen.
         e.preventDefault();
       }
-      pressing = madeWith(e);
-      from = e.type === "pointerdown" ? (document.activeElement as HTMLElement | null) : null;
+      const by = madeWith(e);
+      from = null;
+      if (marks.get(" ")?.held === false) {
+        marks.delete(" ");
+      }
+      // Typed in a text box, Enter and a space click nothing.
+      const clicks = byArrow || ((by === "Enter" || by === " ") && (e.target as HTMLElement).localName !== "textarea");
+      if (e.type === "pointerdown") {
+        pointed = by;
+        typed = "";
+        from = document.activeElement as HTMLElement | null;
+      } else if (!clicks) {
+        return;
+      } else if (by !== " ") {
+        typed = by;
+      }
+      marks.set(by, { held: true, early });
     };
     const ended = (e: Event) => {
-      if (pressing === madeWith(e)) {
-        pressing = null;
+      const by = madeWith(e);
+      const mark = marks.get(by);
+      if (mark === undefined) {
+        return;
+      }
+      mark.held = false;
+      if (by === " ") {
+        typed = by;
+      } else if (e.type === "keyup") {
+        marks.delete(by);
+      }
+    };
+    // Should the page not hear of a release, the same pointer moving with no
+    // button down has been let go of.
+    const lifted = (e: PointerEvent) => {
+      if (e.buttons === 0) {
+        ended(e);
       }
     };
     // A mouse press moves the focus before its click comes, and a tap does so
     // as it ends. One made too early leaves the focus where it was, or the
     // next space the person types would press the button.
     const hold = (e: Event) => {
-      if (early || settling(e)) {
+      if (marks.get(pointed)?.early === true || settling(e)) {
         e.preventDefault();
       }
     };
+    // A click says which pointer made it, and one that a key or a script made
+    // has a number below zero. One that says nothing, as in Firefox before 129
+    // and Safari before 18.2, or names a pointer that didn't press here, may be
+    // any press's.
     const click = (e: Event) => {
-      if (early || settling(e)) {
+      const byKey = (e as PointerEvent).pointerId < 0;
+      const own = byKey ? typed : madeWith(e);
+      const maybe = Array.from(marks).filter(([by]) => by === own || (!byKey && !marks.has(own)));
+      if (maybe.some(([, mark]) => mark.early) || settling(e)) {
         e.preventDefault();
         e.stopPropagation();
       } else if (byArrow) {
@@ -364,7 +436,14 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
         // click makes would be taken for what moved the card.
         look();
       }
-      early = false;
+      for (const [by, mark] of maybe) {
+        // The next click from the same press, as with a second mouse button
+        // still down, is a new one. Any other pointer still held stays as early
+        // as it was.
+        if (!mark.held || by === own || !isPointer(by)) {
+          mark.early = false;
+        }
+      }
       byArrow = false;
     };
 
@@ -388,6 +467,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     for (const end of ENDS) {
       document.addEventListener(end, ended, true);
     }
+    document.addEventListener("pointermove", lifted, true);
     place.addEventListener("pointerdown", press, true);
     place.addEventListener("keydown", press, true);
     place.addEventListener("mousedown", hold, true);
@@ -404,6 +484,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       for (const end of ENDS) {
         document.removeEventListener(end, ended, true);
       }
+      document.removeEventListener("pointermove", lifted, true);
       place.removeEventListener("pointerdown", press, true);
       place.removeEventListener("keydown", press, true);
       place.removeEventListener("mousedown", hold, true);
