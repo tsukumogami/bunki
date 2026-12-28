@@ -158,7 +158,7 @@ function groups(root: FakeElement): FakeElement[] {
 // drawn writes each group as "name: row[child[grandchild], child], row".
 function drawn(root: FakeElement): string[] {
   const item = (li: FakeElement): string => {
-    // The row sits beside its collapse toggle, or the toggle's place.
+    // The row sits beside its collapse toggle, when it has one.
     const node = one(
       kids(li, "div").filter((d) => d.hasClass("tree-node")),
       "node per item",
@@ -1502,8 +1502,8 @@ test("the rail draws the end-to-end task list's gone session last, as Session go
       assert.ok(names.indexOf(t.name) < names.indexOf(goneTask.name), `${t.name} is above the gone session`);
     }
     const last = row(root, goneTask.name);
-    assert.equal(part(last, "mark"), "Session gone");
-    assert.equal(byClass(last, "mark-gone").length, 1, "the row draws the gone mark, m-gone");
+    assert.equal(part(last, "state-word"), "Session gone");
+    assert.equal(byClass(last, "mark").filter((m) => m.hasClass("mark-gone")).length, 1, "the row draws the gone mark, m-gone");
     assert.equal(entryNames(root).includes(goneTask.name), false, "the gone session isn't in the band");
     console.log(`the served list's gone session ${goneTask.name} is the last row of its workspace: ${names.join(", ")}`);
   });

@@ -71,7 +71,7 @@ test("needStop: holding, not holding, or none, as the raiser's answer and mark s
     ["update koto", task("r", "your_turn"), { state: "read", doc: { status: "update_koto" } }, false, "none"],
     ["not stopped", task("r", "your_turn"), { state: "read", doc: { status: "not_stopped" } }, false, "none"],
     ["raiser Not running", task("r", "not_running"), blocking, false, "none"],
-    ["raiser Unknown", task("r", "unknown"), blocking, false, "none"],
+    ["raiser Can't tell", task("r", "unknown"), blocking, false, "none"],
     ["raiser gone", task("r", "gone"), blocking, false, "none"],
     ["raiser's mark unknown to the page", task("r", "thinking" as Mark), blocking, false, "none"],
     ["connection lost", task("r", "your_turn"), blocking, true, "none"],

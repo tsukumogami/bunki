@@ -1924,7 +1924,7 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   // No gold on the wordmark or on anything of the home view's own. An
   // entry's mark is gold through the mark's own classes, not these.
   // The gold tokens are the ones the lint holds to its list of classes.
-  const gold = /var\(--(?:waiting(?:-[a-z0-9-]+)?|on-waiting-fill|rail-waiting)\)/;
+  const gold = /var\(--(?:waiting(?:-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(?:-[a-z0-9-]+)?)\)/;
   const own = /\.(?:wordmark|topbar|home|rail-new|primary)(?![\w])|\.home-/;
   let seen = 0;
   let goldElsewhere = 0;

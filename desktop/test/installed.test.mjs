@@ -2259,7 +2259,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
         probe.style.color = root.getPropertyValue(name).trim();
         return getComputedStyle(probe).color;
       };
-      const gold = ["--waiting", "--waiting-mark", "--waiting-fill", "--on-waiting-fill", "--waiting-tint", "--rail-waiting"].map(computed);
+      const gold = ["--waiting", "--waiting-mark", "--waiting-fill", "--on-waiting-fill", "--waiting-tint", "--rail-waiting", "--rail-waiting-mark", "--rail-waiting-tint"].map(computed);
       const ink = computed("--rail-ink");
       probe.remove();
       const el = document.querySelector(".topbar button.wordmark");

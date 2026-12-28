@@ -119,7 +119,7 @@ function bandLead({ starter }: Placed, word: string): string {
 }
 
 // BandLine draws an entry's second line: lead, then the age in a span of
-// its own as a row's is, so a long lead is cut before the age is. The age
+// its own, so a long lead is cut before the age is. The age
 // is left out when the session has no readable creation time.
 function BandLine({ lead, created, now }: { lead: string; created: string | null; now: number }) {
   const ago = age(created, now);

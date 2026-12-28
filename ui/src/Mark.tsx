@@ -12,7 +12,8 @@ import type { Mark as MarkValue, TaskEntry } from "./types";
 // class the stylesheet colours it by.
 interface Row {
   word: string;
-  // short is what a row deep in the tree shows of a long word, its beginning.
+  // short is what a row deep in the tree shows of a long word. It has to be
+  // the word's beginning: StateWord draws it, then the rest of the word.
   short?: string;
   className: string;
   shape: ReactNode;

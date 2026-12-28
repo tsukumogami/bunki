@@ -2342,12 +2342,3 @@ time,
   background: none;
   color: var(--ink);
 }
-
-/* The parts knocked out of a mark take the fill under them. */
-:root button:enabled:hover .mark-knock {
-  fill: var(--hover);
-}
-
-:root button:enabled:active .mark-knock {
-  fill: var(--press);
-}
