@@ -50,10 +50,13 @@ function reply(status: number, body: unknown): Response {
 }
 
 // Page is the page with its core. down makes the core give no session list, as
-// when the connection is lost.
+// when the connection is lost. armed are the sessions that go on by themselves
+// later, and a wait read answers only once waits has.
 class Page {
   now = 10_000;
   down = false;
+  readonly armed = new Set<string>();
+  waits: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly t: TestContext,
@@ -78,6 +81,12 @@ class Page {
     const m = /^\/api\/tasks\/([^/]+)\/conversation/.exec(input);
     if (m?.[1] !== undefined) {
       return reply(200, { schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: [] });
+    }
+    const stopped = /^\/api\/tasks\/([^/]+)\/wait/.exec(input)?.[1];
+    if (stopped !== undefined && this.armed.has(stopped)) {
+      await this.waits;
+      const wait = { recorded_at: "2026-11-30T10:30:00Z", activity_hook: "seen", ended_at: null, items: [{ kind: "time", met: false, at: "2099-11-30T12:00:00Z" }] };
+      return reply(200, { schema: "bunki.wait/v1", status: "ok", needs: [], session: null, armed: true, wait });
     }
     return reply(404, {});
   };
@@ -230,6 +239,31 @@ test("an Overview opened after the connection was lost has the groups from befor
     page.down = false;
     await page.refresh();
     assert.deepEqual(page.shown(), before);
+  });
+});
+
+test("once the connection is back, a session reads Can't tell on Overview and in the list until its wait is read again", async (t) => {
+  await withPage(t, [task("later", 1, { mark: "your_turn" }), task("works", 2)], async (page) => {
+    const row = () => page.find("task").find((e) => e.getAttribute("data-settles") === "row:later")?.textContent ?? "";
+    page.armed.add("later");
+    page.down = true;
+    await page.refresh();
+    page.down = false;
+    await page.refresh();
+    assert.deepEqual(page.shown(), ["# In progress", "works: Working", "later: Will resume"]);
+    assert.match(row(), /Will resume/);
+    page.down = true;
+    await page.refresh();
+    let answer = () => {};
+    page.waits = new Promise<void>((resolve) => (answer = resolve));
+    page.down = false;
+    await page.refresh();
+    assert.deepEqual(page.shown(), ["# In progress", "works: Working", "later: Can't tell"]);
+    assert.match(row(), /Can't tell/);
+    answer();
+    await page.settle();
+    assert.deepEqual(page.shown(), ["# In progress", "works: Working", "later: Will resume"]);
+    assert.match(row(), /Will resume/);
   });
 });
 
