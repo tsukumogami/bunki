@@ -1133,6 +1133,10 @@ export function NewTaskView({
     const chosen = workspaces.workspaces.find((w) => w.root === form.workspace);
     const unfinished = chosen?.not_finished === true;
     const offered = shownRunAs(workspaces.workspaces, form, runAs);
+    const off = !onlyTextMissing(form, starting, lost, withheld !== null || unfinished);
+    // Once Start is off for another reason, that one stands above it, and writing
+    // something wouldn't turn it on.
+    const toWrite = unwritten && !off;
     // The ids of the reasons above Start, which describe it to a screen reader.
     const reasons = [
       ...(form.workspace === "" ? ["nothing-chosen"] : []),
@@ -1166,8 +1170,8 @@ export function NewTaskView({
             value={form.text}
             disabled={starting}
             rows={5}
-            aria-invalid={unwritten ? true : undefined}
-            aria-describedby={unwritten ? "unwritten" : undefined}
+            aria-invalid={toWrite ? true : undefined}
+            aria-describedby={toWrite ? "unwritten" : undefined}
             onChange={(e) => onChange({ ...form, text: e.target.value })}
           />
         </div>
@@ -1219,12 +1223,12 @@ export function NewTaskView({
             type="submit"
             className="primary"
             aria-describedby={reasons.length > 0 ? reasons.join(" ") : undefined}
-            disabled={!onlyTextMissing(form, starting, lost, withheld !== null || unfinished)}
+            disabled={off}
             {...settles("start")}
           >
             {starting ? STARTING : "Start"}
           </button>
-          {unwritten && (
+          {toWrite && (
             <p id="unwritten" className="unwritten">
               {WRITE_FIRST}
             </p>

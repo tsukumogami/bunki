@@ -417,6 +417,14 @@ test("page: Start over an empty box sends nothing, leads to the box, and says so
     await draw();
     fresh();
 
+    // So does another reason that turns Start off.
+    await submit();
+    assert.equal(root.textContent.includes(WRITE_FIRST), true);
+    await draw({ lost: true });
+    assert.equal(start()?.hasAttribute("disabled"), true);
+    fresh();
+    await draw();
+
     await type("new-task-text", "fix it");
     await submit();
     assert.equal(posts.length, 1);

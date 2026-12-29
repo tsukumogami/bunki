@@ -532,8 +532,8 @@ Run as and Make a workspace are in the closed part under Start, More options (`M
 line under the title (`whereLine`) says where the session starts, with the folder when two
 workspaces share a name, and how it runs when that isn't a plain request, so a choice in the closed
 part is never out of sight. The part opens by itself when a choice in it is needed
-(`choiceNeeded`): no workspace is chosen, or the chosen one takes no start. A start niwa
-answers closes it again; nothing else does by itself. It's the page's state (`more` in `Entered`), so
+(`choiceNeeded`): no workspace is chosen, or the chosen one takes no start. A session that
+has started closes it again; nothing else does by itself. It's the page's state (`more` in `Entered`), so
 a read leaves it as the person did.
 
 What stops a start stands above Start, outside the closed part, and Start is off then. With only the

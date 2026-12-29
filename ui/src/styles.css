@@ -3073,10 +3073,10 @@ code,
 }
 
 /* Start, and beside it what a press over an empty box says, so neither Start nor
-   a field moves as that comes and goes. */
+   a field moves as that comes and goes, even where it takes two lines. */
 .new-task-acts {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--s-3);
 }
 
