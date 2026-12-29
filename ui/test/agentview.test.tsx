@@ -170,7 +170,12 @@ async function onThePage(t: TestContext, agents: AgentFact[], held: Talk = talk(
     },
   });
   const shown = new AgentsShown();
-  let its = reads(held);
+  // An agent's conversation can change while it shows.
+  const changing = (at: Talk) => {
+    let told = () => {};
+    return { ...reads(at), get: () => at, watch: (fn: () => void) => ((told = fn), () => {}), change: (to: Talk) => ((at = to), told()) };
+  };
+  let its = changing(held);
   const talkOf = () => its;
   const show = () =>
     act(async () => {
@@ -197,7 +202,7 @@ async function onThePage(t: TestContext, agents: AgentFact[], held: Talk = talk(
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
     });
-  return { pane, reread, show, hide: () => act(() => root.render(null)), wrote: (now: Talk) => (its = reads(now)), its: () => its, shown, button, press, focus: () => doc.activeElement };
+  return { pane, reread, show, hide: () => act(() => root.render(null)), wrote: (now: Talk) => (its = changing(now)), arrives: (now: Talk) => act(() => its.change(now)), its: () => its, shown, button, press, focus: () => doc.activeElement };
 }
 
 test("opening an agent takes the focus to All agents, and going back brings it to the row, at the place the list was", async (t) => {
@@ -448,6 +453,14 @@ test("an agent that shows again stands at the line that was being read, also onc
   page.wrote(said(5, 6, 7, 8));
   await page.show();
   assert.equal(pane.scrollTop, 500);
+  // It's gone only at the first read after: what was held showed first.
+  scroll(30);
+  away();
+  await page.show();
+  assert.equal(pane.scrollTop, 30);
+  page.arrives(said(7, 8, 9));
+  assert.equal(pane.scrollTop, 300);
+  page.arrives(said(5, 6, 7, 8));
   // At the end it follows what arrives meanwhile.
   away();
   page.wrote(said(5, 6, 7, 8, 9));

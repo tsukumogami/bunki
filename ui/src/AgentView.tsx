@@ -134,7 +134,7 @@ export function AgentView({
     column.current = box.current === null ? null : scrollerOf(box.current);
   }, []);
   const { folding } = useReadingPlace(column, cards);
-  useKeptLine(box, column, opened, items !== null);
+  useKeptLine(box, column, opened, items);
   const press = useMemo(() => onOpen && ((row: Pressed) => onOpen(row, id, talk)), [onOpen, id, talk]);
   useEffect(() => {
     if (takesFocus?.takePress(opened) === true) {

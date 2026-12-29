@@ -906,7 +906,7 @@ agent shows the line that was being read again. An agent takes no messages, and 
 line says where to write.
 
 - test: `ui/test/agentview.test.tsx` "opening an agent takes the focus to All agents, and going back brings it to the row, at the place the list was" b386442e57b7
-- test: `ui/test/agentview.test.tsx` "an agent that shows again stands at the line that was being read, also once it has written more" 50d307d53fef
+- test: `ui/test/agentview.test.tsx` "an agent that shows again stands at the line that was being read, also once it has written more" 3462b6ec6290
 - test: `ui/test/agentview.test.tsx` "Asked by names the session or the agent that started it, and only what's known" 6838034b0c64
 - test: `ui/test/agentview.test.tsx` "each state has its word in the head and its line at the end" 3f487a054c64
 - test: `ui/test/agentview.test.tsx` "a record is said to be gone only when the core says so, and a failed read says it couldn't be read" e65ebe535dcd
