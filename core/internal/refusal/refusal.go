@@ -295,31 +295,33 @@ const tryAgainSoon = "You can try again in a few minutes."
 // and bunki's own removal-running, to its sentence. The removal has its own
 // table because several of its words (unknown-target, concurrency,
 // invalid-record, usage) already carry message sentences in the shared one.
+// They name neither niwa nor an instance: the page shows them to everyone who
+// removes a session, with niwa's own words under them.
 var removeSentences = map[string]string{
 	RemovalRunning:             "This session is already being removed.",
-	"session-running":          "This session is still running, so niwa won't remove it. Stop it first.",
-	"unpushed-work":            "This session's instance holds work that isn't pushed, so niwa didn't remove the session.",
-	"instance-shared":          "Another session shares this session's instance, so niwa won't remove it.",
-	InstanceInUse:              "Something still uses this session's folder, so niwa didn't remove the session. " + tryAgainSoon,
-	RemovalGate:                "A check stopped the removal, so niwa didn't remove the session.",
-	"cleanup-incomplete":       "niwa removed only part of this session. Try removing the session again.",
-	"removal-record-unwritten": "niwa couldn't record this session's removal, so nothing was removed.",
-	"short-id-shared":          "niwa can't tell this session from another, so it didn't remove the session.",
-	"ambiguous-target":         "niwa can't tell this session from another, so it didn't remove the session.",
-	"unknown-target":           "niwa doesn't know this session any more. Check the session list.",
-	"state-unknown":            "niwa can't read this session's state, so it didn't remove the session.",
-	"invalid-record":           "niwa found this session's record damaged, so it didn't remove the session.",
-	"concurrency":              "niwa was busy with this session. Try removing the session again.",
-	"agent-unsupported":        "niwa can't remove a session of this kind.",
-	"workspace-unknown":        "niwa doesn't know this session's workspace.",
-	"not-in-workspace":         "niwa didn't find this session's workspace in its folder.",
-	"usage":                    "bunki asked niwa to remove the session in a way niwa didn't accept.",
-	"failed":                   "niwa couldn't remove the session.",
+	"session-running":          "The session wasn't removed: it's still running. Stop it first.",
+	"unpushed-work":            "The session wasn't removed: it has work that isn't pushed.",
+	"instance-shared":          "The session wasn't removed: another session uses the same folder.",
+	InstanceInUse:              "The session wasn't removed: something still uses its folder. " + tryAgainSoon,
+	RemovalGate:                "The session wasn't removed: a check stopped the removal.",
+	"cleanup-incomplete":       "Only part of the session was removed. Try removing it again.",
+	"removal-record-unwritten": "The session wasn't removed: its removal couldn't be recorded.",
+	"short-id-shared":          "The session wasn't removed: it couldn't be told apart from another one.",
+	"ambiguous-target":         "The session wasn't removed: it couldn't be told apart from another one.",
+	"unknown-target":           "The session wasn't found. Check the session list.",
+	"state-unknown":            "The session wasn't removed: its state couldn't be read.",
+	"invalid-record":           "The session wasn't removed: its record is damaged.",
+	"concurrency":              "The session wasn't removed: something else was being done with it. Try removing it again.",
+	"agent-unsupported":        "The session wasn't removed: a session of this kind can't be.",
+	"workspace-unknown":        "The session wasn't removed: its workspace isn't known.",
+	"not-in-workspace":         "The session wasn't removed: its workspace wasn't found in its folder.",
+	"usage":                    "The session wasn't removed: bunki asked for it in a way that wasn't accepted.",
+	"failed":                   "The session couldn't be removed.",
 }
 
 // RemoveGeneral is the sentence for a removal refused with a word the table
 // doesn't hold.
-const RemoveGeneral = "niwa refused to remove the session."
+const RemoveGeneral = "The session wasn't removed."
 
 // RemoveSentence returns the sentence for a removal refusal's reason, or
 // RemoveGeneral when the table has none.
@@ -351,19 +353,16 @@ func RemoveBlockedSentence(reason string, blockers []string, gateTimedOut bool) 
 	if reason != InstanceInUse && reason != RemovalGate {
 		return RemoveSentence(reason)
 	}
-	const (
-		inUse = "Something still uses this session's folder"
-		kept  = ", so niwa didn't remove the session. "
-	)
+	const inUse = "The session wasn't removed: something still uses its folder"
 	switch {
 	case used && more:
-		return inUse + kept + "Trying again in a few minutes helps only once the rest of what niwa names is settled."
+		return inUse + ". Trying again in a few minutes helps only once everything else in the way is settled."
 	case used && gate && !gateTimedOut:
-		return inUse + " and a check stopped the removal" + kept + "Trying again in a few minutes helps only once the check allows it."
+		return inUse + ", and a check stopped the removal. Trying again in a few minutes helps only once the check allows it."
 	case used && gate:
-		return inUse + " and a check before the removal ran out of time" + kept + tryAgainSoon
+		return inUse + ", and a check ran out of time. " + tryAgainSoon
 	case gate && gateTimedOut && !more:
-		return "A check before the removal ran out of time" + kept + tryAgainSoon
+		return "The session wasn't removed: a check ran out of time. " + tryAgainSoon
 	}
 	return RemoveSentence(reason)
 }

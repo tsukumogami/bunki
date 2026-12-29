@@ -81,8 +81,8 @@ The section's setup notes say how each state was made.
 ## G3a: niwa refuses a removal
 
 - **Do:** Open C, press "Remove session" and confirm.
-- **Expect:** "This session's instance holds work that isn't pushed, so
-  niwa didn't remove the session." under the header, with niwa's detail
+- **Expect:** "The session wasn't removed: it has work that isn't
+  pushed." under the header, with niwa's detail
   line beneath it. The line quotes the refusal as shown.
 
 ## G3b: The refused session stays as it was

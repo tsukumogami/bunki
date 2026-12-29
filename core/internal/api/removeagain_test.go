@@ -32,13 +32,13 @@ func TestARefusedRemovalSaysWhenToTryAgain(t *testing.T) {
 	gate := func(why string) blocker { return blocker{"removal-gate", gateHead + why + gateTail} }
 	unpushed := blocker{"unpushed-work", "2 commits aren't pushed"}
 	const (
-		used     = "Something still uses this session's folder, so niwa didn't remove the session. You can try again in a few minutes."
-		stopped  = "A check stopped the removal, so niwa didn't remove the session."
-		late     = "A check before the removal ran out of time, so niwa didn't remove the session. You can try again in a few minutes."
-		running  = "This session is still running, so niwa won't remove it. Stop it first."
-		both     = "Something still uses this session's folder and a check stopped the removal, so niwa didn't remove the session. Trying again in a few minutes helps only once the check allows it."
-		bothLate = "Something still uses this session's folder and a check before the removal ran out of time, so niwa didn't remove the session. You can try again in a few minutes."
-		more     = "Something still uses this session's folder, so niwa didn't remove the session. Trying again in a few minutes helps only once the rest of what niwa names is settled."
+		used     = "The session wasn't removed: something still uses its folder. You can try again in a few minutes."
+		stopped  = "The session wasn't removed: a check stopped the removal."
+		late     = "The session wasn't removed: a check ran out of time. You can try again in a few minutes."
+		running  = "The session wasn't removed: it's still running. Stop it first."
+		both     = "The session wasn't removed: something still uses its folder, and a check stopped the removal. Trying again in a few minutes helps only once the check allows it."
+		bothLate = "The session wasn't removed: something still uses its folder, and a check ran out of time. You can try again in a few minutes."
+		more     = "The session wasn't removed: something still uses its folder. Trying again in a few minutes helps only once everything else in the way is settled."
 	)
 	for _, c := range []struct {
 		name     string

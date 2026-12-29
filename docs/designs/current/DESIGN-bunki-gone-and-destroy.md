@@ -672,25 +672,25 @@ shutdown is unreadable.
 | Reason | Sentence |
 |--------|----------|
 | `removal-running` | This session is already being removed. |
-| `session-running` | This session is still running, so niwa won't remove it. Stop it first. |
-| `unpushed-work` | This session's instance holds work that isn't pushed, so niwa didn't remove the session. |
-| `instance-shared` | Another session shares this session's instance, so niwa won't remove it. |
-| `instance-in-use` | Something still uses this session's folder, so niwa didn't remove the session. You can try again in a few minutes. |
-| `removal-gate` | A check stopped the removal, so niwa didn't remove the session. |
-| `cleanup-incomplete` | niwa removed only part of this session. Try removing the session again. |
-| `removal-record-unwritten` | niwa couldn't record this session's removal, so nothing was removed. |
-| `short-id-shared` | niwa can't tell this session from another, so it didn't remove the session. |
-| `ambiguous-target` | niwa can't tell this session from another, so it didn't remove the session. |
-| `unknown-target` | niwa doesn't know this session any more. Check the session list. |
-| `state-unknown` | niwa can't read this session's state, so it didn't remove the session. |
-| `invalid-record` | niwa found this session's record damaged, so it didn't remove the session. |
-| `concurrency` | niwa was busy with this session. Try removing the session again. |
-| `agent-unsupported` | niwa can't remove a session of this kind. |
-| `workspace-unknown` | niwa doesn't know this session's workspace. |
-| `not-in-workspace` | niwa didn't find this session's workspace in its folder. |
-| `usage` | bunki asked niwa to remove the session in a way niwa didn't accept. |
-| `failed` | niwa couldn't remove the session. |
-| any other | niwa refused to remove the session. |
+| `session-running` | The session wasn't removed: it's still running. Stop it first. |
+| `unpushed-work` | The session wasn't removed: it has work that isn't pushed. |
+| `instance-shared` | The session wasn't removed: another session uses the same folder. |
+| `instance-in-use` | The session wasn't removed: something still uses its folder. You can try again in a few minutes. |
+| `removal-gate` | The session wasn't removed: a check stopped the removal. |
+| `cleanup-incomplete` | Only part of the session was removed. Try removing it again. |
+| `removal-record-unwritten` | The session wasn't removed: its removal couldn't be recorded. |
+| `short-id-shared` | The session wasn't removed: it couldn't be told apart from another one. |
+| `ambiguous-target` | The session wasn't removed: it couldn't be told apart from another one. |
+| `unknown-target` | The session wasn't found. Check the session list. |
+| `state-unknown` | The session wasn't removed: its state couldn't be read. |
+| `invalid-record` | The session wasn't removed: its record is damaged. |
+| `concurrency` | The session wasn't removed: something else was being done with it. Try removing it again. |
+| `agent-unsupported` | The session wasn't removed: a session of this kind can't be. |
+| `workspace-unknown` | The session wasn't removed: its workspace isn't known. |
+| `not-in-workspace` | The session wasn't removed: its workspace wasn't found in its folder. |
+| `usage` | The session wasn't removed: bunki asked for it in a way that wasn't accepted. |
+| `failed` | The session couldn't be removed. |
+| any other | The session wasn't removed. |
 
 A program in the folder and a check that ran out of time can pass by
 themselves, so for a refusal whose first reason is `instance-in-use` or
@@ -699,10 +699,10 @@ blocking. Besides the two sentences above, it has these:
 
 | What blocks | Sentence |
 |-------------|----------|
-| the check, out of time | A check before the removal ran out of time, so niwa didn't remove the session. You can try again in a few minutes. |
-| a program, and the check out of time | Something still uses this session's folder and a check before the removal ran out of time, so niwa didn't remove the session. You can try again in a few minutes. |
-| a program, and the check for another reason | Something still uses this session's folder and a check stopped the removal, so niwa didn't remove the session. Trying again in a few minutes helps only once the check allows it. |
-| a program and any third reason, with or without the check | Something still uses this session's folder, so niwa didn't remove the session. Trying again in a few minutes helps only once the rest of what niwa names is settled. |
+| the check, out of time | The session wasn't removed: a check ran out of time. You can try again in a few minutes. |
+| a program, and the check out of time | The session wasn't removed: something still uses its folder, and a check ran out of time. You can try again in a few minutes. |
+| a program, and the check for another reason | The session wasn't removed: something still uses its folder, and a check stopped the removal. Trying again in a few minutes helps only once the check allows it. |
+| a program and any third reason, with or without the check | The session wasn't removed: something still uses its folder. Trying again in a few minutes helps only once everything else in the way is settled. |
 | the check and any third reason, no program | the `removal-gate` sentence above |
 
 The last two rows leave out whether the check ran out of time: trying again
