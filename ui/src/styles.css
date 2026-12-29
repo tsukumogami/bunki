@@ -2540,6 +2540,116 @@ time,
 }
 
 /*
+ * The rows for what a session ran (Rows.tsx) and the line that says what it's
+ * doing now (WorkingLine.tsx). A row's fill reaches past the text's column on
+ * both sides, so its icon stands at the column's edge. Its state stays whole and
+ * its words are cut.
+ */
+.call-rows {
+  margin: 0 0 var(--s-3);
+}
+
+.call-rows ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.call-row,
+.call-left-out,
+.working-line {
+  color: var(--ink-2);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+.call-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  box-sizing: border-box;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: var(--s-1) var(--s-2);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  text-align: left;
+}
+
+.call-row .icon,
+.call-check {
+  flex: none;
+}
+
+/* An agent's check keeps its grey under the pointer, as a mark keeps its colour. */
+.call-check {
+  color: var(--ink-2);
+}
+
+/* The row whose call is open keeps its tint and its edge under the pointer. */
+.call-open {
+  --hover: var(--open-hover);
+  --press: var(--open-press);
+  background: var(--accent-tint);
+  box-shadow: inset 3px 0 0 var(--accent);
+  color: var(--ink);
+}
+
+.call-left-out {
+  margin: 0;
+  padding: var(--s-1) 0;
+}
+
+.call-what {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.call-text,
+.call-what code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Beside a file's name the word before it stays whole. */
+.call-named .call-text {
+  flex: none;
+}
+
+.call-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  white-space: nowrap;
+}
+
+.working-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-2);
+}
+
+.working-says {
+  display: flex;
+  min-width: 0;
+}
+
+.working-time {
+  flex: none;
+  white-space: nowrap;
+}
+
+/*
  * Every button and row answers the pointer and a press, and this is the one
  * place that says how: the fill alone changes, so nothing moves or resizes.
  * A press comes after the pointer, since both hold during one. A button
@@ -2549,6 +2659,11 @@ time,
 :root summary:hover,
 :root a:hover {
   background: var(--hover);
+}
+
+/* A row for what a session ran is grey at rest, and turns to the text's ink. */
+:root .call-row:enabled:hover {
+  color: var(--ink);
 }
 
 :root button:enabled:active,

@@ -629,6 +629,34 @@ once more. The answer that carries the text puts it, with its warning, in the
 session's draft; the other finds nothing and shows nothing.
 `ui/test/drafts.test.tsx` covers that through the whole page.
 
+## What a session ran, not in a view yet
+
+`Rows` (`ui/src/Rows.tsx`) draws one run of calls and `WorkingLine`
+(`ui/src/WorkingLine.tsx`) the line under the last message that says what the
+session is doing now. No view shows either yet. `ui/src/callRows.ts` works out their
+words. It isn't called `rows.ts`, since a Mac's disk takes that and `Rows.tsx`
+for one name and the build then can't tell the two imports apart.
+
+Neighbours that read files share a row, and so do neighbours that change them; a
+command, an agent, any other tool and a call with no file named stand alone. The
+caller ends a run at a message, so nothing joins across one. A row's key is its
+first call's id, which keeps the row in place while calls join it. Six rows show
+whole; of a longer run the last five show, under a button for the others.
+
+`live` says that the session is Working or Waiting on you and that the page still
+hears from it. Without it a call with no result says "Can't tell how it ended",
+never "Running". Descriptions are shown as somebody wrote them. The working line
+turns only the words bunki-core makes itself ("Ran npm" becomes "Running npm"),
+and it can't tell a description that reads the same ("Ran tests") from those.
+
+Without `onOpen` the rows are plain text: no button, no focus and no chevron. A
+row that can be opened is a button, and gives its kind and all its calls' ids.
+
+The working line's clock is its own and draws nothing else again. It wakes when
+its words change: each second for a minute, then each minute. It has
+`aria-live="off"`, so that no screen reader speaks the seconds; a view that puts it
+in a live region has to keep them out of it.
+
 ## The page's store, not in use yet
 
 `ui/src/store.ts`, `ui/src/kept.ts` and `ui/src/redraws.ts` are there for the

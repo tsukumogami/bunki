@@ -18,12 +18,15 @@ import { NeedItem } from "../src/NeedItem";
 import { NewTaskView, PLAIN, StartNoticeView, StartWarningsView, type StartNotice } from "../src/NewTask";
 import { PermissionCard } from "../src/PermissionCard";
 import { QuestionSlot } from "../src/QuestionCard";
+import { Rows } from "../src/Rows";
 import { SetupBand } from "../src/SetupBand";
 import { Start } from "../src/Start";
 import { HeldElsewhere, TaskList } from "../src/TaskList";
 import { WaitingCount } from "../src/WaitingScreen";
+import { WorkingLine } from "../src/WorkingLine";
 import { sessionWait, WAIT_TASK, type SessionWait } from "../src/waits";
 import type {
+  CallFact,
   Card,
   Conversation as ConversationDoc,
   ConversationStatus,
@@ -39,6 +42,7 @@ import type {
   Workspaces,
   WorkspacesState,
 } from "../src/types";
+import { call, change, read } from "./calls";
 import { Home, WaitingScreen } from "./homeview";
 import { allNeedsRead, railFor } from "./railfor";
 
@@ -349,6 +353,18 @@ const menuItems: MenuItem[] = [
   { name: "workspaces", label: "Workspaces", short: "Workspaces", tip: "Workspaces", onSelect: noop, disabled: true },
 ];
 
+// ran is what a session ran: every kind of call, in every state one can have.
+const callStates: CallFact["state"][] = ["running", "background", "done", "failed", "denied", "stopped", "unknown"];
+const ran: CallFact[] = callStates.flatMap((state) => [
+  call("agent", "check the other readers", state),
+  call("command", "Run the import tests", state),
+  call("other", "Used Grep", state),
+  read("reader/rows/read.go", state),
+  read("reader/cells/read.go"),
+  change("reader/rows/rows.go", state),
+  change("reader/rows/blank.go"),
+]);
+
 // views is every view the page has, in each state a fixture can put it in,
 // with its place when that isn't the main area.
 export const views: [string, ReactElement, Place?][] = [
@@ -552,4 +568,12 @@ export const views: [string, ReactElement, Place?][] = [
     <SetupBand items={[{ id: "niwa", state: "failing", sentence: "niwa isn't installed.", fix: ["brew install niwa"] }]} onCheckAgain={() => Promise.resolve(null)} />,
     "panel",
   ],
+  ["what a session ran, as plain text", <Rows list={ran} more={12} live />],
+  ...callStates.map((state, i): [string, ReactElement] => [
+    `what a session ran, its rows to open, ${state}`,
+    <Rows list={ran.slice(i * 7, i * 7 + 7)} live open={ran[i * 7]?.id} onOpen={noop} />,
+  ]),
+  ["what a session ran, connection lost", <Rows list={ran.slice(0, 7)} live={false} onOpen={noop} />],
+  ["what a session is doing now", <WorkingLine calls={ran} working />],
+  ["a session with no call at work", <WorkingLine calls={[]} working />],
 ];

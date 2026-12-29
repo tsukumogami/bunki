@@ -4,6 +4,8 @@
     { "file": "src/styles.css", "selector": ".find input", "property": "padding", "value": "0 var(--s-2) 0 calc(var(--s-6) + var(--s-1))" },
     { "file": "src/styles.css", "selector": ".permission-card .text-line.tabbed", "property": "padding-left", "value": "8ch" },
     { "file": "src/styles.css", "selector": ".topbar", "property": "padding-left", "value": "calc(env(titlebar-area-x, 0px) + var(--s-4))" },
-    { "file": "src/styles.css", "selector": ".topbar", "property": "padding-right", "value": "calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--s-4))" }
+    { "file": "src/styles.css", "selector": ".topbar", "property": "padding-right", "value": "calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--s-4))" },
+    { "file": "src/styles.css", "selector": ".call-row", "property": "margin", "value": "0 -8px" },
+    { "file": "src/styles.css", "selector": ".call-state", "property": "gap", "value": "6px" }
   ]
 }

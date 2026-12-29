@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 
-// IconName is an icon of the session list's menu and the icon bar.
-export type IconName = "list" | "new" | "waiting" | "chat" | "overview" | "workspaces" | "find";
+// IconName is an icon of the session list's menu and the icon bar, or of a row
+// for what a session ran.
+export type IconName = "list" | "new" | "waiting" | "chat" | "overview" | "workspaces" | "find" | RowIcon;
+type RowIcon = "file" | "run" | "on";
 
 // The icons' strokes, on a grid of 20 units. Each takes the colour of the
 // text beside it.
@@ -33,20 +35,24 @@ const shapes: Record<IconName, ReactNode> = {
       <path d="m13 13 4 4" />
     </>
   ),
+  file: <path d="M5 2.5h6.5L15.5 6.5v11H5ZM11.5 2.5v4h4" />,
+  run: <path d="m4 6 4 4-4 4M10 14.5h6" />,
+  on: <path d="m8 5 5 5-5 5" />,
 };
 
 // Icon draws one icon. It's hidden from assistive technology: the control it's
-// in has a name in words.
-export function Icon({ name }: { name: IconName }) {
+// in has a name in words. A small one stands in a row of text.
+export function Icon({ name, small = false }: { name: IconName; small?: boolean }) {
+  const size = small ? 16 : 20;
   return (
     <svg
       className="icon"
-      width="20"
-      height="20"
+      width={size}
+      height={size}
       viewBox="0 0 20 20"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.6"
+      strokeWidth={small ? 1.8 : 1.6}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

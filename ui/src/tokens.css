@@ -69,6 +69,9 @@
   --sheet-press: #E0E6F2;
   --knock: var(--surface);
 
+  --open-hover: #D4DEF5;
+  --open-press: #C2CEED;
+
   --f-display: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", serif;
   --f-ui: system-ui, sans-serif;
   --f-mono: "M PLUS 1 Code", "SFMono-Regular", Menlo, Consolas, monospace;
@@ -161,5 +164,8 @@
     --sheet-sunken: #111932;
     --sheet-hover: #222E52;
     --sheet-press: #141D37;
+
+    --open-hover: #2E3F6C;
+    --open-press: #3A4C7C;
   }
 }

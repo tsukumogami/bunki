@@ -182,7 +182,20 @@
     { "fg": "--sheet", "bg": "--danger-press", "kind": "text" },
     { "fg": "--ink", "bg": "--rail", "kind": "text" },
     { "fg": "--ink-2", "bg": "--rail", "kind": "text" },
-    { "fg": "--accent", "bg": "--rail", "kind": "mark" }
+    { "fg": "--accent", "bg": "--rail", "kind": "mark" },
+    { "fg": "--accent", "bg": "--accent-tint", "kind": "mark" },
+    { "fg": "--working", "bg": "--accent-tint", "kind": "mark" },
+    { "fg": "--off", "bg": "--accent-tint", "kind": "mark" },
+    { "fg": "--ink", "bg": "--open-hover", "kind": "text" },
+    { "fg": "--ink-2", "bg": "--open-hover", "kind": "text" },
+    { "fg": "--accent", "bg": "--open-hover", "kind": "mark" },
+    { "fg": "--working", "bg": "--open-hover", "kind": "mark" },
+    { "fg": "--off", "bg": "--open-hover", "kind": "mark" },
+    { "fg": "--ink", "bg": "--open-press", "kind": "text" },
+    { "fg": "--ink-2", "bg": "--open-press", "kind": "text" },
+    { "fg": "--accent", "bg": "--open-press", "kind": "mark" },
+    { "fg": "--working", "bg": "--open-press", "kind": "mark" },
+    { "fg": "--off", "bg": "--open-press", "kind": "mark" }
   ],
   "decorative": ["--line", "--knock", "--rail-selected-line", "--shadow", "--sheet-line", "--sheet-top", "--sheet-shade", "--sheet-shade-far"]
 }
