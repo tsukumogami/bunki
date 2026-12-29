@@ -235,8 +235,8 @@ function items(): Item[] {
   return out;
 }
 
-// HISTORY_SESSION's running workflow has a step history longer than its list
-// shows, so the list scrolls inside the conversation.
+// HISTORY_SESSION's running workflow has a step history longer than the pane
+// shows, so the pane's content scrolls beside the conversation.
 const HISTORY_SESSION = "s5";
 const HISTORY_LENGTH = 300;
 

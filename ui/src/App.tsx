@@ -598,8 +598,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // loadSteps reads the selected task's step. listRead, when given, ends
   // once the same poll's list read has: the list read itself, or the whole
   // refresh in flight when the poll joined one. A step read that fails waits
-  // for it before it's shown, so a failure that comes first can't show the sentence on a
-  // line that was empty when the page is about to show it lost its
+  // for it before it's shown, so a failure that comes first can't put its sentence
+  // in the Steps tab when the page is about to show it lost its
   // connection. Only the steps wait; the list and the conversation
   // never wait on the step read.
   const loadSteps = useCallback(
