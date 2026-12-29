@@ -1653,108 +1653,6 @@ code,
   padding: var(--s-6);
 }
 
-.new-task {
-  margin-bottom: var(--s-5);
-}
-
-.new-task h2 {
-  font-size: var(--t-row);
-  line-height: var(--lh-row);
-  margin: 0 0 var(--s-2);
-}
-
-.new-task-form {
-  display: grid;
-  gap: var(--s-1);
-}
-
-.new-task-form select,
-.new-task-form input,
-.new-task-form textarea {
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.new-task-form button {
-  justify-self: start;
-  margin-top: var(--s-1);
-}
-
-.new-task .detail {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.github-notice {
-  display: grid;
-  gap: var(--s-1);
-  justify-items: start;
-}
-
-.github-notice p {
-  margin: 0;
-}
-
-.new-task .make-open {
-  margin-top: var(--s-2);
-}
-
-.make-form .field-error {
-  margin: 0;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.make-buttons {
-  display: flex;
-  gap: var(--s-2);
-}
-
-/* The trust box, its label beside it, and what trusting means under it. */
-.make-trust {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-}
-
-.make-trust input {
-  margin: 0;
-  padding: 0;
-}
-
-.make-trust-help {
-  margin: 0;
-  color: var(--ink-2);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
-.make-trust-help,
-.make-trust-notice {
-  overflow-wrap: anywhere;
-}
-
-.make-view .make-title {
-  font-weight: 500;
-  margin: 0;
-}
-
-.make-view .make-folder {
-  margin: 0 0 var(--s-2);
-  overflow-wrap: anywhere;
-}
-
-.make-steps,
-.make-repos {
-  list-style: none;
-  margin: 0 0 var(--s-2);
-  padding: 0;
-}
-
-.make-state {
-  color: var(--ink-2);
-}
-
 /*
  * The permission card, as the design draws it: the surface with a gold top
  * edge, which is the only gold on the card. It's as wide as the column of
@@ -3113,18 +3011,206 @@ code,
 }
 
 /*
- * The new-session form in the main area (NewTask.tsx). While another view
- * shows it stays mounted and hidden.
+ * The new-session form (NewTask.tsx) and what it shows in its place: making a
+ * workspace (MakeForm.tsx), a make as it runs and a workspace that isn't
+ * finished (MakeView.tsx). All its rules are here. It lies in Overview's column.
+ * While another view shows it stays mounted and hidden.
  */
 .main .new-task {
-  max-width: 36rem;
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.new-task h2 {
+  margin: 0 0 2px;
+  font-size: var(--t-title);
+  line-height: var(--lh-title);
+  font-weight: 600;
+}
+
+/* The line that says where the session starts, and how when that's unusual. */
+.new-task-lead {
+  margin: 0 0 18px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.new-task-form,
+.new-task-more-body {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.make-form {
+  margin-top: var(--s-4);
+}
+
+/* A label, its box under it, and what's wrong with it under that. */
+.new-task-field {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.new-task .label {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.new-task-field select,
+.new-task-field input,
+.new-task-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border-radius: var(--r-6);
+}
+
+.new-task button {
+  justify-self: start;
+  border-radius: var(--r-6);
+  font-weight: 600;
+}
+
+/* Each button by its name, so a new one doesn't take this padding unasked. */
+.new-task-acts .primary,
+.make-open,
+.make-retry,
+.make-record-open,
+.make-start,
+.make-back,
+.make-go-on,
+.make-dismiss-open,
+.make-forget,
+.make-keep {
+  padding: 5px 14px;
+}
+
+/* Start, and beside it what a press over an empty box says, so neither Start nor
+   a field moves as that comes and goes. Where the two don't fit side by side, zoomed
+   in, it goes under Start. */
+.new-task-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-3);
+}
+
+.new-task-acts .primary {
+  flex: none;
+}
+
+.new-task .unwritten {
   margin: 0;
 }
 
-.main .new-task h2 {
-  margin: 0 0 var(--s-3);
-  font-size: var(--t-title);
-  line-height: var(--lh-title);
+/* Start or Make held off drops its fill, so its word keeps its contrast. */
+.new-task .primary:disabled {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-3);
+}
+
+/* More options: the workspace, how the session runs, and making a workspace. */
+.new-task-more summary {
+  width: fit-content;
+  /* Its arrow stands under Start's edge, its fill past it. */
+  margin-left: calc(-1 * var(--s-2));
+  padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-2);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.new-task-more-body {
+  margin-top: var(--s-2);
+}
+
+/* In the form the gaps between its parts are the grid's. */
+.new-task-form .notice,
+.new-task-form .notice p {
+  margin: 0;
+}
+
+.new-task-form .not-finished,
+.github-notice {
+  display: grid;
+  gap: var(--s-1);
+  justify-items: start;
+}
+
+.new-task .detail {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.unreadable-records {
+  list-style: none;
+  margin: var(--s-4) 0;
+  padding: 0;
+}
+
+.make-form .field-error {
+  margin: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.make-buttons {
+  display: flex;
+  gap: var(--s-2);
+}
+
+/* The trust box, its label beside it, and what trusting means under it. */
+.make-trust {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.make-trust input {
+  margin: 0;
+  padding: 0;
+}
+
+.make-trust-help {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.make-trust-help,
+.make-trust-notice {
+  overflow-wrap: anywhere;
+}
+
+.make-view {
+  margin-top: var(--s-4);
+}
+
+.make-view .make-title {
+  font-weight: 600;
+  margin: 0;
+}
+
+.make-view .make-folder {
+  margin: 0 0 var(--s-2);
+  overflow-wrap: anywhere;
+}
+
+.make-view button {
+  margin: var(--s-1) var(--s-2) 0 0;
+}
+
+.make-steps,
+.make-repos {
+  list-style: none;
+  margin: 0 0 var(--s-2);
+  padding: 0;
+}
+
+.make-state {
+  color: var(--ink-2);
 }
 
 /* The control that shows and hides a conversation's tool calls. */

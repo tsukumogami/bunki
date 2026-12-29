@@ -824,6 +824,13 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const show = useCallback((id: string) => go({ name: "conversation", id }), [go]);
   // The ways to the form are handed out only while a session can start.
   const offerForm = withheld ? undefined : openForm;
+  // The Workspaces screen's Make a workspace leads to the form's own, which is
+  // under More options: each press has the form open that part.
+  const [toMake, setToMake] = useState(0);
+  const openToMake = useCallback(() => {
+    setToMake((n) => n + 1);
+    openForm();
+  }, [openForm]);
 
   // select is a click on a row or a band entry: on the selected session it
   // goes home, on any other it shows that session.
@@ -1166,7 +1173,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       {/* Overview shows only while nothing is selected, so an entry
           always shows its session: there's no second click to send home. */}
       {screen.name === "workspaces" && (
-        <Chooser workspaces={workspaces} notRead={notRead} current={root} gone={gone} none={none} onChoose={choose} onMake={offerForm} />
+        <Chooser workspaces={workspaces} notRead={notRead} current={root} gone={gone} none={none} onChoose={choose} onMake={withheld ? undefined : openToMake} />
       )}
       {screen.name === "waiting" && (
         <WaitingScreen rail={rail} trees={trees} asks={asks} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />
@@ -1245,6 +1252,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           none={none}
           problems={fullList?.problems}
           turn={listTurn}
+          toMake={toMake}
           setupReads={setupReads}
           onSetupRead={gotSetup}
           bridge={bridge}

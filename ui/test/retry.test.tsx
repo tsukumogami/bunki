@@ -255,7 +255,7 @@ test("the box marks a workspace Not finished and, when it's chosen, names what's
   assert.ok(html.includes("A session can&#x27;t start here until these clone."), html);
   assert.ok(html.includes("Not cloned: web"), html);
   assert.ok(html.includes(retryButton), html);
-  assert.match(html, /<button type="submit" disabled="">Start<\/button>/);
+  assert.match(html, /<button type="submit"[^>]* disabled=""[^>]*>Start<\/button>/);
   const other = renderToStaticMarkup(
     <NewTaskView
       workspaces={unfinished}
@@ -268,7 +268,7 @@ test("the box marks a workspace Not finished and, when it's chosen, names what's
     />,
   );
   assert.ok(!other.includes("A session can"), other);
-  assert.match(other, /<button type="submit">Start<\/button>/);
+  assert.match(other, /<button type="submit"(?![^>]* disabled)[^>]*>Start<\/button>/);
 });
 
 // FakeCore answers the box's requests from scripted documents, the last

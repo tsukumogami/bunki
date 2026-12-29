@@ -540,6 +540,24 @@ workspace it can read right now." (`UNREAD_WORKSPACES`) rather than that there
 are none, and that they're reading until a list has told which. They say the
 first too once a list asked for since has failed.
 
+The form asks what the session should do and for a name, and has Start under them. The workspace,
+Run as and Make a workspace are in the closed part under Start, More options (`MoreOptions`). The
+line under the title (`whereLine`) says where the session starts, with the folder when two
+workspaces share a name, and how it runs when that isn't a plain request, so a choice in the closed
+part is never out of sight. The part opens by itself when a choice in it is needed
+(`choiceNeeded`): no workspace is chosen, or the chosen one takes no start. It opens too as the person comes from the
+Workspaces screen's Make a workspace (`toMake`), which leads to the button in it: that button is
+brought into view, and for a moment the form drops a second click meant for the screen. It closes
+as a session starts and as the person leaves the form; nothing else closes it by itself. It's the page's state (`more` in `Entered`), so
+a read leaves it as the person did.
+
+What stops a start stands above Start, outside the closed part, and Start is off then. With only the
+text missing Start is on: a press, or Enter in the name's field, sends nothing, puts the focus in
+the box and says "Write what the session should do first." beside Start (`unwritten`). The line
+stands beside the button, so neither Start nor a field moves as it comes and goes. It has no role of
+its own: the box is described by it, and it's in the page before the focus comes, so a screen reader
+says it once.
+
 The open form never changes its workspace by itself (`presetFor` in
 `NewTask.tsx`). When the window's workspace reads again it's chosen the next
 time the form opens, unless the person has picked or made one. A picked

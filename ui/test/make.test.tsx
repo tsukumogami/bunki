@@ -245,7 +245,7 @@ test("the form shows its fields, the kept values and a refusal with its detail a
     <MakeFormView fields={fields} making={true} notice={null} onChange={() => {}} onBack={() => {}} onSubmit={() => {}} />,
   );
   assert.ok(busy.includes(MAKING), busy);
-  assert.match(busy, /<button type="submit" disabled="">/);
+  assert.match(busy, /<button type="submit"[^>]* disabled="">/);
 });
 
 // FakeCore answers the box's reads from scripted /api/makes documents, the
