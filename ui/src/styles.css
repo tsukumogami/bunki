@@ -2853,9 +2853,13 @@ time,
   outline-offset: -2px;
 }
 
+.step-row .mark {
+  line-height: 0;
+}
+
 .step-row .mark-shape {
-  display: block;
   margin: 3px 0;
+  vertical-align: top;
 }
 
 .step-done {
