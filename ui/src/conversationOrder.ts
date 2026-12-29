@@ -221,6 +221,8 @@ export const Left = createContext<() => void>(() => {});
 
 export interface ReadingPlace {
   button: NewestButton;
+  // lid is for that button's element.
+  lid: RefObject<HTMLButtonElement | null>;
   toNewest: () => void;
   // left is what Left is told.
   left: () => void;
@@ -253,11 +255,16 @@ export function useReadingPlace(
   column: RefObject<HTMLElement | null>,
   cards: RefObject<HTMLElement | null>,
 ): ReadingPlace {
-  const [button, setButton] = useState<NewestButton>(null);
+  const [drawn, setDrawn] = useState<{ button: NewestButton; byItself: boolean }>({ button: null, byItself: true });
+  const lid = useRef<HTMLButtonElement | null>(null);
+  const shown = useRef(drawn);
+  shown.current = drawn;
   const following = useRef(true);
   const seen = useRef<Seen | null>(null);
 
-  const note = useCallback(() => {
+  // byItself is false when the person scrolled or pressed the button.
+  const note = useCallback((byItself = true) => {
+    const setButton = (button: NewestButton) => setDrawn((was) => (was.button === button ? was : { button, byItself }));
     const el = column.current;
     const now = look(el, cards.current);
     const was = seen.current?.kept;
@@ -359,7 +366,7 @@ export function useReadingPlace(
         }
       }
     }
-    note();
+    note(was === null || Math.abs(now.scrollTop - from) < 0.01);
   }, [column, cards, note, goToEnd]);
 
   // Runs after every commit: no dependency list.
@@ -409,14 +416,14 @@ export function useReadingPlace(
     });
     following.current = true;
     el.scrollTop = unseen === undefined ? endOf(el) : Math.min(endOf(el), startOf(el, unseen));
-    note();
+    note(false);
     checkCards();
     // The button goes, and the focus with it.
     el.focus({ preventScroll: true });
   }, [column, cards, note]);
 
-  const view = useMemo(() => ({ column, following: () => following.current, hold, note }), [column, hold, note]);
-  return { button, toNewest, left, view };
+  const view = useMemo(() => ({ column, lid, drawn: () => shown.current, following: () => following.current, hold, note }), [column, hold, note]);
+  return { button: drawn.button, lid, toNewest, left, view };
 }
 
 // SCROLLING are the keys that scroll.

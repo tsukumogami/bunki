@@ -92,12 +92,23 @@ export const NEWEST_MESSAGES = "Newest messages";
 export const WAITING_ON_YOU = "Waiting on you";
 
 // ToNewest goes to the conversation's newest end. It comes up over what the
-// person reads, so it takes no press for SETTLE_MS after that.
-function ToNewest({ shown, onPress }: { shown: Exclude<NewestButton, null>; onPress: () => void }) {
+// person reads, so it takes no press for SETTLE_MS after that. A key can take
+// the view to the end while the button has the focus: the column gets it then,
+// where the keys go on scrolling and Enter answers nothing.
+function ToNewest({ shown, onPress, button, column }: { shown: Exclude<NewestButton, null>; onPress: () => void; button: RefObject<HTMLButtonElement | null>; column: RefObject<HTMLElement | null> }) {
   const [since] = useState(() => performance.now());
+  useLayoutEffect(() => {
+    const own = button.current;
+    return () => {
+      if (own !== null && document.activeElement === own) {
+        column.current?.focus({ preventScroll: true });
+      }
+    };
+  }, [button, column]);
   return (
     <button
       type="button"
+      ref={button}
       onClick={(e) => {
         if (e.timeStamp >= since + SETTLE_MS) {
           onPress();
@@ -498,7 +509,7 @@ export function Conversation({
   }, []);
   const column = useRef<HTMLDivElement | null>(null);
   const cards = useRef<HTMLDivElement | null>(null);
-  const { button, toNewest, left, view } = useReadingPlace(column, cards);
+  const { button, lid, toNewest, left, view } = useReadingPlace(column, cards);
   useScrollingKeys(scroller, column);
   const id = useId();
   const named = [`${id}title`, mark !== undefined ? `${id}mark` : "", wait?.line !== undefined ? `${id}line` : ""].filter((n) => n !== "").join(" ");
@@ -559,7 +570,7 @@ export function Conversation({
           </div>
           {button !== null && (
             <div className="to-newest">
-              <ToNewest shown={button} onPress={toNewest} />
+              <ToNewest shown={button} onPress={toNewest} button={lid} column={column} />
             </div>
           )}
         </div>

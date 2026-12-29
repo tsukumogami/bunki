@@ -418,6 +418,15 @@ milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't the wheel's
 moves the card, it drops every click on the card, one a key makes included,
 judged by the time the press was made. A mouse press or a tap it drops doesn't
 move the focus either, or the next space typed would press the button.
+The button to the newest end lies over the column's lower edge, and in a narrow
+window over a card's buttons. When it goes, moves or gets narrower and so leaves
+free a part of one it lay over, that counts as a move of the card too, and what the
+button lay over counts as not having been under the pointer. When it went by itself,
+as when a question ends elsewhere, the card makes room as above. After a press on it,
+or the person's own scroll, no room is made: the card stays where that put it, and
+only takes no press for the 700 milliseconds. The button takes none itself for as
+long after it comes. If it has the focus as it goes, the column gets it, where the
+keys go on scrolling and Enter answers nothing.
 It looks for a move when the page's elements change, when the window is resized,
 when the card or anything around it changes size (a font that arrives), once all
 the fonts are there, when the page is scrolled, and as each press begins. A

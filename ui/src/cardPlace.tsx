@@ -81,8 +81,15 @@ export function usePointer(): void {
 // says it keeps to the end; if not, only the person scrolls it. note has
 // it take the view as it is, once the card has moved its own buttons, or its
 // next refresh would undo that and bring them back under the pointer.
+//
+// lid is the button that lies over the column's lower edge, and over a card's
+// buttons in a narrow window. drawn is what that button shows, a new object each
+// time it comes, goes or says something else, and byItself is false when a press
+// on it or the person's own scroll did that.
 export interface CardView {
   column: RefObject<HTMLElement | null>;
+  lid: RefObject<HTMLElement | null>;
+  drawn: () => { byItself: boolean };
   following: () => boolean;
   hold: () => void;
   note: () => void;
@@ -156,11 +163,31 @@ function under(at: readonly Spot[], edges: Edges, up = 0, near = pointer?.clear 
 
 // strays says a click or a tap where the pointer rests could answer a button it
 // wasn't on before. On a button it answers that one; beside them, a tap could
-// answer any that's near.
-function strays(now: readonly Spot[], edges: Edges, last: readonly Spot[], lastEdges: Edges): boolean {
+// answer any that's near. On the lid it answers none of them.
+function strays(now: readonly Spot[], edges: Edges, lid: Spot | null, last: readonly Spot[], lastEdges: Edges, lastLid: Spot | null): boolean {
+  if (onLid(lid)) {
+    return false;
+  }
   const on = under(now, edges, 0, 0);
-  const was = under(last, lastEdges, 0, 0);
+  const was = onLid(lastLid) ? [] : under(last, lastEdges, 0, 0);
   return (on.length > 0 ? on : under(now, edges)).some((i) => !was.includes(i));
+}
+
+function onLid(lid: Spot | null): boolean {
+  return lid !== null && under([lid], NO_EDGES, 0, 0).length > 0;
+}
+
+// opens says the lid lay over a part of one of the buttons that it leaves free
+// now.
+function opens(at: readonly Spot[], edges: Edges, was: Spot | null, lid: Spot | null): boolean {
+  return (
+    was !== null &&
+    at.some((s) => {
+      const part = { top: Math.max(s.top, edges.top, was.top), bottom: Math.min(s.bottom, edges.bottom, was.bottom), left: Math.max(s.left, was.left), right: Math.min(s.right, was.right) };
+      const none = part.top >= part.bottom || part.left >= part.right;
+      return !none && (lid === null || part.top < lid.top || part.bottom > lid.bottom || part.left < lid.left || part.right > lid.right);
+    })
+  );
 }
 
 function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
@@ -189,7 +216,11 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 // taller than the column still shows from its start.
 //
 // A column that grows, as the message box under it shrinks, can uncover a button
-// that didn't move. That counts as a move too.
+// that didn't move. That counts as a move too. So does the button over the
+// column's lower edge, as it goes, moves or gets narrower and leaves free a part
+// of a button it lay over. When it went by itself, room is left as above. After
+// a press on it, or the person's own scroll, none is: the card stays where that
+// put it, and only takes no press for a while.
 //
 // For SETTLE_MS after that, or after a scroll that isn't the wheel's moves it,
 // the card also takes no press: one already on its
@@ -250,6 +281,8 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     // the page was scrolled then.
     let last: Spot[] = [];
     let lastEdges = NO_EDGES;
+    let lastLid: Spot | null = null;
+    let lastDrawn: { byItself: boolean } | undefined;
     let scrolledTo = 0;
     // since is when the card last moved, and arrowsSince the same for arrow
     // keys on a choice, which don't count a scroll that one of them made.
@@ -350,6 +383,11 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       return { top, bottom };
     };
 
+    const lidNow = (): Spot | null => {
+      const lid = view.current?.lid.current;
+      return lid === null || lid === undefined ? null : (spots([lid])[0] ?? null);
+    };
+
     // lower leaves room above the card, so the buttons start below the pointer,
     // and takes away what isn't needed.
     const lower = (now: readonly Spot[], edges: Edges) => {
@@ -414,14 +452,23 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       const edges = edgesNow();
       scrolledTo = scrolled();
       const resized = edges.top !== lastEdges.top || edges.bottom !== lastEdges.bottom;
-      const uncovered = resized && strays(now, edges, last, lastEdges);
-      if (!moved(now, last) && !uncovered) {
+      const lid = lidNow();
+      const drawn = view.current?.drawn();
+      const stray = strays(now, edges, lid, last, lastEdges, lastLid);
+      const shifted = moved(now, last) || (resized && stray);
+      const opened = opens(now, edges, lastLid, lid);
+      // The same thing shown elsewhere is a window that's resized.
+      const byItself = drawn === lastDrawn || drawn?.byItself === true;
+      lastLid = lid;
+      lastDrawn = drawn;
+      if (!shifted && !opened) {
         lastEdges = edges;
         return;
       }
       settle();
-      if (!everyButton && strays(now, edges, last, lastEdges)) {
+      if (!everyButton && stray && (shifted || byItself)) {
         clear(edges);
+        lastLid = lidNow();
       }
       last = spots(find.current(place));
       lastEdges = edges;
