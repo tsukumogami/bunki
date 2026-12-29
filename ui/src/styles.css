@@ -2684,13 +2684,13 @@ time,
   width: 100%;
   box-sizing: border-box;
   padding: 7px 10px;
-  border-radius: 9px;
+  border-radius: var(--r-6);
 }
 
 .new-task button {
   justify-self: start;
   padding: 5px 14px;
-  border-radius: 9px;
+  border-radius: var(--r-6);
   font-weight: 600;
 }
 
