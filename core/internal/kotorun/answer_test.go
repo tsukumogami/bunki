@@ -174,13 +174,19 @@ func TestAResultKnowsTheSettingsItsRunWasGiven(t *testing.T) {
 			t.Errorf("%q: %v, want %v", text, got, want)
 		}
 	}
-	at := holdsAny([]string{"KOTO_SESSION_CLOUD_ENDPOINT=https://acct.store.invalid:9000/x"})
-	for text, want := range map[string]bool{
-		"https://acct.store.invalid:9000/x": true, "on acct.store.invalid:9000/x": true, "on acct.store.invalid:9000": true,
-		"on ACCT.store.invalid": true, "https": false, "9000": false, "desk": false,
+	for address, texts := range map[string]map[string]bool{
+		"https://acct.store.invalid:9000/x": {
+			"https://acct.store.invalid:9000/x": true, "on acct.store.invalid:9000/x": true, "on acct.store.invalid:9000": true,
+			"on ACCT.store.invalid": true, "https": false, "9000": false, "desk": false,
+		},
+		"acct.store.invalid:9000":                     {"on acct.store.invalid": true, "9000": false},
+		"https://made-up-user:made-up-pass@h.invalid": {"made-up-pass": true, "made-up-user": true, "on h.invalid": true, "https": false},
 	} {
-		if got := at(text); got != want {
-			t.Errorf("an address with a port and a path, %q: %v, want %v", text, got, want)
+		at := holdsAny([]string{"KOTO_SESSION_CLOUD_ENDPOINT=" + address})
+		for text, want := range texts {
+			if got := at(text); got != want {
+				t.Errorf("%s, %q: %v, want %v", address, text, got, want)
+			}
 		}
 	}
 	if (Result{}).HoldsSetting("made-up-secret") {

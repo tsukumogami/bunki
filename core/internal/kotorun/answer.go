@@ -123,7 +123,9 @@ func (r Runner) History(ctx context.Context, id NeedID) (Result, error) {
 const minPart = 8
 
 // holdsAny reports, for a text, whether it holds the value of one of env's
-// NAME=value entries, or, of an address, what follows its scheme or its host.
+// NAME=value entries, or, of an address, what follows its scheme, its host or the
+// name and password in it. A value with a colon and no scheme is read as an address
+// too.
 func holdsAny(env []string) func(string) bool {
 	return func(text string) bool {
 		text = strings.ToLower(text)
@@ -132,8 +134,12 @@ func holdsAny(env []string) func(string) bool {
 			value = strings.TrimSpace(value)
 			_, address, _ := strings.Cut(value, "://")
 			looked := []string{value, strings.Trim(address, "/")}
-			if u, err := url.Parse(value); err == nil && address != "" {
-				looked = append(looked, u.Host, u.Hostname())
+			if address == "" {
+				address = value
+			}
+			if u, err := url.Parse("//" + address); err == nil && strings.Contains(value, ":") {
+				password, _ := u.User.Password()
+				looked = append(looked, u.Host, u.Hostname(), u.User.Username(), password)
 			}
 			for _, v := range looked {
 				if holdsWord(text, v) {

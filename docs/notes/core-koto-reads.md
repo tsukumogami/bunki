@@ -256,7 +256,9 @@ After any other end bunki reads the question again before it says anything
 
 A `recorded` answer with `not_uploaded` is on this machine alone. Its `command` is
 the one koto printed, and is missing when koto named none or bunki withheld it
-(below). With `upload_unknown`
+(below). It's also missing when the store's version floor (koto's `version_floor_` codes)
+stopped the upload: this koto may be too old for the store, or couldn't read the floor.
+With `upload_unknown`
 bunki knows of the answer only from reading the question again, as after a koto that
 was stopped, so nothing says whether it was uploaded. koto's `session_conflict`
 comes with a `resolve_command`, which bunki leaves out: it holds a choice between
