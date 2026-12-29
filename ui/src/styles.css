@@ -3232,3 +3232,105 @@ time,
   background: none;
   color: var(--ink);
 }
+
+/*
+ * The pane's Output tab (OutputTab.tsx): what a call was given and what came
+ * back. The boxes are drawn apart from the rest of the page (contain), so that a
+ * long text costs the conversation beside it nothing, and nothing in one can
+ * reach out of it.
+ */
+.output {
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+.output-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 10px;
+  font-weight: 600;
+}
+
+.output-title-words,
+.output-call-words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.output-label,
+.output-note {
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.output-label {
+  margin: 0 0 var(--s-1);
+}
+
+.output-note {
+  margin: 0 0 10px;
+}
+
+.output-arrived {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.output-text {
+  contain: content;
+  margin: 0 0 var(--s-3);
+  padding: 10px var(--s-3);
+  border: 1px solid var(--rail-line);
+  border-radius: 10px;
+  background: var(--sheet-sunken);
+  color: var(--ink);
+  unicode-bidi: isolate;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.output-gap {
+  display: block;
+  margin: var(--s-2) 0;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.output-again {
+  margin: 0 0 var(--s-3);
+}
+
+.output-calls {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.output-call {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  padding: 7px var(--s-2);
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.output-call-note {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}

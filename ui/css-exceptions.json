@@ -40,6 +40,12 @@
     { "file": "src/styles.css", "selector": ".remove-card", "property": "padding", "value": "var(--s-3) 14px" },
     { "file": "src/styles.css", "selector": ".remove-text", "property": "margin", "value": "6px 0 10px" },
     { "file": "src/styles.css", "selector": ".remove-acts button", "property": "padding", "value": "5px 14px" },
-    { "file": "src/styles.css", "selector": ".remove-acts button", "property": "border-radius", "value": "9px" }
+    { "file": "src/styles.css", "selector": ".remove-acts button", "property": "border-radius", "value": "9px" },
+    { "file": "src/styles.css", "selector": ".output-title", "property": "gap", "value": "6px" },
+    { "file": "src/styles.css", "selector": ".output-title", "property": "margin", "value": "2px 0 10px" },
+    { "file": "src/styles.css", "selector": ".output-note", "property": "margin", "value": "0 0 10px" },
+    { "file": "src/styles.css", "selector": ".output-text", "property": "padding", "value": "10px var(--s-3)" },
+    { "file": "src/styles.css", "selector": ".output-text", "property": "border-radius", "value": "10px" },
+    { "file": "src/styles.css", "selector": ".output-call", "property": "padding", "value": "7px var(--s-2)" }
   ]
 }
