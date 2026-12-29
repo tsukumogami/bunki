@@ -609,12 +609,40 @@ for (const beside of [false, true]) {
   });
 }
 
+test(`a row that gets wider over a button's place some time after it went waits ${SETTLED} ms from when that one went`, async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      page.width = 280;
+      page.tasks = page.tasks.filter((one) => one.id !== "two");
+      await page.refresh();
+      assert.equal(page.rect(page.row("one")).right, 280, "the row ends where its toggle began");
+      const went = page.now;
+      page.now = went + 400;
+      page.width = 304;
+      await act(async () => void resizes.dispatchEvent(new Event("resize")));
+      for (const [later, opened] of [
+        [SETTLED - 1, undefined],
+        [SETTLED, "one"],
+      ] as const) {
+        page.now = went + later;
+        await page.send(page.row("one"), ["pointerdown", "pointerup", "click"], { clientX: 290, clientY: TOP + 5 });
+        assert.equal(page.opened(), opened, `${later} ms after`);
+      }
+    },
+    (page) => {
+      page.links = [{ id: "two", parent: "one" }];
+      page.beside = true;
+    },
+  );
+});
+
 for (const how of STRIKES) {
   test(`a row that only gets wider or narrower, where no other button stood, takes ${how} at once`, async (t) => {
     for (const width of [340, 280]) {
       await withPage(t, async (page) => {
         page.width = width;
-        await page.refresh();
+        await act(async () => void resizes.dispatchEvent(new Event("resize")));
         await page.press(page.row("one"), how);
         assert.equal(page.opened(), "one", `${width} wide`);
       });

@@ -84,12 +84,15 @@ export interface RowCards {
 export function useRowCards(): RowCards {
   const [open, setOpen] = useState<Open | null>(null);
   const shown = useRef<Open | null>(null);
-  useLayoutEffect(() => {
-    shown.current = open;
-  }, [open]);
   const rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const row = useRef<HTMLButtonElement>(null);
   const card = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // A row that went while the pointer rested on it has no card to open.
+    const drawn = card.current === null ? null : open;
+    shown.current = drawn;
+    setOpen(drawn);
+  }, [open]);
   const covered = useRef<{ box: Box; until: number }[]>([]);
 
   const close = useCallback(() => {
@@ -115,13 +118,15 @@ export function useRowCards(): RowCards {
         event.preventDefault();
         event.stopPropagation();
       }
+      if (event.type === "click") {
+        dropped = false;
+      }
     };
     // Escape closes the card and nothing else, and goes on doing nothing while
     // it's held down. The list is inside the frame, so this listener is there
     // first and is asked before the frame's own.
     let held = false;
     const onKey = (event: KeyboardEvent) => {
-      dropped = false;
       if (!NO_PRESS.has(event.key)) {
         close();
       }

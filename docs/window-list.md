@@ -252,7 +252,8 @@ Space. Control with K, or Command with K on a Mac, goes to the search over the l
 and brings the list back first if it's folded. The same with B folds the list and brings it back.
 Outside a field, Escape goes back to the summary of every session, but one press does one thing: a
 card beside a session, or a list laid over the page, is put away first, then a search is emptied.
-While bunki asks whether to remove a session, Escape cancels that and Tab keeps to its two answers.
+While bunki asks whether to remove a session, Escape cancels that, Tab keeps to its two answers and
+the two keys do nothing.
 
 - test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
 - test: `desktop/test/installed.test.mjs` "the window opens on Overview, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" 2566194efb9d
@@ -261,8 +262,10 @@ While bunki asks whether to remove a session, Escape cancels that and Tab keeps 
 - test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
 - test: `ui/test/keys.test.tsx` "Control with K puts the focus in the search field, and Control with B folds and opens the list" 6e86329233fb
 - test: `ui/test/keys.test.tsx` "K opens a folded list first, and one laid over the main area too" 9e27e4d5255e
-- test: `ui/test/keys.test.tsx` "Escape empties the search from anywhere on the page, then goes home; held down it does one of them" 69e3f5fa4711
-- test: `ui/test/rowcard.test.tsx` "Escape closes the card alone, leaves the focus on the row, and held down closes nothing more" fd56f62a8e6f
+- test: `ui/test/keys.test.tsx` "Escape empties the search from anywhere on the page, then goes home; held down it does one of them" d053350c7777
+- test: `ui/test/keys.test.tsx` "Escape does one thing at a time too in a window that began with no workspace" de606a753b88
+- test: `ui/test/keys.test.tsx` "in a prompt that has to be answered first, neither key does anything" f544a877543e
+- test: `ui/test/rowcard.test.tsx` "Escape closes the card alone, leaves the focus on the row, and held down closes nothing more" 7f747bc44c50
 
 ### use-the-macos-menu
 

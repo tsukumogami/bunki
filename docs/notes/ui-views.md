@@ -359,12 +359,14 @@ Two keys work from anywhere in the window, with Control, or with Command on a Ma
 list first if it's folded; B is the fold button. On a Mac, Control with either works too,
 but in a text field it's the system's own editing key and is left alone. The browser's
 meaning is stopped only where the page's applies, so K does nothing here while a window has
-no field. The field and the fold button name their key in their hover text (`keyName`).
+no field. In a prompt with `aria-modal`, which has to be answered first, neither does. The field and the fold button name their key in their hover text (`keyName`).
 
 One press of Escape closes one thing, in this order: the card beside a row, the list laid
 over the main area, what's typed in the search, then what the view does with it. Each
 listener that used the press calls `preventDefault`, and the next one leaves a press with
-`defaultPrevented` alone. One that's held down does nothing more.
+`defaultPrevented` alone. One that's held down does nothing more. The listeners are all on
+the document, so they're asked in the order they were added. The search field comes only once
+the window has a workspace, so App adds its own anew then, after the field's.
 
 A test that compares two elements says so with `assert.ok(a === b)`: a failed
 `assert.equal` prints both, and through them the whole page, which takes gigabytes.

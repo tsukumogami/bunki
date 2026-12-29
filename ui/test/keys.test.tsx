@@ -2,6 +2,7 @@
 // Escape, which closes one thing a press (keys.ts, Frame.tsx, FindField.tsx).
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
+import { REMOVE_SESSION } from "../src/Conversation";
 import { pressed } from "../src/keys";
 import { elements, type FakeElement, FakeEvent } from "./dom";
 import { byClass, one, type Page, same, shown, withPage } from "./framepage";
@@ -135,24 +136,64 @@ test("the search field and the fold button name their key in their hover text", 
   }
 });
 
-test("Escape empties the search from anywhere on the page, then goes home; held down it does one of them", async () => {
+test("in a prompt that has to be answered first, neither key does anything", async (t) => {
+  on(t, "Linux x86_64");
   await withPage({ width: 1200 }, async (page) => {
     await page.click(page.row("one"));
-    assert.equal(page.view, "conversation");
+    const main = one(page.root, "main");
+    await page.click(elements(main).find((e) => e.localName === "button" && e.textContent === REMOVE_SESSION) as FakeElement);
+    const cancel = elements(one(main, "remove-confirm")).find((e) => e.localName === "button") as FakeElement;
+    for (const letter of ["k", "b"]) {
+      const event = await send(page, keydown(letter, { ctrlKey: true }), cancel);
+      assert.ok(!event.defaultPrevented, letter);
+    }
+    assert.ok(page.focused !== field(page), "the focus stays in the prompt");
+    assert.equal(page.left, "list");
+  });
+});
+
+// emptiesThenHome presses Escape in the list with a search typed.
+async function emptiesThenHome(page: Page): Promise<void> {
+  await page.click(page.row("one"));
+  assert.equal(page.view, "conversation");
+  await type(page, "one");
+  const row = page.row("one");
+  row.focus();
+  const first = await send(page, new FakeEvent("keydown", { key: "Escape" }));
+  assert.ok(first.defaultPrevented);
+  assert.equal(field(page).value, "", "the search's text");
+  assert.equal(page.view, "conversation", "and not the view");
+  same(page.focused, field(page), "the focus goes to the field");
+  const held = await send(page, new FakeEvent("keydown", { key: "Escape", repeat: true }));
+  assert.ok(held.defaultPrevented, "held down");
+  assert.equal(page.view, "conversation");
+  (page.root as FakeElement).focus();
+  await send(page, new FakeEvent("keydown", { key: "Escape" }));
+  assert.equal(page.view, "overview", "the next press");
+}
+
+test("Escape empties the search from anywhere on the page, then goes home; held down it does one of them", async () => {
+  await withPage({ width: 1200 }, emptiesThenHome);
+});
+
+// There the search field comes later than everything else that listens for the
+// key.
+test("Escape does one thing at a time too in a window that began with no workspace", async () => {
+  await withPage({ width: 1200, root: null }, async (page) => {
+    await page.click(byClass(page.root, "chooser-choice")[0] as FakeElement);
+    await emptiesThenHome(page);
+  });
+});
+
+test("Escape leaves the search's text alone while the list is folded, and goes home", async () => {
+  await withPage({ width: 1200 }, async (page) => {
+    await page.click(page.row("one"));
     await type(page, "one");
-    const row = page.row("one");
-    row.focus();
-    const first = await send(page, new FakeEvent("keydown", { key: "Escape" }));
-    assert.ok(first.defaultPrevented);
-    assert.equal(field(page).value, "", "the search's text");
-    assert.equal(page.view, "conversation", "and not the view");
-    same(page.focused, field(page), "the focus goes to the field");
-    const held = await send(page, new FakeEvent("keydown", { key: "Escape", repeat: true }));
-    assert.ok(held.defaultPrevented, "held down");
-    assert.equal(page.view, "conversation");
-    (page.root as FakeElement).focus();
-    await send(page, new FakeEvent("keydown", { key: "Escape" }));
-    assert.equal(page.view, "overview", "the next press");
+    await page.click(page.fold);
+    assert.equal(page.left, "bar");
+    await send(page, new FakeEvent("keydown", { key: "Escape" }), page.root);
+    assert.equal(page.view, "overview");
+    assert.equal(field(page).value, "one", "a text nobody sees isn't emptied unseen");
   });
 });
 

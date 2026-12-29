@@ -62,7 +62,8 @@ export function FoldButton({ folded, onToggle, button }: { folded: boolean; onTo
       className="rail-fold"
       ref={button}
       aria-label={label}
-      title={`${label} (${keyName("B")})`}      onClick={onToggle}
+      title={`${label} (${keyName("B")})`}
+      onClick={onToggle}
       onKeyDown={(event) => {
         if (event.repeat && (event.key === "Enter" || event.key === " ")) {
           event.preventDefault();

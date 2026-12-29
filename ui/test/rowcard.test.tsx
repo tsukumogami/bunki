@@ -267,8 +267,9 @@ test("Escape closes the card alone, leaves the focus on the row, and held down c
       assert.equal(cards().length, 0);
       assert.equal(page.left, "over", "the list stays");
       same(page.focused, row, "the focus stays on the row");
-      await key(row, "Escape", { repeat: true });
+      const held = await key(row, "Escape", { repeat: true });
       assert.equal(page.left, "over", "held down");
+      assert.ok(held.defaultPrevented, "and nothing else on the page or in the browser has it");
       await key(row, "Escape");
       assert.equal(page.left, "bar", "the next press is the list's");
     },
@@ -304,8 +305,10 @@ test("a press on the card does nothing to what lies under it, however long it's 
     assert.ok((await send(card, "pointerdown", { ...at, timeStamp: clock.now })).defaultPrevented);
     assert.equal(cards().length, 0, "the card goes");
     assert.ok((await send(page.fold, "mousedown", { ...at, timeStamp: clock.now })).defaultPrevented);
-    // The button comes up after the place is free again: still the same press.
+    // The button comes up after the place is free again: still the same press,
+    // also with a key struck meanwhile.
     clock.now += SETTLE_MS + 200;
+    await key(page.row("one"), "Shift");
     assert.ok((await send(page.fold, "click", { ...at, timeStamp: clock.now })).defaultPrevented);
     assert.equal(page.left, "list");
     assert.ok(await press(page.fold, at.clientX, at.clientY, clock.now), "and the next press counts");
@@ -325,6 +328,17 @@ test("for 700 ms after a card went, its place takes no press, and other places d
     assert.ok(await press(page.row("two"), 20, TOP + ROW + 5, clock.now + 699), "a press beside the place");
     assert.ok(page.row("two").hasClass("selected"));
     assert.ok(await press(page.fold, ...inside, clock.now + 700), "at 700 ms");
+    assert.equal(page.left, "bar");
+  });
+});
+
+test("a key presses a button in the place a card left at once", async (t) => {
+  await laidOut(t, async (page, clock) => {
+    await focus(page.row("one"));
+    await key(page.row("one"), "Escape");
+    // The browser gives a click that a key made the button's own place.
+    const click = await send(page.fold, "click", { clientX: LIST + 20, clientY: TOP + 10, timeStamp: clock.now + 1, detail: 0 });
+    assert.ok(!click.defaultPrevented);
     assert.equal(page.left, "bar");
   });
 });
@@ -366,4 +380,48 @@ test("a card goes with its row: scrolled out of sight, or gone from the list", a
     assert.equal(cards().length, 0);
     assert.ok(!shown(page.row("two")));
   });
+});
+
+test("a session that leaves the list before its card opens has none, and leaves the next Escape alone", async (t) => {
+  const core = new Core();
+  await laidOut(
+    t,
+    async (page, clock) => {
+      const all = core.tasks;
+      await page.click(page.row("two"));
+      await enter(page.row("one"));
+      core.tasks = all.filter((one) => one.id !== "one");
+      await page.click(one(page.root, "refresh"));
+      await clock.tick(REST_MS);
+      await key(page.root, "Escape");
+      assert.equal(page.view, "overview", "Escape goes home, as with no card");
+      core.tasks = all;
+      await page.click(one(page.root, "refresh"));
+      assert.equal(byClass(page.side, "task").length, all.length, "the row is back");
+      assert.equal(cards().length, 0, "with no card, since no pointer is on it");
+    },
+    { core },
+  );
+});
+
+test("a session that leaves the list takes its card along, and comes back without it", async (t) => {
+  const core = new Core();
+  await laidOut(
+    t,
+    async (page) => {
+      const refresh = () => page.click(one(page.root, "refresh"));
+      const all = core.tasks;
+      await focus(page.row("one"));
+      assert.equal(cards().length, 1);
+      core.tasks = all.filter((one) => one.id !== "one");
+      await refresh();
+      assert.equal(byClass(page.side, "task").length, all.length - 1, "the row went");
+      assert.equal(cards().length, 0, "with its card");
+      core.tasks = all;
+      await refresh();
+      assert.equal(byClass(page.side, "task").length, all.length, "the row is back");
+      assert.equal(cards().length, 0, "without a card");
+    },
+    { core },
+  );
 });
