@@ -238,7 +238,7 @@ async function withPage(
     },
     rows() {
       const list = page.byClass("items")[0];
-      return list === undefined ? [] : list.childNodes.filter((n): n is FakeElement => n instanceof FakeElement);
+      return list === undefined ? [] : list.childNodes.filter((n): n is FakeElement => n instanceof FakeElement && n.hasAttribute("data-item"));
     },
     async click(el) {
       await act(async () => {
@@ -712,19 +712,6 @@ test("switching tasks starts the new conversation in a column of its own and dro
     await settle();
     assert.ok(page.text().includes("Beta's first prompt."), page.text());
     assert.ok(!page.text().includes("Alpha's"), page.text());
-  });
-});
-
-test("the right-hand region stays empty through refreshes", async (t) => {
-  const core = seeded();
-  await withPage(t, core, async (page) => {
-    const context = page.byClass("context");
-    assert.equal(context.length, 1);
-    await page.select("alpha");
-    await page.tick(POLL_MS);
-    await page.refresh();
-    assert.equal(context[0]?.childNodes.length, 0);
-    assert.equal(context[0]?.textContent, "");
   });
 });
 

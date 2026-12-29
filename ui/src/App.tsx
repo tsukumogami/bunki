@@ -13,7 +13,7 @@ import {
   type StartWarnings,
 } from "./api";
 import { useAskStates, useShownTrees } from "./askStates";
-import { Chooser } from "./Chooser";
+import { Chooser, WORKSPACES_HEADING } from "./Chooser";
 import { CardPlace, usePointer } from "./cardPlace";
 import { useChat } from "./chat";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
@@ -28,6 +28,7 @@ import { PermissionCard } from "./PermissionCard";
 import { answerable, QuestionSlot } from "./QuestionCard";
 import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
 import { usePresence, type PresenceHost } from "./presence";
+import { Icon } from "./Icon";
 import type { MenuItem } from "./Menu";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView, StartWarningsView } from "./NewTask";
@@ -35,8 +36,9 @@ import { useGroups } from "./groups";
 import { NEW_SESSION, Overview } from "./Overview";
 import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
-import { NEW_SESSION_FORM, openedSession, OVERVIEW, sameScreen, shownScreen, WAITING, type Go, type Screen } from "./screen";
+import { NEW_SESSION_FORM, openedSession, OVERVIEW, sameScreen, shownScreen, WAITING, WORKSPACES, type Go, type Screen } from "./screen";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
+import { StepsTab } from "./StepsTab";
 import { useSettle } from "./settle";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, SetupItem, Workspaces } from "./types";
@@ -91,8 +93,14 @@ export const WAIT_CLOCK_MS = 30_000;
 export const WORDMARK = "分岐 bunki";
 export const WORDMARK_NAME = "bunki, home";
 
-// The top bar's control that opens another window, on the chooser.
+// The top bar's controls that read the list again and open another window, on
+// the chooser.
+export const REFRESH = "Refresh";
 export const NEW_WINDOW = "New window";
+
+// nameless is what a start whose answer named no session is kept under: the
+// workspace the window showed as it was sent. No session's id begins so.
+const nameless = (root: string | null | undefined) => `started in ${root ?? ""}`;
 
 // SESSION_GONE stands where the message box would for a session read as
 // gone: its Claude Code job no longer exists, so nothing can take a message.
@@ -110,9 +118,9 @@ interface Props {
   // viewStore keeps the rail's Tree or Flat choice across loads.
   viewStore?: RailViewStore | undefined;
   // workspace is the window's workspace: the page lists only its sessions,
-  // and shows the chooser while it has none. main.tsx always passes one;
-  // without it (as in tests of other views) the page lists every
-  // workspace's sessions.
+  // and shows the workspaces to choose from while it has none. main.tsx
+  // always passes one; without it (as in tests of other views) the page lists
+  // every workspace's sessions and leads to no other workspace.
   workspace?: WindowWorkspace | undefined;
   // bridge is the desktop app's channel to its main process, which raises
   // the one desktop notification: the page sends what its band drew at the
@@ -182,6 +190,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // The window's workspace root; undefined when the page has no window
   // workspace and lists every workspace's sessions.
   const [root, setRoot] = useState<string | null | undefined>(workspace?.root);
+  // rootNow is root for an answer that comes after the workspace changed.
+  const rootNow = useRef(root);
   // The window's sessions: those of its workspace, none while it has none. Its
   // problems are the window's too, so it says nothing of another workspace's.
   const list = useMemo(
@@ -217,11 +227,11 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   const [startedNotice, setStartedNotice] = useState<{ id: string; seen: number | null } | null>(null);
   // What niwa warned of as it started sessions, shown over each session's
   // conversation until dismissed. The browser's storage keeps them across
-  // loads. A start whose answer named no session has its warnings under "",
-  // over Overview, and only in this load.
+  // loads. A start whose answer named no session has its warnings under
+  // nameless, over that workspace's Overview, and only in this load.
   const [warned, setWarned] = useState<KeptWarnings[]>(keptWarnings);
   const setWarnings = useCallback((id: string, warnings: StartWarnings | null) => {
-    if (id !== "") {
+    if (!id.startsWith(nameless(null))) {
       keepWarnings(id, warnings);
     }
     setWarned((old) => [...(warnings === null ? [] : [{ id, ...warnings }]), ...old.filter((w) => w.id !== id)]);
@@ -232,8 +242,8 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // failed conversation read alone says "bunki isn't responding.".
   const [listFailed, setListFailed] = useState(false);
   const [conversationFailed, setConversationFailed] = useState(false);
-  // steps is the selected task's workflow step; none until a read answers.
-  const [steps, setSteps] = useState<StepLineState>({ status: "none" });
+  // steps is the selected task's workflow step, undefined until a read answers.
+  const [steps, setSteps] = useState<StepLineState | undefined>(undefined);
   // listFailedNow is listFailed as the step read sees it when its answer
   // arrives, which may be before React has rendered the list's answer.
   const listFailedNow = useRef(false);
@@ -262,8 +272,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // What the page may say of a workspace that document doesn't hold: niwa may
   // only be unable to read it.
   const { gone, none, askList, askWorkspaces } = useMemo(() => standing(heard, root), [heard, root]);
-  // The chooser shows while the window has no workspace, and when niwa no
-  // longer lists the window's, which one it can't read doesn't count as.
+  // The workspaces show in place of the other screens while the window has no
+  // workspace, and when niwa no longer lists the window's, which one it can't
+  // read doesn't count as.
   const choosing = root === null || gone;
   // What the desktop app's setup check found failing or couldn't tell about,
   // from the same document: the band under the top bar draws it. While an
@@ -296,7 +307,16 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       setSetupReads((n) => n + 1);
     }
   }, [askWorkspaces, workspaces, fullList]);
+  // notRead says the last read of the workspaces got no document. The
+  // Workspaces screen says so while the page has none at all.
+  const [notRead, setNotRead] = useState(false);
+  const gotNoWorkspaces = useCallback(() => setNotRead(true), []);
+  const readWorkspaces = useCallback(() => {
+    setNotRead(false);
+    setSetupReads((n) => n + 1);
+  }, []);
   const gotSetup = useCallback((doc: Workspaces | null) => {
+    setNotRead(doc === null);
     if (doc === null) {
       askedAgainOver.current = null;
     }
@@ -473,7 +493,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       listFailedNow.current = true;
       tell({ failed: true, at });
       setListFailed(true);
-      setSteps(lostLine);
+      setSteps((was) => was && lostLine(was));
     }
   }, [fetchFn, onRefused]);
 
@@ -608,7 +628,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
         } else if (listFailedNow.current) {
           // With the connection lost, a failed read says no more than the
           // list's does: runs give way to the sentence, nothing stays nothing.
-          setSteps(lostLine);
+          setSteps((was) => was && lostLine(was));
         } else {
           setSteps({ status: "unreadable" });
         }
@@ -791,7 +811,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       setConversation(null);
       forget(generation);
       setConversationFailed(false);
-      setSteps({ status: "none" });
+      setSteps(undefined);
       if (id !== null) {
         setConversationState("loading");
         void loadConversation(id, generation);
@@ -843,16 +863,27 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // Whatever the person went to while the start waited for its answer stays:
   // the list read shows what was started. A start that named no session has
   // only its notice to show for it, so that still shows, over their view.
+  //
+  // root here is the workspace the window showed as the start was sent. Once
+  // the window shows another, a start in the one it left opens nothing: its
+  // session is in that workspace's list.
   const startedSession = useCallback(
     (id: string, startedIn: string, warnings?: StartWarnings) => {
       // Kept before the other window opens, which reads them as it does. A
       // start that named no session replaces the notice of the one before it,
       // with none when it has no warnings.
       if (warnings !== undefined || id === "") {
-        setWarnings(id, warnings ?? null);
+        // One sent before the window had a workspace belongs to its first.
+        setWarnings(id === "" ? nameless(root ?? rootNow.current) : id, warnings ?? null);
       }
-      const stay = movedOn.current;
-      if (root !== undefined && startedIn !== root) {
+      const now = rootNow.current;
+      const left = now !== root;
+      if (left && startedIn === root) {
+        started();
+        return;
+      }
+      const stay = movedOn.current || left;
+      if (now !== undefined && startedIn !== now) {
         started();
         if (!stay) {
           goHome();
@@ -887,14 +918,26 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // A click on a notification selects the session it names, which the main
   // process checked is in this window's latest list. Notifications turned
   // off by a refusal say so as the band's last line; a window opened after
-  // the refusal asks as it mounts.
+  // the refusal asks as it mounts. A click that comes as the window changes its
+  // workspace may name a session of the one it left, which gets its own window.
   const [notifyOff, setNotifyOff] = useState(false);
+  const selectNotified = (id: string) => {
+    const now = rootNow.current;
+    const its = fullList?.tasks.find((t) => t.id === id)?.workspace_root;
+    if (typeof now === "string" && its !== undefined && its !== now) {
+      workspace?.open(its);
+    } else {
+      show(id);
+    }
+  };
+  const latestSelect = useRef(selectNotified);
+  latestSelect.current = selectNotified;
   useEffect(() => {
     if (bridge === undefined) {
       return;
     }
     let mounted = true;
-    const offSelect = bridge.onSelect((id) => show(id));
+    const offSelect = bridge.onSelect((id) => latestSelect.current(id));
     const offOff = bridge.onNotificationsOff(() => setNotifyOff(true));
     bridge.notificationsOff().then(
       (off) => {
@@ -909,17 +952,39 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       offSelect();
       offOff();
     };
-  }, [bridge, show]);
+  }, [bridge]);
 
-  // choose makes root the window's workspace, from the chooser.
+  // choose makes picked the window's workspace, and leads to its Overview. The
+  // one the window shows already only leads there.
   const choose = useCallback(
     (picked: string) => {
-      workspace?.choose(picked);
-      setRoot(picked);
+      if (picked !== rootNow.current) {
+        // What a start without a session's name warned of while the window had
+        // no workspace goes with it to its first.
+        setWarned((old) => old.map((w) => (w.id === nameless(null) ? { ...w, id: nameless(picked) } : w)));
+        rootNow.current = picked;
+        workspace?.choose(picked);
+        setRoot(picked);
+      }
       goHome();
     },
     [workspace, goHome],
   );
+
+  // openWorkspaces shows the workspaces. The page may have read them long ago,
+  // so they're read again.
+  const openWorkspaces = useCallback(() => {
+    go(WORKSPACES);
+    readWorkspaces();
+  }, [go, readWorkspaces]);
+  // The Refresh control reads what the screen shows, so there the workspaces
+  // too.
+  const pressRefresh = () => {
+    void refresh();
+    if (screen.name === "workspaces") {
+      readWorkspaces();
+    }
+  };
 
   const rootName = root === undefined || root === null ? null : (names.get(root) ?? root.split("/").filter(Boolean).pop() ?? root);
 
@@ -979,6 +1044,9 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       badge: chat === null || chat.replies === 0 ? undefined : { text: String(chat.replies), says: chat.replies === 1 ? "1 new reply" : `${chat.replies} new replies`, kind: "replies" },
     },
     { name: "overview", label: "Overview", short: "Overview", tip: "Overview of the sessions", onSelect: goHome, current: screen.name === "overview", disabled: choosing },
+    ...(workspace === undefined
+      ? []
+      : [{ name: "workspaces", label: WORKSPACES_HEADING, short: WORKSPACES_HEADING, tip: WORKSPACES_HEADING, onSelect: openWorkspaces, current: screen.name === "workspaces" } as const]),
   ];
 
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
@@ -1001,7 +1069,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
   // that, not because bunki doesn't respond. The list's own line says so. A page
   // with no window workspace can't tell whose session failed, so it says both.
   const workspaceUnread = typeof root === "string" && (list?.problems.some((p) => p.subject === root) ?? false);
-  const shownWarnings = warned.find((w) => w.id === (selected ?? ""));
+  const shownWarnings = warned.find((w) => w.id === (selected ?? nameless(root)));
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
   const selectedGone = lost ? undefined : goneReason(selectedTask);
   const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
@@ -1035,6 +1103,12 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       root={root ?? null}
       storage={frameStorage}
       main={region}
+      // The pane beside the open conversation, which other views don't have.
+      pane={
+        choosing || selected === null
+          ? undefined
+          : { session: selected, tabs: [{ name: "steps", label: "Steps", draw: (onGone) => <StepsTab steps={steps} lost={lost} onGone={onGone} /> }] }
+      }
       items={items}
       top={
         <>
@@ -1044,19 +1118,23 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
             </button>
           </h1>
           {rootName !== null && (
-            <p className="topbar-workspace" title={root ?? undefined}>
-              {rootName}
-            </p>
+            <button type="button" className="topbar-workspace" title={`${rootName}, ${root ?? ""}`} aria-label={`${rootName}, ${WORKSPACES_HEADING}`} onClick={openWorkspaces}>
+              <span className="topbar-name">{rootName}</span>
+              <Icon name="down" />
+            </button>
           )}
           <span className="topbar-fill" />
+          {/* Each word is the button's name, and its CSS keeps it out of sight. */}
+          <button type="button" className="refresh" title={REFRESH} onClick={pressRefresh}>
+            <Icon name="refresh" />
+            {REFRESH}
+          </button>
           {workspace !== undefined && (
-            <button type="button" className="new-window" onClick={() => workspace.open(null)}>
+            <button type="button" className="new-window" title={NEW_WINDOW} onClick={() => workspace.open(null)}>
+              <Icon name="new-window" />
               {NEW_WINDOW}
             </button>
           )}
-          <button type="button" className="refresh" onClick={() => void refresh()}>
-            Refresh
-          </button>
         </>
       }
       band={(covered) => <SetupBand items={setup} covered={covered} onCheckAgain={checkAgain} />}
@@ -1095,7 +1173,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
       {/* Overview shows only while nothing is selected, so an entry
           always shows its session: there's no second click to send home. */}
       {screen.name === "workspaces" && (
-        <Chooser workspaces={workspaces} gone={gone ? root : null} none={none} onChoose={choose} onMake={offerForm} />
+        <Chooser workspaces={workspaces} notRead={notRead} current={root} gone={gone} none={none} onChoose={choose} onMake={offerForm} />
       )}
       {screen.name === "waiting" && (
         <WaitingScreen rail={rail} trees={trees} asks={asks} onSelect={show} fetchFn={fetchFn} tick={tick} onRefused={onRefused} onAnswered={started} />
@@ -1168,6 +1246,7 @@ export function App({ fetchFn, onRefused, viewStore, frameStorage, workspace, br
           onStarted={startedSession}
           lost={lost}
           onWorkspaces={gotWorkspaces}
+          onNotRead={gotNoWorkspaces}
           hidden={!formOpen}
           workspace={root}
           none={none}

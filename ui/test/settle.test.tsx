@@ -79,12 +79,18 @@ class Page {
   // asks says that session one asks a question of its own and one for another
   // session, and has a command to copy.
   asks = false;
+  // said is what session one's conversation holds.
+  said: { id: string; kind: string; text: string }[] = [];
   // listed is when bunki-core has the list.
   listed: Promise<void> = Promise.resolve();
   // rest is how long the first list has stood there when a test begins.
   rest = 5000;
   // under lays Overview's entries under the rows, each a row lower.
   under = false;
+  // roots are the workspaces niwa lists.
+  roots = [WS];
+  // makes says that Make a workspace has a place too.
+  makes = false;
   // beside gives a branch's toggle a place of its own after the row.
   beside = false;
   // width is a row's.
@@ -110,14 +116,14 @@ class Page {
     if (input === "/api/workspaces") {
       await this.checked;
       const setup = this.failing ? [{ id: "claude-sign-in", state: "unknown", sentence: "Claude Code may not be signed in.", fix: [] }] : [];
-      return reply({ schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "ws", root: WS, skills: true }], setup });
+      return reply({ schema: "bunki.workspaces/v1", state: "ready", workspaces: this.roots.map((root) => ({ name: "ws", root, skills: true })), setup });
     }
     if (input.startsWith("/api/lineage?root=")) {
       return reply({ schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links: this.links });
     }
     const m = /^\/api\/tasks\/([^/]+)\/conversation/.exec(input);
     if (m?.[1] !== undefined) {
-      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: [], ...(this.asks && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}) });
+      return reply({ schema: "bunki.conversation/v1", task: { id: m[1], name: m[1] }, status: "ok", items: m[1] === "one" ? this.said : [], ...(this.asks && m[1] === "one" ? { notice: { kind: "question", attach: "claude attach one" } } : {}) });
     }
     return new Response("{}", { status: 404 });
   };
@@ -146,6 +152,11 @@ class Page {
   // Overview's, or what lies where an entry comes: a workspace to choose, or a
   // button on the one card of the Waiting screen. Nothing else has a place.
   rect(el: FakeElement): { top: number; bottom: number; left: number; right: number } {
+    if (this.makes && el.hasClass("chooser-make")) {
+      // Below the workspaces, so where the first one comes while there are none.
+      const top = TOP + this.find((e) => e.hasClass("chooser-choice")).length * ROW;
+      return { top, bottom: top + ROW, left: 400, right: 800 };
+    }
     // Each kind on the card has a place of its own, so none moves as others come.
     const onCard = ["card:", "need:", "copy:", "open:"].findIndex((kind) => el.getAttribute("data-settles")?.startsWith(kind) === true);
     const kind = el.hasClass("chooser-choice") ? "chooser-choice" : "overview-entry";
@@ -566,6 +577,39 @@ for (const [when, late] of [
   });
 }
 
+for (const held of [true, false]) {
+  for (const how of STRIKES) {
+    test(`a workspace's line takes ${how} as soon as ${held ? "the first list of workspaces is read" : "the window opens with its list"}`, async (t) => {
+      for (const line of [0, 1]) {
+        let chosen = "";
+        await withPage(
+          t,
+          async (page) => {
+            const choices = () => page.find((e) => e.hasClass("chooser-choice"));
+            if (held) {
+              assert.equal(choices().length, 0, "the workspaces are still being read");
+              answer();
+              await settle();
+            }
+            assert.equal(choices().length, 2, "the list shows");
+            await page.press(choices()[line] as FakeElement, how);
+            assert.equal(chosen, page.roots[line], `the press on line ${line + 1} was dropped`);
+          },
+          (page) => {
+            page.roots = [WS, "/work/other"];
+            page.makes = true;
+            page.rest = 0;
+            if (held) {
+              page.checked = new Promise((resolve) => (answer = resolve));
+            }
+          },
+          { root: null, choose: (root) => void (chosen = root), open: () => {} },
+        );
+      }
+    });
+  }
+}
+
 test("a branch's toggle that comes where its row reached folds nothing until it has settled", async (t) => {
   await withPage(t, async (page) => {
     page.links = [{ id: "two", parent: "one" }];
@@ -757,6 +801,31 @@ test("the keys that open and fold the list hold up no entry they move, and the s
     });
   }
 });
+
+for (const opened of [false, true]) {
+  test(`rows that late links between sessions move wait ${SETTLED} ms${opened ? ", also when the person has just opened the list" : ""}`, async (t) => {
+    await withPage(t, async (page) => {
+      if (opened) {
+        await page.send(page.root, ["keydown", "keyup"], { key: "b", ctrlKey: true });
+        await page.send(page.root, ["keydown", "keyup"], { key: "b", ctrlKey: true });
+      }
+      // Session three goes under session one, and two moves down a row.
+      page.links = [{ id: "three", parent: "one" }];
+      await page.refresh();
+      const moved = page.now;
+      assert.equal(page.at(MIDDLE).getAttribute("data-settles"), "row:three");
+      for (const later of [0, SETTLED - 1]) {
+        page.now = moved + later;
+        await page.clickAt(MIDDLE);
+        await page.clickAt(MIDDLE + ROW);
+        assert.equal(page.opened(), undefined, `${later} ms after`);
+      }
+      page.now = moved + SETTLED;
+      await page.clickAt(MIDDLE);
+      assert.equal(page.opened(), "three");
+    });
+  });
+}
 
 test(`a row that gets wider over a button's place some time after it went waits ${SETTLED} ms from when that one went`, async (t) => {
   await withPage(
@@ -988,4 +1057,28 @@ test("a window resized moves its rows too", async (t) => {
     await page.clickAt(MIDDLE);
     assert.equal(page.opened(), undefined);
   });
+});
+
+test("a message's Copy isn't measured, however many messages there are", async (t) => {
+  await withPage(
+    t,
+    async (page) => {
+      await page.clickAt(TOP + ROW / 2);
+      assert.equal(page.opened(), "one");
+      const copies = page.find((e) => e.localName === "button" && e.textContent === "Copy");
+      assert.equal(copies.length, 3, "every message has its Copy");
+      const measured = new Set<unknown>();
+      const rect = page.rect.bind(page);
+      page.rect = (el) => {
+        measured.add(el);
+        return rect(el);
+      };
+      await page.send(page.list(), ["scroll"]);
+      assert.ok(measured.has(page.row("one")), "the guard looked");
+      assert.equal(copies.filter((copy) => measured.has(copy)).length, 0);
+    },
+    (page) => {
+      page.said = ["a", "b", "c"].map((id) => ({ id, kind: "message", text: `Message ${id}.` }));
+    },
+  );
 });

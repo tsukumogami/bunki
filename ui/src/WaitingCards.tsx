@@ -2,18 +2,19 @@ import type { Fetch } from "./api";
 import { notChecked, type AskStates } from "./askStates";
 import { itemKey, waitSentence } from "./Band";
 import { waitedFor } from "./cardOrder";
-import { ageSeconds } from "./lineage";
 import { Mark, markWord } from "./Mark";
 import { NeedItem } from "./NeedItem";
 import { settles } from "./settle";
 import type { WaitingCard } from "./waitingCount";
 import { showsWaitedOn, WaitedOn, waitOf, type InPlace } from "./inPlace";
-import { WAITING_ON_YOU, type SessionWaits } from "./waits";
+import { dayWords } from "./times";
+import { WaitedAge } from "./WaitedAge";
+import { WAITING_ON_YOU, waitedWords, type SessionWaits } from "./waits";
 
 export const OPEN_SESSION = "Open the session";
 // STOPPED_ON_QUESTION is true whether that question is the recorded one or not,
 // and STOPPED_ON_SOMETHING when nobody knows what the session is stopped on.
-export const STOPPED_ON_QUESTION = "The session is stopped on a question in its conversation.";
+export const STOPPED_ON_QUESTION = "The session is stopped on a question in its conversation. It may be another one.";
 export const STOPPED_ON_SOMETHING = "The session is stopped on something in its conversation.";
 
 interface Props {
@@ -49,7 +50,8 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
         const { id, name } = session.task;
         const wait = waits?.get(id)?.mark;
         const word = markWord(session.task, lost, wait);
-        const ago = ageSeconds(waitedFor(card, inPlace.conversations, now));
+        const seconds = waitedFor(card, inPlace.conversations, now);
+        const waited = waitedWords(seconds);
         const where = [workspaces ? session.workspace : "", top.task.id === id ? "" : `under ${top.task.name}`].filter((s) => s !== "").join(" · ");
         const answerable = ({ item }: WaitingCard["items"][number]) => item.kind === "wait" && fetchFn !== undefined && inPlace.conversations.get(id)?.card !== undefined;
         // A session stopped on a question, or on nobody knows what, that also
@@ -69,10 +71,10 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
               <span className="home-name" title={name}>
                 {name}
               </span>
-              {ago !== "" && (
+              {waited !== undefined && (
                 <>
                   {" "}
-                  <span className="home-age">{ago}</span>
+                  <WaitedAge waited={waited} className="home-age" title={dayWords(now - seconds * 1000, now)} />
                 </>
               )}
             </button>
@@ -102,6 +104,7 @@ export function WaitingCards({ cards, asks, waits, lost, workspaces, inPlace, fe
                       named={raiser?.task.id === id ? { aged: first.length > 1 } : undefined}
                       target={raiser?.task.id ?? id}
                       onSelect={onSelect}
+                      now={now}
                       className="home-need"
                     />
                     {below}

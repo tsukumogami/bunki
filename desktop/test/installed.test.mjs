@@ -1660,7 +1660,7 @@ test("a 500-item conversation scrolls from its first item to its last with every
   await task.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal((await task.locator(".task-name").textContent())?.trim(), layout.TaskName);
   await pressWhenStill(task);
-  const shown = win.locator(".conversation ol.items > li");
+  const shown = win.locator(".conversation ol.items > li[data-item]");
   // The conversation reads oldest first: it opens on its latest window, the
   // record's last items with the latest at the bottom, and Earlier messages
   // over them. Each press loads the window before the earliest one shown,
@@ -1690,7 +1690,7 @@ test("a 500-item conversation scrolls from its first item to its last with every
           resolve();
         });
       });
-    const lis = [...document.querySelectorAll(".conversation ol.items > li")];
+    const lis = [...document.querySelectorAll(".conversation ol.items > li[data-item]")];
     const found = [];
     for (let i = 0; i < lis.length; i++) {
       const li = lis[i];
@@ -1911,13 +1911,13 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   assert.equal(counted.rows, 1, "the Waiting session isn't the one row that says so");
   assert.equal(counted.count, "1", "the count isn't the number of sessions that wait");
   assert.equal(counted.headings, 0, "a heading in the list counts what waits again");
-  assert.equal((await card.locator(".label").textContent()).trim(), "Asks to use Bash");
+  assert.equal((await card.locator(".label").textContent()).trim(), "Asks permission to run a command:");
   assert.equal((await card.locator("pre.text").innerText()).trim(), "make lint");
   await pressOnCard(card, "Allow once");
   let how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: `${layout.AllowLine}\n` }, "Allow once didn't reach the hook");
   await card.waitFor({ state: "detached", timeout: 10_000 });
-  await lines.filter({ hasText: "Allowed Bash: make lint" }).waitFor({ state: "visible", timeout: 10_000 });
+  await lines.filter({ hasText: "Allowed a command: make lint" }).waitFor({ state: "visible", timeout: 10_000 });
   processRecord(layout, "idle", null);
 
   // Deny: the deny line, and a denied line.
@@ -1929,7 +1929,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: `${layout.DenyLine}\n` }, "Deny didn't reach the hook");
   await card.waitFor({ state: "detached", timeout: 10_000 });
-  await lines.filter({ hasText: "Denied Bash: make deploy" }).waitFor({ state: "visible", timeout: 10_000 });
+  await lines.filter({ hasText: "Denied a command: make deploy" }).waitFor({ state: "visible", timeout: 10_000 });
   processRecord(layout, "idle", null);
 
   // Decline and send: niwa retasks without --interrupt, the card goes
@@ -1957,7 +1957,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   });
   how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: "" }, "the declined request's hook didn't exit 0 with no output");
-  await lines.filter({ hasText: "Bash request declined by your message: make release" }).waitFor({ state: "visible", timeout: 10_000 });
+  await lines.filter({ hasText: "Request to run a command declined by your message: make release" }).waitFor({ state: "visible", timeout: 10_000 });
   const retasks = niwaCalls(layout).filter((c) => c.args[0] === "retask");
   assert.deepEqual(
     retasks.map((c) => c.args),
@@ -1983,16 +1983,16 @@ test("a permission request shows as a card in the window and Allow once, Deny an
 /**
  * Adds count items to the record that setUp's items wrote, from item from on,
  * each reading "Item 0051, just written": a prompt and a closing message in
- * turn, as the first ones.
+ * turn, as the first ones. after is what stands behind the number instead.
  */
-function appendItems(layout, from, count) {
+function appendItems(layout, from, count, after = ", just written") {
   const projects = join(layout.ClaudeHome, "projects");
   const name = readdirSync(projects, { recursive: true }).find((f) => String(f).endsWith(`${layout.SessionID}.jsonl`));
   assert.ok(name !== undefined, "the fixture session has no record");
   const uuid = (i) => `b0000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
   let lines = "";
   for (let i = from; i < from + count; i++) {
-    const text = `Item ${String(i).padStart(4, "0")}, just written`;
+    const text = `Item ${String(i).padStart(4, "0")}${after}`;
     const prompt = i % 2 === 1;
     lines += `${JSON.stringify({
       type: prompt ? "user" : "assistant",
@@ -2021,7 +2021,7 @@ test("a conversation opens on its last message over the box, which stays put, an
   await pressWhenStill(task);
   const dataDir = coreDataDir(home);
   assert.ok(await waitFor(() => existsSync(join(dataDir, "hook.sock")), 10_000), "bunki-core made no hook.sock");
-  const shown = win.locator(".conversation ol.items > li");
+  const shown = win.locator(".conversation ol.items > li[data-item]");
   const item = (text) => shown.filter({ hasText: text });
   await item("Item 0050 of 0050").waitFor({ state: "visible", timeout: 15_000 });
 
@@ -2034,7 +2034,7 @@ test("a conversation opens on its last message over the box, which stays put, an
         return { top, bottom };
       };
       const column = document.querySelector(".conversation-column");
-      const lis = document.querySelectorAll(".conversation ol.items > li");
+      const lis = document.querySelectorAll(".conversation ol.items > li[data-item]");
       const form = document.querySelector("form.message-box");
       return {
         column: at(column),
@@ -2126,7 +2126,7 @@ test("a conversation opens on its last message over the box, which stays put, an
   await newest.filter({ hasText: "Newest messages" }).waitFor({ state: "visible", timeout: 5_000 });
   await win.evaluate(() => {
     const top = document.querySelector(".conversation-column").getBoundingClientRect().top;
-    const line = [...document.querySelectorAll(".conversation ol.items > li")].find((li) => li.getBoundingClientRect().top >= top);
+    const line = [...document.querySelectorAll(".conversation ol.items > li[data-item]")].find((li) => li.getBoundingClientRect().top >= top);
     const from = line.getBoundingClientRect().top;
     const id = line.getAttribute("data-item");
     window.readSeen = { moved: 0, frames: 0 };
@@ -2371,6 +2371,8 @@ test("the process checks leave out a bunki-core hook and still see any other bun
 // from anywhere else would fail and be recorded.
 test("the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything", async (t) => {
   const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
+  // A piece of code in a message is what the page's code font is read from.
+  appendItems(layout, 5, 2, " in `reader/rows`");
   // The rule covers address literals too, so bunki-core's own is left out.
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome }, [
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
@@ -2421,8 +2423,8 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   await field.waitFor({ state: "visible", timeout: 10_000 });
   await field.focus();
   await pressWhenStill(task);
-  await win.locator(".conversation ol.items > li").first().waitFor({ state: "attached", timeout: 15_000 });
-  const machine = win.locator(".conversation time, .conversation .burst").first();
+  await win.locator(".conversation ol.items > li[data-item]").first().waitFor({ state: "attached", timeout: 15_000 });
+  const machine = win.locator(".conversation .markdown code").first();
   await machine.waitFor({ state: "attached", timeout: 5_000 });
 
   // Typefaces: each of the four faces loads and is ready, the page declares
@@ -2456,7 +2458,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
       loaded: [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family.replace(/["']/g, "")} ${f.weight}`),
       declared,
       ui: getComputedStyle(document.querySelector(".task-list .task-name")).fontFamily,
-      machine: getComputedStyle(document.querySelector(".conversation time, .conversation .burst")).fontFamily,
+      machine: getComputedStyle(document.querySelector(".conversation .markdown code")).fontFamily,
     };
   }, faces);
   assert.deepEqual(fonts.checked, fonts.specs, "document.fonts.check isn't true for every face");
@@ -2525,7 +2527,8 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   const look = () =>
     start.evaluate((el) => {
       const { x, y, width, height } = el.getBoundingClientRect();
-      return { fill: getComputedStyle(el).backgroundColor, box: [x, y, width, height] };
+      const { backgroundColor: fill, borderTopColor: edge } = getComputedStyle(el);
+      return { fill, edge, box: [x, y, width, height] };
     });
   await win.mouse.move(0, 0);
   const atRest = await look();
@@ -2535,8 +2538,10 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   const pressed = await look();
   await win.mouse.move(0, 0);
   await win.mouse.up();
-  assert.notEqual(atRest.fill, rgb("#DAE0EE"), "New session has the pointer's fill with no pointer on it");
-  assert.deepEqual([under.fill, pressed.fill], [rgb("#DAE0EE"), rgb("#CCD5E7")], "New session's fill under the pointer, then pressed");
+  // The pointer leaves its fill and turns its edge to the accent. A press changes the fill.
+  assert.notEqual(atRest.edge, rgb("#2B4EAD"), "New session has the pointer's edge with no pointer on it");
+  assert.deepEqual([atRest.fill, under.fill, pressed.fill], [rgb("#E3EAFB"), rgb("#E3EAFB"), rgb("#CCD5E7")], "New session's fill at rest, under the pointer, then pressed");
+  assert.deepEqual([under.edge, pressed.edge], [rgb("#2B4EAD"), rgb("#2B4EAD")], "New session's edge under the pointer, then pressed");
   assert.deepEqual([under.box, pressed.box], [atRest.box, atRest.box], "New session moved or resized under the pointer");
   assert.deepEqual(await look(), atRest, "New session doesn't go back once the pointer leaves");
 
@@ -2547,7 +2552,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
   await cdp.send("CSS.enable");
   const { root } = await cdp.send("DOM.getDocument");
   for (const [selector, family] of [
-    [".conversation time, .conversation .burst", "M PLUS 1 Code"],
+    [".conversation .markdown code", "M PLUS 1 Code"],
     [".topbar button.wordmark", "Shippori Mincho B1"],
   ]) {
     const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector });
@@ -2891,8 +2896,8 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
   // computes to one of the gold tokens, as "where it is" strings: "mark"
   // for anything in a Waiting on you mark or a row's word for it,
   // "count" for the number over the list, "tree" for a session's card on the
-  // Waiting screen, "card" for the permission card itself, and otherwise the
-  // element's own tag and class. One on the Waiting screen or Overview
+  // Waiting screen, "card" for the permission card itself, "question" for the
+  // question card itself, and otherwise the element's own tag and class. One on the Waiting screen or Overview
   // says so first.
   const gold = () =>
     win.evaluate(() => {
@@ -2934,6 +2939,8 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
           where = "session";
         } else if (el.matches(".permission-card")) {
           where = "card";
+        } else if (el.matches(".question-card")) {
+          where = "question";
         }
         found.push(`${place}${where}`);
       }
@@ -2946,7 +2953,7 @@ test("gold is drawn only on Waiting on you marks and their row's word, the numbe
         nobody: document.querySelector(".waiting-screen .home-empty")?.textContent ?? "",
       };
     });
-  const allowed = (where) => ["mark", "overview mark", "waiting mark", "count", "waiting session", "card"].includes(where);
+  const allowed = (where) => ["mark", "overview mark", "waiting mark", "count", "waiting session", "card", "question"].includes(where);
   // Checks one view in light and in dark: the number over the list is count,
   // nothing is gold but what's allowed, and nothing at all with no number, and
   // each place in must is.
@@ -3131,7 +3138,7 @@ test("the window opens on Overview, the keyboard reaches every control with its 
   const edges = await win.evaluate(() => {
     const main = document.querySelector("main.main").getBoundingClientRect();
     const rail = document.querySelector("aside.tasks").getBoundingClientRect();
-    const third = document.querySelector(".context");
+    const third = document.querySelector(".pane");
     return {
       left: main.left,
       right: main.right,
@@ -3143,7 +3150,7 @@ test("the window opens on Overview, the keyboard reaches every control with its 
   });
   assert.ok(Math.abs(edges.right + 8 - edges.window) < 1, `the main area ends at ${edges.right}, not 8 pixels short of the window's ${edges.window}`);
   assert.ok(Math.abs(edges.left - edges.railRight) < 1, "the main area doesn't start where the rail ends");
-  assert.equal(edges.third, 0, "the third column takes space");
+  assert.equal(edges.third, 0, "Overview has a pane beside it");
   assert.equal(edges.sideways, 0, "the page scrolls sideways");
 
   // The keyboard: Tab from the top of the page. The window is told it has

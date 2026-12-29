@@ -10,7 +10,9 @@ import { App, POLL_MS } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { Conversation } from "../src/Conversation";
 import { UNREADABLE_HISTORY, UNREADABLE_STEP } from "../src/StepLine";
+import { NO_STEPS } from "../src/StepsTab";
 import type { Conversation as ConversationDoc, Item, StepEntry, Steps, TaskEntry, TaskList as TaskListDoc } from "../src/types";
+import { timeWords } from "../src/times";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -20,7 +22,9 @@ const { createRoot } = await import("react-dom/client");
 
 // The fixture's task and the row its fake koto lists (core/tools/fixture).
 const TASK = "dispatch-fix-report";
-const LINE = "scope-report-export hop_prd last activity 2026-12-13T14:27:37.960Z";
+// shown is a time as a line of the page has it.
+const shown = (at: string) => timeWords(at, Date.now());
+const LINE = `scope-report-export hop_prd last activity ${shown("2026-12-13T14:27:37.960Z")}`;
 
 const list: TaskListDoc = {
   schema: "bunki.task-list/v1",
@@ -175,7 +179,7 @@ test("an unreadable answer shows only the sentence, never a run it carries", asy
     const lines = children.filter((c) => c.hasClass("step-line"));
     assert.equal(lines.length, 1);
     assert.equal(lines[0]?.textContent, UNREADABLE_STEP);
-    for (const shown of ["scope-report-export", "hop_prd", "last activity", "2026-12-13"]) {
+    for (const shown of ["scope-report-export", "hop_prd", "last activity", "2026-12-13", "13 Dec"]) {
       assert.ok(!text.includes(shown), `${shown} in ${text}`);
     }
   });
@@ -198,9 +202,9 @@ test("running workflows show one line each, in the order the route gives", async
     assert.deepEqual(
       runLines(lines[0] as FakeElement),
       [
-        "later hop_plan last activity 2026-12-13T11:00:00.5Z",
-        "a-run s1 last activity 2026-12-13T10:00:00Z",
-        "b-run s2 last activity 2026-12-13T10:00:00Z",
+        `later hop_plan last activity ${shown("2026-12-13T11:00:00.5Z")}`,
+        `a-run s1 last activity ${shown("2026-12-13T10:00:00Z")}`,
+        `b-run s2 last activity ${shown("2026-12-13T10:00:00Z")}`,
       ],
     );
   });
@@ -209,7 +213,7 @@ test("running workflows show one line each, in the order the route gives", async
 test("a task with no running workflow shows no step line", async () => {
   await selected(core({ schema: "bunki.steps/v1", task_id: TASK, status: "none" }), (children, text) => {
     assert.equal(children.filter((c) => c.hasClass("step-line")).length, 0);
-    assert.ok(!text.includes("workflow"), text);
+    assert.ok(!text.replace(NO_STEPS, "").includes("workflow"), `more than the pane says so: ${text}`);
   });
 });
 
@@ -438,8 +442,8 @@ async function withSteps(
   }
 }
 
-const ALPHA_LINE = "alpha-run alpha_state last activity 2026-12-13T14:27:37.960Z";
-const BETA_LINE = "beta-run beta_state last activity 2026-12-13T14:27:37.960Z";
+const ALPHA_LINE = `alpha-run alpha_state last activity ${shown("2026-12-13T14:27:37.960Z")}`;
+const BETA_LINE = `beta-run beta_state last activity ${shown("2026-12-13T14:27:37.960Z")}`;
 
 for (const order of ["earlier first", "later first"] as const) {
   test(`an answer for the task selected before is dropped (${order})`, async (t) => {
@@ -510,7 +514,7 @@ for (const c of lostCases) {
       fake.steps.set(ALPHA, runsOf(ALPHA, ["back", "after_lost"]));
       await page.tick(POLL_MS);
       assert.ok(!page.text().includes(LOST), page.text());
-      assert.equal(page.line(), "back after_lost last activity 2026-12-13T14:27:37.960Z");
+      assert.equal(page.line(), `back after_lost last activity ${shown("2026-12-13T14:27:37.960Z")}`);
     });
   });
 }
@@ -636,7 +640,7 @@ test("each poll reads the step once, none while a read is in flight, and shows a
     assert.equal(page.line(), ALPHA_LINE, "unchanged before the poll");
     await page.tick(1);
     assert.equal(fake.stepCalls(ALPHA), 3);
-    assert.equal(page.line(), "alpha-run next_state last activity 2026-12-13T14:27:37.960Z");
+    assert.equal(page.line(), `alpha-run next_state last activity ${shown("2026-12-13T14:27:37.960Z")}`);
 
     fake.hold(stepsPath(ALPHA));
     await page.tick(POLL_MS);
@@ -647,7 +651,7 @@ test("each poll reads the step once, none while a read is in flight, and shows a
     fake.steps.set(ALPHA, runsOf(ALPHA, ["alpha-run", "held_state"]));
     fake.release(stepsPath(ALPHA));
     await settle();
-    assert.equal(page.line(), "alpha-run held_state last activity 2026-12-13T14:27:37.960Z");
+    assert.equal(page.line(), `alpha-run held_state last activity ${shown("2026-12-13T14:27:37.960Z")}`);
     await page.tick(POLL_MS);
     assert.equal(fake.stepCalls(ALPHA), 5, "the next poll reads again");
     assert.equal(fake.stepCalls(BETA), 0, "only the selected task is read");
@@ -664,7 +668,7 @@ test("a poll whose list read is still in flight still reads the step", async (t)
     fake.steps.set(ALPHA, runsOf(ALPHA, ["alpha-run", "while_held"]));
     await page.tick(POLL_MS);
     assert.equal(fake.stepCalls(ALPHA), calls + 1);
-    assert.equal(page.line(), "alpha-run while_held last activity 2026-12-13T14:27:37.960Z");
+    assert.equal(page.line(), `alpha-run while_held last activity ${shown("2026-12-13T14:27:37.960Z")}`);
     fake.release("/api/tasks");
     await settle();
   });
@@ -718,10 +722,10 @@ const HISTORY: StepEntry[] = [
   { state: "alpha_state", entered_at: "2026-12-16T22:52:03.1Z" },
 ];
 const HISTORY_ITEMS = [
-  "entry entered 2026-12-16T22:46:48.956Z",
-  "alpha_state entered 2026-12-16T22:46:58.968Z",
-  "review entered 2026-12-16T22:51:18.253Z",
-  "alpha_state entered 2026-12-16T22:52:03.1Z",
+  `entry entered ${shown("2026-12-16T22:46:48.956Z")}`,
+  `alpha_state entered ${shown("2026-12-16T22:46:58.968Z")}`,
+  `review entered ${shown("2026-12-16T22:51:18.253Z")}`,
+  `alpha_state entered ${shown("2026-12-16T22:52:03.1Z")}`,
 ];
 
 // withHistory is steps with history put on the run named run, or taken off
@@ -741,7 +745,7 @@ function withHistory(steps: Steps, run: string, history: StepEntry[] | undefined
 
 const ALPHA_HISTORY = () => withHistory(runsOf(ALPHA, ["alpha-run", "alpha_state"]), "alpha-run", HISTORY);
 
-test("a run's step history lists every state it entered with koto's time, oldest first, repeats kept", async (t) => {
+test("a run's step history lists every state it entered with its time, oldest first, repeats kept", async (t) => {
   const fake = new StepCore();
   fake.steps.set(ALPHA, ALPHA_HISTORY());
   await withSteps(t, fake, async (page) => {
@@ -761,8 +765,8 @@ test("a run's step history lists every state it entered with koto's time, oldest
       elements(ol)
         .filter((e) => e.localName === "time")
         .map((e) => [e.getAttribute("datetime"), e.textContent]),
-      HISTORY.map((h) => [h.entered_at, h.entered_at]),
-      "times are koto's strings, in time elements",
+      HISTORY.map((h) => [h.entered_at, shown(h.entered_at)]),
+      "each time element carries koto's own string",
     );
     assert.ok(!page.text().includes(UNREADABLE_HISTORY), page.text());
   });
@@ -787,7 +791,7 @@ test("each run shows its own history or the sentence, beside the others", async 
   fake.steps.set(ALPHA, withHistory(withHistory(two, "alpha-run", HISTORY), "other-run", undefined));
   await withSteps(t, fake, async (page) => {
     await page.select("alpha");
-    assert.equal(page.line(), `${ALPHA_LINE}\nother-run first last activity 2026-12-13T14:27:37.960Z`);
+    assert.equal(page.line(), `${ALPHA_LINE}\nother-run first last activity ${shown("2026-12-13T14:27:37.960Z")}`);
     assert.deepEqual(page.lists(), [HISTORY_ITEMS]);
     assert.deepEqual(
       page.details().map((d) => d.textContent.endsWith(UNREADABLE_HISTORY)),
@@ -850,7 +854,7 @@ test("a failed read, a 404, a switch and a lost connection each leave no history
     none(page, "after a switch, before the new read answers");
     fake.release(stepsPath(BETA));
     await settle();
-    assert.deepEqual(page.lists(), [["beta_state entered 2026-12-16T01:00:00Z"]]);
+    assert.deepEqual(page.lists(), [[`beta_state entered ${shown("2026-12-16T01:00:00Z")}`]]);
 
     await page.select("alpha");
     assert.deepEqual(page.lists(), [HISTORY_ITEMS]);
@@ -891,7 +895,7 @@ test("a folded history stays folded across polls, and a switch to another sessio
     await page.tick(POLL_MS);
     fake.steps.set(ALPHA, withHistory(runsOf(ALPHA, ["alpha-run", "next_state"]), "alpha-run", [...HISTORY, { state: "next_state", entered_at: "2026-12-16T23:00:00Z" }]));
     await page.tick(POLL_MS);
-    assert.equal(page.line(), "alpha-run next_state last activity 2026-12-13T14:27:37.960Z", "the new answer shows");
+    assert.equal(page.line(), `alpha-run next_state last activity ${shown("2026-12-13T14:27:37.960Z")}`, "the new answer shows");
     assert.equal(page.lists()[0]?.length, HISTORY.length + 1, "with its new entry");
     assert.ok(page.details()[0] === details, "it's in another disclosure");
     assert.ok(!details.hasAttribute("open"), "which stays folded across polls");
