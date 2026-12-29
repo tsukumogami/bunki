@@ -28,13 +28,19 @@ export function task(id: string, mark: Mark, over: Partial<TaskEntry> = {}): Tas
 
 export class Core {
   tasks = [task("one", "your_turn"), task("two", "working")];
+  problems: { subject: string; error: string }[] = [];
   setup: { id: string; state: string; sentence: string; fix: string[] }[] = [];
   items: { id: string; kind: string; text: string; time: string }[] = [];
+  // gone says bunki-core doesn't answer.
+  gone = false;
   readonly fetch: Fetch = withNeeds(
     async (input) => {
+      if (this.gone) {
+        throw new TypeError("fetch failed");
+      }
       const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
       if (input === "/api/tasks") {
-        return reply({ schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks });
+        return reply({ schema: "bunki.task-list/v1", mode: "listing", problems: this.problems, tasks: this.tasks });
       }
       if (input === "/api/workspaces") {
         return reply({ schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "ws", root: WS, skills: true }], setup: this.setup });
@@ -131,7 +137,9 @@ export class Page {
   // view names what the main area shows.
   get view(): string {
     const main = one(this.root, "main");
-    const found = ["home", "conversation", "new-task"].filter((name) => byClass(main, name).some(shown));
+    // The Waiting screen has the home view's class beside its own.
+    const has = (name: string) => byClass(main, name).some((e) => shown(e) && !(name === "home" && e.hasClass("waiting-screen")));
+    const found = ["home", "waiting-screen", "conversation", "new-task"].filter(has);
     assert.equal(found.length, 1, `the main area shows ${found.join(" and ") || "nothing known"}`);
     return found[0] as string;
   }

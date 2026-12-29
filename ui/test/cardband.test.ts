@@ -1,7 +1,6 @@
-// The permission card and the band's entries against the visual design's
-// own rules for them (docs/wireframes/visual-design/index.html): the card's
-// gold top edge, surface fill and buttons, and an entry's gold left edge and
-// fill. Both sides are read as declarations, so a rule passes on its values,
+// The permission card, the count and the Waiting screen's cards against the
+// visual design's own rules (docs/wireframes/visual-design/index.html): the
+// card's gold top edge, surface fill and buttons, and the count's gold pill. Both sides are read as declarations, so a rule passes on its values,
 // not on how it's written.
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
@@ -44,17 +43,12 @@ function same(selector: string, design: Map<string, string>, properties: string[
   }
 }
 
-test("a band entry takes the design's gold left edge, its fill, its corners and its spacing", () => {
-  const att = designRule(".att");
-  assert.equal(att.get("background"), "var(--rail-waiting-tint)", "the design's entry fill is the token");
-  same(".band-entry", att, ["border-left", "background", "border-radius", "padding"]);
-  assert.equal(ours(".band-entry").get("border"), "0", "an entry has no edge but the gold one");
-  same(".band-entry.selected", designRule(".att.sel"), ["background"]);
+test("the count is the design's gold pill while a session waits", () => {
+  same(".rail-count.someone", designRule(".pill"), ["background", "color"]);
 });
 
-test("the band's count is the design's gold pill", () => {
-  const pill = designRule(".pill");
-  same(".band-waiting .band-count", pill, ["background", "color", "border-radius"]);
+test("a session's card on the Waiting screen takes the permission card's edges and fill", () => {
+  same(".waiting-card", designRule(".card"), ["border", "border-top", "background"]);
 });
 
 test("the permission card takes the design's gold top edge, surface fill, border, corners and buttons", () => {

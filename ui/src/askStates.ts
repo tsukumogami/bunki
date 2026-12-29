@@ -18,14 +18,24 @@ export interface AskStates {
   change: (identity: string, change: Partial<AskState>) => void;
 }
 
-// useAskStates keeps the asks' states for a view that lists them. The view
-// calls it, not a row, so an ask that moves in the list, or is drawn afresh
-// under another session, is as the person left it.
-export function useAskStates(): AskStates {
-  const [states, setStates] = useState<ReadonlyMap<string, AskState>>(() => new Map());
+// useAskStates keeps the asks' states. App calls it, not a view or a row, so an
+// ask is as the person left it when it moves, is drawn afresh under another
+// session, or is on a screen they come back to. The states are of one
+// workspace, root: in another one every ask starts closed.
+export function useAskStates(root?: string | null): AskStates {
+  const [held, setHeld] = useState<{ root: string | null | undefined; states: ReadonlyMap<string, AskState> }>(() => ({ root, states: new Map() }));
+  if (held.root !== root) {
+    // Dropped while drawing, so going back to a workspace opens none again.
+    setHeld({ root, states: new Map() });
+  }
+  const states: ReadonlyMap<string, AskState> = held.root === root ? held.states : new Map();
   const change = useCallback(
-    (identity: string, part: Partial<AskState>) => setStates((was) => new Map(was).set(identity, { ...(was.get(identity) ?? CLOSED), ...part })),
-    [],
+    (identity: string, part: Partial<AskState>) =>
+      setHeld((was) => {
+        const own: ReadonlyMap<string, AskState> = was.root === root ? was.states : new Map();
+        return { root, states: new Map(own).set(identity, { ...(own.get(identity) ?? CLOSED), ...part }) };
+      }),
+    [root],
   );
   return { of: (identity) => states.get(identity) ?? CLOSED, change };
 }
@@ -38,32 +48,32 @@ function only(trees: readonly BandTree[], ids: ReadonlySet<string>): BandTree[] 
   });
 }
 
-// useShownTrees is the trees a view draws. That's the band's, but for two
-// times the band shows none: while it's still reading, as when a session has
-// just started, and while the connection to bunki-core is lost. The asks the
-// person had open when it began stay then, alone, and one they close stays
-// too, so it can be opened again. While the connection is lost they're the
-// ones last drawn, in trees marked failed, since they can't be checked again,
-// with no stop mark and without the notice of the question the ask was merged
-// with: neither can be told or answered then.
+// useShownTrees is the trees a view draws. That's the band's, as far as it's
+// been read, but while the connection to bunki-core is lost the band has none.
+// The asks the person had open when that began stay then, alone, and one they
+// close stays too, so it can be opened again. They're the ones last drawn, in
+// trees marked failed, since they can't be checked again, with no stop mark and
+// without the notice of the question the ask was merged with: neither can be
+// told or answered then. App calls it, beside useAskStates, so a screen opened
+// during the loss has them too. None is kept from another workspace than root.
 // The refs are written while drawing, not in an effect: one draw late, the
 // open asks would already be gone, with their focus and scroll place.
-export function useShownTrees(band: NeedsBand, states: AskStates): BandTree[] {
-  const lost = band.state === "lost";
-  const last = useRef<readonly BandTree[]>([]);
+export function useShownTrees(band: NeedsBand, states: AskStates, root?: string | null): readonly BandTree[] {
+  const last = useRef<{ root: string | null | undefined; trees: readonly BandTree[] }>({ root, trees: [] });
   const kept = useRef<ReadonlySet<string> | undefined>(undefined);
-  if (!lost) {
-    last.current = band.trees;
-    if (band.state !== "reading") {
-      kept.current = undefined;
-      return band.trees;
-    }
+  if (last.current.root !== root) {
+    last.current = { root, trees: [] };
+    kept.current = undefined;
+  }
+  if (band.state !== "lost") {
+    last.current = { root, trees: band.trees };
+    kept.current = undefined;
+    return band.trees;
   }
   kept.current ??= new Set(
-    last.current.flatMap((tree) => tree.items.flatMap((i) => (i.kind === "need" && states.of(i.need.identity).open ? [i.need.identity] : []))),
+    last.current.trees.flatMap((tree) => tree.items.flatMap((i) => (i.kind === "need" && states.of(i.need.identity).open ? [i.need.identity] : []))),
   );
-  const trees = only(last.current, kept.current);
-  return lost ? trees.map((tree) => ({ ...tree, failed: true, items: tree.items.map(untold) })) : trees;
+  return only(last.current.trees, kept.current).map((tree) => ({ ...tree, failed: true, items: tree.items.map(untold) }));
 }
 
 // untold is a band item as it stands while the connection is lost: a need

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type MouseEvent, type RefObject } from "react";
 import { SETTLE_MS } from "./cardPlace";
 import { ContextPanel } from "./ContextPanel";
-import { anchorShift, chooseAnchor, itemBoxes } from "./conversationOrder";
+import { itemBoxes } from "./conversationOrder";
 import { frameOf, listWidth, readFrame, writeFrame, GUTTER, LIST, MAIN_LEAST, type FrameChoice } from "./frameShape";
 import { inHidden } from "./hidden";
 import { Icon } from "./Icon";
@@ -47,6 +47,75 @@ type Gone = "picked" | "away";
 
 function windowWidth(): number {
   return typeof window === "undefined" || typeof window.innerWidth !== "number" ? Number.POSITIVE_INFINITY : window.innerWidth;
+}
+
+// Reading is what a main area of another width keeps in place. where measures
+// how far it stands under the area's top edge, null once it's gone. top is
+// where it belongs, and left where the last change left it: the end of the
+// scroll can keep it from its place.
+interface Reading {
+  where: () => number | null;
+  top: number;
+  left: number;
+}
+
+// readingIn picks what to keep: the first item whose top is in view, or the
+// line at the upper edge when one item fills the view. At the very top there's
+// nothing to keep, so new items go on showing there.
+function readingIn(main: HTMLElement): Reading | null {
+  if (main.scrollTop <= 0) {
+    return null;
+  }
+  const boxes = itemBoxes(main);
+  const height = main.getBoundingClientRect?.().height;
+  const cut = boxes.find((b) => b.bottom > 0);
+  const whole = boxes.find((b) => b.top > -1 && b.top < height);
+  const item = whole ?? cut;
+  if (item === undefined) {
+    return null;
+  }
+  const where = (whole === undefined ? lineIn(main, item.id) : null) ?? (() => itemBoxes(main).find((b) => b.id === item.id)?.top ?? null);
+  const top = where();
+  return top === null ? null : { where, top, left: top };
+}
+
+// lineIn finds the line of an item's text that the upper edge cuts or that
+// comes right under it, by its first character, and gives what measures it.
+function lineIn(main: HTMLElement, id: string): (() => number | null) | null {
+  const item = Array.from(main.querySelectorAll("li")).find((li) => li.getAttribute("data-item") === id);
+  if (item === undefined || typeof document.createRange !== "function") {
+    return null;
+  }
+  const edge = () => main.getBoundingClientRect().top;
+  const range = document.createRange();
+  // below says whether the first characters of a text reach under the edge.
+  const below = (text: Node, end: number) => {
+    range.setStart(text, 0);
+    range.setEnd(text, end);
+    return range.getBoundingClientRect().bottom - edge() >= 1;
+  };
+  const texts = (node: Node): Node[] => (node.nodeName === "#text" ? [node] : Array.from(node.childNodes).flatMap(texts));
+  const text = texts(item).find((t) => below(t, t.nodeValue?.length ?? 0));
+  if (text === undefined) {
+    return null;
+  }
+  // The more characters, the further down they reach, so the first one under
+  // the edge is found by halves.
+  let [over, under] = [0, text.nodeValue?.length ?? 0];
+  while (under - over > 1) {
+    const middle = (over + under) >> 1;
+    if (below(text, middle)) {
+      under = middle;
+    } else {
+      over = middle;
+    }
+  }
+  range.setStart(text, under - 1);
+  range.setEnd(text, under);
+  return () => {
+    const { top, height } = range.getBoundingClientRect();
+    return height === 0 ? null : top - edge();
+  };
 }
 
 // Frame lays out the window: the title bar, the list or the bar of icons it
@@ -165,9 +234,12 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   }, [veiled]);
 
   // After a change of shape the left side has something else under the
-  // pointer, so it takes no press for SETTLE_MS. That also keeps the second
-  // press of a double-click from undoing the first.
+  // pointer, so it takes no press for SETTLE_MS. The fold button is still where
+  // it was: a press on it that comes right after another one undoes that one.
+  // When the shape changed for any other reason, the button waits too.
   const changed = useRef(Number.NEGATIVE_INFINITY);
+  const folding = useRef(false);
+  const folded = useRef(false);
   const drawn = useRef<Left>(frame.left);
   useLayoutEffect(() => {
     if (drawn.current === frame.left) {
@@ -176,6 +248,8 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
     const wasOver = drawn.current === "over";
     drawn.current = frame.left;
     changed.current = performance.now();
+    folded.current = folding.current;
+    folding.current = false;
     if (!focused.current) {
       return;
     }
@@ -188,6 +262,9 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   // A press by key has a detail of 0 and lands on the control with the focus,
   // which hasn't moved.
   const guard = (event: MouseEvent) => {
+    if (folded.current && fold.current?.contains(event.target as Node)) {
+      return;
+    }
     if (event.detail > 0 && event.timeStamp - changed.current < SETTLE_MS) {
       event.preventDefault();
       event.stopPropagation();
@@ -228,6 +305,7 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   }, [place, putAway]);
 
   const toggle = () => {
+    folding.current = true;
     noteFocus();
     gone.current = "away";
     if (frame.room) {
@@ -249,24 +327,42 @@ export function Frame({ root, storage, top, band, place, items, find, list, main
   const start = places.find((item) => item.name === "new");
 
   // The page's CSP takes no style attribute, so the widths are set here,
-  // before the browser draws. A main area of another width wraps its text
-  // anew, so the item being read is put back where it was.
+  // before the browser draws.
   const layout = useRef<HTMLDivElement>(null);
+  // column is the width beside the main area as last set.
+  const column = useRef<number | null>(null);
+  const reading = useRef<Reading | null>(null);
   useLayoutEffect(() => {
-    if (layout.current !== null && side.current !== null) {
-      const read = main.current;
-      const anchor = read === null ? null : chooseAnchor(read.scrollTop, itemBoxes(read));
-      layout.current.style.gridTemplateColumns = `${frame.column}px minmax(0, 1fr)`;
-      side.current.style.width = `${listShown ? frame.list : frame.column}px`;
-      if (read !== null && anchor !== null) {
-        read.scrollTop += anchorShift(anchor, itemBoxes(read));
-      }
+    if (layout.current === null || side.current === null) {
+      return;
+    }
+    side.current.style.width = `${listShown ? frame.list : frame.column}px`;
+    if (column.current === frame.column) {
+      return;
+    }
+    column.current = frame.column;
+    // A main area of another width wraps its text anew, so what's being read
+    // is put back where it was. What the change before kept is kept again
+    // while it's where that left it: picked anew at each step of a drag, the
+    // view would creep away line by line.
+    const read = main.current;
+    const last = reading.current;
+    const now = last?.where() ?? null;
+    const same = last !== null && now !== null && Math.abs(now - last.left) < 1;
+    const keep = same ? last : read === null ? null : readingIn(read);
+    layout.current.style.gridTemplateColumns = `${frame.column}px minmax(0, 1fr)`;
+    const moved = keep?.where() ?? null;
+    if (read !== null && keep !== null && moved !== null) {
+      read.scrollTop += moved - keep.top;
+      reading.current = { ...keep, left: keep.where() ?? keep.top };
+    } else {
+      reading.current = null;
     }
   }, [frame.column, frame.list, listShown, main]);
 
   return (
     <div className="layout" ref={layout}>
-      <header className="topbar" onClickCapture={() => void putAway("away")}>{top}</header>
+      <header className={over ? "topbar over" : "topbar"} onClickCapture={() => void putAway("away")}>{top}</header>
       <aside className={frame.left === "list" ? "column tasks" : `column tasks ${frame.left}`} ref={side} onClickCapture={guard}>
         <div className="fold-row">
           <FoldButton folded={!listShown} onToggle={toggle} button={fold} />

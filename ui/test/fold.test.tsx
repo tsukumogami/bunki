@@ -45,16 +45,41 @@ test("the columns have the widths of the shape that's drawn", async () => {
   });
 });
 
-test("a double-click folds once, and two presses by key fold and unfold", async (t) => {
+test("a second press on the fold button undoes the first, however soon it comes, by pointer and by key", async (t) => {
   t.mock.method(performance, "now", () => 5000);
   await withPage({ width: 1600 }, async (page) => {
     const byKey = () => page.send(page.fold, new FakeEvent("click", { timeStamp: 5000, detail: 0 }));
     await page.click(page.fold);
-    await page.click(page.fold, 5000 + SETTLE_MS - 1);
-    assert.equal(page.left, "bar", "the second click of a double-click unfolded the list");
+    assert.equal(page.left, "bar");
+    await page.click(page.fold, 5200);
+    assert.equal(page.left, "list", "the second press didn't count");
+    await byKey();
+    assert.equal(page.left, "bar");
     await byKey();
     assert.equal(page.left, "list");
-    await byKey();
+    // Where there's no room the button lays the list over the page.
+    await page.resize(600);
+    await page.click(page.fold, 5000 + SETTLE_MS);
+    assert.equal(page.left, "over");
+    await page.click(page.fold, 5200);
+    assert.equal(page.left, "bar", "the second press didn't put the list away");
+  });
+});
+
+test("the fold button takes no press right after the list folded or came back by itself", async (t) => {
+  t.mock.method(performance, "now", () => 5000);
+  await withPage({ width: 1600 }, async (page) => {
+    // A press of the person's own before it changes nothing about that.
+    await page.click(page.fold);
+    await page.click(page.fold, 5200);
+    await page.resize(600);
+    assert.equal(page.left, "bar");
+    await page.click(page.fold, 5000 + SETTLE_MS - 1);
+    assert.equal(page.left, "bar", "a press meant for the list opened it");
+    await page.resize(1600);
+    await page.click(page.fold, 5000 + SETTLE_MS - 1);
+    assert.equal(page.left, "list");
+    await page.click(page.fold, 5000 + SETTLE_MS);
     assert.equal(page.left, "bar");
   });
 });
@@ -119,13 +144,48 @@ test("each icon shows its screen and leaves the list folded, at 480 and 1200 wid
       await page.click(page.icon("New"));
       assert.equal(page.view, "new-task");
       assert.equal(page.icon("New").getAttribute("aria-current"), "page");
+      await page.click(page.icon("Waiting"));
+      assert.equal(page.view, "waiting-screen");
+      assert.equal(page.icon("Waiting").getAttribute("aria-current"), "page");
       await page.click(page.icon("Overview"));
       assert.equal(page.view, "home");
       assert.equal(page.icon("Overview").getAttribute("aria-current"), "page");
       assert.equal(page.icon("New").getAttribute("aria-current"), null);
+      assert.equal(page.icon("Waiting").getAttribute("aria-current"), null);
       assert.equal(page.left, "bar");
     });
   }
+});
+
+test("the bar says how many sessions wait on the person, in the open list's number, colour and words", async () => {
+  const core = new Core();
+  const said = (at: FakeElement) => {
+    const number = byClass(at, "rail-count")[0];
+    return [number?.textContent ?? "", number?.hasClass("someone") ?? false, at.getAttribute("aria-label")];
+  };
+  await withPage({ width: 1600, core }, async (page) => {
+    const both = async () => {
+      const list = said(one(page.side, "rail-waiting"));
+      await page.click(page.fold);
+      assert.equal(byClass(page.root, "rail-waiting").length, 0, "the list's own button goes with the list");
+      assert.deepEqual(said(page.icon("Waiting")), list);
+      await page.click(page.fold);
+      return list;
+    };
+    assert.deepEqual(await both(), ["", false, "Waiting on you: No sessions."]);
+    core.tasks = [task("one", "waiting"), task("two", "waiting"), task("three", "working")];
+    await page.click(one(page.root, "refresh"));
+    assert.deepEqual(await both(), ["2", true, "Waiting on you: 2 sessions."]);
+    core.problems = [{ subject: "niwa", error: "couldn't run niwa" }];
+    await page.click(one(page.root, "refresh"));
+    assert.deepEqual(await both(), ["2+", true, "Waiting on you: At least 2 sessions. Some sessions may be missing."]);
+    core.tasks = [task("three", "working")];
+    await page.click(one(page.root, "refresh"));
+    assert.deepEqual(await both(), ["0+", false, "Waiting on you: None found so far. Some sessions may be missing."]);
+    core.gone = true;
+    await page.click(one(page.root, "refresh"));
+    assert.deepEqual(await both(), ["", false, "Waiting on you. Can't be read: connection lost."]);
+  });
 });
 
 test("New is off while no session can start", async () => {
@@ -159,10 +219,11 @@ test("Chat goes back to the conversation left, says how many replies came meanwh
   });
 });
 
-test("Overview and Chat are off while the window has no workspace", async () => {
+test("Overview and Chat are off while the window has no workspace, and nothing counts who waits", async () => {
   await withPage({ width: 480, root: null }, async (page) => {
     assert.ok(page.icon("Overview").hasAttribute("disabled"));
     assert.ok(page.icon("Chat").hasAttribute("disabled"));
+    assert.deepEqual(byClass(page.root, "icon-word").map((e) => e.textContent), ["New", "Chat", "Overview"]);
   });
 });
 
@@ -176,44 +237,216 @@ test("each icon's name for a screen reader holds the word under it", async () =>
 
 // The items are laid out as a browser would: narrower beside the list, where
 // their text takes more lines.
-test("what's being read stays in place as the list folds, comes back and gets wider", async () => {
+// Laid lays out the open conversation's items, one under the other in a view 300
+// high. height says how high each is beside a column of the given width, and
+// head what stands above them.
+class Laid {
+  readonly main: FakeElement;
+  readonly items: FakeElement[];
+
+  constructor(
+    private readonly page: Page,
+    height: (i: number, column: number) => number,
+    head: (column: number) => number = () => 0,
+  ) {
+    this.main = one(page.root, "main");
+    this.items = elements(this.main).filter((e) => e.localName === "li" && e.getAttribute("data-item") !== null);
+    this.place = (i) => this.items.slice(0, i).reduce((sum, _, k) => sum + height(k, this.column), head(this.column) - this.main.scrollTop);
+    Reflect.set(this.main, "getBoundingClientRect", () => ({ top: 0, bottom: 300, height: 300 }));
+    this.items.forEach((e, i) => Reflect.set(e, "getBoundingClientRect", () => ({ top: this.place(i), bottom: this.place(i + 1) })));
+    // The message box stands over the items, scrolled out of view.
+    Reflect.set(one(this.main, "message-box"), "getBoundingClientRect", () => ({ top: -50 - this.main.scrollTop, bottom: -this.main.scrollTop }));
+  }
+
+  // place is where an item's top is, from the view's upper edge.
+  readonly place: (i: number) => number;
+
+  get column(): number {
+    return Number.parseInt(one(this.page.root, "layout").style["gridTemplateColumns"] ?? "", 10);
+  }
+
+  async scroll(to: number): Promise<void> {
+    this.main.scrollTop = to;
+    await this.page.send(this.main, new FakeEvent("scroll"));
+  }
+
+  // told is the browser saying that the page scrolled, and then the next read
+  // of the conversation.
+  async told(): Promise<void> {
+    await this.scroll(this.main.scrollTop);
+    await this.page.click(one(this.page.root, "refresh"));
+  }
+}
+
+const messages = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `i${i}`, kind: "closing", text: `message ${i}`, time: "2026-12-01T10:00:00Z" }));
+const press = (page: Page, key: string) => page.send(edge(page) as FakeElement, new FakeEvent("keydown", { key }));
+
+test("the first item whose top is in view stays in place as the list folds, comes back and gets wider", async () => {
   const core = new Core();
-  core.items = [0, 1, 2, 3, 4, 5].map((i) => ({ id: `i${i}`, kind: "closing", text: `message ${i}`, time: "2026-12-01T10:00:00Z" }));
+  core.items = messages(6);
   await withPage({ width: 1600, core }, async (page) => {
     await page.click(page.row("one"));
-    const main = one(page.root, "main");
-    const drawn = elements(main).filter((e) => e.localName === "li" && e.getAttribute("data-item") !== null);
-    assert.equal(drawn.length, 6);
-    const column = () => Number.parseInt(one(page.root, "layout").style["gridTemplateColumns"] ?? "", 10);
-    const place = (i: number) => (100 + column() / 4) * i - main.scrollTop;
-    Reflect.set(main, "getBoundingClientRect", () => ({ top: 0, bottom: 300 }));
-    drawn.forEach((e, i) => Reflect.set(e, "getBoundingClientRect", () => ({ top: place(i), bottom: place(i + 1) })));
-    // The message box stands over the items, scrolled out of view.
-    Reflect.set(one(main, "message-box"), "getBoundingClientRect", () => ({ top: -50 - main.scrollTop, bottom: -main.scrollTop }));
-    main.scrollTop = 240;
-    await page.send(main, new FakeEvent("scroll"));
-    const read = place(1);
-    assert.equal(read, -64);
+    const laid = new Laid(page, (_, column) => 100 + column / 4);
+    assert.equal(laid.items.length, 6);
+    await laid.scroll(240);
+    assert.equal(laid.place(1), -64, "the upper edge cuts the second item");
+    const read = laid.place(2);
+    assert.equal(read, 112);
     const kept = async (what: string) => {
-      assert.equal(place(1), read, what);
-      // The browser says that the page scrolled, and the next read of the
-      // conversation leaves it there.
-      await page.send(main, new FakeEvent("scroll"));
-      await page.click(one(page.root, "refresh"));
-      assert.equal(place(1), read, `${what}, and the next read`);
+      assert.equal(laid.place(2), read, what);
+      await laid.told();
+      assert.equal(laid.place(2), read, `${what}, and the next read`);
     };
     await page.click(page.fold);
-    assert.equal(column(), 80);
+    assert.equal(laid.column, 80);
     await kept("folded");
     await page.click(page.fold);
     await kept("unfolded");
-    await page.send(edge(page) as FakeElement, new FakeEvent("keydown", { key: "End" }));
-    assert.equal(column(), 400);
+    assert.equal(laid.main.scrollTop, 240);
+    await press(page, "End");
+    assert.equal(laid.column, 400);
     await kept("wider");
-    main.scrollTop = 0;
-    await page.send(main, new FakeEvent("scroll"));
+  });
+  await withPage({ width: 1600, core }, async (page) => {
+    await page.click(page.row("one"));
+    const laid = new Laid(page, (_, column) => 100 + column / 4, (column) => column / 4);
+    await laid.scroll(0);
     await page.click(page.fold);
-    assert.equal(main.scrollTop, 0, "at the top the page stays there");
+    assert.equal(laid.place(0), 20);
+    assert.equal(laid.main.scrollTop, 0, "at the top the page stays there");
+  });
+});
+
+test("the line at the upper edge stays in place when one item fills the view, and doesn't creep over many changes", async (t) => {
+  const core = new Core();
+  const long = "a word ".repeat(600).trim();
+  core.items = messages(4);
+  // The newest is drawn first, so this one is the second on the page.
+  (core.items[2] as { text: string }).text = long;
+  await withPage({ width: 1600, core }, async (page) => {
+    await page.click(page.row("one"));
+    // The long item's lines are 20 high and hold fewer characters the wider
+    // the list is.
+    const holds = (column: number) => 56 - Math.floor(column / 19);
+    const laid = new Laid(page, (i, column) => (i === 1 ? Math.ceil(long.length / holds(column)) * 20 : 100));
+    const lineOf = (at: number) => laid.place(1) + Math.floor(at / holds(laid.column)) * 20;
+    class Range {
+      private text: unknown;
+      private from = 0;
+      private to = 0;
+      setStart(node: { nodeValue: string }, at: number) {
+        [this.text, this.from] = [node.nodeValue, at];
+      }
+      setEnd(_: unknown, at: number) {
+        this.to = at;
+      }
+      getBoundingClientRect() {
+        if (this.text !== long || this.to <= this.from) {
+          return { top: 0, bottom: 0, height: 0 };
+        }
+        const [top, bottom] = [lineOf(this.from), lineOf(this.to - 1) + 20];
+        return { top, bottom, height: bottom - top };
+      }
+    }
+    Reflect.set(document, "createRange", () => new Range());
+    t.after(() => void Reflect.deleteProperty(document, "createRange"));
+    await laid.scroll(1110);
+    assert.ok(laid.place(1) < 0 && laid.place(2) > 300, "the long item fills the view");
+    const first = 50 * holds(304);
+    assert.equal(lineOf(first), -10, "the upper edge cuts this line");
+    const kept = async (what: string) => {
+      assert.equal(lineOf(first), -10, what);
+      await laid.told();
+      assert.equal(lineOf(first), -10, `${what}, and the next read`);
+    };
+    await page.click(page.fold);
+    await kept("folded");
+    await page.click(page.fold);
+    await kept("unfolded");
+    for (const key of ["End", "Home", "ArrowRight", "ArrowRight"]) {
+      await press(page, key);
+      await kept(`${key} on the edge`);
+    }
+    assert.equal(laid.column, 304);
+    assert.equal(laid.main.scrollTop, 1110, "back at the first width the view is where it was");
+  });
+});
+
+test("a view that was scrolled in between keeps what's read now, not what was", async () => {
+  const core = new Core();
+  core.items = messages(6);
+  await withPage({ width: 1600, core }, async (page) => {
+    await page.click(page.row("one"));
+    const laid = new Laid(page, (_, column) => 100 + column / 4);
+    await laid.scroll(240);
+    await page.click(page.fold);
+    await laid.scroll(400);
+    const read = laid.place(4);
+    assert.ok(read >= 0 && read < 300 && laid.place(3) < 0);
+    await page.click(page.fold);
+    assert.equal(laid.place(4), read);
+  });
+});
+
+test("the end of the scroll can keep the view from its place, and it's back there once there's room", async () => {
+  const core = new Core();
+  core.items = messages(6);
+  await withPage({ width: 1600, core }, async (page) => {
+    await page.click(page.row("one"));
+    let more = 0;
+    const laid = new Laid(page, (i, column) => 100 + column / 4 + (i === 5 ? more : 0));
+    let at = 0;
+    const most = () => laid.place(6) + at - 300;
+    Object.defineProperty(laid.main, "scrollTop", { get: () => at, set: (to: number) => (at = Math.min(to, most())) });
+    await laid.scroll(5000);
+    const end = at;
+    const read = laid.place(5);
+    await page.click(page.fold);
+    assert.equal(at, most(), "the folded view stands at its end");
+    assert.ok(laid.place(5) > read, "there was room to keep the last item in place");
+    await page.click(page.fold);
+    assert.equal(at, end);
+    assert.equal(laid.place(5), read);
+    await page.click(page.fold);
+    const left = laid.place(5);
+    more = 400;
+    await laid.told();
+    assert.equal(laid.place(5), left, "at the same width room below moves nothing");
+  });
+});
+
+test("while the main area keeps its width, an item that grows keeps its own top, also under the upper edge", async () => {
+  const core = new Core();
+  core.items = messages(6);
+  await withPage({ width: 1600, core }, async (page) => {
+    await page.click(page.row("one"));
+    let more = 0;
+    const laid = new Laid(page, (i, column) => 100 + column / 4 + (i === 1 ? more : 0));
+    await laid.scroll(240);
+    await page.click(page.fold);
+    await page.click(page.fold);
+    await laid.told();
+    more = 90;
+    await laid.told();
+    assert.equal(laid.place(1), -64, "what the person opened in the cut item moved");
+    assert.equal(laid.place(2), 112 + 90);
+  });
+});
+
+test("a list laid over the main area changes no width and moves nothing", async () => {
+  const core = new Core();
+  core.items = messages(6);
+  await withPage({ width: 600, core }, async (page) => {
+    await page.click(page.icon("Overview"));
+    await page.click(page.fold);
+    await page.click(page.row("one"));
+    const laid = new Laid(page, () => 176);
+    await laid.scroll(240);
+    await page.click(page.fold);
+    assert.equal(page.left, "over");
+    assert.equal(laid.main.scrollTop, 240);
+    await page.click(page.fold);
+    assert.equal(laid.main.scrollTop, 240);
   });
 });
 

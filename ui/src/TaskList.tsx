@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from "react";
 import { withdrawHeld, type Fetch } from "./api";
-import { Band } from "./Band";
 import { nameHolds, seeks } from "./find";
 import { FOUND_NONE, type Find } from "./FindField";
 import { age, type Placed, type Rail } from "./lineage";
 import { Mark, StateWord, markWord } from "./Mark";
 import { WITHDRAW_FAILED } from "./MessageBox";
+import { NOTIFICATIONS_OFF } from "./notify";
 import type { RailView, RailViewStore } from "./railView";
 import { FlatList, SessionTree } from "./SessionTree";
+import { settles } from "./settle";
 import type { HeldTask, TaskEntry, TaskList as TaskListDoc } from "./types";
 import { STALE_TITLE, WAITING_ON_YOU, type SessionWait, type SessionWaits } from "./waits";
 
@@ -34,7 +35,7 @@ export const NOT_RESPONDING = "bunki isn't responding.";
 // It's named here too for the callers that read it from the list.
 export { goneReason } from "./Mark";
 
-// SESSIONS heads the list of every session, below the band.
+// SESSIONS heads the list of every session.
 export const SESSIONS = "Sessions";
 
 // foldedTitle says what a collapsed node's "+n" counts, and, when holds is
@@ -146,7 +147,7 @@ interface Props {
   // A session it doesn't hold, or one with no line, has none.
   waits?: SessionWaits | undefined;
   // notificationsOff says a refusal has turned the desktop notification
-  // off; the band then says so as its last line.
+  // off, which a line over the rows then says.
   notificationsOff?: boolean | undefined;
   // mayLack says the whole list came with a problem, this window's or another
   // workspace's, so a session that isn't in it may still be there.
@@ -165,10 +166,11 @@ interface Props {
   now?: number | undefined;
 }
 
-// TaskList is the rail's list. It opens with the band of what waits on the
-// person, then every listed session exactly once: as a tree per workspace,
-// or as one flat run when the person chose that. onSelect is called on every
-// click of a row or a band entry, the selected session's included, so the
+// TaskList is the rail's list: every listed session exactly once, as a tree
+// per workspace, or as one flat run when the person chose that. What the
+// sessions wait for isn't in it, only that they wait: App puts the count of
+// those at its top (WaitingCount), and the Waiting screen has the rest. onSelect
+// is called on every click of a row, the selected session's included, so the
 // caller can tell a second click from a first.
 export function TaskList({
   list,
@@ -233,6 +235,7 @@ export function TaskList({
         aria-current={t.id === selected ? "true" : undefined}
         title={rowTitle(placed, wait, age(t.created, at), markWord(t, lost, wait?.mark) === WAITING_ON_YOU)}
         onClick={() => onSelect(t.id)}
+        {...settles(`row:${t.id}`)}
       >
         <Mark task={t} lost={lost} compact wordless wait={wait?.mark} /> <span className="task-name">{t.name}</span>
         {workspace !== undefined && arranged.groups.length > 1 && (
@@ -278,7 +281,7 @@ export function TaskList({
       {list !== null && !lost && band.choosing !== true && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No sessions yet.</p>
       )}
-      {list !== null && <Band band={band} waits={waits} selected={selected} onSelect={onSelect} now={at} notificationsOff={notificationsOff} />}
+      {list !== null && notificationsOff === true && <p className="notice">{NOTIFICATIONS_OFF}</p>}
       {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
       {seeking && found.length === 0 && arranged.flat.length > 0 && (
         <p className="notice" role="status">

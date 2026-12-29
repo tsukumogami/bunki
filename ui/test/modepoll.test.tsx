@@ -275,10 +275,10 @@ test("the page asks for the mode of an unarmed stop only, and draws its answer",
     const title = unarmed.getAttribute("title") ?? "";
     assert.ok(title.includes("Stopped with nothing declared"), title);
     assert.ok(!elements(row("armed")).some((e) => e.hasClass("mark-stuck")), "an armed stop doesn't");
-    // The rail's band and the home view are given each session's wait: a stop
-    // that waits on something else isn't one that waits on the person, and one
-    // with nothing to wake it says so there too.
-    for (const list of ["turn-entries", "home-turn-entries"]) {
+    // The home view is given each session's wait: a stop that waits on
+    // something else isn't one that waits on the person, and one with nothing
+    // to wake it says so there too.
+    for (const list of ["home-turn-entries"]) {
       const entries = elements(container)
         .filter((e) => e.hasClass(list))
         .flatMap((l) => l.childNodes.map((c) => c.textContent));
