@@ -1,6 +1,6 @@
 # The page's views
 
-Read this before changing the rail, the count and its Waiting screen, the guard for rows that move, Overview, the conversation, the new-session form, a start's warnings, the question card, or how a card keeps its place and drops stray clicks. The rest about the card is in [core-permission-requests.md](core-permission-requests.md).
+Read this before changing the rail, the count and its Waiting screen, the guard for rows that move, Overview, the Workspaces screen, the conversation, the new-session form, a start's warnings, the question card, or how a card keeps its place and drops stray clicks. The rest about the card is in [core-permission-requests.md](core-permission-requests.md).
 
 ## The rail and what waits
 
@@ -107,7 +107,7 @@ waiting on you on this computer." (`BAND_EMPTY_HERE`), since it doesn't list
 another workspace's sessions, which may be waiting; a page with no window
 workspace, which lists every session, says "Nothing on this computer is waiting
 on you." (`BAND_EMPTY`). A window that has yet to choose a workspace, or whose
-workspace niwa no longer lists, shows the chooser in place of both screens.
+workspace niwa no longer lists, shows the Workspaces screen in place of both.
 
 The Waiting screen alone shows the questions; Overview only names what a session
 asks. App keeps the asks' states and the trees as drawn, so an opened ask is
@@ -151,7 +151,7 @@ screen, or arrived, takes no click, Enter or Space for 700 ms (`SETTLE_MS`), jud
 when the press began. It covers any such button, not just the one under the
 pointer.
 
-A row, a toggle or an entry of Overview (`AT_ONCE`) that arrives waits only where
+A row, a toggle, an entry of Overview or a workspace's line (`AT_ONCE`) that arrives waits only where
 another button stood until less than 700 ms before, or stood already and stays, since a
 press there may be meant for that one. Only buttons count, no link or text field, and
 none under the list laid over a narrow window (`inert`). A message's Copy
@@ -159,8 +159,8 @@ none under the list laid over a narrow window (`inert`). A message's Copy
 them all on every scroll costs more the longer the conversation. Anywhere else it takes a
 press at once: in the first list after
 the window opens, and in one that's back after it couldn't be read. The other
-button needs no `settles`: a workspace to choose has none, and the second click of
-a double-click on it opens no session. A list that was read while the person chose comes with
+button needs no `settles`. The second click of
+a double-click on a workspace's line opens no session. A list that was read while the person chose comes with
 their pick, as their own doing, and there too the entry under the pointer waits.
 
 A button that stays where it is and gets wider or taller over a place another one
@@ -179,8 +179,9 @@ The person's own scrolling and what their own press moved don't count, but for a
 button that their click brought under the pointer, which a double-click would hit,
 and for rows the browser scrolls back because the list got shorter. Esc, Command or
 Control with K or B, and the keys that move the list's edge are such presses, and so
-is what goes sideways while the edge is dragged. What a drag also moves up or down
-still waits. Frame holds clicks off the list's rows for a moment as it opens. A scrollbar's thumb sends no pointer move while it's
+are emptying a text field, such as the search, and what goes sideways while the edge is
+dragged. What a drag also moves up or down still waits, and so do rows that move because
+the links between sessions arrive, even just after the person opened the list. A scrollbar's thumb sends no pointer move while it's
 dragged, so the scrolls of what the pointer is held down on count as the
 person's. A key typed in a text field isn't scrolling. The cards keep their own
 guard, `CardPlace`, and this one leaves them alone. `ui/test/settle.test.tsx`
@@ -245,7 +246,8 @@ about a Stuck one, why it takes no messages, who started it and when, its worksp
 list of several, and what's under it. A fact the page doesn't have is left out, and the
 time of a state only stands there where a recorded wait gives it. The row's button has the
 same sentences as its `aria-description`, so a screen reader hears them once, and the card
-is hidden from it.
+is hidden from it. Their times come from `waitedWords` (`ui/src/waits.ts`): "4 min ago" in
+the card, "4 minutes ago" in the description.
 
 The card is drawn in the page's body, since the list would cut it off, and moves
 nothing. `cardPlace` puts it 10 pixels right of the row and keeps it in the window, also
@@ -343,12 +345,19 @@ folded, under the `hidden` attribute, so its open branches and its scroll are ke
 The fold button is one element at one place in all three shapes. Focus the change
 took away goes to the main area after a pick and to the fold button otherwise.
 
-A press never reaches what the change has just put under the pointer. The laid-over
-list has a clear layer beside it (`.veil`), which takes the press that puts the list
-away, and stays for `SETTLE_MS` after that; the left side takes no pointer press for
-as long after any change of shape. The fold button alone takes one when it was itself
-pressed last, so a second press undoes the first; after a change that came by itself it
-waits as the rest does. The main area and the setup band are `inert` while
+After the person's own act the first press works at once, on the left side and in the
+main area. Only the spot they pressed waits, so the second click of a double-click
+hits nothing the first has uncovered. The laid-over list has a clear layer beside it
+(`.veil`), which takes the press that puts the list away. After that press, or one that
+picks something in the list, a square of the layer stays where they pressed (`SPOT`)
+for `SETTLE_MS`. After a key none does, nor after a press on the title bar or the fold
+button while they stay where they were: a second press on the fold button undoes the first.
+Zoomed in on a low window the page itself scrolls under the list, and folding the list ends
+that, so the button jumps down and the wordmark comes under the pointer. Then the square stays.
+
+A change that comes by itself, as with the window's width or a notification, may come
+under a hand already on its way. Then the whole layer stays for `SETTLE_MS`, and the left
+side takes no pointer press for as long, the fold button included. The main area and the setup band are `inert` while
 the list covers them.
 
 The menu's rows and the bar's icons draw one array of `MenuItem` (`ui/src/Menu.tsx`),
@@ -430,13 +439,15 @@ instead makes the window as tall as the region's content, and a scroll that
 reaches the region's end runs on until the window is empty.
 `ui/test/scrollend.test.tsx` checks every region holds what it draws: the
 rail in both views, the Waiting screen, Overview, and a conversation with its
-tool calls hidden and shown. The top bar also names
-the window's workspace and, in the app, has "New window", which opens a
-window on the chooser. While the window chooses its workspace the main area
-shows the chooser instead of Overview or a conversation. The main area
+tool calls hidden and shown. The top bar also has
+the window's workspace, a button that leads to the Workspaces screen, and two icons: Refresh
+and, in the app, New window, which opens a window without a workspace. An icon's word is in the
+button, drawn past its edge and cut off, so it's read out and found by its text. While the window
+chooses its workspace the main area
+shows the Workspaces screen instead of Overview or a conversation. The main area
 otherwise shows
-one of four views: Overview (`ui/src/Overview.tsx`) when no session is
-selected and no other view was asked for, the Waiting screen, a session's conversation, or the
+one of five views: Overview (`ui/src/Overview.tsx`) when no session is
+selected and no other view was asked for, the Waiting screen, the Workspaces screen (below), a session's conversation, or the
 form (`ui/src/NewTask.tsx`), opened by the list's "New session" button, or by
 Overview's while the workspace has no session. A start niwa answers hides the form at once, as it always has,
 and shows the new session (or Overview, when the answer names none)
@@ -449,6 +460,40 @@ When the person has left the form for a session or Overview before the
 answer comes (`movedOn` in `App.tsx`), the page keeps that view and the new
 session is only listed; a start that names no session still shows its notice
 there. A start handed over from another window always opens its session.
+
+## The Workspaces screen, and a window that changes its workspace
+
+`ui/src/Chooser.tsx` draws the screen in both kinds of window. App opens it with
+`openWorkspaces`, which also reads the workspaces again. A window that has no workspace, or whose
+workspace is gone, shows it by itself (`choosing`), with "Which workspace should this window show?"
+or the sentence that says it's gone. The menu has Workspaces there too. Refresh reads the workspaces
+again while the screen shows. A read that fails before the page has had any is said on the screen
+(`notRead`); one that fails later leaves the last lines. Make a workspace isn't drawn while the page
+has no list and one is being read: the lines come where it would stand, so each would drop a press
+for 700 ms (`settle.tsx`). After a failed read, Refresh takes it away again until that read ends.
+
+`choose` in App.tsx changes the workspace without loading the page again, so what a session or a
+start left behind outlives it. An answer that comes late must look at what the window shows by
+then, not at what it showed when it asked:
+
+- Drafts, sends on their way and held messages are kept by session, so nothing is sent, lost or
+  moved. A send refused meanwhile is told only once its session is opened again.
+- The new-session form keeps a set of entries for each workspace (`AllEntered` in `NewTask.tsx`),
+  as long as the page lives. What's written before the window has a workspace goes with it to the
+  first one. A start's answer goes to the set it was sent from, and opens its session only if the
+  window still shows that workspace (`rootNow`, `startedSession`). A workspace that's made, or a
+  record dismissed, is chosen in the set the button was pressed in.
+- What a start that named no session warned of shows in the workspace it was sent from, or, sent
+  before the window had one, in its first.
+- A list asked for before the change isn't shown, and a lost connection leaves the last list, cut
+  to the workspace the window shows.
+- A notification's click for a session of another workspace asks for that workspace's window
+  (`selectNotified`). The session itself isn't opened there.
+- The open conversation, Chat and the search text end with the change. The fold and the list's
+  width are each workspace's own.
+
+`ui/test/workspaces.test.tsx` covers all of it. Where the window goes on the screen is main's
+([desktop-windows.md](desktop-windows.md)).
 
 ## A workspace niwa can't read
 
@@ -469,7 +514,7 @@ workspace says nothing of it.
 `GET /api/workspaces` leaves out a workspace in the first two states just as it
 leaves out one that's gone, so that answer alone can't say which. `ui/src/unread.ts`
 puts it together with the task list, which can. The two answers come in either
-order, so a window calls its workspace gone, and shows the chooser, only once a
+order, so a window calls its workspace gone, and shows the Workspaces screen, only once a
 task list asked for after the workspaces arrived came from niwa and has no
 problem naming it. When the workspaces lack the window's, or there are none, the
 page asks for that list at once rather than at its next refresh. When a problem
@@ -479,7 +524,7 @@ problem about niwa or bunki-core) neither calls a workspace gone nor ends a
 problem. A list can join a listing already under way, so a workspace that drops
 out during that listing can be called gone until the next one.
 
-With no workspace niwa can read, the chooser and the form say "niwa lists no
+With no workspace niwa can read, the Workspaces screen and the form say "niwa lists no
 workspace it can read right now." (`UNREAD_WORKSPACES`) rather than that there
 are none, and that they're reading until a list has told which. They say the
 first too once a list asked for since has failed.
@@ -508,7 +553,7 @@ isn't responding.", since the list already says what's wrong. A page with no
 window workspace can't tell whose session the read failed for, so it says both.
 A removed session's conversation stays "no longer listed" while only another
 workspace can't be read. `ui/test/unread.test.tsx` covers the three states in
-the window, the order of the answers, the chooser and the form.
+the window, the order of the answers, the Workspaces screen and the form.
 
 ## Warnings shown over a new session
 
