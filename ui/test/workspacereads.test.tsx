@@ -3,14 +3,14 @@
 // after a failed read, and what a new list does to what's on the page. The
 // clock and the window's events are a fake host's, moved by hand.
 import { strict as assert } from "node:assert";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { goneSentence, NO_WORKSPACES, READING_WORKSPACES, TRY_AGAIN } from "../src/Chooser";
 import { NOT_READ } from "../src/NewTask";
 import { SETTLE_MS } from "../src/cardPlace";
 import { IDLE_MS, type InputEvent, type PresenceHost } from "../src/presence";
-import { ALL_WORKSPACES } from "../src/WorkspaceMenu";
+import { ALL_WORKSPACES, NEW_WINDOW } from "../src/WorkspaceMenu";
 import { WORKSPACES_AGAIN_MS } from "../src/workspaceReads";
 import { FakeElement, FakeEvent } from "./dom";
 import { byClass, Core, one, settle, withPage, WS, type Page } from "./framepage";
@@ -77,11 +77,12 @@ class Host implements PresenceHost {
 }
 
 // Counting is the fake core that counts its reads of the workspaces, and can
-// fail them.
+// fail them, or answer once late has come. lists counts those of the sessions.
 class Counting extends Core {
   reads = 0;
+  lists = 0;
   failing = false;
-  state = "";
+  late: Promise<void> | null = null;
   constructor() {
     super();
     this.workspaces.push({ name: "wren", root: WREN, skills: true });
@@ -89,10 +90,12 @@ class Counting extends Core {
     const counted: Fetch = async (input, init) => {
       if (input === "/api/workspaces") {
         this.reads++;
+        await this.late;
         if (this.failing) {
           return new Response("{}", { status: 500 });
         }
       }
+      this.lists += input === "/api/tasks" ? 1 : 0;
       return given(input, init);
     };
     Reflect.set(this, "fetch", counted);
@@ -260,42 +263,128 @@ test("a workspace that's gone, and an empty list, are said once and stand throug
   });
 });
 
-test("an entry a new list has just moved takes no press for a moment", async (t) => {
+interface Laid {
+  page: Page;
+  host: Host;
+  // asks has the workspaces chosen and the windows opened.
+  asks: string[];
+  press: (el: FakeElement) => Promise<void>;
+  later: (ms: number) => void;
+}
+
+// laid opens the page with a place on the screen for the name and the menu's
+// entries, 30 apart under it, and a clock moved by hand. Its press is a whole
+// one, at the middle of what it's on.
+async function laid(t: TestContext, core: Counting, body: (at: Laid) => Promise<void>): Promise<void> {
   let now = 10_000;
   t.mock.method(performance, "now", () => now);
   const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: (this: FakeElement) => unknown };
+  const [host, asks] = [new Host(), [] as string[]];
   try {
-    await withReads("menu", async (page, core, host) => {
-      const all = () => byClass(page.root, "more-item");
-      // The entries lie 30 apart; nothing else has a place.
+    await withPage({ width: 1280, core, presence: host, asked: (what, root) => void asks.push(`${what} ${root ?? "the chooser"}`) }, async (page) => {
+      const top = (el: FakeElement) => {
+        const at = byClass(page.root, "more-item").findIndex((e) => e === el);
+        return at >= 0 ? 100 + at * 30 : el === name(page) ? 60 : null;
+      };
       proto.getBoundingClientRect = function () {
-        const at = all().findIndex((e) => (e as unknown) === this);
-        return at < 0 ? { top: 0, bottom: 0, left: 0, right: 0 } : { top: 100 + at * 30, bottom: 130 + at * 30, left: 100, right: 300 };
+        const y = top(this);
+        return y === null ? { top: 0, bottom: 0, left: 0, right: 0 } : { top: y, bottom: y + 30, left: 100, right: 300 };
       };
       const press = async (el: FakeElement) => {
-        const y = 115 + (all() as unknown[]).indexOf(el) * 30;
+        const at = { timeStamp: now, clientX: 200, clientY: (top(el) ?? 0) + 15 };
         await act(async () => {
           for (const type of ["pointerdown", "pointerup", "click"]) {
-            el.dispatchEvent(new FakeEvent(type, { timeStamp: now, clientX: 200, clientY: y }));
+            el.dispatchEvent(new FakeEvent(type, at));
           }
         });
         await settle();
       };
-      // A read with nothing new gives the entries their places.
-      await host.pass(WORKSPACES_AGAIN_MS);
-      now += 5000;
-      core.workspaces = [{ name: "robin", root: "/work/robin", skills: true }, ...core.workspaces];
-      await host.pass(WORKSPACES_AGAIN_MS);
-      assert.equal(all().length, 5);
-      now += SETTLE_MS - 100;
-      await press(entry(page, "wren"));
-      assert.equal(byClass(page.root, "workspace-menu").length, 1, "a press meant for another entry counted");
-      assert.equal(name(page).textContent, "ws");
-      now += 200;
-      await press(entry(page, "wren"));
-      assert.equal(name(page).textContent, "wren");
+      await body({ page, host, asks, press, later: (ms) => void (now += ms) });
     });
   } finally {
     delete proto.getBoundingClientRect;
   }
+}
+
+const isOpen = (page: Page) => byClass(page.root, "workspace-menu").length === 1;
+
+test("an entry takes a press at once in a menu the person has just opened, by pointer or by key", async (t) => {
+  await laid(t, new Counting(), async ({ page, asks, press, later }) => {
+    await press(name(page));
+    later(100);
+    await press(entry(page, NEW_WINDOW));
+    assert.deepEqual(asks.splice(0), ["open the chooser"]);
+    later(5000);
+    for (const key of ["ArrowDown", "ArrowUp"]) {
+      await page.send(name(page), new FakeEvent("keydown", { key, timeStamp: performance.now() }));
+      assert.ok(isOpen(page), key);
+      later(100);
+      // Enter is a keydown, and the click the browser makes of it.
+      const on = entry(page, NEW_WINDOW);
+      await page.send(on, new FakeEvent("keydown", { key: "Enter", timeStamp: performance.now() }));
+      await page.send(on, new FakeEvent("click", { key: "Enter", detail: 0, timeStamp: performance.now() }));
+      assert.deepEqual(asks.splice(0), ["open the chooser"], key);
+      assert.ok(!isOpen(page), key);
+      later(5000);
+    }
+  });
+});
+
+test("a list that comes late to an open menu takes no press where it puts the entries, for a moment", async (t) => {
+  const core = new Counting();
+  let come = () => {};
+  core.late = new Promise<void>((resolve) => (come = resolve));
+  await laid(t, core, async ({ page, asks, press, later }) => {
+    await press(name(page));
+    assert.deepEqual(entries(page), [NEW_WINDOW, ALL_WORKSPACES]);
+    later(5000);
+    await act(async () => come());
+    await settle();
+    assert.deepEqual(entries(page), ["ws", "wren", NEW_WINDOW, ALL_WORKSPACES]);
+    later(SETTLE_MS - 100);
+    // The list pushed New window down, and wren came to where All workspaces was.
+    for (const words of [NEW_WINDOW, "wren"]) {
+      await press(entry(page, words));
+      assert.deepEqual(asks, [], words);
+      assert.ok(isOpen(page), words);
+    }
+    later(200);
+    await press(entry(page, NEW_WINDOW));
+    assert.deepEqual(asks, ["open the chooser"]);
+  });
+});
+
+test("an entry a new list has just moved takes no press for a moment", async (t) => {
+  const core = new Counting();
+  await laid(t, core, async ({ page, host, asks, press, later }) => {
+    await press(name(page));
+    later(5000);
+    core.workspaces = [{ name: "robin", root: "/work/robin", skills: true }, ...core.workspaces];
+    await host.pass(WORKSPACES_AGAIN_MS);
+    assert.equal(entries(page).length, 5);
+    later(SETTLE_MS - 100);
+    await press(entry(page, "wren"));
+    assert.ok(isOpen(page), "a press meant for another entry counted");
+    assert.deepEqual(asks, []);
+    later(200);
+    await press(entry(page, "wren"));
+    assert.deepEqual(asks, [`choose ${WREN}`]);
+    assert.equal(name(page).textContent, "wren");
+  });
+});
+
+test("choosing the window's own workspace in the menu only closes it", async () => {
+  const [core, asks] = [new Counting(), [] as string[]];
+  await withPage({ width: 1280, core, presence: new Host(), asked: (what) => void asks.push(what) }, async (page) => {
+    await page.click(name(page));
+    await page.click(entry(page, ALL_WORKSPACES));
+    await page.click(name(page));
+    const before = core.lists;
+    assert.ok(before > 0);
+    await page.click(entry(page, "ws"));
+    assert.ok(!isOpen(page));
+    assert.equal(byClass(page.root, "chooser-choice").length, 2, "the screen it was opened over still shows");
+    assert.equal(core.lists, before, "the sessions were read again");
+    assert.deepEqual(asks, []);
+  });
 });

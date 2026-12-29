@@ -74,7 +74,7 @@ export function WorkspaceMenu({ name, root, workspaces, notRead, none, onShown, 
                   tabIndex={-1}
                   className="more-item"
                   title={w.root}
-                  onClick={() => pick(() => onChoose(w.root))}
+                  onClick={() => pick(() => w.root !== root && onChoose(w.root))}
                   {...settles(`menu:${w.root}`)}
                   {...entryProps(i)}
                 >

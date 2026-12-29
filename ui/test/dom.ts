@@ -376,6 +376,11 @@ export class FakeElement extends FakeNode {
 
   blur(): void {}
 
+  // click is a script's click, which counts no presses.
+  click(): void {
+    this.dispatchEvent(new FakeEvent("click", { detail: 0 }));
+  }
+
   // options is a <select>'s option elements, which React walks to mark the
   // chosen one.
   get options(): FakeOption[] {

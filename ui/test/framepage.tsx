@@ -203,9 +203,12 @@ interface Options {
   // started hands the page the starts of other windows.
   started?: WindowWorkspace["started"];
   presence?: PresenceHost;
+  // asked hears each change of the window's workspace and each window opened,
+  // null being one on the chooser.
+  asked?: (what: "choose" | "open", root: string | null) => void;
 }
 
-export async function withPage({ width, core = new Core(), storage = memory(), root = WS, bridge, started, presence }: Options, body: (page: Page) => Promise<void>): Promise<void> {
+export async function withPage({ width, core = new Core(), storage = memory(), root = WS, bridge, started, presence, asked = () => {} }: Options, body: (page: Page) => Promise<void>): Promise<void> {
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const drawn = createRoot(container as unknown as Element);
@@ -214,7 +217,7 @@ export async function withPage({ width, core = new Core(), storage = memory(), r
   Reflect.set(window, "innerWidth", width);
   Reflect.set(window, "addEventListener", (type: string, fn: () => void) => void (type === "resize" && listeners.add(fn)));
   Reflect.set(window, "removeEventListener", (_: string, fn: () => void) => void listeners.delete(fn));
-  const workspace = { root, choose: () => {}, open: () => {}, ...(started === undefined ? {} : { started }) };
+  const workspace: WindowWorkspace = { root, choose: (to) => asked("choose", to), open: (on) => asked("open", on), ...(started === undefined ? {} : { started }) };
   try {
     await act(async () => drawn.render(<App fetchFn={core.fetch} frameStorage={storage} workspace={workspace} bridge={bridge} presence={presence} />));
     await settle();

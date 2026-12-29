@@ -188,22 +188,25 @@ Change the window to another workspace, in the menu under the workspace's name o
 screen, and see which one it shows. The menu closes on Escape, on a press elsewhere and when the
 window loses the focus, and the arrow keys move in it. Two workspaces with one name
 show their folders, and every one says its folder on resting the pointer on it. Choosing the one the
-window shows goes to the summary of its sessions. The window stays where it is on the screen. What
+window shows only closes the menu; on the screen it goes to the summary of its sessions. The window stays where it is on the screen. What
 was being written, to a session or for a new one, is still there on coming back to its workspace,
 and none of it is sent or moved; a message niwa refused meanwhile says so then. Nothing of one
 workspace shows under another's name, however late its answer comes. From the screen a new
 workspace can be made once the list has been read or the read has failed, unless something bunki
 needs is missing.
 
+- test: `ui/test/workspacereads.test.tsx` "choosing the window's own workspace in the menu only closes it" 7f2484591c8f
+- test: `ui/test/workspacereads.test.tsx` "an entry takes a press at once in a menu the person has just opened, by pointer or by key" 2e6b25eb3a2c
+- test: `ui/test/workspacereads.test.tsx` "a list that comes late to an open menu takes no press where it puts the entries, for a moment" cb5212a9eef7
 - test: `ui/test/workspacereads.test.tsx` "a workspace that's gone, and an empty list, are said once and stand through the reads" 44ae2813160c
 - test: `ui/test/workspacemenu.test.tsx` "the menu has the workspaces with the window's own marked, a line, New window and All workspaces, in that order" 32b7f7167a79
-- test: `ui/test/workspacemenu.test.tsx` "an entry closes the menu, does its one thing and leaves the focus on the name" 1f31a612b524
+- test: `ui/test/workspacemenu.test.tsx` "an entry closes the menu, does its one thing and leaves the focus on the name" fc3d716342cd
 - test: `ui/test/workspacemenu.test.tsx` "two workspaces with one name show their folders, and no other does" 1a20f1822190
 - test: `ui/test/workspacemenu.test.tsx` "with no list the menu says so, and New window and All workspaces still work" 99927c4ef701
 - test: `ui/test/workspacemenu.test.tsx` "the keys move over every entry, and Escape closes the menu alone" cb5137155058
 - test: `ui/test/workspacemenu.test.tsx` "the menu closes when the window loses the focus, and follows it only while it's open" 9ca983a9108c
 - test: `ui/test/workspacereads.test.tsx` "the menu reads the workspaces as it opens and every few seconds while it's open, and nothing does once it's closed" 3c75be072a1a
-- test: `ui/test/workspacereads.test.tsx` "an entry a new list has just moved takes no press for a moment" 54b6bdc8e0c5
+- test: `ui/test/workspacereads.test.tsx` "an entry a new list has just moved takes no press for a moment" ed0778e0cfa5
 - test: `ui/test/workspaces.test.tsx` "the Workspaces screen has a line for each workspace, and says which one the window shows" 0dcfce12a6eb
 - test: `ui/test/workspaces.test.tsx` "a line's tooltip and its name for a screen reader hold the folder, which shows only where two workspaces have one name" 2f8769a45fef
 - test: `ui/test/workspaces.test.tsx` "a press on another workspace's line shows that workspace, and one on the window's own leads to Overview" fd911cbd463d

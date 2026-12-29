@@ -489,8 +489,10 @@ for 700 ms (`settle.tsx`). After a failed read, Refresh takes it away again unti
 workspaces, a line, and the ways after it, New window (only where the page can open one) and All
 workspaces, which opens the screen. A further way is one more line in `ways`. How it opens, closes and
 is moved in is `ui/src/openMenu.ts`, which the menu in a conversation's header uses too. Its
-workspaces' entries wait the 700 ms wherever a new list puts them, as `settle.tsx` does for every key
-but those it names. The bar lies over the page while the menu is open (`.topbar:has(.workspace-menu)`),
+entries wait the 700 ms wherever a new list puts them, as `settle.tsx` does for every key but those it
+names. In a menu the person has just opened they take a press at once: `settle.tsx` lets a click's own
+changes through, so the arrow keys open the menu with a click on its button. The own workspace's entry
+only closes the menu. The bar lies over the page while the menu is open (`.topbar:has(.workspace-menu)`),
 and can't be dragged then, since a drag region takes the press that would close the menu.
 
 While the menu or the screen shows, `ui/src/workspaceReads.ts` has the workspaces read again 5 seconds

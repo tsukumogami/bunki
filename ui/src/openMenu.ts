@@ -32,6 +32,10 @@ export function useOpenMenu(button: RefObject<HTMLButtonElement | null>, entries
   // open is what takes the focus as the menu opens: the entry at one of its
   // ends, or, after a press with the mouse, the menu itself.
   const [open, setOpen] = useState<"first" | "last" | "menu" | null>(null);
+  // byArrow is the end an arrow key opens the menu at. The key clicks the button,
+  // since a click is what settle.tsx takes for the person's own opening: the
+  // entries then take a press at once.
+  const byArrow = useRef<"first" | "last" | null>(null);
   const menu = useRef<HTMLDivElement | null>(null);
   const drawn = useRef<(HTMLButtonElement | null)[]>([]);
   const id = useId();
@@ -132,12 +136,16 @@ export function useOpenMenu(button: RefObject<HTMLButtonElement | null>, entries
       "aria-expanded": isOpen,
       "aria-controls": isOpen ? id : undefined,
       // A click that a key or a screen reader made counts no presses.
-      onClick: (event: MouseEvent) => setOpen(isOpen ? null : event.detail === 0 ? "first" : "menu"),
+      onClick: (event: MouseEvent) => {
+        setOpen(byArrow.current ?? (isOpen ? null : event.detail === 0 ? "first" : "menu"));
+        byArrow.current = null;
+      },
       onKeyDown: (event: KeyboardEvent) => {
         keepOnePress(event);
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
-          setOpen(event.key === "ArrowDown" ? "first" : "last");
+          byArrow.current = event.key === "ArrowDown" ? "first" : "last";
+          button.current?.click();
         }
       },
     },

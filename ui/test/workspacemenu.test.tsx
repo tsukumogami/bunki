@@ -79,11 +79,12 @@ test("the menu has the workspaces with the window's own marked, a line, New wind
 
 test("an entry closes the menu, does its one thing and leaves the focus on the name", async () => {
   said();
-  for (const [at, does] of [HERON, WREN, NEW_WINDOW, ALL_WORKSPACES].entries()) {
+  // The window shows heron already, so its entry only closes the menu.
+  for (const [at, does] of [[], [WREN], [NEW_WINDOW], [ALL_WORKSPACES]].entries()) {
     await withView(menu(), async (view) => {
       await view.press(NAME);
       await view.send(entry(view, at), "click", { detail: 0 });
-      assert.deepEqual(said().sort(), ["closed", does, "shown"].sort());
+      assert.deepEqual(said().sort(), ["closed", ...does, "shown"].sort());
       assert.equal(view.role("menu"), undefined);
       assert.ok(focused() === view.button(NAME));
     });
